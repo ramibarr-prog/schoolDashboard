@@ -14,9 +14,9 @@ const setText = (id, text) => { const el = $(id); if (el) el.textContent = text;
 const setVal = (id, v) => { const el = $(id); if (el) el.value = v; };
 const on = (id, ev, fn) => { const el = $(id); if (el) el.addEventListener(ev, fn); };
 
-const TABS = ['overview', 'bagrut', 'groups', 'sadin', 'profile', 'settings'];
+const TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'sadin', 'profile', 'settings'];
 /* לשוניות שתוכנן תלוי בסינון הגלובלי ובהערכות הזכאות */
-const FILTERED_TABS = ['overview', 'bagrut', 'groups', 'sadin', 'profile'];
+const FILTERED_TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'sadin', 'profile'];
 const BAGRUT_CORE = [['hebrew', 'עברית'], ['history', 'היסטוריה'], ['civics', 'אזרחות'], ['tanach', 'תנ"ך'], ['literature', 'ספרות'], ['english', 'אנגלית'], ['math', 'מתמטיקה']];
 
 /* סוג קובץ בממשק ← מפתח אחסון */
@@ -39,6 +39,7 @@ const App = {
     bagrutScope: '12',
     bagrutScopeSet: false,
     groups: { subject: 'all', teacher: 'all', subjectKey: 'all', strip: 'all', groupId: '', missingSelected: false, rosterSort: 'room', anomSort: '', anomDir: 1 },
+    groupDesk: { subject: 'all', teacher: 'all', sort: 'class', trayOpen: true, items: [], nextZ: 10, hlTz: null, hlClass: null, loaded: false },
     /* בקרת קבוצות: 'anomalies' (מוקד חריגי שיבוץ, ברירת מחדל) / 'explorer' (סייר קבוצות ובדיקת תפוסה) */
     groupsViewMode: 'anomalies',
     /* קטגוריית חריגים במוקד: 'all' / 'missing' / 'duplicate' / 'suspect', וסינון מקצוע (תווית מקצוע או 'all') */
@@ -333,7 +334,7 @@ const App = {
     if (!this.dirty.has(tab)) return;
     this.dirty.delete(tab);
     const fn = {
-      overview: this.renderOverviewPanel, bagrut: this.renderBagrutPanel, groups: this.renderGroupsPanel, sadin: this.renderSadinPanel,
+      overview: this.renderOverviewPanel, bagrut: this.renderBagrutPanel, groups: this.renderGroupsPanel, groupDesk: this.renderGroupDeskPanel, sadin: this.renderSadinPanel,
       profile: this.renderTrainee360Panel, settings: this.renderSettingsPanel
     }[tab];
     try { fn.call(this); } catch (e) { console.error(e); this.toast(`שגיאה בהצגת הפאנל: ${e.message}`, 'error'); }
@@ -635,14 +636,16 @@ const App = {
   },
 
   selectGroup(groupId) {
-    Object.assign(this.state.groups, { subject: 'all', teacher: 'all', subjectKey: 'all', strip: 'all', groupId, missingSelected: false });
-    this.state.groupsViewMode = 'explorer';
     this.state.selectedSearchTz = null;
     this.state.filters.q = '';
     setVal('globalSearch', '');
     FILTERED_TABS.forEach(tab => this.dirty.add(tab));
     this.renderSearchChrome();
-    this.syncGroupLayout();
+    if (typeof GroupDeskView !== 'undefined') {
+      GroupDeskView.openGroupOnDesk.call(this, groupId);
+      return;
+    }
+    Object.assign(this.state.groups, { subject: 'all', teacher: 'all', subjectKey: 'all', strip: 'all', groupId, missingSelected: false });
     this.groupsRerender();
   },
 
@@ -1111,6 +1114,7 @@ const App = {
      פאנל 2 – בקרת קבוצות ושיבוצים
      ================================================================== */
   renderGroupsPanel(...args) { return GroupsView.renderGroupsPanel.apply(this, args); },
+  renderGroupDeskPanel(...args) { return typeof GroupDeskView !== 'undefined' ? GroupDeskView.renderGroupDeskPanel.apply(this, args) : undefined; },
   visibleGroupCount(...args) { return GroupsView.visibleGroupCount.apply(this, args); },
   renderGroupsModeBar(...args) { return GroupsView.renderGroupsModeBar.apply(this, args); },
   renderAnomalyWorkspace(...args) { return GroupsView.renderAnomalyWorkspace.apply(this, args); },
@@ -1173,7 +1177,7 @@ const App = {
   saveProfileField(...args) { return ProfileView.saveProfileField.apply(this, args); },
   renderProfile(...args) { return this.renderTrainee360Panel(...args); },
 
-  NAV_LABELS: { overview: 'חדר בקרה', bagrut: 'צפי זכאות לבגרות', groups: 'בקרת קבוצות', sadin: 'סדין ציונים שוטפים', settings: 'הגדרות ומצבת' },
+  NAV_LABELS: { overview: 'חדר בקרה', bagrut: 'צפי זכאות לבגרות', groups: 'שיבוצים לתיקון', groupDesk: 'שולחן קבוצות', sadin: 'סדין ציונים שוטפים', settings: 'הגדרות ומצבת' },
 
   /* ==================================================================
      פאנל 5 – הגדרות ומצבת חניכים
@@ -1728,6 +1732,15 @@ const App = {
     qRemove(...args) { return RulesView.qRemove.apply(this, args); },
 
     groupsMode(el) { return GroupsView.groupsMode.call(this, el); },
+    gdSort(el) { return GroupDeskView.gdSort.call(this, el); },
+    gdTidy() { return GroupDeskView.gdTidy.call(this); },
+    gdClear() { return GroupDeskView.gdClear.call(this); },
+    gdToggleTray() { return GroupDeskView.gdToggleTray.call(this); },
+    gdDeployAll() { return GroupDeskView.gdDeployAll.call(this); },
+    gdTrayClick(el) { return GroupDeskView.gdTrayClick.call(this, el); },
+    gdRemoveCard(el) { return GroupDeskView.gdRemoveCard.call(this, el); },
+    gdToggleClassHl(el) { return GroupDeskView.gdToggleClassHl.call(this, el); },
+    gdPickStudent(el) { return GroupDeskView.gdPickStudent.call(this, el); },
     anCat(el) { return GroupsView.anCat.call(this, el); },
     grpAnomSort(el) { return GroupsView.grpAnomSort.call(this, el); },
     inspectGroups(el) { return GroupsView.inspectGroups.call(this, el); },
@@ -1779,6 +1792,9 @@ const App = {
       if (el.dataset.field === 'grade') this.changeGradeFilter(el.value);
       else if (el.dataset.field === 'cls') { this.state.filters.cls = el.value; this.onFilterChange(); }
     },
+    gdGrade(el) { this.changeGradeFilter(el.value); },
+    gdSubject(el) { return GroupDeskView.gdSubjectChange.call(this, el.value); },
+    gdTeacher(el) { return GroupDeskView.gdTeacherChange.call(this, el.value); },
     bagrutWorkOption(el) {
       if (!['ignoreInternals', 'sim100'].includes(el.dataset.key)) throw new Error('אפשרות זכאות לא מוכרת');
       this.state.bagrut[el.dataset.key] = el.checked;

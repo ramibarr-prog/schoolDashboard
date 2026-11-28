@@ -140,7 +140,8 @@
     }
     this.syncGroupLayout();
     this.renderFreshnessBar('groups');
-    const st = this.state.groups, explorer = this.state.groupsViewMode === 'explorer';
+    const st = this.state.groups;
+    this.state.groupsViewMode = 'anomalies';
     const show = (id, on) => { const el = $(id); if (el) el.classList.toggle('hidden', !on); };
     const hideAll = () => ['groups-explorer', 'groups-table', 'groups-kpis', 'groups-strip', 'gctl-explorer', 'groups-mode', 'groups-head'].forEach(id => show(id, false));
     const message = (text, signals = '') => {
@@ -167,12 +168,11 @@
         signalSummary(list, am.outside, this.state.sim, this.state.showRoutineDuplicates));
     }
     show('groups-head', true); show('groups-mode', true);
-    show('groups-explorer', explorer); show('gctl-explorer', explorer);
-    show('groups-table', !explorer);
-    show('groups-kpis', !explorer);
-    $('groups-kpis').classList.toggle('grid', !explorer);
-    if (!explorer) show('groups-strip', false);
-    if (explorer) return this.renderGroupsExplorer();
+    show('groups-explorer', false); show('gctl-explorer', false);
+    show('groups-table', true);
+    show('groups-kpis', true);
+    $('groups-kpis').classList.add('grid');
+    show('groups-strip', false);
     this.renderAnomalyWorkspace(am);
     this.syncGroupsHeadHeight();
   },
@@ -187,24 +187,14 @@
     return n;
   },
 
-  /** כפתור משני לסייר הקבוצות, ללא ספירות נוספות. */
-  renderGroupsModeBar(anomalies, groups) {
+  /** כותרת מסך שיבוצים לתיקון (ללא כפתור סייר הקבוצות הישן שהוחלף ב"שולחן קבוצות") */
+  renderGroupsModeBar() {
     const box = $('groups-mode');
     if (!box) return;
-    const mode = this.state.groupsViewMode;
-    const next = mode === 'explorer' ? 'anomalies' : 'explorer';
-    const label = mode === 'explorer' ? '→ חזרה לשיבוצים לתיקון' : 'סייר קבוצות';
-    if (mode !== 'explorer') {
-      const grade = this.state.filters.grade;
-      box.innerHTML = `<div class="gm-row ga-toolbar">
-        <div class="ga-title"><h2>שיבוצים לתיקון</h2><span>קטגוריה אחת בכל פעם · ${grade === 'all' ? 'כל השכבות' : `שכבה ${E(Util.gl(grade))}`}</span></div>
-        <div id="groups-mode-extra" class="gm-extra ga-tools">
-          <button type="button" class="btn btn-ghost btn-sm ga-explorer" data-act="groupsMode" data-mode="${next}">${label}</button></div></div>`;
-      return;
-    }
-    box.innerHTML = `<div class="gm-row"><div class="flex items-center gap-3">
-      <button type="button" class="nav-back" data-act="groupsMode" data-mode="${next}">${label}</button>
-      <h2 class="font-bold text-lg text-[#355747]">סייר קבוצות</h2></div><div id="groups-mode-extra" class="gm-extra">${GroupsView.studentMapButton.call(this)}</div></div>`;
+    const grade = this.state.filters.grade;
+    box.innerHTML = `<div class="gm-row ga-toolbar">
+      <div class="ga-title"><h2>שיבוצים לתיקון</h2><span>קטגוריה אחת בכל פעם · ${grade === 'all' ? 'כל השכבות' : `שכבה ${E(Util.gl(grade))}`}</span></div>
+      <div id="groups-mode-extra" class="gm-extra ga-tools"></div></div>`;
   },
 
   /** מוקד חריגי שיבוץ: כרטיסי קטגוריה, סינון מקצוע וטבלת חריגים */
@@ -254,7 +244,6 @@
     });
     const help = 'כל כרטיס סופר חניכים ייחודיים בקטגוריה; חניך יכול להופיע בכמה קטגוריות, ולכן סכומן עשוי לעלות על סך החניכים. סימון כטופל הוא זמני ולכל קטגוריה בנפרד.';
     setHtml('groups-mode-extra', `<select class="inp ga-subject" data-chg="anSubject" aria-label="סינון לפי מקצוע"><option value="all">כל המקצועות</option>${subjects.map(s => `<option value="${E(s)}" ${s === subject ? 'selected' : ''}>${E(s)} (${categoryRows.filter(r => r.subject === s).length} חריגות)</option>`).join('')}</select>
-      <button type="button" class="btn btn-ghost btn-sm ga-explorer" data-act="groupsMode" data-mode="explorer">סייר קבוצות</button>
       ${GroupsView.studentMapButton.call(this)}
       <button type="button" class="routine-toggle ga-routine" data-act="toggleRoutine" aria-pressed="${state.showRoutineDuplicates}" title="כפילות רישום במקצועות שגרתיים היא בדרך כלל תקינה">הצג גם חינוך / מגדר / מפגש בוקר (${am.hiddenRoutineCount} חריגות)</button>
       <button type="button" class="ga-help" title="${E(help)}" aria-label="${E(help)}">i</button>`);
