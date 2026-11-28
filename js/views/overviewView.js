@@ -203,7 +203,10 @@
         (this.tierBased(ev) ? ev.blockers.filter(b => !b.info).map(b => b.text) : ev.paceInfo.focus.map(item => item.text))[0] || 'לא אותרו חסמים';
       return `<li><span class="ov-task-star" aria-hidden="true">★</span><button type="button" class="ov-task-link" data-act="openProfile" data-tz="${E(t.tz)}">${E(t.name)}</button><span>${E(Config.classLabel(t.classKey))}</span><span class="ov-task-truncate" title="${E(focus)}">${E(focus)}</span></li>`;
     }).join('');
-    const hotspotList = (weakness ? weakness.hotspots : []).map(c => `<li><button type="button" class="ov-hotspot" data-act="ovHotspot" data-class="${E(c.cls)}" data-subject="${E(c.subject)}"><span>${E(c.subject)} · ${E(Config.classLabel(c.cls))}</span><strong>${c.students.length < 3 ? `${c.risk}/${c.students.length} · מדגם קטן` : `${Math.round(c.rate)}% בסיכון`}</strong></button></li>`).join('');
+    const hotspotList = (weakness ? weakness.hotspots : []).map(c => {
+      const tone = c.students.length < 3 ? 'is-watch' : c.rate >= 30 ? 'is-hot' : 'is-watch';
+      return `<li><button type="button" class="ov-hotspot ${tone}" data-act="ovHotspot" data-class="${E(c.cls)}" data-subject="${E(c.subject)}"><span>${E(c.subject)} · ${E(Config.classLabel(c.cls))}</span><strong>${c.students.length < 3 ? `${c.risk}/${c.students.length} · מדגם קטן` : `${Math.round(c.rate)}% בסיכון`}</strong></button></li>`;
+    }).join('');
     const weaknessDetail = weakness
       ? `${weakness.riskClassesCount} מתוך ${weakness.totalClassesCount} כיתות בסיכון · ${weakness.hotspotsCount} מוקדים בוערים${!sadinComplete ? ' · נתוני ציונים חלקיים' : ''}${!groupsOn || weakness.model.uncertain ? ' · החמצות ללא שיבוץ מאומת אינן נספרות' : ''}`
       : 'לא ניתן לקבוע — חסר קובץ ציונים שוטפים לשכבה';
