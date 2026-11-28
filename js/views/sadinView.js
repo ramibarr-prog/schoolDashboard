@@ -1075,10 +1075,16 @@
       setHtml('sadin-table', '<section class="card weak-card"><p class="weak-muted">אין כיתות אם זמינות בסינון הנוכחי.</p></section>');
       return;
     }
-    const selected = data.classes.find(c => c.key === st.weakClassKey) || data.classes[0];
+    const classTier = c => (c.failPct >= 20 || (c.avg != null && c.avg < 65)) ? 'is-hot'
+      : (c.failPct >= 12 || (c.avg != null && c.avg < 72)) ? 'is-warm' : 'is-calm';
+    const tierRank = c => classTier(c) === 'is-hot' ? 0 : classTier(c) === 'is-warm' ? 1 : 2;
+    const orderedClasses = [...data.classes].sort((a, b) =>
+      tierRank(a) - tierRank(b) || b.failPct - a.failPct || (a.avg ?? 999) - (b.avg ?? 999) || natural(Config.classLabel(a.key), Config.classLabel(b.key))
+    );
+    const selected = orderedClasses.find(c => c.key === st.weakClassKey) || orderedClasses[0];
     st.weakClassKey = selected.key;
     const cohortAvgTxt = data.cohortAvg == null ? '—' : Util.fmt(data.cohortAvg, 1);
-    const scoreTone = v => v == null ? 'is-muted' : v < 62 ? 'is-high' : v < 73 ? 'is-watch' : 'is-calm';
+    const bubbleTone = c => c.avg == null ? 'is-muted' : classTier(c) === 'is-hot' ? 'is-high' : classTier(c) === 'is-warm' ? 'is-watch' : 'is-calm';
     const deltaChip = (delta, suffix = '') => {
       if (delta == null || !Number.isFinite(delta)) return '';
       const cls = delta <= -2 ? 'is-neg' : delta >= 2 ? 'is-pos' : 'is-even';
@@ -1086,10 +1092,10 @@
     };
     const cornerLeafSvg = '<svg class="weak-corner-leaf" viewBox="0 0 96 96" aria-hidden="true"><path d="M12 84 C20 48, 46 22, 84 14 C64 46, 44 68, 12 84 Z" fill="currentColor"/><path d="M14 82 C34 58, 56 38, 80 18" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="1.6" stroke-linecap="round"/></svg>';
 
-    const pebblesHtml = data.classes.map(c => {
+    const pebblesHtml = orderedClasses.map(c => {
       const active = c.key === selected.key;
       const avgTxt = c.avg == null ? '—' : Util.fmt(c.avg, 1);
-      const tone = c.isCalm ? 'is-calm' : c.failPct >= 22 || (c.deltaFromCohort != null && c.deltaFromCohort <= -6) ? 'is-high' : 'is-watch';
+      const tone = classTier(c);
       const pulseBits = [
         `${c.total} חניכים`,
         c.failPct ? `${c.failPct}% נכשלים` : 'יציבה',
@@ -1097,7 +1103,7 @@
       ].filter(Boolean).join(' · ');
       return `<button type="button" class="weak-home-pebble weak-pebble ${tone}${active ? ' is-selected' : ''}" data-act="weakPickClass" data-class="${E(c.key)}" aria-pressed="${String(active)}">
         ${active ? '<span class="weak-home-selected-tag">נבחרה כעת</span>' : ''}
-        <span class="weak-score-ring ${scoreTone(c.avg)}" aria-label="ממוצע כיתה">${avgTxt}</span>
+        <span class="weak-score-ring ${bubbleTone(c)}" aria-label="ממוצע כיתה">${avgTxt}</span>
         <span class="weak-home-pebble-copy">
           <strong class="weak-item-title">${E(Config.classLabel(c.key))}</strong>
           <span class="weak-pebble-cap">${E(pulseBits)}</span>
@@ -1108,7 +1114,7 @@
     /* מד חוגה עגול SVG לממוצע הכיתה הנבחרת */
     const selAvg = selected.avg;
     const selAvgTxt = selAvg == null ? '—' : Util.fmt(selAvg, 1);
-    const gaugeTone = scoreTone(selAvg);
+    const gaugeTone = bubbleTone(selected);
     const gaugeR = 46, gaugeC = 2 * Math.PI * gaugeR;
     const gaugePct = selAvg == null ? 0 : Math.max(0, Math.min(100, selAvg));
     const gaugeOffset = gaugeC * (1 - gaugePct / 100);
@@ -1183,7 +1189,7 @@
         <div class="weak-pond-head">
           <div>
             <h2>השכבה כמרחב משותף</h2>
-            <p class="weak-muted">${data.classes.length} כיתות אם · ממוצע שכבה ${cohortAvgTxt} · פריסה חופשית ללא חיבורים</p>
+            <p class="weak-muted">${orderedClasses.length} כיתות אם · ממוצע שכבה ${cohortAvgTxt} · מהכיתה שבמיקוד ועד היציבה ביותר</p>
           </div>
         </div>
         <div class="weak-pond">
