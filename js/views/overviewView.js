@@ -175,9 +175,14 @@
     const covered = (loaded, key) => loaded && grades.every(g => SignalEngine.prerequisitesFor(g)[key]);
     const groupsOn = covered(Store.loaded.groups, 'hasGroups');
     const bagrutOn = covered(Store.loaded.bagrut, 'hasBagrut');
+    const grade12Rows = m.rows.filter(r => r.t.gradeKey === 'יב');
+    const bagrutFallback12 = !bagrutOn && f.grade === 'all' && f.cls === 'all' &&
+      Store.loaded.bagrut && SignalEngine.prerequisitesFor('יב').hasBagrut && grade12Rows.length > 0;
+    const bagrutTileReady = bagrutOn || bagrutFallback12;
+    const bagrutTileRows = bagrutFallback12 ? grade12Rows : m.rows;
     const sadinOn = Store.loaded.grades;
     const sadinComplete = covered(sadinOn, 'hasSadin');
-    const risk = bagrutOn ? this.filterByChip(m.rows, 'notok') : [];
+    const risk = bagrutTileReady ? this.filterByChip(bagrutTileRows, 'notok') : [];
     const near = risk.filter(r => r.ev.singleBlocker).length;
     const weakness = sadinOn ? SadinView.getHotspotsSummary.call(this, m.list, { ...this.state.sadin, subject: 'all', teacher: 'all' }) : null;
     const completion = m.bagrutOn ? this.filterByChip(m.bench.rows, 'completion').filter(r => r.ev.tier !== 0 && r.ev.tier !== 5 && this.trackOf(r.t) !== Config.SPECIAL_ED) : [];
@@ -196,7 +201,7 @@
       : !counted.length ? 'אין חניכים ללא חנ״מ ומסלול 12 שנות לימוד לחישוב המדד.'
       : completion.length ? `טיפול בהם עשוי להעלות את ${measure} מ-${current}% ל-${projected}% · ללא חנ״מ ומסלול 12 שנות לימוד`
       : `${measure}: ${current}% · ללא חנ״מ ומסלול 12 שנות לימוד`;
-    const pins = this.filterByChip(m.rows, 'pinned');
+    const pins = this.filterByChip(bagrutTileRows, 'pinned');
     const studentFocusText = (t, ev) => ev.tier === 5 ? 'מסלול 12 שנות לימוד' :
       !m.coverage.get(t.gradeKey)?.hasBagrut ? 'אין נתוני בגרות לשכבה' :
       (this.tierBased(ev) ? ev.blockers.filter(b => !b.info).map(b => b.text) : ev.paceInfo.focus.map(item => item.text))[0] || 'לא אותרו חסמים';
@@ -205,7 +210,7 @@
       const tag = pinned ? focus : (ev.singleBlocker ? 'חסם יחיד' : focus);
       return `<li class="ov-stu-pill">${pinned ? '<span class="ov-task-star" aria-hidden="true">★</span>' : ''}<button type="button" class="ov-task-link" data-act="openProfile" data-tz="${E(t.tz)}">${E(t.name)}</button><span class="ov-stu-cls">${E(Config.classLabel(t.classKey))}</span><span class="ov-task-truncate ov-stu-focus" title="${E(focus)}">${E(tag)}</span></li>`;
     };
-    const closestBagrut = bagrutOn && !pins.length ? [...risk].sort((a, b) =>
+    const closestBagrut = bagrutTileReady && !pins.length ? [...risk].sort((a, b) =>
       (b.ev.singleBlocker ? 1 : 0) - (a.ev.singleBlocker ? 1 : 0) ||
       (a.ev.tier === 3 ? 0 : 1) - (b.ev.tier === 3 ? 0 : 1) ||
       (a.ev.blockers ? a.ev.blockers.filter(x => !x.info).length : 9) - (b.ev.blockers ? b.ev.blockers.filter(x => !x.info).length : 9) ||
@@ -216,7 +221,12 @@
     const bagrutPondList = pins.length
       ? pins.slice(0, 3).map(r => renderStuPill(r, true)).join('')
       : closestBagrut.map(r => renderStuPill(r, false)).join('');
-    const bagrutPondEmpty = !bagrutOn ? 'אין נתוני בגרות זמינים' : 'כל החניכים במסלול תקין';
+    const bagrutPondEmpty = !bagrutTileReady ? 'אין נתוני בגרות זמינים' : 'כל החניכים במסלול תקין';
+    const bagrutCardAttrs = `data-go="bagrut" data-chip="notok" data-scope="${bagrutFallback12 ? '12' : 'all'}"`;
+    const bagrutLabel = bagrutFallback12 ? 'מעקב יומיומי · שכבת י״ב' : 'מעקב יומיומי';
+    const bagrutDetail = bagrutTileReady
+      ? `${bagrutFallback12 ? 'שכבת י״ב · ' : ''}${near} קרובים לסף`
+      : 'לא ניתן לקבוע — חסר קובץ בגרות לשכבה';
 
     const anomalyBySubject = new Map();
     if (groupsOn) {
@@ -290,12 +300,12 @@
           ${card('data-go="groups" data-view="anomalies"', 'ov-domain-groups', 'שיבוצים', 'שיבוצים לתיקון', `${am.studentsCount} חניכים`,
             groupsOn ? `<span class="ov-task-chips"><span>חוסר ${am.byCategory.missing}</span><span>כפילות ${am.byCategory.duplicate}</span><span>חשודים ${am.byCategory.suspect}</span></span>` : 'לא ניתן לקבוע — חסר קובץ קבוצות לשכבה', groupsOn,
             `<div class="ov-pond-box"><div class="ov-pond-head"><h4>מוקדי שיבוץ בולטים</h4><span class="ov-pond-count">${topGroupAnomalies.length}</span></div><ul class="ov-task-list">${groupAnomalyList || `<li class="ov-empty-pill">${groupsOn ? 'לא נמצאו חריגות שיבוץ בסינון הנוכחי' : 'אין נתוני קבוצות זמינים'}</li>`}</ul></div>`, 'לתיקון שיבוצים')}
-          ${card('data-go="bagrut" data-chip="notok" data-scope="all"', 'ov-domain-bagrut', 'מעקב יומיומי', 'זכאות לבגרות', `${risk.length} חניכים בסיכון`,
-            bagrutOn ? `${near} קרובים לסף` : 'לא ניתן לקבוע — חסר קובץ בגרות לשכבה', bagrutOn,
-            `<div class="ov-pond-box"><div class="ov-pond-head"><h4>${bagrutPondTitle}</h4><span class="ov-pond-count">${bagrutPondCount}</span></div><ul class="ov-task-list">${bagrutPondList || `<li class="ov-empty-pill">${bagrutPondEmpty}</li>`}</ul>${pins.length > 3 ? `<p class="ov-task-note">ועוד ${pins.length - 3} חניכים במעקב צמוד</p>` : ''}</div>`, 'למעקב הזכאות')}
           ${card('data-go="sadin" data-strip="all"', 'ov-domain-weakness', 'מבט שכבתי', 'מוקדי חולשה', `${weakness ? weakness.riskStudentsCount : 0} חניכים בסיכון`,
             weaknessDetail, sadinOn,
             `<div class="ov-pond-box"><div class="ov-pond-head"><h4>מוקדים בוערים</h4><span class="ov-pond-count">${weakness ? weakness.hotspotsCount : 0}</span></div><ul class="ov-task-list">${hotspotList || `<li class="ov-empty-pill">${sadinOn ? 'לא נמצאו מוקדים בסיכון' : 'אין נתוני מוקדים זמינים'}</li>`}</ul></div>`, 'למבט השכבתי')}
+          ${card(bagrutCardAttrs, 'ov-domain-bagrut', bagrutLabel, 'זכאות לבגרות', `${risk.length} חניכים בסיכון`,
+            bagrutDetail, bagrutTileReady,
+            `<div class="ov-pond-box"><div class="ov-pond-head"><h4>${bagrutPondTitle}</h4><span class="ov-pond-count">${bagrutPondCount}</span></div><ul class="ov-task-list">${bagrutPondList || `<li class="ov-empty-pill">${bagrutPondEmpty}</li>`}</ul>${pins.length > 3 ? `<p class="ov-task-note">ועוד ${pins.length - 3} חניכים במעקב צמוד</p>` : ''}</div>`, 'למעקב הזכאות')}
         </div>
       </div>`);
   },

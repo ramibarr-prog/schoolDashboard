@@ -1374,9 +1374,9 @@ window.fetch = (input, options) => {
         const cards = [...$id('overview-body').querySelectorAll('button.ov-card')];
         const model = app.overviewModel();
         const expectedRisk = app.filterByChip(model.rows, 'notok').map(r => r.t.tz).sort();
-        app.acts.ovGo.call(app, cards[1]);
+        app.acts.ovGo.call(app, cards[2]);
         same(tzsIn($id('bagrut-table')), expectedRisk, 'Eligibility task opens exactly its risk population');
-        same(parseInt(cards[1].querySelector('.ov-value').textContent, 10), expectedRisk.length, 'Eligibility task count matches destination');
+        same(parseInt(cards[2].querySelector('.ov-value').textContent, 10), expectedRisk.length, 'Eligibility task count matches destination');
         same(model.bench.rows.map(r => r.t.tz).sort(), everyone.filter(t => t.gradeKey === 'יב').map(t => t.tz).sort(), 'Benchmark retains the grade-12 population');
 
         app.renderOverviewPanel();
@@ -1901,14 +1901,17 @@ window.fetch = (input, options) => {
             hasSummary(app.sadinSummary(multipleRows), list.length, `${label}/multiple`);
 
             app.renderOverviewPanel();
-            const risk = app.filterByChip(m.rows, 'notok').map(r => r.t.tz).sort();
+            const bagrutCard = cards()[2];
             const bagrutReady = [...new Set(list.map(t => t.gradeKey))].every(g => SignalEngine.prerequisitesFor(g).hasBagrut);
-            if (bagrutReady) same(parseInt(value(cards()[1]), 10), risk.length, `${label}: eligibility risk count`);
-            else check(cards()[1].textContent.includes('לא ניתן לקבוע'), `${label}: incomplete bagrut shown as unknown`);
-            app.acts.ovGo.call(app, cards()[1]);
+            const grade12Rows = m.rows.filter(r => r.t.gradeKey === 'יב');
+            const fallback12 = !bagrutReady && grade === 'all' && homeroom === 'all' && Store.loaded.bagrut && SignalEngine.prerequisitesFor('יב').hasBagrut && grade12Rows.length > 0;
+            const risk = app.filterByChip(fallback12 ? grade12Rows : m.rows, 'notok').map(r => r.t.tz).sort();
+            if (bagrutReady || fallback12) same(parseInt(value(bagrutCard), 10), risk.length, `${label}: eligibility risk count`);
+            else check(bagrutCard.textContent.includes('לא ניתן לקבוע'), `${label}: incomplete bagrut shown as unknown`);
+            app.acts.ovGo.call(app, bagrutCard);
             same(tzsIn($id('bagrut-table')), risk, `${label}: eligibility risk destination ID set`);
             app.renderOverviewPanel();
-            const earlyCard = cards()[2];
+            const earlyCard = cards()[1];
             const weakness = SadinView.getHotspotsSummary.call(app, list, { ...app.state.sadin, subject: 'all', teacher: 'all' });
             checkWeaknessCard(earlyCard, weakness, label);
             app.acts.ovGo.call(app, earlyCard);
@@ -1981,11 +1984,11 @@ window.fetch = (input, options) => {
       same(weakness.riskStudentTzs.slice().sort(), [T(1), T(2), T(5), T(6)], 'Weakness model default (1+ fail, 0+ missed): social threshold, routine exclusion and twelve-year student');
       app.renderOverviewPanel();
       const cards = [...$id('overview-body').querySelectorAll('button.ov-card')];
-      same(cards.map(c => c.dataset.go), ['groups', 'bagrut', 'sadin'], 'Exactly three tasks in priority order');
-      checkWeaknessCard(cards[2], weakness, 'Three-task board');
+      same(cards.map(c => c.dataset.go), ['groups', 'sadin', 'bagrut'], 'Exactly three tasks in priority order');
+      checkWeaknessCard(cards[1], weakness, 'Three-task board');
       Object.assign(app.state.sadin, { mode: 'full', subject: 'חינוך', teacher: 'מורה בדיקה', strip: 'fail' });
       Object.assign(app.state.filters, { track: 'אתגר', q: T(4) });
-      app.acts.ovGo.call(app, cards[2]);
+      app.acts.ovGo.call(app, cards[1]);
       same([app.state.sadin.mode, app.state.sadin.subject, app.state.sadin.teacher, app.state.sadin.strip], ['early', 'all', 'all', 'all'], 'Navigation resets stale local controls');
       checkWeaknessDestination(app, weakness, 'Three-task board');
       app.state.sadin.weakRiskRules = { minFails: 2, minMissed: 0 };

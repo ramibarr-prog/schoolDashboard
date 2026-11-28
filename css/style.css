@@ -470,18 +470,18 @@ body.sadin-active.sadin-weak-active #localControls { display: none; }
 #overview-body .ov-domain-groups .ov-task-action { background: #CFE5E4; color: #17494D; }
 #overview-body .ov-domain-groups .ov-task-action:hover:not(:disabled) { background: #BDDAD8; }
 
-/* עולם 2: זכאות לבגרות — דבש-ענבר חמים */
+/* עולם 3: זכאות לבגרות — שזיף-לבנדר מאובק (Dusty Plum) */
 #overview-body .ov-task.ov-domain-bagrut {
-  background: linear-gradient(155deg, #FDF8EC 0%, #F8ECCF 100%);
-  box-shadow: 0 14px 32px rgba(138, 83, 11, .095);
+  background: linear-gradient(155deg, #F6F1F7 0%, #ECE2F0 100%);
+  box-shadow: 0 14px 32px rgba(99, 66, 107, .095);
 }
-#overview-body .ov-domain-bagrut .ov-label { background: rgba(255, 255, 255, .82); color: #8A530B; }
+#overview-body .ov-domain-bagrut .ov-label { background: #E7DAEC; color: #56375E; }
 #overview-body .ov-domain-bagrut .ov-task-title,
-#overview-body .ov-domain-bagrut .ov-value { color: #8A530B; }
-#overview-body .ov-domain-bagrut .ov-pond-head h4 { color: #784708; }
-#overview-body .ov-domain-bagrut .ov-pond-count { background: rgba(138, 83, 11, .13); color: #8A530B; }
-#overview-body .ov-domain-bagrut .ov-task-action { background: #F1DCAB; color: #6E4006; }
-#overview-body .ov-domain-bagrut .ov-task-action:hover:not(:disabled) { background: #E9CD8E; }
+#overview-body .ov-domain-bagrut .ov-value { color: #63426B; }
+#overview-body .ov-domain-bagrut .ov-pond-head h4 { color: #56375E; }
+#overview-body .ov-domain-bagrut .ov-pond-count { background: #E8DCF0; color: #56375E; }
+#overview-body .ov-domain-bagrut .ov-task-action { background: #E4D5EA; color: #4E3156; }
+#overview-body .ov-domain-bagrut .ov-task-action:hover:not(:disabled) { background: #D9C5E2; }
 
 /* עולם 3: מוקדי חולשה — טרקוטה-אפרסק חי */
 #overview-body .ov-task.ov-domain-weakness {
@@ -551,23 +551,23 @@ body.sadin-active.sadin-weak-active #localControls { display: none; }
   background: #C2DFDD; color: #164448; font-size: .73rem; font-weight: 800; font-variant-numeric: tabular-nums;
 }
 
-/* חלוקי חניכים בזכאות לבגרות (דבש-ענבר) */
+/* חלוקי חניכים בזכאות לבגרות (שזיף-לבנדר רך) */
 #overview-body .ov-stu-pill {
   display: flex; align-items: center; gap: .38rem; min-width: 0;
   padding: .52rem .76rem; border: none; border-radius: 16px;
-  background: linear-gradient(145deg, #FEF8E8 0%, #F9E9C2 100%);
-  box-shadow: 0 3px 10px rgba(138, 83, 11, .065);
-  transition: transform .14s ease, box-shadow .14s ease;
+  background: #FAF7FB;
+  box-shadow: 0 3px 10px rgba(99, 66, 107, .065);
+  transition: transform .14s ease, box-shadow .14s ease, background .14s ease;
 }
-#overview-body .ov-stu-pill:hover { transform: translateY(-1px); box-shadow: 0 7px 16px rgba(138, 83, 11, .12); }
-#overview-body .ov-task-star { color: #C98216; flex-shrink: 0; }
-#overview-body .ov-task-link { flex-shrink: 0; color: #6E4006; font-weight: 700; text-align: right; text-decoration: none; }
+#overview-body .ov-stu-pill:hover { transform: translateY(-1px); background: #F0E6F4; box-shadow: 0 7px 16px rgba(99, 66, 107, .12); }
+#overview-body .ov-task-star { color: #8A5B96; flex-shrink: 0; }
+#overview-body .ov-task-link { flex-shrink: 0; color: #4E3156; font-weight: 700; text-align: right; text-decoration: none; }
 #overview-body .ov-task-link:hover { text-decoration: underline; }
 #overview-body .ov-stu-cls {
   flex-shrink: 0; padding: .08rem .46rem; border-radius: 999px;
-  background: rgba(138, 83, 11, .12); color: #784708; font-size: .7rem; font-weight: 700;
+  background: #E8DCF0; color: #56375E; font-size: .7rem; font-weight: 700;
 }
-#overview-body .ov-task-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .74rem; color: #7C5B2C; }
+#overview-body .ov-task-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .74rem; color: #6E5475; }
 
 /* חלוקי מוקדי חולשה (טרקוטה-אפרסק עשיר) */
 #overview-body .ov-hotspot {
