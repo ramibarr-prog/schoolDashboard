@@ -365,7 +365,7 @@
       (m.sadin.length ? ` · ציונים בסדין ב: ${m.sadin.map(groupTxt).join(', ')}` : '');
     const card = g => {
       const comp = g.composition.map(c => `<bdi dir="rtl">${E(Config.classLabel(c.classKey))}</bdi> (${c.n})`).join(', ');
-      const roster = g.members.map(x => `<li class="${x.sameRoom ? 'ti-same' : ''} ${x.self ? 'font-bold' : ''}">${E(x.t.name)} <span class="text-slate-500"><bdi dir="rtl">${E(Config.classLabel(x.t.classKey))}</bdi></span>${x.self ? ' (החניך)' : ''}${x.diag.length ? ` ${x.diag[0].kind === 'sadin-other' ? UI.signalBadge('data.sadin_not_enrolled', x.diag[0].text) : `<span class="an-k an-k-suspect">${E(x.diag[0].text)}</span>`}` : ''}</li>`).join('');
+      const roster = g.members.map(x => `<li class="${x.sameRoom ? 'ti-same' : ''} ${x.self ? 'font-bold' : ''}">${E(x.t.name)} <span class="text-slate-500"><bdi dir="rtl">${E(Config.classLabel(x.t.classKey))}</bdi></span>${x.self ? ' (החניך)' : ''}</li>`).join('');
       return `<article class="ti-card ${g.enrolled ? 'is-current' : ''}">
         <div class="flex flex-wrap items-start justify-between gap-2">
           <div class="min-w-0">
@@ -378,10 +378,8 @@
           <div class="text-sm font-semibold text-[#355747] whitespace-nowrap">${g.total} חניכים</div>
         </div>
         ${comp ? `<div class="text-xs text-slate-600 mt-1.5">הרכב: ${comp}</div>` : ''}
-        <div class="flex flex-wrap items-start justify-between gap-2 mt-2">
-          <details class="ti-roster grow"><summary>רשימת חניכים בקבוצה</summary><ul class="mt-1 grid grid-cols-1 sm:grid-cols-2 gap-x-4 text-xs leading-5">${roster || '<li class="text-slate-500">אין חניכים</li>'}</ul></details>
-          <button type="button" class="btn btn-ghost btn-sm" data-act="inspectOpenGroup" data-id="${E(g.groupId)}">פתח בסייר הקבוצות</button>
-        </div></article>`;
+        <details class="ti-roster mt-2"><summary>רשימת חניכים בקבוצה</summary><ul class="mt-1 grid grid-cols-1 sm:grid-cols-2 gap-x-4 text-xs leading-5">${roster || '<li class="text-slate-500">אין חניכים</li>'}</ul></details>
+      </article>`;
     };
     const others = m.otherGrades.length ? `<details class="mt-3"><summary class="cursor-pointer font-semibold text-[#355747]">${m.isMajor ? 'קבוצות מגמה' : 'קבוצות במקצוע'} בשכבות אחרות (${m.otherGrades.length})</summary><div class="space-y-2 mt-2">${m.otherGrades.map(card).join('')}</div></details>` : '';
     this.openModal(`
