@@ -201,23 +201,32 @@
       const focus = ev.tier === 5 ? 'מסלול 12 שנות לימוד' :
         !m.coverage.get(t.gradeKey)?.hasBagrut ? 'אין נתוני בגרות לשכבה' :
         (this.tierBased(ev) ? ev.blockers.filter(b => !b.info).map(b => b.text) : ev.paceInfo.focus.map(item => item.text))[0] || 'לא אותרו חסמים';
-      return `<li><span class="ov-task-star" aria-hidden="true">★</span><button type="button" class="ov-task-link" data-act="openProfile" data-tz="${E(t.tz)}">${E(t.name)}</button><span>${E(Config.classLabel(t.classKey))}</span><span class="ov-task-truncate" title="${E(focus)}">${E(focus)}</span></li>`;
+      const tone = ev.tier >= 4 ? 'is-hot' : ev.tier === 3 ? 'is-watch' : 'is-calm';
+      return `<li class="ov-stu-pill ${tone}"><span class="ov-task-star" aria-hidden="true">★</span><button type="button" class="ov-task-link" data-act="openProfile" data-tz="${E(t.tz)}">${E(t.name)}</button><span class="ov-stu-cls">${E(Config.classLabel(t.classKey))}</span><span class="ov-task-truncate ov-stu-focus" title="${E(focus)}">${E(focus)}</span></li>`;
     }).join('');
     const hotspotList = (weakness ? weakness.hotspots : []).map(c => {
       const tone = c.students.length < 3 ? 'is-watch' : c.rate >= 30 ? 'is-hot' : 'is-watch';
-      return `<li><button type="button" class="ov-hotspot ${tone}" data-act="ovHotspot" data-class="${E(c.cls)}" data-subject="${E(c.subject)}"><span>${E(c.subject)} · ${E(Config.classLabel(c.cls))}</span><strong>${c.students.length < 3 ? `${c.risk}/${c.students.length} · מדגם קטן` : `${Math.round(c.rate)}% בסיכון`}</strong></button></li>`;
+      return `<li><button type="button" class="ov-hotspot ${tone}" data-act="ovHotspot" data-class="${E(c.cls)}" data-subject="${E(c.subject)}"><span class="ov-hotspot-name">${E(c.subject)} · ${E(Config.classLabel(c.cls))}</span><strong class="ov-hotspot-pill">${c.students.length < 3 ? `${c.risk}/${c.students.length} · מדגם קטן` : `${Math.round(c.rate)}% בסיכון`}</strong></button></li>`;
     }).join('');
     const weaknessDetail = weakness
       ? `${weakness.riskClassesCount} מתוך ${weakness.totalClassesCount} כיתות בסיכון · ${weakness.hotspotsCount} מוקדים בוערים${!sadinComplete ? ' · נתוני ציונים חלקיים' : ''}${!groupsOn || weakness.model.uncertain ? ' · החמצות ללא שיבוץ מאומת אינן נספרות' : ''}`
       : 'לא ניתן לקבוע — חסר קובץ ציונים שוטפים לשכבה';
-    const card = (attrs, label, title, value, detail, ready, body, action) => `<section class="card ov-task">
+    const taskTone = (ready, count, hotAt) => !ready ? 'is-calm' : count >= hotAt ? 'is-hot' : count > 0 ? 'is-warm' : 'is-calm';
+    const groupsTone = taskTone(groupsOn, am.studentsCount, 10);
+    const bagrutTone = taskTone(bagrutOn, risk.length, 8);
+    const weakTone = taskTone(sadinOn, weakness ? weakness.riskStudentsCount : 0, 8);
+    const card = (attrs, tone, label, title, value, detail, ready, body, action) => `<section class="card ov-task ${tone}">
       <button type="button" class="ov-card" data-act="ovGo" ${attrs}>
-        <span class="ov-label">${label}</span><strong class="ov-task-title">${title}</strong>
+        <div class="ov-card-top">
+          <span class="ov-label">${label}</span>
+          <span class="ov-card-arrow" aria-hidden="true">←</span>
+        </div>
+        <strong class="ov-task-title">${title}</strong>
         ${ready ? `<span class="ov-value">${value}</span>` : ''}
         <span class="ov-sub">${detail}</span>
       </button>
       <div class="ov-task-body">${body}</div>
-      <button type="button" class="btn btn-primary ov-task-action" data-act="ovGo" ${attrs}>${action}</button>
+      <button type="button" class="btn btn-primary ov-task-action" data-act="ovGo" ${attrs}><span>${action}</span><span class="ov-action-arrow" aria-hidden="true">←</span></button>
     </section>`;
     const quality = [];
     if (m.signals.some(s => s.dataQuality.some(flag => flag.id === 'data.manual_review'))) quality.push('שאלונים זרים או פטורים');
@@ -230,21 +239,27 @@
         <header class="ov-dashboard-head"><div><h2>היום</h2><span class="ov-dashboard-scope">משימות לטיפול · ${E(scope)}</span></div>
           ${quality.length ? `<button type="button" class="ov-dashboard-quality" data-act="openDataQuality" title="${E(quality.join(' · '))}" aria-label="${E(`איכות נתונים: ${quality.join(' · ')}`)}">${quality.length} לבדיקה</button>` : ''}</header>
         <section class="ov-opportunity" aria-label="${m.bench.pace ? 'הזדמנות לחזרה לקצב' : 'הזדמנות להרמת הזכאות'}">
-          <div><span class="ov-opportunity-label">${m.bench.pace ? 'הזדמנות מהירה לחזרה לקצב' : 'הזדמנות מהירה להרמת הזכאות'} · ${E(m.bench.label)}</span>
-            <h3>${E(bannerTitle)}</h3><p>${E(bannerDetail)}</p></div>
-          <div class="ov-opportunity-actions"><button type="button" class="btn ov-opportunity-primary" data-act="ovCompletion" data-scope="${E(m.bench.scope)}">לחניכים להשלמה</button>
+          <div class="ov-opportunity-copy">
+            <div class="ov-opportunity-tags">
+              <span class="ov-opportunity-label">${m.bench.pace ? 'הזדמנות מהירה לחזרה לקצב' : 'הזדמנות מהירה להרמת הזכאות'} · ${E(m.bench.label)}</span>
+              <span class="ov-opportunity-scope">${E(scope)}</span>
+            </div>
+            <h3>${E(bannerTitle)}</h3>
+            <p>${E(bannerDetail)}</p>
+          </div>
+          <div class="ov-opportunity-actions"><button type="button" class="btn ov-opportunity-primary" data-act="ovCompletion" data-scope="${E(m.bench.scope)}">לחניכים להשלמה ←</button>
             <button type="button" class="btn ov-opportunity-secondary" data-act="ovCompletion" data-scope="${E(m.bench.scope)}" data-simulation="true">סימולציית מה-אם</button></div>
         </section>
         <div class="ov-task-grid">
-          ${card('data-go="groups" data-view="anomalies"', 'שיבוצים', 'שיבוצים לתיקון', `${am.studentsCount} חניכים`,
+          ${card('data-go="groups" data-view="anomalies"', groupsTone, 'שיבוצים', 'שיבוצים לתיקון', `${am.studentsCount} חניכים`,
             groupsOn ? `<span class="ov-task-chips"><span>חוסר ${am.byCategory.missing}</span><span>כפילות ${am.byCategory.duplicate}</span><span>חשודים ${am.byCategory.suspect}</span></span>` : 'לא ניתן לקבוע — חסר קובץ קבוצות לשכבה', groupsOn,
-            '<p class="ov-task-note">חוסר לפי סף שיבוץ כיתתי.</p>', 'לתיקון שיבוצים')}
-          ${card('data-go="bagrut" data-chip="notok" data-scope="all"', 'מעקב יומיומי', 'זכאות לבגרות', `${risk.length} חניכים בסיכון`,
+            '<div class="ov-pond-box"><p class="ov-task-note">חוסר לפי סף שיבוץ כיתתי · כניסה ישירה ללוח התיקונים לפי קטגוריה.</p></div>', 'לתיקון שיבוצים')}
+          ${card('data-go="bagrut" data-chip="notok" data-scope="all"', bagrutTone, 'מעקב יומיומי', 'זכאות לבגרות', `${risk.length} חניכים בסיכון`,
             bagrutOn ? `${near} קרובים לסף` : 'לא ניתן לקבוע — חסר קובץ בגרות לשכבה', bagrutOn,
-            `<h4>במעקב צמוד</h4><ul class="ov-task-list">${pinnedList || '<li>אין חניכים נעוצים בסינון הנוכחי</li>'}</ul>${pins.length > 3 ? `<p class="ov-task-note">ועוד ${pins.length - 3} חניכים</p>` : ''}`, 'למעקב הזכאות')}
-          ${card('data-go="sadin" data-strip="all"', 'מבט שכבתי', 'מוקדי חולשה', `${weakness ? weakness.riskStudentsCount : 0} חניכים בסיכון`,
+            `<div class="ov-pond-box"><div class="ov-pond-head"><h4>חניכים בתשומת לב</h4><span class="ov-pond-count">${pins.length}</span></div><ul class="ov-task-list">${pinnedList || '<li class="ov-empty-pill">אין חניכים נעוצים בסינון הנוכחי</li>'}</ul>${pins.length > 3 ? `<p class="ov-task-note">ועוד ${pins.length - 3} חניכים במעקב צמוד</p>` : ''}</div>`, 'למעקב הזכאות')}
+          ${card('data-go="sadin" data-strip="all"', weakTone, 'מבט שכבתי', 'מוקדי חולשה', `${weakness ? weakness.riskStudentsCount : 0} חניכים בסיכון`,
             weaknessDetail, sadinOn,
-            `<ul class="ov-task-list">${hotspotList || `<li>${sadinOn ? 'לא נמצאו מוקדים בסיכון' : 'אין נתוני מוקדים זמינים'}</li>`}</ul>`, 'למבט השכבתי')}
+            `<div class="ov-pond-box"><div class="ov-pond-head"><h4>מוקדים בוערים</h4><span class="ov-pond-count">${weakness ? weakness.hotspotsCount : 0}</span></div><ul class="ov-task-list">${hotspotList || `<li class="ov-empty-pill">${sadinOn ? 'לא נמצאו מוקדים בסיכון' : 'אין נתוני מוקדים זמינים'}</li>`}</ul></div>`, 'למבט השכבתי')}
         </div>
       </div>`);
   },
