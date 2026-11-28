@@ -303,27 +303,13 @@
     ).join('');
     const bagrutPondEmpty = !bagrutTileReady ? 'אין נתוני בגרות זמינים' : 'כל השאלונים החיצוניים בליבה הוגשו';
 
-    const anomalyBySubject = new Map();
-    if (groupsOn) {
-      am.rows.forEach(r => {
-        const key = r.subject || GroupAnalyzer.ANOMALY_LABEL[r.kind] || 'חריגת שיבוץ';
-        const e = anomalyBySubject.get(key) || { subject: key, tzs: new Set(), cats: { missing: 0, missing_major: 0, duplicate: 0, suspect: 0 } };
-        e.tzs.add(r.tz);
-        if (e.cats[r.category] != null) e.cats[r.category]++;
-        anomalyBySubject.set(key, e);
-      });
-    }
-    const catLabel = { missing: 'חוסר', missing_major: 'מגמה', duplicate: 'כפילות', suspect: 'חשודים' };
-    const topGroupAnomalies = [...anomalyBySubject.values()]
-      .map(e => {
-        const topCat = Object.entries(e.cats).sort((a, b) => b[1] - a[1])[0][0];
-        return { subject: e.subject, count: e.tzs.size, topCat };
-      })
-      .sort((a, b) => b.count - a.count || natural(a.subject, b.subject))
-      .slice(0, 3);
-    const groupAnomalyBadge = `${anomalyBySubject.size} ${anomalyBySubject.size === 1 ? 'מוקד' : 'מוקדים'}`;
-    const groupAnomalyList = topGroupAnomalies.map(item =>
-      `<li><button type="button" class="ov-domain-pill ov-pill-groups" data-act="ovGo" data-go="groups" data-view="anomalies" data-cat="${E(item.topCat)}" data-subject="${E(item.subject)}"><span class="ov-pill-main">${E(item.subject)}<small class="ov-pill-sub">${catLabel[item.topCat]}</small></span><strong class="ov-pill-badge">${item.count} ${item.count === 1 ? 'חניך' : 'חניכים'}</strong></button></li>`
+    const catLabel = { missing: 'חוסר', missing_major: 'ללא מגמה', duplicate: 'כפילות', suspect: 'חשודים' };
+    const groupHotspots = groupsOn && window.GroupsView && GroupsView.topAnomalyHotspots
+      ? GroupsView.topAnomalyHotspots(am, 3)
+      : { total: 0, items: [] };
+    const groupAnomalyBadge = `${groupHotspots.total} ${groupHotspots.total === 1 ? 'מוקד' : 'מוקדים'}`;
+    const groupAnomalyList = groupHotspots.items.map(item =>
+      `<li><button type="button" class="ov-domain-pill ov-pill-groups" data-act="ovGo" data-go="groups" data-view="anomalies" data-cat="${E(item.category)}" data-subject="${E(item.subject)}"><span class="ov-pill-main">${E(item.subject || catLabel[item.category])}<small class="ov-pill-sub">${catLabel[item.category]}</small></span><strong class="ov-pill-badge">${item.count} ${item.count === 1 ? 'חניך' : 'חניכים'}</strong></button></li>`
     ).join('');
 
     const hotspotList = (recentWeak ? recentWeak.topSubjects : []).map(s =>

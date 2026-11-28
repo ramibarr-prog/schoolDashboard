@@ -41,6 +41,25 @@
     return { ready, rows, total: rows.length, studentsCount: byTrainee.size, byCategory, byTrainee, hiddenRoutineCount, outside: source.outside };
   },
 
+  /** מקור אמת יחיד למוקדי שיבוץ בולטים לפי הצמד המדויק (קטגוריית טאב, מקצוע) */
+  topAnomalyHotspots(am, limit = 3) {
+    const validCats = ['missing', 'missing_major', 'duplicate', 'suspect'];
+    const byPair = new Map();
+    (am && am.rows ? am.rows : []).forEach(r => {
+      if (!validCats.includes(r.category)) return;
+      const subject = r.subject || '';
+      const key = `${r.category}::${subject}`;
+      let e = byPair.get(key);
+      if (!e) { e = { category: r.category, subject, tzs: new Set(), rowsCount: 0 }; byPair.set(key, e); }
+      e.tzs.add(r.tz);
+      e.rowsCount++;
+    });
+    const all = [...byPair.values()]
+      .map(e => ({ category: e.category, subject: e.subject, count: e.tzs.size, rowsCount: e.rowsCount }))
+      .sort((a, b) => b.count - a.count || b.rowsCount - a.rowsCount || natural(a.subject, b.subject) || natural(a.category, b.category));
+    return { total: all.length, items: all.slice(0, limit), all };
+  },
+
   groupSubjectChange(value) {
     const st = this.state.groups;
     st.subjectKey = value;

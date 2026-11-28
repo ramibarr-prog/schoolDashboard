@@ -1382,6 +1382,16 @@ window.fetch = (input, options) => {
         app.renderOverviewPanel();
         const placement = $id('overview-body').querySelector('.ov-card[data-go="groups"]');
         const students = parseInt(placement.querySelector('.ov-value').textContent, 10);
+        const firstGroupPill = $id('overview-body').querySelector('.ov-pill-groups');
+        if (firstGroupPill) {
+          const pillCount = parseInt(firstGroupPill.querySelector('.ov-pill-badge').textContent, 10);
+          const expectedIds = [...new Set(model.anomaliesModel.rows.filter(r => r.category === firstGroupPill.dataset.cat && r.subject === firstGroupPill.dataset.subject).map(r => r.tz))].sort();
+          same(pillCount, expectedIds.length, 'Overview placement hotspot pill matches exact (category, subject) unique student count');
+          app.acts.ovGo.call(app, firstGroupPill);
+          same([app.state.anomalyCategoryFilter, app.state.anomalySubject], [firstGroupPill.dataset.cat, firstGroupPill.dataset.subject], 'Clicking placement hotspot selects exact category and subject in groupsView');
+          same(tzsIn($id('groups-table').querySelector('tbody')), expectedIds, 'Groups destination table renders exact unique students of clicked placement hotspot');
+          app.renderOverviewPanel();
+        }
         app.acts.ovGo.call(app, placement);
         same(students, model.anomaliesModel.studentsCount, 'Placement task matches the model unique students');
         checkPlacementCategories(app, model.anomaliesModel, 'Placement task destination');
@@ -1848,6 +1858,11 @@ window.fetch = (input, options) => {
               if (groupsReady) {
                 same(parseInt(value(cards()[0]), 10), am.studentsCount, `${label}: placement student count`);
                 check(cards()[0].textContent.includes(`חוסר ${am.byCategory.missing}`) && cards()[0].textContent.includes(`כפילות ${am.byCategory.duplicate}`) && cards()[0].textContent.includes(`חשודים ${am.byCategory.suspect}`), `${label}: placement details`);
+                [...$id('overview-body').querySelectorAll('.ov-pill-groups')].forEach(pill => {
+                  const shown = parseInt(pill.querySelector('.ov-pill-badge').textContent, 10);
+                  const expected = new Set(am.rows.filter(r => r.category === pill.dataset.cat && r.subject === pill.dataset.subject).map(r => r.tz)).size;
+                  same(shown, expected, `${label}: placement hotspot (${pill.dataset.cat}/${pill.dataset.subject}) matches groupsView unique students`);
+                });
               } else check(cards()[0].textContent.includes('לא ניתן לקבוע'), `${label}: incomplete groups shown as unknown`);
               app.renderGroupsPanel();
               if (groupsReady) {
