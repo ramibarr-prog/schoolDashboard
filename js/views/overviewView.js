@@ -284,8 +284,8 @@
             const key = `${s.id}::${code}`;
             let entry = questMap.get(key);
             if (!entry) {
-              const desc = s.variableUnits ? `(${code})` : `חיצוני (${code})`;
-              entry = { key, label: `${s.name} · ${desc}`, total: 0, submitted: 0 };
+              const label = s.variableUnits ? `${s.name} (${code})` : `${s.name} · חיצוני (${code})`;
+              entry = { key, label, total: 0, submitted: 0 };
               questMap.set(key, entry);
             }
             entry.total++;
@@ -299,7 +299,7 @@
       .filter(q => q.total > 0 && q.missing > 0)
       .sort((a, b) => a.pct - b.pct || b.missing - a.missing || natural(a.label, b.label));
     const bagrutQuestList = pendingQuests.slice(0, 3).map(q =>
-      `<li><button type="button" class="ov-quest-pill" data-act="ovGo" ${bagrutCardAttrs}><span class="ov-quest-name" title="${E(q.label)}">${E(q.label)}</span><strong class="ov-quest-pct">${q.pct}% ניגשו</strong></button></li>`
+      `<li class="ov-quest-pill"><span class="ov-quest-name" title="${E(q.label)}">${E(q.label)}</span><strong class="ov-quest-pct">${q.pct}% ניגשו</strong></li>`
     ).join('');
     const bagrutPondEmpty = !bagrutTileReady ? 'אין נתוני בגרות זמינים' : 'כל השאלונים החיצוניים בליבה הוגשו';
 
@@ -307,14 +307,13 @@
     if (groupsOn) {
       am.rows.forEach(r => {
         const key = r.subject || GroupAnalyzer.ANOMALY_LABEL[r.kind] || 'חריגת שיבוץ';
-        const e = anomalyBySubject.get(key) || { subject: key, tzs: new Set(), cats: { missing: 0, duplicate: 0, suspect: 0 } };
+        const e = anomalyBySubject.get(key) || { subject: key, tzs: new Set(), cats: { missing: 0, missing_major: 0, duplicate: 0, suspect: 0 } };
         e.tzs.add(r.tz);
-        const cat = r.category === 'missing_major' ? 'missing' : r.category;
-        if (e.cats[cat] != null) e.cats[cat]++;
+        if (e.cats[r.category] != null) e.cats[r.category]++;
         anomalyBySubject.set(key, e);
       });
     }
-    const catLabel = { missing: 'חוסר', duplicate: 'כפילות', suspect: 'חשודים' };
+    const catLabel = { missing: 'חוסר', missing_major: 'מגמה', duplicate: 'כפילות', suspect: 'חשודים' };
     const topGroupAnomalies = [...anomalyBySubject.values()]
       .map(e => {
         const topCat = Object.entries(e.cats).sort((a, b) => b[1] - a[1])[0][0];
@@ -322,12 +321,13 @@
       })
       .sort((a, b) => b.count - a.count || natural(a.subject, b.subject))
       .slice(0, 3);
+    const groupAnomalyBadge = `${anomalyBySubject.size} ${anomalyBySubject.size === 1 ? 'מוקד' : 'מוקדים'}`;
     const groupAnomalyList = topGroupAnomalies.map(item =>
-      `<li><button type="button" class="ov-domain-pill ov-pill-groups" data-act="ovGo" data-go="groups" data-view="anomalies"><span class="ov-pill-main">${E(item.subject)}<small class="ov-pill-sub">${catLabel[item.topCat]}</small></span><strong class="ov-pill-badge">${item.count} ${item.count === 1 ? 'חניך' : 'חניכים'}</strong></button></li>`
+      `<li><button type="button" class="ov-domain-pill ov-pill-groups" data-act="ovGo" data-go="groups" data-view="anomalies" data-cat="${E(item.topCat)}" data-subject="${E(item.subject)}"><span class="ov-pill-main">${E(item.subject)}<small class="ov-pill-sub">${catLabel[item.topCat]}</small></span><strong class="ov-pill-badge">${item.count} ${item.count === 1 ? 'חניך' : 'חניכים'}</strong></button></li>`
     ).join('');
 
     const hotspotList = (recentWeak ? recentWeak.topSubjects : []).map(s =>
-      `<li><button type="button" class="ov-hotspot is-hot" data-act="ovGo" data-go="sadin" data-strip="all" data-subject="${E(s.subject)}"><span class="ov-hotspot-name">${E(s.subject)}</span><strong class="ov-hotspot-pill">${s.studentsCount} ${s.studentsCount === 1 ? 'חניך' : 'חניכים'}</strong></button></li>`
+      `<li><button type="button" class="ov-hotspot is-hot" data-act="ovHotspot" data-subject="${E(s.subject)}"><span class="ov-hotspot-name">${E(s.subject)}</span><strong class="ov-hotspot-pill">${s.studentsCount} ${s.studentsCount === 1 ? 'חניך' : 'חניכים'}</strong></button></li>`
     ).join('');
     const weaknessDetail = sadinOn
       ? 'עם 2+ נכשלים בחודשיים האחרונים'
@@ -380,7 +380,7 @@
         <div class="ov-task-grid">
           ${card('data-go="groups" data-view="anomalies"', 'ov-domain-groups', 'שיבוצים', 'שיבוצים לתיקון', `${am.studentsCount} חניכים`,
             groupsOn ? `<span class="ov-task-chips"><span>חוסר ${am.byCategory.missing}</span><span>כפילות ${am.byCategory.duplicate}</span><span>חשודים ${am.byCategory.suspect}</span></span>` : 'לא ניתן לקבוע — חסר קובץ קבוצות לשכבה', groupsOn,
-            `<div class="ov-pond-box"><div class="ov-pond-head"><h4>מוקדי שיבוץ בולטים</h4><span class="ov-pond-count">${topGroupAnomalies.length}</span></div><ul class="ov-task-list">${groupAnomalyList || `<li class="ov-empty-pill">${groupsOn ? 'לא נמצאו חריגות שיבוץ בסינון הנוכחי' : 'אין נתוני קבוצות זמינים'}</li>`}</ul></div>`, 'לתיקון שיבוצים')}
+            `<div class="ov-pond-box"><div class="ov-pond-head"><h4>מוקדי שיבוץ בולטים</h4><span class="ov-pond-count">${groupAnomalyBadge}</span></div><ul class="ov-task-list">${groupAnomalyList || `<li class="ov-empty-pill">${groupsOn ? 'לא נמצאו חריגות שיבוץ בסינון הנוכחי' : 'אין נתוני קבוצות זמינים'}</li>`}</ul></div>`, 'לתיקון שיבוצים')}
           ${card('data-go="sadin" data-strip="all"', 'ov-domain-weakness', 'מבט שכבתי', 'מוקדי חולשה', `${recentWeak ? recentWeak.studentsCount : 0} חניכים`,
             weaknessDetail, sadinOn,
             `<div class="ov-pond-box"><div class="ov-pond-head"><h4>מקצועות בולטים</h4><span class="ov-pond-count">${weakSubjBadge}</span></div><ul class="ov-task-list">${hotspotList || `<li class="ov-empty-pill">${sadinOn ? 'לא אותרו חניכים עם 2+ נכשלים בחודשיים האחרונים' : 'אין נתוני ציונים שוטפים זמינים'}</li>`}</ul></div>`, 'למבט השכבתי')}

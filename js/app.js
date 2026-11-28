@@ -1588,7 +1588,11 @@ const App = {
       }
       if (go === 'groups') {
         Object.assign(this.state.groups, { subject: 'all', teacher: 'all' });
-        Object.assign(this.state, { groupsViewMode: view === 'explorer' ? 'explorer' : 'anomalies', anomalyCategoryFilter: 'all', anomalySubject: 'all' });
+        Object.assign(this.state, {
+          groupsViewMode: view === 'explorer' ? 'explorer' : 'anomalies',
+          anomalyCategoryFilter: el.dataset.cat || 'all',
+          anomalySubject: el.dataset.subject || 'all'
+        });
         this.dirty.add('groups');
       }
       this.showTab(go);
@@ -1614,6 +1618,7 @@ const App = {
         weakLens: hasSubject ? 'subjects' : 'classes',
         weakClassKey: el.dataset.class || '',
         weakSubjectKey: el.dataset.subject || '',
+        weakGroupKey: '',
         weakSubjectKind: 'all', weakStudentFilter: 'all', weakStudentTz: null,
         cell: { cls: el.dataset.class, subject: el.dataset.subject }
       });

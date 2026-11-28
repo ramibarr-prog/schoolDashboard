@@ -574,15 +574,14 @@ body.sadin-active.sadin-weak-active #localControls { display: none; }
 #overview-body .ov-hotspot.is-hot .ov-hotspot-pill { background: #F7D8C9; color: #8C3420; }
 #overview-body .ov-hotspot.is-watch .ov-hotspot-pill { background: #F9E8BE; color: #784A0A; }
 
-/* גלולות לבנות צפות — שאלוני ליבה שטרם הוגשו בזכאות לבגרות */
+/* גלולות לבנות סטטיות (לתצוגה בלבד) — שאלוני ליבה חיצוניים שטרם הוגשו בזכאות לבגרות */
 #overview-body .ov-quest-pill {
   display: flex; align-items: center; justify-content: space-between; gap: .45rem;
   width: 100%; padding: .46rem .72rem; border: none; border-radius: 14px;
-  background: #FFFFFF; color: #4E3156; font-size: .79rem; font-weight: 700; text-align: right; cursor: pointer;
+  background: #FFFFFF; color: #4E3156; font-size: .79rem; font-weight: 700; text-align: right;
+  cursor: default;
   box-shadow: 0 2px 8px rgba(90, 57, 99, .055);
-  transition: transform .14s ease, box-shadow .14s ease, background .14s ease;
 }
-#overview-body .ov-quest-pill:hover { transform: translateY(-1px); background: #FBF8FC; box-shadow: 0 6px 14px rgba(90, 57, 99, .11); }
 #overview-body .ov-quest-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #overview-body .ov-quest-pct {
   flex-shrink: 0; padding: .13rem .54rem; border-radius: 999px;
@@ -598,7 +597,7 @@ body.sadin-active.sadin-weak-active #localControls { display: none; }
 }
 #overview-body .ov-task-action:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 7px 16px rgba(34, 58, 42, .1); }
 #overview-body .ov-action-arrow { font-weight: 800; }
-#overview-body .ov-quest-pill:focus-visible, #overview-body .ov-hotspot:focus-visible, #overview-body .ov-domain-pill:focus-visible, #overview-body .ov-dashboard-quality:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
+#overview-body .ov-hotspot:focus-visible, #overview-body .ov-domain-pill:focus-visible, #overview-body .ov-dashboard-quality:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
 @media (max-width: 960px) {
   #overview-body .ov-opportunity-top { align-items: flex-start; flex-direction: column; }
   #overview-body .ov-task-grid { grid-template-columns: 1fr; }
