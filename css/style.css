@@ -513,15 +513,14 @@ body.sadin-active.sadin-weak-active #localControls { display: none; }
 }
 #overview-body .ov-task .ov-sub { color: var(--muted); font-size: .76rem; line-height: 1.38; }
 
-/* שורת תגיות פירוט נקייה והרמונית בשורה אחת בשיבוצים לתיקון */
+/* שורת תגיות פירוט נקייה והרמונית בשורה אחת בשיבוצים לתיקון (לתצוגה בלבד, ללא מצב נבחר) */
 #overview-body .ov-task-chips { display: flex; flex-wrap: nowrap; gap: .3rem; margin-top: .22rem; overflow: hidden; }
 #overview-body .ov-task-chips span {
   padding: .16rem .52rem; border-radius: 999px;
-  background: rgba(255, 255, 255, .72); color: #1C4E52;
+  background: rgba(255, 255, 255, .82); color: #1C4E52;
   font-size: .71rem; font-weight: 700; white-space: nowrap;
+  cursor: default;
 }
-#overview-body .ov-task-chips span:first-child { background: rgba(28, 78, 82, .11); color: #184448; }
-#overview-body .ov-task-chips span:nth-child(2) { background: rgba(255, 255, 255, .82); color: #2D6266; }
 
 /* כיס פנימי חלבי (rgba 255,255,255,.52) + גלולות לבנות צפות בתוך כל אריח */
 #overview-body .ov-task-body { flex: 1; min-width: 0; margin: .68rem 0; color: var(--muted); font-size: .78rem; display: flex; flex-direction: column; }
