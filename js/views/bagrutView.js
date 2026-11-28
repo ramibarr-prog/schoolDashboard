@@ -970,6 +970,43 @@
     this.changeGradeFilter('יב');
   },
 
+  eligibilitySummary(trainees, options = finalOptions) {
+    const list = (trainees || []).map(x => (x && x.t ? x.t : x)).filter(Boolean);
+    const signalMap = signalsFor(list.map(t => ({ t })), options);
+    const rows = list.map(t => ({ t, ev: signalMap.get(t.tz).ev }));
+    const rules = Config.rulesForGrade('יב');
+    const offsetCache = new WeakMap();
+    const offsetInfo = ev => {
+      if (offsetCache.has(ev)) return offsetCache.get(ev);
+      const failures = ev.gates[1] === 'off' ? [] : ev.subjects.filter(s => {
+        if (s.exempt || s.comps.some(c => !c.internal && (c.state === 'missing' || c.failed || c.blocked))) return false;
+        const missing = s.unresolved.concat(s.pending);
+        return (!missing.length && s.adj != null && Math.round(s.adj) < rules.passGrade) ||
+          (missing.length > 0 && missing.every(c => c.internal && !c.failed && !c.blocked) &&
+            s.reverse && s.reverse.required30 > 100) ||
+          (options.sim100 && missing.some(c => c.internal && (c.failed || c.blocked)));
+      });
+      const majorBlock = ev.blockers.find(b => b.gate === 2 && b.k === 'major-fail');
+      const failedMajor = majorBlock && ev.major.cands.find(c => majorBlock.text.includes(c.name));
+      if (failedMajor && !failures.some(s => s.id === failedMajor.coreId)) failures.push(failedMajor);
+      const single = failures.length === 1 ? failures[0] : null;
+      const applied = single && single.compApplied && !single.critical ? single : null;
+      const pending = applied && (ev.subjects.some(s => s !== applied && !s.exempt &&
+        s.unresolved.concat(s.pending).some(c => !c.failed && !c.blocked)) ||
+        ev.blockers.some(b => b.gate === 2 && ['major-missing', 'major-none'].includes(b.k)));
+      const complete = single && single.comps && !single.unresolved.length && !single.pending.length;
+      const rejected = failures.length > 1 || !!(single && (single.critical || !single.comps || (complete && !applied)));
+      const result = { failures, applied, pending, rejected };
+      offsetCache.set(ev, result);
+      return result;
+    };
+    const known = rows.filter(r => !noBagrutData(signalMap.get(r.t.tz), options) && r.ev.tier !== 0 && r.ev.tier !== 5 && this.trackOf(r.t) !== Config.SPECIAL_ED);
+    const eligible = ev => (ev.tier === 1 || ev.tier === 2) &&
+      (ev.manual || (!offsetInfo(ev).rejected && !offsetInfo(ev).pending));
+    const eligibleCount = known.filter(r => eligible(r.ev)).length;
+    return { known, eligibleCount, totalCount: known.length, eligible };
+  },
+
   renderBagrutWorklist() {
     const st = this.state.bagrut, roster = this.filtered().filter(t => t.gradeKey === 'יב');
     const workSort = st.workSort || (st.workSort = { key: null, dir: 'asc' });
@@ -1283,7 +1320,7 @@
   renderBagrutScope(info) {
     const box = $('bagrut-scope');
     if (!box) return;
-    const select = $('bagrutSubjectDrillSelect'), simulation = $('bagrutSimulation');
+    const select = $('bagrutSubjectDrillSelect');
     const localControls = $('localControls');
     const previousToolbar = localControls && localControls.querySelector(':scope > .bagrut-toolbar');
     if (previousToolbar) previousToolbar.remove();
@@ -1295,11 +1332,10 @@
       <div class="bagrut-title">${this.state.bagrut.targets ? '<button type="button" class="nav-back" data-act="bagrutTargets" aria-pressed="true">→ חזרה לזכאות</button>' : ''}<h1>זכאות לבגרות</h1><span class="bagrut-grade">${grade === 'all' ? 'כל השכבות' : `שכבת ${E(Util.gl(grade))}`}</span></div>
       <div class="bagrut-controls"><span class="bagrut-subject-slot"></span>
         ${this.state.bagrut.targets ? '' : '<button type="button" class="btn btn-ghost btn-sm bagrut-tool" data-act="bagrutTargets" aria-pressed="false">יעד 30% וייצוא</button>'}
-        <span class="bagrut-simulation-slot"></span><span class="bagrut-quality-slot"></span></div></div>
+        <span class="bagrut-quality-slot"></span></div></div>
       <div class="scope-bar bagrut-legacy-scope" role="group" aria-label="היקף שכבות בצפי הזכאות" hidden>
       ${pill('12', `🎓 שכבת י"ב${cohort('יב')}`)}${pill('11', `📈 שכבת י"א${cohort('יא')}`)}${pill('10', `🌱 שכבת י'${cohort('י')}`)}${pill('all', '📋 כל השכבות')}</div>`;
     if (select) box.querySelector('.bagrut-subject-slot').appendChild(select);
-    if (simulation) box.querySelector('.bagrut-simulation-slot').appendChild(simulation);
     if (localControls) localControls.appendChild(box.querySelector('.bagrut-toolbar'));
   },
 
@@ -1416,13 +1452,8 @@
     }
     if (st.drill === 'all' && !st.targets && !(st.overviewEntry && this.state.filters.grade !== 'יב')) {
       this.renderFreshnessBar('bagrut');
-      const box = $('bagrut-scope'), select = $('bagrutSubjectDrillSelect'), simulation = $('bagrutSimulation');
+      const box = $('bagrut-scope'), select = $('bagrutSubjectDrillSelect');
       if (select && controls) controls.appendChild(select);
-      if (simulation) {
-        const actions = $('bagrutActions');
-        if (actions) actions.appendChild(simulation);
-        simulation.hidden = !st.whatifEntry;
-      }
       const previous = controls && controls.querySelector(':scope > .bagrut-toolbar');
       if (previous) previous.remove();
       if (box) {
@@ -1434,13 +1465,6 @@
         select.innerHTML = '<option value="all">כל המקצועות</option>' +
           BagrutAdvisor.drillOptions().map(o => `<option value="${E(o.value)}">${E(o.label)}</option>`).join('');
       }
-      const options = { ...finalOptions, ...st.drillSim };
-      setHtml('bagrut-whatif', st.whatifEntry ? `<p>סימולציה לחניך הנבחר בלבד, במצב סוף י״ב.</p>${[
-        ['ignoreInternals', 'התעלמות מחוסר ביחידות פנימיות'],
-        ['plus5', 'תוספת 5 נקודות לציונים גבוליים'],
-        ['useCurrent', 'שילוב ציונים שוטפים']
-      ].map(([key, label]) => `<label class="flex items-center gap-2"><input type="checkbox" data-chg="sim" data-key="${key}" ${options[key] ? 'checked' : ''}>${label}</label>`).join('')}` : '');
-      setHtml('bagrut-cohort', '');
       BagrutView.bagrutDrawerClose.call(this);
       if (this.state.filters.grade !== 'יב') {
         const kpis = $('bagrut-kpis');
@@ -1456,8 +1480,6 @@
     if (st.targets) {
       Object.assign(st, { drill: 'all', readinessClass: '', readinessFilter: 'all' });
     }
-    const simulation = $('bagrutSimulation');
-    if (simulation) simulation.hidden = seniorDrill;
     this.renderFreshnessBar('bagrut');
     this.syncBagrutScope();
     if (!st.targets && ['י', 'יא'].includes(this.state.filters.grade) && st.chip === 'eligible') st.chip = 'all';

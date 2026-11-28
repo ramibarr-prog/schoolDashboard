@@ -1376,7 +1376,8 @@ window.fetch = (input, options) => {
         const expectedRisk = app.filterByChip(model.rows, 'notok').map(r => r.t.tz).sort();
         app.acts.ovGo.call(app, cards[2]);
         same(tzsIn($id('bagrut-table')), expectedRisk, 'Eligibility task opens exactly its risk population');
-        same(parseInt(cards[2].querySelector('.ov-value').textContent, 10), expectedRisk.length, 'Eligibility task count matches destination');
+        const eligSum = BagrutView.eligibilitySummary.call(app, model.rows);
+        same(cards[2].querySelector('.ov-value').textContent.trim(), `${eligSum.eligibleCount} מתוך ${eligSum.totalCount}`, 'Eligibility task count matches bagrutWorklist eligible summary');
         same(model.bench.rows.map(r => r.t.tz).sort(), everyone.filter(t => t.gradeKey === 'יב').map(t => t.tz).sort(), 'Benchmark retains the grade-12 population');
 
         app.renderOverviewPanel();
@@ -1905,8 +1906,10 @@ window.fetch = (input, options) => {
             const bagrutReady = [...new Set(list.map(t => t.gradeKey))].every(g => SignalEngine.prerequisitesFor(g).hasBagrut);
             const grade12Rows = m.rows.filter(r => r.t.gradeKey === 'יב');
             const fallback12 = !bagrutReady && grade === 'all' && homeroom === 'all' && Store.loaded.bagrut && SignalEngine.prerequisitesFor('יב').hasBagrut && grade12Rows.length > 0;
-            const risk = app.filterByChip(fallback12 ? grade12Rows : m.rows, 'notok').map(r => r.t.tz).sort();
-            if (bagrutReady || fallback12) same(parseInt(value(bagrutCard), 10), risk.length, `${label}: eligibility risk count`);
+            const bagrutSource = fallback12 ? grade12Rows : m.rows;
+            const risk = app.filterByChip(bagrutSource, 'notok').map(r => r.t.tz).sort();
+            const bagrutElig = BagrutView.eligibilitySummary.call(app, bagrutSource);
+            if (bagrutReady || fallback12) same(value(bagrutCard), `${bagrutElig.eligibleCount} מתוך ${bagrutElig.totalCount}`, `${label}: eligibility count matches bagrutView`);
             else check(bagrutCard.textContent.includes('לא ניתן לקבוע'), `${label}: incomplete bagrut shown as unknown`);
             app.acts.ovGo.call(app, bagrutCard);
             same(tzsIn($id('bagrut-table')), risk, `${label}: eligibility risk destination ID set`);
@@ -2003,7 +2006,7 @@ window.fetch = (input, options) => {
       same(errorsOf(app), [], 'No early-warning navigation error');
       world({ roster, sadin: sadinRows(events) });
       app.renderOverviewPanel();
-      const noGroups = $id('overview-body').querySelector('[data-go="sadin"]');
+      const noGroups = $id('overview-body').querySelector('.ov-card[data-go="sadin"]');
       const unverified = SadinView.getHotspotsSummary.call(app, app.overviewModel().list, { ...app.state.sadin, subject: 'all', teacher: 'all' });
       check(!unverified.riskStudentTzs.includes(T(3)), 'Unverified missed event does not place the student at risk');
       checkWeaknessCard(noGroups, unverified, 'Missing groups');
@@ -2031,7 +2034,7 @@ window.fetch = (input, options) => {
       checkWeaknessDestination(app, third, 'Four classes');
       world({ roster, groups });
       app.renderOverviewPanel();
-      check($id('overview-body').querySelector('[data-go="sadin"]').textContent.includes('לא ניתן לקבוע'), 'Missing sadin displays unknown rather than a numeric count');
+      check($id('overview-body').querySelector('.ov-card[data-go="sadin"]').textContent.includes('לא ניתן לקבוע'), 'Missing sadin displays unknown rather than a numeric count');
     });
 
     await group('Separate weakness and current-grades navigation and submitted questionnaires', async () => {
@@ -2420,15 +2423,6 @@ window.fetch = (input, options) => {
       same(JSON.stringify(app.overviewModel()), overviewBefore, 'Overview model remains unchanged');
       app.renderTrainee360Panel();
       same($id('profBadges').textContent + $id('profBody').textContent, profileBefore, '360 remains unchanged');
-      $id('stage').insertAdjacentHTML('beforeend', '<div id="bagrutActions"><details id="bagrutSimulation"></details></div>');
-      $id('bagrutSimulation').append($id('bagrut-whatif'), $id('bagrut-cohort'));
-      app.acts.ovCompletion.call(app, { dataset: { scope: '12', simulation: 'true' } });
-      check(!$id('bagrutSimulation').hidden && $id('bagrutSimulation').open &&
-        $id('bagrut-whatif').querySelector('[data-key="useCurrent"]'), 'Overview what-if action opens a local simulation');
-      const current = $id('bagrut-whatif').querySelector('[data-key="useCurrent"]');
-      current.checked = true;
-      app.chgs.sim.call(app, current);
-      same([app.state.bagrut.drillSim.useCurrent, JSON.stringify(app.state.sim)], [true, globalBefore], 'What-if changes only local options');
       app.state.filters.grade = 'יא';
       app.state.bagrut.overviewEntry = false;
       app.state.bagrut.whatifEntry = false;

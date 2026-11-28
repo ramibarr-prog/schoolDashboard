@@ -451,33 +451,6 @@ body.sadin-active.sadin-weak-active #localControls { display: none; }
 }
 #overview-body .ov-opportunity-secondary:hover { background: rgba(255, 255, 255, .25); }
 
-/* פס התקדמות חי בתחתית ה-Hero */
-#overview-body .ov-hero-progress {
-  position: relative; z-index: 1;
-  display: flex; align-items: center; gap: .75rem;
-  padding-top: .15rem;
-}
-#overview-body .ov-hero-prog-lbl {
-  flex-shrink: 0; font-size: .76rem; color: #D8EADB; font-weight: 600;
-  font-variant-numeric: tabular-nums; white-space: nowrap;
-}
-#overview-body .ov-hero-prog-lbl strong { color: #FFFFFF; font-weight: 800; }
-#overview-body .ov-hero-track {
-  flex: 1 1 auto; display: flex; align-items: stretch; overflow: hidden;
-  height: 8px; border-radius: 999px;
-  background: rgba(255, 255, 255, .15);
-}
-#overview-body .ov-hero-fill-cur {
-  background: #FAF7EF; height: 100%;
-  border-radius: 0 999px 999px 0;
-  transition: width .35s ease;
-}
-#overview-body .ov-hero-fill-gain {
-  background: rgba(164, 214, 177, .62); height: 100%;
-  border-inline-start: 2px solid rgba(39, 70, 56, .35);
-  transition: width .35s ease;
-}
-
 /* אריחי בנטו (Bento) עם פלטת צבעים סמנטית מובחנת לכל עולם תוכן וכיס פנימי חלבי */
 #overview-body .ov-task-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; align-items: stretch; }
 #overview-body .ov-task {
@@ -601,28 +574,19 @@ body.sadin-active.sadin-weak-active #localControls { display: none; }
 #overview-body .ov-hotspot.is-hot .ov-hotspot-pill { background: #F7D8C9; color: #8C3420; }
 #overview-body .ov-hotspot.is-watch .ov-hotspot-pill { background: #F9E8BE; color: #784A0A; }
 
-/* גלולות לבנות צפות — זכאות לבגרות */
-#overview-body .ov-stu-pill {
-  display: flex; align-items: center; justify-content: space-between; gap: .45rem; min-width: 0;
-  padding: .46rem .72rem; border: none; border-radius: 14px;
-  background: #FFFFFF;
+/* גלולות לבנות צפות — שאלוני ליבה שטרם הוגשו בזכאות לבגרות */
+#overview-body .ov-quest-pill {
+  display: flex; align-items: center; justify-content: space-between; gap: .45rem;
+  width: 100%; padding: .46rem .72rem; border: none; border-radius: 14px;
+  background: #FFFFFF; color: #4E3156; font-size: .79rem; font-weight: 700; text-align: right; cursor: pointer;
   box-shadow: 0 2px 8px rgba(90, 57, 99, .055);
   transition: transform .14s ease, box-shadow .14s ease, background .14s ease;
 }
-#overview-body .ov-stu-pill:hover { transform: translateY(-1px); background: #FBF8FC; box-shadow: 0 6px 14px rgba(90, 57, 99, .11); }
-#overview-body .ov-stu-main { display: flex; align-items: center; gap: .32rem; min-width: 0; }
-#overview-body .ov-task-star { color: #8A5B96; flex-shrink: 0; font-size: .75rem; }
-#overview-body .ov-task-link { color: #4E3156; font-weight: 700; font-size: .79rem; text-align: right; text-decoration: none; white-space: nowrap; }
-#overview-body .ov-task-link:hover { text-decoration: underline; }
-#overview-body .ov-stu-cls {
-  flex-shrink: 0; padding: .06rem .42rem; border-radius: 999px;
-  background: #F3ECF6; color: #5A3963; font-size: .68rem; font-weight: 700;
-}
-#overview-body .ov-stu-tag {
-  flex-shrink: 1; min-width: 0; max-width: 7.2rem;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  padding: .12rem .5rem; border-radius: 999px;
-  background: #E8DCF0; color: #56375E; font-size: .69rem; font-weight: 700;
+#overview-body .ov-quest-pill:hover { transform: translateY(-1px); background: #FBF8FC; box-shadow: 0 6px 14px rgba(90, 57, 99, .11); }
+#overview-body .ov-quest-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#overview-body .ov-quest-pct {
+  flex-shrink: 0; padding: .13rem .54rem; border-radius: 999px;
+  background: #E8DCF0; color: #56375E; font-size: .71rem; font-weight: 800; font-variant-numeric: tabular-nums;
 }
 
 /* כפתורי קפסולה רכים בתחתית האריחים */
@@ -634,7 +598,7 @@ body.sadin-active.sadin-weak-active #localControls { display: none; }
 }
 #overview-body .ov-task-action:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 7px 16px rgba(34, 58, 42, .1); }
 #overview-body .ov-action-arrow { font-weight: 800; }
-#overview-body .ov-task-link:focus-visible, #overview-body .ov-hotspot:focus-visible, #overview-body .ov-domain-pill:focus-visible, #overview-body .ov-dashboard-quality:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
+#overview-body .ov-quest-pill:focus-visible, #overview-body .ov-hotspot:focus-visible, #overview-body .ov-domain-pill:focus-visible, #overview-body .ov-dashboard-quality:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
 @media (max-width: 960px) {
   #overview-body .ov-opportunity-top { align-items: flex-start; flex-direction: column; }
   #overview-body .ov-task-grid { grid-template-columns: 1fr; }

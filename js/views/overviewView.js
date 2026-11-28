@@ -182,51 +182,66 @@
     const bagrutTileRows = bagrutFallback12 ? grade12Rows : m.rows;
     const sadinOn = Store.loaded.grades;
     const sadinComplete = covered(sadinOn, 'hasSadin');
-    const risk = bagrutTileReady ? this.filterByChip(bagrutTileRows, 'notok') : [];
-    const near = risk.filter(r => r.ev.singleBlocker).length;
     const weakness = sadinOn ? SadinView.getHotspotsSummary.call(this, m.list, { ...this.state.sadin, subject: 'all', teacher: 'all' }) : null;
-    const completion = m.bagrutOn ? this.filterByChip(m.bench.rows, 'completion').filter(r => r.ev.tier !== 0 && r.ev.tier !== 5 && this.trackOf(r.t) !== Config.SPECIAL_ED) : [];
-    const completionIds = new Set(completion.map(r => r.t.tz));
-    const counted = m.bench.rows.filter(r => r.ev.tier !== 0 && r.ev.tier !== 5 &&
-      (!m.bench.pace || !['no_data', 'twelve_years'].includes(r.ev.paceStatus)) && this.trackOf(r.t) !== Config.SPECIAL_ED);
-    const projectedEvals = m.bench.rows.map(r => completionIds.has(r.t.tz)
-      ? { ...r.ev, tier: 1, paceStatus: 'on_track' } : r.ev);
-    const projected = m.bench.pace ? BagrutAdvisor.summarizePace(projectedEvals).pctExSpecialEd
-      : BagrutAdvisor.summarize(projectedEvals).eligibilityExSpecialEd;
-    const current = m.bench.pace ? m.stats.pctExSpecialEd : m.stats.eligibilityExSpecialEd;
-    const measure = m.bench.pace ? 'תקינות הצבירה' : 'צפי הזכאות';
-    const bannerTitle = !m.bagrutOn ? 'אין נתונים מספקים להצגת תמונת השכבה'
-      : completion.length ? `${completion.length} חניכים ${m.bench.pace ? 'קרובים לחזרה לקצב' : 'במסלול השלמה או החלטה'}` : 'אין חניכים במסלול השלמה או החלטה';
-    const bannerDetail = !m.bagrutOn ? 'יש לטעון נתוני בגרות לשכבת הייחוס.'
-      : !counted.length ? 'אין חניכים ללא חנ״מ ומסלול 12 שנות לימוד לחישוב המדד.'
-      : completion.length ? `טיפול בהם עשוי להעלות את ${measure} מ-${current}% ל-${projected}% · ללא חנ״מ ומסלול 12 שנות לימוד`
-      : `${measure}: ${current}% · ללא חנ״מ ומסלול 12 שנות לימוד`;
-    const pins = this.filterByChip(bagrutTileRows, 'pinned');
-    const studentFocusText = (t, ev) => ev.tier === 5 ? 'מסלול 12 שנות לימוד' :
-      !m.coverage.get(t.gradeKey)?.hasBagrut ? 'אין נתוני בגרות לשכבה' :
-      (this.tierBased(ev) ? ev.blockers.filter(b => !b.info).map(b => b.text) : ev.paceInfo.focus.map(item => item.text))[0] || 'לא אותרו חסמים';
-    const renderStuPill = ({ t, ev }, pinned) => {
-      const focus = studentFocusText(t, ev);
-      const tag = pinned ? focus : (ev.singleBlocker ? 'חסם יחיד' : focus);
-      return `<li class="ov-stu-pill"><span class="ov-stu-main">${pinned ? '<span class="ov-task-star" aria-hidden="true">★</span>' : ''}<button type="button" class="ov-task-link" data-act="openProfile" data-tz="${E(t.tz)}">${E(t.name)}</button><span class="ov-stu-cls">${E(Config.classLabel(t.classKey))}</span></span><span class="ov-stu-tag" title="${E(focus)}">${E(tag)}</span></li>`;
-    };
-    const closestBagrut = bagrutTileReady && !pins.length ? [...risk].sort((a, b) =>
-      (b.ev.singleBlocker ? 1 : 0) - (a.ev.singleBlocker ? 1 : 0) ||
-      (a.ev.tier === 3 ? 0 : 1) - (b.ev.tier === 3 ? 0 : 1) ||
-      (a.ev.blockers ? a.ev.blockers.filter(x => !x.info).length : 9) - (b.ev.blockers ? b.ev.blockers.filter(x => !x.info).length : 9) ||
-      natural(a.t.name, b.t.name)
-    ).slice(0, 3) : [];
-    const bagrutPondTitle = pins.length ? 'חניכים בתשומת לב' : closestBagrut.some(r => r.ev.singleBlocker) ? 'הקרובים ביותר להשלמה' : 'במוקד הזכאות';
-    const bagrutPondCount = pins.length ? pins.length : closestBagrut.length;
-    const bagrutPondList = pins.length
-      ? pins.slice(0, 3).map(r => renderStuPill(r, true)).join('')
-      : closestBagrut.map(r => renderStuPill(r, false)).join('');
-    const bagrutPondEmpty = !bagrutTileReady ? 'אין נתוני בגרות זמינים' : 'כל החניכים במסלול תקין';
+
+    // 1. דופק היום (Hero) — מותאם דינמית להיקף הסינון הנבחר
+    const homeroomCount = new Set(m.list.map(t => t.classKey).filter(Boolean)).size;
+    const pulseTitle = f.cls !== 'all'
+      ? `${Config.classLabel(f.cls)} · ${m.list.length} חניכים`
+      : homeroomCount === 1
+        ? `${m.list.length} חניכים בכיתת אם אחת`
+        : `${m.list.length} חניכים ב-${homeroomCount} כיתות אם`;
+    const topHotspot = weakness && weakness.hotspots && weakness.hotspots[0];
+    const pulseDetail = topHotspot
+      ? `במוקד השוטף כרגע: ${topHotspot.subject} בכיתת ${Config.classLabel(topHotspot.cls)} (${topHotspot.students.length < 3 ? `${topHotspot.risk} מתוך ${topHotspot.students.length}` : `${Math.round(topHotspot.rate)}% בסיכון`})${weakness.hotspotsCount > 1 ? ` · עוד ${weakness.hotspotsCount - 1} מוקדים פתוחים` : ''}`
+      : weakness && weakness.riskStudentsCount > 0
+        ? `${weakness.riskStudentsCount} חניכים בסיכון בשוטף מתוך ${m.list.length} · ${weakness.riskClassesCount} כיתות במוקד`
+        : sadinOn
+          ? 'השוטף בהיקף זה יציב כרגע — לא אותרו מוקדי חולשה חריגים.'
+          : 'יש לטעון ציונים שוטפים להצגת דופק הכיתות בהיקף זה.';
+
+    // 2. אריח זכאות לבגרות (סגירת שנה) — עקבי ב-100% עם מסך זכאות לבגרות + שאלוני ליבה שטרם הוגשו
     const bagrutCardAttrs = `data-go="bagrut" data-chip="notok" data-scope="${bagrutFallback12 ? '12' : 'all'}"`;
-    const bagrutLabel = bagrutFallback12 ? 'מעקב יומיומי · שכבת י״ב' : 'מעקב יומיומי';
+    const bagrutLabel = bagrutFallback12 ? 'סגירת שנה · שכבת י״ב' : 'סגירת שנה';
+    const bagrutSummary = bagrutTileReady && window.BagrutView && BagrutView.eligibilitySummary
+      ? BagrutView.eligibilitySummary.call(this, bagrutTileRows)
+      : { known: [], eligibleCount: 0, totalCount: 0 };
+    const bagrutValue = `${bagrutSummary.eligibleCount} מתוך ${bagrutSummary.totalCount}`;
     const bagrutDetail = bagrutTileReady
-      ? `${bagrutFallback12 ? 'שכבת י״ב · ' : ''}${near} קרובים לסף`
+      ? `${bagrutFallback12 ? 'שכבת י״ב · ' : ''}סומנו כזכאים`
       : 'לא ניתן לקבוע — חסר קובץ בגרות לשכבה';
+
+    const questMap = new Map();
+    if (bagrutTileReady) {
+      bagrutSummary.known.forEach(({ ev }) => {
+        (ev.subjects || []).forEach(s => {
+          if (s.exempt || s.enrolled === false) return;
+          (s.comps || []).forEach(c => {
+            const code = (c.codes || [])[0];
+            if (!code || code === 'פנימי') return;
+            const key = `${s.id}::${code}`;
+            let entry = questMap.get(key);
+            if (!entry) {
+              const desc = c.weight === 30 || /30%/.test(c.label || '') ? `30% (${code})`
+                : c.weight === 70 || /חיצוני/.test(c.label || '') ? `חיצוני (${code})`
+                : `(${code})`;
+              entry = { key, label: `${s.name} · ${desc}`, total: 0, submitted: 0 };
+              questMap.set(key, entry);
+            }
+            entry.total++;
+            if (c.state === 'num' || c.state === 'pass') entry.submitted++;
+          });
+        });
+      });
+    }
+    const pendingQuests = [...questMap.values()]
+      .map(q => ({ ...q, pct: q.total ? Math.round((q.submitted / q.total) * 100) : 100, missing: q.total - q.submitted }))
+      .filter(q => q.total > 0 && q.missing > 0)
+      .sort((a, b) => a.pct - b.pct || b.missing - a.missing || natural(a.label, b.label));
+    const bagrutQuestList = pendingQuests.slice(0, 3).map(q =>
+      `<li><button type="button" class="ov-quest-pill" data-act="ovGo" ${bagrutCardAttrs}><span class="ov-quest-name" title="${E(q.label)}">${E(q.label)}</span><strong class="ov-quest-pct">${q.pct}% ניגשו</strong></button></li>`
+    ).join('');
+    const bagrutPondEmpty = !bagrutTileReady ? 'אין נתוני בגרות זמינים' : 'כל שאלוני הליבה הוגשו';
 
     const anomalyBySubject = new Map();
     if (groupsOn) {
@@ -276,18 +291,6 @@
     if (Object.values(Store.unknown).some(ids => ids.length)) quality.push('חניכים מחוץ למצבת');
     if (window.ImportQuarantine && window.ImportQuarantine.list().length) quality.push('פריטים בהסגר קליטה');
     const scope = f.cls !== 'all' ? `כיתה ${Config.classLabel(f.cls)}` : f.grade !== 'all' ? `שכבת ${Util.gl(f.grade)}` : 'כלל בית הספר';
-    const curPct = Math.max(0, Math.min(100, Number(current) || 0));
-    const projPct = Math.max(curPct, Math.min(100, Number(projected) || curPct));
-    const gainPct = Math.max(0, projPct - curPct);
-    const heroProgress = m.bagrutOn && counted.length ? `
-          <div class="ov-hero-progress" aria-label="${E(`${measure} נוכחי ${curPct}%, אחרי טיפול ${projPct}%`)}">
-            <span class="ov-hero-prog-lbl">${m.bench.pace ? 'קצב נוכחי' : 'צפי נוכחי'} <strong>${curPct}%</strong></span>
-            <div class="ov-hero-track" role="presentation">
-              <span class="ov-hero-fill-cur" style="width:${curPct}%"></span>
-              ${gainPct > 0 ? `<span class="ov-hero-fill-gain" style="width:${gainPct}%"></span>` : ''}
-            </div>
-            <span class="ov-hero-prog-lbl">אחרי טיפול <strong>${projPct}%</strong></span>
-          </div>` : '';
     setHtml('overview-body', `
       <div class="ov-dashboard">
         <header class="ov-dashboard-head">
@@ -297,19 +300,20 @@
             <span class="ov-dashboard-scope">משימות לטיפול · ${E(scope)}</span>
           </div>
         </header>
-        <section class="ov-opportunity" aria-label="${m.bench.pace ? 'הזדמנות לחזרה לקצב' : 'הזדמנות להרמת הזכאות'}">
+        <section class="ov-opportunity" aria-label="דופק היום">
           <div class="ov-opportunity-top">
             <div class="ov-opportunity-copy">
               <div class="ov-opportunity-tags">
-                <span class="ov-opportunity-label">${m.bench.pace ? 'הזדמנות מהירה לחזרה לקצב' : 'הזדמנות מהירה להרמת הזכאות'} · ${E(m.bench.label)}</span>
+                <span class="ov-opportunity-label">דופק היום</span>
               </div>
-              <h3>${E(bannerTitle)}</h3>
-              <p>${E(bannerDetail)}</p>
+              <h3>${E(pulseTitle)}</h3>
+              <p>${E(pulseDetail)}</p>
             </div>
-            <div class="ov-opportunity-actions"><button type="button" class="btn ov-opportunity-primary" data-act="ovCompletion" data-scope="${E(m.bench.scope)}">לחניכים להשלמה ←</button>
-              <button type="button" class="btn ov-opportunity-secondary" data-act="ovCompletion" data-scope="${E(m.bench.scope)}" data-simulation="true">סימולציית מה-אם</button></div>
+            <div class="ov-opportunity-actions">
+              <button type="button" class="btn ov-opportunity-primary" data-act="ovGo" data-go="sadin" data-strip="all">למוקדי חולשה ←</button>
+              <button type="button" class="btn ov-opportunity-secondary" data-act="ovGo" data-go="groupDesk">לשולחן קבוצות</button>
+            </div>
           </div>
-          ${heroProgress}
         </section>
         <div class="ov-task-grid">
           ${card('data-go="groups" data-view="anomalies"', 'ov-domain-groups', 'שיבוצים', 'שיבוצים לתיקון', `${am.studentsCount} חניכים`,
@@ -318,9 +322,9 @@
           ${card('data-go="sadin" data-strip="all"', 'ov-domain-weakness', 'מבט שכבתי', 'מוקדי חולשה', `${weakness ? weakness.riskStudentsCount : 0} חניכים בסיכון`,
             weaknessDetail, sadinOn,
             `<div class="ov-pond-box"><div class="ov-pond-head"><h4>מוקדים בוערים</h4><span class="ov-pond-count">${weakness ? weakness.hotspotsCount : 0}</span></div><ul class="ov-task-list">${hotspotList || `<li class="ov-empty-pill">${sadinOn ? 'לא נמצאו מוקדים בסיכון' : 'אין נתוני מוקדים זמינים'}</li>`}</ul></div>`, 'למבט השכבתי')}
-          ${card(bagrutCardAttrs, 'ov-domain-bagrut', bagrutLabel, 'זכאות לבגרות', `${risk.length} חניכים בסיכון`,
+          ${card(bagrutCardAttrs, 'ov-domain-bagrut', bagrutLabel, 'זכאות לבגרות', bagrutValue,
             bagrutDetail, bagrutTileReady,
-            `<div class="ov-pond-box"><div class="ov-pond-head"><h4>${bagrutPondTitle}</h4><span class="ov-pond-count">${bagrutPondCount}</span></div><ul class="ov-task-list">${bagrutPondList || `<li class="ov-empty-pill">${bagrutPondEmpty}</li>`}</ul>${pins.length > 3 ? `<p class="ov-task-note">ועוד ${pins.length - 3} חניכים במעקב צמוד</p>` : ''}</div>`, 'למעקב הזכאות')}
+            `<div class="ov-pond-box"><div class="ov-pond-head"><h4>שאלונים שטרם הוגשו</h4><span class="ov-pond-count">${pendingQuests.length}</span></div><ul class="ov-task-list">${bagrutQuestList || `<li class="ov-empty-pill">${bagrutPondEmpty}</li>`}</ul></div>`, 'למעקב הזכאות')}
         </div>
       </div>`);
   },
