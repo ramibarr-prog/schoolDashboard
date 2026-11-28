@@ -391,7 +391,7 @@
       grades.get(grade).push(c);
     });
     const classRow = c => `<div class="sd-class-chip${Config.isSpecialEdClass(c) ? ' is-special' : ''}">
-      <button type="button" data-act="classRoster" data-class="${E(c)}" aria-haspopup="dialog">${E(Config.classLabel(c))} (${counts.get(c)})</button>
+      <button type="button" data-act="classRoster" data-class="${E(c)}" aria-haspopup="dialog">${E(Config.classFullLabel(c))} (${counts.get(c)})</button>
       <label class="flex items-center gap-1 text-xs font-bold"><input type="checkbox" data-chg="specialEd" data-class="${E(c)}" ${Config.isSpecialEdClass(c) ? 'checked' : ''}>חנ"מ</label>
     </div>`;
     setHtml('nicknames', classes.length
@@ -520,7 +520,7 @@
     const classes = Config.allHomeroomClasses();
     setHtml('ovHomeroom', '<option value="">ללא שינוי</option>' + Util.GRADE_KEYS.map(g => {
       const rooms = classes.filter(c => Util.parseClass('', c).gradeKey === g);
-      return rooms.length ? `<optgroup label="שכבה ${E(Util.gl(g))}">${rooms.map(c => `<option value="${E(c)}">${E(Config.classLabel(c))}</option>`).join('')}</optgroup>` : '';
+      return rooms.length ? `<optgroup label="שכבה ${E(Util.gl(g))}">${rooms.map(c => `<option value="${E(c)}">${E(Config.classFullLabel(c))}</option>`).join('')}</optgroup>` : '';
     }).join('') + '<option value="other">אחר (הקלד כיתה חדשה)...</option>');
     const track = $('ovTrack');
     if (track && track.options.length < 2) track.innerHTML += Config.TRACKS.map(t => `<option value="${E(t)}">${E(t)}</option>`).join('');
@@ -630,7 +630,7 @@
     const classes = Config.allHomeroomClasses();
     const homeOptions = current => Util.GRADE_KEYS.map(g => {
       const rooms = classes.filter(c => Util.parseClass('', c).gradeKey === g);
-      return rooms.length ? `<optgroup label="שכבה ${E(Util.gl(g))}">${rooms.map(c => `<option value="${E(c)}" ${c === current ? 'selected' : ''}>${E(Config.classLabel(c))}</option>`).join('')}</optgroup>` : '';
+      return rooms.length ? `<optgroup label="שכבה ${E(Util.gl(g))}">${rooms.map(c => `<option value="${E(c)}" ${c === current ? 'selected' : ''}>${E(Config.classFullLabel(c))}</option>`).join('')}</optgroup>` : '';
     }).join('') + '<option value="other">אחר (הקלד כיתה חדשה)...</option>';
     const rows = members.map(r => {
       const name = `${r.firstName} ${r.lastName}`.trim() || r.tz;
@@ -640,7 +640,7 @@
         <td><select class="flat-sel" data-chg="classMove" data-tz="${E(r.tz)}" data-class="${E(classKey)}" aria-label="${E(`כיתת אם של ${name}`)}">${homeOptions(r.homeroom)}</select></td></tr>`;
     }).join('');
     this.openModal(`
-      <div class="flex items-center justify-between gap-2 mb-1"><h3 class="text-lg font-semibold">כיתה <bdi dir="rtl">${E(Config.classLabel(classKey))}</bdi> · ${members.length} חניכים</h3>
+      <div class="flex items-center justify-between gap-2 mb-1"><h3 class="text-lg font-semibold">כיתה <bdi dir="rtl">${E(Config.classFullLabel(classKey))}</bdi> · ${members.length} חניכים</h3>
         <button type="button" class="btn btn-sm bg-slate-100 text-slate-800 hover:bg-indigo-100" data-act="closeModal">סגירה</button></div>
       <p class="text-xs text-slate-500 mb-3">שינוי כיתה או מסלול נשמר מיד כדריסה (קובץ המצבת אינו משתנה)       וניתן לביטול בטבלת הדריסות.</p>
       <div class="max-h-[60vh] overflow-auto rounded-lg"><table class="grid flat-tbl w-full"><thead><tr><th class="tz-col">ת.ז</th><th>שם חניך</th><th>מסלול</th><th>כיתת אם</th></tr></thead><tbody>${rows}</tbody></table></div>`, true);
@@ -931,7 +931,7 @@
         const classes = Config.allHomeroomClasses({ includeDormant: true });
         const opts = Util.GRADE_KEYS.map(g => {
           const rooms = classes.filter(c => Util.parseClass('', c).gradeKey === g);
-          return rooms.length ? `<optgroup label="שכבה ${E(Util.gl(g))}">${rooms.map(c => `<option value="${E(c)}">${E(Config.classLabel(c))}</option>`).join('')}</optgroup>` : '';
+          return rooms.length ? `<optgroup label="שכבה ${E(Util.gl(g))}">${rooms.map(c => `<option value="${E(c)}">${E(Config.classFullLabel(c))}</option>`).join('')}</optgroup>` : '';
         }).join('');
         batchBar.innerHTML = `
           <strong class="text-[#355747]">${sel.size} נבחרו:</strong>
@@ -1026,7 +1026,7 @@
     pop.innerHTML = `
       <div class="sm-head">
         <div class="sm-title">
-          <h2>כיתה ${E(Config.classLabel(classKey))}</h2>
+          <h2>כיתה ${E(Config.classFullLabel(classKey))}</h2>
           <p>${members.length} חניכים פעילים${isGhost ? ' · כיתת רפאים' : ''}${rawName ? ` · שם במצבת: ${E(rawName)}` : ''}</p>
         </div>
         <button type="button" class="sm-close" data-act="hrCloseClass" aria-label="סגירת חלונית כיתה">✕</button>
@@ -1136,7 +1136,7 @@
       if (res.ok) {
         this.state.hrOpenClass = res.classKey;
         this.afterDataChange();
-        this.toast(`נוצרה כיתת רפאים ${Config.classLabel(res.classKey)}`, 'ok');
+        this.toast(`נוצרה כיתת רפאים ${Config.classFullLabel(res.classKey)}`, 'ok');
       }
       return res;
     }, 'יצירת כיתה');
@@ -1145,7 +1145,7 @@
   hrDeleteGhostClass(el) {
     const classKey = el.dataset.class;
     if (!classKey) return;
-    if (!this.confirmAction(`למחוק את כיתת הרפאים הריקה "${Config.classLabel(classKey)}"?`)) return;
+    if (!this.confirmAction(`למחוק את כיתת הרפאים הריקה "${Config.classFullLabel(classKey)}"?`)) return;
     const res = Config.removeGhostClass(classKey);
     if (res.ok === false) return this.toast(res.error || 'מחיקת הכיתה נכשלה', 'error');
     if (this.state.hrOpenClass === classKey) this.state.hrOpenClass = null;
@@ -1160,7 +1160,7 @@
     this.formModal('הוספת חניך חדש (רפאים / ידני)', [
       { key: 'tz', label: 'תעודת זהות', placeholder: '9 ספרות' },
       { key: 'name', label: 'שם מלא', placeholder: 'שם פרטי ושם משפחה' },
-      { key: 'homeroom', label: 'כיתת אם', type: 'select', value: defaultClass, options: classes.map(c => ({ value: c, label: Config.classLabel(c) })) },
+      { key: 'homeroom', label: 'כיתת אם', type: 'select', value: defaultClass, options: classes.map(c => ({ value: c, label: Config.classFullLabel(c) })) },
       { key: 'track', label: 'מסלול', type: 'select', value: 'רגילה', options: Config.TRACKS.map(t => ({ value: t, label: t })) }
     ], v => {
       const name = String(v.name || '').trim();
@@ -1173,7 +1173,7 @@
       });
       if (res.ok) {
         this.afterDataChange();
-        this.toast(`נוסף החניך ${name} לכיתה ${Config.classLabel(parsed.classKey)}`, 'ok');
+        this.toast(`נוסף החניך ${name} לכיתה ${Config.classFullLabel(parsed.classKey)}`, 'ok');
       }
       return res;
     }, 'הוספת חניך');
@@ -1231,7 +1231,7 @@
       }, 1200);
     }
     this.afterDataChange();
-    const label = target === '__hide__' ? 'הועברו למוסתרים' : `שויכו לכיתה ${Config.classLabel(target)}`;
+    const label = target === '__hide__' ? 'הועברו למוסתרים' : `שויכו לכיתה ${Config.classFullLabel(target)}`;
     this.toast(`${res.applied} חניכים ${label}`, 'ok');
     return true;
   },
@@ -1289,11 +1289,11 @@
       return;
     }
     this.formModal('שחזור חניך לכיתת אם', [
-      { key: 'homeroom', label: 'בחרו כיתת אם לשחזור', type: 'select', value: classes[0], options: classes.map(c => ({ value: c, label: Config.classLabel(c) })) }
+      { key: 'homeroom', label: 'בחרו כיתת אם לשחזור', type: 'select', value: classes[0], options: classes.map(c => ({ value: c, label: Config.classFullLabel(c) })) }
     ], v => {
       const p = Util.parseClass('', v.homeroom);
       const res = Config.setRosterOverride(tz, { grade: p.gradeKey, homeroom: p.classKey, hidden: false, manual: true, name: (ov && ov.name) || '' });
-      if (res.ok) { this.afterDataChange(); this.toast(`החניך שוחזר לכיתה ${Config.classLabel(p.classKey)}`, 'ok'); }
+      if (res.ok) { this.afterDataChange(); this.toast(`החניך שוחזר לכיתה ${Config.classFullLabel(p.classKey)}`, 'ok'); }
       return res;
     }, 'שחזור');
   },
@@ -1321,7 +1321,7 @@
     const res = Config.setNickname(el.dataset.class, el.value);
     if (res.ok === false) { this.afterClassSettingChange(); return this.toast(res.error || 'שמירת הכינוי נכשלה', 'error'); }
     this.afterClassSettingChange();
-    this.toast(el.value.trim() ? `עודכן שם הכיתה: ${Config.classLabel(el.dataset.class)}` : `הוסר הכינוי של ${el.dataset.class}`, 'ok');
+    this.toast(el.value.trim() ? `עודכן שם הכיתה: ${Config.classFullLabel(el.dataset.class)}` : `הוסר הכינוי של ${el.dataset.class}`, 'ok');
   },
 
   hrClassReview(el) {

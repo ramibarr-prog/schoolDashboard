@@ -729,8 +729,8 @@ const App = {
   overrideBadge(tz) {
     const r = this._rosterByTz && this._rosterByTz.get(tz), o = r && r.override;
     if (!o || !(o.grade || o.homeroom || o.track)) return '';
-    const current = `${this.effLabel(r)} · שכבה ${Util.gl(r.grade)} · מסלול ${Config.trackFor(r.tz, r.track, r.homeroom)}`;
-    const original = r.added ? 'לא במצבת' : `${this.rawLabel(r)} · שכבה ${Util.gl(r.rawGrade)} · מסלול ${r.rawTrack}`;
+    const current = `${Config.classLabel(r.homeroom)} · שכבה ${Util.gl(r.grade)} · מסלול ${Config.trackFor(r.tz, r.track, r.homeroom)}`;
+    const original = r.added ? 'לא במצבת' : `${Config.classLabel(r.rawHomeroom)} · שכבה ${Util.gl(r.rawGrade)} · מסלול ${r.rawTrack}`;
     return ` <span class="badge badge-exc whitespace-nowrap" title="${E(`שיוך דורס ידנית: ${current} (בקובץ המצבת המקורי: ${original})`)}">🔀 דריסה</span>`;
   },
 

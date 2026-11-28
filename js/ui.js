@@ -101,7 +101,7 @@
     ].slice(0, 3);
     if (!tooltipLines.length) tooltipLines.push('לא אותרו חסמים');
     return {
-      tz: t.tz, name: t.name, className: opts.className || t.classKey,
+      tz: t.tz, name: t.name, className: opts.className || Config.classLabel(t.classKey),
       status: isTrack12 ? 'מסלול 12 שנות לימוד' : noData ? 'לא ניתן לקבוע' :
         ev.manualReview && ev.manualReview.required ? 'נדרשת החלטת רכזת' :
         junior ? ev.paceText : ev.tierText,

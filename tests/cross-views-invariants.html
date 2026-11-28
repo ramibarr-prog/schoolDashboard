@@ -630,7 +630,13 @@ window.fetch = (input, options) => {
         Store.refresh();
         check(g1.ok && g1.classKey === 'יא5' && gEmpty.ok && gEmpty.classKey === 'י3', 'Ghost classes created');
         check(Store.classes().includes('יא5') && Store.classes().includes('י3'), 'Active ghost classes injected into Store.classes()');
-        same(Config.classLabel('יא5'), 'יא5 • אורגנית', 'Ghost class nickname reflected in classLabel');
+        same(Config.classLabel('יא5'), 'אורגנית', 'Ghost class school name reflected cleanly in classLabel');
+        same(Config.classFullLabel('יא5'), 'יא5 • אורגנית', 'Settings/full label preserves official + school name');
+        Config.setNickname('י3', 'אורגנית');
+        same(Config.classLabel('יא5'), 'אורגנית (י"א)', 'Duplicate school name across grades disambiguates with grade in parentheses');
+        same(Config.classLabel('י3'), "אורגנית (י')", 'Duplicate school name in other grade disambiguates with grade in parentheses');
+        Config.setNickname('י3', '');
+        same(Config.classLabel('יא5'), 'אורגנית', 'Once unique again, classLabel returns clean school name without grade');
 
         /* 2. בנק מצטמצם כברירת מחדל (לצד ימין ב-RTL) + שיוך קבוצתי שמצמצם את התור + מתג "כל החניכים" */
         app.renderHomeroomWorkspace();
@@ -649,7 +655,7 @@ window.fetch = (input, options) => {
         check(BagrutEngine.evaluate(T(91), FULL).tier === 1, 'Ghost student is transparently evaluated by BagrutEngine');
         app.state.profileTz = T(91);
         app.renderTrainee360Panel();
-        check($id('profMeta').textContent.includes('יא5 • אורגנית'), '360 card reflects ghost class and nickname');
+        check($id('profMeta').textContent.includes('אורגנית') && !$id('profMeta').textContent.includes('יא5 • אורגנית'), '360 card shows clean school class name without official prefix');
         check(!Config.removeGhostClass('יא5').ok, 'Non-empty ghost class cannot be deleted');
 
         /* 3. ממשק ארגון כיתות אם: 3 שכבות אנכיות (י"א באמצע בצבע דבש-חול), חלונית כיתה צפה, מיון בנק חניכים ויומן דריסות */

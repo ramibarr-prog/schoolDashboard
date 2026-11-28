@@ -1040,7 +1040,7 @@
         return a.t.name.localeCompare(b.t.name, 'he') * sortDir || natural(a.t.tz, b.t.tz);
       }
       if (workSort.key === 'class') {
-        return natural(Config.classLabel(a.t.classKey), Config.classLabel(b.t.classKey)) * sortDir ||
+        return ((Util.ord(a.t.gradeKey) - Util.ord(b.t.gradeKey)) || natural(Config.classLabel(a.t.classKey), Config.classLabel(b.t.classKey))) * sortDir ||
           a.t.name.localeCompare(b.t.name, 'he') || natural(a.t.tz, b.t.tz);
       }
       if (workSort.key === 'blockers') {
@@ -1523,14 +1523,18 @@
       const targets = hasBagrut ? BagrutView.target30Rows.call(this, list) : [];
       const { targetSort: sort, targetDir: dir } = st;
       const values = r => ({ subject: r.subject, name: r.t.name, class: Config.classLabel(r.t.classKey), target: r.target });
+      const classCmp = (a, b) => (Util.ord(a.t.gradeKey) - Util.ord(b.t.gradeKey)) || natural(Config.classLabel(a.t.classKey), Config.classLabel(b.t.classKey));
       targets.sort((a, b) => {
+        if (sort === 'class') {
+          return classCmp(a, b) * dir || natural(a.subject, b.subject) || natural(a.t.name, b.t.name) || natural(a.t.tz, b.t.tz);
+        }
         const x = values(a)[sort], y = values(b)[sort];
         if (sort === 'target') {
           const xNumeric = /^\d+$/.test(x), yNumeric = /^\d+$/.test(y);
           if (xNumeric !== yNumeric) return xNumeric ? -1 : 1;
         }
         return natural(x, y) * dir || natural(a.subject, b.subject) || natural(a.t.name, b.t.name) ||
-          natural(Config.classLabel(a.t.classKey), Config.classLabel(b.t.classKey)) || natural(a.t.tz, b.t.tz);
+          classCmp(a, b) || natural(a.t.tz, b.t.tz);
       });
       const students = new Set(targets.map(r => r.t.tz)).size;
       const body = targets.map(r => `<tr><td><button type="button" class="font-bold text-indigo-700 hover:underline" data-act="openProfile" data-tz="${E(r.t.tz)}">${E(r.t.name)}</button></td>
@@ -1673,6 +1677,9 @@
     const currentRank = r => r.currentAvg != null ? 0 : r.readiness === 'noGrade' ? 1 : r.readiness === 'unreported' ? 2 : 3;
     const list = m.rows.filter(r => !currentOn || ((!st.readinessClass || r.t.classKey === st.readinessClass) && this.readinessMatch(r, st.readinessFilter))).sort((a, b) => {
       if (sort === 'current' && currentRank(a) !== currentRank(b)) return currentRank(a) - currentRank(b);
+      if (sort === 'class') {
+        return ((Util.ord(a.t.gradeKey) - Util.ord(b.t.gradeKey)) || natural(Config.classLabel(a.t.classKey), Config.classLabel(b.t.classKey)) || natural(a.t.name, b.t.name)) * dir;
+      }
       const x = val(a), y = val(b);
       return ((typeof x === 'number' ? x - y : natural(x, y)) || natural(a.t.name, b.t.name)) * dir;
     });

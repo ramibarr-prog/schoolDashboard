@@ -1255,16 +1255,39 @@ const Config = {
     this._classNames = { src: rows, map: out };
     return out;
   },
+  /** תווית מלאה (רשמי + בית-ספרי) לשימוש בהגדרות, ארגון כיתות אם ודוחות איכות נתונים בלבד */
+  classFullLabel(classKey) {
+    if (!classKey) return 'ללא כיתה';
+    const n = this.nickname(classKey) || this.rosterClassNames()[classKey];
+    return n ? `${classKey} • ${n}` : classKey;
+  },
+  /** שם כיתה לתצוגה במסכי העבודה: שם בית-ספרי נקי בלבד (עם שכבה בסוגריים רק בעת כפילות בין שכבות, ו-fallback לשם הרשמי) */
   classLabel(classKey) {
     if (!classKey) return 'ללא כיתה';
-    const n = this.rosterClassNames()[classKey] || this.nickname(classKey);
-    return n ? `${classKey} • ${n}` : classKey;
+    const n = this.nickname(classKey) || this.rosterClassNames()[classKey];
+    if (!n) return classKey;
+    const normName = Util.norm(n);
+    const myGrade = Util.parseClass('', classKey).gradeKey;
+    const allKeys = new Set([
+      ...Object.keys(this.data.classNicknames || {}),
+      ...Object.keys(this.rosterClassNames() || {}),
+      ...Object.keys(this.data.ghostClasses || {})
+    ]);
+    if (typeof Store !== 'undefined' && Store.classes) Store.classes().forEach(k => allKeys.add(k));
+    for (const k of allKeys) {
+      if (k === classKey) continue;
+      const otherName = this.nickname(k) || this.rosterClassNames()[k];
+      if (otherName && Util.norm(otherName) === normName && Util.parseClass('', k).gradeKey !== myGrade) {
+        return myGrade ? `${n} (${Util.gl(myGrade)})` : n;
+      }
+    }
+    return n;
   },
 
   /* ---------- כיתות חנ"מ ---------- */
   /** ברירת מחדל: כינוי או שם כיתה שמכילים "חנמ" / "מרחב" */
   autoSpecialEdClass(classKey) {
-    const text = Util.stripQuotes(this.rosterClassNames()[classKey] || this.nickname(classKey));
+    const text = Util.stripQuotes(this.nickname(classKey) || this.rosterClassNames()[classKey]);
     return /חנמ|מרחב/.test(text);
   },
   isSpecialEdClass(classKey) {

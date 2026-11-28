@@ -455,15 +455,15 @@ const GroupAnalyzer = {
       })).sort((a, b) => b.n - a.n || natural(a.classKey, b.classKey));
       const kindOf = new Map(classes.map(c => [c.classKey, c.kind]));
       const coreClasses = classes.filter(c => c.kind === 'main' || c.kind === 'normal');
-      const mainLabel = coreClasses.map(c => c.classKey).slice(0, 3).join('-') || domClass;
+      const mainLabel = coreClasses.map(c => Config.classLabel(c.classKey)).slice(0, 3).join('-') || Config.classLabel(domClass);
 
       const members = people.map(t => {
         const diag = [];
         Store.groupsOf(t.tz).filter(o => o.groupId !== g.groupId && o.inFile && (cats.get(o.groupId) || {}).key === cat.key)
           .forEach(o => diag.push({ kind: 'dup', other: o.groupId, text: `כפול: רשום גם אצל ${o.teacher || 'ללא מורה'} [${o.groupId}]`, title: 'רשום ביותר מקבוצה אחת באותו מקצוע במשוב' }));
         const k = kindOf.get(t.classKey);
-        if (k === 'straggler') diag.push({ kind: 'grade', text: `חריג שכבה (משובץ מ-${t.classKey})`, title: `חניך משכבה ${Util.gl(t.gradeKey)} בקבוצה של שכבה ${Util.gl(domGrade)} – ייתכן מעבר שלא עודכן במשוב` });
-        else if (k === 'minor' && cat.kind !== 'major') diag.push({ kind: 'outlier', text: `בודד מכיתה ${t.classKey} בקבוצה של ${mainLabel}`, title: 'חניך בודד מכיתת אם שונה מרוב הקבוצה – ייתכן מעבר שלא עודכן במשוב' });
+        if (k === 'straggler') diag.push({ kind: 'grade', text: `חריג שכבה (משובץ מ-${Config.classLabel(t.classKey)})`, title: `חניך משכבה ${Util.gl(t.gradeKey)} בקבוצה של שכבה ${Util.gl(domGrade)} – ייתכן מעבר שלא עודכן במשוב` });
+        else if (k === 'minor' && cat.kind !== 'major') diag.push({ kind: 'outlier', text: `בודד מכיתה ${Config.classLabel(t.classKey)} בקבוצה של ${mainLabel}`, title: 'חניך בודד מכיתת אם שונה מרוב הקבוצה – ייתכן מעבר שלא עודכן במשוב' });
         /* הצלבה מול הסדין: מוצגת רק כשהחניך מקבל ציונים בקבוצה אחרת באותו מקצוע */
         if (sadinLoaded && sadinGrades.has(t.gradeKey)) {
           const entries = Store.currentOf(t.tz).filter(e => e.groupId && e.events.length);
@@ -942,7 +942,12 @@ const GroupAnalyzer = {
     const roster = Array.isArray(opts.roster) ? opts.roster : Store.traineeList();
     const set = new Set(roster.map(t => t.tz));
     const groups = new Map();
-    const add = (key, line) => { if (!groups.has(key)) groups.set(key, []); groups.get(key).push(line); };
+    const sectionOrd = new Map();
+    const add = (key, line, gradeKey = '') => {
+      if (!groups.has(key)) groups.set(key, []);
+      if (!byTeacher && gradeKey && !sectionOrd.has(key)) sectionOrd.set(key, Util.ord(gradeKey));
+      groups.get(key).push(line);
+    };
     const teacherOf = (groupId, fallback) => { const g = Store.groups.get(groupId); return (g && g.teacher) || fallback || 'ללא מורה'; };
     const nameOf = t => {
       if (!opts.initials) return t.name;
@@ -954,15 +959,17 @@ const GroupAnalyzer = {
     roster.forEach(t => Store.activeCurrentOf(t.tz).forEach(e => {
       if (e.avg == null || SignalEngine.isPassingScore(e.avg, { social: Util.norm(e.subject) === Util.norm('מעורבות חברתית') }, Config.rulesForGrade(t.gradeKey))) return;
       const teacher = teacherOf(e.groupId, e.teacher);
-      add(byTeacher ? `מורה: ${teacher}` : `כיתה: ${Config.classLabel(t.classKey)}`,
-        `• ${nameOf(t)} (${t.classKey}) – ${e.subject}: ממוצע ${Math.round(e.avg)}${byTeacher ? '' : ` | מורה: ${teacher}`}`);
+      const clsLabel = Config.classLabel(t.classKey);
+      add(byTeacher ? `מורה: ${teacher}` : `כיתה: ${clsLabel}`,
+        `• ${nameOf(t)} (${clsLabel}) – ${e.subject}: ממוצע ${Math.round(e.avg)}${byTeacher ? '' : ` | מורה: ${teacher}`}`, t.gradeKey);
     }));
 
     Store.missed.filter(m => set.has(m.tz) && Store.isActiveMissed(m)).forEach(m => {
       const t = Store.trainees.get(m.tz);
       const what = { 'no-row': 'חסר ציון', empty: 'חסר ציון', zero: 'ציון 0' }[m.kind];
-      add(byTeacher ? `מורה: ${m.teacher || 'ללא מורה'}` : `כיתה: ${Config.classLabel(t.classKey)}`,
-        `• ${nameOf(t)} (${t.classKey}) – ${what} באירוע "${m.eventName}" (${m.subject}${m.date ? `, ${m.date}` : ''})`);
+      const clsLabel = Config.classLabel(t.classKey);
+      add(byTeacher ? `מורה: ${m.teacher || 'ללא מורה'}` : `כיתה: ${clsLabel}`,
+        `• ${nameOf(t)} (${clsLabel}) – ${what} באירוע "${m.eventName}" (${m.subject}${m.date ? `, ${m.date}` : ''})`, t.gradeKey);
     });
 
     if (typeof BagrutEngine !== 'undefined') {
@@ -970,13 +977,14 @@ const GroupAnalyzer = {
       roster.forEach(t => {
         const ev = evalOf(t.tz);
         if (!ev) return;
+        const clsLabel = Config.classLabel(t.classKey);
         ev.blockers.filter(b => b.k === 'internal').forEach(b => {
-          add(byTeacher ? 'ציונים פנימיים חסרים (מרכזת)' : `כיתה: ${Config.classLabel(t.classKey)}`, `• ${nameOf(t)} (${t.classKey}) – חסר: ${b.text.replace('ציון ', '')}`);
+          add(byTeacher ? 'ציונים פנימיים חסרים (מרכזת)' : `כיתה: ${clsLabel}`, `• ${nameOf(t)} (${clsLabel}) – חסר: ${b.text.replace('ציון ', '')}`, t.gradeKey);
         });
       });
     }
 
-    const sections = [...groups.entries()].sort((a, b) => natural(a[0], b[0])).map(([title, lines]) => ({
+    const sections = [...groups.entries()].sort((a, b) => ((sectionOrd.get(a[0]) || 0) - (sectionOrd.get(b[0]) || 0)) || natural(a[0], b[0])).map(([title, lines]) => ({
       title, count: lines.length, text: `*${title}*\n${lines.join('\n')}`
     }));
     const stamp = new Date().toLocaleDateString('he-IL');
