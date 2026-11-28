@@ -208,7 +208,7 @@
     const renderStuPill = ({ t, ev }, pinned) => {
       const focus = studentFocusText(t, ev);
       const tag = pinned ? focus : (ev.singleBlocker ? 'חסם יחיד' : focus);
-      return `<li class="ov-stu-pill">${pinned ? '<span class="ov-task-star" aria-hidden="true">★</span>' : ''}<button type="button" class="ov-task-link" data-act="openProfile" data-tz="${E(t.tz)}">${E(t.name)}</button><span class="ov-stu-cls">${E(Config.classLabel(t.classKey))}</span><span class="ov-task-truncate ov-stu-focus" title="${E(focus)}">${E(tag)}</span></li>`;
+      return `<li class="ov-stu-pill"><span class="ov-stu-main">${pinned ? '<span class="ov-task-star" aria-hidden="true">★</span>' : ''}<button type="button" class="ov-task-link" data-act="openProfile" data-tz="${E(t.tz)}">${E(t.name)}</button><span class="ov-stu-cls">${E(Config.classLabel(t.classKey))}</span></span><span class="ov-stu-tag" title="${E(focus)}">${E(tag)}</span></li>`;
     };
     const closestBagrut = bagrutTileReady && !pins.length ? [...risk].sort((a, b) =>
       (b.ev.singleBlocker ? 1 : 0) - (a.ev.singleBlocker ? 1 : 0) ||
@@ -276,6 +276,18 @@
     if (Object.values(Store.unknown).some(ids => ids.length)) quality.push('חניכים מחוץ למצבת');
     if (window.ImportQuarantine && window.ImportQuarantine.list().length) quality.push('פריטים בהסגר קליטה');
     const scope = f.cls !== 'all' ? `כיתה ${Config.classLabel(f.cls)}` : f.grade !== 'all' ? `שכבת ${Util.gl(f.grade)}` : 'כלל בית הספר';
+    const curPct = Math.max(0, Math.min(100, Number(current) || 0));
+    const projPct = Math.max(curPct, Math.min(100, Number(projected) || curPct));
+    const gainPct = Math.max(0, projPct - curPct);
+    const heroProgress = m.bagrutOn && counted.length ? `
+          <div class="ov-hero-progress" aria-label="${E(`${measure} נוכחי ${curPct}%, אחרי טיפול ${projPct}%`)}">
+            <span class="ov-hero-prog-lbl">${m.bench.pace ? 'קצב נוכחי' : 'צפי נוכחי'} <strong>${curPct}%</strong></span>
+            <div class="ov-hero-track" role="presentation">
+              <span class="ov-hero-fill-cur" style="width:${curPct}%"></span>
+              ${gainPct > 0 ? `<span class="ov-hero-fill-gain" style="width:${gainPct}%"></span>` : ''}
+            </div>
+            <span class="ov-hero-prog-lbl">אחרי טיפול <strong>${projPct}%</strong></span>
+          </div>` : '';
     setHtml('overview-body', `
       <div class="ov-dashboard">
         <header class="ov-dashboard-head">
@@ -286,15 +298,18 @@
           </div>
         </header>
         <section class="ov-opportunity" aria-label="${m.bench.pace ? 'הזדמנות לחזרה לקצב' : 'הזדמנות להרמת הזכאות'}">
-          <div class="ov-opportunity-copy">
-            <div class="ov-opportunity-tags">
-              <span class="ov-opportunity-label">${m.bench.pace ? 'הזדמנות מהירה לחזרה לקצב' : 'הזדמנות מהירה להרמת הזכאות'} · ${E(m.bench.label)}</span>
+          <div class="ov-opportunity-top">
+            <div class="ov-opportunity-copy">
+              <div class="ov-opportunity-tags">
+                <span class="ov-opportunity-label">${m.bench.pace ? 'הזדמנות מהירה לחזרה לקצב' : 'הזדמנות מהירה להרמת הזכאות'} · ${E(m.bench.label)}</span>
+              </div>
+              <h3>${E(bannerTitle)}</h3>
+              <p>${E(bannerDetail)}</p>
             </div>
-            <h3>${E(bannerTitle)}</h3>
-            <p>${E(bannerDetail)}</p>
+            <div class="ov-opportunity-actions"><button type="button" class="btn ov-opportunity-primary" data-act="ovCompletion" data-scope="${E(m.bench.scope)}">לחניכים להשלמה ←</button>
+              <button type="button" class="btn ov-opportunity-secondary" data-act="ovCompletion" data-scope="${E(m.bench.scope)}" data-simulation="true">סימולציית מה-אם</button></div>
           </div>
-          <div class="ov-opportunity-actions"><button type="button" class="btn ov-opportunity-primary" data-act="ovCompletion" data-scope="${E(m.bench.scope)}">לחניכים להשלמה ←</button>
-            <button type="button" class="btn ov-opportunity-secondary" data-act="ovCompletion" data-scope="${E(m.bench.scope)}" data-simulation="true">סימולציית מה-אם</button></div>
+          ${heroProgress}
         </section>
         <div class="ov-task-grid">
           ${card('data-go="groups" data-view="anomalies"', 'ov-domain-groups', 'שיבוצים', 'שיבוצים לתיקון', `${am.studentsCount} חניכים`,

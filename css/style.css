@@ -70,7 +70,7 @@ body.sadin-active.sadin-weak-active #localControls { display: none; }
 }
 #panel-overview > .screen-scope {
   position: sticky; top: 2.75rem; z-index: 28;
-  margin: -1rem -1rem 1.2rem; padding: .7rem 1.25rem .75rem;
+  margin: -1rem -1rem .8rem; padding: .58rem 1.25rem .62rem;
   background: rgba(250, 248, 242, .94);
   backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
   box-shadow: 0 10px 24px -16px rgba(34, 58, 42, .16);
@@ -401,204 +401,242 @@ body.sadin-active.sadin-weak-active #localControls { display: none; }
 .bg-drawer-tooltip { position: fixed; z-index: 80; box-sizing: border-box; width: max-content; max-width: min(24rem, calc(100vw - 1rem)); padding: .55rem .75rem; border-radius: .6rem; background: var(--forest); color: var(--cream-bg); font-size: .78rem; line-height: 1.5; box-shadow: 0 8px 24px rgba(53, 87, 71, .3); pointer-events: none; text-align: right; }
 .bg-drawer-tooltip div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bg-drawer-tooltip small { display: block; margin-top: .2rem; color: var(--sage-soft); }
-#overview-body .ov-dashboard { display: grid; gap: 1.2rem; }
-#overview-body .ov-dashboard-head { display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: .65rem; }
-#overview-body .ov-head-start { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
-#overview-body .ov-dashboard-head h2 { margin: 0; color: var(--forest); font-size: 1.55rem; font-weight: 800; letter-spacing: -.01em; }
+#overview-body .ov-dashboard { display: grid; gap: .82rem; }
+#overview-body .ov-dashboard-head { display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: .55rem; }
+#overview-body .ov-head-start { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; }
+#overview-body .ov-dashboard-head h2 { margin: 0; color: var(--forest); font-size: 1.42rem; font-weight: 800; letter-spacing: -.01em; }
 #overview-body .ov-dashboard-scope {
-  padding: .26rem .85rem; border-radius: 999px;
-  background: #E6F1E8; color: var(--forest); font-size: .79rem; font-weight: 700;
+  padding: .22rem .78rem; border-radius: 999px;
+  background: #E6F1E8; color: var(--forest); font-size: .77rem; font-weight: 700;
 }
 #overview-body .ov-dashboard-quality {
-  padding: .26rem .82rem; border: none; border-radius: 999px;
-  background: #FCEEC9; color: #7C510E; font-size: .77rem; font-weight: 700; cursor: pointer;
+  padding: .22rem .76rem; border: none; border-radius: 999px;
+  background: #FCEEC9; color: #7C510E; font-size: .75rem; font-weight: 700; cursor: pointer;
   box-shadow: 0 3px 10px rgba(139, 91, 19, .1);
   transition: background .15s ease, transform .14s ease;
 }
 #overview-body .ov-dashboard-quality:hover { background: #F8DF9E; transform: translateY(-1px); }
 
-/* כרטיס פתיחה (Hero) עשיר ונוכח בגרדיאנט יער-מרווה — העוגן הכהה היחיד במסך */
+/* כרטיס פתיחה (Hero) עשיר ונוכח בגרדיאנט יער-מרווה עם פס התקדמות חי */
 #overview-body .ov-opportunity {
   position: relative; overflow: hidden;
-  display: flex; align-items: center; justify-content: space-between; gap: 1.4rem;
-  padding: 1.55rem 1.85rem; border: none; border-radius: 28px;
+  display: flex; flex-direction: column; gap: .82rem;
+  padding: 1.15rem 1.55rem 1rem; border: none; border-radius: 24px;
   background:
-    radial-gradient(ellipse 52% 95% at 10% 15%, rgba(244, 212, 137, .24), transparent 70%),
-    radial-gradient(ellipse 46% 85% at 88% 90%, rgba(164, 206, 174, .28), transparent 72%),
+    radial-gradient(ellipse 52% 95% at 10% 15%, rgba(244, 212, 137, .22), transparent 70%),
+    radial-gradient(ellipse 46% 85% at 88% 90%, rgba(164, 206, 174, .26), transparent 72%),
     linear-gradient(135deg, #274638 0%, #365C4A 54%, #49755D 100%);
-  color: #FAF7EF; box-shadow: 0 18px 40px -14px rgba(30, 54, 41, .42);
+  color: #FAF7EF; box-shadow: 0 16px 36px -14px rgba(30, 54, 41, .4);
 }
-#overview-body .ov-opportunity-copy { position: relative; z-index: 1; min-width: 0; }
-#overview-body .ov-opportunity-tags { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
-#overview-body .ov-opportunity-label { color: #D4E8D7; font-size: .8rem; font-weight: 700; }
-#overview-body .ov-opportunity h3 { margin: .38rem 0 .25rem; font-size: 1.48rem; font-weight: 800; line-height: 1.22; }
-#overview-body .ov-opportunity p { margin: 0; font-size: .88rem; opacity: .93; line-height: 1.45; }
-#overview-body .ov-opportunity-actions { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: .6rem; flex-shrink: 0; }
+#overview-body .ov-opportunity-top {
+  position: relative; z-index: 1;
+  display: flex; align-items: center; justify-content: space-between; gap: 1.2rem;
+}
+#overview-body .ov-opportunity-copy { min-width: 0; }
+#overview-body .ov-opportunity-tags { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+#overview-body .ov-opportunity-label { color: #D4E8D7; font-size: .78rem; font-weight: 700; }
+#overview-body .ov-opportunity h3 { margin: .24rem 0 .16rem; font-size: 1.34rem; font-weight: 800; line-height: 1.2; }
+#overview-body .ov-opportunity p { margin: 0; font-size: .84rem; opacity: .93; line-height: 1.4; }
+#overview-body .ov-opportunity-actions { display: flex; flex-wrap: wrap; gap: .55rem; flex-shrink: 0; }
 #overview-body .ov-opportunity-primary {
   background: #FAF7EF; color: #264938; border: none; border-radius: 999px;
-  padding: .58rem 1.25rem; font-weight: 800; box-shadow: 0 8px 20px rgba(0, 0, 0, .14);
+  padding: .5rem 1.18rem; font-weight: 800; font-size: .86rem; box-shadow: 0 6px 16px rgba(0, 0, 0, .14);
   transition: transform .15s ease, background .15s ease;
 }
 #overview-body .ov-opportunity-primary:hover { background: #FFFFFF; transform: translateY(-1px); }
 #overview-body .ov-opportunity-secondary {
-  border: none; border-radius: 999px; padding: .58rem 1.15rem;
-  background: rgba(250, 247, 239, .18); color: #FAF7EF; font-weight: 600;
+  border: none; border-radius: 999px; padding: .5rem 1.08rem;
+  background: rgba(255, 255, 255, .16); color: #FAF7EF; font-weight: 600; font-size: .86rem;
   transition: background .15s ease;
 }
-#overview-body .ov-opportunity-secondary:hover { background: rgba(250, 247, 239, .28); }
+#overview-body .ov-opportunity-secondary:hover { background: rgba(255, 255, 255, .25); }
 
-/* אריחי בנטו (Bento) עם פלטת צבעים סמנטית מובחנת לכל עולם תוכן */
-#overview-body .ov-task-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.15rem; align-items: stretch; }
+/* פס התקדמות חי בתחתית ה-Hero */
+#overview-body .ov-hero-progress {
+  position: relative; z-index: 1;
+  display: flex; align-items: center; gap: .75rem;
+  padding-top: .15rem;
+}
+#overview-body .ov-hero-prog-lbl {
+  flex-shrink: 0; font-size: .76rem; color: #D8EADB; font-weight: 600;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+#overview-body .ov-hero-prog-lbl strong { color: #FFFFFF; font-weight: 800; }
+#overview-body .ov-hero-track {
+  flex: 1 1 auto; display: flex; align-items: stretch; overflow: hidden;
+  height: 8px; border-radius: 999px;
+  background: rgba(255, 255, 255, .15);
+}
+#overview-body .ov-hero-fill-cur {
+  background: #FAF7EF; height: 100%;
+  border-radius: 0 999px 999px 0;
+  transition: width .35s ease;
+}
+#overview-body .ov-hero-fill-gain {
+  background: rgba(164, 214, 177, .62); height: 100%;
+  border-inline-start: 2px solid rgba(39, 70, 56, .35);
+  transition: width .35s ease;
+}
+
+/* אריחי בנטו (Bento) עם פלטת צבעים סמנטית מובחנת לכל עולם תוכן וכיס פנימי חלבי */
+#overview-body .ov-task-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; align-items: stretch; }
 #overview-body .ov-task {
-  display: flex; flex-direction: column; min-width: 0; padding: 1.35rem 1.45rem;
-  border: none; border-radius: 26px; background: #FFFDF9;
-  box-shadow: 0 12px 32px rgba(34, 58, 42, .07);
+  display: flex; flex-direction: column; min-width: 0; padding: 1.05rem 1.15rem;
+  border: none; border-radius: 24px; background: #FFFDF9;
+  box-shadow: 0 10px 28px rgba(34, 58, 42, .065);
   transition: transform .18s ease, box-shadow .18s ease;
 }
-#overview-body .ov-task:hover { transform: translateY(-3px); box-shadow: 0 18px 38px rgba(34, 58, 42, .12); }
+#overview-body .ov-task:hover { transform: translateY(-2px); box-shadow: 0 16px 34px rgba(34, 58, 42, .11); }
 
-/* עולם 1: שיבוצים לתיקון — טורקיז-אקליפטוס / צפחה רכה */
+/* עולם 1 (ימין): שיבוצים לתיקון — אקליפטוס-צפחה רך */
 #overview-body .ov-task.ov-domain-groups {
   background: linear-gradient(155deg, #EEF6F5 0%, #E2EFEF 100%);
-  box-shadow: 0 14px 32px rgba(33, 94, 99, .09);
+  box-shadow: 0 12px 28px rgba(28, 78, 82, .085);
 }
-#overview-body .ov-domain-groups .ov-label { background: rgba(255, 255, 255, .82); color: #215E63; }
+#overview-body .ov-domain-groups .ov-label { background: rgba(255, 255, 255, .82); color: #1C4E52; }
 #overview-body .ov-domain-groups .ov-task-title,
-#overview-body .ov-domain-groups .ov-value { color: #215E63; }
-#overview-body .ov-domain-groups .ov-pond-head h4 { color: #1E5459; }
-#overview-body .ov-domain-groups .ov-pond-count { background: rgba(33, 94, 99, .12); color: #215E63; }
-#overview-body .ov-domain-groups .ov-task-action { background: #CFE5E4; color: #17494D; }
+#overview-body .ov-domain-groups .ov-value { color: #1C4E52; }
+#overview-body .ov-domain-groups .ov-pond-head h4 { color: #1C4E52; }
+#overview-body .ov-domain-groups .ov-pond-count { background: rgba(28, 78, 82, .11); color: #1C4E52; }
+#overview-body .ov-domain-groups .ov-task-action { background: #CFE5E4; color: #174549; }
 #overview-body .ov-domain-groups .ov-task-action:hover:not(:disabled) { background: #BDDAD8; }
 
-/* עולם 3: זכאות לבגרות — שזיף-לבנדר מאובק (Dusty Plum) */
+/* עולם 2 (מרכז): מוקדי חולשה — אפרסק-טרקוטה רך */
+#overview-body .ov-task.ov-domain-weakness {
+  background: linear-gradient(155deg, #FDF3EE 0%, #F9E4D8 100%);
+  box-shadow: 0 12px 28px rgba(140, 52, 32, .09);
+}
+#overview-body .ov-domain-weakness .ov-label { background: rgba(255, 255, 255, .82); color: #8C3420; }
+#overview-body .ov-domain-weakness .ov-task-title,
+#overview-body .ov-domain-weakness .ov-value { color: #8C3420; }
+#overview-body .ov-domain-weakness .ov-pond-head h4 { color: #8C3420; }
+#overview-body .ov-domain-weakness .ov-pond-count { background: rgba(140, 52, 32, .12); color: #8C3420; }
+#overview-body .ov-domain-weakness .ov-task-action { background: #F3CFC0; color: #7C2816; }
+#overview-body .ov-domain-weakness .ov-task-action:hover:not(:disabled) { background: #EBBCA8; }
+
+/* עולם 3 (שמאל): זכאות לבגרות — שזיף-לבנדר מאובק */
 #overview-body .ov-task.ov-domain-bagrut {
   background: linear-gradient(155deg, #F6F1F7 0%, #ECE2F0 100%);
-  box-shadow: 0 14px 32px rgba(99, 66, 107, .095);
+  box-shadow: 0 12px 28px rgba(90, 57, 99, .09);
 }
-#overview-body .ov-domain-bagrut .ov-label { background: #E7DAEC; color: #56375E; }
+#overview-body .ov-domain-bagrut .ov-label { background: rgba(255, 255, 255, .82); color: #5A3963; }
 #overview-body .ov-domain-bagrut .ov-task-title,
-#overview-body .ov-domain-bagrut .ov-value { color: #63426B; }
-#overview-body .ov-domain-bagrut .ov-pond-head h4 { color: #56375E; }
-#overview-body .ov-domain-bagrut .ov-pond-count { background: #E8DCF0; color: #56375E; }
+#overview-body .ov-domain-bagrut .ov-value { color: #5A3963; }
+#overview-body .ov-domain-bagrut .ov-pond-head h4 { color: #5A3963; }
+#overview-body .ov-domain-bagrut .ov-pond-count { background: rgba(90, 57, 99, .12); color: #5A3963; }
 #overview-body .ov-domain-bagrut .ov-task-action { background: #E4D5EA; color: #4E3156; }
 #overview-body .ov-domain-bagrut .ov-task-action:hover:not(:disabled) { background: #D9C5E2; }
 
-/* עולם 3: מוקדי חולשה — טרקוטה-אפרסק חי */
-#overview-body .ov-task.ov-domain-weakness {
-  background: linear-gradient(155deg, #FDF3EE 0%, #F9E4D8 100%);
-  box-shadow: 0 14px 32px rgba(155, 61, 38, .1);
-}
-#overview-body .ov-domain-weakness .ov-label { background: rgba(255, 255, 255, .82); color: #9B3D26; }
-#overview-body .ov-domain-weakness .ov-task-title,
-#overview-body .ov-domain-weakness .ov-value { color: #9B3D26; }
-#overview-body .ov-domain-weakness .ov-pond-head h4 { color: #88331E; }
-#overview-body .ov-domain-weakness .ov-pond-count { background: rgba(155, 61, 38, .13); color: #9B3D26; }
-#overview-body .ov-domain-weakness .ov-task-action { background: #F3CFC0; color: #7F2A16; }
-#overview-body .ov-domain-weakness .ov-task-action:hover:not(:disabled) { background: #EBBCA8; }
-
-#overview-body .ov-task .ov-card { gap: .3rem; padding: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+#overview-body .ov-task .ov-card { gap: .22rem; padding: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
 #overview-body .ov-card-top { display: flex; align-items: center; justify-content: flex-start; width: 100%; }
 #overview-body .ov-task .ov-label {
-  padding: .16rem .68rem; border-radius: 999px;
-  font-size: .73rem; font-weight: 700;
+  padding: .14rem .62rem; border-radius: 999px;
+  font-size: .72rem; font-weight: 700;
 }
-#overview-body .ov-task-title { font-size: 1.15rem; font-weight: 800; margin-top: .2rem; }
+#overview-body .ov-task-title { font-size: 1.08rem; font-weight: 800; margin-top: .14rem; }
 #overview-body .ov-task .ov-value {
-  font-size: 2.05rem; font-weight: 800; line-height: 1.12;
-  font-variant-numeric: tabular-nums; margin-top: .12rem; letter-spacing: -.02em;
+  font-size: 1.82rem; font-weight: 800; line-height: 1.1;
+  font-variant-numeric: tabular-nums; margin-top: .08rem; letter-spacing: -.02em;
 }
-#overview-body .ov-task .ov-sub { color: var(--muted); font-size: .79rem; line-height: 1.42; }
-#overview-body .ov-task-chips { display: flex; flex-wrap: wrap; gap: .38rem; margin-top: .3rem; }
+#overview-body .ov-task .ov-sub { color: var(--muted); font-size: .76rem; line-height: 1.38; }
+
+/* שורת תגיות פירוט נקייה והרמונית בשורה אחת בשיבוצים לתיקון */
+#overview-body .ov-task-chips { display: flex; flex-wrap: nowrap; gap: .3rem; margin-top: .22rem; overflow: hidden; }
 #overview-body .ov-task-chips span {
-  padding: .2rem .62rem; border-radius: 999px; background: rgba(255, 255, 255, .82); color: #215E63;
-  font-size: .74rem; font-weight: 700;
+  padding: .16rem .52rem; border-radius: 999px;
+  background: rgba(255, 255, 255, .72); color: #1C4E52;
+  font-size: .71rem; font-weight: 700; white-space: nowrap;
 }
-#overview-body .ov-task-chips span:first-child { background: #F7D4C3; color: #7E2A0B; }
-#overview-body .ov-task-chips span:nth-child(2) { background: #F7E1A8; color: #6B4409; }
+#overview-body .ov-task-chips span:first-child { background: rgba(28, 78, 82, .11); color: #184448; }
+#overview-body .ov-task-chips span:nth-child(2) { background: rgba(255, 255, 255, .82); color: #2D6266; }
 
-/* משטחי בריכה פנימיים לתוכן חי בכל 3 האריחים */
-#overview-body .ov-task-body { flex: 1; min-width: 0; margin: .9rem 0; color: var(--muted); font-size: .8rem; display: flex; flex-direction: column; }
+/* כיס פנימי חלבי (rgba 255,255,255,.52) + גלולות לבנות צפות בתוך כל אריח */
+#overview-body .ov-task-body { flex: 1; min-width: 0; margin: .68rem 0; color: var(--muted); font-size: .78rem; display: flex; flex-direction: column; }
 #overview-body .ov-pond-box {
-  flex: 1; display: flex; flex-direction: column; gap: .5rem;
-  padding: .85rem .95rem; border-radius: 22px;
-  background: rgba(255, 253, 249, .76);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .9);
+  flex: 1; display: flex; flex-direction: column; gap: .42rem;
+  padding: .7rem .78rem; border-radius: 20px;
+  background: rgba(255, 255, 255, .52);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .85);
 }
-#overview-body .ov-pond-head { display: flex; align-items: center; justify-content: space-between; gap: .4rem; }
-#overview-body .ov-pond-head h4 { margin: 0; font-size: .84rem; font-weight: 800; }
+#overview-body .ov-pond-head { display: flex; align-items: center; justify-content: space-between; gap: .4rem; padding: 0 .12rem; }
+#overview-body .ov-pond-head h4 { margin: 0; font-size: .81rem; font-weight: 800; }
 #overview-body .ov-pond-count {
-  padding: .08rem .52rem; border-radius: 999px;
-  font-size: .72rem; font-weight: 800; font-variant-numeric: tabular-nums;
+  padding: .06rem .48rem; border-radius: 999px;
+  font-size: .7rem; font-weight: 800; font-variant-numeric: tabular-nums;
 }
-#overview-body .ov-task-note { margin: 0; font-size: .78rem; color: var(--muted); line-height: 1.45; }
-#overview-body .ov-task-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .45rem; }
-#overview-body .ov-empty-pill { padding: .6rem .75rem; border-radius: 14px; background: rgba(255, 255, 255, .72); color: var(--muted); text-align: center; font-size: .78rem; }
+#overview-body .ov-task-note { margin: 0; font-size: .74rem; color: var(--muted); line-height: 1.4; }
+#overview-body .ov-task-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .36rem; }
+#overview-body .ov-empty-pill { padding: .52rem .7rem; border-radius: 14px; background: rgba(255, 255, 255, .75); color: var(--muted); text-align: center; font-size: .76rem; }
 
-/* חלוקי שיבוצים (טורקיז-אקליפטוס) */
+/* גלולות לבנות צפות — שיבוצים לתיקון */
 #overview-body .ov-domain-pill {
-  display: flex; align-items: center; justify-content: space-between; gap: .5rem;
-  width: 100%; padding: .54rem .82rem; border: none; border-radius: 16px;
-  color: var(--ink); font-size: .81rem; font-weight: 700; text-align: right; cursor: pointer;
-  box-shadow: 0 3px 10px rgba(33, 94, 99, .06);
-  transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
-}
-#overview-body .ov-pill-groups { background: linear-gradient(145deg, #EBF5F4 0%, #DBECEB 100%); color: #1A4D52; }
-#overview-body .ov-pill-groups:hover { transform: translateY(-1px); background: linear-gradient(145deg, #E2F0EF 0%, #CEE5E4 100%); box-shadow: 0 7px 16px rgba(33, 94, 99, .12); }
-#overview-body .ov-pill-main { display: flex; align-items: baseline; gap: .4rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#overview-body .ov-pill-sub { font-size: .71rem; font-weight: 600; color: #3D7378; }
-#overview-body .ov-pill-badge {
-  flex-shrink: 0; padding: .15rem .58rem; border-radius: 999px;
-  background: #C2DFDD; color: #164448; font-size: .73rem; font-weight: 800; font-variant-numeric: tabular-nums;
-}
-
-/* חלוקי חניכים בזכאות לבגרות (שזיף-לבנדר רך) */
-#overview-body .ov-stu-pill {
-  display: flex; align-items: center; gap: .38rem; min-width: 0;
-  padding: .52rem .76rem; border: none; border-radius: 16px;
-  background: #FAF7FB;
-  box-shadow: 0 3px 10px rgba(99, 66, 107, .065);
+  display: flex; align-items: center; justify-content: space-between; gap: .45rem;
+  width: 100%; padding: .46rem .72rem; border: none; border-radius: 14px;
+  background: #FFFFFF; color: #1C4E52; font-size: .79rem; font-weight: 700; text-align: right; cursor: pointer;
+  box-shadow: 0 2px 8px rgba(28, 78, 82, .055);
   transition: transform .14s ease, box-shadow .14s ease, background .14s ease;
 }
-#overview-body .ov-stu-pill:hover { transform: translateY(-1px); background: #F0E6F4; box-shadow: 0 7px 16px rgba(99, 66, 107, .12); }
-#overview-body .ov-task-star { color: #8A5B96; flex-shrink: 0; }
-#overview-body .ov-task-link { flex-shrink: 0; color: #4E3156; font-weight: 700; text-align: right; text-decoration: none; }
+#overview-body .ov-pill-groups:hover { transform: translateY(-1px); background: #F7FCFB; box-shadow: 0 6px 14px rgba(28, 78, 82, .11); }
+#overview-body .ov-pill-main { display: flex; align-items: baseline; gap: .36rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#overview-body .ov-pill-sub { font-size: .69rem; font-weight: 600; color: #547F83; }
+#overview-body .ov-pill-badge {
+  flex-shrink: 0; padding: .13rem .54rem; border-radius: 999px;
+  background: #DFEEEC; color: #1C4E52; font-size: .71rem; font-weight: 800; font-variant-numeric: tabular-nums;
+}
+
+/* גלולות לבנות צפות — מוקדי חולשה */
+#overview-body .ov-hotspot {
+  display: flex; align-items: center; justify-content: space-between; gap: .45rem;
+  width: 100%; padding: .46rem .72rem; border: none; border-radius: 14px;
+  background: #FFFFFF; color: #6E2818; font-size: .79rem; font-weight: 700; text-align: right; cursor: pointer;
+  box-shadow: 0 2px 8px rgba(140, 52, 32, .055);
+  transition: transform .14s ease, box-shadow .14s ease, background .14s ease;
+}
+#overview-body .ov-hotspot:hover { transform: translateY(-1px); background: #FFFBF9; box-shadow: 0 6px 14px rgba(140, 52, 32, .12); }
+#overview-body .ov-hotspot-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#overview-body .ov-hotspot-pill {
+  flex-shrink: 0; padding: .13rem .54rem; border-radius: 999px;
+  font-size: .71rem; font-weight: 800; font-variant-numeric: tabular-nums;
+}
+#overview-body .ov-hotspot.is-hot .ov-hotspot-pill { background: #F7D8C9; color: #8C3420; }
+#overview-body .ov-hotspot.is-watch .ov-hotspot-pill { background: #F9E8BE; color: #784A0A; }
+
+/* גלולות לבנות צפות — זכאות לבגרות */
+#overview-body .ov-stu-pill {
+  display: flex; align-items: center; justify-content: space-between; gap: .45rem; min-width: 0;
+  padding: .46rem .72rem; border: none; border-radius: 14px;
+  background: #FFFFFF;
+  box-shadow: 0 2px 8px rgba(90, 57, 99, .055);
+  transition: transform .14s ease, box-shadow .14s ease, background .14s ease;
+}
+#overview-body .ov-stu-pill:hover { transform: translateY(-1px); background: #FBF8FC; box-shadow: 0 6px 14px rgba(90, 57, 99, .11); }
+#overview-body .ov-stu-main { display: flex; align-items: center; gap: .32rem; min-width: 0; }
+#overview-body .ov-task-star { color: #8A5B96; flex-shrink: 0; font-size: .75rem; }
+#overview-body .ov-task-link { color: #4E3156; font-weight: 700; font-size: .79rem; text-align: right; text-decoration: none; white-space: nowrap; }
 #overview-body .ov-task-link:hover { text-decoration: underline; }
 #overview-body .ov-stu-cls {
-  flex-shrink: 0; padding: .08rem .46rem; border-radius: 999px;
-  background: #E8DCF0; color: #56375E; font-size: .7rem; font-weight: 700;
+  flex-shrink: 0; padding: .06rem .42rem; border-radius: 999px;
+  background: #F3ECF6; color: #5A3963; font-size: .68rem; font-weight: 700;
 }
-#overview-body .ov-task-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .74rem; color: #6E5475; }
+#overview-body .ov-stu-tag {
+  flex-shrink: 1; min-width: 0; max-width: 7.2rem;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: .12rem .5rem; border-radius: 999px;
+  background: #E8DCF0; color: #56375E; font-size: .69rem; font-weight: 700;
+}
 
-/* חלוקי מוקדי חולשה (טרקוטה-אפרסק עשיר) */
-#overview-body .ov-hotspot {
-  display: flex; align-items: center; justify-content: space-between; gap: .5rem;
-  width: 100%; padding: .56rem .82rem; border: none; border-radius: 16px;
-  background: #FFFFFF; color: var(--ink); font-size: .81rem; font-weight: 700; text-align: right; cursor: pointer;
-  box-shadow: 0 4px 12px rgba(155, 61, 38, .07);
-  transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
-}
-#overview-body .ov-hotspot.is-hot { background: linear-gradient(145deg, #FCE7DC 0%, #F7CEBA 100%); color: #742311; }
-#overview-body .ov-hotspot.is-watch { background: linear-gradient(145deg, #FEF4DC 0%, #F8E2AF 100%); color: #6A4108; }
-#overview-body .ov-hotspot:hover { transform: translateY(-1px); box-shadow: 0 8px 18px rgba(155, 61, 38, .13); }
-#overview-body .ov-hotspot-pill {
-  flex-shrink: 0; padding: .16rem .62rem; border-radius: 999px;
-  font-size: .73rem; font-weight: 800; font-variant-numeric: tabular-nums;
-}
-#overview-body .ov-hotspot.is-hot .ov-hotspot-pill { background: #EAAC8E; color: #6B1F0E; }
-#overview-body .ov-hotspot.is-watch .ov-hotspot-pill { background: #F1CE83; color: #643B06; }
-
-/* כפתורי קפסולה רכים בתחתית האריחים — תואמים לכל עולם תוכן ללא מאבק בבאנר העליון */
+/* כפתורי קפסולה רכים בתחתית האריחים */
 #overview-body .ov-task-action {
-  justify-content: space-between; width: 100%; padding: .6rem 1.1rem;
-  border: none; border-radius: 999px; font-weight: 800; font-size: .84rem;
-  box-shadow: 0 4px 12px rgba(34, 58, 42, .06);
+  justify-content: space-between; width: 100%; padding: .5rem 1rem;
+  border: none; border-radius: 999px; font-weight: 800; font-size: .82rem;
+  box-shadow: 0 3px 10px rgba(34, 58, 42, .055);
   transition: background .15s ease, transform .14s ease, box-shadow .15s ease;
 }
-#overview-body .ov-task-action:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 8px 18px rgba(34, 58, 42, .1); }
+#overview-body .ov-task-action:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 7px 16px rgba(34, 58, 42, .1); }
 #overview-body .ov-action-arrow { font-weight: 800; }
 #overview-body .ov-task-link:focus-visible, #overview-body .ov-hotspot:focus-visible, #overview-body .ov-domain-pill:focus-visible, #overview-body .ov-dashboard-quality:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
 @media (max-width: 960px) {
-  #overview-body .ov-opportunity { align-items: flex-start; flex-direction: column; }
+  #overview-body .ov-opportunity-top { align-items: flex-start; flex-direction: column; }
   #overview-body .ov-task-grid { grid-template-columns: 1fr; }
 }
 /* ראש מוקפא מאוחד למסך מוקדי חולשה: סינון שכבה/כיתה + בורר 3 המשקפות */
