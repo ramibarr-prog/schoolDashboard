@@ -218,14 +218,13 @@ window.fetch = (input, options) => {
     app.acts.weakLens.call(app, { dataset: { lens: 'classes' } });
   };
   const checkWeaknessCard = (card, expected, label) => {
-    same(parseInt(card.querySelector('.ov-value').textContent, 10), expected.riskStudentsCount, `${label}: overview risk students`);
-    check(card.textContent.includes(`${expected.riskClassesCount} מתוך ${expected.totalClassesCount} כיתות בסיכון`) &&
-      card.textContent.includes(`${expected.hotspotsCount} מוקדים בוערים`), `${label}: overview class and hotspot counts`);
+    same(parseInt(card.querySelector('.ov-value').textContent, 10), expected.studentsCount, `${label}: overview 60-day 2+ failing students`);
+    check(card.textContent.includes('עם 2+ נכשלים בחודשיים האחרונים'), `${label}: overview 60-day caption`);
     const buttons = [...card.closest('.ov-task').querySelectorAll('.ov-hotspot')];
-    same(buttons.map(b => [b.dataset.class, b.dataset.subject]), expected.hotspots.map(c => [c.cls, c.subject]), `${label}: overview top three hotspots`);
+    same(buttons.map(b => b.dataset.subject), expected.topSubjects.map(s => s.subject), `${label}: overview top three failing subjects`);
     buttons.forEach((b, i) => {
-      const c = expected.hotspots[i];
-      same(b.querySelector('strong').textContent.trim(), c.students.length < 3 ? `${c.risk}/${c.students.length} · מדגם קטן` : `${Math.round(c.rate)}% בסיכון`, `${label}: overview hotspot value ${i + 1}`);
+      const s = expected.topSubjects[i];
+      same(b.querySelector('strong').textContent.trim(), `${s.studentsCount} ${s.studentsCount === 1 ? 'חניך' : 'חניכים'}`, `${label}: overview failing subject count ${i + 1}`);
     });
   };
   const sheetRiskFacts = (row, s) => Config.withRulesForGrade(row.t.gradeKey, () => {
@@ -1916,7 +1915,7 @@ window.fetch = (input, options) => {
             app.renderOverviewPanel();
             const earlyCard = cards()[1];
             const weakness = SadinView.getHotspotsSummary.call(app, list, { ...app.state.sadin, subject: 'all', teacher: 'all' });
-            checkWeaknessCard(earlyCard, weakness, label);
+            checkWeaknessCard(earlyCard, OverviewView.recentWeaknessSummary.call(app, list), label);
             app.acts.ovGo.call(app, earlyCard);
             checkWeaknessDestination(app, weakness, label);
             noGarbage(label);
@@ -1988,7 +1987,7 @@ window.fetch = (input, options) => {
       app.renderOverviewPanel();
       const cards = [...$id('overview-body').querySelectorAll('button.ov-card')];
       same(cards.map(c => c.dataset.go), ['groups', 'sadin', 'bagrut'], 'Exactly three tasks in priority order');
-      checkWeaknessCard(cards[1], weakness, 'Three-task board');
+      checkWeaknessCard(cards[1], OverviewView.recentWeaknessSummary.call(app, app.overviewModel().list), 'Three-task board');
       Object.assign(app.state.sadin, { mode: 'full', subject: 'חינוך', teacher: 'מורה בדיקה', strip: 'fail' });
       Object.assign(app.state.filters, { track: 'אתגר', q: T(4) });
       app.acts.ovGo.call(app, cards[1]);
@@ -2009,8 +2008,7 @@ window.fetch = (input, options) => {
       const noGroups = $id('overview-body').querySelector('.ov-card[data-go="sadin"]');
       const unverified = SadinView.getHotspotsSummary.call(app, app.overviewModel().list, { ...app.state.sadin, subject: 'all', teacher: 'all' });
       check(!unverified.riskStudentTzs.includes(T(3)), 'Unverified missed event does not place the student at risk');
-      checkWeaknessCard(noGroups, unverified, 'Missing groups');
-      check(noGroups.textContent.includes('החמצות ללא שיבוץ מאומת אינן נספרות'), 'Overview warns that unverified missed events are not counted');
+      checkWeaknessCard(noGroups, OverviewView.recentWeaknessSummary.call(app, app.overviewModel().list), 'Missing groups');
       app.acts.ovGo.call(app, noGroups);
       checkWeaknessDestination(app, unverified, 'Missing groups');
       const notice = document.querySelector('#sadin-mode .weak-quality[data-act="openDataQuality"]');
@@ -2029,7 +2027,7 @@ window.fetch = (input, options) => {
       same(third.riskStudentTzs.slice().sort(), [T(1), T(2), T(5), T(6)], 'Risk population remains exact across classes');
       app.renderOverviewPanel();
       const thirdCard = $id('overview-body').querySelector('.ov-card[data-go="sadin"]');
-      checkWeaknessCard(thirdCard, third, 'Four classes');
+      checkWeaknessCard(thirdCard, OverviewView.recentWeaknessSummary.call(app, app.overviewModel().list), 'Four classes');
       app.acts.ovGo.call(app, thirdCard);
       checkWeaknessDestination(app, third, 'Four classes');
       world({ roster, groups });

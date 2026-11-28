@@ -22,19 +22,7 @@
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object') return null;
-      const items = Array.isArray(parsed.items) ? parsed.items.filter(it =>
-        it && typeof it.id === 'string' && Number.isFinite(it.x) && Number.isFinite(it.y) &&
-        Number.isFinite(it.w) && Number.isFinite(it.h)
-      ).map((it, idx) => ({
-        id: it.id,
-        x: Math.max(0, Math.round(it.x)),
-        y: Math.max(0, Math.round(it.y)),
-        w: Math.max(MIN_W, Math.round(it.w)),
-        h: Math.max(MIN_H, Math.round(it.h)),
-        z: Number.isFinite(it.z) ? Math.round(it.z) : idx + 2
-      })) : [];
       return {
-        items,
         sort: parsed.sort === 'alpha' ? 'alpha' : 'class',
         trayOpen: parsed.trayOpen !== false
       };
@@ -46,7 +34,6 @@
   function savePersisted(st) {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        items: st.items.map(({ id, x, y, w, h, z }) => ({ id, x, y, w, h, z })),
         sort: st.sort,
         trayOpen: st.trayOpen
       }));
@@ -57,12 +44,11 @@
     const st = app.state.groupDesk;
     if (st.loaded) return st;
     st.loaded = true;
+    /* ברירת מחדל בטעינת מערכת: שולחן ריק (הקופסאות נשמרות בזיכרון הסשן הנוכחי בלבד) */
     const saved = loadPersisted();
     if (saved) {
-      st.items = saved.items;
       st.sort = saved.sort;
       st.trayOpen = saved.trayOpen;
-      st.nextZ = Math.max(10, ...st.items.map(it => it.z || 1)) + 1;
     }
     return st;
   }
