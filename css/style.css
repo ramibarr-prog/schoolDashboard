@@ -1449,9 +1449,12 @@ body.sadin-active.sadin-weak-active #localControls { display: none; }
 
 .gd-tray {
   display: flex; flex-direction: column; gap: .65rem;
-  padding: 1rem; border: none; border-radius: 24px;
+  padding: 1.05rem 1rem 1rem; border: none; border-radius: 24px;
   background: #FFFDF8; box-shadow: 0 12px 30px rgba(34, 58, 42, .06);
-  max-height: calc(100vh - 11rem); position: sticky; top: 4.5rem;
+  max-height: calc(100vh - 8rem); position: sticky; top: 6.2rem;
+}
+@media (min-width: 1024px) {
+  .gd-tray { top: 5.2rem; max-height: calc(100vh - 6.6rem); }
 }
 .gd-tray-head { display: flex; align-items: baseline; justify-content: space-between; gap: .4rem; }
 .gd-tray-head h2 { margin: 0; color: var(--forest); font-size: 1rem; font-weight: 700; }
@@ -1554,19 +1557,17 @@ body.sadin-active.sadin-weak-active #localControls { display: none; }
 .gd-cls-pill.is-active { background: #F5DCA2; color: #634008; }
 
 .gd-card-body {
-  list-style: none; margin: 0; padding: .35rem .45rem .85rem;
+  list-style: none; margin: 0; padding: .45rem .55rem .95rem;
   flex: 1 1 0; min-height: 0; overflow-y: auto;
-  display: flex; flex-direction: column; gap: 2px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(142px, 1fr));
+  grid-auto-rows: max-content;
+  align-content: start;
+  gap: 4px 10px;
 }
-.gd-room-sep { padding: .32rem .35rem .12rem; }
-.gd-room-sep-btn {
-  border: none; background: transparent; padding: 0; color: var(--sage);
-  font-size: .7rem; font-weight: 700; cursor: pointer;
-}
-.gd-room-sep-btn:hover { color: var(--forest); text-decoration: underline; }
 .gd-stu-row {
-  display: flex; align-items: center; justify-content: space-between; gap: .35rem;
-  padding: .24rem .42rem; border-radius: 10px;
+  display: flex; align-items: center; justify-content: space-between; gap: .24rem;
+  min-width: 0; padding: .26rem .46rem; border-radius: 10px;
   transition: background .12s ease;
 }
 .gd-stu-row:hover { background: #F6F3EA; }
@@ -1578,22 +1579,15 @@ body.sadin-active.sadin-weak-active #localControls { display: none; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
 }
 .gd-stu-row.is-hl-student .gd-stu-name { font-weight: 700; color: #6B4409; }
-.gd-stu-end { display: inline-flex; align-items: center; gap: .22rem; flex-shrink: 0; }
-.gd-stu-cls {
-  border: none; border-radius: 999px; padding: .06rem .45rem;
-  background: rgba(53, 87, 71, .07); color: var(--muted);
-  font-size: .69rem; font-weight: 600; cursor: pointer;
-}
-.gd-stu-cls:hover { background: #E4F0E6; color: var(--forest); }
 .gd-stu-360 {
-  border: none; border-radius: 999px; width: 1.25rem; height: 1.25rem;
+  flex-shrink: 0; border: none; border-radius: 999px; width: 1.2rem; height: 1.2rem;
   display: inline-flex; align-items: center; justify-content: center;
   background: transparent; color: var(--forest); font-size: .72rem; font-weight: 700;
   opacity: 0; cursor: pointer; transition: opacity .12s ease, background .12s ease;
 }
 .gd-stu-row:hover .gd-stu-360, .gd-stu-row:focus-within .gd-stu-360, .gd-stu-row.is-hl-student .gd-stu-360 { opacity: 1; }
 .gd-stu-360:hover { background: rgba(53, 87, 71, .14); }
-.gd-empty-row { padding: 1rem; text-align: center; color: var(--muted); font-size: .8rem; }
+.gd-empty-row { grid-column: 1 / -1; padding: 1rem; text-align: center; color: var(--muted); font-size: .8rem; }
 
 /* ידית שינוי גודל עדינה בפינה השמאלית-תחתונה (מותאם RTL) */
 .gd-resize-handle {

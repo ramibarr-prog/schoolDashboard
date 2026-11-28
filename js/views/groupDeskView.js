@@ -449,40 +449,17 @@
           return `<button type="button" class="gd-cls-pill${active ? ' is-active' : ''}" data-act="gdToggleClassHl" data-class="${E(c.classKey)}" aria-pressed="${String(active)}">${E(Config.classLabel(c.classKey))} <strong>${c.n}</strong></button>`;
         }).join('');
 
-        let listHtml = '';
-        if (st.sort === 'alpha') {
-          const members = [...g.members].sort((a, b) => a.t.name.localeCompare(b.t.name, 'he'));
-          listHtml = members.map(m => {
-            const clsLbl = Config.classLabel(m.t.classKey);
-            return `<li class="gd-stu-row" data-tz="${E(m.t.tz)}" data-class="${E(m.t.classKey)}">
-              <button type="button" class="gd-stu-name" data-act="gdPickStudent" data-tz="${E(m.t.tz)}">${E(m.t.name)}</button>
-              <span class="gd-stu-end">
-                <button type="button" class="gd-stu-cls" data-act="gdToggleClassHl" data-class="${E(m.t.classKey)}" title="האר את כל חניכי ${E(clsLbl)} בשולחן">${E(clsLbl)}</button>
-                <button type="button" class="gd-stu-360" data-act="openProfile" data-tz="${E(m.t.tz)}" title="פתח כרטיס 360°" aria-label="פתח כרטיס 360° של ${E(m.t.name)}">↗</button>
-              </span>
-            </li>`;
-          }).join('');
-        } else {
-          const rooms = new Map();
-          [...g.members]
-            .sort((a, b) => Util.ord(a.t.gradeKey) - Util.ord(b.t.gradeKey) || natural(Config.classLabel(a.t.classKey), Config.classLabel(b.t.classKey)) || a.t.name.localeCompare(b.t.name, 'he'))
-            .forEach(m => {
-              if (!rooms.has(m.t.classKey)) rooms.set(m.t.classKey, []);
-              rooms.get(m.t.classKey).push(m);
-            });
-          listHtml = [...rooms.entries()].map(([clsKey, members]) => {
-            const clsLbl = Config.classLabel(clsKey);
-            const sep = rooms.size > 1 ? `<li class="gd-room-sep"><button type="button" class="gd-room-sep-btn" data-act="gdToggleClassHl" data-class="${E(clsKey)}">${E(clsLbl)} (${members.length})</button></li>` : '';
-            const rows = members.map(m => `<li class="gd-stu-row" data-tz="${E(m.t.tz)}" data-class="${E(m.t.classKey)}">
-              <button type="button" class="gd-stu-name" data-act="gdPickStudent" data-tz="${E(m.t.tz)}">${E(m.t.name)}</button>
-              <span class="gd-stu-end">
-                <button type="button" class="gd-stu-cls" data-act="gdToggleClassHl" data-class="${E(m.t.classKey)}" title="האר את כל חניכי ${E(clsLbl)} בשולחן">${E(clsLbl)}</button>
-                <button type="button" class="gd-stu-360" data-act="openProfile" data-tz="${E(m.t.tz)}" title="פתח כרטיס 360°" aria-label="פתח כרטיס 360° של ${E(m.t.name)}">↗</button>
-              </span>
-            </li>`).join('');
-            return sep + rows;
-          }).join('');
-        }
+        const members = st.sort === 'alpha'
+          ? [...g.members].sort((a, b) => a.t.name.localeCompare(b.t.name, 'he'))
+          : [...g.members].sort((a, b) =>
+              Util.ord(a.t.gradeKey) - Util.ord(b.t.gradeKey) ||
+              natural(Config.classLabel(a.t.classKey), Config.classLabel(b.t.classKey)) ||
+              a.t.name.localeCompare(b.t.name, 'he')
+            );
+        const listHtml = members.map(m => `<li class="gd-stu-row" data-tz="${E(m.t.tz)}" data-class="${E(m.t.classKey)}">
+            <button type="button" class="gd-stu-name" data-act="gdPickStudent" data-tz="${E(m.t.tz)}" title="${E(m.t.name)}">${E(m.t.name)}</button>
+            <button type="button" class="gd-stu-360" data-act="openProfile" data-tz="${E(m.t.tz)}" title="פתח כרטיס 360°" aria-label="פתח כרטיס 360° של ${E(m.t.name)}">↗</button>
+          </li>`).join('');
 
         return `<article class="gd-card" data-group-id="${E(g.groupId)}" style="left:${it.x}px;top:${it.y}px;width:${it.w}px;height:${it.h}px;z-index:${it.z};">
           <header class="gd-card-head" title="גרירה להזזת הקופסה">
