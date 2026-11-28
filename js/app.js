@@ -1768,16 +1768,19 @@ const App = {
     async waAlert(el) {
       const a = this.alertOut[+el.dataset.i];
       if (!a) return;
-      const url = 'https://wa.me/?text=' + encodeURIComponent(a.text);
-      if (url.length > WA_URL_MAX) return this.sendViaClipboard(a.text, () => window.open('https://wa.me/', '_blank', 'noopener'));
-      window.open(url, '_blank', 'noopener');
+      const isMobile = /Android|iPhone|iPad|iPod/i.test((navigator && navigator.userAgent) || '');
+      const base = isMobile ? 'https://wa.me/' : 'https://web.whatsapp.com/';
+      const url = `${base}${isMobile ? '' : 'send/'}?text=${encodeURIComponent(a.text)}`;
+      if (url.length > WA_URL_MAX) return this.sendViaClipboard(a.text, () => window.open(base, '_blank', 'noopener,noreferrer'));
+      window.open(url, '_blank', 'noopener,noreferrer');
     },
     async mailAlert(el) {
       const a = this.alertOut[+el.dataset.i];
       if (!a) return;
-      const url = `mailto:?subject=${encodeURIComponent(a.title)}&body=${encodeURIComponent(a.text)}`;
-      if (url.length > MAIL_URL_MAX) return this.sendViaClipboard(a.text, () => { window.location.href = `mailto:?subject=${encodeURIComponent(a.title)}`; });
-      window.location.href = url;
+      const base = `https://mail.google.com/mail/?view=cm&fs=1&su=${encodeURIComponent(a.title)}`;
+      const url = `${base}&body=${encodeURIComponent(a.text)}`;
+      if (url.length > MAIL_URL_MAX) return this.sendViaClipboard(a.text, () => window.open(base, '_blank', 'noopener,noreferrer'));
+      window.open(url, '_blank', 'noopener,noreferrer');
     },
     deleteRoster(...args) { return RulesView.deleteRoster.apply(this, args); },
 
