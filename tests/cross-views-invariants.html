@@ -3441,6 +3441,36 @@ window.fetch = (input, options) => {
         same(errorsOf(app), [], 'No custom-subject navigation errors');
       });
     });
+
+    await group('Weakness subjects lens excludes onlyMissedZeros identically at subject and group levels', async () => {
+      resetConfig();
+      const g = 'אזרחות י1 רמי [9]';
+      const roster = Array.from({ length: 14 }, (_, i) => stu(i + 1, 'י', 'י1'));
+      const groups = groupRows(roster.map(r => ({ tz: r.tz, grade: 'י', cls: 'י1', gid: g })));
+      const sadin = sadinRows([
+        ...roster.slice(0, 12).map(r => ({ tz: r.tz, ev: 'מבחן 1 (100)', sc: 100, grp: g, dt: '01/10/2026' })),
+        ...roster.slice(12).map(r => ({ tz: r.tz, ev: 'מבחן 1 (100)', sc: 0, grp: g, dt: '01/10/2026' }))
+      ]);
+      world({ roster, groups, sadin });
+      const app = newApp({ grade: 'י' });
+      app.state.sadin.mode = 'early';
+      app.state.sadin.weakLens = 'subjects';
+      app.state.sadin.weakSubjectKey = 'אזרחות';
+      app.renderSadinPanel();
+      const table = $id('sadin-table');
+      const headerMuted = table.querySelector('.weak-horizon-top .weak-muted');
+      const horizonPill = table.querySelector('.weak-horizon-pill');
+      const focusRing = table.querySelector('.weak-group-focus .weak-score-ring');
+      const focusDelta = table.querySelector('.weak-group-focus .weak-delta');
+      const focusPills = table.querySelector('.weak-group-focus .weak-group-focus-pills');
+      check(horizonPill && horizonPill.textContent.includes('100'), 'Subject average excludes onlyMissedZeros (100)');
+      check(headerMuted && headerMuted.textContent.includes('0% נכשלים (0/14 חניכים)'), 'Subject fail count excludes onlyMissedZeros (0/14)');
+      same(focusRing && focusRing.textContent.trim(), '100', 'Single-group average matches subject average (100)');
+      check(focusDelta && focusDelta.textContent.includes('0.0'), 'Single-group delta from subject is 0.0');
+      check(focusPills && focusPills.textContent.includes('0% נכשלים (0/14)') && focusPills.textContent.includes('2 החמצות מאומתות'),
+        'Single-group fail rate matches subject (0/14) while preserving 2 confirmed missed events');
+      same(errorsOf(app), [], 'No weakness subjects lens errors');
+    });
   } catch (e) {
     outcome.push({ title: 'Test harness', failures: [`EXCEPTION ${e && e.stack ? e.stack : e}`] });
   } finally {

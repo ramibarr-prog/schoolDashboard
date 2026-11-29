@@ -413,10 +413,14 @@
             }
             return groupBuckets.get(bKey);
           };
+          /* שימוש ב-s.events (הממופתחים עם .key התואם ל-s.missed) כדי ש-onlyMissedZeros יזוהה באופן זהה גם ברמת הקבוצה */
+          s.events.forEach(ev => {
+            ensureBucket(ev.groupId, ev.teacher).events.push(ev);
+          });
           s.entries.forEach(e => {
-            const b = ensureBucket(e.groupId, e.teacher);
-            if (e.events && e.events.length) b.events.push(...e.events);
-            else if (e.avg != null) b.entryAvgs.push(e.avg);
+            if ((!e.events || !e.events.length) && e.avg != null) {
+              ensureBucket(e.groupId, e.teacher).entryAvgs.push(e.avg);
+            }
           });
           s.missed.forEach((m, mKey) => {
             const b = ensureBucket(m.groupId, m.teacher);
