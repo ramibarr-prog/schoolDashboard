@@ -1692,6 +1692,116 @@ table.grid tbody tr:hover { background: #F7F4EC; }
 #sadin-summary { border: none; border-radius: 20px; background: #FFFDF9; box-shadow: 0 6px 20px rgba(34, 58, 42, .05); }
 #panel-settings .sd-rules-nav { border: none; border-radius: 20px; background: #F7F3E8; }
 #panel-settings .sd-unmapped { border: none; border-radius: 18px; background: #FDF3DA; }
+#panel-settings .sd-source-card {
+  transition: background-color .16s ease, outline-color .16s ease, box-shadow .16s ease;
+}
+#panel-settings .sd-source-card.over {
+  background: #EFF5EE;
+  outline: 2px dashed var(--sage);
+  outline-offset: -4px;
+  box-shadow: 0 8px 22px -12px rgba(53, 87, 71, .28);
+}
+#panel-settings .sd-nicknames-card {
+  border: none;
+  border-radius: 20px;
+  background: #FFFDF9;
+  box-shadow: 0 6px 20px rgba(34, 58, 42, .05);
+}
+#panel-settings .sd-nicknames-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+@media (max-width: 960px) {
+  #panel-settings .sd-nicknames-grid { grid-template-columns: 1fr; }
+}
+#panel-settings .sd-grade-group {
+  padding: .75rem .9rem;
+  border-radius: 16px;
+  background: #FAF7EF;
+}
+#panel-settings .sd-grade-title {
+  font-size: .78rem;
+  font-weight: 700;
+  color: var(--muted);
+  margin-bottom: .5rem;
+}
+#panel-settings .sd-class-chip {
+  border: none;
+  border-radius: 999px;
+  background: #FFFFFF;
+  padding: .3rem .65rem;
+  box-shadow: 0 2px 8px rgba(34, 58, 42, .055);
+}
+#panel-settings .sd-class-chip.is-special {
+  background: #E3F1E6;
+  box-shadow: none;
+}
+#panel-settings .sd-diag-card {
+  border: none;
+  border-radius: 20px;
+  background: #FFFDF9;
+  box-shadow: 0 6px 20px rgba(34, 58, 42, .05);
+  padding: .85rem 1.1rem;
+}
+#panel-settings .sd-diag-card.has-fault {
+  box-shadow: 0 6px 20px rgba(180, 83, 9, .1), inset 0 0 0 1px rgba(232, 185, 95, .45);
+}
+#panel-settings .sd-diag-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .65rem;
+}
+#panel-settings .sd-diag-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem .75rem;
+}
+#panel-settings .sd-diag-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem;
+}
+#panel-settings .sd-diag-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: .16rem .65rem;
+  border-radius: 999px;
+  font-size: .74rem;
+  font-weight: 700;
+}
+#panel-settings .sd-diag-pill.is-ok { background: #E3F1E6; color: #264938; }
+#panel-settings .sd-diag-pill.is-note { background: #F1EFE8; color: var(--forest); }
+#panel-settings .sd-diag-pill.is-warn { background: #FCEEC9; color: #7C510E; }
+#panel-settings .sd-diag-pill.is-bad { background: #FCE5DA; color: #9F3E17; }
+#panel-settings .sd-diag-body {
+  margin-top: .9rem;
+  padding-top: .9rem;
+  border-top: 1px solid rgba(53, 87, 71, .09);
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+#panel-settings .sd-diag-body[hidden] { display: none; }
+#panel-settings .sd-diag-section + .sd-diag-section {
+  padding-top: .9rem;
+  border-top: 1px solid rgba(53, 87, 71, .09);
+}
+#panel-settings .sd-diag-subblock {
+  padding-top: .75rem;
+  border-top: 1px solid rgba(53, 87, 71, .08);
+}
+#panel-settings .sd-diag-compact-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
 #modal-root [role="dialog"] { border: none; border-radius: 24px; background: #FFFDF9; }
 
 /* הגנת מראה כרטיס חניך 360° (שומר על הקו הטקסטואלי החד שלפני 6b862aa) */

@@ -57,6 +57,7 @@ const App = {
     /* חניך שחלונית "מפת שיבוצים" הצפה פתוחה עבורו במסך שיבוצים לתיקון (null = סגורה) */
     studentMapTz: null,
     settingsView: 'roster',
+    diagnosticsOpen: false,
     ovMode: 'organize',
     hrOpenClass: null,
     hrBankFilter: 'pending',
@@ -707,27 +708,14 @@ const App = {
     const ex = Config.exceptionCount();
     setText('statusLine', `${Store.trainees.size} חניכים במצבת · ${Store.groups.size} קבוצות${ex ? ` · ⚡ ${ex} במסלול חריג` : ''}`);
     this._rosterByTz = new Map(Config.getRosterAll().map(r => [r.tz, r]));
-    const count = Object.keys(Config.getRosterOverrides()).length;
-    const ghostCount = Config.activeGhostClasses().length;
-    const unmatchedCount = Store.hasData() ? GroupAnalyzer.unmatchedIds().length : 0;
-    const banner = $('overridesBanner');
-    if (banner) {
-      const show = count > 0 || ghostCount > 0 || unmatchedCount > 0;
-      banner.classList.toggle('hidden', !show);
-      const parts = [];
-      if (count) parts.push(`${count} דריסות שיוך`);
-      if (ghostCount) parts.push(`${ghostCount} כיתות רפאים`);
-      if (unmatchedCount) parts.push(`${unmatchedCount} חניכי רפאים לבדיקה`);
-      banner.textContent = show ? `ארגון כיתות אם: ${parts.join(' · ')}` : '';
-    }
     ['bagrut', 'groups', 'sadin', 'roster'].forEach(p => this.renderFreshnessBar(p));
     RulesView.renderDataStatus.call(this);
-    if (this.state.tab === 'settings') RulesView.renderQualityCard.call(this, DATASETS);
+    if (this.state.tab === 'settings') RulesView.renderQualityCard.call(this);
   },
 
   /** כלים טכניים בלשונית ההגדרות: מיפוי עמודות וניקוי נתונים לכל קובץ משנה (כולל הסרת סדין לפי שכבה) */
   renderDataTools() { return RulesView.renderDataTools.call(this, DATASETS); },
-  renderQualityCard() { return RulesView.renderQualityCard.call(this, DATASETS); },
+  renderQualityCard() { return RulesView.renderQualityCard.call(this); },
 
   overrideBadge(tz) {
     const r = this._rosterByTz && this._rosterByTz.get(tz), o = r && r.override;
@@ -1552,11 +1540,14 @@ const App = {
     },
     openDataQuality() {
       this.state.settingsView = 'roster';
+      this.state.diagnosticsOpen = true;
       this.dirty.add('settings');
       this.showTab('settings');
-      const report = $('qualityDetails');
+      RulesView.renderDiagnosticsHeader.call(this);
+      const report = $('diagnosticsAccordion') || $('qualityDetails');
       if (report && report.scrollIntoView) report.scrollIntoView({ block: 'start' });
     },
+    toggleDiagnostics(...args) { return RulesView.toggleDiagnostics.apply(this, args); },
     settingsView(...args) { return RulesView.settingsView.apply(this, args); },
     quarantineClear(...args) { return RulesView.quarantineClear.apply(this, args); },
     quarantineAudit(...args) { return RulesView.quarantineAudit.apply(this, args); },

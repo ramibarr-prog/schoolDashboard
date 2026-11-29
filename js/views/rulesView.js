@@ -297,11 +297,12 @@
   },
 
   renderDataStatus(records) {
-    if (!$('setBadgeData') && !$('staleSourcesPill') && !$('qualityStatusPill')) return;
+    if (!$('setBadgeData') && !$('staleSourcesPill')) return;
     const stale = Config.DATASET_KEYS.map(key => ({ key, info: Config.getFreshnessInfo(key) }))
       .filter(source => ['aging', 'stale'].includes(source.info.status));
     const quality = records || qualityRecords(SignalEngine.computeAll(this.state.sim).list);
-    const badge = $('setBadgeData'), stalePill = $('staleSourcesPill'), qualityPill = $('qualityStatusPill');
+    this._qualityCount = quality.length;
+    const badge = $('setBadgeData'), stalePill = $('staleSourcesPill');
     const total = stale.length + (quality.length ? 1 : 0);
     if (badge) {
       badge.classList.toggle('hidden', !total);
@@ -313,16 +314,14 @@
       stalePill.classList.toggle('hidden', !stale.length);
       stalePill.textContent = `${stale.length} מקורות דורשים עדכון`;
     }
-    if (qualityPill) {
-      qualityPill.classList.toggle('hidden', !quality.length);
-      qualityPill.textContent = `איכות קליטה: ${quality.length} לבדיקה`;
-    }
+    RulesView.renderDiagnosticsHeader.call(this);
   },
 
-  renderQualityCard(DATASETS) {
+  renderQualityCard() {
     const host = $('qualityDetails');
     if (!host) return;
     const records = qualityRecords(SignalEngine.computeAll(this.state.sim).list);
+    this._qualityCount = records.length;
     RulesView.renderDataStatus.call(this, records);
     const filter = ['all', 'groups', 'questionnaires'].includes(this.state.qualityFilter) ? this.state.qualityFilter : 'all';
     this.state.qualityFilter = filter;
@@ -335,18 +334,48 @@
     const visible = this.state.qualityExpanded ? this._qualityGroups : this._qualityGroups.slice(0, 5);
     const filters = [['all', 'הכול', records.length], ['groups', 'קבוצות', records.filter(r => r.type === 'groups').length],
       ['questionnaires', 'שאלונים', records.filter(r => r.type === 'questionnaires').length]];
-    const outside = Object.keys(DATASETS).map(key => {
-      const count = Config.reconcile(key).unknown.length;
-      return count ? `<button type="button" class="btn btn-ghost btn-sm" data-act="showUnknown" data-key="${E(key)}">${E(DATASETS[key].title)}: חניכים מחוץ למצבת (${count})</button>` : '';
-    }).join('');
-    host.innerHTML = `<h3 class="font-semibold">איכות הקליטה · ${records.length} רשומות לבדיקה</h3>
-      <p class="text-xs text-slate-500">קיבוץ ממצאי איכות לפי מקצוע או שאלון; חניך עשוי להופיע ביותר מקבוצה אחת.</p>
+    host.innerHTML = `<div class="flex flex-wrap items-baseline justify-between gap-2">
+        <h4 class="font-semibold text-sm text-[#355747]">איכות הקליטה · ${records.length} רשומות לבדיקה</h4>
+        <span class="text-xs text-slate-500">קיבוץ ממצאי איכות לפי מקצוע או שאלון; חניך עשוי להופיע ביותר מקבוצה אחת.</span>
+      </div>
       <div class="flex flex-wrap gap-2">${filters.map(([key, label, count]) =>
         `<button type="button" class="btn btn-ghost btn-sm sd-quality-filter" data-quality-filter="${E(key)}" aria-pressed="${String(filter === key)}">${E(label)} (${count})</button>`).join('')}</div>
-      ${visible.length ? `<div class="space-y-2">${visible.map(([name, rows], i) => `<div class="sd-quality-row flex flex-wrap items-center justify-between gap-2 text-sm"><span><strong>${E(name)}</strong> · ${rows.length} רשומות</span><button type="button" class="btn btn-ghost btn-sm" data-quality-open="${i}">פתח</button></div>`).join('')}</div>`
+      ${visible.length ? `<div class="space-y-1.5">${visible.map(([name, rows], i) => `<div class="sd-quality-row flex flex-wrap items-center justify-between gap-2 text-sm"><span><strong>${E(name)}</strong> · ${rows.length} רשומות</span><button type="button" class="btn btn-ghost btn-sm" data-quality-open="${i}">פתח</button></div>`).join('')}</div>`
         : '<p class="text-sm text-slate-500">לא נמצאו רשומות לבדיקה בסינון הנבחר.</p>'}
-      ${!this.state.qualityExpanded && this._qualityGroups.length > 5 ? `<button type="button" class="btn btn-ghost btn-sm" data-quality-more>עוד ${this._qualityGroups.length - 5} קבוצות</button>` : ''}
-      ${outside ? `<div class="flex flex-wrap gap-2">${outside}</div>` : ''}`;
+      ${!this.state.qualityExpanded && this._qualityGroups.length > 5 ? `<button type="button" class="btn btn-ghost btn-sm" data-quality-more>עוד ${this._qualityGroups.length - 5} קבוצות</button>` : ''}`;
+  },
+
+  renderDiagnosticsHeader() {
+    const accordion = $('diagnosticsAccordion'), body = $('diagnosticsBody'), toggle = $('diagnosticsToggle'), badges = $('diagnosticsBadges');
+    if (!accordion && !body && !toggle && !badges) return;
+    const open = !!this.state.diagnosticsOpen;
+    const qCount = Number(this._qualityCount) || 0;
+    const quarantineCount = Number(this._quarantineCount) || 0;
+    const consistencyIssues = Number(this._consistencyIssues) || 0;
+    const hasFault = quarantineCount > 0 || consistencyIssues > 0;
+    if (badges) {
+      const pills = [];
+      if (qCount > 0) pills.push(`<span class="sd-diag-pill is-note">${qCount} ממצאי קליטה</span>`);
+      if (quarantineCount > 0) pills.push(`<span class="sd-diag-pill is-warn">הסגר: ${quarantineCount}</span>`);
+      pills.push(consistencyIssues > 0
+        ? `<span class="sd-diag-pill is-bad">סתירת עקביות (${consistencyIssues})</span>`
+        : '<span class="sd-diag-pill is-ok">עקביות תקינה</span>');
+      badges.innerHTML = pills.join('');
+    }
+    if (body) body.hidden = !open;
+    if (toggle) {
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.textContent = open ? 'הסתר פירוט ▴' : 'הצג פירוט ▾';
+    }
+    if (accordion) {
+      accordion.classList.toggle('is-open', open);
+      accordion.classList.toggle('has-fault', hasFault);
+    }
+  },
+
+  toggleDiagnostics() {
+    this.state.diagnosticsOpen = !this.state.diagnosticsOpen;
+    RulesView.renderDiagnosticsHeader.call(this);
   },
 
   renderSettingsPanel() {
@@ -395,7 +424,7 @@
       <label class="flex items-center gap-1 text-xs font-bold"><input type="checkbox" data-chg="specialEd" data-class="${E(c)}" ${Config.isSpecialEdClass(c) ? 'checked' : ''}>חנ"מ</label>
     </div>`;
     setHtml('nicknames', classes.length
-      ? [...grades.entries()].map(([grade, items]) => `<div><div class="text-xs font-bold text-slate-500 mb-1">${grade ? `שכבה ${E(Util.gl(grade))}` : 'כיתות נוספות'}</div><div class="flex flex-wrap gap-2">${items.map(classRow).join('')}</div></div>`).join('')
+      ? [...grades.entries()].map(([grade, items]) => `<div class="sd-grade-group"><div class="sd-grade-title">${grade ? `שכבה ${E(Util.gl(grade))}` : 'כיתות נוספות'}</div><div class="flex flex-wrap gap-2">${items.map(classRow).join('')}</div></div>`).join('')
       : '<div class="text-sm text-slate-400">הכיתות יוצגו לאחר טעינת המצבת.</div>');
     setText('nicknamesCount', `${classes.filter(c => Config.isSpecialEdClass(c)).length} מתוך ${classes.length}`);
     setText('configSummary', `${Object.keys(Config.data.traineeExceptions).length} רשומות חריג/מסלול שמורות · ${Object.keys(Config.getRosterOverrides()).length} דריסות שיוך`);
@@ -427,27 +456,60 @@
     }
     const items = quarantine.list(), summary = quarantine.summarize(items);
     const audit = quarantine.auditConsistency(this);
+    this._quarantineCount = items.length;
+    this._consistencyIssues = audit.ok ? 0 : audit.issues.length;
+    const faultKey = (items.length > 0 || !audit.ok) ? `${items.length}:${audit.ok ? 0 : audit.issues.length}` : '';
+    if (faultKey) {
+      if (this._diagnosticsFaultKey !== faultKey) {
+        this._diagnosticsFaultKey = faultKey;
+        this.state.diagnosticsOpen = true;
+      }
+    } else {
+      this._diagnosticsFaultKey = '';
+    }
     const breakdown = values => values.map(([label, count]) => `${E(label)}: ${count}`).join(' · ');
     const rows = items.slice(-100).reverse().map(item => `<tr>
       <td>${E(item.fileName || item.fileType)}</td><td>${E(item.gradeScope ? Util.gl(item.gradeScope) : 'לא ידועה')}</td>
       <td>${E(item.reason)}</td><td>${E(item.key || '—')}</td><td>${E(item.label || '—')}</td></tr>`).join('');
     const details = value => typeof value === 'string' ? value : JSON.stringify(value);
-    host.innerHTML = `
-      <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-semibold">דוח הסגר קליטה</h3>
-        <button type="button" class="btn btn-ghost btn-sm" data-act="quarantineClear" ${items.length ? '' : 'disabled'}>נקה דוח הסגר</button></div>
-      <p class="text-xs text-slate-500">הממצאים הם תמונת מצב בזמן הקליטה בלבד, נשמרים בזיכרון ונמחקים ברענון הדף. הם אינם משנים את הנתונים שנקלטו.</p>
-      <div class="text-sm">${summary.total ? `${summary.total} פריטים · ${breakdown(summary.reasons)}` : 'אין פריטים בהסגר.'}</div>
-      ${summary.total ? `<div class="text-xs text-slate-600">לפי שכבה: ${breakdown(summary.gradeScopes)}</div>
-        <div class="tbl-wrap"><table class="grid w-full text-sm"><thead><tr><th>קובץ</th><th>שכבה</th><th>סיבה</th><th>מזהה</th><th>פירוט</th></tr></thead><tbody>${rows}</tbody></table></div>
-        ${items.length > 100 ? '<p class="text-xs text-slate-500">מוצגים 100 הפריטים האחרונים.</p>' : ''}
-        <p class="text-xs text-slate-500">כאשר המפענח מחזיר רק מספר שורות שדולגו, פרטי השורות מוצגים כלא זמינים.</p>` : ''}
-      <div class="border-t border-slate-200 pt-3">
-        <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-semibold">דוח עקביות מערכת</h3>
-          <button type="button" class="btn btn-ghost btn-sm" data-act="quarantineAudit">בדוק שוב</button></div>
-        ${audit.ok ? `<p class="text-sm text-emerald-700">לא נמצאו סתירות במדדים שנבדקו (${audit.summary.total} חניכים באוכלוסיית הייחוס).</p>`
-          : `<p class="text-sm text-amber-800">נמצאו ${audit.issues.length} בעיות או בדיקות שלא הושלמו:</p>
-            <ul class="text-sm text-amber-800">${audit.issues.map(issue => `<li>${E(issue.message)} ${E(details(issue.details))}</li>`).join('')}</ul>`}
-      </div>`;
+    const quarantineBlock = summary.total
+      ? `<div class="space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h4 class="font-semibold text-sm text-[#355747]">דוח הסגר קליטה</h4>
+            <button type="button" class="btn btn-ghost btn-sm" data-act="quarantineClear">נקה דוח הסגר</button>
+          </div>
+          <p class="text-xs text-slate-500">הממצאים הם תמונת מצב בזמן הקליטה בלבד, נשמרים בזיכרון ונמחקים ברענון הדף. הם אינם משנים את הנתונים שנקלטו.</p>
+          <div class="text-sm">${summary.total} פריטים · ${breakdown(summary.reasons)}</div>
+          <div class="text-xs text-slate-600">לפי שכבה: ${breakdown(summary.gradeScopes)}</div>
+          <div class="tbl-wrap"><table class="grid w-full text-sm"><thead><tr><th>קובץ</th><th>שכבה</th><th>סיבה</th><th>מזהה</th><th>פירוט</th></tr></thead><tbody>${rows}</tbody></table></div>
+          ${items.length > 100 ? '<p class="text-xs text-slate-500">מוצגים 100 הפריטים האחרונים.</p>' : ''}
+          <p class="text-xs text-slate-500">כאשר המפענח מחזיר רק מספר שורות שדולגו, פרטי השורות מוצגים כלא זמינים.</p>
+        </div>`
+      : `<div class="sd-diag-compact-row">
+          <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
+            <h4 class="font-semibold text-[#355747]">דוח הסגר קליטה</h4>
+            <span class="text-xs text-slate-500">אין פריטים בהסגר.</span>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" data-act="quarantineClear" disabled>נקה דוח הסגר</button>
+        </div>`;
+    const consistencyBlock = audit.ok
+      ? `<div class="sd-diag-compact-row">
+          <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
+            <h4 class="font-semibold text-[#355747]">דוח עקביות מערכת</h4>
+            <span class="text-xs text-emerald-700">לא נמצאו סתירות במדדים שנבדקו (${audit.summary.total} חניכים באוכלוסיית הייחוס).</span>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" data-act="quarantineAudit">בדוק שוב</button>
+        </div>`
+      : `<div class="space-y-1.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h4 class="font-semibold text-sm text-[#355747]">דוח עקביות מערכת</h4>
+            <button type="button" class="btn btn-ghost btn-sm" data-act="quarantineAudit">בדוק שוב</button>
+          </div>
+          <p class="text-sm text-amber-800">נמצאו ${audit.issues.length} בעיות או בדיקות שלא הושלמו:</p>
+          <ul class="text-sm text-amber-800">${audit.issues.map(issue => `<li>${E(issue.message)} ${E(details(issue.details))}</li>`).join('')}</ul>
+        </div>`;
+    host.innerHTML = `${quarantineBlock}<div class="sd-diag-subblock">${consistencyBlock}</div>`;
+    RulesView.renderDiagnosticsHeader.call(this);
   },
 
   quarantineClear() {
@@ -1855,7 +1917,7 @@
         ? Util.GRADE_KEYS.filter(g => sadinGrades.has(g)).map(g =>
           `<button type="button" class="btn btn-ghost btn-sm w-full justify-between" data-act="clearSadinGrade" data-grade="${E(g)}" title="הסרת שורות סדין של שכבה ${E(Util.gl(g))}">הסרת שכבה ${E(Util.gl(g))} (${sadinGrades.get(g).size}) ×</button>`).join('')
         : '';
-      return `<section class="card p-4 sd-source-card">
+      return `<section class="card p-4 sd-source-card" data-drop="${E(key)}">
         <div class="flex items-center justify-between gap-2"><h3 class="font-semibold">${E(DATASETS[key].title)}</h3>
           <details class="sd-kebab"><summary class="btn btn-ghost btn-sm" aria-label="${E(`פעולות ${DATASETS[key].title}`)}">⋯</summary>
             <div class="sd-kebab-menu">

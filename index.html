@@ -6,9 +6,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <title>לוח בקרה פדגוגי – בגרות ושיבוצים</title>
-  <link rel="icon" href="app.ico?v=20261129a" type="image/x-icon">
-  <link rel="apple-touch-icon" href="school_logo.png?v=20261129a">
-  <link id="weakness-styles" rel="stylesheet" href="css/style.css?v=20261129a">
+  <link rel="icon" href="app.ico?v=20261129b" type="image/x-icon">
+  <link rel="apple-touch-icon" href="school_logo.png?v=20261129b">
+  <link id="weakness-styles" rel="stylesheet" href="css/style.css?v=20261129b">
   <script>
     /* סמל גיבוי (נבנה בקוד) כשקובץ school_logo.png חסר, כדי שלא יוצג אייקון תמונה שבור */
     window.brandEmblem = function (color, size) {
@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300;400;500;600;700&family=Gveret+Levin&display=swap&v=20261127b" rel="stylesheet">
-  <script src="https://cdn.tailwindcss.com?v=20261129a"></script>
+  <script src="https://cdn.tailwindcss.com?v=20261129b"></script>
   <script>
     /* פלטת "ירוק מרווה ואחרה": כל סולמות ה-Tailwind שבשימוש בתבניות ממופים לפלטה החמה של חדר הבקרה */
     tailwind.config = { theme: { extend: {
@@ -42,9 +42,9 @@
       }
     } } };
   </script>
-  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js?v=20261129a"></script>
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js?v=20261129a"></script>
-  <script id="googleIdentityScript" src="https://accounts.google.com/gsi/client?v=20261129a" async defer></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js?v=20261129b"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js?v=20261129b"></script>
+  <script id="googleIdentityScript" src="https://accounts.google.com/gsi/client?v=20261129b" async defer></script>
   <style>
     :root {
       --forest: #355747; --sage: #75977D; --sage-soft: #B4CBB6; --sage-tint: #EBF2EC; --cream-bg: #FAF7EF; --card-bg: #FFFFFF; --card-border: #E6ECE6; --track: #ECEFE9;
@@ -435,7 +435,6 @@
     #panel-settings .settings-danger h3 { color: var(--terracotta); }
     #panel-settings .settings-danger-row + .settings-danger-row { border-top: 1px solid var(--card-border); }
     #panel-settings #dataTools { display: contents; }
-    #panel-settings .sd-roster-drop { padding: .8rem 1rem; text-align: start; }
     #panel-settings .sd-source-card { min-width: 0; display: flex; flex-direction: column; gap: .75rem; }
     #panel-settings .sd-source-card .fresh-bar { padding: .35rem .5rem; font-size: .75rem; overflow-wrap: anywhere; }
     #panel-settings .sd-source-card .sd-source-upload { margin-top: auto; }
@@ -786,9 +785,7 @@
       <div id="ribbonStatus" class="flex flex-wrap items-center gap-2">
         <span id="syncStatus" class="brand-pill" role="status" aria-live="polite"></span>
         <span id="statusLine" class="brand-pill" role="status" aria-live="polite">0 חניכים במצבת</span>
-        <button type="button" id="overridesBanner" data-go-overrides class="hidden badge bg-amber-300 text-violet-950 border-amber-500 cursor-pointer"></button>
         <span id="staleSourcesPill" class="hidden badge fresh-amber" role="status"></span>
-        <button type="button" id="qualityStatusPill" class="hidden badge fresh-amber" data-act="openDataQuality"></button>
       </div>
       <div id="settingsTabs" class="settings-seg" role="tablist" aria-label="תתי-לשוניות הגדרות">
         <button type="button" class="seg-tab" role="tab" data-act="settingsView" data-view="roster" aria-selected="true">נתונים וקליטה <span id="setBadgeData" class="seg-badge hidden"></span></button>
@@ -797,18 +794,9 @@
         <button type="button" class="seg-tab" role="tab" data-act="settingsView" data-view="system" aria-selected="false">ענן וגיבוי</button>
       </div>
       <div data-settings-pane="roster" class="grid xl:grid-cols-2 gap-4">
-        <div class="dropzone sd-roster-drop xl:col-span-2" data-drop="masterRoster">
-          <div class="flex flex-wrap items-center gap-2 text-sm">
-            <span>גררו קובץ מצבת Excel לכאן או</span>
-            <button type="button" class="btn btn-primary btn-sm" data-upload="masterRoster">בחירת קובץ</button>
-            <input type="file" class="hidden" id="file-masterRoster" data-file-input="masterRoster" accept=".xlsx,.xls,.csv" aria-label="קובץ מצבת חניכים">
-          </div>
-          <p class="text-xs text-slate-500 mt-1">לפני החלפת מצבת קיימת תוצג תצוגה מקדימה: כמה חניכים נוספו, הוסרו ושונו</p>
-          <p class="text-xs text-slate-500">המצבת קובעת חניכים פעילים, שכבה וכיתת אם ונשמרת עד להחלפתה. עמודות נדרשות: ת.ז, שם פרטי, שם משפחה, שכבה וכיתת אם; מסלול הוא אופציונלי.</p>
-        </div>
         <div class="xl:col-span-2 space-y-2">
           <div id="dataToolsCard" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-            <section class="card p-4 sd-source-card">
+            <section class="card p-4 sd-source-card" data-drop="masterRoster">
               <div class="flex items-center justify-between gap-2">
                 <h3 class="font-semibold">מצבת חניכים</h3>
                 <details class="sd-kebab">
@@ -821,21 +809,33 @@
               </div>
               <div data-fresh-bar="masterRoster" role="status" aria-live="polite"></div>
               <div id="rosterSummary" class="text-sm text-slate-600"></div>
+              <input type="file" class="hidden" id="file-masterRoster" data-file-input="masterRoster" accept=".xlsx,.xls,.csv" aria-label="קובץ מצבת חניכים">
               <button type="button" class="btn btn-primary w-full sd-source-upload" data-upload="masterRoster">טעינת קובץ</button>
             </section>
             <div id="dataTools"></div>
           </div>
-          <p class="text-xs text-slate-500">בתפריט ⋯ בכל מקור: מיפוי עמודות, הסרת שכבה (בציונים שוטפים) וניקוי נתונים. כל פעולה הרסנית מבקשת אישור.</p>
+          <p class="text-xs text-slate-500">ניתן גם לגרור קובץ Excel ישירות לכל כרטיס • בתפריט ⋯ בכל מקור: מיפוי עמודות, הסרת שכבה וניקוי נתונים. כל פעולה הרסנית מבקשת אישור.</p>
         </div>
-        <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start xl:col-span-2">
-          <section id="qualityDetails" class="card p-4 space-y-3" aria-label="איכות נתונים"></section>
-          <section class="card p-4 space-y-3" id="nicknamesCard">
-            <h3 class="font-semibold">כיתות וחינוך מיוחד (חנ"מ) <span id="nicknamesCount" class="text-sm text-slate-500"></span></h3>
+        <section class="card p-4 space-y-3 xl:col-span-2 sd-nicknames-card" id="nicknamesCard">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 class="font-semibold">כיתות וחינוך מיוחד (חנ"מ) <span id="nicknamesCount" class="text-sm text-slate-500 font-normal"></span></h3>
             <p class="text-xs text-slate-500">סימון חנ"מ מגדיר את מסלול חניכי הכיתה, אלא אם הוגדר לחניך מסלול ידני; הזיהוי אוטומטי כששם הכיתה כולל "חנמ" או "מרחב".</p>
-            <div id="nicknames" class="space-y-3"></div>
-          </section>
-        </div>
-        <section id="quarantineReports" class="card p-4 space-y-3 xl:col-span-2"></section>
+          </div>
+          <div id="nicknames" class="sd-nicknames-grid"></div>
+        </section>
+        <section id="diagnosticsAccordion" class="card sd-diag-card xl:col-span-2" aria-label="אבחון ובריאות נתונים">
+          <div id="diagnosticsHeader" class="sd-diag-header">
+            <div class="sd-diag-summary">
+              <h3 class="font-semibold text-sm text-[#355747]">אבחון ובריאות נתונים</h3>
+              <div id="diagnosticsBadges" class="sd-diag-badges" role="status" aria-live="polite"></div>
+            </div>
+            <button type="button" id="diagnosticsToggle" class="btn btn-ghost btn-sm sd-diag-toggle" data-act="toggleDiagnostics" aria-expanded="false" aria-controls="diagnosticsBody">הצג פירוט ▾</button>
+          </div>
+          <div id="diagnosticsBody" class="sd-diag-body" hidden>
+            <section id="qualityDetails" class="sd-diag-section space-y-3" aria-label="איכות נתונים"></section>
+            <section id="quarantineReports" class="sd-diag-section space-y-3"></section>
+          </div>
+        </section>
       </div>
 
       <div data-settings-pane="overrides" class="space-y-4" hidden>
@@ -1060,16 +1060,29 @@
   <!-- מעטפת ממשק: גרירת קבצים וסגירת חלון המיפוי (טאבים, מגירה ובוחר קבצים מנוהלים ב-app.js) -->
   <script>
     (function () {
-      document.querySelectorAll('[data-drop]').forEach(function (z) {
-        ['dragover', 'dragleave', 'drop'].forEach(function (evt) {
-          z.addEventListener(evt, function (e) {
-            e.preventDefault();
-            z.classList.toggle('over', evt === 'dragover');
-            if (evt === 'drop' && e.dataTransfer.files[0]) {
-              window.dispatchEvent(new CustomEvent('sd:file-selected', { detail: { key: z.dataset.drop, file: e.dataTransfer.files[0] } }));
-            }
-          });
-        });
+      /* גרירת קבצים ישירה לכל כרטיס מקור (כולל כרטיסים שנוצרים דינמית ב-#dataTools) */
+      document.addEventListener('dragover', function (e) {
+        var z = e.target.closest && e.target.closest('[data-drop]');
+        if (!z) return;
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+        document.querySelectorAll('[data-drop].over').forEach(function (other) { if (other !== z) other.classList.remove('over'); });
+        z.classList.add('over');
+      });
+      document.addEventListener('dragleave', function (e) {
+        var z = e.target.closest && e.target.closest('[data-drop]');
+        if (!z) return;
+        if (!e.relatedTarget || !z.contains(e.relatedTarget)) z.classList.remove('over');
+      });
+      document.addEventListener('drop', function (e) {
+        var z = e.target.closest && e.target.closest('[data-drop]');
+        if (!z) return;
+        e.preventDefault();
+        z.classList.remove('over');
+        var files = e.dataTransfer && e.dataTransfer.files ? Array.prototype.slice.call(e.dataTransfer.files) : [];
+        if (files.length) {
+          window.dispatchEvent(new CustomEvent('sd:file-selected', { detail: { key: z.dataset.drop, file: files[0], files: files } }));
+        }
       });
       var mappingModal = document.getElementById('mappingModal');
       /* סרגל הצד במובייל: פתיחה וסגירה */
@@ -1118,24 +1131,24 @@
     })();
   </script>
 
-  <script src="js/config.js?v=20261129a"></script>
-  <script src="js/storage.js?v=20261129a"></script>
-  <script src="js/parser.js?v=20261129a"></script>
-  <script src="js/bagrutFacts.js?v=20261129a"></script>
-  <script src="js/bagrutPolicies.js?v=20261129a"></script>
-  <script src="js/bagrutEngine.js?v=20261129a"></script>
-  <script src="js/bagrutAdvisor.js?v=20261129a"></script>
-  <script src="js/groupAnalyzer.js?v=20261129a"></script>
-  <script src="js/signalEngine.js?v=20261129a"></script>
-  <script src="js/ui.js?v=20261129a"></script>
-  <script src="js/views/overviewView.js?v=20261129a"></script>
-  <script src="js/views/profileView.js?v=20261129a"></script>
-  <script src="js/views/groupsView.js?v=20261129a"></script>
-  <script src="js/views/groupDeskView.js?v=20261129a"></script>
-  <script src="js/views/sadinView.js?v=20261129a"></script>
-  <script src="js/views/bagrutView.js?v=20261129a"></script>
-  <script src="js/views/rulesView.js?v=20261129a"></script>
-  <script src="js/importQuarantine.js?v=20261129a"></script>
-  <script src="js/app.js?v=20261129a"></script>
+  <script src="js/config.js?v=20261129b"></script>
+  <script src="js/storage.js?v=20261129b"></script>
+  <script src="js/parser.js?v=20261129b"></script>
+  <script src="js/bagrutFacts.js?v=20261129b"></script>
+  <script src="js/bagrutPolicies.js?v=20261129b"></script>
+  <script src="js/bagrutEngine.js?v=20261129b"></script>
+  <script src="js/bagrutAdvisor.js?v=20261129b"></script>
+  <script src="js/groupAnalyzer.js?v=20261129b"></script>
+  <script src="js/signalEngine.js?v=20261129b"></script>
+  <script src="js/ui.js?v=20261129b"></script>
+  <script src="js/views/overviewView.js?v=20261129b"></script>
+  <script src="js/views/profileView.js?v=20261129b"></script>
+  <script src="js/views/groupsView.js?v=20261129b"></script>
+  <script src="js/views/groupDeskView.js?v=20261129b"></script>
+  <script src="js/views/sadinView.js?v=20261129b"></script>
+  <script src="js/views/bagrutView.js?v=20261129b"></script>
+  <script src="js/views/rulesView.js?v=20261129b"></script>
+  <script src="js/importQuarantine.js?v=20261129b"></script>
+  <script src="js/app.js?v=20261129b"></script>
 </body>
 </html>
