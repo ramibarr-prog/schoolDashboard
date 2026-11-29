@@ -526,6 +526,31 @@
       };
     }).sort((a, b) => b.concernScore - a.concernScore || (a.avg ?? 999) - (b.avg ?? 999) || natural(a.key, b.key));
 
+    /* מיפוי קבוצות לימוד משובצות בקובץ הקבוצות (inFile) לכל מקצוע מנורמל בהיקף הנבחר */
+    const rosterTzs = new Set(roster.map(t => t.tz));
+    const scheduledBySubject = new Map();
+    if (Store.loaded.groups) {
+      Store.groups.forEach(g => {
+        if (!g.inFile || !g.subject) return;
+        let matchingGrade = '';
+        for (const tz of g.members) {
+          if (rosterTzs.has(tz)) {
+            const trainee = Store.trainees.get(tz);
+            matchingGrade = (trainee && trainee.gradeKey) || g.gradeKey || '';
+            break;
+          }
+        }
+        if (!matchingGrade) return;
+        const normSubj = Config.withRulesForGrade(matchingGrade, () => GroupAnalyzer.sadinSubject(g.subject));
+        if (!normSubj || normSubj === 'ללא מקצוע') return;
+        if (!scheduledBySubject.has(normSubj)) scheduledBySubject.set(normSubj, []);
+        scheduledBySubject.get(normSubj).push({
+          groupId: String(g.groupId),
+          teacher: g.teacher || 'ללא מורה'
+        });
+      });
+    }
+
     /* גימור משקפת 2 – מקצועות וקבוצות (מקצועות עם מדגם זעיר n < 4 נדחקים לתחתית כדי למנוע רעש) */
     const subjects = [...subjectMap.values()].map(s => {
       const avg = meanNum(s.scores);
@@ -543,9 +568,21 @@
           homeroomLabel, studentSampleText: sampleInfo.sample, allStudentNames: sampleInfo.all
         };
       }).sort((a, b) => b.concernScore - a.concernScore || (a.avg ?? 999) - (b.avg ?? 999) || natural(a.teacher, b.teacher));
+      const gradedCount = groups.length;
+      const gradedIds = new Set(groups.map(g => String(g.groupId || '')).filter(Boolean));
+      const scheduledList = scheduledBySubject.get(s.name) || [];
+      const scheduledCount = scheduledList.length;
+      const totalCount = scheduledCount ? Math.max(scheduledCount, gradedCount) : gradedCount;
+      const ungradedGroups = scheduledList
+        .filter(g => !gradedIds.has(g.groupId))
+        .sort((a, b) => natural(a.teacher, b.teacher) || natural(a.groupId, b.groupId));
       const concernScore = failPct * 1.35 + (s.studentCount ? (s.missedCount / s.studentCount) * 18 : 0) + (avg != null ? Math.max(0, 68 - avg) * 0.7 : 0);
       const isCalm = s.failCount === 0 && s.missedCount === 0;
-      return { ...s, avg, failPct, smallSample, groups, groupCount: groups.length, concernScore, isCalm };
+      return {
+        ...s, avg, failPct, smallSample, groups,
+        groupCount: gradedCount, gradedCount, scheduledCount, totalCount, ungradedGroups,
+        concernScore, isCalm
+      };
     }).sort((a, b) => Number(a.smallSample) - Number(b.smallSample) || b.concernScore - a.concernScore || a.coreOrder - b.coreOrder || natural(a.name, b.name));
 
     /* גימור משקפת 3 – חניכי קצה */
@@ -1262,13 +1299,24 @@
       ).join('')}
     </div>` : '';
 
+    const ungradedTipOf = list => {
+      if (!list || !list.length) return '';
+      const labels = [...new Set(list.map(g => g.teacher && g.teacher !== 'ללא מורה' ? g.teacher : `[${g.groupId}]`))];
+      return `טרם הוזנו ציונים: ${labels.join(', ')}`;
+    };
+
     const listHtml = filteredSubjects.map(s => {
       const active = s.name === selected.name;
       const avgTxt = s.avg == null ? '—' : Util.fmt(s.avg, 1);
       const tone = s.smallSample ? 'is-small' : s.isCalm ? 'is-calm' : s.failPct >= 22 ? 'is-high' : 'is-watch';
+      const graded = s.gradedCount ?? s.groupCount;
+      const total = s.totalCount ?? graded;
+      const groupsTxt = total > graded
+        ? `${graded} מתוך ${total} קבוצות עם ציונים`
+        : graded === 1 ? 'קבוצה אחת' : `${graded} קבוצות לימוד`;
       const cap = s.smallSample
         ? `מדגם קטן (${s.studentCount})`
-        : `${s.groupCount} קבוצות לימוד · ${s.failPct}% נכשלים`;
+        : `${groupsTxt} · ${s.failPct}% נכשלים`;
       return `<button type="button" class="weak-pebble weak-subj-pebble ${tone}${active ? ' is-selected' : ''}" data-act="weakPickSubject" data-subject="${E(s.name)}" aria-pressed="${String(active)}">
         <span class="weak-score-ring is-sm ${s.smallSample ? 'is-muted' : scoreTone(s.avg)}">${avgTxt}</span>
         <div class="weak-pebble-body">
@@ -1282,14 +1330,27 @@
     }).join('');
 
     /* מסקנה אבחונית על פיזור הקבוצות במקצוע */
+    const selGraded = selected.gradedCount ?? selected.groupCount;
+    const selTotal = selected.totalCount ?? selGraded;
+    const selMissing = Math.max(0, selTotal - selGraded);
+    const ungradedTip = ungradedTipOf(selected.ungradedGroups);
+    const isSingleOfMany = selGraded === 1 && selTotal > 1;
+    const avgLabel = isSingleOfMany ? 'ממוצע קבוצה' : 'ממוצע שכבה';
+    const subtitleText = selMissing > 0
+      ? `ציונים ב-${selGraded} מתוך ${selTotal} קבוצות (ב-${selMissing} טרם הוזנו) · ממוצע ${subAvgTxt} · ${selected.failPct}% נכשלים (${selected.failCount}/${selected.studentCount} חניכים)`
+      : `${selGraded === 1 ? 'קבוצה אחת' : `${selGraded} קבוצות לימוד`} · ממוצע שכבה ${subAvgTxt} · ${selected.failPct}% נכשלים (${selected.failCount}/${selected.studentCount} חניכים)`;
+
     const deltas = selected.groups.map(g => g.deltaFromSubject).filter(d => d != null && Number.isFinite(d));
     const spread = deltas.length >= 2 ? Math.max(...deltas) - Math.min(...deltas) : 0;
     const maxAbsDelta = Math.max(8, ...deltas.map(d => Math.abs(d)));
-    let insightText = `קבוצה יחידה בשכבה · ממוצע ${subAvgTxt}`;
+    let insightText = isSingleOfMany
+      ? `הוזנו ציונים רק בקבוצה אחת מתוך ${selTotal} בשכבה (ב-${selMissing} קבוצות טרם הוזנו ציונים)`
+      : `קבוצה יחידה בשכבה · ממוצע ${subAvgTxt}`;
     if (selected.groups.length >= 2) {
       if (spread >= 8) insightText = `פער ממוקד בקבוצה ספציפית — כדאי לקיים שיח מקצועי ממוקד · ממוצע שכבה ${subAvgTxt}`;
       else if (selected.failPct >= 15 || selected.missedCount > 0) insightText = `חולשה רוחבית בכל הקבוצות — כדאי לתכנן מענה שכבתי · ממוצע שכבה ${subAvgTxt}`;
       else insightText = `יציבות רוחבית בכל הקבוצות · ממוצע שכבה ${subAvgTxt}`;
+      if (selMissing > 0) insightText += ` · ב-${selMissing} קבוצות נוספות טרם הוזנו ציונים`;
     }
 
     /* סדר קבוצות ב-RTL: מהפער השלילי ביותר מימין ועד החיובי ביותר משמאל */
@@ -1385,9 +1446,9 @@
         <div class="weak-horizon-top">
           <div>
             <h2>${E(selected.name)} · קבוצות הלימוד במקצוע</h2>
-            <p class="weak-muted">${selected.groupCount} קבוצות לימוד · ממוצע שכבה ${subAvgTxt} · ${selected.failPct}% נכשלים (${selected.failCount}/${selected.studentCount} חניכים)</p>
+            <p class="weak-muted"${ungradedTip ? ` title="${E(ungradedTip)}"` : ''}>${E(subtitleText)}</p>
           </div>
-          <span class="weak-horizon-pill">ממוצע שכבה <strong>${subAvgTxt}</strong></span>
+          <span class="weak-horizon-pill">${avgLabel} <strong>${subAvgTxt}</strong></span>
         </div>
         ${orderedGroups.length ? `
           <div class="weak-hchart" aria-label="גרף פער קבוצות מול ממוצע השכבה">
@@ -1401,7 +1462,7 @@
             <div class="weak-hchart-dir is-below">↓ מתחת לממוצע</div>
           </div>
           ${focusCardHtml}` : '<p class="weak-muted text-center py-6">אין קבוצות לימוד מזוהות למקצוע זה.</p>'}
-        <div class="weak-horizon-insight">${E(insightText)}</div>
+        <div class="weak-horizon-insight"${ungradedTip ? ` title="${E(ungradedTip)}"` : ''}>${E(insightText)}</div>
       </section>
     </div>`);
   },
