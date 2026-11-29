@@ -279,6 +279,35 @@
     return `${rounded > 0 ? '+' : '−'}${Util.fmt(Math.abs(rounded), 1)}${suffix}`;
   };
 
+  function formatGroupHomerooms(students) {
+    const counts = new Map();
+    (students || []).forEach(t => {
+      if (!t || !t.classKey) return;
+      const lbl = Config.classLabel(t.classKey);
+      if (!lbl || lbl === 'ללא כיתה') return;
+      counts.set(lbl, (counts.get(lbl) || 0) + 1);
+    });
+    const list = [...counts.entries()]
+      .map(([label, count]) => ({ label, count }))
+      .sort((a, b) => b.count - a.count || natural(a.label, b.label));
+    if (!list.length) return '';
+    if (list.length === 1) return list[0].label;
+    if (list.length === 2) return `${list[0].label} ${list[0].count} · ${list[1].label} ${list[1].count}`;
+    return `מעורבת · ${list.length} כיתות`;
+  }
+
+  function formatGroupStudentSample(students, maxNames = 4) {
+    const byTz = new Map();
+    (students || []).forEach(t => {
+      if (t && t.name && !byTz.has(t.tz)) byTz.set(t.tz, t.name);
+    });
+    const names = [...byTz.values()].sort((a, b) => a.localeCompare(b, 'he'));
+    if (!names.length) return { sample: '', all: '' };
+    const extra = names.length - maxNames;
+    const sample = extra > 0 ? `${names.slice(0, maxNames).join(', ')} +${extra}` : names.join(', ');
+    return { sample, all: names.join(', ') };
+  }
+
   /**
    * מודל 3 המשקפות ההרמטיות של מסך "מוקדי חולשה":
    *  1. classes – כיתות אם בשכבה ופירוק סיבות (ללא רעש מגמות קטנות).
@@ -415,11 +444,12 @@
             if (!sub.groups.has(b.key)) {
               sub.groups.set(b.key, {
                 key: b.key, groupId: b.groupId, groupLabel: b.groupLabel, teacher: b.teacher,
-                studentCount: 0, scores: [], failCount: 0, missedCount: 0, uncertain: false
+                studentCount: 0, students: [], scores: [], failCount: 0, missedCount: 0, uncertain: false
               });
             }
             const grp = sub.groups.get(b.key);
             grp.studentCount++;
+            grp.students.push(t);
             if (gValidAvg) grp.scores.push(gAvg);
             if (gFail) grp.failCount++;
             grp.missedCount += gMissed;
@@ -502,7 +532,12 @@
         const gFailPct = g.studentCount ? Math.round((g.failCount / g.studentCount) * 100) : 0;
         const deltaFromSubject = gAvg != null && avg != null ? gAvg - avg : null;
         const gConcern = gFailPct * 1.3 + (g.studentCount ? (g.missedCount / g.studentCount) * 18 : 0) + Math.max(0, -(deltaFromSubject || 0)) * 1.5;
-        return { ...g, avg: gAvg, failPct: gFailPct, deltaFromSubject, concernScore: gConcern };
+        const homeroomLabel = formatGroupHomerooms(g.students);
+        const sampleInfo = formatGroupStudentSample(g.students, 4);
+        return {
+          ...g, avg: gAvg, failPct: gFailPct, deltaFromSubject, concernScore: gConcern,
+          homeroomLabel, studentSampleText: sampleInfo.sample, allStudentNames: sampleInfo.all
+        };
       }).sort((a, b) => b.concernScore - a.concernScore || (a.avg ?? 999) - (b.avg ?? 999) || natural(a.teacher, b.teacher));
       const concernScore = failPct * 1.35 + (s.studentCount ? (s.missedCount / s.studentCount) * 18 : 0) + (avg != null ? Math.max(0, 68 - avg) * 0.7 : 0);
       const isCalm = s.failCount === 0 && s.missedCount === 0;
@@ -1275,7 +1310,9 @@
       const barPct = d != null && Number.isFinite(d) ? Math.min(100, Math.max(18, Math.round((Math.abs(d) / maxAbsDelta) * 100))) : 24;
       const deltaTxt = d != null && Number.isFinite(d) ? fmtDelta(d) : '0.0';
       const deltaCls = isBelow ? 'is-neg' : (d != null && d > 0.15 ? 'is-pos' : 'is-even');
-      const tip = `${g.teacher} · ${g.groupLabel} · ממוצע ${gAvgFull} (${deltaTxt}) · ${g.studentCount} חניכים · ${g.failPct}% נכשלים`;
+      const tipHead = `${g.teacher} · ${g.studentCount} חניכים${g.homeroomLabel ? ` (${g.homeroomLabel})` : ''}`;
+      const tipMetrics = `ממוצע ${gAvgFull} (${deltaTxt}) · ${g.failPct}% נכשלים`;
+      const tip = `${tipHead}\n${tipMetrics}`;
       const labelHtml = `<span class="weak-hcol-label">
         <span class="weak-hcol-teacher">${E(shortTeacher(g.teacher))}</span>
         <span class="weak-hcol-avg">${gAvgTxt}</span>
@@ -1311,11 +1348,15 @@
               <strong class="weak-group-teacher">${E(g.teacher)}</strong>
               <span class="weak-delta ${deltaCls}">${E(deltaTxt)}</span>
             </div>
-            <span class="weak-group-id">${E(g.groupLabel)} · ${g.studentCount} חניכים</span>
+            <div class="weak-group-meta">
+              <span class="weak-group-id">${g.homeroomLabel ? `${E(g.homeroomLabel)} · ` : ''}${g.studentCount} חניכים</span>
+              ${g.groupId ? `<span class="weak-group-code">[${E(g.groupId)}]</span>` : ''}
+            </div>
             <div class="weak-group-focus-pills">
               <span class="weak-mini-pill${g.failCount ? ' is-fail' : ''}">${g.failPct}% נכשלים (${g.failCount}/${g.studentCount})</span>
               <span class="weak-mini-pill">${g.uncertain && !g.missedCount ? 'החמצות: —' : `${g.missedCount} החמצות מאומתות`}</span>
             </div>
+            ${g.studentSampleText ? `<p class="weak-group-sample" title="${E(g.allStudentNames)}"><span class="weak-group-sample-lbl">חניכים בקבוצה:</span> ${E(g.studentSampleText)}</p>` : ''}
           </div>
         </div>
         <div class="weak-group-focus-actions">

@@ -946,8 +946,15 @@ body.sadin-active.sadin-weak-active #localControls { display: none; }
 .weak-group-focus.is-lag { background: linear-gradient(145deg, #FFF6F0 0%, #FDECE2 100%); }
 .weak-group-focus-main { display: flex; align-items: center; gap: .8rem; min-width: 0; flex: 1 1 16rem; }
 .weak-group-teacher { display: block; color: var(--ink); font-size: .96rem; font-weight: 700; }
-.weak-group-id { display: block; color: var(--muted); font-size: .76rem; margin-top: .1rem; }
-.weak-group-focus-pills { display: flex; flex-wrap: wrap; gap: .38rem; margin-top: .4rem; }
+.weak-group-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: .45rem; margin-top: .12rem; }
+.weak-group-id { color: var(--forest); font-size: .79rem; font-weight: 600; }
+.weak-group-code { color: var(--muted); font-size: .69rem; opacity: .62; font-variant-numeric: tabular-nums; }
+.weak-group-focus-pills { display: flex; flex-wrap: wrap; gap: .38rem; margin-top: .38rem; }
+.weak-group-sample {
+  margin: .36rem 0 0; color: var(--muted); font-size: .74rem; line-height: 1.35;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.weak-group-sample-lbl { font-weight: 600; color: var(--forest); opacity: .8; }
 .weak-mini-pill { display: inline-flex; align-items: center; padding: .18rem .62rem; border: none; border-radius: 999px; background: rgba(53, 87, 71, .08); color: var(--muted); font-size: .74rem; font-weight: 600; }
 .weak-mini-pill.is-fail { color: #9F3E17; background: #FCE5DA; }
 .weak-group-focus-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
