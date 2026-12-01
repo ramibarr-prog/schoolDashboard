@@ -1513,7 +1513,7 @@
       </section>
       <section class="card p-4 space-y-3">
         <h3 class="font-semibold">שיתוף עם הצוות</h3>
-        <p class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800">הקישור מכיל את כתובת השרת בלבד ללא סודות, ומזהה לקוח Google אם הוגדר מזהה שונה מברירת המחדל. להצטרפות נדרשים חשבון Google מורשה ברשימת הצוות וקוד בית-הספר בנפרד.</p>
+        <p class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800">הקישור מכיל את כתובת השרת בלבד ללא סודות, ומזהה לקוח Google אם הוגדר מזהה שונה מברירת המחדל. הוא תומך רק בכתובות Google Apps Script ודורש אישור מפורש של הכתובת לפני שמירתה. ודאו עם מנהל המערכת שהכתובת נכונה; עצם היותה ב-Google אינו מעיד שהיא מהימנה. להצטרפות נדרשים חשבון Google מורשה ברשימת הצוות וקוד בית-הספר בנפרד.</p>
         <button type="button" class="btn btn-ghost btn-sm" data-act="cloudJoinLink">העתקת קישור הצטרפות לצוות</button>
       </section>`;
     this.renderCloudAuth();

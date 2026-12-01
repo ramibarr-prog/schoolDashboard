@@ -227,9 +227,22 @@ const CloudSync = {
       }
     });
   },
+  teamJoinUrl(value) {
+    const raw = String(value).trim();
+    const prefix = 'https://script.google.com/macros/s/';
+    if (!raw.startsWith(prefix) || /[\u0000-\u0020\u007f\\]/.test(raw)) {
+      throw new Error('קישור הצטרפות דורש כתובת Web App של Google Apps Script');
+    }
+    const parsed = new URL(raw);
+    if (parsed.origin !== 'https://script.google.com' || !parsed.pathname.startsWith('/macros/s/') ||
+        parsed.pathname === '/macros/s/' || /%2f|%5c/i.test(parsed.pathname)) {
+      throw new Error('קישור הצטרפות דורש כתובת Web App של Google Apps Script');
+    }
+    return parsed.href;
+  },
   teamJoinLink() {
     if (!this.url()) throw new Error('יש להגדיר כתובת ענן לפני שיתוף');
-    const json = JSON.stringify({ url: this.url(), ...(this.clientId() !== Config.GOOGLE_CLIENT_ID ? { clientId: this.clientId() } : {}) });
+    const json = JSON.stringify({ url: this.teamJoinUrl(this.url()), ...(this.clientId() !== Config.GOOGLE_CLIENT_ID ? { clientId: this.clientId() } : {}) });
     const hash = this._b64(new TextEncoder().encode(json)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     return `${location.origin}${location.pathname}${location.search}#cloud=${hash}`;
   },
@@ -628,8 +641,10 @@ const CloudSync = {
         const settings = JSON.parse(new TextDecoder().decode(this._unb64(hash.replace(/-/g, '+').replace(/_/g, '/'))));
         if (!settings || typeof settings.url !== 'string' || !settings.url ||
             (settings.clientId !== undefined && typeof settings.clientId !== 'string')) throw new Error('פרטי הצטרפות חסרים');
-        if (!this.url() || window.confirm('כבר מוגדרת כתובת ענן במחשב זה. להחליף את הגדרות החיבור באמצעות קישור ההצטרפות?')) {
-          this.saveSettings({ url: settings.url, clientId: settings.clientId || '' });
+        const url = this.teamJoinUrl(settings.url);
+        const replacement = this.url() ? 'כתובת הענן הקיימת תוחלף.\n' : '';
+        if (window.confirm(`${replacement}קישור ההצטרפות מבקש להתחבר לשרת:\n${url}\nיש לוודא עם מנהל המערכת שזו הכתובת הנכונה. לשמור את הגדרות החיבור?`)) {
+          this.saveSettings({ url, clientId: settings.clientId || '' });
           this._onboarding = true;
         }
       } catch (e) {

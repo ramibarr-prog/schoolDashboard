@@ -313,35 +313,48 @@ window.fetch = (url, options) => {
     assert(Config.getException(tz).note === 'Edited during IndexedDB', 'Post-event rollback restores local settings');
     passed.push('Post-event rollback advances the configuration revision');
 
-    const link = CloudSync.teamJoinLink();
+    const joinUrl = 'https://script.google.com/macros/s/test-deployment/exec';
+    const link = CloudSync.teamJoinLink.call({ ...CloudSync, url: () => joinUrl });
     const storageSource = await (await localFetch('../js/storage.js')).text();
     const join = JSON.parse(new TextDecoder().decode(CloudSync._unb64(link.split('#cloud=')[1].replace(/-/g, '+').replace(/_/g, '/'))));
-    assert(join.url === CloudSync.url() && !('token' in join) && !('pass' in join) && !('idToken' in join), 'Join link contains credentials');
-    const values = new Map(), testLocation = new URL(link);
-    let stripped = '';
-    const isolated = new Function('Config', 'Util', 'localStorage', 'window', 'document', 'location', 'history', storageSource + '\nreturn CloudSync;')(
-      Config, Util,
-      { getItem: k => values.get(k) || null, setItem: (k, v) => values.set(k, v), removeItem: k => values.delete(k) },
-      { addEventListener() {}, dispatchEvent() {} }, { addEventListener() {}, getElementById() { return null; } }, testLocation,
-      { replaceState: (data, title, path) => { stripped = path; } }
-    );
-    assert(isolated.url() === CloudSync.url() && !isolated.passcode() && !isolated.identity() && isolated._onboarding, 'Join link must not restore credentials');
-    assert(stripped === testLocation.pathname + testLocation.search, 'Join secrets left in address bar');
-    for (const allow of [false, true]) {
-      const old = new Map([['sd.cloud.url', 'https://old-cloud.test/exec'], ['sd.cloud.clientId', 'old-client'], ['sd.cloud.passcode', 'old-pass']]);
-      let confirmCount = 0, removedHash = '';
-      const existing = new Function('Config', 'Util', 'localStorage', 'window', 'document', 'location', 'history', storageSource + '\nreturn CloudSync;')(
+    assert(join.url === joinUrl && !('token' in join) && !('pass' in join) && !('idToken' in join), 'Join link contains credentials');
+    const testLocation = new URL(link);
+    const openJoin = (joinLink, old, allow) => {
+      let confirmation = '', removedHash = '', confirmCount = 0;
+      const instance = new Function('Config', 'Util', 'localStorage', 'window', 'document', 'location', 'history', storageSource + '\nreturn CloudSync;')(
         Config, Util,
         { getItem: k => old.get(k) || null, setItem: (k, v) => old.set(k, v), removeItem: k => old.delete(k) },
-        { addEventListener() {}, dispatchEvent() {}, confirm() { confirmCount++; return allow; } },
-        { addEventListener() {}, getElementById() { return null; } }, new URL(link),
+        { addEventListener() {}, dispatchEvent() {}, confirm(message) { confirmCount++; confirmation = message; return allow; } },
+        { addEventListener() {}, getElementById() { return null; } }, new URL(joinLink),
         { replaceState: (data, title, path) => { removedHash = path; } }
       );
-      assert(confirmCount === 1 && removedHash === testLocation.pathname + testLocation.search, 'Existing cloud URL did not prompt or strip the hash');
-      assert(existing.url() === (allow ? CloudSync.url() : 'https://old-cloud.test/exec') && existing._onboarding === allow, 'Onboarding ignored confirmation');
-      assert(existing.passcode() === 'old-pass' && (allow || existing.clientId() === 'old-client'), 'Onboarding lost existing credentials');
+      return { instance, confirmation, removedHash, confirmCount };
+    };
+    for (const existing of [false, true]) {
+      for (const allow of [false, true]) {
+        const old = new Map(existing ? [['sd.cloud.url', 'https://old-cloud.test/exec'], ['sd.cloud.clientId', 'old-client'], ['sd.cloud.passcode', 'old-pass']] : []);
+        const { instance, confirmation, removedHash, confirmCount } = openJoin(link, old, allow);
+        assert(confirmCount === 1 && confirmation.includes(joinUrl), 'Onboarding did not explicitly confirm the server URL');
+        assert(removedHash === testLocation.pathname + testLocation.search, 'Join secrets left in address bar');
+        assert(instance.url() === (allow ? joinUrl : existing ? 'https://old-cloud.test/exec' : '') && instance._onboarding === allow, 'Onboarding ignored confirmation');
+        assert(instance.passcode() === (existing ? 'old-pass' : '') && !instance.identity() && (allow || !existing || instance.clientId() === 'old-client'), 'Onboarding lost existing credentials');
+      }
     }
-    passed.push('Base64url team onboarding saves settings and immediately strips secrets from hash');
+    const makeJoinLink = url => `${location.origin}${location.pathname}#cloud=${CloudSync._b64(new TextEncoder().encode(JSON.stringify({ url, clientId: 'other-client' }))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+    for (const badUrl of ['https://evil.test/macros/s/id/exec', 'http://script.google.com/macros/s/id/exec',
+      'https://script.google.com.evil.test/macros/s/id/exec', 'https://script.google.com@evil.test/macros/s/id/exec',
+      'https://script.google.com/macros/s/../other/exec', 'https://script.google.com/macros/s/%2e%2e/other',
+      'https://script.google.com/macros/s/id%2f..%2fother', 'https://script.google.com/macros/s/']) {
+      const old = new Map([['sd.cloud.url', 'https://old-cloud.test/exec'], ['sd.cloud.clientId', 'old-client']]);
+      const result = openJoin(makeJoinLink(badUrl), old, true);
+      assert(!result.confirmCount && result.instance.status.kind === 'error' && !result.instance._onboarding &&
+        result.instance.url() === 'https://old-cloud.test/exec' && result.instance.clientId() === 'old-client' &&
+        result.removedHash === testLocation.pathname, `Invalid join URL was accepted: ${badUrl}`);
+      let rejected = false;
+      try { CloudSync.teamJoinLink.call({ ...CloudSync, url: () => badUrl }); } catch (e) { rejected = true; }
+      assert(rejected, `Invalid join URL was shared: ${badUrl}`);
+    }
+    passed.push('Team links restrict Google Apps Script URLs, require consent and strip the hash');
 
     const appSource = await (await localFetch('../js/app.js')).text();
     const indexSource = await (await localFetch('../index.html')).text();
@@ -387,11 +400,16 @@ window.fetch = (url, options) => {
       document.getElementById('cloudUrl').value = CloudSync.url();
       passInput.value = '';
       const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
-      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => {} } });
+      const savedJoinLink = CloudSync.teamJoinLink;
+      let copiedLink = '';
+      CloudSync.teamJoinLink = function() { return savedJoinLink.call({ ...this, url: () => joinUrl }); };
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async value => { copiedLink = value; } } });
       try { await app.acts.cloudJoinLink.call(app); } finally {
+        CloudSync.teamJoinLink = savedJoinLink;
         if (clipboardDescriptor) Object.defineProperty(navigator, 'clipboard', clipboardDescriptor);
         else delete navigator.clipboard;
       }
+      assert(copiedLink === link, 'Valid team join link was not copied');
       assert(CloudSync.passcode() === 'new-test-pass', 'Blank join-link action erased passcode');
     } finally {
       CloudSync.saveSettings({ passcode: savedPass });
