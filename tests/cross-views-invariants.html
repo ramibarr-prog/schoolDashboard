@@ -682,6 +682,51 @@ window.fetch = (input, options) => {
         check(!Config.isSpecialEdClass('יא5') && Config.trackFor(T(2), 'רגילה', 'יא5') === 'רגילה', 'Card toggle can restore the class track');
         app.acts.hrOpenClass.call(app, pebble);
         check(!$id('hrClassPopover').classList.contains('hidden') && $id('hrClassPopover').querySelectorAll('[data-drag-tz]').length === 3, 'Clicking class opens floating popover with draggable students');
+        app.acts.hrBankFilter.call(app, { dataset: { filter: 'ghosts' } });
+        check(!$id('hrBankTableWrap').textContent.includes(T(91)) && !$id('hrBankTableWrap').textContent.includes(T(92)), 'Assigned manual students no longer appear in not-in-roster bank');
+        app.acts.hrBankFilter.call(app, { dataset: { filter: 'overridden' } });
+        check($id('hrBankTableWrap').textContent.includes(T(91)) && $id('hrBankTableWrap').textContent.includes('אורגנית'), 'Adjustments bank identifies the assigned class by name');
+        const row91 = $id('hrClassPopover').querySelector(`[data-drag-tz="${T(91)}"]`);
+        check(row91 && row91.textContent.includes('הסר שיוך') && row91.textContent.includes('עזב / מוסתר'), 'Class popover shows explicit unassign and hide actions');
+        app.acts.hrHideStudent.call(app, row91.querySelector('[data-act="hrHideStudent"]'));
+        app.renderHomeroomWorkspace();
+        check(Config.hiddenIds().has(T(91)) && !Store.trainees.has(T(91)), 'Popover hide action removes the student from the active Store');
+        app.acts.hrBankFilter.call(app, { dataset: { filter: 'hidden' } });
+        check($id('hrBankTableWrap').textContent.includes(T(91)), 'Popover hide action moves the student into the hidden bank');
+        app.acts.hrRestoreStudent.call(app, { dataset: { tz: T(91) } });
+        app.renderHomeroomWorkspace();
+        check(Store.trainees.get(T(91)).classKey === 'יא5', 'Restoring a hidden assigned student retains the class');
+        const writeBeforeFailure = Config._write;
+        try {
+          Config._write = () => ({ ok: false, error: 'test save failure' });
+          app.acts.ovRemove.call(app, $id('hrClassPopover').querySelector(`[data-act="ovRemove"][data-tz="${T(91)}"]`));
+          check(Config.getRosterOverrides()[T(91)].homeroom === 'יא5' && Store.trainees.has(T(91)), 'Failed unassignment leaves the saved placement and Store intact');
+        } finally { Config._write = writeBeforeFailure; }
+        for (const id of [T(91), T(92)]) {
+          const button = $id('hrClassPopover').querySelector(`[data-act="ovRemove"][data-tz="${id}"]`);
+          check(!!button, `Unassign action exists for ${id}`);
+          app.acts.ovRemove.call(app, button);
+          app.renderHomeroomWorkspace();
+          check(!Store.trainees.has(id) && Config.getRosterOverrides()[id].unassigned, `Unassign ${id} preserves a pending record without an active Store student`);
+        }
+        app.acts.hrBankFilter.call(app, { dataset: { filter: 'ghosts' } });
+        check($id('hrBankTableWrap').textContent.includes(T(91)) && $id('hrBankTableWrap').textContent.includes(T(92)), 'Unassigned sourced and standalone students return to the not-in-roster bank');
+        check($id('hrBankTableWrap').textContent.includes('חניך רפאים שני'), 'Standalone student retains their name');
+        check(RulesView.hrApplyBatchAssign.call(app, [T(92)], '__hide__'), 'Unassigned standalone student can be hidden');
+        app.renderHomeroomWorkspace();
+        check(Config.hiddenIds().has(T(92)) && !Store.trainees.has(T(92)), 'Unassigned hidden student stays outside Store');
+        app.acts.hrRestoreStudent.call(app, { dataset: { tz: T(92) } });
+        app.renderHomeroomWorkspace();
+        check(!Config.hiddenIds().has(T(92)) && $id('hrBankTableWrap').textContent.includes(T(92)), 'Restoring an unassigned student returns them to the bank');
+        const backup = JSON.stringify({ rosterOverrides: Config.getRosterOverrides() });
+        await Config.importJSON(backup);
+        check(Config.getRosterOverrides()[T(92)].unassigned && Config.getRosterOverrides()[T(92)].name === 'חניך רפאים שני', 'Backup import retains standalone unassigned students');
+        app.afterDataChange();
+        app.renderHomeroomWorkspace();
+        check(RulesView.hrApplyBatchAssign.call(app, [T(91), T(92)], 'יא5'), 'Returned students can be reassigned');
+        app.renderHomeroomWorkspace();
+        check(!Config.getRosterOverrides()[T(92)].unassigned && Store.trainees.get(T(92)).classKey === 'יא5', 'Reassignment clears the pending marker and restores the student to Store');
+        app.acts.hrBankFilter.call(app, { dataset: { filter: 'all' } });
         app.acts.hrCloseClass.call(app);
         check($id('hrClassPopover').classList.contains('hidden'), 'Closing class popover hides it');
         const headers = [...document.querySelectorAll('#hrBankTableWrap thead th[data-act="hrBankSort"]')];

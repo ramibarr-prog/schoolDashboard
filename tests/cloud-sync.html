@@ -219,6 +219,12 @@ window.fetch = (url, options) => {
     assert(clean.rosterData.data[0].tz === tz && clean.groupsData.data.length === 1, 'Rows not sanitized');
     assert(clean.studentMeta[tz].note === 'Normalized' && !clean.studentMeta[tz].isException && clean.studentMeta[tz].reason === '', 'Metadata types invalid');
     assert(clean.rosterOverrides[tz].tz === tz && !clean.rosterOverrides[tz].hidden && clean.rosterOverrides[tz].manual === true && clean.rosterOverrides[tz].note === '', 'Override types invalid');
+    const pending = sanitizeState({ app: 'schoolDashboard', rosterOverrides: {
+      [tz]: { manual: true, unassigned: true, name: 'בדיקה' }
+    } });
+    assert(pending.rosterOverrides[tz].unassigned && pending.rosterOverrides[tz].name === 'בדיקה', 'Unassigned manual student lost in cloud snapshot');
+    const restoredPending = await CloudSync.open(await CloudSync.seal(pending));
+    assert(restoredPending.rosterOverrides[tz].unassigned && restoredPending.rosterOverrides[tz].name === 'בדיקה', 'Unassigned manual student lost in encrypted round trip');
     assert(clean.ghostClasses['יא5'] && clean.ghostClasses['יא5'].dormant === false && !clean.ghostClasses.invalid, 'Ghost classes not sanitized');
     assert(clean.bagrutData.data[0].cls.kind === 'fail' && clean.bagrutData.data[0].cls.block, 'Blocking grade changed');
     await rejects(() => CloudSync.applyState({ ...state, groupsData: 17 }), 'groupsData');

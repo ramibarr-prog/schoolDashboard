@@ -52,6 +52,7 @@ function sanitizeState(s) {
     tz, grade: Util.GRADE_KEYS.includes(v.grade) ? v.grade : '',
     homeroom: text(v.homeroom), track: Config.TRACKS.includes(v.track) ? v.track : '',
     hidden: v.hidden === true, ...(v.manual === true ? { manual: true } : {}),
+    ...(v.unassigned === true && v.manual === true && !v.grade && !v.homeroom ? { unassigned: true } : {}),
     name: text(v.name), note: text(v.note).slice(0, 200), updatedAt: number(v.updatedAt)
   }));
   if (s.ghostClasses !== undefined) {

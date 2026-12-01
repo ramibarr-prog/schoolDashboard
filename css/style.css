@@ -1397,6 +1397,11 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 }
 .hr-pop-row:last-child { border-bottom: none; }
 .hr-pop-row:hover { background: var(--cream-bg); }
+.hr-pop-action {
+  padding: .2rem .3rem; border-radius: 6px; color: var(--forest);
+  font-size: .72rem; white-space: nowrap; cursor: pointer;
+}
+.hr-pop-action:hover, .hr-pop-action:focus-visible { background: var(--sage-tint); text-decoration: underline; }
 .hr-grip { color: #9AA8A0; font-size: .85rem; user-select: none; flex-shrink: 0; }
 
 /* אנימציות כניסה עדינות לפופאפים, מגירות ומודאלים והבהוב משוב לכיתה שעודכנה */

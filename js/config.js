@@ -751,7 +751,8 @@ const Config = {
       return { ok: false, error: 'בשינוי שכבה יש להזין גם כיתת אם חדשה' };
     } else grade = '';
     if (rawRow && grade === rawRow.grade && homeroom === rawRow.homeroom) { grade = ''; homeroom = ''; }
-    if (!rawRow && !(grade && homeroom) && !next.hidden) return { ok: false, error: 'חניך שאינו במצבת דורש שכבה וכיתת אם' };
+    const unassigned = !rawRow && !homeroom && next.unassigned === true && next.manual === true;
+    if (!rawRow && !(grade && homeroom) && !next.hidden && !unassigned) return { ok: false, error: 'חניך שאינו במצבת דורש שכבה וכיתת אם' };
     let track = next.track && this.TRACKS.includes(next.track) ? next.track : '';
     if (next.track && !track) return { ok: false, error: 'מסלול לא תקין' };
     if (rawRow && track === this.defaultTrack(rawRow.track, homeroom || rawRow.homeroom)) track = '';
@@ -760,8 +761,9 @@ const Config = {
       entry.name = String(next.name || '').trim();
       const isManual = next.manual !== undefined ? !!next.manual : !!(grade && homeroom);
       if (isManual) entry.manual = true;
+      if (unassigned) entry.unassigned = true;
     }
-    const empty = !entry.grade && !entry.homeroom && !entry.track && !entry.hidden && !entry.note;
+    const empty = !entry.grade && !entry.homeroom && !entry.track && !entry.hidden && !entry.note && !entry.unassigned;
     return { ok: true, id, entry, empty };
   },
   removeRosterOverride(tz) {
@@ -1904,7 +1906,8 @@ const Config = {
         const entry = { tz: id, grade, homeroom, track, hidden: !!o.hidden, note: String(o.note || '').slice(0, 200), updatedAt: Number(o.updatedAt) || Date.now() };
         if (o.name) entry.name = String(o.name).trim();
         if (o.manual) entry.manual = true;
-        if (entry.grade || entry.homeroom || entry.track || entry.hidden || entry.note) overrides[id] = entry;
+        if (o.unassigned === true && entry.manual && !entry.grade && !entry.homeroom) entry.unassigned = true;
+        if (entry.grade || entry.homeroom || entry.track || entry.hidden || entry.note || entry.unassigned) overrides[id] = entry;
       });
       d.rosterOverrides = overrides;
     }

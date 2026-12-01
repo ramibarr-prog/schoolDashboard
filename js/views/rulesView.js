@@ -688,13 +688,13 @@
       const name = (r ? `${r.firstName} ${r.lastName}`.trim() : o.name) || o.tz;
       const original = r ? this.rawLabel(r) : '— (לא במצבת)';
       const changed = o.homeroom ? (r ? this.effLabel(r) : o.homeroom) : o.grade ? `שכבה ${Util.gl(o.grade)}` : '';
-      const placement = `${E(original)}${changed ? ` ← ${E(changed)}` : o.hidden ? '' : ' ← ללא שינוי'}${o.hidden ? ' ← מוסתר' : ''}`;
+      const placement = o.unassigned && !o.hidden ? 'לא במצבת · ממתין לשיוך בבנק' : `${E(original)}${changed ? ` ← ${E(changed)}` : o.hidden ? '' : ' ← ללא שינוי'}${o.hidden ? ' ← מוסתר' : ''}`;
       const track = r ? Config.trackFor(o.tz, r.rawTrack || r.track, r.homeroom) : o.track || '—';
       const tone = o.hidden ? 'is-hidden' : track !== 'רגילה' && track !== '—' ? 'is-adjusted' : '';
       const status = o.hidden ? 'עזב / מוסתר' : track;
       return `<tr><td class="text-right"><button type="button" class="sd-ov-edit" data-ov-edit="${E(o.tz)}"><strong>${E(name)}</strong><span class="block font-mono text-xs" dir="ltr">${E(o.tz)}</span></button></td>
         <td class="text-right">${placement}</td><td class="text-right"><span class="sd-ov-badge ${tone}">${E(status)}</span></td>
-        <td class="text-right">${E(o.note || '—')}</td><td class="text-right"><button type="button" class="btn btn-ghost btn-sm" data-act="ovRemove" data-tz="${E(o.tz)}">בטל דריסה</button></td></tr>`;
+        <td class="text-right">${E(o.note || '—')}</td><td class="text-right"><button type="button" class="btn btn-ghost btn-sm" data-act="ovRemove" data-tz="${E(o.tz)}">${o.unassigned ? 'מחק מהבנק' : 'בטל דריסה'}</button></td></tr>`;
     }).join('');
     setHtml('ovTable', `<table class="grid w-full"><thead><tr><th class="text-right">חניך</th><th class="text-right">שיוך מקורי ← שיוך חדש</th><th class="text-right">מסלול</th><th class="text-right">הערה</th><th class="text-right">פעולה</th></tr></thead>
       <tbody>${rows || '<tr><td colspan="5" class="text-center text-slate-400 py-6">אין דריסות להצגה</td></tr>'}</tbody></table>`);
@@ -854,12 +854,12 @@
       const homeroom = r.hidden ? (r.homeroom || r.rawHomeroom || '') : r.homeroom;
       const hasMismatch = !r.hidden && mismatchByTz.has(r.tz);
       const isPulled = !r.hidden && pulled.has(r.tz);
-      const pending = !r.hidden && (hasMismatch || isPulled);
+      const pending = !r.hidden && ((!isManual && hasMismatch) || isPulled);
       let rosterText = r.rawHomeroom || r.homeroom || '—', rosterTone = '';
       if (r.hidden) { rosterText = `מוסתר${r.rawHomeroom ? ` (${r.rawHomeroom})` : ''}`; rosterTone = 'is-hidden'; }
       else if (isPulled) { rosterText = `נשלף מ-${r.homeroom}`; rosterTone = 'is-ghost'; }
-      else if (hasMismatch) { rosterText = `סתירה · ${r.homeroom}`; rosterTone = 'is-ghost'; }
-      else if (isManual) { rosterText = `רפאים · ${r.homeroom}`; rosterTone = 'is-ghost'; }
+      else if (!isManual && hasMismatch) { rosterText = `סתירה · ${r.homeroom}`; rosterTone = 'is-ghost'; }
+      else if (isManual) { rosterText = `שיוך ידני · ${Config.classFullLabel(r.homeroom)}`; rosterTone = 'is-moved'; }
       else if (r.rawHomeroom && r.homeroom !== r.rawHomeroom) { rosterText = `${r.rawHomeroom} ← ${r.homeroom}`; rosterTone = 'is-moved'; }
       else if (r.override && r.override.track) { rosterText = `${r.homeroom} · ${r.track}`; rosterTone = 'is-moved'; }
       rows.push({ tz: r.tz, name, grade, homeroom, rawHomeroom: r.rawHomeroom || '', kind, pending, rosterText, rosterTone, sources: [], rec: r });
@@ -868,25 +868,27 @@
     unmatched.forEach(u => {
       if (known.has(u.tz)) return;
       known.add(u.tz);
+      const ov = Config.getRosterOverrides()[u.tz];
       rows.push({
-        tz: u.tz, name: u.name || u.tz, grade: gradeHintByTz.get(u.tz) || '', homeroom: '', rawHomeroom: '',
+        tz: u.tz, name: (ov && ov.name) || u.name || u.tz, grade: gradeHintByTz.get(u.tz) || '', homeroom: '', rawHomeroom: '',
         kind: 'unmatched', pending: true, rosterText: 'לא במצבת', rosterTone: 'is-ghost', sources: u.sources || [], rec: null
       });
     });
     Object.values(Config.getRosterOverrides()).forEach(o => {
       if (known.has(o.tz)) return;
       known.add(o.tz);
+      const unassigned = o.unassigned && !o.hidden;
       rows.push({
         tz: o.tz, name: o.name || o.tz, grade: o.grade || gradeHintByTz.get(o.tz) || '', homeroom: o.homeroom || '', rawHomeroom: '',
-        kind: o.hidden ? 'hidden' : 'manual', pending: false, rosterText: o.hidden ? 'מוסתר' : (o.homeroom || 'ידני'),
+        kind: o.hidden ? 'hidden' : unassigned ? 'unmatched' : 'manual', pending: !!unassigned, rosterText: o.hidden ? 'מוסתר' : unassigned ? 'לא במצבת' : (o.homeroom || 'ידני'),
         rosterTone: o.hidden ? 'is-hidden' : 'is-ghost', sources: [], rec: null
       });
     });
     const counts = {
       pending: rows.filter(r => r.pending).length,
       all: rows.filter(r => r.kind !== 'hidden').length,
-      ghosts: rows.filter(r => r.kind === 'unmatched' || r.kind === 'manual').length,
-      unmatched: unmatched.length,
+      ghosts: rows.filter(r => r.kind === 'unmatched').length,
+      unmatched: rows.filter(r => r.kind === 'unmatched').length,
       overridden: rows.filter(r => r.kind === 'overridden' || r.kind === 'manual').length,
       hidden: rows.filter(r => r.kind === 'hidden').length
     };
@@ -900,7 +902,7 @@
     const list = model.rows.filter(r => {
       if (filter === 'pending' && !r.pending) return false;
       if (filter === 'all' && r.kind === 'hidden') return false;
-      if (filter === 'ghosts' && r.kind !== 'unmatched' && r.kind !== 'manual') return false;
+      if (filter === 'ghosts' && r.kind !== 'unmatched') return false;
       if (filter === 'overridden' && r.kind !== 'overridden' && r.kind !== 'manual') return false;
       if (filter === 'hidden' && r.kind !== 'hidden') return false;
       if (!q) return true;
@@ -1195,7 +1197,9 @@
         ? '<span class="hr-status is-ghost">רפאים</span>'
         : moved ? `<span class="hr-status is-warn" title="${E(`במצבת המקורית: ${r.rawHomeroom}`)}">מ-${E(r.rawHomeroom)}</span>` : '';
       const undo = (r.override && (r.override.homeroom || r.override.grade || r.manual || r.added))
-        ? `<button type="button" class="text-xs text-slate-500 hover:text-[#355747] px-1" data-act="ovRemove" data-tz="${E(r.tz)}" title="${r.manual || r.added ? 'הסרת חניך ידני' : 'החזרה לכיתה שבמצבת'}">↩</button>`
+        ? r.manual || r.added
+          ? `<button type="button" class="hr-pop-action" data-act="ovRemove" data-return-bank="1" data-tz="${E(r.tz)}" aria-label="${E(`הסר שיוך של ${name} והחזר לבנק`)}">הסר שיוך</button>`
+          : `<button type="button" class="hr-pop-action" data-act="ovRemove" data-tz="${E(r.tz)}" title="החזרה לכיתה שבמצבת" aria-label="${E(`החזר את ${name} לכיתה שבמצבת`)}">↩</button>`
         : '';
       return `<li class="hr-pop-row" draggable="true" data-drag-tz="${E(r.tz)}">
         <div class="flex items-center gap-2 min-w-0">
@@ -1205,9 +1209,9 @@
             <span class="text-[11px] text-slate-500 font-mono" dir="ltr">${E(r.tz)}</span>
           </div>
         </div>
-        <div class="flex items-center gap-1 shrink-0">
+        <div class="flex flex-wrap items-center justify-end gap-1">
           ${badge}${undo}
-          <button type="button" class="text-xs text-slate-400 hover:text-[#C86432] px-1" data-act="hrHideStudent" data-tz="${E(r.tz)}" title="סמן כעזב / מוסתר">עזב</button>
+          <button type="button" class="hr-pop-action" data-act="hrHideStudent" data-tz="${E(r.tz)}" aria-label="${E(`העבר את ${name} לעזב / מוסתר`)}">עזב / מוסתר</button>
         </div>
       </li>`;
     }).join('');
@@ -1395,11 +1399,11 @@
     if (!tz) return;
     const rawRow = (Config.getRosterEntry()?.data || []).find(r => r.tz === tz && !Util.isJunior(r.grade));
     const ov = Config.getRosterOverrides()[tz];
-    if (rawRow || (ov && ov.grade && ov.homeroom)) {
+    if (rawRow || (ov && ((ov.grade && ov.homeroom) || ov.unassigned))) {
       const res = Config.setRosterOverride(tz, { hidden: false });
       if (res.ok === false) return this.toast(res.error || 'שחזור החניך נכשל', 'error');
       this.afterDataChange();
-      this.toast('החניך שוחזר למערכת', 'ok');
+      this.toast(ov && ov.unassigned ? 'החניך שוחזר לבנק כלא במצבת' : 'החניך שוחזר למערכת', 'ok');
       return;
     }
     const classes = Config.allHomeroomClasses({ includeDormant: true });
@@ -1848,14 +1852,20 @@
   },
   classRoster(el) { this.openClassRoster(el.dataset.class); },
   ovRemove(el) {
-    const res = Config.removeRosterOverride(el.dataset.tz);
+    const ov = Config.getRosterOverrides()[el.dataset.tz];
+    const returnToBank = el.dataset.returnBank === '1' || !!(ov && ov.manual && ov.homeroom);
+    if (ov && ov.unassigned && !this.confirmAction('למחוק את החניך מהבנק? אם אינו מופיע בקובץ מקור, לא ניתן יהיה לשחזרו.')) return;
+    const res = returnToBank
+      ? Config.setRosterOverride(el.dataset.tz, { grade: '', homeroom: '', hidden: false, manual: true, unassigned: true })
+      : Config.removeRosterOverride(el.dataset.tz);
     if (res.ok === false) return this.toast(res.error || 'ביטול הדריסה נכשל', 'error');
-    this.toast('הדריסה בוטלה – חזר השיוך שבקובץ', 'ok');
+    RulesView.hrPulledSet.call(this).delete(Util.normId(el.dataset.tz));
+    this.toast(returnToBank ? 'השיוך הוסר והחניך חזר לבנק כלא במצבת' : ov && ov.unassigned ? 'החניך הוסר מהבנק' : 'הדריסה בוטלה – חזר השיוך שבקובץ', 'ok');
     this.afterDataChange();
   },
   ovClearAll() {
     const count = Object.keys(Config.getRosterOverrides()).length;
-    if (!count || !this.confirmAction(`לבטל את כל ${count} דריסות השיוך הפעילות?`)) return;
+    if (!count || !this.confirmAction(`לבטל את כל ${count} דריסות השיוך הפעילות? חניכים ידניים ללא כיתה וללא קובץ מקור יימחקו גם מהבנק.`)) return;
     const res = Config.clearRosterOverrides();
     if (res.ok === false) return this.toast(res.error || 'ביטול הדריסות נכשל', 'error');
     this.toast('כל הדריסות בוטלו – חזרו השיוכים שבקובץ', 'ok');
