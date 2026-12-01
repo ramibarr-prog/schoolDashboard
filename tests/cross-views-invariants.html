@@ -768,6 +768,67 @@ window.fetch = (input, options) => {
         check(Config.removeGhostClass('י3').ok && !Config.isGhostClass('י3'), 'Empty ghost class deleted cleanly');
       });
 
+      await part('Homeroom file differences stay separate from the pending queue and manual review', async () => {
+        resetConfig();
+        const app = newApp();
+        world({
+          roster: [stu(1, 'יב', 'יב5'), stu(2, 'יב', 'יב5'), stu(3, 'יב', 'יב5')],
+          groups: groupRows([
+            { tz: T(1), grade: 'יב', cls: 6, gid: 'מקצוע יב6 מורה בדיקה [9001]' },
+            { tz: T(91), grade: 'יב', cls: 6, gid: 'מקצוע יב6 מורה בדיקה [9001]' }
+          ]),
+          bagrut: bagrutRows([1, 2, 3].map(n => ({ tz: T(n), code: '22283', final: 70 })))
+            .map((row, i) => ({ ...row, gradeKey: i ? 'יא' : 'יב', classKey: i ? 'יא6' : 'יב6' }))
+        });
+        check(Config.setRosterOverride(T(3), { hidden: true }).ok, 'Hidden student excluded from file differences');
+        check(Config.setRosterOverride(T(92), { manual: true, unassigned: true, name: 'ללא כיתה' }).ok, 'Standalone unassigned student created');
+        Store.refresh();
+        app.renderHomeroomWorkspace();
+        same(Config.detectRosterMismatches().map(m => m.tz).sort(), [T(1), T(2)], 'Engine still reports both file differences');
+        let model = RulesView.hrBankModel.call(app);
+        same([model.counts.pending, model.counts.mismatches], [2, 2], 'Pending includes only unmatched and unassigned; differences are deduplicated');
+        const pill = $id('hrBankPills').querySelector('[data-filter="mismatches"]');
+        check(pill && pill.textContent.includes('(2)') && !pill.classList.contains('has-alert'), 'File differences pill is neutral and counted by student');
+        let card = document.querySelector('#hrLanesHost [data-class="יב5"]');
+        check(card && card.textContent.includes('תקין') && !card.textContent.includes('לתיקון'), 'File differences do not mark the class for review');
+        check(Config.setClassReview('יב5', true).ok, 'Manual class review enabled');
+        app.renderHomeroomWorkspace();
+        card = document.querySelector('#hrLanesHost [data-class="יב5"]');
+        check(card.textContent.includes('לתיקון'), 'Manual review still marks the class');
+        check(Config.setClassReview('יב5', false).ok, 'Manual class review cleared');
+        app.renderHomeroomWorkspace();
+        app.acts.hrBankFilter.call(app, { dataset: { filter: 'mismatches' } });
+        check($id('hrBankTableWrap').textContent.includes('קבוצות: יב6') && $id('hrBankTableWrap').textContent.includes('בגרות: יב6'), 'Differences view identifies both source classes');
+        check(!$id('hrBankTableWrap').textContent.includes(T(91)) && !$id('hrBankTableWrap').textContent.includes(T(3)), 'Differences view excludes unmatched and hidden students');
+
+        const listeners = {};
+        const addListener = document.addEventListener;
+        document.addEventListener = (type, fn) => { if (type === 'dragstart' || type === 'drop') listeners[type] = fn; };
+        try { RulesView.bindRulesEvents.call(app); } finally { document.addEventListener = addListener; }
+        app.acts.hrOpenClass.call(app, document.querySelector('#hrLanesHost [data-class="יב5"]'));
+        const student = $id('hrClassPopover').querySelector(`[data-drag-tz="${T(1)}"]`);
+        listeners.dragstart({ target: student });
+        listeners.drop({ target: $id('hrBankCard'), preventDefault() {} });
+        model = RulesView.hrBankModel.call(app);
+        same([model.counts.pending, model.counts.mismatches], [3, 2], 'Pulled student is pending without duplicating file differences');
+        const pulledRow = $id('hrBankTableWrap').querySelector(`[data-drag-tz="${T(1)}"]`);
+        const pulledTag = pulledRow && pulledRow.querySelector('.hr-roster-tag');
+        check(pulledTag && pulledTag.textContent.includes('נשלף מ-יב5') && pulledTag.title.includes('עדיין משויך'), 'Pulled tag explains the temporary placement');
+        check(Store.trainees.get(T(1)).classKey === 'יב5' && $id('hrClassPopover').querySelector(`[data-drag-tz="${T(1)}"]`), 'Pulled student remains active in the original class');
+        const cancel = pulledRow && pulledRow.querySelector('[data-act="hrCancelPull"]');
+        check(!!cancel && typeof app.acts.hrCancelPull === 'function', 'Cancel action is exposed to the delegated click handler');
+        app.acts.hrCancelPull.call(app, cancel);
+        model = RulesView.hrBankModel.call(app);
+        check(model.counts.pending === 2 && model.counts.mismatches === 2 && !model.byTz.get(T(1)).pending, 'Cancel returns the student to normal but retains the file difference');
+        check(Store.trainees.get(T(1)).classKey === 'יב5' && !$id('hrBankTableWrap').querySelector(`[data-drag-tz="${T(1)}"]`), 'Cancel does not change placement and removes the row from pending');
+        check(RulesView.hrApplyBatchAssign.call(app, [T(1)], 'יב6'), 'Source class can be adopted manually');
+        app.renderHomeroomWorkspace();
+        same(RulesView.hrBankModel.call(app).counts.mismatches, 1, 'Manual adoption resolves matching source differences');
+        check(RulesView.hrApplyBatchAssign.call(app, [T(2)], 'יא6'), 'Second difference can be adopted manually');
+        app.renderHomeroomWorkspace();
+        check(!$id('hrBankPills').querySelector('[data-filter="mismatches"]'), 'Differences pill disappears when no differences remain');
+      });
+
       await part('QA-8.1 tracks and special-ed classes drive filters, and every student lands in exactly one track', async () => {
         resetConfig();
         const app = newApp();

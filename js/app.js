@@ -1661,6 +1661,7 @@ const App = {
     hrHideStudent(...args) { return RulesView.hrHideStudent.apply(this, args); },
     hrRestoreStudent(...args) { return RulesView.hrRestoreStudent.apply(this, args); },
     hrBankFilter(...args) { return RulesView.hrBankFilter.apply(this, args); },
+    hrCancelPull(...args) { return RulesView.hrCancelPull.apply(this, args); },
     hrBankSort(...args) { return RulesView.hrBankSort.apply(this, args); },
     hrToggleBankAll(...args) { return RulesView.hrToggleBankAll.apply(this, args); },
 

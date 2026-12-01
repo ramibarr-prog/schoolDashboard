@@ -1369,6 +1369,7 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 .hr-roster-tag.is-ghost { color: var(--amber-dark); }
 .hr-roster-tag.is-moved { color: #3D6251; }
 .hr-roster-tag.is-hidden { color: var(--terracotta); }
+.hr-cancel-pull { color: var(--forest); font-size: .73rem; text-decoration: underline; cursor: pointer; margin-inline-start: .3rem; }
 
 .hr-hide-zone {
   padding: .75rem .85rem; border: 1.5px dashed #C7B9A5; border-radius: 14px;
