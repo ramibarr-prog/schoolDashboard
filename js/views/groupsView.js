@@ -480,6 +480,8 @@
     try {
       ex.result = await this.cloudService().exportAnomaliesToSheet(model.payload);
       window.open(ex.result.url, '_blank', 'noopener');
+      const copied = await this.copyText(ex.result.url);
+      this.toast(copied ? 'הגיליון נוצר והקישור הועתק' : 'הגיליון נוצר. ההעתקה האוטומטית נחסמה – אפשר ללחוץ "העתק קישור"', copied ? 'ok' : 'info');
     } catch (e) {
       ex.error = `לא הצלחנו ליצור את הגיליון: ${(e && e.message) || 'שגיאה לא צפויה'}`;
     } finally {
