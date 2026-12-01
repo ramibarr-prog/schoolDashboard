@@ -444,7 +444,7 @@
       </div>
       <div role="status" aria-live="polite">
         ${ex.error ? `<p class="an-ex-msg is-error">${E(ex.error)}</p>` : ''}
-        ${url ? `<p class="an-ex-msg">הגיליון נוצר: ${E(ex.result.title)} · <a href="${E(url)}" target="_blank" rel="noopener noreferrer">פתח גיליון</a>
+        ${url ? `<p class="an-ex-msg">הגיליון נוצר · <a href="${E(url)}" target="_blank" rel="noopener noreferrer">${E(ex.result.title)}</a>
           <button type="button" class="an-ex-link" data-act="anExCopy" data-url="${E(url)}">העתק קישור</button></p>` : ''}
       </div></details>`;
     host.querySelector('details').addEventListener('toggle', e => { ex.open = e.target.open; });
@@ -480,8 +480,6 @@
     try {
       ex.result = await this.cloudService().exportAnomaliesToSheet(model.payload);
       window.open(ex.result.url, '_blank', 'noopener');
-      const copied = await this.copyText(ex.result.url);
-      this.toast(copied ? 'הגיליון נוצר והקישור הועתק' : 'הגיליון נוצר. ההעתקה האוטומטית נחסמה – אפשר ללחוץ "העתק קישור"', copied ? 'ok' : 'info');
     } catch (e) {
       ex.error = `לא הצלחנו ליצור את הגיליון: ${(e && e.message) || 'שגיאה לא צפויה'}`;
     } finally {
