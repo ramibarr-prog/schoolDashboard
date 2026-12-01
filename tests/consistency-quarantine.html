@@ -86,7 +86,8 @@
       assert(rows.some(r => r.reason === reasons.questionnaire && r.key === '999999' && r.gradeScope === 'יב'), 'Unknown questionnaire is captured with roster grade');
       assert(rows.every(r => r.id && r.batchId && r.fileType && r.entityType && 'raw' in r), 'Record fields are present');
       assert(Config.getRows('bagrutData').length === 3, 'Quarantine does not remove accepted input rows');
-      assert(app.toasts.some(t => t.text.includes('דוח קליטה') && t.text.includes('3')), 'Import summary reports findings');
+      assert(app.toasts.filter(t => t.kind === 'ok').length === 1 &&
+        !app.toasts.some(t => t.text.includes('דוח קליטה') || t.text.includes('אינן במצבת והוחרגו')), 'Import has one success toast and no disappearing quarantine warnings');
     });
 
     await step('bagrut upsert retains findings for rows not replaced', async () => {
@@ -205,6 +206,73 @@
       app.acts.quarantineAudit.call(app);
       app.acts.quarantineClear.call(app);
       assert(ImportQuarantine.list().length === 0 && host.textContent.includes('אין פריטים בהסגר'), 'Report actions update the display');
+      pane.remove();
+    });
+
+    await step('quarantine groups students and filters files and reasons without changing raw records', async () => {
+      const pane = document.createElement('div');
+      pane.dataset.settingsPane = 'roster';
+      pane.innerHTML = '<div id="outsideRosterNotice" hidden></div><div id="quarantineReports"></div>';
+      document.body.appendChild(pane);
+      const entries = [
+        { tz: T(999), studentName: 'שם חניך', groupId: '1111', groupName: 'אנגלית' },
+        { tz: T(999), studentName: 'שם חניך', groupId: '2222', groupName: 'מתמטיקה' }
+      ];
+      Config._cache.groupsData = { data: entries, fileName: 'ראשון.xlsx', uploadedAt: 1 };
+      await ImportQuarantine.recordImport('groupsData', { name: 'ראשון.xlsx' }, result(entries), { append: true });
+      await ImportQuarantine.recordImport('bagrutData', { name: 'אחרון.xlsx' },
+        { rows: [{ tz: T(998), name: 'חניך אחר', code: '999999', subject: 'היסטוריה' }], skipped: 0 }, { append: true });
+      Config._cache.bagrutData = { data: [{ tz: T(998), name: 'חניך אחר', code: '999999' }], fileName: 'אחרון.xlsx', uploadedAt: 1 };
+      const before = ImportQuarantine.list();
+      RulesView.renderQuarantineReports.call(app);
+      const host = document.getElementById('quarantineReports'), notice = document.getElementById('outsideRosterNotice');
+      assert(before.filter(r => r.reason === reasons.outside && r.key === T(999)).length === 2, 'Raw rows stay separate');
+      assert(host.textContent.includes('חניך אינו במצבת: 2 חניכים (3 שורות)') && host.textContent.includes('שם חניך') &&
+        host.textContent.includes('אנגלית') && host.textContent.includes('מתמטיקה'), 'Grouped report contains names, details and human counts');
+      assert(notice.textContent.includes('אחרון.xlsx') && notice.textContent.includes('חניך אחר') &&
+        notice.querySelector('[data-bank-filter="ghosts"]'), 'Persistent notice identifies the latest unresolved import');
+      const fileButton = [...host.querySelectorAll('[data-filter-kind="file"]')].find(b => b.textContent.includes('ראשון.xlsx'));
+      app.acts.quarantineFilter.call(app, fileButton);
+      assert(host.textContent.includes('שם חניך') && !host.querySelector('tbody').textContent.includes('חניך אחר'), 'File filter isolates rows');
+      const reasonButton = [...host.querySelectorAll('[data-filter-kind="reason"]')].find(b => b.dataset.value === reasons.outside);
+      app.acts.quarantineFilter.call(app, reasonButton);
+      assert(host.querySelectorAll('tbody tr').length === 1 && ImportQuarantine.list().length === before.length, 'Reason filter shows one grouped row without mutating quarantine');
+      app.acts.quarantineClear.call(app);
+      assert(!notice.hidden && notice.textContent.includes('מקבצי הקבוצות/ציונים'), 'Clearing the report retains the unresolved roster notice');
+      pane.remove();
+    });
+
+    await step('flat imports retain student names and row context', async () => {
+      const groups = Parser.normalize('groups', [{ id: T(998), full: 'שם מלא', group: '1111', subject: 'אנגלית' }],
+        { tz: 'id', studentName: 'full', groupId: 'group', groupName: 'subject' }).rows;
+      const grades = Parser.normalize('grades', [{ id: T(999), first: 'שם', last: 'משפחה', group: 'אנגלית [1111]' }],
+        { tz: 'id', firstName: 'first', lastName: 'last', group: 'group' }).rows;
+      assert(groups[0].studentName === 'שם מלא' && grades[0].name === 'שם משפחה', 'Full and split names are retained');
+      assert(Parser.slimRows('grades', grades)[0].name === 'שם משפחה', 'Grade names survive storage');
+      const batch = await ImportQuarantine.recordImport('groupsData', { name: 'שמות.xlsx' }, result(groups), { append: true });
+      const outside = batch.records.find(r => r.reason === reasons.outside);
+      assert(outside && outside.studentName === 'שם מלא' && outside.detail.includes('אנגלית'), 'Quarantine captures the name and subject');
+    });
+
+    await step('notice limits names and disappears after every student is assigned', async () => {
+      const pane = document.createElement('div');
+      pane.innerHTML = '<div id="outsideRosterNotice" hidden></div><div id="quarantineReports"></div>';
+      document.body.appendChild(pane);
+      const previousGroups = Config._cache.groupsData, previousBagrut = Config._cache.bagrutData;
+      const rows = Array.from({ length: 5 }, (_, i) => ({ tz: T(950 + i), name: `חניך ${i + 1}`, code: '22283' }));
+      Config._cache.groupsData = { data: [] };
+      Config._cache.bagrutData = { data: rows };
+      await ImportQuarantine.recordImport('bagrutData', { name: 'קובץ אחרון.xlsx' }, { rows, skipped: 0 }, { append: true });
+      RulesView.renderQuarantineReports.call(app);
+      const notice = document.getElementById('outsideRosterNotice');
+      assert(notice.textContent.includes('5 חניכים') && notice.textContent.includes('חניך 4') &&
+        !notice.textContent.includes('חניך 5') && notice.textContent.includes('+1 נוספים'), 'Notice shows four names and the remaining count');
+      rows.forEach(row => assert(Config.setRosterOverride(row.tz, { grade: 'יב', homeroom: 'יב1', name: row.name, manual: true }).ok, 'Assign unmatched student'));
+      RulesView.renderQuarantineReports.call(app);
+      assert(notice.hidden, 'Notice disappears when all unmatched students are assigned');
+      rows.forEach(row => Config.removeRosterOverride(row.tz));
+      Config._cache.groupsData = previousGroups;
+      Config._cache.bagrutData = previousBagrut;
       pane.remove();
     });
     output.textContent = logs.join('\n') + '\nAll tests passed.';

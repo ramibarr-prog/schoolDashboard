@@ -352,11 +352,13 @@
     const qCount = Number(this._qualityCount) || 0;
     const quarantineCount = Number(this._quarantineCount) || 0;
     const consistencyIssues = Number(this._consistencyIssues) || 0;
+    const importWarnings = Object.values(this._importWarnings || {}).reduce((count, entry) => count + entry.warnings.length, 0);
     const hasFault = quarantineCount > 0 || consistencyIssues > 0;
     if (badges) {
       const pills = [];
       if (qCount > 0) pills.push(`<span class="sd-diag-pill is-note">${qCount} ממצאי קליטה</span>`);
       if (quarantineCount > 0) pills.push(`<span class="sd-diag-pill is-warn">הסגר: ${quarantineCount}</span>`);
+      if (importWarnings > 0) pills.push(`<span class="sd-diag-pill is-warn">הערות קליטה: ${importWarnings}</span>`);
       pills.push(consistencyIssues > 0
         ? `<span class="sd-diag-pill is-bad">סתירת עקביות (${consistencyIssues})</span>`
         : '<span class="sd-diag-pill is-ok">עקביות תקינה</span>');
@@ -396,6 +398,7 @@
         : mismatchCount ? `ארגון כיתות אם · ${mismatchCount} סתירות שיוך` : 'ארגון כיתות אם';
       html = `<div class="font-medium mb-1">${roster.length} חניכים פעילים · ${classes.length} כיתות אם${activeGhosts.length ? ` (${activeGhosts.length} רפאים)` : ''}</div>
         ${rep ? `<div class="text-xs text-slate-500">נקלטו ${rep.sheets.length} גיליונות${rep.skipped ? ` · ${rep.skipped} שורות דולגו` : ''}${rep.duplicates ? ` · ${rep.duplicates} כפילויות אוחדו` : ''}${rep.ignored ? ` · ${rep.ignored} חניכי ז'-ט' לא נקלטו` : ''}</div>
+          ${rep.reconciliation ? `<div class="text-xs text-slate-500">${E(rep.reconciliation)}</div>` : ''}
           ${rep.warnings.map(w => `<div class="text-xs text-amber-700 mt-1">${E(w)}</div>`).join('')}` : ''}
         <div class="mt-2"><button type="button" class="btn btn-ghost btn-sm" data-act="openHomeroomOrganize" data-bank-filter="${unmatchedCount ? 'ghosts' : 'all'}">${E(organizeLabel)}</button></div>`;
     }
@@ -403,30 +406,6 @@
     const deleteRoster = $('deleteRosterBtn');
     if (deleteRoster) deleteRoster.disabled = !Config.getRosterEntry();
 
-    const rawRows = Config.getRosterEntry() ? Config.getRosterEntry().data : [];
-    const counts = new Map();
-    rawRows.forEach(r => counts.set(r.homeroom, 0));
-    activeGhosts.forEach(c => counts.set(c, 0));
-    roster.forEach(r => counts.set(r.homeroom, (counts.get(r.homeroom) || 0) + 1));
-    const gradeOrder = c => {
-      const index = Util.GRADE_KEYS.indexOf(Util.parseClass('', c).gradeKey);
-      return index < 0 ? Util.GRADE_KEYS.length : index;
-    };
-    const classes = [...counts.keys()].sort((a, b) => gradeOrder(a) - gradeOrder(b) || natural(a, b));
-    const grades = new Map();
-    classes.forEach(c => {
-      const grade = Util.parseClass('', c).gradeKey || '';
-      if (!grades.has(grade)) grades.set(grade, []);
-      grades.get(grade).push(c);
-    });
-    const classRow = c => `<div class="sd-class-chip${Config.isSpecialEdClass(c) ? ' is-special' : ''}">
-      <button type="button" data-act="classRoster" data-class="${E(c)}" aria-haspopup="dialog">${E(Config.classFullLabel(c))} (${counts.get(c)})</button>
-      <label class="flex items-center gap-1 text-xs font-bold"><input type="checkbox" data-chg="specialEd" data-class="${E(c)}" ${Config.isSpecialEdClass(c) ? 'checked' : ''}>חנ"מ</label>
-    </div>`;
-    setHtml('nicknames', classes.length
-      ? [...grades.entries()].map(([grade, items]) => `<div class="sd-grade-group"><div class="sd-grade-title">${grade ? `שכבה ${E(Util.gl(grade))}` : 'כיתות נוספות'}</div><div class="flex flex-wrap gap-2">${items.map(classRow).join('')}</div></div>`).join('')
-      : '<div class="text-sm text-slate-400">הכיתות יוצגו לאחר טעינת המצבת.</div>');
-    setText('nicknamesCount', `${classes.filter(c => Config.isSpecialEdClass(c)).length} מתוך ${classes.length}`);
     setText('configSummary', `${Object.keys(Config.data.traineeExceptions).length} רשומות חריג/מסלול שמורות · ${Object.keys(Config.getRosterOverrides()).length} דריסות שיוך`);
     RulesView.renderHomeroomWorkspace.call(this);
     this.renderRosterOverrides();
@@ -437,6 +416,30 @@
     this.renderSettingsNav();
     this.renderQualityCard();
     RulesView.renderQuarantineReports.call(this);
+  },
+
+  renderOutsideRosterNotice() {
+    const host = $('outsideRosterNotice'), quarantine = window.ImportQuarantine;
+    if (!host) return;
+    const unmatched = GroupAnalyzer.unmatchedIds();
+    const byId = new Map(unmatched.map(row => [row.tz, row]));
+    const latest = quarantine && quarantine.latestImport();
+    const items = quarantine ? quarantine.list() : [];
+    const current = new Map();
+    if (latest) items.forEach(item => {
+      if (item.batchId === latest.batchId && item.reason === quarantine.REASONS.outside && byId.has(item.key) && !current.has(item.key))
+        current.set(item.key, item.studentName || byId.get(item.key).name || item.key);
+    });
+    host.hidden = !unmatched.length;
+    if (host.hidden) { host.innerHTML = ''; return; }
+    const names = [...current.values()];
+    const message = names.length
+      ? `${names.length} חניכים מ-"${latest.fileName}" אינם במצבת ולא יוצגו בלוח: ${names.slice(0, 4).join(', ')}${names.length > 4 ? ` +${names.length - 4} נוספים` : ''}`
+      : `${unmatched.length} חניכים מקבצי הקבוצות/ציונים אינם במצבת ולא יוצגו בחישובים`;
+    host.innerHTML = `<span>${E(message)}</span><div class="sd-outside-actions">
+      <button type="button" class="btn btn-primary btn-sm" data-act="openHomeroomOrganize" data-bank-filter="ghosts">לשיוך ב"כיתות והתאמות ידניות" ←</button>
+      ${items.length ? '<button type="button" class="sd-outside-link" data-act="openQuarantine">לפירוט ההסגר</button>' : ''}
+    </div>`;
   },
 
   renderQuarantineReports() {
@@ -467,10 +470,41 @@
     } else {
       this._diagnosticsFaultKey = '';
     }
-    const breakdown = values => values.map(([label, count]) => `${E(label)}: ${count}`).join(' · ');
-    const rows = items.slice(-100).reverse().map(item => `<tr>
-      <td>${E(item.fileName || item.fileType)}</td><td>${E(item.gradeScope ? Util.gl(item.gradeScope) : 'לא ידועה')}</td>
-      <td>${E(item.reason)}</td><td>${E(item.key || '—')}</td><td>${E(item.label || '—')}</td></tr>`).join('');
+    RulesView.renderOutsideRosterNotice.call(this);
+    const fileKey = item => JSON.stringify([item.fileType, item.fileName]);
+    const files = new Map();
+    items.forEach(item => { const key = fileKey(item); if (!files.has(key)) files.set(key, { name: item.fileName || item.fileType, count: 0 }); files.get(key).count++; });
+    const latest = quarantine.latestImport();
+    const latestKey = latest && fileKey(latest);
+    const selectedFile = files.has(this.state.quarantineFile) ? this.state.quarantineFile : '';
+    const selectedReason = summary.reasons.some(([reason]) => reason === this.state.quarantineReason) ? this.state.quarantineReason : '';
+    this.state.quarantineFile = selectedFile;
+    this.state.quarantineReason = selectedReason;
+    const outside = items.filter(item => item.reason === quarantine.REASONS.outside);
+    const people = new Set(outside.map(item => item.key));
+    const breakdown = values => values.map(([label, count]) => label === quarantine.REASONS.outside
+      ? `${E(label)}: ${people.size} חניכים (${count} שורות)` : `${E(label)}: ${count}`).join(' · ');
+    const grouped = [], outsideGroups = new Map();
+    items.filter(item => (!selectedFile || fileKey(item) === selectedFile) && (!selectedReason || item.reason === selectedReason)).forEach(item => {
+      if (item.reason !== quarantine.REASONS.outside || !item.key) { grouped.push({ item, details: [] }); return; }
+      const key = JSON.stringify([fileKey(item), item.key]);
+      let group = outsideGroups.get(key);
+      if (!group) { group = { item, details: [], name: item.studentName }; outsideGroups.set(key, group); grouped.push(group); }
+      if (!group.name && item.studentName) group.name = item.studentName;
+      if (item.detail && !group.details.includes(item.detail)) group.details.push(item.detail);
+    });
+    const rows = grouped.slice(-100).reverse().map(({ item, details, name }) => {
+      const isOutside = item.reason === quarantine.REASONS.outside;
+      const identity = isOutside
+        ? name ? `<strong>${E(name)}</strong><small class="sd-quarantine-id" dir="ltr">${E(item.key)}</small>`
+          : `ללא שם בקובץ · <small class="sd-quarantine-id is-inline" dir="ltr">${E(item.key)}</small>`
+        : E(item.key || '—');
+      const detail = isOutside && details.length
+        ? `${details.length} קבוצות/מקצועות: ${details.slice(0, 3).join(', ')}${details.length > 3 ? ` +${details.length - 3}` : ''}`
+        : item.detail || item.label || '—';
+      return `<tr><td>${E(item.fileName || item.fileType)}</td><td>${E(item.gradeScope ? Util.gl(item.gradeScope) : 'לא ידועה')}</td>
+        <td>${E(item.reason)}</td><td>${identity}</td><td title="${E(details.length ? details.join(', ') : detail)}">${E(detail)}</td></tr>`;
+    }).join('');
     const details = value => typeof value === 'string' ? value : JSON.stringify(value);
     const quarantineBlock = summary.total
       ? `<div class="space-y-2">
@@ -481,8 +515,16 @@
           <p class="text-xs text-slate-500">הממצאים הם תמונת מצב בזמן הקליטה בלבד, נשמרים בזיכרון ונמחקים ברענון הדף. הם אינם משנים את הנתונים שנקלטו.</p>
           <div class="text-sm">${summary.total} פריטים · ${breakdown(summary.reasons)}</div>
           <div class="text-xs text-slate-600">לפי שכבה: ${breakdown(summary.gradeScopes)}</div>
-          <div class="tbl-wrap"><table class="grid w-full text-sm"><thead><tr><th>קובץ</th><th>שכבה</th><th>סיבה</th><th>מזהה</th><th>פירוט</th></tr></thead><tbody>${rows}</tbody></table></div>
-          ${items.length > 100 ? '<p class="text-xs text-slate-500">מוצגים 100 הפריטים האחרונים.</p>' : ''}
+          <div class="sd-quarantine-filters" role="group" aria-label="סינון לפי קובץ">
+            <button type="button" class="hr-pill" data-act="quarantineFilter" data-filter-kind="file" data-value="" aria-pressed="${String(!selectedFile)}">כל הקבצים (${items.length})</button>
+            ${[...files].map(([key, file]) => `<button type="button" class="hr-pill" data-act="quarantineFilter" data-filter-kind="file" data-value="${E(key)}" aria-pressed="${String(selectedFile === key)}">${E(file.name)} (${file.count})${key === latestKey ? ' <span class="sd-latest-file">נטען אחרון</span>' : ''}</button>`).join('')}
+          </div>
+          <div class="sd-quarantine-filters" role="group" aria-label="סינון לפי סיבה">
+            <button type="button" class="hr-pill" data-act="quarantineFilter" data-filter-kind="reason" data-value="" aria-pressed="${String(!selectedReason)}">הכול</button>
+            ${summary.reasons.map(([reason]) => `<button type="button" class="hr-pill" data-act="quarantineFilter" data-filter-kind="reason" data-value="${E(reason)}" aria-pressed="${String(selectedReason === reason)}">${E(reason)}</button>`).join('')}
+          </div>
+          <div class="tbl-wrap"><table class="grid w-full text-sm"><thead><tr><th>קובץ</th><th>שכבה</th><th>סיבה</th><th>חניך / מזהה</th><th>פירוט</th></tr></thead><tbody>${rows || '<tr><td colspan="5">אין פריטים בסינון הנבחר.</td></tr>'}</tbody></table></div>
+          ${grouped.length > 100 ? '<p class="text-xs text-slate-500">מוצגים 100 הפריטים האחרונים.</p>' : ''}
           <p class="text-xs text-slate-500">כאשר המפענח מחזיר רק מספר שורות שדולגו, פרטי השורות מוצגים כלא זמינים.</p>
         </div>`
       : `<div class="sd-diag-compact-row">
@@ -508,7 +550,8 @@
           <p class="text-sm text-amber-800">נמצאו ${audit.issues.length} בעיות או בדיקות שלא הושלמו:</p>
           <ul class="text-sm text-amber-800">${audit.issues.map(issue => `<li>${E(issue.message)} ${E(details(issue.details))}</li>`).join('')}</ul>
         </div>`;
-    host.innerHTML = `${quarantineBlock}<div class="sd-diag-subblock">${consistencyBlock}</div>`;
+    const warnings = Object.values(this._importWarnings || {}).flatMap(entry => entry.warnings.map(w => `<li>${E(entry.fileName)}: ${E(w)}</li>`));
+    host.innerHTML = `${warnings.length ? `<div class="text-xs text-amber-700"><strong>הערות קליטה</strong><ul>${warnings.join('')}</ul></div>` : ''}${quarantineBlock}<div class="sd-diag-subblock">${consistencyBlock}</div>`;
     RulesView.renderDiagnosticsHeader.call(this);
   },
 
@@ -519,6 +562,18 @@
   },
 
   quarantineAudit() { RulesView.renderQuarantineReports.call(this); },
+  quarantineFilter(el) {
+    this.state[el.dataset.filterKind === 'file' ? 'quarantineFile' : 'quarantineReason'] = el.dataset.value;
+    RulesView.renderQuarantineReports.call(this);
+  },
+  openQuarantine() {
+    this.state.diagnosticsOpen = true;
+    this.state.quarantineFile = '';
+    this.state.quarantineReason = '';
+    RulesView.renderQuarantineReports.call(this);
+    const host = $('quarantineReports');
+    if (host && host.scrollIntoView) host.scrollIntoView({ block: 'start' });
+  },
 
   /* ---------- דריסת שיוך שכבה וכיתת אם ---------- */
   rawLabel(r) { return r.added ? '— (לא במצבת)' : `${r.rawHomeroom}${r.rawClassName ? ` • ${r.rawClassName}` : ''}`; },
@@ -760,7 +815,11 @@
     this.closeModal();
     this.state.settingsView = 'overrides';
     this.state.ovMode = (el && el.dataset.ovMode) === 'log' ? 'log' : 'organize';
-    if (el && el.dataset.bankFilter) this.state.hrBankFilter = el.dataset.bankFilter;
+    if (el && el.dataset.bankFilter) {
+      this.state.hrBankFilter = el.dataset.bankFilter;
+      this.state.hrBankSearch = '';
+      this.state.hrBankShowAll = false;
+    }
     this.dirty.add('settings');
     this.showTab('settings');
     this.renderSettingsNav();
@@ -947,11 +1006,12 @@
               <div class="hr-pebble-name">${E(c)}</div>
               ${nick ? `<span class="hr-pebble-sub">${E(nick)}</span>` : ''}
             </div>
-            ${delBtn}
+            <span class="hr-pebble-tools"><label class="hr-spec-toggle${isSpec ? ' is-active' : ''}" title="סימון חנ״מ קובע את מסלול הכיתה, אלא אם הוגדר לחניך מסלול ידני">
+              <input type="checkbox" data-chg="specialEd" data-class="${E(c)}" aria-label="${E(`כיתת חנ״מ ${c}`)}" ${isSpec ? 'checked' : ''}>חנ"מ</label>${delBtn}</span>
           </div>
           <div class="hr-pebble-bottom">
             <span class="hr-pebble-count">${members.length ? `${members.length} חניכים` : 'ריקה'}</span>
-            <span class="flex flex-wrap items-center gap-1">${statusHtml}${isSpec ? '<span class="hr-status is-spec">חנ"מ</span>' : ''}</span>
+            <span class="flex flex-wrap items-center gap-1">${statusHtml}</span>
           </div>
         </div>`;
       }).join('');
@@ -978,8 +1038,8 @@
         <button type="button" data-act="hrBankFilter" data-filter="all" aria-pressed="${String(filter === 'all')}">כל החניכים (${model.counts.all})</button>`;
     }
     const pills = [
-      ['ghosts', `רפאים (${model.counts.ghosts})`, model.counts.unmatched > 0],
-      ['overridden', `דריסות (${model.counts.overridden})`, false],
+      ['ghosts', `לא במצבת (${model.counts.ghosts})`, model.counts.unmatched > 0],
+      ['overridden', `התאמות (${model.counts.overridden})`, false],
       ['hidden', `מוסתרים (${model.counts.hidden})`, false]
     ];
     pillsHost.innerHTML = pills.map(([key, label, alert]) =>
@@ -1959,6 +2019,9 @@
   },
   remap(el) { this.remapColumns(el.dataset.key); },
   bindRulesEvents() {
+    on('homeroomWorkspace', 'click', e => {
+      if (e.target.closest && e.target.closest('.hr-spec-toggle')) e.stopPropagation();
+    });
     on('rulesDrawer', 'click', e => {
       const button = e.target.closest('[data-core-select]');
       if (!button) return;

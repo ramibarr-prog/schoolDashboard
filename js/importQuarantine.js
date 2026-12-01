@@ -14,7 +14,7 @@
     questionnaire: 'שאלון לא מוכר / דורש בדיקה',
     enrollment: 'ציון בסדין ללא שיבוץ לקבוצה'
   });
-  let records = [], sequence = 0, batches = 0;
+  let records = [], sequence = 0, batches = 0, latestImport = null;
   const typeNames = { masterRoster: 'מצבת', groupsData: 'קבוצות', sadinData: 'סדין', bagrutData: 'בגרות' };
   const grades = row => Util.normGrade(row.gradeKey || row.grade || '');
   const rosterGrade = (row, roster) => (roster.get(row.tz) || {}).grade || grades(row);
@@ -62,8 +62,13 @@
               : Parser.normalize(result.type, [row], mapping).skipped > 0;
             if (!missing) continue;
             const reason = roster ? REASONS.invalidId : inferredReason(result.type, row, mapping);
+            const value = key => mapping[key] ? row[mapping[key]] : '';
+            const studentName = String(value('studentName') || value('name') || value('fullName') ||
+              `${value('firstName') || ''} ${value('lastName') || ''}`).trim();
+            const detail = String(value('subject') || value('groupName') || value('group') ||
+              value('groupId') || value('questionnaireCode') || '').trim();
             found.push({ entityType: 'row', reason, key: '', label: table.sheetName, raw: row,
-              gradeScope: mapping.grade ? Util.normGrade(row[mapping.grade]) : '' });
+              studentName, detail, gradeScope: mapping.grade ? Util.normGrade(row[mapping.grade]) : '' });
           }
         }
       } catch (error) {
@@ -82,8 +87,18 @@
     const rows = result.rows || [], scopes = options.grades || [];
     const { found, warning } = await skippedRows(file, result, fileType);
     const drafts = found;
+    const names = new Map();
+    const nameOf = row => String(row.studentName || row.name || `${row.firstName || ''} ${row.lastName || ''}`).trim();
+    roster.forEach(row => { const name = nameOf(row); if (name) names.set(row.tz, name); });
+    ['groupsData', 'sadinData', 'bagrutData'].forEach(type => Config.getRows(type).forEach(row => {
+      const name = nameOf(row);
+      if (row.tz && name && !names.has(row.tz)) names.set(row.tz, name);
+    }));
+    rows.forEach(row => { const name = nameOf(row); if (row.tz && name) names.set(row.tz, name); });
     const add = (row, entityType, reason, key, label) => drafts.push({
       entityType, reason, key: String(key || ''), label: String(label || ''),
+      studentName: nameOf(row) || names.get(row.tz) || '',
+      detail: String(row.subject || (row.groupName && Parser.parseGroupString(row.groupName).subject) || row.groupName || row.groupId || row.code || label || ''),
       gradeScope: rosterGrade(row, roster), raw: row
     });
 
@@ -130,6 +145,7 @@
 
     const fileName = file && file.name ? file.name : '';
     const batchId = `batch-${++batches}`;
+    latestImport = { batchId, fileType, fileName };
     if (options.replaceAll) records = records.filter(r => r.fileType !== fileType);
     else if (!options.append) {
       const replaced = new Set(scopes);
@@ -145,7 +161,8 @@
     }
     const added = drafts.map(d => ({ id: `q-${++sequence}`, batchId, fileType, fileName,
       gradeScope: d.gradeScope, entityType: d.entityType, reason: d.reason,
-      key: d.key, label: d.label, raw: d.raw }));
+      key: d.key, label: d.label, raw: d.raw,
+      studentName: d.studentName || (d.raw && names.get(d.raw.tz)) || '', detail: d.detail || '' }));
     records.push(...added);
     return { batchId, records: added, warning };
   }
@@ -269,5 +286,5 @@
     return { ok: issues.length === 0, issues, summary };
   }
 
-  window.ImportQuarantine = Object.freeze({ REASONS, recordImport, recordFailure, clear, list, summarize, auditConsistency });
+  window.ImportQuarantine = Object.freeze({ REASONS, recordImport, recordFailure, clear, list, summarize, auditConsistency, latestImport: () => latestImport });
 })();

@@ -835,7 +835,7 @@ const App = {
           }
         }
         if (imported) this.afterDataChange();
-        if (list.length > 1) this.toast(`יובאו ${imported} מתוך ${list.length} קבצים`, imported === list.length ? 'ok' : 'warn');
+        if (list.length > 1 && imported !== list.length) this.toast(`יובאו ${imported} מתוך ${list.length} קבצים`, 'warn');
       }
     } catch (err) {
       console.error(err);
@@ -884,9 +884,6 @@ const App = {
     try {
       const batch = await window.ImportQuarantine.recordImport(key, file, result, options);
       this.dirty.add('settings');
-      const summary = window.ImportQuarantine.summarize(batch.records);
-      const details = summary.reasons.map(([reason, count]) => `${reason}: ${count}`).join(' · ');
-      this.toast(summary.total ? `דוח קליטה: ${summary.total} פריטים לבדיקה · ${details}` : 'דוח קליטה: לא זוהו פריטים להסגר', summary.total ? 'warn' : 'info');
       if (batch.warning) this.toast(batch.warning, 'warn');
     } catch (error) {
       console.error('import quarantine', error);
@@ -925,15 +922,16 @@ const App = {
     if (!saved.ok) { this.toast(saved.error, 'error'); return false; }
     await Config.scrubDatasets(true);
     /* מעבר מנתוני דמו למצבת אמיתית: מנקים את נתוני הדמו כדי שלא יוצגו כ"לא במצבת" */
-    if (previous && previous.fileName === 'נתוני דמו') {
+    const removedDemo = previous && previous.fileName === 'נתוני דמו';
+    if (removedDemo) {
       await Config.clearAllData();
       if (!this.requireEdit()) return false;
       Config.data.traineeExceptions = {};
       Config.save();
-      this.toast('נתוני הדמו הוסרו. טענו את קובצי הקבוצות, הסדין והבגרות מהפאנלים.', 'info');
     }
     this.rosterReport = { warnings: res.warnings, skipped: res.skipped, duplicates: res.duplicates, sheets: res.sheets, ignored: saved.ignored };
-    this.toast(`נטענה מצבת: ${saved.count} חניכים מ-${res.sheets.length} גיליונות${saved.ignored ? ` (${saved.ignored} חניכי ז'-ט' לא נקלטו)` : ''}`, 'ok');
+    if (removedDemo) this.rosterReport.warnings.push('נתוני הדמו הוסרו. יש לטעון את קובצי הקבוצות, הסדין והבגרות.');
+    this.toast(`נטענו ${res.rows.length} שורות מ-"${file.name}"`, 'ok');
     const rec = saved.reconciled || {};
     if (rec.mergedManual || rec.cleanedOverrides || rec.mergedGhostClasses || rec.convertedManual) {
       const summary = [
@@ -942,11 +940,10 @@ const App = {
         rec.mergedGhostClasses ? `${rec.mergedGhostClasses} כיתות רפאים התמזגו` : '',
         rec.cleanedOverrides ? `${rec.cleanedOverrides} דריסות תואמות נוקו` : ''
       ].filter(Boolean).join(' · ');
-      this.toast(`התמזגות שכבת האמת: ${summary}`, 'info');
+      this.rosterReport.reconciliation = summary;
     }
     const overrides = Object.keys(Config.getRosterOverrides()).length;
-    if (overrides) this.toast(`המצבת עודכנה. שים לב: ${overrides} דריסות שיוך ידניות ממשיכות לחול על הקובץ החדש.`, 'warn');
-    res.warnings.forEach(w => this.toast(w, 'warn'));
+    if (overrides) this.rosterReport.warnings.push(`${overrides} התאמות שיוך ידניות ממשיכות לחול על הקובץ החדש.`);
     await this.reportImportQuarantine('masterRoster', file, res, {
       replaceAll: !merged, grades: [...new Set(diff.incoming.map(r => r.grade).filter(Boolean))]
     });
@@ -957,7 +954,6 @@ const App = {
   async importDataset(key, file, opts = {}) {
     if (!this.requireEdit()) return false;
     const ds = DATASETS[key];
-    if (!Store.hasData()) this.toast('טרם נטענה מצבת – ת.ז שאינן במצבת יוחרגו מכל המדדים.', 'warn');
     let res;
     try { res = await parseExcelFile(file, ds.type, opts); }
     catch (error) {
@@ -973,10 +969,9 @@ const App = {
     }
     const saved = await Config.upsertDataset(key, Parser.slimRows(res.type, res.rows), { fileName: file.name });
     if (!saved.ok) { this.toast(saved.error, 'error'); return false; }
-    const scope = saved.grades.length ? ` · שכבות: ${saved.grades.map(g => Util.gl(g)).join(', ')} (שאר השכבות נשמרו)` : '';
-    this.toast(`נטענו ${res.rows.length} שורות מ"${file.name}"${res.skipped ? ` (${res.skipped} דולגו)` : ''}${res.ignored ? ` · ${res.ignored} שורות של חניכי ז'-ט' לא נקלטו` : ''}${scope}`, 'ok');
-    if (res.unmatchedIds.length) this.toast(`${res.unmatchedIds.length} ת.ז בקובץ אינן במצבת והוחרגו מהחישובים`, 'warn');
-    res.warnings.forEach(w => this.toast(w, 'warn'));
+    this.toast(`נטענו ${res.rows.length} שורות מ-"${file.name}"`, 'ok');
+    if (!this._importWarnings) this._importWarnings = {};
+    this._importWarnings[key] = { fileName: file.name, warnings: res.warnings };
     await this.reportImportQuarantine(key, file, res, { grades: saved.grades, replaceAll: key !== 'bagrutData' && !saved.grades.length });
     return true;
   },
@@ -1551,6 +1546,8 @@ const App = {
     settingsView(...args) { return RulesView.settingsView.apply(this, args); },
     quarantineClear(...args) { return RulesView.quarantineClear.apply(this, args); },
     quarantineAudit(...args) { return RulesView.quarantineAudit.apply(this, args); },
+    quarantineFilter(...args) { return RulesView.quarantineFilter.apply(this, args); },
+    openQuarantine(...args) { return RulesView.openQuarantine.apply(this, args); },
 
     sgPick(el) { this.pickSuggestion(+el.dataset.i); },
     searchClear() { this.clearSearch(); },

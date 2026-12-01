@@ -530,7 +530,7 @@ const GroupAnalyzer = {
       if (name && !e.name) e.name = name;
     };
     Config.getRows('groupsData').forEach(r => { if (!r.isTeacher) add(r.tz, 'קובץ קבוצות', r.studentName || `${r.firstName || ''} ${r.lastName || ''}`.trim()); });
-    Config.getRows('sadinData').forEach(r => add(r.tz, 'סדין ציונים', ''));
+    Config.getRows('sadinData').forEach(r => add(r.tz, 'סדין ציונים', r.name || ''));
     Config.getRows('bagrutData').forEach(r => add(r.tz, 'קובץ בגרות', r.name || ''));
     return [...found.values()].map(e => ({ tz: e.tz, name: e.name, sources: [...e.sources] })).sort((a, b) => a.tz.localeCompare(b.tz));
   },

@@ -33,6 +33,7 @@ const Parser = (() => {
         { key: 'tz', label: 'ת.ז', req: true, syn: ['תז', 'תעודתזהות', 'מספרזהות', 'מזהה', 'תזחניך', 'תזתלמיד', 'תזהתלמיד', 'תזהחניך'] },
         { key: 'firstName', label: 'שם פרטי', syn: ['שםפרטי', 'פרטי'] },
         { key: 'lastName', label: 'שם משפחה', syn: ['שםמשפחה', 'משפחה'] },
+        { key: 'studentName', label: 'שם מלא', syn: ['שםהתלמיד', 'שםהחניך', 'שםמלא', 'שםתלמיד', 'שםחניך'] },
         { key: 'grade', label: 'שכבה', syn: ['שכבה', 'שכבתלימוד'] },
         { key: 'classNum', label: 'כיתה', syn: ['כיתה', 'כיתהאם', 'כיתתאם'] },
         { key: 'groupId', label: 'מספר קבוצה', req: true, syn: ['מספרקבוצה', 'מזהקבוצה', 'קודקבוצה', 'קבוצה'] },
@@ -46,6 +47,8 @@ const Parser = (() => {
       fields: [
         { key: 'tz', label: 'ת.ז', req: true, syn: ['תזהתלמיד', 'תזהחניך', 'תז', 'תעודתזהות', 'מזהה'] },
         { key: 'name', label: 'שם החניך', syn: ['שםהתלמיד', 'שםהחניך', 'שםתלמיד', 'שםחניך', 'שם'] },
+        { key: 'firstName', label: 'שם פרטי', syn: ['שםפרטי'] },
+        { key: 'lastName', label: 'שם משפחה', syn: ['שםמשפחה'] },
         { key: 'gender', label: 'מין', syn: ['מין'] },
         { key: 'grade', label: 'שכבה', syn: ['שכבה'] },
         { key: 'classNum', label: 'כיתה', syn: ['כיתה'] },
@@ -60,6 +63,8 @@ const Parser = (() => {
       fields: [
         { key: 'tz', label: 'ת.ז', req: true, syn: ['תז', 'תעודתזהות', 'תזהתלמיד', 'תזהחניך', 'מזהה'] },
         { key: 'name', label: 'שם', syn: ['שםהתלמיד', 'שםהחניך', 'שםמלא', 'שם'] },
+        { key: 'firstName', label: 'שם פרטי', syn: ['שםפרטי'] },
+        { key: 'lastName', label: 'שם משפחה', syn: ['שםמשפחה'] },
         { key: 'grade', label: 'שכבה', syn: ['שכבה', 'כיתה'] },
         { key: 'subject', label: 'שם מקצוע', syn: ['שםמקצוע', 'מקצוע'] },
         { key: 'questionnaireCode', label: 'סמל שאלון', req: true, syn: ['סמלשאלון', 'קודשאלון', 'שאלון', 'סמל'] },
@@ -556,6 +561,7 @@ const Parser = (() => {
         const teacherName = String(get(r, 'teacherName') ?? '').trim();
         out.push({
           tz, firstName: String(get(r, 'firstName') ?? '').trim(), lastName: String(get(r, 'lastName') ?? '').trim(),
+          studentName: String(get(r, 'studentName') ?? '').trim(),
           gradeKey: cls.gradeKey, classNum: cls.num, classKey: cls.classKey,
           groupId, groupName, isTeacher, ...(teacherName && !isTeacher ? { teacherName } : {})
         });
@@ -567,7 +573,7 @@ const Parser = (() => {
         const grp = parseGroupString(get(r, 'group'));
         const sv = get(r, 'score');
         out.push({
-          tz, name: String(get(r, 'name') ?? '').trim(), gender: String(get(r, 'gender') ?? '').trim(),
+          tz, name: String(get(r, 'name') || `${get(r, 'firstName') || ''} ${get(r, 'lastName') || ''}`).trim(), gender: String(get(r, 'gender') ?? '').trim(),
           gradeKey: cls.gradeKey, classNum: cls.num, classKey: cls.classKey,
           eventName: ev.eventName, weight: ev.weight, date: Util.parseDate(get(r, 'date')),
           score: Util.parseScore(sv), scoreRaw: sv,
@@ -583,7 +589,7 @@ const Parser = (() => {
         const res = resolveAttempt(fin, exam, submission, code);
         const g = Util.parseClass(get(r, 'grade'), '');
         out.push({
-          tz, name: String(get(r, 'name') ?? '').trim(), gradeKey: g.gradeKey,
+          tz, name: String(get(r, 'name') || `${get(r, 'firstName') || ''} ${get(r, 'lastName') || ''}`).trim(), gradeKey: g.gradeKey,
           subject: String(get(r, 'subject') ?? '').trim(), code, questionnaireCode: code,
           submission: String(submission ?? '').trim(), exam: String(exam ?? '').trim(), final: String(fin ?? '').trim(),
           moed: String(get(r, 'moed') ?? '').trim(), cls: res.cls, shown: res.shown, scoreRaw: res.shown, derived: res.derived, partial: res.partial
@@ -749,7 +755,7 @@ const Parser = (() => {
     const slim = {
       groups: pickFields(['tz', 'firstName', 'lastName', 'studentName', 'gradeKey', 'classKey', 'majorName', 'groupId', 'groupName', 'subject', 'teacher', 'isTeacher', 'teacherName']),
       grades: r => {
-        const o = Object.fromEntries(['tz', 'gradeKey', 'eventName', 'weight', 'date', 'score', 'groupId', 'subject', 'teacher', 'declaredCount', 'targetClasses'].map(f => [f, r[f]]));
+        const o = Object.fromEntries(['tz', 'name', 'gradeKey', 'eventName', 'weight', 'date', 'score', 'groupId', 'subject', 'teacher', 'declaredCount', 'targetClasses'].map(f => [f, r[f]]));
         /* הערך המקורי נשמר רק כשהציון אינו מספר (עבר / פטור / חסם...), כדי לא להגדיל את נפח האחסון */
         if (r.score == null && r.scoreRaw != null && String(r.scoreRaw).trim() !== '') o.scoreRaw = String(r.scoreRaw).trim();
         return o;

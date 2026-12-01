@@ -664,6 +664,22 @@ window.fetch = (input, options) => {
         check(lanes[1].classList.contains('hr-pool-11'), 'Middle lane (י"א) uses warm honey-sand pool class');
         const pebble = document.querySelector('#hrLanesHost .hr-pebble[data-class="יא5"]');
         check(!!pebble && pebble.classList.contains('is-ghost') && pebble.textContent.includes('3 חניכים'), 'Ghost pebble displays count and ghost status');
+        check([...document.querySelectorAll('#hrLanesHost .hr-pebble')].every(card => card.querySelector('[data-chg="specialEd"]')), 'Every class card has a special-ed toggle');
+        const toggle = pebble.querySelector('[data-chg="specialEd"]');
+        const addListener = document.addEventListener;
+        document.addEventListener = () => {};
+        try { RulesView.bindRulesEvents.call(app); } finally { document.addEventListener = addListener; }
+        let propagated = false;
+        const observeClick = () => { propagated = true; };
+        $id('stage').addEventListener('click', observeClick);
+        toggle.click();
+        $id('stage').removeEventListener('click', observeClick);
+        check(toggle.checked && !propagated, 'Toggle click does not propagate to the class card action');
+        app.chgs.specialEd.call(app, toggle);
+        check(Config.isSpecialEdClass('יא5') && Config.trackFor(T(2), 'רגילה', 'יא5') === Config.SPECIAL_ED, 'Card toggle applies the special-ed class track');
+        toggle.checked = false;
+        app.chgs.specialEd.call(app, toggle);
+        check(!Config.isSpecialEdClass('יא5') && Config.trackFor(T(2), 'רגילה', 'יא5') === 'רגילה', 'Card toggle can restore the class track');
         app.acts.hrOpenClass.call(app, pebble);
         check(!$id('hrClassPopover').classList.contains('hidden') && $id('hrClassPopover').querySelectorAll('[data-drag-tz]').length === 3, 'Clicking class opens floating popover with draggable students');
         app.acts.hrCloseClass.call(app);

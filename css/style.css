@@ -1263,6 +1263,14 @@ body.sadin-active.sadin-weak-active #localControls { display: none; }
   background: #F4FAF5 !important; box-shadow: 0 0 0 3px rgba(117, 151, 125, .32) !important;
 }
 .hr-pebble-top { display: flex; align-items: flex-start; justify-content: space-between; gap: .4rem; }
+.hr-pebble-tools { display: inline-flex; align-items: center; gap: .2rem; flex-shrink: 0; }
+.hr-spec-toggle {
+  display: inline-flex; align-items: center; gap: .2rem; padding: .12rem .4rem;
+  border-radius: 999px; background: #f2f3ed; color: var(--muted);
+  font-size: .68rem; font-weight: 700; white-space: nowrap; cursor: pointer;
+}
+.hr-spec-toggle.is-active { background: #dcebdd; color: var(--forest); }
+.hr-spec-toggle input { width: .75rem; height: .75rem; accent-color: var(--forest); margin: 0; }
 .hr-pebble-name { color: var(--ink); font-size: .95rem; font-weight: 700; line-height: 1.2; }
 .hr-pebble-sub { display: block; margin-top: .1rem; color: var(--muted); font-size: .73rem; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 9.5rem; }
 .hr-pebble-del {
@@ -1281,6 +1289,16 @@ body.sadin-active.sadin-weak-active #localControls { display: none; }
 .hr-status.is-warn { background: rgba(232, 185, 95, .26); color: var(--amber-dark); }
 .hr-status.is-ghost { background: #EEF3EF; color: #3D6251; border: 1px dashed #92AE9B; }
 .hr-status.is-spec { background: var(--cream-bg); color: var(--muted); border: 1px solid var(--sage-soft); }
+.sd-outside-notice {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem;
+  padding: .75rem 1rem; border-radius: 1rem; background: #fbf0df; color: #79502e; font-size: .875rem;
+}
+.sd-outside-notice[hidden] { display: none; }
+.sd-outside-actions, .sd-quarantine-filters { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.sd-outside-link { color: #79502e; text-decoration: underline; font-size: .8rem; cursor: pointer; }
+.sd-latest-file { font-size: .65rem; color: #8a6136; }
+.sd-quarantine-id { display: block; color: var(--muted); font-variant-numeric: tabular-nums; text-align: start; }
+.sd-quarantine-id.is-inline { display: inline; }
 .hr-empty-lane { color: var(--hr-pool-muted); font-size: .82rem; padding: .35rem .15rem; }
 
 /* סיידבר בנק חניכים */
