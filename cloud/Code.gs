@@ -168,7 +168,8 @@ function exportToSheet_(body, email) {
   promptSheet.setColumnWidth(1, 700);
 
   if (reference.length) {
-    var refSheet = ss.insertSheet('מפתח_קבוצות').setRightToLeft(true).setFrozenRows(1);
+    var refSheet = ss.insertSheet('מפתח_קבוצות');
+    refSheet.setRightToLeft(true).setFrozenRows(1);
     writeTable_(refSheet, [['מספר קבוצה', 'מקצוע', 'שם קבוצה']].concat(reference), 1);
     refSheet.getRange(1, 1, 1, 3).setFontWeight('bold').setBackground('#eef2ef');
     refSheet.autoResizeColumns(1, 3);
@@ -248,6 +249,7 @@ function doPost(e) {
     props.setProperties({ REV: String(rev), UPDATED_AT: String(serverNow) });
     return json_({ ok: true, rev: rev, updatedAt: serverNow });
   } catch (err) {
+    console.error(String(err && err.stack || err));
     return json_({ ok: false, error: 'internal_error' });
   } finally {
     if (lock && lock.hasLock()) lock.releaseLock();
