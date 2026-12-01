@@ -33,6 +33,8 @@ window.fetch = (url, options) => {
   const token = 'header.' + btoa(JSON.stringify({ email: 'teacher@example.test', aud: Config.GOOGLE_CLIENT_ID, exp: Math.floor(Date.now() / 1000) + 3600 })) + '.signature';
   const tz = '000000123';
   let posts = [], remote = { ok: true, rev: 0, updatedAt: 0, payload: null }, failPull = false, failPush = false, authError = '', holdPull = null, holdPost = null;
+  let mockAdmin = false, oldServer = false, oldAdminActions = false;
+  let teamEmails = ['teacher@example.test'], teamAdmins = ['teacher@example.test'];
   const stopTimer = () => clearTimeout(CloudSync._timer);
   try {
     await Config.ready;
@@ -55,12 +57,27 @@ window.fetch = (url, options) => {
       assert(body.idToken === token && !('token' in body), 'Missing Google ID token or legacy token sent');
       posts.push(body);
       if (authError) return { ok: true, json: async () => ({ ok: false, error: authError }) };
-      if (body.action === 'meta') return { ok: true, json: async () => ({ ...remote, payload: undefined }) };
+      if (body.action === 'meta') return { ok: true, json: async () => ({ ...remote, payload: undefined, ...(oldServer ? {} : { isAdmin: mockAdmin }) }) };
       if (body.action === 'pull') {
         if (failPull) throw new Error('Test offline');
-        const snapshot = clone(remote);
+        const snapshot = { ...clone(remote), ...(oldServer ? {} : { isAdmin: mockAdmin }) };
         if (holdPull) await holdPull;
         return { ok: true, json: async () => snapshot };
+      }
+      if (['listAllowedEmails', 'addAllowedEmails', 'removeAllowedEmail'].includes(body.action)) {
+        if (oldAdminActions) return { ok: true, json: async () => ({ ok: false, error: 'internal_error' }) };
+        if (!mockAdmin) return { ok: true, json: async () => ({ ok: false, error: 'forbidden' }) };
+        if (body.action === 'addAllowedEmails') {
+          const added = String(body.emails).split(/[,\r\n]+/).map(x => x.trim().toLowerCase()).filter(Boolean);
+          if (!added.length || added.some(x => !/^[^\s@,<>]+@[^\s@,<>]+\.[^\s@,<>]+$/.test(x)))
+            return { ok: true, json: async () => ({ ok: false, error: 'invalid_email' }) };
+          teamEmails = [...new Set([...teamEmails, ...added])].sort();
+        }
+        if (body.action === 'removeAllowedEmail') {
+          if (body.email === 'teacher@example.test') return { ok: true, json: async () => ({ ok: false, error: 'self_removal' }) };
+          teamEmails = teamEmails.filter(x => x !== body.email);
+        }
+        return { ok: true, json: async () => ({ ok: true, emails: [...teamEmails], admins: [...teamAdmins] }) };
       }
       if (holdPost) await holdPost;
       if (failPush) return { ok: true, json: async () => ({ ok: false, error: 'invalid_envelope' }) };
@@ -417,6 +434,98 @@ window.fetch = (url, options) => {
       app.syncCloudAccess = savedAccess;
     }
     assert(document.querySelector('[data-act="cloudJoinLink"]'), 'Missing join button');
+    app.state.settingsView = 'system';
+    await CloudSync._post({ action: 'meta' });
+    app.renderCloudCard();
+    assert(!document.querySelector('.cloud-team') && !CloudSync.isCloudAdmin(), 'Non-admin saw team management');
+    mockAdmin = true;
+    await CloudSync._post({ action: 'meta' });
+    app.renderCloudCard();
+    const waitFor = async predicate => {
+      for (let i = 0; i < 100 && !predicate(); i++) await new Promise(resolve => setTimeout(resolve, 5));
+      assert(predicate(), 'Timed out waiting for team UI');
+    };
+    await waitFor(() => document.querySelectorAll('[data-team-remove]').length === 1);
+    assert(CloudSync.isCloudAdmin() && document.querySelector('.cloud-team-admin-badge') &&
+      document.querySelector('[data-team-remove="teacher@example.test"]').disabled, 'Admin UI or self-removal guard missing');
+    const savedSettingsNav = app.renderSettingsNav;
+    app.renderSettingsNav = () => {};
+    app.state.settingsView = 'roster';
+    teamEmails.push('remote@example.test');
+    RulesView.settingsView.call(app, { dataset: { view: 'system' } });
+    await waitFor(() => !!document.querySelector('[data-team-remove="remote@example.test"]'));
+    teamEmails = teamEmails.filter(x => x !== 'remote@example.test');
+    app.state.settingsView = 'roster';
+    RulesView.settingsView.call(app, { dataset: { view: 'system' } });
+    await waitFor(() => document.querySelectorAll('[data-team-remove]').length === 1);
+    app.renderSettingsNav = savedSettingsNav;
+    const teamInput = () => document.getElementById('cloudTeamInput');
+    const addTeam = () => document.querySelector('[data-team-add]').click();
+    teamInput().value = 'First@example.test'; addTeam();
+    await waitFor(() => document.querySelectorAll('[data-team-remove]').length === 2);
+    teamInput().value = 'second@example.test,\nTHIRD@example.test, first@example.test'; addTeam();
+    await waitFor(() => document.querySelectorAll('[data-team-remove]').length === 4);
+    assert(document.querySelector('.cloud-team-count').textContent.includes('4 מורשים') &&
+      [...document.querySelectorAll('[data-team-remove]')].map(x => x.dataset.teamRemove).join(',') === teamEmails.join(','),
+      'Team list not normalized and sorted');
+    teamInput().value = 'invalid'; addTeam();
+    await waitFor(() => document.querySelector('.cloud-team-message').textContent.includes('אימייל'));
+    assert(teamInput().value === 'invalid' && teamEmails.length === 4, 'Invalid input lost or accepted');
+    const savedConfirm = app.confirmAction;
+    app.confirmAction = () => true;
+    document.querySelector('[data-team-remove="first@example.test"]').click();
+    await waitFor(() => document.querySelectorAll('[data-team-remove]').length === 3);
+    app.confirmAction = savedConfirm;
+    await rejects(() => CloudSync.removeAllowedEmail('teacher@example.test'), 'לא ניתן להסיר');
+    oldAdminActions = true;
+    app.renderCloudCard();
+    await waitFor(() => document.querySelector('.cloud-team-message').textContent.includes('פריסת Apps Script'));
+    oldAdminActions = false;
+    mockAdmin = false;
+    await rejects(() => CloudSync.listAllowedEmails(), 'אינו מורשה');
+    assert(!CloudSync.isCloudAdmin(), 'Revoked admin status retained after forbidden response');
+    mockAdmin = true;
+    await CloudSync._post({ action: 'meta' });
+    oldServer = true;
+    await CloudSync._post({ action: 'meta' });
+    app.renderCloudCard();
+    assert(!document.querySelector('.cloud-team') && !document.getElementById('cloudAdminUpgrade').hidden, 'Old deployment warning missing');
+    oldServer = false;
+    mockAdmin = true;
+    await CloudSync._post({ action: 'meta' });
+    const fetchBeforeLateMeta = window.fetch;
+    let releaseMeta, enteredMeta;
+    const metaEntered = new Promise(resolve => { enteredMeta = resolve; });
+    const metaHeld = new Promise(resolve => { releaseMeta = resolve; });
+    window.fetch = async (...args) => {
+      const response = await fetchBeforeLateMeta(...args);
+      if (JSON.parse(args[1].body).action === 'meta') { enteredMeta(); await metaHeld; }
+      return response;
+    };
+    const lateMeta = CloudSync._post({ action: 'meta' });
+    await metaEntered;
+    CloudSync.saveSettings({ url: 'https://other-cloud.test/exec' });
+    releaseMeta();
+    await lateMeta;
+    window.fetch = fetchBeforeLateMeta;
+    assert(!CloudSync.isCloudAdmin(), 'Changing cloud URL retained admin status');
+    CloudSync.saveSettings({ url: 'https://cloud-sync.test/exec' });
+    await CloudSync._post({ action: 'meta' });
+    let releaseQueue;
+    CloudSync._queue = new Promise(resolve => { releaseQueue = resolve; });
+    const queuedAdd = CloudSync.addAllowedEmails('queued@example.test');
+    CloudSync.saveSettings({ url: 'https://other-cloud.test/exec' });
+    releaseQueue();
+    await rejects(() => queuedAdd, 'החיבור לענן השתנה');
+    assert(!teamEmails.includes('queued@example.test'), 'Queued admin action ran against changed connection');
+    CloudSync.saveSettings({ url: 'https://cloud-sync.test/exec' });
+    await CloudSync._post({ action: 'meta' });
+    CloudSync.signOutGoogle();
+    assert(!CloudSync.isCloudAdmin(), 'Sign-out retained admin status');
+    CloudSync.acceptGoogleCredential(token);
+    mockAdmin = false;
+    app.state.settingsView = 'roster';
+    passed.push('Admin team UI: visibility, single/multiple additions, sorting, validation, removal, self-protection and old deployment warning');
     let googleCallback, googleRendered = false;
     CloudSync.signOutGoogle();
     window.google = { accounts: { id: {
@@ -792,7 +901,7 @@ window.fetch = (url, options) => {
 
     const serverSource = await (await localFetch('../cloud/Code.gs')).text();
     const props = new Map([['ALLOWED_EMAILS', 'teacher@gmail.com']]), files = new Map(), backups = [], warnings = [];
-    let waited = 0, released = 0, nextId = 0, driveCalls = 0, authStatus = 200, authText = '';
+    let waited = 0, released = 0, nextId = 0, driveCalls = 0, authStatus = 200, authText = '', locked = false;
     let claims = { iss: 'https://accounts.google.com', aud: Config.GOOGLE_CLIENT_ID, exp: Math.floor(Date.now() / 1000) + 3600, email_verified: true, email: 'teacher@gmail.com', sub: 'subject-1' };
     const iterator = items => { let i = 0; return { hasNext: () => i < items.length, next: () => items[i++] }; };
     const folder = { getFiles: () => iterator(backups) };
@@ -815,8 +924,10 @@ window.fetch = (url, options) => {
       },
       { MimeType: { JSON: 'json' }, createTextOutput: text => ({ setMimeType: () => JSON.parse(text) }) },
       { PLAIN_TEXT: 'text' },
-      { getScriptProperties: () => ({ getProperty: k => props.get(k) || null, setProperty: (k, v) => props.set(k, v), setProperties: obj => Object.entries(obj).forEach(([k, v]) => props.set(k, v)) }) },
-      { getScriptLock: () => { let locked = false; return { waitLock: ms => { assert(ms === 20000, 'Wrong lock timeout'); waited++; locked = true; }, hasLock: () => locked, releaseLock: () => { released++; locked = false; } }; } },
+      { getScriptProperties: () => ({ getProperty: k => props.get(k) || null,
+        setProperty: (k, v) => { assert(locked, 'Property write without lock'); props.set(k, v); },
+        setProperties: obj => { assert(locked, 'Property write without lock'); Object.entries(obj).forEach(([k, v]) => props.set(k, v)); } }) },
+      { getScriptLock: () => ({ waitLock: ms => { assert(ms === 20000 && !locked, 'Wrong lock timeout or nested lock'); waited++; locked = true; }, hasLock: () => locked, releaseLock: () => { released++; locked = false; } }) },
       { fetch: (url, opts) => {
         assert(url.startsWith('https://oauth2.googleapis.com/tokeninfo?id_token=') && opts.muteHttpExceptions, 'Invalid tokeninfo request');
         return { getResponseCode: () => authStatus, getContentText: () => authText || JSON.stringify(claims) };
@@ -848,6 +959,35 @@ window.fetch = (url, options) => {
     props.delete('ALLOWED_SUBS');
     assert(waited === 0 && driveCalls === 0, 'Unauthorized request acquired lock or accessed Drive');
     assert(warnings.every(message => !message.includes('teacher') && !message.includes('server-id-token')), 'Sensitive auth log');
+    const adminActions = ['listAllowedEmails', 'addAllowedEmails', 'removeAllowedEmail'];
+    for (const action of adminActions) {
+      assert(post({ action }).error === 'unauthorized', 'Admin action bypassed authentication');
+      assert(request({ action, emails: 'x@gmail.com', email: 'x@gmail.com' }).error === 'forbidden', 'Missing ADMIN_EMAILS allowed management');
+    }
+    props.set('ADMIN_EMAILS', ' , \n ');
+    assert(!request({ action: 'meta' }).isAdmin && request({ action: 'listAllowedEmails' }).error === 'forbidden', 'Empty admin list did not fail closed');
+    props.set('ADMIN_EMAILS', ' OTHER@GMAIL.COM,\n Teacher@Gmail.com ');
+    assert(request({ action: 'meta' }).isAdmin === true, 'Admin flag missing');
+    claims.sub = 'wrong-sub';
+    assert(request({ action: 'listAllowedEmails' }).error === 'forbidden', 'Admin action bypassed subject lock');
+    claims.sub = 'subject-1';
+    props.set('ALLOWED_EMAILS', 'other@gmail.com');
+    assert(request({ action: 'listAllowedEmails' }).error === 'forbidden', 'Admin action bypassed allowlist');
+    props.set('ALLOWED_EMAILS', 'teacher@gmail.com');
+    assert(request({ action: 'addAllowedEmails', emails: ['bad', 'x@gmail.com'] }).error === 'invalid_email' &&
+      props.get('ALLOWED_EMAILS') === 'teacher@gmail.com', 'Invalid batch changed allowlist');
+    let team = request({ action: 'addAllowedEmails', emails: [' B@gmail.com, a@gmail.com', 'b@gmail.com\nc@gmail.com'] });
+    assert(team.ok && team.emails.join(',') === 'a@gmail.com,b@gmail.com,c@gmail.com,teacher@gmail.com' &&
+      team.admins.join(',') === 'other@gmail.com,teacher@gmail.com', 'Adding emails failed normalization, sorting or deduplication');
+    assert(request({ action: 'removeAllowedEmail', email: ' TEACHER@gmail.com ' }).error === 'self_removal', 'Self-removal accepted');
+    assert(request({ action: 'removeAllowedEmail', email: 'a@gmail.com,b@gmail.com' }).error === 'invalid_email', 'Multiple removal accepted');
+    props.set('ALLOWED_SUBS', JSON.stringify({ 'teacher@gmail.com': 'subject-1', 'a@gmail.com': 'old-sub' }));
+    team = request({ action: 'removeAllowedEmail', email: 'A@gmail.com' });
+    assert(team.ok && !team.emails.includes('a@gmail.com') && !('a@gmail.com' in JSON.parse(props.get('ALLOWED_SUBS'))), 'Removal did not clear subject binding');
+    props.set('ALLOWED_EMAILS', 'teacher@gmail.com');
+    props.delete('ADMIN_EMAILS');
+    assert(waited === released && !locked, 'Admin operation leaked lock');
+    passed.push('Apps Script admin actions: fail-closed authorization, subject binding, validation, atomic writes and self-protection');
     const payload = { enc: 'aes2', salt: 'test', iv: 'test', data: 'test' };
     for (const bad of [{ enc: 'none', data: 'plain' }, { ...payload, iv: '' }, { ...payload, data: null }]) {
       assert(request({ action: 'push', baseRev: 0, payload: bad }).error === 'invalid_envelope', 'Invalid envelope accepted');

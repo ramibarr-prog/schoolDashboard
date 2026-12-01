@@ -95,6 +95,8 @@ const CloudSync = {
   _identity: null,
   _authTimer: null,
   _onboarding: false,
+  _isAdmin: false,
+  _adminCapability: null,
 
   /* ---------- הגדרות ---------- */
   _get(k) { try { return localStorage.getItem(this.LS[k]) || ''; } catch (e) { return ''; } },
@@ -107,12 +109,20 @@ const CloudSync = {
     return this._identity;
   },
   configured() { return !!(this.url() && this.identity()); },
+  isCloudAdmin() { return !!(this.configured() && this._isAdmin); },
+  _setAdminState(isAdmin, capability) {
+    if (this._isAdmin === isAdmin && this._adminCapability === capability) return;
+    this._isAdmin = isAdmin;
+    this._adminCapability = capability;
+    window.dispatchEvent(new CustomEvent('sd:cloud-admin'));
+  },
   saveSettings({ url, clientId, passcode }) {
     const previousUrl = this.url(), previousPass = this.passcode(), previousClientId = this.clientId();
     if (url && new URL(String(url).trim()).protocol !== 'https:') throw new Error('כתובת הענן חייבת להשתמש ב-HTTPS');
     if (url !== undefined) this._set('url', String(url).trim());
     if (clientId !== undefined) this._set('clientId', String(clientId).trim());
     if (passcode !== undefined) this._set('pass', passcode);
+    if (this.url() !== previousUrl) this._setAdminState(false, null);
     if (this.clientId() !== previousClientId) {
       const wasSignedIn = !!this._identity;
       this.signOutGoogle();
@@ -125,6 +135,7 @@ const CloudSync = {
       this._ready = false;
       this._tabRev = 0;
       this._setMeta({ syncedAt: 0, rev: 0 });
+      window.dispatchEvent(new CustomEvent('sd:cloud-admin'));
       this.emitStatus({ kind: 'none', text: '', updatedAt: 0 });
     }
   },
@@ -140,6 +151,7 @@ const CloudSync = {
         !Number.isFinite(Number(claims.exp)) || Number(claims.exp) * 1000 <= Date.now()) {
       throw new Error('פרטי ההתחברות פגי תוקף או אינם תקינים. יש להתחבר מחדש עם Google');
     }
+    this._setAdminState(false, null);
     this._identity = { token, email: claims.email, exp: Number(claims.exp) };
     this._revision++;
     this._settingsRevision++;
@@ -154,6 +166,7 @@ const CloudSync = {
     clearTimeout(this._timer);
     const googleId = window.google && window.google.accounts && window.google.accounts.id;
     if (googleId && typeof googleId.disableAutoSelect === 'function') googleId.disableAutoSelect();
+    this._setAdminState(false, null);
     if (!this._identity) return;
     this._identity = null;
     this._revision++;
@@ -428,6 +441,8 @@ const CloudSync = {
     if (new URL(url).protocol !== 'https:') throw new Error('כתובת הענן חייבת להשתמש ב-HTTPS');
     const identity = this.identity();
     if (!identity) throw new Error('נדרשת התחברות מחדש עם Google. הנתונים נשמרו מקומית.');
+    const settingsRevision = this._settingsRevision;
+    const adminAction = ['listAllowedEmails', 'addAllowedEmails', 'removeAllowedEmail'].includes(body.action);
     const controller = new AbortController();
     this._requestController = controller;
     try {
@@ -435,28 +450,58 @@ const CloudSync = {
       try {
         res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...body, idToken: identity.token }), signal: controller.signal });
       } catch (e) { throw this._networkError(e); }
-      if (!res.ok) throw new Error(`שגיאת שרת ${res.status}`);
+      if (!res.ok) {
+        if (res.status === 403) {
+          if (adminAction && this._identity === identity && this._settingsRevision === settingsRevision) this._setAdminState(false, true);
+          throw new Error(adminAction ? 'חשבון Google אינו מורשה לנהל את רשימת הצוות' : 'חשבון Google אינו מורשה לגשת לנתוני בית הספר');
+        }
+        throw new Error(`שגיאת שרת ${res.status}`);
+      }
       const json = await res.json();
+      const current = this._identity === identity && this._settingsRevision === settingsRevision && this.url() === url;
+      if (adminAction && !current) throw new Error('החיבור לענן השתנה; יש לנסות שוב');
       if (!json.ok && !json.conflict) {
         if (json.error === 'unauthorized' || json.error === 'token_expired') {
           if (this._identity === identity) this.signOutGoogle();
           throw new Error('ההתחברות פגה או נדחתה. יש להתחבר מחדש עם Google; הנתונים נשמרו מקומית.');
         }
         const messages = {
-          forbidden: 'חשבון Google אינו מורשה לגשת לנתוני בית הספר',
+          forbidden: adminAction ? 'חשבון Google אינו מורשה לנהל את רשימת הצוות' : 'חשבון Google אינו מורשה לגשת לנתוני בית הספר',
           auth_unavailable: 'לא ניתן לאמת את חשבון Google כרגע',
           file_id_missing: 'לא הוגדר קובץ ענן. יש לפנות למנהל המערכת',
           multiple_files: 'נמצאו כמה קובצי ענן. יש לפנות למנהל המערכת',
           invalid_envelope: 'מעטפת ההצפנה אינה תקינה',
-          internal_error: 'שגיאה פנימית בשרת הענן'
+          invalid_email: 'כתובת אימייל אינה תקינה. יש להזין כתובות מופרדות בפסיק או בשורה חדשה',
+          self_removal: 'לא ניתן להסיר את החשבון המחובר מהרשימה',
+          last_allowed_email: 'לא ניתן לרוקן את רשימת הצוות המורשה',
+          internal_error: adminAction ? 'פעולת הניהול נכשלה. אם השרת בגרסה ישנה, יש לעדכן את פריסת Apps Script ולנסות שוב' : 'שגיאה פנימית בשרת הענן'
         };
+        if (current && adminAction && json.error === 'forbidden') this._setAdminState(false, true);
         throw new Error(messages[json.error] || 'שרת הענן דחה את הבקשה');
+      }
+      if (current && json.ok && (body.action === 'meta' || body.action === 'pull')) {
+        this._setAdminState(json.isAdmin === true, typeof json.isAdmin === 'boolean');
+      }
+      if (adminAction && (!json.ok || !Array.isArray(json.emails) || !Array.isArray(json.admins) ||
+          !json.emails.every(email => typeof email === 'string') || !json.admins.every(email => typeof email === 'string'))) {
+        throw new Error('תגובת ניהול הצוות אינה תקינה. יש לעדכן את פריסת Apps Script ולנסות שוב');
       }
       return json;
     } finally {
       if (this._requestController === controller) this._requestController = null;
     }
   },
+
+  _adminPost(body) {
+    const identity = this.identity(), settingsRevision = this._settingsRevision;
+    return this._enqueue(() => {
+      if (identity !== this.identity() || settingsRevision !== this._settingsRevision) throw new Error('החיבור לענן השתנה; יש לנסות שוב');
+      return this._post(body);
+    });
+  },
+  listAllowedEmails() { return this._adminPost({ action: 'listAllowedEmails' }); },
+  addAllowedEmails(rawInput) { return this._adminPost({ action: 'addAllowedEmails', emails: rawInput }); },
+  removeAllowedEmail(email) { return this._adminPost({ action: 'removeAllowedEmail', email }); },
 
   pushCloudState(opts = {}) {
     return this._enqueue(async () => {

@@ -210,6 +210,7 @@ const App = {
       this._cloudWriteReady = false;
       this.renderCloudAuth(); this.openCloudAccess();
     });
+    window.addEventListener('sd:cloud-admin', () => RulesView.renderCloudTeam.call(this));
     window.addEventListener('sd:google-ready', () => { this.renderCloudAuth(); this.renderCloudAccess(); });
     window.addEventListener('sd:cloud-auto-error', e => {
       const message = `נשמר מקומית בלבד — ${(e.detail && e.detail.error) || 'הסנכרון לענן נכשל'}`, now = Date.now();

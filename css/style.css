@@ -70,6 +70,16 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 .google-account-signout { padding: 8px 14px; border: 1px solid #dadce0; border-radius: 20px; background: #fff; color: #0b57d0; font-size: 13px; font-weight: 500; cursor: pointer; transition: all .2s; }
 .google-account-prompt { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; color: #5f6368; font-size: 14px; }
 .google-account-prompt .google-button-area { margin: 0; }
+.cloud-team { display: grid; gap: .65rem; padding: 1rem; border-radius: 1rem; background: var(--sage-tint); }
+.cloud-team label, .cloud-team-count { color: var(--muted); font-size: .8rem; }
+.cloud-team-add { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .5rem; }
+.cloud-team-add textarea { flex: 1 1 15rem; min-width: 0; resize: vertical; }
+.cloud-team-message { color: #a13d33; font-size: .8rem; }
+.cloud-team-message:empty { display: none; }
+.cloud-team-list ul { display: grid; gap: .35rem; padding: 0; list-style: none; }
+.cloud-team-list li { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .45rem .65rem; border-radius: .65rem; background: var(--card-bg); }
+.cloud-team-list bdi { overflow-wrap: anywhere; }
+.cloud-team-admin-badge { padding: .15rem .45rem; border-radius: 1rem; background: var(--sage-tint); color: var(--forest); font-size: .7rem; }
 @media (max-width: 400px) {
   .sign-in-card { padding-inline: 16px; }
   .google-button-mount { transform: translateX(-50%) scale(.9); transform-origin: top center; }

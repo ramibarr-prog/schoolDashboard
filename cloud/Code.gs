@@ -4,7 +4,9 @@
  * הגדרה:
  *  1. script.google.com ← פרויקט חדש ← הדביקו קובץ זה.
  *  2. Deploy ← New deployment ← Web app: Execute as "Me", Who has access "Anyone".
- *  3. הגדירו ALLOWED_EMAILS ב-Script Properties, ובמידת הצורך GOOGLE_CLIENT_ID.
+ *  3. הגדירו ALLOWED_EMAILS ו-ADMIN_EMAILS ב-Script Properties כרשימות מיילים
+ *     מופרדים בפסיק או בשורה חדשה; מנהל חייב להופיע בשתיהן.
+ *     בהיעדר ADMIN_EMAILS לא ניתן לנהל את הרשימה. במידת הצורך הגדירו GOOGLE_CLIENT_ID.
  *  4. הגדירו באפליקציה כתובת Web App וקוד בית-ספר, והתחברו עם Google.
  *  הגדירו FILE_ID לקובץ קיים או הריצו initCloudFile פעם אחת מעורך הסקריפטים.
  *  בעדכון פרויקט קיים: Deploy ← Manage deployments ← Edit ← New version ← Deploy.
@@ -75,9 +77,21 @@ function deny_(reason) {
   return { error: reason };
 }
 
+function emailList_(value) {
+  return Array.from(new Set((value || '').split(/[,\r\n]+/)
+    .map(function (item) { return item.trim().toLowerCase(); }).filter(Boolean))).sort();
+}
+
 function allowedEmail_(props, email) {
-  return (props.getProperty('ALLOWED_EMAILS') || '').split(/[,\r\n]+/)
-    .map(function (item) { return item.trim().toLowerCase(); }).indexOf(email) !== -1;
+  return emailList_(props.getProperty('ALLOWED_EMAILS')).indexOf(email) !== -1;
+}
+
+function inputEmails_(value) {
+  if (typeof value === 'string') value = [value];
+  if (!Array.isArray(value) || !value.length || value.some(function (item) { return typeof item !== 'string'; })) return null;
+  var emails = emailList_(value.join('\n'));
+  if (!emails.length || emails.some(function (email) { return !/^[^\s@,<>]+@[^\s@,<>]+\.[^\s@,<>]+$/.test(email); })) return null;
+  return emails;
 }
 
 function authenticate_(body, props) {
@@ -125,15 +139,37 @@ function doPost(e) {
       subs[identity.email] = identity.sub;
       props.setProperty('ALLOWED_SUBS', JSON.stringify(subs));
     }
+    var admins = emailList_(props.getProperty('ADMIN_EMAILS'));
+    var isAdmin = admins.indexOf(identity.email) !== -1;
+    if (['listAllowedEmails', 'addAllowedEmails', 'removeAllowedEmail'].indexOf(body.action) !== -1) {
+      if (!isAdmin) return json_({ ok: false, error: deny_('forbidden').error });
+      var emails = emailList_(props.getProperty('ALLOWED_EMAILS'));
+      if (body.action === 'addAllowedEmails') {
+        var added = inputEmails_(body.emails);
+        if (!added) return json_({ ok: false, error: 'invalid_email' });
+        emails = emailList_(emails.concat(added).join('\n'));
+        props.setProperty('ALLOWED_EMAILS', emails.join('\n'));
+      } else if (body.action === 'removeAllowedEmail') {
+        var removed = inputEmails_(body.email);
+        if (!removed || removed.length !== 1 || typeof body.email !== 'string' || /[,\r\n]/.test(body.email))
+          return json_({ ok: false, error: 'invalid_email' });
+        if (removed[0] === identity.email) return json_({ ok: false, error: 'self_removal' });
+        emails = emails.filter(function (email) { return email !== removed[0]; });
+        if (!emails.length) return json_({ ok: false, error: 'last_allowed_email' });
+        delete subs[removed[0]];
+        props.setProperties({ ALLOWED_EMAILS: emails.join('\n'), ALLOWED_SUBS: JSON.stringify(subs) });
+      }
+      return json_({ ok: true, emails: emails, admins: admins });
+    }
     var rev = Number(props.getProperty('REV')) || 0;
     var updatedAt = Number(props.getProperty('UPDATED_AT')) || 0;
-    if (body.action === 'meta') return json_({ ok: true, rev: rev, updatedAt: updatedAt });
+    if (body.action === 'meta') return json_({ ok: true, rev: rev, updatedAt: updatedAt, isAdmin: isAdmin });
     if (body.action === 'pull') {
       var file = snapshotFile_();
       if (file.error) return json_({ ok: false, error: file.error });
       var text = file.getBlob().getDataAsString();
       var snap = text ? JSON.parse(text) : null;
-      return json_({ ok: true, rev: rev, updatedAt: updatedAt || (snap && snap.updatedAt) || 0, payload: snap ? snap.payload : null });
+      return json_({ ok: true, rev: rev, updatedAt: updatedAt || (snap && snap.updatedAt) || 0, payload: snap ? snap.payload : null, isAdmin: isAdmin });
     }
     if (body.action !== 'push') return json_({ ok: false, error: 'internal_error' });
     if (Number(body.baseRev) !== rev && body.force !== true) return json_({ ok: false, error: 'conflict', conflict: true, rev: rev, updatedAt: updatedAt });

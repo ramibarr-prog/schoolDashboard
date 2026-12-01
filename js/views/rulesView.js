@@ -1525,10 +1525,72 @@
         <h3 class="font-semibold">שיתוף עם הצוות</h3>
         <p class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800">הקישור מכיל את כתובת השרת בלבד ללא סודות, ומזהה לקוח Google אם הוגדר מזהה שונה מברירת המחדל. הוא תומך רק בכתובות Google Apps Script ודורש אישור מפורש של הכתובת לפני שמירתה. ודאו עם מנהל המערכת שהכתובת נכונה; עצם היותה ב-Google אינו מעיד שהיא מהימנה. להצטרפות נדרשים חשבון Google מורשה ברשימת הצוות וקוד בית-הספר בנפרד.</p>
         <button type="button" class="btn btn-ghost btn-sm" data-act="cloudJoinLink">העתקת קישור הצטרפות לצוות</button>
+        <p id="cloudAdminUpgrade" class="text-xs text-amber-700" hidden>שרת הענן אינו תומך בניהול צוות מהדשבורד. יש לעדכן את פריסת Apps Script.</p>
+        <div id="cloudTeamAdmin"></div>
       </section>`;
     this.renderCloudAuth();
+    RulesView.renderCloudTeam.call(this);
     renderCloudSummary(cloud);
     renderCloudLog();
+  },
+
+  renderCloudTeam() {
+    const host = $('cloudTeamAdmin'), notice = $('cloudAdminUpgrade'), cloud = this.cloudService();
+    if (notice) notice.hidden = !cloud.configured() || cloud._adminCapability !== false;
+    if (!host) return;
+    if (!cloud.isCloudAdmin()) { host.replaceChildren(); delete host.dataset.revision; return; }
+    if (host.dataset.revision === String(cloud._settingsRevision)) return;
+    host.dataset.revision = String(cloud._settingsRevision);
+    host.innerHTML = `<section class="cloud-team">
+      <h4 class="font-semibold">ניהול צוות מורשה</h4>
+      <label for="cloudTeamInput">הוספת כתובות אימייל (מופרדות בפסיק או בשורה חדשה)</label>
+      <div class="cloud-team-add"><textarea id="cloudTeamInput" class="inp" dir="ltr" rows="2"></textarea>
+        <button type="button" class="btn btn-primary btn-sm" data-team-add>הוסף לרשימה</button></div>
+      <p class="cloud-team-message" role="status" aria-live="polite"></p>
+      <div class="cloud-team-list"></div>
+    </section>`;
+    const message = host.querySelector('.cloud-team-message'), list = host.querySelector('.cloud-team-list');
+    const input = host.querySelector('#cloudTeamInput'), addButton = host.querySelector('[data-team-add]');
+    const identity = cloud.identity(), settingsRevision = cloud._settingsRevision;
+    const current = () => host.isConnected && host.contains(list) && cloud.isCloudAdmin() &&
+      cloud.identity() === identity && cloud._settingsRevision === settingsRevision;
+    const renderList = result => {
+      const emails = [...result.emails].sort(), admins = new Set(result.admins);
+      list.innerHTML = `<div class="cloud-team-count">${emails.length} מורשים</div><ul>${emails.map(email =>
+        `<li><span><bdi>${E(email)}</bdi>${admins.has(email) ? ' <span class="cloud-team-admin-badge">מנהל</span>' : ''}</span>
+        <button type="button" class="btn btn-ghost btn-sm" data-team-remove="${E(email)}" ${email === identity.email.trim().toLowerCase() ? 'disabled title="לא ניתן להסיר את החשבון המחובר"' : ''}>הסר</button></li>`).join('')}</ul>`;
+    };
+    const run = async (operation, success) => {
+      addButton.disabled = true;
+      list.querySelectorAll('button').forEach(button => { button.disabled = true; });
+      message.textContent = 'טוען...';
+      try {
+        const result = await operation();
+        if (!current()) return;
+        renderList(result);
+        if (success) success();
+        message.textContent = '';
+      } catch (e) {
+        if (current()) message.textContent = e.message || 'ניהול הצוות נכשל';
+        else if (host.isConnected && !cloud.isCloudAdmin() && cloud.identity() === identity && cloud._settingsRevision === settingsRevision)
+          this.toast(e.message || 'ניהול הצוות נכשל', 'error');
+      } finally {
+        if (current()) {
+          addButton.disabled = false;
+          list.querySelectorAll('[data-team-remove]').forEach(button => {
+            button.disabled = button.dataset.teamRemove === identity.email.trim().toLowerCase();
+          });
+        }
+      }
+    };
+    addButton.addEventListener('click', () => run(() => cloud.addAllowedEmails(input.value), () => { input.value = ''; }));
+    list.addEventListener('click', e => {
+      const button = e.target.closest('[data-team-remove]');
+      if (!button || button.disabled || !this.confirmAction(`להסיר את ${button.dataset.teamRemove} מרשימת הצוות?`)) return;
+      run(() => cloud.removeAllowedEmail(button.dataset.teamRemove));
+    });
+    if (this.state.settingsView === 'system') run(() => cloud.listAllowedEmails());
+    else delete host.dataset.revision;
   },
 
   renderCloudAuth() {
@@ -1841,7 +1903,16 @@
     if (res.ok === false) return this.toast(res.error, 'error');
     this.afterRulesEdit(res);
   },
-  settingsView(el) { this.state.settingsView = el.dataset.view; this.renderSettingsNav(); },
+  settingsView(el) {
+    const previous = this.state.settingsView;
+    this.state.settingsView = el.dataset.view;
+    this.renderSettingsNav();
+    if (el.dataset.view === 'system') {
+      const host = $('cloudTeamAdmin');
+      if (host && previous !== 'system') delete host.dataset.revision;
+      RulesView.renderCloudTeam.call(this);
+    }
+  },
   ovPick(el) { this.ovSelect(el.dataset.tz); this.ovCloseResults(); },
   ovSave() {
     const tz = this.ovTz;
