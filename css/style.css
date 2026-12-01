@@ -302,6 +302,8 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #panel-groups .an-ex-note, #panel-groups .an-ex-msg { font-size: .8rem; color: var(--muted); }
 #panel-groups .an-ex-msg { margin-top: .5rem; color: var(--forest); }
 #panel-groups .an-ex-msg.is-error { color: var(--terracotta); }
+#panel-groups .an-ex-msg a { color: #1a5fd0; text-decoration: underline; font-weight: 700; }
+#panel-groups .an-ex-msg a:hover { color: #0f44a0; }
 #panel-groups .an-ex-pill:focus-visible, #panel-groups .an-ex-link:focus-visible, #panel-groups .an-export > summary:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
 #panel-groups .ga-finding { display: inline-block; max-width: 100%; margin: 0 0 .25rem .6rem; vertical-align: top; font-size: .75rem; }
 #panel-groups .ga-subject-chip { padding: .12rem .45rem; border-radius: .4rem; background: var(--sage-tint); color: var(--forest); font-weight: 700; text-align: right; cursor: pointer; }
