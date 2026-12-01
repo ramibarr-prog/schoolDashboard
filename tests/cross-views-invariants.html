@@ -2163,6 +2163,10 @@ window.fetch = (input, options) => {
         'Group action opens sheet matrix and selects sheet navigation');
       check($id('sadin-table').querySelector('[data-ck="subj:אנגלית"]') && !$id('sadin-table').querySelector('[data-ck="subj:מתמטיקה"]'),
         'Sheet is filtered to the selected subject');
+      check(app.state.sadin.groupId === '9911' && $id('sadinActiveFilters').textContent.includes('מיכל בדיקה') &&
+        $id('sadin-table').querySelector('[data-ck="subj:אנגלית"] .sd-column-filter.is-active'),
+        'Group drill-down retains its exact group and shows an active filter and column indicator');
+      same(tzsIn($id('sadin-table')), [T(1), T(2), T(5), T(6)], 'Group drill-down excludes students from other groups');
       $id('sadin-mode').querySelector('[data-back-weakness="1"]').click();
       same([app.state.sadin.mode, app.state.sadin.weakLens, app.state.sadin.weakSubjectKey],
         ['early', 'subjects', 'אנגלית'], 'Returning from Sadin restores subjects lens and selected subject');
@@ -2267,8 +2271,9 @@ window.fetch = (input, options) => {
       resetConfig();
       const english = 'אנגלית 4 יח"ל יב1 דוד בדיקה [8801]';
       const roster = [stu(1, 'יב', 'יב1'), stu(2, 'יב', 'יב1'), stu(3, 'יב', 'יב2'), stu(4, 'יא', 'יא1')];
-      const groups = groupRows([1, 2].map(n => ({ tz: T(n), grade: 'יב', cls: 'יב1', gid: english })));
+      const groups = groupRows([1, 2, 3].map(n => ({ tz: T(n), grade: 'יב', cls: n === 3 ? 'יב2' : 'יב1', gid: english })));
       const sadin = sadinRows([1, 2].map(n => ({ tz: T(n), ev: 'מבחן (100)', sc: n === 1 ? 40 : 85, grp: english, dt: '01/10/2026' })));
+      sadin.push(...sadinRows([{ tz: T(999), ev: 'מבחן (100)', sc: 70, grp: english, dt: '01/10/2026' }]));
       world({ roster, groups, sadin });
       const listeners = [], app = newApp(null, listeners);
       const doc = new DOMParser().parseFromString(await (await fetch('../index.html')).text(), 'text/html');
@@ -2299,6 +2304,13 @@ window.fetch = (input, options) => {
       setScope('sheet', 'grade', 'יב');
       setScope('sheet', 'cls', 'יב1');
       same(tzsIn($id('sadin-table')), [T(1), T(2)], 'Sheet grade and homeroom filters work');
+      const outsideBadge = $id('sadin-summary').querySelector('[data-act="showUnknown"][data-key="sadinData"]');
+      check(!!outsideBadge && outsideBadge.textContent.includes('חניך אינו במצבת'), 'Data-quality badge opens the unmatched-student list');
+      if (outsideBadge) {
+        outsideBadge.click();
+        check($id('modal-root').textContent.includes(T(999)), 'Unmatched-student list contains the missing student');
+        app.closeModal();
+      }
       same(app.filtered().map(t => t.tz), app.sortTrainees(Store.traineeList()).filter(t => t.gradeKey === 'יב' && t.classKey === 'יב1').map(t => t.tz),
         'Pre-sorted filtering preserves the original trainee order');
       const search = $id('globalSearch'), popup = $id('searchSuggestPopup');
@@ -2325,6 +2337,77 @@ window.fetch = (input, options) => {
       app.selectStudent = selectStudent;
       app.state.tab = 'sadin';
       app.clearSearch();
+      const openMenu = kind => {
+        const button = stage.querySelector(`[data-filter-kind="${kind}"]`);
+        check(!!button, `Filter button ${kind} exists`);
+        const beforeSort = JSON.stringify(app.state.sadinSort);
+        button.click();
+        same(JSON.stringify(app.state.sadinSort), beforeSort, 'Opening a filter does not sort');
+        return document.querySelector('.sd-column-popover');
+      };
+      let menu = openMenu('subject');
+      check(menu && menu.parentElement === document.body && menu.textContent.includes('8801') && menu.textContent.includes('2 חניכים'),
+        'Subject menu is portaled to body with group and student count');
+      $id('sadin-table').querySelector('.sticky-scroll').scrollLeft = 80;
+      menu.querySelector('[data-choice="group"][data-value="8801"]').click();
+      check($id('sadinActiveFilters').textContent.includes('8801') &&
+        stage.querySelector('[data-filter-kind="subject"].is-active'), 'Group selection creates a chip and highlights the column');
+      same($id('sadin-table').querySelector('.sticky-scroll').scrollLeft, 80, 'Filtering preserves horizontal scroll');
+      menu = openMenu('subject');
+      menu.querySelector('[data-choice="status"][data-value="fail"]').click();
+      same(tzsIn($id('sadin-table')), [T(1)], 'Subject failure filter uses the actual subject score');
+      check($id('sadinActiveFilters').querySelectorAll('[data-act="sadinRemoveFilter"][data-subject="אנגלית"]').length === 2,
+        'Group and subject status have independently removable chips');
+      $id('sadinActiveFilters').querySelector('[data-filter="columnStatus"]').click();
+      same(tzsIn($id('sadin-table')), [T(1), T(2)], 'Removing status keeps the group filter');
+      $id('sadinActiveFilters').querySelector('[data-filter="columnGroup"]').click();
+      menu = openMenu('negatives');
+      menu.querySelector('[data-choice="strip"][data-value="fail"]').click();
+      same(tzsIn($id('sadin-table')), [T(1)], 'Negatives filter selects failed students');
+      check($id('sadin-summary').querySelector('[data-act="sadinFlagFilter"][data-filter="fail"][aria-pressed="true"]'),
+        'Pedagogical flag and negatives filter stay in sync');
+      $id('sadin-summary').querySelector('[data-act="sadinFlagFilter"][data-filter="fail"]').click();
+      menu = openMenu('avg');
+      menu.querySelector('[data-choice="average"][data-value="passing55"]').click();
+      same(tzsIn($id('sadin-table')), [T(2)], 'Overall average 55+ filter works');
+      $id('sadinActiveFilters').querySelector('[data-filter="average"]').click();
+      menu = openMenu('subject');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      check(!document.querySelector('.sd-column-popover'), 'Escape closes the column popover');
+      menu = openMenu('subject');
+      $id('sadin-table').querySelector('.sticky-scroll').dispatchEvent(new Event('scroll'));
+      check(!document.querySelector('.sd-column-popover'), 'Table scrolling closes the column popover');
+      menu = openMenu('subject');
+      stage.querySelector('#globalSearch').click();
+      check(!document.querySelector('.sd-column-popover'), 'Clicking outside closes the column popover');
+      setScope('sheet', 'cls', 'all');
+      menu = openMenu('subject');
+      menu.querySelector('[data-choice="status"][data-value="ungraded"]').click();
+      same(tzsIn($id('sadin-table')), [T(3)], 'Subject no-grade filter includes an enrolled student without scores');
+      $id('sadinActiveFilters').querySelector('[data-filter="columnStatus"]').click();
+      menu = openMenu('avg');
+      menu.querySelector('[data-choice="average"][data-value="ungraded"]').click();
+      same(tzsIn($id('sadin-table')), [T(3)], 'No-grade filter includes an ungraded student in the scope');
+      $id('sadinActiveFilters').querySelector('[data-filter="average"]').click();
+      setScope('sheet', 'cls', 'יב1');
+      menu = openMenu('avg');
+      menu.querySelector('[data-choice="average"][data-value="below55"]').click();
+      same(tzsIn($id('sadin-table')), [T(1)], 'Below 55 selects only scores strictly below 55');
+      $id('sadinActiveFilters').querySelector('[data-filter="average"]').click();
+      stage.querySelector('[data-sview="flat"]').click();
+      menu = openMenu('flatSubject');
+      menu.querySelector('[data-choice="flatSubject"][data-value="אנגלית"]').click();
+      check(app.state.sadin.subject === 'אנגלית' && stage.querySelector('[data-filter-kind="flatSubject"].is-active'),
+        'Flat subject menu updates the shared filter');
+      menu = openMenu('flatTeacher');
+      check(menu.textContent.includes('דוד בדיקה'), 'Flat view offers teacher filtering');
+      menu.querySelector('[data-choice="flatTeacher"][data-value="דוד בדיקה"]').click();
+      check(app.state.sadin.teacher === 'דוד בדיקה' && stage.querySelector('[data-filter-kind="flatTeacher"].is-active'),
+        'Flat teacher menu updates the shared filter');
+      app.resetFilters();
+      check($id('sadinActiveFilters').hidden && $id('fClear').classList.contains('hidden'), 'Empty filters hide both chips and reset');
+      setScope('sheet', 'grade', 'יב'); setScope('sheet', 'cls', 'יב1');
+      stage.querySelector('[data-sview="sheet"]').click();
       const assertNumbers = label => {
         const table = $id('sadin-table').querySelector('table.sadin-sheet');
         const rows = [...table.querySelectorAll('tbody tr')].filter(row => row.querySelector('[data-act="openProfile"]'));

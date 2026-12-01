@@ -25,6 +25,74 @@
   const isSocial = name => Util.norm(name) === Util.norm('מעורבות חברתית');
   const failingSubject = s => SignalEngine.subjectState(s, s.gradeKey, false).fail;
   const hasEventData = ev => ev && (ev.score != null || String(ev.scoreRaw || '').trim() !== '');
+  const stripLabels = { fail: 'נכשל', missed: 'החמצות', borderline: 'גבולי', clean: 'תקין', multiple: '2+ מקצועות בסיכון' };
+  const subjectStatusLabels = { fail: 'נכשלים במקצוע', missed: 'החמצות במקצוע', borderline: 'גבולי במקצוע', passing: 'עוברים', ungraded: 'ללא ציון' };
+  const averageLabels = { threshold: 'מתחת לסף השכבה', below55: 'מתחת ל-55', passing55: 'עוברים (55+)', ungraded: 'ללא ציון' };
+  const subjectName = (name, grade) => Config.withRulesForGrade(grade, () => GroupAnalyzer.sadinSubject(name));
+  function subjectGroups(roster, subject) {
+    const groups = new Map();
+    const add = (t, id, teacher, name) => {
+      const groupId = String(id || ''), groupTeacher = teacher || '';
+      const key = JSON.stringify([groupId, groupTeacher]);
+      if (!groups.has(key)) groups.set(key, { groupId, teacher: groupTeacher, name: name || '', students: new Set() });
+      groups.get(key).students.add(t.tz);
+    };
+    roster.forEach(t => {
+      Store.groupsOf(t.tz).forEach(g => {
+        if (g.inFile && g.subject && subjectName(g.subject, t.gradeKey) === subject)
+          add(t, g.groupId, g.teacher, g.name);
+      });
+      Store.activeCurrentOf(t.tz).forEach(e => {
+        if (e.subject && subjectName(e.subject, t.gradeKey) === subject) {
+          const g = Store.groups.get(e.groupId);
+          add(t, e.groupId, (g && g.teacher) || e.teacher, g && g.name);
+        }
+      });
+    });
+    return [...groups.values()].sort((a, b) => natural(a.teacher, b.teacher) || natural(a.groupId, b.groupId));
+  }
+  function matchesSubjectStatus(row, name, status, enrolled) {
+    const subject = row.subjects.get(name);
+    if (!subject) return status === 'ungraded' && enrolled;
+    const state = SignalEngine.subjectState(subject, row.t.gradeKey, SignalEngine.prerequisitesFor(row.t.gradeKey).hasGroups);
+    if (status === 'fail') return state.fail;
+    if (status === 'missed') return state.missed > 0;
+    if (status === 'borderline') return state.borderline;
+    if (status === 'passing') return subject.avg != null && !state.fail &&
+      SignalEngine.isPassingScore(subject.avg, { social: isSocial(name) }, Config.rulesForGrade(row.t.gradeKey));
+    if (status === 'ungraded') return subject.avg == null;
+    return true;
+  }
+  function matchesAverage(row, filter) {
+    if (!filter || filter === 'all') return true;
+    if (filter === 'ungraded') return row.overall == null;
+    if (row.overall == null) return false;
+    if (filter === 'threshold') return row.overall < Number(Config.rulesForGrade(row.t.gradeKey).passGrade);
+    if (filter === 'below55') return row.overall < 55;
+    return filter === 'passing55' && row.overall >= 55;
+  }
+  function narrowSubject(row, name, filter) {
+    const subject = row.subjects.get(name);
+    if (!subject || !(filter.teacher || filter.groupId)) return row;
+    const matches = item => (!filter.groupId || String(item.groupId || '') === filter.groupId) &&
+      (!filter.teacher || (item.teacher || '') === filter.teacher);
+    const entries = subject.entries.filter(matches), events = subject.events.filter(matches);
+    const missed = new Map([...subject.missed].filter(([, item]) => matches(item)));
+    const subjects = new Map(row.subjects);
+    subjects.set(name, { ...subject, entries, events, missed, avg: Store.weightedAverage(events).avg });
+    return normalizeRow({ ...row, subjects }, false);
+  }
+  function filterButton(kind, subject, active, label) {
+    return `<button type="button" class="sd-column-filter${active ? ' is-active' : ''}" data-act="sadinColumnFilter" data-filter-kind="${kind}" data-subject="${E(subject || '')}" aria-label="${E(`סינון ${label}`)}" aria-haspopup="dialog" aria-expanded="false">▾</button>`;
+  }
+  function preserveSheetScroll(callback) {
+    const scrollbox = () => document.querySelector('#sadin-table .sticky-scroll') ||
+      ($('sadin-table') && $('sadin-table').classList.contains('sticky-scroll') ? $('sadin-table') : null);
+    const before = scrollbox(), top = before ? before.scrollTop : 0, left = before ? before.scrollLeft : 0;
+    callback();
+    const after = scrollbox();
+    if (after) { after.scrollTop = top; after.scrollLeft = left; }
+  }
   const RISK_RULES_KEY = 'schoolDashboard.hotspots.riskRules.v2';
   const DEFAULT_RISK_RULES = { minFails: 1, minMissed: 0 };
   const CORE_ORDER = ['math', 'english', 'hebrew', 'history', 'civics', 'literature', 'tanach'];
@@ -144,7 +212,7 @@
     });
   }
 
-  function signalSummary(roster, rows, opts) {
+  function signalSummary(roster, rows, opts, strip) {
     const prereqs = prerequisitesByGrade(roster);
     const missing = [...prereqs].flatMap(([grade, p]) => {
       return [
@@ -169,7 +237,13 @@
     });
     const unmatched = GroupAnalyzer.unmatchedIds().filter(item => item.sources.includes('סדין ציונים'));
     unmatched.forEach(item => add(quality, 'data.not_in_roster', item.tz));
-    const badges = map => [...map].map(([id, ids]) =>     UI.signalBadge(id, `${SignalEngine.CATALOG[id].label}: ${ids.size} חניכים`)).join(' ');
+    const flags = { 'sadin.fail': 'fail', 'sadin.borderline': 'borderline', 'sadin.missed_event': 'missed' };
+    const badges = map => [...map].map(([id, ids]) => {
+      const badge = UI.signalBadge(id, `${SignalEngine.CATALOG[id].label}: ${ids.size} חניכים`);
+      if (flags[id]) return `<button type="button" class="sd-signal-button" data-act="sadinFlagFilter" data-filter="${flags[id]}" aria-pressed="${String(strip === flags[id])}">${badge}</button>`;
+      if (id === 'data.not_in_roster') return `<button type="button" class="sd-signal-button" data-act="showUnknown" data-key="sadinData">${badge}</button>`;
+      return badge;
+    }).join(' ');
     const incompleteGroups = [...prereqs.values()].some(p => !p.hasGroups);
     return `<div class="w-full space-y-2 mt-2" aria-label="דגלי ציונים ואיכות נתונים">
       ${missing.length ? `<div class="flex flex-wrap gap-1">${missing.join(' ')}</div>` : ''}
@@ -627,7 +701,7 @@
       this.state.filters.cls = prev.cls;
       this.state.filters.track = prev.track;
       Object.assign(this.state.sadin, {
-        mode: 'early', strip: 'all', subject: 'all', teacher: 'all',
+        mode: 'early', strip: 'all', subject: 'all', teacher: 'all', groupId: '', columnFilters: {}, averageFilter: 'all',
         weakLens: prev.weakLens || 'classes',
         weakClassKey: prev.weakClassKey || '',
         weakSubjectKey: prev.weakSubjectKey || '',
@@ -642,6 +716,7 @@
       this._weaknessBackState = null;
       this.state.sadin.subject = 'all';
       this.state.sadin.teacher = 'all';
+      this.state.sadin.groupId = '';
     }
     this.state.sadin.mode = el.dataset.mode;
     if (el.dataset.mode === 'full') this.state.sadin.view = 'sheet';
@@ -834,12 +909,15 @@
     const teacher = explicitTeacher !== undefined
       ? (explicitTeacher || 'all')
       : (this.state.sadin.teacher && this.state.sadin.teacher !== 'all' ? this.state.sadin.teacher : teachers.length === 1 ? teachers[0] : 'all');
-    const targetCls = el.dataset.class || 'all';
+    const targetCls = el.dataset.homeroom || el.dataset.class || 'all';
     const targetSubject = el.dataset.subject || 'all';
     this.rememberScreenFilters();
     this.resetOverviewDrillFilters();
+    if (el.dataset.grade) this.state.filters.grade = Util.normGrade(el.dataset.grade) || el.dataset.grade;
+    else if (targetCls !== 'all') this.state.filters.grade = Util.parseClass('', targetCls).gradeKey || this.state.filters.grade;
     this.state.filters.cls = targetCls;
-    Object.assign(this.state.sadin, { mode: 'full', view: 'sheet', strip: 'all', subject: targetSubject, teacher });
+    Object.assign(this.state.sadin, { mode: 'full', view: 'sheet', strip: 'all', subject: targetSubject, teacher,
+      groupId: el.dataset.groupId || '', columnFilters: {}, averageFilter: 'all' });
     this.syncFilters();
     this.onFilterChange();
     this.showTab('sadin');
@@ -863,6 +941,7 @@
   sadinSubjectChange(value) {
     const st = this.state.sadin;
     st.subject = value;
+    st.groupId = '';
     if (st.subject !== 'all' && st.teacher !== 'all' && !teachersForSubject(this.filtered(false), st.subject).includes(st.teacher)) st.teacher = 'all';
     this.alertOut = [];
     this.dirty.add('sadin'); this.renderTab('sadin');
@@ -871,9 +950,163 @@
   sadinTeacherChange(value) {
     const st = this.state.sadin;
     st.teacher = value;
+    st.groupId = '';
     if (st.teacher !== 'all' && st.subject !== 'all' && !teachersForSubject(this.filtered(false), st.subject).includes(st.teacher)) st.subject = 'all';
     this.alertOut = [];
     this.dirty.add('sadin'); this.renderTab('sadin');
+  },
+
+  closeColumnFilter() {
+    const pop = this._sadinColumnPopover;
+    if (!pop) return;
+    document.removeEventListener('pointerdown', pop.outside, true);
+    document.removeEventListener('click', pop.outside, true);
+    document.removeEventListener('keydown', pop.keydown, true);
+    document.removeEventListener('scroll', pop.scroll, true);
+    window.removeEventListener('resize', pop.scroll);
+    pop.node.remove();
+    if (pop.anchor.isConnected) pop.anchor.setAttribute('aria-expanded', 'false');
+    this._sadinColumnPopover = null;
+  },
+
+  openColumnFilter(el, event) {
+    if (event) event.stopPropagation();
+    if (this._sadinColumnPopover && this._sadinColumnPopover.anchor === el) return SadinView.closeColumnFilter.call(this);
+    SadinView.closeColumnFilter.call(this);
+    const st = this.state.sadin, kind = el.dataset.filterKind, subject = el.dataset.subject || '';
+    const roster = this.filtered(false), column = (st.columnFilters || {})[subject] || {};
+    const button = (label, action, value, active, extra = '') =>
+      `<button type="button" class="sd-column-option${active ? ' is-selected' : ''}" data-choice="${E(action)}" data-value="${E(value)}" ${extra} aria-pressed="${String(!!active)}">${E(label)}</button>`;
+    let html = '';
+    if (kind === 'subject') {
+      const selectedTeacher = column.teacher || (st.subject === subject && st.teacher !== 'all' ? st.teacher : '');
+      const selectedGroup = column.groupId || (st.subject === subject ? st.groupId || '' : '');
+      html = `<strong>מורה / קבוצה</strong>${button('כל המורים במקצוע', 'group', '', !selectedTeacher && !selectedGroup)}
+        ${subjectGroups(roster, subject).map(g => button(`${g.teacher || 'ללא מורה'}${g.groupId ? ` [${g.groupId}]` : ''} · ${g.students.size} חניכים`,
+          'group', g.groupId, selectedGroup === g.groupId && selectedTeacher === g.teacher,
+          `data-teacher="${E(g.teacher)}"`)).join('')}
+        <strong>מצב במקצוע</strong>${button('הכול', 'status', 'all', !column.status || column.status === 'all')}
+        ${Object.entries(subjectStatusLabels).map(([key, label]) => button(label, 'status', key, column.status === key)).join('')}
+        ${(selectedTeacher || selectedGroup || (column.status && column.status !== 'all') || st.subject === subject)
+          ? button('נקה סינון עמודה', 'clear', '', false) : ''}`;
+    } else if (kind === 'negatives') {
+      html = button('הכול', 'strip', 'all', st.strip === 'all') + [
+        ['fail', 'עם נכשלים'], ['missed', 'עם החמצות'], ['borderline', 'גבולי'], ['clean', 'ללא חריגות (תקין)']
+      ].map(([key, label]) => button(label, 'strip', key, st.strip === key)).join('');
+    } else if (kind === 'avg') {
+      html = button('הכול', 'average', 'all', !st.averageFilter || st.averageFilter === 'all') +
+        Object.entries(averageLabels).map(([key, label]) => button(label, 'average', key, st.averageFilter === key)).join('');
+    } else {
+      const select = $(kind === 'flatSubject' ? 'sadinSubjectSelect' : 'sadinTeacherSelect');
+      const selected = kind === 'flatSubject' ? st.subject : st.teacher;
+      html = [...select.options].map(option => button(option.textContent, kind, option.value, selected === option.value)).join('');
+    }
+    const node = document.createElement('div');
+    node.className = 'sd-column-popover';
+    node.setAttribute('role', 'dialog');
+    node.setAttribute('aria-label', el.getAttribute('aria-label'));
+    node.dir = 'rtl';
+    node.innerHTML = html;
+    document.body.appendChild(node);
+    const rect = el.getBoundingClientRect(), width = node.offsetWidth, height = node.offsetHeight;
+    node.style.left = `${Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))}px`;
+    node.style.top = `${Math.max(8, rect.bottom + height + 6 <= window.innerHeight - 8 ? rect.bottom + 6 : Math.min(rect.top - height - 6, window.innerHeight - height - 8))}px`;
+    el.setAttribute('aria-expanded', 'true');
+    const close = () => SadinView.closeColumnFilter.call(this);
+    const outside = e => { if (!node.contains(e.target) && !el.contains(e.target)) close(); };
+    const keydown = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); if (el.isConnected) el.focus(); } };
+    const scroll = e => { if (!e || !node.contains(e.target)) close(); };
+    this._sadinColumnPopover = { node, anchor: el, outside, keydown, scroll };
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('click', outside, true);
+    document.addEventListener('keydown', keydown, true);
+    document.addEventListener('scroll', scroll, true);
+    window.addEventListener('resize', scroll);
+    node.addEventListener('click', e => {
+      const choice = e.target.closest('[data-choice]');
+      if (!choice) return;
+      e.stopPropagation();
+      const action = choice.dataset.choice, value = choice.dataset.value;
+      close();
+      if (action === 'flatSubject') return SadinView.sadinSubjectChange.call(this, value);
+      if (action === 'flatTeacher') return SadinView.sadinTeacherChange.call(this, value);
+      if (action === 'strip') st.strip = value;
+      if (action === 'average') st.averageFilter = value;
+      if (action === 'group' || action === 'status' || action === 'clear') {
+        if (!st.columnFilters) st.columnFilters = {};
+        const current = st.columnFilters[subject] || {};
+        if (action === 'group') {
+          current.teacher = choice.dataset.teacher || '';
+          current.groupId = value;
+          if (st.subject === subject) { st.teacher = 'all'; st.groupId = ''; }
+        } else if (action === 'status') current.status = value;
+        else {
+          delete st.columnFilters[subject];
+          if (st.subject === subject) { st.subject = 'all'; st.teacher = 'all'; st.groupId = ''; }
+        }
+        if (action !== 'clear') st.columnFilters[subject] = current;
+      }
+      this.alertOut = [];
+      preserveSheetScroll(() => { this.dirty.add('sadin'); this.renderTab('sadin'); });
+    });
+    const first = node.querySelector('button');
+    if (first) first.focus();
+  },
+
+  flagFilter(el) {
+    this.state.sadin.strip = this.state.sadin.strip === el.dataset.filter ? 'all' : el.dataset.filter;
+    preserveSheetScroll(() => { this.dirty.add('sadin'); this.renderTab('sadin'); });
+  },
+
+  clearSheetFilters() {
+    SadinView.closeColumnFilter.call(this);
+    this.resetFilters(false);
+  },
+
+  removeSheetFilter(el) {
+    const st = this.state.sadin, key = el.dataset.filter, subject = el.dataset.subject;
+    if (key === 'grade') { this.state.filters.grade = 'all'; this.state.filters.cls = 'all'; }
+    else if (key === 'class') this.state.filters.cls = 'all';
+    else if (key === 'search') { this.state.filters.q = ''; this.state.selectedSearchTz = null; }
+    else if (key === 'legacy') { st.subject = 'all'; st.teacher = 'all'; st.groupId = ''; }
+    else if (key === 'strip') st.strip = 'all';
+    else if (key === 'average') st.averageFilter = 'all';
+    else if (key === 'track') this.state.filters.track = 'all';
+    else if (key === 'columnGroup' || key === 'columnStatus') {
+      const filter = st.columnFilters[subject];
+      if (filter) {
+        if (key === 'columnGroup') { delete filter.teacher; delete filter.groupId; }
+        else delete filter.status;
+        if (!filter.teacher && !filter.groupId && (!filter.status || filter.status === 'all')) delete st.columnFilters[subject];
+      }
+    }
+    preserveSheetScroll(() => this.onFilterChange());
+  },
+
+  renderSheetFilters() {
+    const st = this.state.sadin, f = this.state.filters, anchor = $('sadin-summary');
+    if (!anchor) return;
+    let host = $('sadinActiveFilters');
+    if (!host) { host = document.createElement('div'); host.id = 'sadinActiveFilters'; anchor.insertAdjacentElement('beforebegin', host); }
+    const chips = [];
+    const add = (key, label, subject = '') => chips.push(`<button type="button" class="sd-active-chip" data-act="sadinRemoveFilter" data-filter="${key}" data-subject="${E(subject)}" aria-label="${E(`הסר סינון ${label}`)}">${E(label)} <span aria-hidden="true">×</span></button>`);
+    if (f.grade !== 'all') add('grade', `שכבה: ${Util.gl(f.grade)}`);
+    if (f.cls !== 'all') add('class', `כיתת אם: ${Config.classLabel(f.cls)}`);
+    if (f.track !== 'all') add('track', `מסלול: ${f.track}`);
+    if (f.q || this.state.selectedSearchTz) add('search', `חניך: ${this.state.selectedSearchTz ? (Store.trainees.get(this.state.selectedSearchTz) || {}).name || this.state.selectedSearchTz : f.q}`);
+    if (st.subject !== 'all' || st.teacher !== 'all' || st.groupId)
+      add('legacy', `${st.subject !== 'all' ? st.subject : 'מקצוע'}: ${st.teacher !== 'all' ? st.teacher : 'כל המורים'}${st.groupId ? ` [${st.groupId}]` : ''}`);
+    if (st.strip && st.strip !== 'all') add('strip', `נכשלים / חסרים: ${stripLabels[st.strip] || st.strip}`);
+    if (st.averageFilter && st.averageFilter !== 'all') add('average', `ממוצע כללי: ${averageLabels[st.averageFilter]}`);
+    Object.entries(st.columnFilters || {}).forEach(([subject, filter]) => {
+      if (filter.teacher || filter.groupId) add('columnGroup', `${subject}: ${filter.teacher || 'ללא מורה'}${filter.groupId ? ` [${filter.groupId}]` : ''}`, subject);
+      if (filter.status && filter.status !== 'all') add('columnStatus', `${subject}: ${subjectStatusLabels[filter.status]}`, subject);
+    });
+    host.className = 'sd-active-filters';
+    host.hidden = st.mode !== 'full' || !chips.length;
+    host.innerHTML = chips.join('') + (chips.length ? '<button type="button" class="sd-clear-filters" data-act="sadinClearAll">נקה הכול</button>' : '');
+    const clear = $('fClear');
+    if (clear && st.mode === 'full') clear.classList.toggle('hidden', !chips.length);
   },
 
   sadinSort(el) {
@@ -881,9 +1114,9 @@
     const sameKey = (cur.key === 'class_name' ? 'homeroom' : cur.key) === key;
     this.state.sadinSort = { key, dir: sameKey && cur.dir === 'asc' ? 'desc' : 'asc' };
     this.dirty.add('sadin');
-    const box = document.querySelector('#sadin-table .sticky-scroll'), top = box ? box.scrollTop : 0, left = box ? box.scrollLeft : 0;
+    const box = document.querySelector('#sadin-table .sticky-scroll') || ($('sadin-table').classList.contains('sticky-scroll') ? $('sadin-table') : null), top = box ? box.scrollTop : 0, left = box ? box.scrollLeft : 0;
     this.renderTab('sadin');
-    const next = document.querySelector('#sadin-table .sticky-scroll');
+    const next = document.querySelector('#sadin-table .sticky-scroll') || ($('sadin-table').classList.contains('sticky-scroll') ? $('sadin-table') : null);
     if (next) { next.scrollTop = top; next.scrollLeft = left; }
     const btn = [...document.querySelectorAll('#sadin-table [data-act="sadinSort"]')].find(b => b.dataset.key === key);
     if (btn) btn.focus();
@@ -955,6 +1188,7 @@
   },
 
   renderSadinPanel() {
+    SadinView.closeColumnFilter.call(this);
     this.renderFreshnessBar('sadin');
     const st = this.state.sadin;
     const early = st.mode !== 'full';
@@ -1042,6 +1276,7 @@
     }
     summaryBox.innerHTML = '';
     summaryBox.classList.add('hidden');
+    SadinView.renderSheetFilters.call(this);
     let questionnaires = $('weak-questionnaires');
     if (!questionnaires) {
       questionnaires = document.createElement('section');
@@ -1090,19 +1325,52 @@
         all.push({ ...r, subjects: new Map(), failing: 0, missed: 0 });
       });
     }
-    if (!early) all = all.map(r => normalizeRow(r, false));
+    if (!early) all = all.map(r => {
+      let row = normalizeRow(r, false);
+      if (st.groupId && st.subject !== 'all') row = narrowSubject(row, st.subject, { groupId: st.groupId });
+      Object.entries(st.columnFilters || {}).forEach(([name, filter]) => { row = narrowSubject(row, name, filter); });
+      return row;
+    });
     const prereqs = prerequisitesByGrade(roster);
     const missed = r => [...r.subjects.values()].reduce((n, s) => n + confirmedMissed(s, prereqs.get(r.t.gradeKey).hasGroups, r.t.tz), 0);
     const risks = r => GroupAnalyzer.riskSubjects(r);
+    const borderline = r => [...r.subjects.values()].some(s => SignalEngine.subjectState(s, r.t.gradeKey, prereqs.get(r.t.gradeKey).hasGroups).borderline);
+    const clean = r => prereqs.get(r.t.gradeKey).hasSadin && [...r.subjects.values()].some(s => s.avg != null) &&
+      !r.failing && !r.missed;
     const filters = [
       ['all', early ? 'כל החניכים לטיפול' : 'כל החניכים', all.length],
       ['fail', 'עם נכשל שוטף', all.filter(r => r.failing > 0).length],
       ['multiple', '2+ מקצועות בסיכון (שלילי/חסר)', all.filter(r => risks(r).length >= 2).length],
-      ['missed', 'אירועים שהוחמצו', all.filter(r => missed(r) > 0).length]
+      ['missed', 'אירועים שהוחמצו', all.filter(r => missed(r) > 0).length],
+      ['borderline', 'גבולי', all.filter(borderline).length],
+      ['clean', 'ללא חריגות', all.filter(clean).length]
     ];
     setHtml('sadinFilterSelect', filters.map(([key, label, count]) => option(key, `${label} (${count})`, st.strip)).join(''));
     const selectedFilter = filters.find(([key]) => key === st.strip);
-    const rows = all.filter(r => st.strip === 'all' || (st.strip === 'fail' && r.failing > 0) || (st.strip === 'multiple' && risks(r).length >= 2) || (st.strip === 'missed' && missed(r) > 0));
+    const membership = new Map(), groupsBySubject = new Map();
+    const enrolled = (tz, name, filter = {}) => {
+      if (!groupsBySubject.has(name)) groupsBySubject.set(name, subjectGroups(roster, name));
+      const key = JSON.stringify([name, filter.groupId || '', filter.teacher || '']);
+      if (!membership.has(key)) {
+        const ids = new Set();
+        groupsBySubject.get(name).filter(g => (!filter.groupId || g.groupId === filter.groupId) &&
+          (!filter.teacher || g.teacher === filter.teacher)).forEach(g => g.students.forEach(id => ids.add(id)));
+        membership.set(key, ids);
+      }
+      return membership.get(key).has(tz);
+    };
+    const rows = all.filter(r => {
+      if (st.subject !== 'all' && (st.groupId || st.teacher !== 'all') &&
+        !enrolled(r.t.tz, st.subject, { groupId: st.groupId, teacher: st.teacher === 'all' ? '' : st.teacher })) return false;
+      if (!matchesAverage(r, st.averageFilter)) return false;
+      if (!Object.entries(st.columnFilters || {}).every(([name, filter]) =>
+        (!(filter.teacher || filter.groupId) || enrolled(r.t.tz, name, filter)) &&
+        (!filter.status || filter.status === 'all' || matchesSubjectStatus(r, name, filter.status,
+          filter.status === 'ungraded' && enrolled(r.t.tz, name))))) return false;
+      return st.strip === 'all' || (st.strip === 'fail' && r.failing > 0) ||
+        (st.strip === 'multiple' && risks(r).length >= 2) || (st.strip === 'missed' && missed(r) > 0) ||
+        (st.strip === 'borderline' && borderline(r)) || (st.strip === 'clean' && clean(r));
+    });
     const summary = this.sadinSummary(rows);
     $('sadinFilterSelect').title = `${selectedFilter ? `${selectedFilter[1]} (${selectedFilter[2]}) · ` : ''}ממוצע כללי בסינון: ${Util.fmt(summary.avg, 1)}`;
     summaryBox.classList.remove('hidden');
@@ -1110,7 +1378,8 @@
       <span><strong>100% ציונים עוברים:</strong> ${summary.cleanCount} מתוך ${summary.gradedCount} עם ציונים</span>
       <span>מוצגים ${summary.totalCount} מתוך ${roster.length} חניכים בחיתוך</span>
       ${early ? '<p class="w-full text-xs text-slate-500">מקצועות בגרות ויחידות פנימיות לפי כללי השכבה; מסלול 12 שנות לימוד בהכרעה ידנית אינו נכלל. ממצאים לא מאומתים מוצגים לבדיקה.</p>' : ''}
-      ${signalSummary(roster, rows, this.state.sim)}`;
+      ${signalSummary(roster, rows, this.state.sim, st.strip)}`;
+    SadinView.renderSheetFilters.call(this);
     if (early) return SadinView.renderEarlyWarning.call(this, rows);
     if (st.view === 'flat') this.renderSadinFlat(rows);
     else this.renderSadinSheet(rows, st.subject !== 'all' || st.teacher !== 'all');
@@ -1425,7 +1694,7 @@
           </div>
         </div>
         <div class="weak-group-focus-actions">
-          <button type="button" class="btn btn-primary btn-sm" data-act="sadinCellSheet" data-class="all" data-subject="${E(selected.name)}" data-teacher="${E(hasTeacher ? g.teacher : '')}">פתח בסדין</button>
+          <button type="button" class="btn btn-primary btn-sm" data-act="sadinCellSheet" data-class="all" data-subject="${E(selected.name)}" data-teacher="${E(hasTeacher ? g.teacher : '')}" data-group-id="${E(g.groupId)}">פתח בסדין</button>
           <button type="button" class="btn btn-ghost btn-sm" data-act="sadinCellAlerts" data-class="all" data-subject="${E(selected.name)}" data-group-id="${E(g.groupId)}" data-group-label="${E(g.groupLabel)}" data-teachers="${teachersJson}" ${hasTeacher ? '' : 'disabled title="אין מורה מזוהה בקבוצה"'}>התראה למורה</button>
         </div>
       </article>`;
@@ -1774,14 +2043,18 @@
         <td class="sx-neg" style="${wStyle('negatives')}" title="${E(`${r.failing} נכשלים · ${missed} חסרים${uncertain ? ` · ${uncertain} ללא שיבוץ מאומת` : ''}`)}">${negBadges}</td>${cells}</tr>`;
     }).join('');
     const sort = this.state.sadinSort, sortKey = sort.key === 'class_name' ? 'homeroom' : sort.key;
-    const th = (key, label, cls = '', title = '') => {
+    const th = (key, label, cls = '', title = '', filterKind = '', subject = '') => {
       const active = sortKey === key;
-      return `<th class="${cls}" style="${wStyle(key)}" data-ck="${E(key)}" aria-sort="${active ? (sort.dir === 'desc' ? 'descending' : 'ascending') : 'none'}"><button type="button" class="sx-sort${active ? ' is-active' : ''}" data-act="sadinSort" data-key="${E(key)}" title="${E(title || `מיון לפי ${label}`)}"><span class="sx-label">${E(label)}</span><span class="sx-ind" aria-hidden="true">${active ? (sort.dir === 'desc' ? '▼' : '▲') : '⇅'}</span></button><span class="col-resizer" aria-hidden="true" title="גרור לשינוי רוחב עמודה (לחיצה כפולה להתאמה אוטומטית)"></span></th>`;
+      const st = this.state.sadin, filter = (st.columnFilters || {})[subject] || {};
+      const filtered = filterKind === 'subject' ? st.subject === subject || !!(filter.teacher || filter.groupId || (filter.status && filter.status !== 'all'))
+        : filterKind === 'avg' ? !!st.averageFilter && st.averageFilter !== 'all'
+        : filterKind === 'negatives' && st.strip !== 'all';
+      return `<th class="${cls}" style="${wStyle(key)}" data-ck="${E(key)}" aria-sort="${active ? (sort.dir === 'desc' ? 'descending' : 'ascending') : 'none'}"><div class="sd-column-heading"><button type="button" class="sx-sort${active ? ' is-active' : ''}" data-act="sadinSort" data-key="${E(key)}" title="${E(title || `מיון לפי ${label}`)}"><span class="sx-label">${E(label)}</span><span class="sx-ind" aria-hidden="true">${active ? (sort.dir === 'desc' ? '▼' : '▲') : '⇅'}</span></button>${filterKind ? filterButton(filterKind, subject, filtered, label) : ''}</div><span class="col-resizer" aria-hidden="true" title="גרור לשינוי רוחב עמודה (לחיצה כפולה להתאמה אוטומטית)"></span></th>`;
     };
     const keys = ['number', 'name', 'homeroom', 'avg', 'negatives', ...columns.map(colKey)];
     const width = keys.reduce((sum, k) => sum + widthOf(k), 0);
     setHtml('sadin-table', `<div class="sticky-scroll overscroll-contain"><table class="grid sadin-sheet" style="width:${width}px;min-width:100%"><colgroup>${keys.map(k => `<col style="width:${widthOf(k)}px">`).join('')}</colgroup>
-      <thead><tr><th class="sx-number" scope="col">#</th>${th('name', 'חניך', 'sx-name')}${th('homeroom', 'כיתה', 'sx-room')}${th('avg', 'ממוצע כללי', 'sx-avg')}${th('negatives', 'נכשלים / חסרים', 'sx-neg', 'מיון לפי מספר הנכשלים והחסרים')}${columns.map(c => th(colKey(c), c.header, 'sx-s', c.header)).join('')}</tr></thead>
+      <thead><tr><th class="sx-number" scope="col">#</th>${th('name', 'חניך', 'sx-name')}${th('homeroom', 'כיתה', 'sx-room')}${th('avg', 'ממוצע כללי', 'sx-avg', '', 'avg')}${th('negatives', 'נכשלים / חסרים', 'sx-neg', 'מיון לפי מספר הנכשלים והחסרים', 'negatives')}${columns.map(c => th(colKey(c), c.header, 'sx-s', c.header, c.kind === 'subject' ? 'subject' : '', c.name)).join('')}</tr></thead>
       <tbody>${body || `<tr><td colspan="${columns.length + 5}" class="text-center text-slate-700 py-8">אין חניכים בסינון הנוכחי</td></tr>`}</tbody></table></div>`);
     const table = $('sadin-table').querySelector('table.sadin-sheet'), number = table.querySelector('th.sx-number');
     const updateOffset = () => {
@@ -1865,10 +2138,22 @@
 
   renderSadinFlat(rows) {
     const prereqs = prerequisitesByGrade(rows.map(r => r.t));
+    const sort = this.state.sadinSort, flatSort = ['flatSubject', 'flatTeacher', 'flatEvents', 'flatAvg'].includes(sort.key);
+    const teacherOf = s => [...new Set(s.entries.map(e => e.teacher).filter(Boolean))].join(', ');
     /* חניך וכיתה מוצגים פעם אחת לכל חניך (rowspan על כל מקצועותיו); השורה האחרונה של כל חניך נושאת קו תחתון חזק לסימון הקבוצה */
-    const body = rows.filter(r => r.subjects.size).map(r => [...r.subjects.values()].map((s, i, all) => {
+    const groups = flatSort
+      ? rows.flatMap(r => [...r.subjects.values()].map(s => ({ r, subjects: [s] }))).sort((a, b) => {
+        const sa = a.subjects[0], sb = b.subjects[0];
+        const value = s => sort.key === 'flatSubject' ? s.name : sort.key === 'flatTeacher' ? teacherOf(s)
+          : sort.key === 'flatEvents' ? Store.weightedAverage(s.events).n : s.avg;
+        const va = value(sa), vb = value(sb);
+        if (va == null || vb == null) return va == null ? (vb == null ? natural(a.r.t.name, b.r.t.name) : 1) : -1;
+        return (sort.dir === 'desc' ? -1 : 1) * (typeof va === 'number' ? va - vb : natural(va, vb)) || natural(a.r.t.name, b.r.t.name);
+      })
+      : this.sadinSortRows(rows, []).filter(r => r.subjects.size).map(r => ({ r, subjects: [...r.subjects.values()] }));
+    const body = groups.map(({ r, subjects }) => subjects.map((s, i, all) => {
         const hasGroups = prereqs.get(r.t.gradeKey).hasGroups;
-        const teacher = [...new Set(s.entries.map(e => e.teacher).filter(Boolean))].join(', ');
+        const teacher = teacherOf(s);
         const n = Store.weightedAverage(s.events).n;
         const missed = confirmedMissed(s, hasGroups, r.t.tz);
         const last = i === all.length - 1;
@@ -1879,8 +2164,16 @@
         return `<tr>${who}
           <td class="fx-subj${end}">${E(s.name)}</td><td class="fx-teacher${end}" title="${E(teacher)}">${E(teacher || '—')}</td><td class="fx-n${end}">${n}</td><td class="fx-avg${end}"><button type="button" data-act="sadinPop" data-tip="${E(this.sadinTip(s, hasGroups, r.t.tz))}" aria-label="${E(`${s.name}: ${missed ? `${missed} אירועים שהוחמצו. ` : ''}הצגת פירוט הציונים`)}">${Config.withRulesForGrade(r.t.gradeKey, () => this.sadinScore(s.avg, missed > 0, isSocial(s.name), failingSubject(s)))}${missedLabel(missed)}</button></td></tr>`;
     }).join('')).join('');
+    const head = (key, label, filterKind = '') => {
+      const active = sort.key === key || (key === 'homeroom' && sort.key === 'class_name');
+      const filtered = filterKind === 'flatSubject' ? this.state.sadin.subject !== 'all'
+        : filterKind === 'flatTeacher' && this.state.sadin.teacher !== 'all';
+      return `<th aria-sort="${active ? (sort.dir === 'desc' ? 'descending' : 'ascending') : 'none'}"><div class="sd-column-heading">
+        <button type="button" class="sx-sort${active ? ' is-active' : ''}" data-act="sadinSort" data-key="${key}"><span class="sx-label">${E(label)}</span><span class="sx-ind" aria-hidden="true">${active ? (sort.dir === 'desc' ? '▼' : '▲') : '⇅'}</span></button>
+        ${filterKind ? filterButton(filterKind, '', filtered, label) : ''}</div></th>`;
+    };
     setHtml('sadin-table', `<table class="grid sadin-flat" style="width:745px"><colgroup><col style="width:165px"><col style="width:115px"><col style="width:135px"><col style="width:140px"><col style="width:80px"><col style="width:110px"></colgroup>
-      <thead><tr><th>חניך</th><th>כיתה</th><th>מקצוע</th><th>מורה</th><th>אירועים</th><th>ממוצע משוקלל</th></tr></thead><tbody>${body || '<tr><td colspan="6" class="text-center py-8">אין נתונים בסינון הנוכחי</td></tr>'}</tbody></table>`);
+      <thead><tr>${head('name', 'חניך')}${head('homeroom', 'כיתה')}${head('flatSubject', 'מקצוע', 'flatSubject')}${head('flatTeacher', 'מורה', 'flatTeacher')}${head('flatEvents', 'אירועים')}${head('flatAvg', 'ממוצע משוקלל')}</tr></thead><tbody>${body || '<tr><td colspan="6" class="text-center py-8">אין נתונים בסינון הנוכחי</td></tr>'}</tbody></table>`);
   },
 
   renderAlerts() {

@@ -367,6 +367,7 @@ const App = {
 
   showTab(name) {
     if (!TABS.includes(name)) return;
+    if (name !== 'sadin' || this.state.sadin.mode !== 'full') SadinView.closeColumnFilter.call(this);
     /* חלונית "מפת שיבוצים" שייכת למסך השיבוצים בלבד */
     if (name !== 'groups' && this.state.studentMapTz) GroupsView.closeStudentMap.call(this, false);
     /* יציאה מהכרטיס בדרך אחרת מהחזרה (למשל מהתפריט הצדדי) מבטלת את הקשר המקור */
@@ -616,7 +617,9 @@ const App = {
     if (['overview', 'groups', 'bagrut', 'sheet', 'weakness'].includes(current)) {
       this._screenFilters[current] = {
         filters: { ...this.state.filters }, selectedSearchTz: this.state.selectedSearchTz,
-        subject: this.state.sadin.subject, teacher: this.state.sadin.teacher, strip: this.state.sadin.strip
+        subject: this.state.sadin.subject, teacher: this.state.sadin.teacher, strip: this.state.sadin.strip,
+        groupId: this.state.sadin.groupId || '', columnFilters: JSON.parse(JSON.stringify(this.state.sadin.columnFilters || {})),
+        averageFilter: this.state.sadin.averageFilter || 'all'
       };
     }
   },
@@ -628,7 +631,8 @@ const App = {
     this.state.filters = saved ? { ...saved.filters } : { grade: key === 'bagrut' ? 'יב' : 'all', cls: 'all', track: 'all', q: '' };
     this.state.selectedSearchTz = saved ? saved.selectedSearchTz : null;
     if (key === 'sheet' || key === 'weakness') {
-      Object.assign(this.state.sadin, { subject: saved ? saved.subject : 'all', teacher: saved ? saved.teacher : 'all', strip: saved ? saved.strip : 'all' });
+      Object.assign(this.state.sadin, { subject: saved ? saved.subject : 'all', teacher: saved ? saved.teacher : 'all', strip: saved ? saved.strip : 'all',
+        groupId: saved ? saved.groupId || '' : '', columnFilters: saved ? saved.columnFilters || {} : {}, averageFilter: saved ? saved.averageFilter || 'all' : 'all' });
     }
     this.state.bagrutScope = this.scopeOfGrade(this.state.filters.grade);
     this.state.bagrutScopeSet = true;
@@ -694,7 +698,7 @@ const App = {
     clearTimeout(this._searchTimer);
     this.state.selectedSearchTz = null;
     this.state.filters = { grade: keepGrade12 ? 'יב' : 'all', cls: 'all', track: 'all', q: '' };
-    if (this.state.tab === 'sadin') Object.assign(this.state.sadin, { subject: 'all', teacher: 'all', strip: 'all' });
+    if (this.state.tab === 'sadin') Object.assign(this.state.sadin, { subject: 'all', teacher: 'all', strip: 'all', groupId: '', columnFilters: {}, averageFilter: 'all' });
     this.state.bagrutScope = keepGrade12 ? '12' : 'all';
     this.state.bagrutScopeSet = true;
     this.hideSuggestions();
@@ -1519,6 +1523,10 @@ const App = {
     sadinSelectCell(el) { return SadinView.selectWeakness.call(this, el); },
     sadinCellEligibility(el) { return SadinView.openWeaknessEligibility.call(this, el); },
     sadinCellSheet(el) { return SadinView.openWeaknessSheet.call(this, el); },
+    sadinColumnFilter(el, e) { return SadinView.openColumnFilter.call(this, el, e); },
+    sadinRemoveFilter(el) { return SadinView.removeSheetFilter.call(this, el); },
+    sadinClearAll() { return SadinView.clearSheetFilters.call(this); },
+    sadinFlagFilter(el) { return SadinView.flagFilter.call(this, el); },
     sadinCellAlerts(el) { return SadinView.openWeaknessAlerts.call(this, el); },
     generateAlerts() { this.generateAlerts(); },
     sadinPop(el) {
@@ -1568,7 +1576,7 @@ const App = {
       }
       if (go === 'sadin') {
         Object.assign(this.state.sadin, {
-          strip: strip || 'all', mode: !strip || strip === 'all' ? 'early' : 'full',
+          strip: strip || 'all', mode: !strip || strip === 'all' ? 'early' : 'full', groupId: '', columnFilters: {}, averageFilter: 'all',
           subject: 'all', teacher: 'all', weakLens: 'classes', weakClassKey: '', weakSubjectKey: '',
           weakSubjectKind: 'all', weakStudentFilter: 'all', weakStudentTz: null
         });
