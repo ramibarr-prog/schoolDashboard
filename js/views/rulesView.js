@@ -395,7 +395,7 @@
       const rep = this.rosterReport;
       const organizeLabel = unmatchedCount
         ? `ארגון כיתות אם · ${unmatchedCount} חניכי רפאים לבדיקה`
-        : mismatchCount ? `ארגון כיתות אם · ${mismatchCount} פערי קבצים` : 'ארגון כיתות אם';
+        : mismatchCount ? `ארגון כיתות אם · ${mismatchCount} סתירות שיוך` : 'ארגון כיתות אם';
       html = `<div class="font-medium mb-1">${roster.length} חניכים פעילים · ${classes.length} כיתות אם${activeGhosts.length ? ` (${activeGhosts.length} רפאים)` : ''}</div>
         ${rep ? `<div class="text-xs text-slate-500">נקלטו ${rep.sheets.length} גיליונות${rep.skipped ? ` · ${rep.skipped} שורות דולגו` : ''}${rep.duplicates ? ` · ${rep.duplicates} כפילויות אוחדו` : ''}${rep.ignored ? ` · ${rep.ignored} חניכי ז'-ט' לא נקלטו` : ''}</div>
           ${rep.reconciliation ? `<div class="text-xs text-slate-500">${E(rep.reconciliation)}</div>` : ''}
@@ -688,13 +688,13 @@
       const name = (r ? `${r.firstName} ${r.lastName}`.trim() : o.name) || o.tz;
       const original = r ? this.rawLabel(r) : '— (לא במצבת)';
       const changed = o.homeroom ? (r ? this.effLabel(r) : o.homeroom) : o.grade ? `שכבה ${Util.gl(o.grade)}` : '';
-      const placement = o.unassigned && !o.hidden ? 'לא במצבת · ממתין לשיוך בבנק' : `${E(original)}${changed ? ` ← ${E(changed)}` : o.hidden ? '' : ' ← ללא שינוי'}${o.hidden ? ' ← מוסתר' : ''}`;
+      const placement = `${E(original)}${changed ? ` ← ${E(changed)}` : o.hidden ? '' : ' ← ללא שינוי'}${o.hidden ? ' ← מוסתר' : ''}`;
       const track = r ? Config.trackFor(o.tz, r.rawTrack || r.track, r.homeroom) : o.track || '—';
       const tone = o.hidden ? 'is-hidden' : track !== 'רגילה' && track !== '—' ? 'is-adjusted' : '';
       const status = o.hidden ? 'עזב / מוסתר' : track;
       return `<tr><td class="text-right"><button type="button" class="sd-ov-edit" data-ov-edit="${E(o.tz)}"><strong>${E(name)}</strong><span class="block font-mono text-xs" dir="ltr">${E(o.tz)}</span></button></td>
         <td class="text-right">${placement}</td><td class="text-right"><span class="sd-ov-badge ${tone}">${E(status)}</span></td>
-        <td class="text-right">${E(o.note || '—')}</td><td class="text-right"><button type="button" class="btn btn-ghost btn-sm" data-act="ovRemove" data-tz="${E(o.tz)}">${o.unassigned ? 'מחק מהבנק' : 'בטל דריסה'}</button></td></tr>`;
+        <td class="text-right">${E(o.note || '—')}</td><td class="text-right"><button type="button" class="btn btn-ghost btn-sm" data-act="ovRemove" data-tz="${E(o.tz)}">בטל דריסה</button></td></tr>`;
     }).join('');
     setHtml('ovTable', `<table class="grid w-full"><thead><tr><th class="text-right">חניך</th><th class="text-right">שיוך מקורי ← שיוך חדש</th><th class="text-right">מסלול</th><th class="text-right">הערה</th><th class="text-right">פעולה</th></tr></thead>
       <tbody>${rows || '<tr><td colspan="5" class="text-center text-slate-400 py-6">אין דריסות להצגה</td></tr>'}</tbody></table>`);
@@ -854,41 +854,39 @@
       const homeroom = r.hidden ? (r.homeroom || r.rawHomeroom || '') : r.homeroom;
       const hasMismatch = !r.hidden && mismatchByTz.has(r.tz);
       const isPulled = !r.hidden && pulled.has(r.tz);
-      const pending = isPulled;
+      const pending = !r.hidden && (hasMismatch || isPulled);
       let rosterText = r.rawHomeroom || r.homeroom || '—', rosterTone = '';
       if (r.hidden) { rosterText = `מוסתר${r.rawHomeroom ? ` (${r.rawHomeroom})` : ''}`; rosterTone = 'is-hidden'; }
       else if (isPulled) { rosterText = `נשלף מ-${r.homeroom}`; rosterTone = 'is-ghost'; }
-      else if (isManual) { rosterText = `שיוך ידני · ${Config.classFullLabel(r.homeroom)}`; rosterTone = 'is-moved'; }
+      else if (hasMismatch) { rosterText = `סתירה · ${r.homeroom}`; rosterTone = 'is-ghost'; }
+      else if (isManual) { rosterText = `רפאים · ${r.homeroom}`; rosterTone = 'is-ghost'; }
       else if (r.rawHomeroom && r.homeroom !== r.rawHomeroom) { rosterText = `${r.rawHomeroom} ← ${r.homeroom}`; rosterTone = 'is-moved'; }
       else if (r.override && r.override.track) { rosterText = `${r.homeroom} · ${r.track}`; rosterTone = 'is-moved'; }
-      rows.push({ tz: r.tz, name, grade, homeroom, rawHomeroom: r.rawHomeroom || '', kind, pending, isPulled, mismatch: hasMismatch ? mismatchByTz.get(r.tz) : null, rosterText, rosterTone, sources: [], rec: r });
+      rows.push({ tz: r.tz, name, grade, homeroom, rawHomeroom: r.rawHomeroom || '', kind, pending, rosterText, rosterTone, sources: [], rec: r });
     });
     const unmatched = GroupAnalyzer.unmatchedIds();
     unmatched.forEach(u => {
       if (known.has(u.tz)) return;
       known.add(u.tz);
-      const ov = Config.getRosterOverrides()[u.tz];
       rows.push({
-        tz: u.tz, name: (ov && ov.name) || u.name || u.tz, grade: gradeHintByTz.get(u.tz) || '', homeroom: '', rawHomeroom: '',
+        tz: u.tz, name: u.name || u.tz, grade: gradeHintByTz.get(u.tz) || '', homeroom: '', rawHomeroom: '',
         kind: 'unmatched', pending: true, rosterText: 'לא במצבת', rosterTone: 'is-ghost', sources: u.sources || [], rec: null
       });
     });
     Object.values(Config.getRosterOverrides()).forEach(o => {
       if (known.has(o.tz)) return;
       known.add(o.tz);
-      const unassigned = o.unassigned && !o.hidden;
       rows.push({
         tz: o.tz, name: o.name || o.tz, grade: o.grade || gradeHintByTz.get(o.tz) || '', homeroom: o.homeroom || '', rawHomeroom: '',
-        kind: o.hidden ? 'hidden' : unassigned ? 'unmatched' : 'manual', pending: !!unassigned, rosterText: o.hidden ? 'מוסתר' : unassigned ? 'לא במצבת' : (o.homeroom || 'ידני'),
+        kind: o.hidden ? 'hidden' : 'manual', pending: false, rosterText: o.hidden ? 'מוסתר' : (o.homeroom || 'ידני'),
         rosterTone: o.hidden ? 'is-hidden' : 'is-ghost', sources: [], rec: null
       });
     });
     const counts = {
       pending: rows.filter(r => r.pending).length,
       all: rows.filter(r => r.kind !== 'hidden').length,
-      ghosts: rows.filter(r => r.kind === 'unmatched').length,
-      unmatched: rows.filter(r => r.kind === 'unmatched').length,
-      mismatches: rows.filter(r => r.mismatch).length,
+      ghosts: rows.filter(r => r.kind === 'unmatched' || r.kind === 'manual').length,
+      unmatched: unmatched.length,
       overridden: rows.filter(r => r.kind === 'overridden' || r.kind === 'manual').length,
       hidden: rows.filter(r => r.kind === 'hidden').length
     };
@@ -896,14 +894,13 @@
   },
 
   hrFilteredBankRows(model) {
-    const filter = ['pending', 'all', 'ghosts', 'mismatches', 'overridden', 'hidden'].includes(this.state.hrBankFilter) ? this.state.hrBankFilter : 'pending';
+    const filter = ['pending', 'all', 'ghosts', 'overridden', 'hidden'].includes(this.state.hrBankFilter) ? this.state.hrBankFilter : 'pending';
     this.state.hrBankFilter = filter;
     const q = Util.norm(this.state.hrBankSearch || '').toLocaleLowerCase();
     const list = model.rows.filter(r => {
       if (filter === 'pending' && !r.pending) return false;
       if (filter === 'all' && r.kind === 'hidden') return false;
-      if (filter === 'ghosts' && r.kind !== 'unmatched') return false;
-      if (filter === 'mismatches' && !r.mismatch) return false;
+      if (filter === 'ghosts' && r.kind !== 'unmatched' && r.kind !== 'manual') return false;
       if (filter === 'overridden' && r.kind !== 'overridden' && r.kind !== 'manual') return false;
       if (filter === 'hidden' && r.kind !== 'hidden') return false;
       if (!q) return true;
@@ -973,6 +970,10 @@
       if (!byClass.has(r.homeroom)) byClass.set(r.homeroom, []);
       byClass.get(r.homeroom).push(r);
     });
+    const mismatchesByClass = new Map();
+    Config.detectRosterMismatches().forEach(m => {
+      if (m.homeroom) mismatchesByClass.set(m.homeroom, (mismatchesByClass.get(m.homeroom) || 0) + 1);
+    });
     const allClasses = Config.allHomeroomClasses({ includeDormant: true });
     /* סדר שכבות אנכי קבוע: י' למעלה (טורקיז-אקליפטוס), י"א באמצע (דבש-חול חמים), י"ב למטה (ירוק מרווה) */
     const extraGrades = [...new Set(allClasses.map(c => Util.parseClass('', c).gradeKey).filter(g => g && !Util.GRADE_KEYS.includes(g)))];
@@ -987,7 +988,7 @@
         const members = byClass.get(c) || [];
         const isGhost = Config.isGhostClass(c);
         const isDormant = Config.isDormantGhostClass(c);
-        const isReview = Config.isClassReview(c);
+        const isReview = Config.isClassReview(c) || (mismatchesByClass.get(c) || 0) > 0;
         const isSpec = Config.isSpecialEdClass(c);
         const nick = rawClassNames[c] || Config.nickname(c);
         const selected = this.state.hrOpenClass === c;
@@ -1038,7 +1039,6 @@
     }
     const pills = [
       ['ghosts', `לא במצבת (${model.counts.ghosts})`, model.counts.unmatched > 0],
-      ...(model.counts.mismatches ? [['mismatches', `פערי קבצים (${model.counts.mismatches})`, false]] : []),
       ['overridden', `התאמות (${model.counts.overridden})`, false],
       ['hidden', `מוסתרים (${model.counts.hidden})`, false]
     ];
@@ -1098,19 +1098,14 @@
       const checked = sel.has(r.tz);
       const subParts = [r.tz];
       if (r.sources && r.sources.length) subParts.push(r.sources.join(', '));
-      const mismatchDetails = this.state.hrBankFilter === 'mismatches' && r.mismatch
-        ? `<span class="hr-stu-sub" dir="rtl">${E(r.mismatch.sources.map(s => `${s.source === 'groups' ? 'קבוצות' : 'בגרות'}: ${s.homeroom || `שכבה ${Util.gl(s.grade)}`}`).join(' · '))}</span>` : '';
       const restoreBtn = r.kind === 'hidden'
         ? ` <button type="button" class="underline text-xs text-[#355747] mr-1" data-act="hrRestoreStudent" data-tz="${E(r.tz)}">שחזר</button>`
         : '';
-      const pulledTitle = r.isPulled ? ' title="נשלף זמנית להעברה; החניך עדיין משויך לכיתתו עד להעברה"' : '';
-      const cancelPull = r.isPulled
-        ? ` <button type="button" class="hr-cancel-pull" data-act="hrCancelPull" data-tz="${E(r.tz)}" aria-label="${E(`ביטול שליפת ${r.name}`)}">בטל</button>` : '';
       return `<tr draggable="true" data-drag-tz="${E(r.tz)}" class="${checked ? 'is-checked' : ''}">
         <td class="hr-chk-col"><input type="checkbox" data-hr-check="${E(r.tz)}" ${checked ? 'checked' : ''} aria-label="${E(`בחירת ${r.name}`)}"></td>
-        <td><span class="hr-stu-name">${E(r.name)}</span><span class="hr-stu-sub" dir="ltr">${E(subParts.join(' · '))}</span>${mismatchDetails}</td>
+        <td><span class="hr-stu-name">${E(r.name)}</span><span class="hr-stu-sub" dir="ltr">${E(subParts.join(' · '))}</span></td>
         <td>${E(r.grade ? Util.gl(r.grade) : '—')}</td>
-        <td><span class="hr-roster-tag ${r.rosterTone}"${pulledTitle}>${E(r.rosterText)}</span>${cancelPull}${restoreBtn}</td>
+        <td><span class="hr-roster-tag ${r.rosterTone}">${E(r.rosterText)}</span>${restoreBtn}</td>
       </tr>`;
     }).join('');
     const emptyMsg = this.state.hrBankFilter === 'pending' && !(this.state.hrBankSearch || '').trim()
@@ -1200,9 +1195,7 @@
         ? '<span class="hr-status is-ghost">רפאים</span>'
         : moved ? `<span class="hr-status is-warn" title="${E(`במצבת המקורית: ${r.rawHomeroom}`)}">מ-${E(r.rawHomeroom)}</span>` : '';
       const undo = (r.override && (r.override.homeroom || r.override.grade || r.manual || r.added))
-        ? r.manual || r.added
-          ? `<button type="button" class="hr-pop-action" data-act="ovRemove" data-return-bank="1" data-tz="${E(r.tz)}" aria-label="${E(`הסר שיוך של ${name} והחזר לבנק`)}">הסר שיוך</button>`
-          : `<button type="button" class="hr-pop-action" data-act="ovRemove" data-tz="${E(r.tz)}" title="החזרה לכיתה שבמצבת" aria-label="${E(`החזר את ${name} לכיתה שבמצבת`)}">↩</button>`
+        ? `<button type="button" class="text-xs text-slate-500 hover:text-[#355747] px-1" data-act="ovRemove" data-tz="${E(r.tz)}" title="${r.manual || r.added ? 'הסרת חניך ידני' : 'החזרה לכיתה שבמצבת'}">↩</button>`
         : '';
       return `<li class="hr-pop-row" draggable="true" data-drag-tz="${E(r.tz)}">
         <div class="flex items-center gap-2 min-w-0">
@@ -1212,9 +1205,9 @@
             <span class="text-[11px] text-slate-500 font-mono" dir="ltr">${E(r.tz)}</span>
           </div>
         </div>
-        <div class="flex flex-wrap items-center justify-end gap-1">
+        <div class="flex items-center gap-1 shrink-0">
           ${badge}${undo}
-          <button type="button" class="hr-pop-action" data-act="hrHideStudent" data-tz="${E(r.tz)}" aria-label="${E(`העבר את ${name} לעזב / מוסתר`)}">עזב / מוסתר</button>
+          <button type="button" class="text-xs text-slate-400 hover:text-[#C86432] px-1" data-act="hrHideStudent" data-tz="${E(r.tz)}" title="סמן כעזב / מוסתר">עזב</button>
         </div>
       </li>`;
     }).join('');
@@ -1402,11 +1395,11 @@
     if (!tz) return;
     const rawRow = (Config.getRosterEntry()?.data || []).find(r => r.tz === tz && !Util.isJunior(r.grade));
     const ov = Config.getRosterOverrides()[tz];
-    if (rawRow || (ov && ((ov.grade && ov.homeroom) || ov.unassigned))) {
+    if (rawRow || (ov && ov.grade && ov.homeroom)) {
       const res = Config.setRosterOverride(tz, { hidden: false });
       if (res.ok === false) return this.toast(res.error || 'שחזור החניך נכשל', 'error');
       this.afterDataChange();
-      this.toast(ov && ov.unassigned ? 'החניך שוחזר לבנק כלא במצבת' : 'החניך שוחזר למערכת', 'ok');
+      this.toast('החניך שוחזר למערכת', 'ok');
       return;
     }
     const classes = Config.allHomeroomClasses({ includeDormant: true });
@@ -1432,13 +1425,6 @@
     this.state.hrBankShowAll = false;
     RulesView.renderHomeroomBankControls.call(this);
     RulesView.renderHomeroomBankTable.call(this);
-  },
-
-  hrCancelPull(el) {
-    const tz = Util.normId(el.dataset.tz);
-    RulesView.hrPulledSet.call(this).delete(tz);
-    RulesView.hrSelectedSet.call(this).delete(tz);
-    RulesView.renderHomeroomWorkspace.call(this);
   },
 
   hrBankSort(el) {
@@ -1523,74 +1509,12 @@
       </section>
       <section class="card p-4 space-y-3">
         <h3 class="font-semibold">שיתוף עם הצוות</h3>
-        <p class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800">הקישור מכיל את כתובת השרת בלבד ללא סודות, ומזהה לקוח Google אם הוגדר מזהה שונה מברירת המחדל. הוא תומך רק בכתובות Google Apps Script ודורש אישור מפורש של הכתובת לפני שמירתה. ודאו עם מנהל המערכת שהכתובת נכונה; עצם היותה ב-Google אינו מעיד שהיא מהימנה. להצטרפות נדרשים חשבון Google מורשה ברשימת הצוות וקוד בית-הספר בנפרד.</p>
+        <p class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800">הקישור מכיל את כתובת השרת בלבד ללא סודות, ומזהה לקוח Google אם הוגדר מזהה שונה מברירת המחדל. להצטרפות נדרשים חשבון Google מורשה ברשימת הצוות וקוד בית-הספר בנפרד.</p>
         <button type="button" class="btn btn-ghost btn-sm" data-act="cloudJoinLink">העתקת קישור הצטרפות לצוות</button>
-        <p id="cloudAdminUpgrade" class="text-xs text-amber-700" hidden>שרת הענן אינו תומך בניהול צוות מהדשבורד. יש לעדכן את פריסת Apps Script.</p>
-        <div id="cloudTeamAdmin"></div>
       </section>`;
     this.renderCloudAuth();
-    RulesView.renderCloudTeam.call(this);
     renderCloudSummary(cloud);
     renderCloudLog();
-  },
-
-  renderCloudTeam() {
-    const host = $('cloudTeamAdmin'), notice = $('cloudAdminUpgrade'), cloud = this.cloudService();
-    if (notice) notice.hidden = !cloud.configured() || cloud._adminCapability !== false;
-    if (!host) return;
-    if (!cloud.isCloudAdmin()) { host.replaceChildren(); delete host.dataset.revision; return; }
-    if (host.dataset.revision === String(cloud._settingsRevision)) return;
-    host.dataset.revision = String(cloud._settingsRevision);
-    host.innerHTML = `<section class="cloud-team">
-      <h4 class="font-semibold">ניהול צוות מורשה</h4>
-      <label for="cloudTeamInput">הוספת כתובות אימייל (מופרדות בפסיק או בשורה חדשה)</label>
-      <div class="cloud-team-add"><textarea id="cloudTeamInput" class="inp" dir="ltr" rows="2"></textarea>
-        <button type="button" class="btn btn-primary btn-sm" data-team-add>הוסף לרשימה</button></div>
-      <p class="cloud-team-message" role="status" aria-live="polite"></p>
-      <div class="cloud-team-list"></div>
-    </section>`;
-    const message = host.querySelector('.cloud-team-message'), list = host.querySelector('.cloud-team-list');
-    const input = host.querySelector('#cloudTeamInput'), addButton = host.querySelector('[data-team-add]');
-    const identity = cloud.identity(), settingsRevision = cloud._settingsRevision;
-    const current = () => host.isConnected && host.contains(list) && cloud.isCloudAdmin() &&
-      cloud.identity() === identity && cloud._settingsRevision === settingsRevision;
-    const renderList = result => {
-      const emails = [...result.emails].sort(), admins = new Set(result.admins);
-      list.innerHTML = `<div class="cloud-team-count">${emails.length} מורשים</div><ul>${emails.map(email =>
-        `<li><span><bdi>${E(email)}</bdi>${admins.has(email) ? ' <span class="cloud-team-admin-badge">מנהל</span>' : ''}</span>
-        <button type="button" class="btn btn-ghost btn-sm" data-team-remove="${E(email)}" ${email === identity.email.trim().toLowerCase() ? 'disabled title="לא ניתן להסיר את החשבון המחובר"' : ''}>הסר</button></li>`).join('')}</ul>`;
-    };
-    const run = async (operation, success) => {
-      addButton.disabled = true;
-      list.querySelectorAll('button').forEach(button => { button.disabled = true; });
-      message.textContent = 'טוען...';
-      try {
-        const result = await operation();
-        if (!current()) return;
-        renderList(result);
-        if (success) success();
-        message.textContent = '';
-      } catch (e) {
-        if (current()) message.textContent = e.message || 'ניהול הצוות נכשל';
-        else if (host.isConnected && !cloud.isCloudAdmin() && cloud.identity() === identity && cloud._settingsRevision === settingsRevision)
-          this.toast(e.message || 'ניהול הצוות נכשל', 'error');
-      } finally {
-        if (current()) {
-          addButton.disabled = false;
-          list.querySelectorAll('[data-team-remove]').forEach(button => {
-            button.disabled = button.dataset.teamRemove === identity.email.trim().toLowerCase();
-          });
-        }
-      }
-    };
-    addButton.addEventListener('click', () => run(() => cloud.addAllowedEmails(input.value), () => { input.value = ''; }));
-    list.addEventListener('click', e => {
-      const button = e.target.closest('[data-team-remove]');
-      if (!button || button.disabled || !this.confirmAction(`להסיר את ${button.dataset.teamRemove} מרשימת הצוות?`)) return;
-      run(() => cloud.removeAllowedEmail(button.dataset.teamRemove));
-    });
-    if (this.state.settingsView === 'system') run(() => cloud.listAllowedEmails());
-    else delete host.dataset.revision;
   },
 
   renderCloudAuth() {
@@ -1903,16 +1827,7 @@
     if (res.ok === false) return this.toast(res.error, 'error');
     this.afterRulesEdit(res);
   },
-  settingsView(el) {
-    const previous = this.state.settingsView;
-    this.state.settingsView = el.dataset.view;
-    this.renderSettingsNav();
-    if (el.dataset.view === 'system') {
-      const host = $('cloudTeamAdmin');
-      if (host && previous !== 'system') delete host.dataset.revision;
-      RulesView.renderCloudTeam.call(this);
-    }
-  },
+  settingsView(el) { this.state.settingsView = el.dataset.view; this.renderSettingsNav(); },
   ovPick(el) { this.ovSelect(el.dataset.tz); this.ovCloseResults(); },
   ovSave() {
     const tz = this.ovTz;
@@ -1933,20 +1848,14 @@
   },
   classRoster(el) { this.openClassRoster(el.dataset.class); },
   ovRemove(el) {
-    const ov = Config.getRosterOverrides()[el.dataset.tz];
-    const returnToBank = el.dataset.returnBank === '1' || !!(ov && ov.manual && ov.homeroom);
-    if (ov && ov.unassigned && !this.confirmAction('למחוק את החניך מהבנק? אם אינו מופיע בקובץ מקור, לא ניתן יהיה לשחזרו.')) return;
-    const res = returnToBank
-      ? Config.setRosterOverride(el.dataset.tz, { grade: '', homeroom: '', hidden: false, manual: true, unassigned: true })
-      : Config.removeRosterOverride(el.dataset.tz);
+    const res = Config.removeRosterOverride(el.dataset.tz);
     if (res.ok === false) return this.toast(res.error || 'ביטול הדריסה נכשל', 'error');
-    RulesView.hrPulledSet.call(this).delete(Util.normId(el.dataset.tz));
-    this.toast(returnToBank ? 'השיוך הוסר והחניך חזר לבנק כלא במצבת' : ov && ov.unassigned ? 'החניך הוסר מהבנק' : 'הדריסה בוטלה – חזר השיוך שבקובץ', 'ok');
+    this.toast('הדריסה בוטלה – חזר השיוך שבקובץ', 'ok');
     this.afterDataChange();
   },
   ovClearAll() {
     const count = Object.keys(Config.getRosterOverrides()).length;
-    if (!count || !this.confirmAction(`לבטל את כל ${count} דריסות השיוך הפעילות? חניכים ידניים ללא כיתה וללא קובץ מקור יימחקו גם מהבנק.`)) return;
+    if (!count || !this.confirmAction(`לבטל את כל ${count} דריסות השיוך הפעילות?`)) return;
     const res = Config.clearRosterOverrides();
     if (res.ok === false) return this.toast(res.error || 'ביטול הדריסות נכשל', 'error');
     this.toast('כל הדריסות בוטלו – חזרו השיוכים שבקובץ', 'ok');

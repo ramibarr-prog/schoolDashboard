@@ -682,51 +682,6 @@ window.fetch = (input, options) => {
         check(!Config.isSpecialEdClass('יא5') && Config.trackFor(T(2), 'רגילה', 'יא5') === 'רגילה', 'Card toggle can restore the class track');
         app.acts.hrOpenClass.call(app, pebble);
         check(!$id('hrClassPopover').classList.contains('hidden') && $id('hrClassPopover').querySelectorAll('[data-drag-tz]').length === 3, 'Clicking class opens floating popover with draggable students');
-        app.acts.hrBankFilter.call(app, { dataset: { filter: 'ghosts' } });
-        check(!$id('hrBankTableWrap').textContent.includes(T(91)) && !$id('hrBankTableWrap').textContent.includes(T(92)), 'Assigned manual students no longer appear in not-in-roster bank');
-        app.acts.hrBankFilter.call(app, { dataset: { filter: 'overridden' } });
-        check($id('hrBankTableWrap').textContent.includes(T(91)) && $id('hrBankTableWrap').textContent.includes('אורגנית'), 'Adjustments bank identifies the assigned class by name');
-        const row91 = $id('hrClassPopover').querySelector(`[data-drag-tz="${T(91)}"]`);
-        check(row91 && row91.textContent.includes('הסר שיוך') && row91.textContent.includes('עזב / מוסתר'), 'Class popover shows explicit unassign and hide actions');
-        app.acts.hrHideStudent.call(app, row91.querySelector('[data-act="hrHideStudent"]'));
-        app.renderHomeroomWorkspace();
-        check(Config.hiddenIds().has(T(91)) && !Store.trainees.has(T(91)), 'Popover hide action removes the student from the active Store');
-        app.acts.hrBankFilter.call(app, { dataset: { filter: 'hidden' } });
-        check($id('hrBankTableWrap').textContent.includes(T(91)), 'Popover hide action moves the student into the hidden bank');
-        app.acts.hrRestoreStudent.call(app, { dataset: { tz: T(91) } });
-        app.renderHomeroomWorkspace();
-        check(Store.trainees.get(T(91)).classKey === 'יא5', 'Restoring a hidden assigned student retains the class');
-        const writeBeforeFailure = Config._write;
-        try {
-          Config._write = () => ({ ok: false, error: 'test save failure' });
-          app.acts.ovRemove.call(app, $id('hrClassPopover').querySelector(`[data-act="ovRemove"][data-tz="${T(91)}"]`));
-          check(Config.getRosterOverrides()[T(91)].homeroom === 'יא5' && Store.trainees.has(T(91)), 'Failed unassignment leaves the saved placement and Store intact');
-        } finally { Config._write = writeBeforeFailure; }
-        for (const id of [T(91), T(92)]) {
-          const button = $id('hrClassPopover').querySelector(`[data-act="ovRemove"][data-tz="${id}"]`);
-          check(!!button, `Unassign action exists for ${id}`);
-          app.acts.ovRemove.call(app, button);
-          app.renderHomeroomWorkspace();
-          check(!Store.trainees.has(id) && Config.getRosterOverrides()[id].unassigned, `Unassign ${id} preserves a pending record without an active Store student`);
-        }
-        app.acts.hrBankFilter.call(app, { dataset: { filter: 'ghosts' } });
-        check($id('hrBankTableWrap').textContent.includes(T(91)) && $id('hrBankTableWrap').textContent.includes(T(92)), 'Unassigned sourced and standalone students return to the not-in-roster bank');
-        check($id('hrBankTableWrap').textContent.includes('חניך רפאים שני'), 'Standalone student retains their name');
-        check(RulesView.hrApplyBatchAssign.call(app, [T(92)], '__hide__'), 'Unassigned standalone student can be hidden');
-        app.renderHomeroomWorkspace();
-        check(Config.hiddenIds().has(T(92)) && !Store.trainees.has(T(92)), 'Unassigned hidden student stays outside Store');
-        app.acts.hrRestoreStudent.call(app, { dataset: { tz: T(92) } });
-        app.renderHomeroomWorkspace();
-        check(!Config.hiddenIds().has(T(92)) && $id('hrBankTableWrap').textContent.includes(T(92)), 'Restoring an unassigned student returns them to the bank');
-        const backup = JSON.stringify({ rosterOverrides: Config.getRosterOverrides() });
-        await Config.importJSON(backup);
-        check(Config.getRosterOverrides()[T(92)].unassigned && Config.getRosterOverrides()[T(92)].name === 'חניך רפאים שני', 'Backup import retains standalone unassigned students');
-        app.afterDataChange();
-        app.renderHomeroomWorkspace();
-        check(RulesView.hrApplyBatchAssign.call(app, [T(91), T(92)], 'יא5'), 'Returned students can be reassigned');
-        app.renderHomeroomWorkspace();
-        check(!Config.getRosterOverrides()[T(92)].unassigned && Store.trainees.get(T(92)).classKey === 'יא5', 'Reassignment clears the pending marker and restores the student to Store');
-        app.acts.hrBankFilter.call(app, { dataset: { filter: 'all' } });
         app.acts.hrCloseClass.call(app);
         check($id('hrClassPopover').classList.contains('hidden'), 'Closing class popover hides it');
         const headers = [...document.querySelectorAll('#hrBankTableWrap thead th[data-act="hrBankSort"]')];
@@ -766,67 +721,6 @@ window.fetch = (input, options) => {
         app.renderHomeroomWorkspace();
         check(!!document.querySelector('#hrLanesHost .hr-pebble[data-class="י3"]'), 'Dormant empty ghost class remains visible in Homeroom Organization for clean deletion');
         check(Config.removeGhostClass('י3').ok && !Config.isGhostClass('י3'), 'Empty ghost class deleted cleanly');
-      });
-
-      await part('Homeroom file differences stay separate from the pending queue and manual review', async () => {
-        resetConfig();
-        const app = newApp();
-        world({
-          roster: [stu(1, 'יב', 'יב5'), stu(2, 'יב', 'יב5'), stu(3, 'יב', 'יב5')],
-          groups: groupRows([
-            { tz: T(1), grade: 'יב', cls: 6, gid: 'מקצוע יב6 מורה בדיקה [9001]' },
-            { tz: T(91), grade: 'יב', cls: 6, gid: 'מקצוע יב6 מורה בדיקה [9001]' }
-          ]),
-          bagrut: bagrutRows([1, 2, 3].map(n => ({ tz: T(n), code: '22283', final: 70 })))
-            .map((row, i) => ({ ...row, gradeKey: i ? 'יא' : 'יב', classKey: i ? 'יא6' : 'יב6' }))
-        });
-        check(Config.setRosterOverride(T(3), { hidden: true }).ok, 'Hidden student excluded from file differences');
-        check(Config.setRosterOverride(T(92), { manual: true, unassigned: true, name: 'ללא כיתה' }).ok, 'Standalone unassigned student created');
-        Store.refresh();
-        app.renderHomeroomWorkspace();
-        same(Config.detectRosterMismatches().map(m => m.tz).sort(), [T(1), T(2)], 'Engine still reports both file differences');
-        let model = RulesView.hrBankModel.call(app);
-        same([model.counts.pending, model.counts.mismatches], [2, 2], 'Pending includes only unmatched and unassigned; differences are deduplicated');
-        const pill = $id('hrBankPills').querySelector('[data-filter="mismatches"]');
-        check(pill && pill.textContent.includes('(2)') && !pill.classList.contains('has-alert'), 'File differences pill is neutral and counted by student');
-        let card = document.querySelector('#hrLanesHost [data-class="יב5"]');
-        check(card && card.textContent.includes('תקין') && !card.textContent.includes('לתיקון'), 'File differences do not mark the class for review');
-        check(Config.setClassReview('יב5', true).ok, 'Manual class review enabled');
-        app.renderHomeroomWorkspace();
-        card = document.querySelector('#hrLanesHost [data-class="יב5"]');
-        check(card.textContent.includes('לתיקון'), 'Manual review still marks the class');
-        check(Config.setClassReview('יב5', false).ok, 'Manual class review cleared');
-        app.renderHomeroomWorkspace();
-        app.acts.hrBankFilter.call(app, { dataset: { filter: 'mismatches' } });
-        check($id('hrBankTableWrap').textContent.includes('קבוצות: יב6') && $id('hrBankTableWrap').textContent.includes('בגרות: יב6'), 'Differences view identifies both source classes');
-        check(!$id('hrBankTableWrap').textContent.includes(T(91)) && !$id('hrBankTableWrap').textContent.includes(T(3)), 'Differences view excludes unmatched and hidden students');
-
-        const listeners = {};
-        const addListener = document.addEventListener;
-        document.addEventListener = (type, fn) => { if (type === 'dragstart' || type === 'drop') listeners[type] = fn; };
-        try { RulesView.bindRulesEvents.call(app); } finally { document.addEventListener = addListener; }
-        app.acts.hrOpenClass.call(app, document.querySelector('#hrLanesHost [data-class="יב5"]'));
-        const student = $id('hrClassPopover').querySelector(`[data-drag-tz="${T(1)}"]`);
-        listeners.dragstart({ target: student });
-        listeners.drop({ target: $id('hrBankCard'), preventDefault() {} });
-        model = RulesView.hrBankModel.call(app);
-        same([model.counts.pending, model.counts.mismatches], [3, 2], 'Pulled student is pending without duplicating file differences');
-        const pulledRow = $id('hrBankTableWrap').querySelector(`[data-drag-tz="${T(1)}"]`);
-        const pulledTag = pulledRow && pulledRow.querySelector('.hr-roster-tag');
-        check(pulledTag && pulledTag.textContent.includes('נשלף מ-יב5') && pulledTag.title.includes('עדיין משויך'), 'Pulled tag explains the temporary placement');
-        check(Store.trainees.get(T(1)).classKey === 'יב5' && $id('hrClassPopover').querySelector(`[data-drag-tz="${T(1)}"]`), 'Pulled student remains active in the original class');
-        const cancel = pulledRow && pulledRow.querySelector('[data-act="hrCancelPull"]');
-        check(!!cancel && typeof app.acts.hrCancelPull === 'function', 'Cancel action is exposed to the delegated click handler');
-        app.acts.hrCancelPull.call(app, cancel);
-        model = RulesView.hrBankModel.call(app);
-        check(model.counts.pending === 2 && model.counts.mismatches === 2 && !model.byTz.get(T(1)).pending, 'Cancel returns the student to normal but retains the file difference');
-        check(Store.trainees.get(T(1)).classKey === 'יב5' && !$id('hrBankTableWrap').querySelector(`[data-drag-tz="${T(1)}"]`), 'Cancel does not change placement and removes the row from pending');
-        check(RulesView.hrApplyBatchAssign.call(app, [T(1)], 'יב6'), 'Source class can be adopted manually');
-        app.renderHomeroomWorkspace();
-        same(RulesView.hrBankModel.call(app).counts.mismatches, 1, 'Manual adoption resolves matching source differences');
-        check(RulesView.hrApplyBatchAssign.call(app, [T(2)], 'יא6'), 'Second difference can be adopted manually');
-        app.renderHomeroomWorkspace();
-        check(!$id('hrBankPills').querySelector('[data-filter="mismatches"]'), 'Differences pill disappears when no differences remain');
       });
 
       await part('QA-8.1 tracks and special-ed classes drive filters, and every student lands in exactly one track', async () => {
