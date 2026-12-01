@@ -5,6 +5,29 @@
   const setHtml = (id, html) => { const el = $(id); if (el) el.innerHTML = html; return el; };
   const treatedByApp = new WeakMap();
 
+  const ANOMALY_EXPORT_TYPES = [['duplicate', 'כפילויות'], ['missing', 'חסר מקצוע ליבה'], ['missing_major', 'חסר מגמה']];
+  const ANOMALY_EXPORT_HEADERS = ['שם מלא', 'כיתה', 'מקצוע', 'מצב קיים', 'איזה קבוצה נכונה (רשום מספר קבוצה)'];
+  const ANOMALY_EXPORT_PROMPT = `הנחיה לביצוע (אל תסביר ואל תוסיף הקדמות):
+קרא את טבלת החניכים בלשונית "חריגות_לטיפול". בעמודה האחרונה ("איזה קבוצה נכונה (רשום מספר קבוצה)") רכז השכבה רשם מספר קבוצה.
+
+ארגן את הפלט עבור המזכירה לפי מספר קבוצה בלבד, בפורמט הבא בדיוק:
+
+[מספר קבוצה]
+להוציא
+[שם פרטי ושם משפחה]
+להוסיף
+[שם פרטי ושם משפחה]
+
+איפה להציג את התוצאה:
+- הצג את הפלט הסופי ישירות בתוך תשובתך בצ'אט בתוך בלוק קוד נקי (להעתקה בלחיצה אחת), ואל תשנה או תמחק את טבלת המקור.
+
+כללים מחייבים:
+- התייחס רק לשורות שבהן רשום מספר קבוצה ברור בעמודה האחרונה. שורות ריקות או שורות עם הערה מילולית בלבד — התעלם מהן לחלוטין.
+- בכפילות שיבוץ: המספר שבעמודה האחרונה הוא הקבוצה הנכונה (שבה החניך נשאר). רשום "להוציא" תחת הקבוצה/הקבוצות האחרות שבהן הופיע החניך.
+- בחסר שיבוץ: המספר שבעמודה האחרונה הוא הקבוצה שאליה יש לשבץ. רשום "להוסיף" תחת מספר קבוצה זה.
+- כתוב רק שם פרטי ושם משפחה בכל שורה (ללא ת"ז, ללא כיתה, ללא מספרי קבוצות ליד השם).
+- אם לקבוצה מסוימת אין פריטים תחת "להוציא" או אין פריטים תחת "להוסיף" — השמט את הכותרת הריקה הזו.`;
+
   function signalSummary(list, outside, opts) {
     const all = SignalEngine.computeAll(opts), details = [];
     list.forEach(t => {
@@ -317,10 +340,12 @@
     };
     const signals = signalSummary(this.filtered(), am.outside, this.state.sim, state.showRoutineDuplicates);
     const filteredSummary = `<div class="ga-table-summary">${byTrainee.size} חניכים · ${shown.length} חריגות${pending.length > 1500 ? ' · מוצגים 1500 חניכים לא מסומנים ראשונים וכל המסומנים' : ''}</div>`;
-    setHtml('groups-table', `${filteredSummary}
+    setHtml('groups-table', `<div id="an-export"></div>${filteredSummary}
       <table class="grid w-full" data-category="${E(cat)}" aria-label="טבלת חריגי שיבוץ לטיפול"><thead><tr>
         ${th('name', 'שם החניך')}${th('cls', 'כיתת אם')}<th class="text-right">ממצאים ופעולות <span class="text-xs font-normal">· מיון לפי ${sortFinding('subject', 'מקצוע')} / ${sortFinding('kind', 'סוג')} / ${sortFinding('current', 'קבוצה')}</span></th><th class="text-right">מספר חריגות</th><th class="text-right">פעולות</th></tr></thead>
         <tbody>${body || '<tr><td colspan="5" class="text-center text-[#355747] py-8">לא נמצאו חריגות שיבוץ בסינון הנוכחי</td></tr>'}</tbody></table>${signals}`);
+    this._anExAm = am;
+    GroupsView.renderAnomalyExport.call(this);
     $('groups-table').querySelectorAll('[data-groups-treated]').forEach(button => button.addEventListener('click', e => {
       e.stopPropagation();
       const tz = button.dataset.groupsTreated;
@@ -355,6 +380,112 @@
       for (const cmp of chain) { const v = cmp(a, b); if (v) return v * dir; }
       return 0;
     });
+  },
+
+  /** מודל הייצוא ל-Google Sheets: שורות החריגה שנבחרו (סוג חריגה אחד + מקצועות) ומפתח הקבוצות הפעילות בשכבה */
+  anomalyExportModel(am) {
+    const ex = this.state.anomalyExport;
+    const catRows = am.rows.filter(r => r.category === ex.cat);
+    const subjects = [...new Set(catRows.map(r => r.subject))].sort(natural);
+    const picked = subjects.filter(s => !ex.excluded.includes(s));
+    const groupName = g => { const full = Store.groups.get(g.groupId); return (full && full.name) || g.subject || ''; };
+    const seen = new Set();
+    const rows = catRows.filter(r => {
+      const key = `${r.tz}|${r.subject}`;
+      if (!picked.includes(r.subject) || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).sort((a, b) => Util.ord(a.t.gradeKey) - Util.ord(b.t.gradeKey) || natural(a.t.classKey, b.t.classKey) ||
+      a.t.name.localeCompare(b.t.name, 'he') || natural(a.subject, b.subject));
+    const grade = this.state.filters.grade;
+    const reference = [];
+    if (rows.length) Store.groups.forEach(g => {
+      if (!g.inFile || (grade !== 'all' && g.gradeKey !== grade)) return;
+      const inScope = ex.cat === 'missing_major' ? GroupAnalyzer.isMajorGroup(g) : picked.includes(GroupAnalyzer.categoryOf(g).label);
+      if (inScope) reference.push([String(g.groupId), GroupAnalyzer.categoryOf(g).label, g.name || g.subject || '']);
+    });
+    reference.sort((a, b) => natural(a[0], b[0]));
+    const label = ANOMALY_EXPORT_TYPES.find(([key]) => key === ex.cat)[1];
+    const date = new Date().toLocaleDateString('en-CA');
+    return {
+      subjects, picked, count: rows.length,
+      payload: {
+        title: `שיבוצים לתיקון - ${grade === 'all' ? 'כל השכבות' : `שכבת ${Util.gl(grade)}`} - ${label} (${date})`,
+        headers: ANOMALY_EXPORT_HEADERS,
+        rows: rows.map(r => [r.t.name, Config.classLabel(r.t.classKey), r.subject,
+          r.category === 'duplicate' ? r.groups.map(g => `${g.groupId} (${groupName(g)})`).join(' | ') : 'חסר שיבוץ', '']),
+        groupReference: reference,
+        aiPrompt: ANOMALY_EXPORT_PROMPT
+      }
+    };
+  },
+
+  /** סרגל ייצוא קומפקטי ומתקפל בראש "שיבוצים לתיקון"; מצבו נשמר ב-state.anomalyExport ומתרנדר בנפרד מהטבלה */
+  renderAnomalyExport() {
+    const host = $('an-export'), am = this._anExAm;
+    if (!host || !am) return;
+    const ex = this.state.anomalyExport;
+    const model = this.anomalyExportModel(am);
+    const cloud = this.cloudService();
+    const pill = (act, attrs, text, on) => `<button type="button" class="an-ex-pill" data-act="${act}" ${attrs} aria-pressed="${on}">${text}</button>`;
+    const subjectPills = ex.cat === 'missing_major' ? '' : `<div class="an-ex-row"><span class="an-ex-label">מקצועות</span>
+      ${model.subjects.map(s => pill('anExSubject', `data-subject="${E(s)}"`, E(s), model.picked.includes(s))).join('') || '<span class="an-ex-note">אין חריגות מהסוג הזה</span>'}
+      <button type="button" class="an-ex-link" data-act="anExAll">בחר הכל</button><button type="button" class="an-ex-link" data-act="anExNone">נקה בחירה</button></div>`;
+    const blocker = !model.count ? 'אין שורות מתאימות בבחירה הנוכחית.' : !cloud.configured() ? 'כדי לייצא יש להתחבר לענן עם Google (הגדרות ומצבת ← סנכרון).' : '';
+    const url = ex.result && /^https:\/\/docs\.google\.com\//.test(ex.result.url) ? ex.result.url : '';
+    host.innerHTML = `<details class="an-export"${ex.open ? ' open' : ''}>
+      <summary>ייצוא לרכז שכבה ב-Google Sheets</summary>
+      <div class="an-ex-row"><span class="an-ex-label">סוג חריגה</span>
+        ${ANOMALY_EXPORT_TYPES.map(([key, label]) => pill('anExCat', `data-cat="${key}"`, E(label), ex.cat === key)).join('')}</div>
+      ${subjectPills}
+      <div class="an-ex-row">
+        <button type="button" class="btn btn-primary btn-sm" data-act="anExExport" aria-busy="${ex.busy}" ${ex.busy || blocker ? 'disabled' : ''}>${ex.busy ? 'יוצר גיליון...' : `ייצא ל-Google Sheets (${model.count} שורות)`}</button>
+        ${blocker ? `<span class="an-ex-note">${E(blocker)}</span>` : ''}
+      </div>
+      <div role="status" aria-live="polite">
+        ${ex.error ? `<p class="an-ex-msg is-error">${E(ex.error)}</p>` : ''}
+        ${url ? `<p class="an-ex-msg">הגיליון נוצר: ${E(ex.result.title)} · <a href="${E(url)}" target="_blank" rel="noopener noreferrer">פתח גיליון</a>
+          <button type="button" class="an-ex-link" data-act="anExCopy" data-url="${E(url)}">העתק קישור</button></p>` : ''}
+      </div></details>`;
+    host.querySelector('details').addEventListener('toggle', e => { ex.open = e.target.open; });
+  },
+
+  anExCat(el) {
+    const ex = this.state.anomalyExport;
+    ex.cat = el.dataset.cat; ex.excluded = []; ex.result = null; ex.error = '';
+    GroupsView.renderAnomalyExport.call(this);
+  },
+  anExSubject(el) {
+    const ex = this.state.anomalyExport, s = el.dataset.subject;
+    ex.excluded = ex.excluded.includes(s) ? ex.excluded.filter(x => x !== s) : [...ex.excluded, s];
+    ex.result = null; ex.error = '';
+    GroupsView.renderAnomalyExport.call(this);
+  },
+  anExAll() { this.state.anomalyExport.excluded = []; GroupsView.renderAnomalyExport.call(this); },
+  anExNone() {
+    const ex = this.state.anomalyExport;
+    ex.excluded = this.anomalyExportModel(this._anExAm).subjects;
+    GroupsView.renderAnomalyExport.call(this);
+  },
+  async anExCopy(el) {
+    this.toast(await this.copyText(el.dataset.url) ? 'הקישור הועתק' : 'ההעתקה נכשלה – אפשר להעתיק את הקישור ידנית מהכפתור "פתח גיליון"', 'info');
+  },
+  async anExExport() {
+    const ex = this.state.anomalyExport;
+    if (ex.busy || !this._anExAm) return;
+    const model = this.anomalyExportModel(this._anExAm);
+    if (!model.count || !this.cloudService().configured()) return;
+    ex.busy = true; ex.result = null; ex.error = '';
+    GroupsView.renderAnomalyExport.call(this);
+    try {
+      ex.result = await this.cloudService().exportAnomaliesToSheet(model.payload);
+      window.open(ex.result.url, '_blank', 'noopener');
+    } catch (e) {
+      ex.error = `לא הצלחנו ליצור את הגיליון: ${(e && e.message) || 'שגיאה לא צפויה'}`;
+    } finally {
+      ex.busy = false;
+      GroupsView.renderAnomalyExport.call(this);
+    }
   },
 
   /** גובה הכותרת הדביקה (סרגל + כרטיסים) נמדד ומועבר ל-CSS כדי שכותרות העמודות ידבקו מתחתיה */

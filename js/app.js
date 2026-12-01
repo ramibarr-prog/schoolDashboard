@@ -44,6 +44,7 @@ const App = {
     groupsViewMode: 'anomalies',
     /* קטגוריית חריגים במוקד: 'all' / 'missing' / 'duplicate' / 'suspect', וסינון מקצוע (תווית מקצוע או 'all') */
     anomalyCategoryFilter: 'all',
+    anomalyExport: { cat: 'duplicate', excluded: [], open: false, busy: false, result: null, error: '' },
     anomalySubject: 'all',
     /* חריגות כפילות במקצועות שגרתיים (חינוך / מגדר / מפגש בוקר) מוסתרות כברירת מחדל */
     showRoutineDuplicates: false,
@@ -1106,6 +1107,7 @@ const App = {
   visibleGroupCount(...args) { return GroupsView.visibleGroupCount.apply(this, args); },
   renderGroupsModeBar(...args) { return GroupsView.renderGroupsModeBar.apply(this, args); },
   renderAnomalyWorkspace(...args) { return GroupsView.renderAnomalyWorkspace.apply(this, args); },
+  anomalyExportModel(...args) { return GroupsView.anomalyExportModel.apply(this, args); },
   sortAnomalyRows(...args) { return GroupsView.sortAnomalyRows.apply(this, args); },
   syncGroupsHeadHeight(...args) { return GroupsView.syncGroupsHeadHeight.apply(this, args); },
   openTargetGroupInspector(...args) { return GroupsView.openTargetGroupInspector.apply(this, args); },
@@ -1749,6 +1751,12 @@ const App = {
     inspectGroups(el) { return GroupsView.inspectGroups.call(this, el); },
     sadinSort(el) { return SadinView.sadinSort.call(this, el); },
     toggleRoutine() { return GroupsView.toggleRoutine.call(this); },
+    anExCat(el) { return GroupsView.anExCat.call(this, el); },
+    anExSubject(el) { return GroupsView.anExSubject.call(this, el); },
+    anExAll() { return GroupsView.anExAll.call(this); },
+    anExNone() { return GroupsView.anExNone.call(this); },
+    anExExport() { return GroupsView.anExExport.call(this); },
+    anExCopy(el) { return GroupsView.anExCopy.call(this, el); },
     inspectOpenGroup(el) { return GroupsView.inspectOpenGroup.call(this, el); },
     studentMap(el) { return GroupsView.studentMap.call(this, el); },
     studentMapClose() { return GroupsView.closeStudentMap.call(this, true); },

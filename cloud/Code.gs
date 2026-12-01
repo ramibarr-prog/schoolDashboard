@@ -120,6 +120,65 @@ function authenticate_(body, props) {
   return { email: email, sub: info.sub };
 }
 
+var EXPORT_LIMITS = { rows: 5000, cols: 12, cell: 2000, title: 150, prompt: 8000 };
+
+function exportText_(value, max) {
+  return String(value == null ? '' : value).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').slice(0, max);
+}
+
+function exportTable_(value, width) {
+  if (!Array.isArray(value) || value.length > EXPORT_LIMITS.rows) return null;
+  var table = [];
+  for (var i = 0; i < value.length; i++) {
+    if (!Array.isArray(value[i]) || (width && value[i].length !== width)) return null;
+    table.push(value[i].map(function (cell) { return exportText_(cell, EXPORT_LIMITS.cell); }));
+  }
+  return table;
+}
+
+// Cells are written as plain text (format '@'), so nothing a user typed can run as a formula.
+function writeTable_(sheet, values, row) {
+  if (!values.length) return;
+  var range = sheet.getRange(row, 1, values.length, values[0].length);
+  range.setNumberFormat('@').setValues(values);
+}
+
+function exportToSheet_(body, email) {
+  var headers = exportTable_([body.headers], 0);
+  var width = headers && headers[0].length;
+  var rows = width >= 1 && width <= EXPORT_LIMITS.cols ? exportTable_(body.rows, width) : null;
+  var reference = exportTable_(body.groupReference || [], 3);
+  var title = exportText_(body.title, EXPORT_LIMITS.title).trim();
+  var prompt = exportText_(body.aiPrompt, EXPORT_LIMITS.prompt);
+  if (!rows || !rows.length || !reference || !title || !prompt) return { ok: false, error: 'invalid_export' };
+
+  var ss = SpreadsheetApp.create(title);
+  var sheet = ss.getSheets()[0];
+  sheet.setName('חריגות_לטיפול').setRightToLeft(true).setFrozenRows(1);
+  writeTable_(sheet, headers.concat(rows), 1);
+  sheet.getRange(1, 1, 1, width).setFontWeight('bold').setBackground('#eef2ef');
+  sheet.getRange(1, width, rows.length + 1, 1).setBackground('#fdf3d7');
+  sheet.getRange(1, width).setFontWeight('bold');
+  sheet.getRange(1, width - 1, rows.length + 1, 1).setWrap(true);
+  sheet.autoResizeColumns(1, width);
+  if (width > 1) sheet.setColumnWidth(width - 1, 380);
+
+  var promptSheet = ss.insertSheet('הנחיה_ל_AI').setRightToLeft(true);
+  promptSheet.getRange(1, 1).setNumberFormat('@').setValue(prompt).setWrap(true).setVerticalAlignment('top');
+  promptSheet.setColumnWidth(1, 700);
+
+  if (reference.length) {
+    var refSheet = ss.insertSheet('מפתח_קבוצות').setRightToLeft(true).setFrozenRows(1);
+    writeTable_(refSheet, [['מספר קבוצה', 'מקצוע', 'שם קבוצה']].concat(reference), 1);
+    refSheet.getRange(1, 1, 1, 3).setFontWeight('bold').setBackground('#eef2ef');
+    refSheet.autoResizeColumns(1, 3);
+  }
+
+  // The sheet stays private. The script owner may differ from the requester, so sharing must not fail the export.
+  try { ss.addEditor(email); } catch (err) { console.warn('addEditor failed'); }
+  return { ok: true, url: ss.getUrl(), title: title };
+}
+
 function doPost(e) {
   var lock = null;
   try {
@@ -160,6 +219,10 @@ function doPost(e) {
         props.setProperties({ ALLOWED_EMAILS: emails.join('\n'), ALLOWED_SUBS: JSON.stringify(subs) });
       }
       return json_({ ok: true, emails: emails, admins: admins });
+    }
+    if (body.action === 'exportToSheet') {
+      if (!isAdmin) return json_({ ok: false, error: deny_('admin_required').error });
+      return json_(exportToSheet_(body, identity.email));
     }
     var rev = Number(props.getProperty('REV')) || 0;
     var updatedAt = Number(props.getProperty('UPDATED_AT')) || 0;

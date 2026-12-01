@@ -434,7 +434,9 @@ const CloudSync = {
           file_id_missing: 'לא הוגדר קובץ ענן. יש לפנות למנהל המערכת',
           multiple_files: 'נמצאו כמה קובצי ענן. יש לפנות למנהל המערכת',
           invalid_envelope: 'מעטפת ההצפנה אינה תקינה',
-          internal_error: 'שגיאה פנימית בשרת הענן'
+          internal_error: 'שגיאה פנימית בשרת הענן',
+          admin_required: 'ייצוא ל-Google Sheets זמין למנהלי המערכת בלבד',
+          invalid_export: 'נתוני הייצוא אינם תקינים או גדולים מדי'
         };
         throw new Error(messages[json.error] || 'שרת הענן דחה את הבקשה');
       }
@@ -442,6 +444,13 @@ const CloudSync = {
     } finally {
       if (this._requestController === controller) this._requestController = null;
     }
+  },
+
+  /** יוצר בענן גיליון Google Sheets פרטי משורות "שיבוצים לתיקון"; מחזיר { url, title } או זורק שגיאה בעברית */
+  async exportAnomaliesToSheet(payload) {
+    const r = await this._post({ ...payload, action: 'exportToSheet' });
+    if (!r.url) throw new Error('שרת הענן לא החזיר קישור לגיליון');
+    return { url: r.url, title: r.title || payload.title };
   },
 
   pushCloudState(opts = {}) {
