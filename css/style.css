@@ -18,8 +18,14 @@
 .aip-pill, .aip-soft { border: 0; background: #ebf2ec; color: #355747; }
 .aip-pill { border-radius: 999px; padding: .35rem .65rem; font-size: .75rem; cursor: pointer; }
 .aip-pill[aria-pressed="true"] { background: #fbe5d6; color: #8d491f; }
-.aip-prompt { padding: .65rem; border-radius: 16px; background: #f7f3e9; }
-.aip-prompt p { margin-bottom: .5rem; font-size: .78rem; line-height: 1.65; }
+.aip-column-title { font-size: .8rem; font-weight: 600; color: #355747; }
+.aip-column-options { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .8rem; color: #5f7068; font-size: .75rem; }
+.aip-manual summary, .aip-prompt summary { cursor: pointer; color: #355747; }
+.aip-manual[open] { flex-basis: 100%; }
+.aip-preview { margin-top: .35rem; padding: .5rem .65rem; border-radius: 12px; background: #f1f5ef; color: #5f7068; font-size: .75rem; }
+.aip-preview p { margin-top: .2rem; color: #355747; overflow-wrap: anywhere; }
+.aip-prompt { font-size: .75rem; color: #5f7068; }
+.aip-prompt p { margin-top: .3rem; line-height: 1.6; }
 .aip-text, .aip-output { box-sizing: border-box; width: 100%; height: 6rem; padding: .7rem; border: 0; border-radius: 14px; background: #f1f5ef; color: #2b3b33; font: inherit; font-size: .85rem; line-height: 1.6; }
 .aip-text { resize: vertical; }
 .aip-output { background: #faf7ef; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

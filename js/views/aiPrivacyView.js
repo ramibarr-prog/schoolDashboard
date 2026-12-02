@@ -19,8 +19,9 @@
     return h;
   }
 
-  function createEngine(roster, salt, temporary = new Map()) {
-    const tzToCode = new Map(), codeToName = new Map(), byName = new Map(), students = new Map(), sessions = new Map();
+  function createEngine(roster, salt, temporary = new Map(), source = null) {
+    const tzToCode = new Map(source?.tzToCode), codeToName = new Map(source?.codeToName),
+      byName = new Map(source?.byName), students = new Map(), sessions = new Map();
     roster.forEach(row => {
       const tz = Util.normId(row.tz);
       if (tz) students.set(tz, { ...row, tz, name: fullName(row) });
@@ -45,11 +46,15 @@
       });
       return record;
     }
-    [...students.keys()].sort().forEach(tz => register(students.get(tz), tz));
-    [...temporary.keys()].sort().forEach(key => {
-      const row = temporary.get(key);
-      if (!row.tz || !tzToCode.has(row.tz)) register(row, key);
-    });
+    if (source) {
+      codeToName.forEach(row => { if (row.sessionKey) sessions.set(row.sessionKey, row); });
+    } else {
+      [...students.keys()].sort().forEach(tz => register(students.get(tz), tz));
+      [...temporary.keys()].sort().forEach(key => {
+        const row = temporary.get(key);
+        if (!row.tz || !tzToCode.has(row.tz)) register(row, key);
+      });
+    }
     function resolve(tzValue, name, firstName = '', lastName = '') {
       const tz = Util.normId(tzValue);
       if (tz && tzToCode.has(tz)) return codeToName.get(tzToCode.get(tz));
@@ -71,7 +76,8 @@
       temporary.set(key, row);
       return register(row, key);
     }
-    return { tzToCode, codeToName, byName, resolve };
+    return { tzToCode, codeToName, byName, resolve,
+      fork: () => createEngine(roster, salt, new Map(temporary), { tzToCode, codeToName, byName }) };
   }
 
   function engine() {
@@ -94,6 +100,23 @@
     return '';
   }
 
+  function headerIndex(rows) {
+    const isFilled = value => value != null && String(value).trim() !== '';
+    const isKeyword = value => !!headerRole(value) || /^(כיתה|מקצוע|ממוצע)$/.test(headerKey(value));
+    let bestIndex = 0, bestScore = -1;
+    rows.slice(0, 15).forEach((row, index) => {
+      const cells = row.filter(isFilled);
+      if (!cells.length) return;
+      const keywords = cells.filter(isKeyword).length;
+      const next = (rows[index + 1] || []).filter(isFilled);
+      const nextData = next.filter(value => !isKeyword(value)).length;
+      const score = Math.min(cells.length, 12) + keywords * 6 +
+        (next.length ? 5 * nextData / next.length : 0);
+      if (score > bestScore) { bestScore = score; bestIndex = index; }
+    });
+    return bestIndex;
+  }
+
   function detectColumns(rows, map = engine()) {
     const width = rows.reduce((max, row) => Math.max(max, row.length), 0);
     return Array.from({ length: width }, (_, index) => {
@@ -107,7 +130,8 @@
         if (values.length && ids > values.length / 2) role = 'tz';
         else if (values.length && names > values.length / 2) role = 'name';
       }
-      return { title, role, masked: !!role };
+      const sample = rows.slice(1).map(row => row[index]).find(value => value != null && String(value).trim() !== '');
+      return { title, role, masked: !!role, sample: sample ?? '' };
     });
   }
 
@@ -214,8 +238,36 @@
 
   function selectSheet(name) {
     state.sheet = name;
-    state.rows = XLSX.utils.sheet_to_json(state.workbook.Sheets[name], { header: 1, defval: '', raw: true });
+    const rows = XLSX.utils.sheet_to_json(state.workbook.Sheets[name], { header: 1, defval: '', raw: true });
+    state.rows = rows.slice(headerIndex(rows));
     state.columns = detectColumns(state.rows);
+  }
+
+  function renderColumns() {
+    const container = $('aipColumns');
+    if (!container) return;
+    const manualOpen = !!container.querySelector('details')?.open;
+    const masked = state.columns.filter(column => column.masked).length;
+    const pill = (col, i, summary) => {
+      const sample = String(col.sample).trim();
+      const shortSample = sample.length > 30 ? `${sample.slice(0, 30)}…` : sample;
+      return `<button type="button" class="aip-pill" data-act="aipColumn" data-index="${i}" aria-pressed="${col.masked}" aria-label="${E(`${summary ? 'השארת' : 'שינוי מצב'} עמודת ${col.title}`)}">${E(col.title)}${summary && shortSample ? ` · &quot;${E(shortSample)}&quot;` : ''}${summary ? ' <span aria-hidden="true">×</span>' : ''}</button>`;
+    };
+    const preview = state.rows.length > 1 ? maskRows(state.rows, state.columns, engine().fork()).slice(1).find(row => row.some(value => value != null && String(value).trim())) : null;
+    const previewText = preview ? preview.slice(0, 5).map(value => {
+      const text = String(value ?? '');
+      return text.length > 40 ? `${text.slice(0, 40)}…` : text;
+    }).join(' · ') + (preview.length > 5 ? ' · …' : '') : 'אין שורת נתונים לתצוגה';
+    container.innerHTML = `<p class="aip-column-title">עמודות שיזוהו ויוסרו (${masked})</p>
+      <div class="aip-pills aip-selected">${state.columns.map((col, i) => col.masked ? pill(col, i, true) : '').join('') || '<span class="aip-hint">לא נבחרו עמודות להסרה</span>'}</div>
+      <div class="aip-column-options"><span>שאר ${state.columns.length - masked} העמודות יישארו גלויות</span>
+        <details class="aip-manual" ${manualOpen ? 'open' : ''}><summary>שינוי עמודות ידני (${state.columns.length})</summary>
+          <div class="aip-pills">${state.columns.map((col, i) => pill(col, i, false)).join('')}</div>
+        </details>
+      </div>
+      <div class="aip-preview"><span>תצוגה מקדימה של שורה ראשונה בקובץ המוסווה</span><p>${E(previewText)}</p></div>`;
+    const sessionSummary = document.querySelector('.aip-session summary');
+    if (sessionSummary) sessionSummary.textContent = `${sessionMap.size} חניכים הוסוו זמנית בהפעלה זו`;
   }
 
   async function handleFile(app, mode, files) {
@@ -280,11 +332,10 @@
       <div class="aip-grid" dir="rtl">
         <article class="aip-card"><h3>הכנה ל-AI</h3>${dropZone('mask', false)}
           ${state.workbook ? `<div class="aip-file-info"><span>${E(state.fileName)}</span>${state.workbook.SheetNames.length > 1 ? `<label>גיליון <select class="inp" data-ai-sheet aria-label="גיליון להסוואה">${state.workbook.SheetNames.map(name => `<option ${name === state.sheet ? 'selected' : ''}>${E(name)}</option>`).join('')}</select></label>` : ''}</div>
-            <p class="aip-hint">לחצו על עמודה לשינוי: אפרסק — יוחלף/יוסר; ירוק — יישאר גלוי.</p>
-            <div class="aip-pills">${state.columns.map((col, i) => `<button type="button" class="aip-pill" data-act="aipColumn" data-index="${i}" aria-pressed="${col.masked}" title="${col.masked ? 'יוחלף/יוסר' : 'יישאר גלוי'}">${E(col.title)}</button>`).join('')}</div>
-            <button type="button" class="btn btn-primary" data-act="aipDownload" ${state.busy ? 'disabled' : ''}>הורדת קובץ מוסווה</button>` : ''}
-          <div class="aip-prompt"><p>${E(PROMPT)}</p><button type="button" class="btn aip-soft" data-act="aipPrompt">העתק הנחיה ל-AI</button></div>
-          <p class="aip-note">הכלי מסווה שמות ותעודות זהות; אין להעלות אבחונים רפואיים או טקסטים חופשיים שמזהים תלמיד גם ללא שמו. קודים אינם הצפנה — בדקו את הקובץ לפני שיתוף.</p>
+            <div id="aipColumns"></div>` : ''}
+          <div class="aip-actions">${state.workbook ? `<button type="button" class="btn btn-primary" data-act="aipDownload" ${state.busy ? 'disabled' : ''}>הורדת קובץ מוסווה</button>` : ''}<button type="button" class="btn aip-soft" data-act="aipPrompt">העתק הנחיה ל-AI</button></div>
+          <details class="aip-prompt"><summary>הצג את נוסח ההנחיה</summary><p>${E(PROMPT)}</p></details>
+          <p class="aip-note">בדקו לפני שיתוף: אין להעלות אבחונים רפואיים או טקסט שמזהה תלמיד גם ללא שמו.</p>
           <details class="aip-session"><summary>${sessionMap.size} חניכים הוסוו זמנית בהפעלה זו</summary><p>המיפוי הזמני נשמר רק בזיכרון. השאירו את הלשונית פתוחה עד להחזרת התשובה; רענון או סגירה ימחקו אותו.</p></details>
         </article>
         <article class="aip-card"><h3>החזרת שמות מה-AI</h3>
@@ -296,6 +347,7 @@
           <div id="aipStatus" class="aip-status" role="status" aria-live="polite"></div>
         </article>
       </div>`;
+    renderColumns();
     root.oninput = event => {
       if (event.target.id !== 'aipInput') return;
       state.text = event.target.value;
@@ -338,10 +390,13 @@
   window.AiPrivacyView = {
     render, createEngine, engine, detectColumns, maskRows, translate, translateWorkbook, statusText,
     toggleColumn(el) {
-      const column = state.columns[Number(el.dataset.index)];
+      const index = Number(el.dataset.index);
+      const inManual = !!el.closest('.aip-manual');
+      const column = state.columns[index];
       column.masked = !column.masked;
-      el.setAttribute('aria-pressed', String(column.masked));
-      el.title = column.masked ? 'יוחלף/יוסר' : 'יישאר גלוי';
+      renderColumns();
+      const selector = inManual ? '.aip-manual' : '.aip-selected';
+      document.querySelector(`${selector} [data-index="${index}"]`)?.focus();
     },
     download() { download(this); },
     copyPrompt() { return copy(this, PROMPT); },
