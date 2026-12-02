@@ -14,7 +14,7 @@ const setText = (id, text) => { const el = $(id); if (el) el.textContent = text;
 const setVal = (id, v) => { const el = $(id); if (el) el.value = v; };
 const on = (id, ev, fn) => { const el = $(id); if (el) el.addEventListener(ev, fn); };
 
-const TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'sadin', 'profile', 'settings'];
+const TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'sadin', 'profile', 'settings', 'aiPrivacy'];
 /* לשוניות שתוכנן תלוי בסינון הגלובלי ובהערכות הזכאות */
 const FILTERED_TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'sadin', 'profile'];
 const BAGRUT_CORE = [['hebrew', 'עברית'], ['history', 'היסטוריה'], ['civics', 'אזרחות'], ['tanach', 'תנ"ך'], ['literature', 'ספרות'], ['english', 'אנגלית'], ['math', 'מתמטיקה']];
@@ -338,7 +338,7 @@ const App = {
     this.dirty.delete(tab);
     const fn = {
       overview: this.renderOverviewPanel, bagrut: this.renderBagrutPanel, groups: this.renderGroupsPanel, groupDesk: this.renderGroupDeskPanel, sadin: this.renderSadinPanel,
-      profile: this.renderTrainee360Panel, settings: this.renderSettingsPanel
+      profile: this.renderTrainee360Panel, settings: this.renderSettingsPanel, aiPrivacy: this.renderAiPrivacyPanel
     }[tab];
     try { fn.call(this); } catch (e) { console.error(e); this.toast(`שגיאה בהצגת הפאנל: ${e.message}`, 'error'); }
     this.icons();
@@ -1104,6 +1104,7 @@ const App = {
      ================================================================== */
   renderGroupsPanel(...args) { return GroupsView.renderGroupsPanel.apply(this, args); },
   renderGroupDeskPanel(...args) { return typeof GroupDeskView !== 'undefined' ? GroupDeskView.renderGroupDeskPanel.apply(this, args) : undefined; },
+  renderAiPrivacyPanel() { return AiPrivacyView.render.call(this); },
   visibleGroupCount(...args) { return GroupsView.visibleGroupCount.apply(this, args); },
   renderGroupsModeBar(...args) { return GroupsView.renderGroupsModeBar.apply(this, args); },
   renderAnomalyWorkspace(...args) { return GroupsView.renderAnomalyWorkspace.apply(this, args); },
@@ -1483,6 +1484,11 @@ const App = {
   afterRulesEdit(...args) { return RulesView.afterRulesEdit.apply(this, args); },
 
   acts: {
+    aipColumn(el) { return AiPrivacyView.toggleColumn.call(this, el); },
+    aipDownload() { return AiPrivacyView.download.call(this); },
+    aipPrompt() { return AiPrivacyView.copyPrompt.call(this); },
+    aipCopy() { return AiPrivacyView.copyNames.call(this); },
+    aipClear() { return AiPrivacyView.clear.call(this); },
     rosterImportChoice(el) {
       const resolve = this._rosterImportResolve;
       this._rosterImportResolve = null;

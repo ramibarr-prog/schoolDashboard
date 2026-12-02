@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<meta charset="utf-8">
+<title>AI privacy tests</title>
+<pre id="results">Running...</pre>
+<button id="tab-aiPrivacy" data-tab="aiPrivacy"></button>
+<main id="mainContent"><div id="localControls"></div><section id="panel-aiPrivacy" hidden><div id="aiPrivacyRoot"></div></section></main>
+<div id="sadinPop"></div>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script src="../js/config.js"></script>
+<script>
+let roster = [
+  { tz: '900000001', firstName: 'תמר', lastName: 'בדיקתית', homeroom: 'יב1' },
+  { tz: '900000002', firstName: 'אורי', lastName: 'ניסיוני', hidden: true }
+];
+let salt = '';
+const Store = { version: 1, trainees: new Map([[roster[0].tz, roster[0]]]), hasData() { return this.trainees.size > 0; } };
+const CloudSync = { passcode: () => salt };
+const SadinView = { closeColumnFilter() {} };
+Config.getRosterAll = () => roster;
+</script>
+<script src="../js/views/aiPrivacyView.js"></script>
+<script>
+(async () => {
+  const results = document.getElementById('results'), passed = [];
+  const assert = (condition, message) => { if (!condition) throw new Error(message); };
+  const same = (a, b, message) => assert(JSON.stringify(a) === JSON.stringify(b), message);
+  const waitFor = async predicate => {
+    const deadline = Date.now() + 3000;
+    while (!predicate()) {
+      assert(Date.now() < deadline, 'Timed out waiting for privacy file processing');
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+  };
+  const workbook = sheets => {
+    const wb = XLSX.utils.book_new();
+    sheets.forEach(([name, rows]) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), name));
+    return wb;
+  };
+  const file = (wb, name = 'synthetic.xlsx') => ({ name, arrayBuffer: async () => XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) });
+  let originalWriteFile;
+  try {
+    await Config.ready;
+    const A = AiPrivacyView, map = A.engine();
+    const first = map.tzToCode.get('900000001'), hidden = map.tzToCode.get('900000002');
+    const reordered = A.createEngine([...roster].reverse(), 'sd-local-salt');
+    assert(/^\[\[S\d{9}\]\]$/.test(first) && first.slice(3, -2) !== roster[0].tz, 'Code shape or original ID disclosure');
+    same([...map.tzToCode], [...reordered.tzToCode], 'Codes changed with roster order');
+    assert(first !== hidden && hidden, 'Hidden student missing or duplicate code');
+    const collidingRows = ['900011520', '900018116'].map(tz => ({ tz, name: `בדיקה ${tz}` }));
+    const collisions = A.createEngine(collidingRows, 'sd-local-salt');
+    assert(new Set(collisions.tzToCode.values()).size === 2, 'Hash collision merged two students');
+    same([...collisions.tzToCode], [...A.createEngine([...collidingRows].reverse(), 'sd-local-salt').tzToCode], 'Collision resolution depends on roster order');
+    assert(A.engine() === map, 'Unchanged maps were not cached');
+    salt = 'synthetic-school';
+    assert(A.engine() !== map && A.engine().tzToCode.get('900000001') !== first, 'Passcode change did not rebuild codes');
+    salt = ''; Store.version++;
+    assert(A.engine() !== map && A.engine().tzToCode.get('900000001') === first, 'Store refresh changed deterministic codes');
+    passed.push('Deterministic, padded, unique codes; hidden roster; version/passcode invalidation');
+
+    const rows = [
+      ['ת"ז', 'שם פרטי', 'שם משפחה', 'הערות', 'ציון', 'טלפון הורה'],
+      ['900000001', 'תמר', 'בדיקתית', 'לתמר בדיקתית: בדיקתית תמר, אורי ניסיוני (900000002).', 87, '0500000000']
+    ];
+    const columns = A.detectColumns(rows);
+    same(columns.map(c => c.masked), [true, true, true, false, false, true], 'Identifying column detection');
+    const masked = A.maskRows(rows, columns);
+    same(masked, [['קוד חניך', 'הערות', 'ציון'], [first, `ל${first}: ${first}, ${hidden} (${hidden}).`, 87]], 'Names/IDs leaked in notes or grade changed');
+    const inferred = A.detectColumns([['מזהה אחר', 'כינוי', 'ציון'], ['900000001', 'תמר בדיקתית', 87], ['900000002', 'אורי ניסיוני', 90]]);
+    same(inferred.map(c => c.role), ['tz', 'name', ''], 'Majority-based identification');
+    const byName = [['שם מלא', 'הערות'], ['  תמר   בדיקתית  ', 'תמר בדיקתית']];
+    assert(A.maskRows(byName, A.detectColumns(byName))[1][0] === first, 'Normalized full-name matching failed');
+    const summaryRow = [['שם מלא', 'הערות'], ['', 'שורת סיכום']];
+    same(A.maskRows(summaryRow, A.detectColumns(summaryRow)), [['קוד חניך', 'הערות'], ['', 'שורת סיכום']], 'Row without identity stopped masking');
+    passed.push('Pills detect identifying columns; exact names, reverse names and IDs scrubbed from notes');
+
+    const temporary = new Map(), local = A.createEngine([], 'sd-local-salt', temporary);
+    const outside = [['שם חניך', 'הערות'], ['נעה בדיקונית', 'בדיקונית נעה, נעה בדיקונית']];
+    const outsideMasked = A.maskRows(outside, A.detectColumns(outside, local), local);
+    const tempCode = outsideMasked[1][0];
+    assert(temporary.size === 1 && outsideMasked[1][1] === `${tempCode}, ${tempCode}`, 'Unknown name was discarded or leaked');
+    assert(A.translate(tempCode, local).output === 'נעה בדיקונית', 'Temporary name was not restored');
+    const rebuilt = A.createEngine([], 'sd-local-salt', temporary);
+    assert(rebuilt.resolve('', 'נעה בדיקונית').code === tempCode, 'Temporary mapping lost on rebuild');
+    const idOnly = local.resolve('900000099', '');
+    assert(idOnly.code !== tempCode, 'ID-only student lost');
+    passed.push('Empty-roster operation and in-memory temporary mappings, including full-name-only imports');
+
+    const known = A.translate(`${first} / ${hidden} / ${first}`);
+    same(known.output, 'תמר בדיקתית / אורי ניסיוני / תמר בדיקתית', 'Names-only restoration failed');
+    assert(known.stats.count === 3 && known.stats.students.size === 2, 'Occurrence/student counts incorrect');
+    assert(A.statusText(known.stats) === 'תורגמו 3 מופעים (2 חניכים)', 'Success status incorrect');
+    const unknownCode = '[[S999999999]]';
+    assert(!A.engine().codeToName.has(unknownCode), 'Unknown-code fixture collided');
+    const unknown = A.translate(`${first} ${unknownCode} [[S123]] [[s123456789]] [S123456789]`);
+    assert(unknown.output === `תמר בדיקתית ${unknownCode} [[S123]] [[s123456789]] [S123456789]`, 'Unknown or damaged code changed');
+    assert(unknown.stats.unknown.size === 2 && unknown.stats.count === 1, 'Unknown-code detection incorrect');
+    assert(A.statusText(unknown.stats).includes('2 קודים לא זוהו'), 'Unknown warning missing');
+    const none = A.translate('טקסט ללא קודים [[S123]]');
+    assert(none.stats.valid === 0 && A.statusText(none.stats).includes('לא נמצאו קודים במבנה'), 'No-match warning missing');
+    passed.push('Strict restoration only; repeated/unknown/damaged codes and no-match statuses');
+
+    const returned = workbook([['א', [['תשובה'], [`${first} ${unknownCode}`]]], ['ב', [[hidden, 91]]]]);
+    returned.Sheets['א'].A2.l = { Target: 'https://example.test/should-not-be-copied' };
+    const restored = A.translateWorkbook(returned);
+    assert(restored.workbook.Sheets['א'].A2.v === `תמר בדיקתית ${unknownCode}` && restored.workbook.Sheets['ב'].A1.v === 'אורי ניסיוני', 'Not all sheets translated');
+    assert(restored.stats.count === 2 && restored.stats.unknown.size === 1, 'Workbook stats not aggregated');
+    assert(!restored.workbook.Sheets['א'].A2.l && returned.Sheets['א'].A2.v.includes(first), 'Source metadata copied or source mutated');
+    assert(restored.workbook.SheetNames.every(name => restored.workbook.Sheets[name]['!views'][0].rightToLeft), 'RTL sheet configuration missing');
+    const savedReturn = XLSX.read(XLSX.write(restored.workbook, { type: 'array', bookType: 'xlsx' }), { type: 'array' });
+    assert(savedReturn.Workbook.Views[0].RTL, 'Returned Excel file did not retain RTL on serialization');
+    passed.push('Returned workbooks translate all sheets, retain numbers and omit source metadata');
+
+    const appSource = await (await fetch('../js/app.js')).text();
+    const doc = new Proxy(document, { get(target, key) {
+      if (key === 'readyState') return 'loading';
+      if (key === 'addEventListener') return (type, fn, options) => { if (type !== 'DOMContentLoaded') target.addEventListener(type, fn, options); };
+      const value = Reflect.get(target, key);
+      return typeof value === 'function' ? value.bind(target) : value;
+    } });
+    const app = new Function('document', appSource + '\nreturn App;')(doc);
+    ['bindRulesEvents', 'bindSadinColResize', 'hideSuggestions', 'hideMxPop', 'hideSadinPop', 'syncFilters', 'syncGroupLayout', 'renderSearchChrome', 'renderChrome', 'icons', 'fitTables'].forEach(key => { app[key] = () => {}; });
+    assert(!app.canEdit(), 'Fixture is not in read-only mode');
+    app.requireEdit = () => { throw new Error('Privacy action required edit permission'); };
+    const notices = [], copies = [], downloads = [];
+    app.toast = (text, kind) => notices.push({ text, kind });
+    app.copyText = async text => { copies.push(text); return true; };
+    originalWriteFile = XLSX.writeFile;
+    XLSX.writeFile = (wb, name) => downloads.push({ wb, name });
+    app.bindEvents();
+    app.showTab('aiPrivacy');
+    assert(!document.getElementById('panel-aiPrivacy').hidden && document.getElementById('localControls').classList.contains('hidden'), 'Tab/filter integration failed');
+
+    // Install the actual global importer listener to detect accidental imports.
+    const index = await (await fetch('../index.html')).text();
+    const start = index.indexOf("document.addEventListener('drop', function");
+    new Function(index.slice(start, index.indexOf('var mappingModal', start)))();
+    let globalImports = 0;
+    window.addEventListener('sd:file-selected', () => globalImports++);
+    const drop = (mode, sourceFile) => {
+      const event = new Event('drop', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', { value: { files: [sourceFile] } });
+      document.querySelector(`[data-ai-drop="${mode}"] span`).dispatchEvent(event);
+      assert(event.defaultPrevented, 'Drop did not prevent browser navigation');
+    };
+    const sourceFile = file(workbook([['ראשון', rows], ['שני', [['שם מלא', 'ציון'], ['תמר בדיקתית', 98]]]]));
+    drop('mask', sourceFile);
+    await waitFor(() => document.querySelectorAll('.aip-pill').length === 6);
+    assert(globalImports === 0 && !document.querySelector('[data-ai-drop][data-drop]'), 'AI drop invoked the global importer');
+    const sheetSelect = document.querySelector('[data-ai-sheet]');
+    sheetSelect.value = 'שני'; sheetSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    assert(document.querySelectorAll('.aip-pill').length === 2, 'Sheet selector did not change columns');
+    const gradePill = document.querySelectorAll('.aip-pill')[1];
+    gradePill.click(); assert(gradePill.getAttribute('aria-pressed') === 'true', 'Column toggle failed in read-only');
+    gradePill.click();
+    document.querySelector('[data-act="aipDownload"]').click();
+    assert(downloads[0].name === 'synthetic_מוסווה.xlsx', 'Masked download missing');
+    same(XLSX.utils.sheet_to_json(downloads[0].wb.Sheets['מוסווה'], { header: 1 }), [['קוד חניך', 'ציון'], [first, 98]], 'Downloaded masking result incorrect');
+    const savedMask = XLSX.read(XLSX.write(downloads[0].wb, { type: 'array', bookType: 'xlsx' }), { type: 'array' });
+    assert(savedMask.Workbook.Views[0].RTL, 'Masked Excel file did not retain RTL on serialization');
+    document.querySelector('[data-act="aipPrompt"]').click();
+    await waitFor(() => copies.length === 1);
+    assert(copies[0].includes('[[S#########]]'), 'AI instruction copy failed');
+    const input = document.getElementById('aipInput');
+    input.value = `${first} ${unknownCode}`;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    assert(document.getElementById('aipOutput').textContent === `תמר בדיקתית ${unknownCode}`, 'Live translation failed');
+    document.querySelector('[data-act="aipCopy"]').click();
+    await waitFor(() => copies.length === 2);
+    assert(copies[1] === `תמר בדיקתית ${unknownCode}`, 'Real names copy failed');
+    document.querySelector('[data-act="aipClear"]').click();
+    assert(!input.value && !document.getElementById('aipOutput').textContent && !document.getElementById('aipStatus').textContent, 'Clear failed');
+    drop('unmask', file(returned, 'reply.xlsx'));
+    await waitFor(() => downloads.length === 2);
+    assert(downloads[1].name === 'reply_מתורגם.xlsx' && downloads[1].wb.Sheets['ב'].A1.v === 'אורי ניסיוני', 'Returned-file download failed');
+    assert(globalImports === 0 && !notices.some(n => n.kind === 'error'), 'Read-only flow imported data or raised an error');
+    passed.push('Real App read-only actions: isolated drops, sheet selection, pills, downloads, live text, copy and clear');
+
+    roster = []; Store.trainees = new Map(); Store.version++;
+    A.render.call(app);
+    assert(document.getElementById('aiPrivacyRoot').textContent.includes('אפשר להתחיל גם בלי מצבת'), 'Missing empty-roster notice');
+    const picker = document.querySelector('[data-ai-file="mask"]');
+    Object.defineProperty(picker, 'files', { value: [file(workbook([['א', outside]]))] });
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+    await waitFor(() => document.querySelector('.aip-pill')?.textContent === 'שם חניך');
+    document.querySelector('[data-act="aipDownload"]').click();
+    assert(downloads.length === 3 && document.querySelector('.aip-session summary').textContent.includes('1 חניכים'), 'Empty-roster picker/session flow failed');
+    passed.push('File picker and complete empty-roster masking flow in read-only');
+    document.title = 'PASS — AI privacy';
+    results.textContent = passed.join('\n');
+  } catch (error) {
+    document.title = 'FAIL — AI privacy';
+    results.textContent = passed.join('\n') + '\n' + (error.stack || error);
+    console.error(error);
+  } finally { if (originalWriteFile) XLSX.writeFile = originalWriteFile; }
+})();
+</script>
+</html>
