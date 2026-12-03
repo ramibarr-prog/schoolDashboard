@@ -14,7 +14,10 @@ window.fetch = (url, options) => {
 </script>
 <script id="googleIdentityScript"></script>
 <script src="../js/config.js"></script>
+<script src="../js/syncMerge.js"></script>
+<script src="../js/tracking.js"></script>
 <script src="../js/storage.js"></script>
+<script src="sync-fakes.js"></script>
 <script src="../js/ui.js"></script>
 <script src="../js/views/profileView.js"></script>
 <script src="../js/views/sadinView.js"></script>
@@ -32,7 +35,9 @@ window.fetch = (url, options) => {
   const originalPut = Config._storePut, originalWrite = Config._write;
   const token = 'header.' + btoa(JSON.stringify({ email: 'teacher@example.test', aud: Config.GOOGLE_CLIENT_ID, exp: Math.floor(Date.now() / 1000) + 3600 })) + '.signature';
   const tz = '000000123';
-  let posts = [], remote = { ok: true, rev: 0, updatedAt: 0, payload: null }, failPull = false, failPush = false, authError = '', holdPull = null, holdPost = null;
+  let posts = [], remote = { ok: true, rev: 0, updatedAt: 0, payload: null },
+    remoteTracking = { ok: true, trackingRev: 0, updatedAt: 0, payload: null },
+    failPull = false, failPush = false, authError = '', holdPull = null, holdPost = null;
   const stopTimer = () => clearTimeout(CloudSync._timer);
   try {
     await Config.ready;
@@ -54,20 +59,52 @@ window.fetch = (url, options) => {
       const body = JSON.parse(options.body);
       assert(body.idToken === token && !('token' in body), 'Missing Google ID token or legacy token sent');
       posts.push(body);
-      if (authError) return { ok: true, json: async () => ({ ok: false, error: authError }) };
-      if (body.action === 'meta') return { ok: true, json: async () => ({ ...remote, payload: undefined }) };
+      const reply = result => ({ ok: true, json: async () => ({ proto: 2, serverTime: Date.now(), ...result }) });
+      if (authError) return reply({ ok: false, error: authError });
+      if (body.action === 'meta') return reply({ ...remote, trackingRev: remoteTracking.trackingRev, payload: undefined });
+      if (body.action === 'pullTracking') return reply(clone(remoteTracking));
+      if (body.action === 'pushTracking') {
+        if (body.baseTrackingRev !== remoteTracking.trackingRev) return reply({ ok: false, conflict: true, trackingRev: remoteTracking.trackingRev });
+        remoteTracking = { ok: true, trackingRev: remoteTracking.trackingRev + 1, updatedAt: Date.now(), payload: body.payload };
+        return reply({ ok: true, trackingRev: remoteTracking.trackingRev, updatedAt: remoteTracking.updatedAt });
+      }
       if (body.action === 'pull') {
         if (failPull) throw new Error('Test offline');
         const snapshot = clone(remote);
         if (holdPull) await holdPull;
-        return { ok: true, json: async () => snapshot };
+        return reply(snapshot);
       }
       if (holdPost) await holdPost;
-      if (failPush) return { ok: true, json: async () => ({ ok: false, error: 'invalid_envelope' }) };
-      if (body.baseRev !== remote.rev && !body.force) return { ok: true, json: async () => ({ ok: false, conflict: true, rev: remote.rev, updatedAt: remote.updatedAt }) };
+      if (failPush) return reply({ ok: false, error: 'invalid_envelope' });
+      if (body.baseRev !== remote.rev) return reply({ ok: false, conflict: true, rev: remote.rev, updatedAt: remote.updatedAt });
       remote = { ok: true, rev: remote.rev + 1, updatedAt: Date.now(), payload: body.payload };
-      return { ok: true, json: async () => ({ ok: true, rev: remote.rev, updatedAt: remote.updatedAt }) };
+      return reply({ ok: true, rev: remote.rev, updatedAt: remote.updatedAt });
     };
+    const protocolFetch = window.fetch;
+    let attempts = 0;
+    window.fetch = async () => ({ ok: true, json: async () => {
+      attempts++;
+      return attempts === 1 ? { ok: false, error: 'busy', retryAfterMs: 1, proto: 2, serverTime: Date.now() + 600000 } :
+        { ok: true, proto: 2, serverTime: Date.now() + 600000, rev: 0, trackingRev: 0 };
+    } });
+    await CloudSync._post({ action: 'meta' });
+    assert(attempts === 2 && Math.abs(CloudSync.skewMs - 600000) < 1000, 'Real transport did not retry busy or calibrate clock');
+    window.fetch = async () => ({ ok: true, json: async () => ({ ok: false, error: 'forbidden', proto: 2, serverTime: Date.now() + 600000 }) });
+    await rejects(() => CloudSync._post({ action: 'meta' }), 'אינו מורשה');
+    assert(CloudSync._samples.length === 3, 'Error response did not update clock samples');
+    window.fetch = async () => ({ ok: true, json: async () => ({ ok: true }) });
+    await rejects(() => CloudSync._post({ action: 'meta' }), 'לא עודכן');
+    window.fetch = (url, options) => new Promise((resolve, reject) => {
+      options.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+    });
+    const timeoutRequest = CloudSync._enqueue(() => CloudSync._post({ action: 'meta' }));
+    const afterTimeout = CloudSync._enqueue(() => 'queue released');
+    await rejects(() => timeoutRequest, 'פג');
+    assert(await afterTimeout === 'queue released', 'Timeout blocked cloud queue');
+    window.fetch = protocolFetch;
+    CloudSync._samples = [];
+    CloudSync.skewMs = 0;
+    passed.push('Protocol 2 clock calibration on success and errors, busy retry, timeout and queue recovery');
     CloudSync._setMeta({ dirty: false, rev: 0, syncedAt: 0 });
     await CloudSync.pullCloudState();
     assert(Config.setRoster([{ tz, firstName: 'Test', lastName: 'Student', grade: 'י', homeroom: 'י1', track: 'רגילה' }], 'roster.csv').ok, 'Roster save');
@@ -82,13 +119,13 @@ window.fetch = (url, options) => {
     assert((await CloudSync.open(remote.payload)).studentMeta[tz].note === 'Local note', 'Encrypted round trip');
     passed.push('Authenticated POST pull/push; aes2 round trip and persisted server revision');
 
-    CloudSync._setMeta({ dirty: true });
+    CloudSync.markDirty();
     authError = 'token_expired';
     await rejects(() => CloudSync._post({ action: 'meta' }), 'להתחבר מחדש');
     assert(!CloudSync.identity() && CloudSync.hasUnpublished(), 'Expired server token retained identity or lost local edits');
     authError = '';
     CloudSync.acceptGoogleCredential(token);
-    CloudSync._setMeta({ dirty: false });
+    CloudSync._engine.main.dirty = false;
     passed.push('Expired server token clears RAM identity and retains unpublished local changes');
 
     CloudSync._set('pass', '');
@@ -106,43 +143,37 @@ window.fetch = (url, options) => {
     const independentKey = await CloudSync._key(CloudSync.passcode(), CloudSync._unb64(remote.payload.salt), 600000);
     await crypto.subtle.decrypt({ name: 'AES-GCM', iv: CloudSync._unb64(remote.payload.iv) }, independentKey, CloudSync._unb64(remote.payload.data));
     passed.push('Mandatory passcode; plaintext rejection; aes1 compatibility; aes2 uses 600,000 iterations');
+    const trackingSample = { app: 'schoolDashboardTracking', v: 1, tracking: {}, work: {} };
+    const compressed = await CloudSync.seal(trackingSample, { compress: true });
+    if (typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined')
+      assert(compressed.z === 'gzip', 'Tracking compression was not used');
+    assert(JSON.stringify(await CloudSync.open(compressed)) === JSON.stringify(trackingSample), 'Compressed tracking round trip failed');
+    const compression = window.CompressionStream;
+    try {
+      window.CompressionStream = undefined;
+      const plain = await CloudSync.seal(trackingSample, { compress: true });
+      assert(!plain.z && JSON.stringify(await CloudSync.open(plain)) === JSON.stringify(trackingSample), 'Uncompressed fallback failed');
+    } finally { window.CompressionStream = compression; }
+    passed.push('Tracking encryption supports gzip and uncompressed fallback');
 
     const state = await CloudSync.open(remote.payload);
-    remote = { ...remote, rev: 2, updatedAt: Date.now() + 1 };
+    const remoteState = clone(state);
+    remoteState.classNicknames = { remote: 'cloud' };
+    remote = { ...remote, rev: 2, updatedAt: Date.now() + 1, payload: await CloudSync.seal(remoteState) };
     Config.setException(tz, { note: 'Keep local' }); stopTimer();
-    CloudSync._ready = false;
     let before = posts.filter(p => p.action === 'push').length;
-    assert(await CloudSync.pushCloudState() === 'kept-local', 'Initial pull did not preserve local');
-    assert(posts.filter(p => p.action === 'push').length === before && CloudSync.status.kind === 'conflict', 'Push followed kept-local');
-    assert(Config.getException(tz).note === 'Keep local', 'Local note lost');
-    passed.push('kept-local stops initial push and exposes conflict without overwriting');
-
-    assert(await CloudSync.pullCloudState({ force: true }) === 'applied', 'Conflict pull failed');
-    assert(Config.getException(tz).note === 'Local note' && CloudSync.meta().rev === 2, 'Pull resolution failed');
-    Config.setException(tz, { note: 'Conflict again' }); stopTimer();
-    remote.rev = 3;
-    assert(await CloudSync.pushCloudState() === 'kept-local' && CloudSync.hasUnpublished(), 'Stale baseRev was accepted');
+    await CloudSync.pushCloudState();
+    assert(posts.filter(p => p.action === 'push').length === before + 1 && Config.getException(tz).note === 'Keep local' &&
+      Config.data.classNicknames.remote === 'cloud', 'Distinct concurrent keys did not merge');
+    const other = await CloudSync.open(remote.payload);
+    other.studentMeta[tz].note = 'Other coordinator';
+    remote = { ...remote, rev: remote.rev + 1, payload: await CloudSync.seal(other) };
+    Config.setException(tz, { note: 'My change' }); stopTimer();
+    assert(await CloudSync.pushCloudState() === 'kept-local' && CloudSync.hasUnpublished(), 'Same-key conflict was not reported');
     await CloudSync.pushCloudState({ force: true });
-    assert(posts.at(-1).force === true && !CloudSync.hasUnpublished() && CloudSync.meta().rev === 4, 'Force resolution failed');
-    passed.push('Server conflict preserves dirty data; explicit pull and force-push resolution');
-
-    const tabPushes = () => posts.filter(p => p.action === 'push');
-    assert(CloudSync._tabRev === 4 && CloudSync.meta().rev === 4, 'Tab revision not tracking successful sync');
-    // Another tab syncs rev 5 and updates the shared localStorage while this tab's memory is still at rev 4.
-    remote = { ...remote, rev: 5, updatedAt: Date.now() + 5 };
-    CloudSync._setMeta({ rev: 5, syncedAt: remote.updatedAt });
-    assert(await CloudSync.pullCloudState() === 'applied' && CloudSync._tabRev === 5, 'Stale tab treated another tab revision as already synced');
-    remote = { ...remote, rev: 6, updatedAt: Date.now() + 6 };
-    CloudSync._setMeta({ rev: 6, syncedAt: remote.updatedAt });
-    const remoteBeforeStalePush = remote.payload;
-    Config.setException(tz, { note: 'Stale tab edit' }); stopTimer();
-    const pushesBefore = tabPushes().length;
-    assert(await CloudSync.pushCloudState() === 'kept-local', 'Stale tab push was not stopped');
-    assert(tabPushes().length === pushesBefore + 1 && tabPushes().at(-1).baseRev === 5 && !tabPushes().at(-1).force, 'Stale tab sent the shared localStorage revision');
-    assert(remote.rev === 6 && remote.payload === remoteBeforeStalePush && CloudSync.status.kind === 'conflict' && CloudSync.hasUnpublished() && CloudSync._tabRev === 5, 'Stale tab overwrote or acknowledged the other tab revision');
-    await CloudSync.pushCloudState({ force: true });
-    assert(CloudSync._tabRev === 7 && remote.rev === 7 && CloudSync.meta().rev === 7 && !CloudSync.hasUnpublished(), 'Force push did not refresh the tab revision');
-    passed.push('Two tabs: stale tab sends its own baseRev, stops on conflict, and only advances after its own pull/push');
+    assert((await CloudSync.open(remote.payload)).studentMeta[tz].note === 'My change' &&
+      !posts.filter(p => p.action === 'push').at(-1).force, 'Conflict resolution did not use CAS');
+    passed.push('Distinct settings merge and same-key conflict resolves without force overwrite');
 
     let releasePost, enteredPost;
     const enteredUpload = new Promise(resolve => { enteredPost = resolve; });
@@ -180,12 +211,13 @@ window.fetch = (url, options) => {
       if (visibilityDescriptor) Object.defineProperty(document, 'visibilityState', visibilityDescriptor);
       else delete document.visibilityState;
     }
-    assert(CloudSync.status.kind === 'conflict' && CloudSync.meta().rev === localRev, 'Visibility meta warning incorrectly acknowledged server data');
+    assert(CloudSync.status.kind !== 'conflict' && CloudSync.meta().rev === remote.rev && remote.rev > localRev,
+      'Visibility meta did not merge and acknowledge server data');
     let unload = new Event('beforeunload', { cancelable: true });
-    CloudSync._setMeta({ dirty: true });
+    Config.setException(tz, { note: 'Pending write' }); stopTimer();
     window.dispatchEvent(unload);
     assert(unload.defaultPrevented, 'Missing unload warning');
-    passed.push('New server revision warns without advancing local revision; dirty unload is prevented');
+    passed.push('Visibility refresh merges server revisions; dirty unload is prevented');
 
     failPush = true;
     await rejects(() => CloudSync.pushCloudState({ force: true }), 'מעטפת ההצפנה');
@@ -204,9 +236,10 @@ window.fetch = (url, options) => {
     await new Promise(resolve => setTimeout(resolve, 20));
     Config.setException(tz, { note: 'Edited while downloading' }); stopTimer();
     releasePull();
-    assert(await pulling === 'kept-local', 'Concurrent download edit overwritten');
+    await pulling;
     holdPull = null;
-    assert(Config.getException(tz).note === 'Edited while downloading', 'Concurrent note lost');
+    assert(Config.getException(tz).note === 'Edited while downloading' && CloudSync.hasUnpublished() &&
+      CloudSync.status.kind !== 'conflict', 'Concurrent download edit lost or caused false conflict');
     passed.push('Forced pull preserves edits made during download');
 
     const bad = clone(state);
@@ -420,6 +453,8 @@ window.fetch = (url, options) => {
     assert(uiPushes === 0 && uiToasts.length === 0, 'UI pushed or reported success after kept-local');
     assert(CloudSync.passcode() === savedPass, 'Blank sync erased passcode');
     CloudSync.status = { kind: 'ok', text: '', updatedAt: 0 };
+    CloudSync._engine.main.dirty = false;
+    CloudSync._engine.tracking.dirty = false;
     CloudSync._setMeta({ dirty: false });
     assert(app.completeCloudAccess('current'), 'Fixture could not resume after simulated conflict resolution');
     passed.push('Google account settings/join button/conflict prompt; UI stops after kept-local without false success');
@@ -431,8 +466,9 @@ window.fetch = (url, options) => {
     allowConfirm = true;
     window.fetch = async (url, options) => {
       const body = JSON.parse(options.body); teamPosts.push(body);
+      const reply = result => ({ ok: true, json: async () => ({ proto: 2, serverTime: Date.now(), ...result }) });
       if (body.action === 'addAllowedEmails') {
-        if (body.emails === 'bad') return { ok: true, json: async () => ({ ok: false, error: 'invalid_email' }) };
+        if (body.emails === 'bad') return reply({ ok: false, error: 'invalid_email' });
         teamEmails.push(body.emails);
       }
       if (body.action === 'setAdmin') teamAdmins = body.isAdmin ? teamAdmins.concat(body.email) : teamAdmins.filter(email => email !== body.email);
@@ -440,8 +476,8 @@ window.fetch = (url, options) => {
         teamEmails = teamEmails.filter(email => email !== body.email);
         teamAdmins = teamAdmins.filter(email => email !== body.email);
       }
-      if (body.action === 'meta') return { ok: true, json: async () => ({ ok: true, isAdmin: true }) };
-      return { ok: true, json: async () => ({ ok: true, emails: teamEmails, admins: teamAdmins }) };
+      if (body.action === 'meta') return reply({ ok: true, isAdmin: true });
+      return reply({ ok: true, emails: teamEmails, admins: teamAdmins });
     };
     try {
       CloudSync._setAdmin(false);
@@ -476,8 +512,8 @@ window.fetch = (url, options) => {
       const staleMeta = CloudSync._post({ action: 'meta' });
       await metaWaiting;
       CloudSync.acceptGoogleCredential(token);
-      finishMeta({ ok: true, json: async () => ({ ok: true, isAdmin: true }) });
-      await staleMeta;
+      finishMeta({ ok: true, json: async () => ({ ok: true, isAdmin: true, proto: 2, serverTime: Date.now() }) });
+      await rejects(() => staleMeta, 'החיבור השתנה');
       assert(!CloudSync.isAdmin(), 'Stale response granted admin to a new session');
     } finally {
       CloudSync._setAdmin(false);
@@ -584,16 +620,16 @@ window.fetch = (url, options) => {
       syncApp.syncCloudAccess = async (...args) => { const result = await syncAccess(...args); resolve(result); return result; };
     });
     headerChild.click();
-    assert((await headerDone).ok, 'Header did not complete the pull/push flow');
+    assert(await headerDone, 'Header did not complete the pull/push flow');
     syncApp.requireEdit = requireSyncEdit;
     assert(editChecks === 0, 'Header sync was subjected to the read-only edit guard');
     syncApp.syncCloudAccess = syncAccess;
     synced('header pull');
-    assert(refreshed === 1 && !syncErrors.length, 'Header refresh failed or reported a false error');
+    assert(refreshed === 0 && !syncErrors.length, 'Unchanged header sync refreshed data or reported a false error');
     const headerLog = logEntries();
     assert(headerLog.length === 2 && headerLog[0].action === 'pull' && headerLog[1].action === 'sync',
       'Header pull/push were not logged exactly once each');
-    assert(headerLog[0].rev === remote.rev - 1 && headerLog[1].rev === remote.rev &&
+    assert(headerLog[0].rev === remote.rev && headerLog[1].rev === remote.rev &&
       headerLog.every(entry => entry.at >= logStarted && entry.at <= Date.now()), 'Header log lost operation revisions or timestamps');
     logged('sync', 'header sync');
     assert(Config.setException(tz, { note: 'Pending header upload' }).ok, 'Could not create pending header edit'); stopTimer();
@@ -669,15 +705,24 @@ window.fetch = (url, options) => {
     synced('school code sign-in');
     passed.push('Sign-in screen accepts school code, retries wrong code and preserves encrypted cloud data');
     const realSeal = CloudSync.seal;
+    Config.setException(tz, { note: 'Before encryption' }); stopTimer();
+    let editedDuringSeal = false;
     CloudSync.seal = async (...args) => {
       const payload = await realSeal.apply(CloudSync, args);
-      CloudSync._revision++;
+      if (!editedDuringSeal) {
+        editedDuringSeal = true;
+        Config.setException(tz, { note: 'During encryption' });
+        stopTimer();
+      }
       return payload;
     };
     try {
-      assert(await CloudSync.pushCloudState() === 'kept-local', 'Upload changed during encryption was not stopped');
-      assert(CloudSync.status.kind !== 'busy', 'Cancelled upload left busy status');
+      await CloudSync.pushCloudState();
+      assert(editedDuringSeal && CloudSync.hasUnpublished() && CloudSync.status.kind !== 'conflict',
+        'Edit during encryption was lost or caused false conflict');
     } finally { CloudSync.seal = realSeal; stopTimer(); }
+    await CloudSync.pushCloudState();
+    assert((await CloudSync.open(remote.payload)).studentMeta[tz].note === 'During encryption', 'Follow-up upload lost encrypted edit');
     for (const [type, handler] of syncListeners) window.removeEventListener(type, handler);
     document.removeEventListener('click', syncGuard, true);
     clearTimeout(syncApp._timer);
@@ -869,7 +914,7 @@ window.fetch = (url, options) => {
     passed.push('Cloud deletions persist for roster and all datasets');
 
     const serverSource = await (await localFetch('../cloud/Code.gs')).text();
-    const props = new Map([['ALLOWED_EMAILS', 'teacher@gmail.com']]), files = new Map(), backups = [], warnings = [];
+    const props = new Map([['ALLOWED_EMAILS', 'teacher@gmail.com']]), files = new Map(), backups = [], warnings = [], cache = new Map();
     let accommodationSheet = null, accommodationFailure = false;
     let waited = 0, released = 0, nextId = 0, driveCalls = 0, authStatus = 200, authText = '';
     let claims = { iss: 'https://accounts.google.com', aud: Config.GOOGLE_CLIENT_ID, exp: Math.floor(Date.now() / 1000) + 3600, email_verified: true, email: 'teacher@gmail.com', sub: 'subject-1' };
@@ -885,7 +930,7 @@ window.fetch = (url, options) => {
       };
       return f;
     };
-    const server = new Function('DriveApp', 'ContentService', 'MimeType', 'PropertiesService', 'LockService', 'UrlFetchApp', 'console', 'SpreadsheetApp', serverSource + '\nreturn { doPost, doGet, initCloudFile };')(
+    const server = new Function('DriveApp', 'ContentService', 'MimeType', 'PropertiesService', 'LockService', 'UrlFetchApp', 'console', 'SpreadsheetApp', 'CacheService', serverSource + '\nreturn { doPost, doGet, initCloudFile };')(
       {
         getFileById: id => { driveCalls++; if (!files.has(id)) throw new Error('sensitive exception'); return files.get(id); },
         createFile: (name, content) => { driveCalls++; const f = file(name, content); const id = f.getId(); f.getId = () => id; files.set(id, f); return f; },
@@ -894,18 +939,21 @@ window.fetch = (url, options) => {
       },
       { MimeType: { JSON: 'json' }, createTextOutput: text => ({ setMimeType: () => JSON.parse(text) }) },
       { PLAIN_TEXT: 'text' },
-      { getScriptProperties: () => ({ getProperty: k => props.get(k) || null, setProperty: (k, v) => props.set(k, v), setProperties: obj => Object.entries(obj).forEach(([k, v]) => props.set(k, v)) }) },
-      { getScriptLock: () => { let locked = false; return { waitLock: ms => { assert(ms === 20000, 'Wrong lock timeout'); waited++; locked = true; }, hasLock: () => locked, releaseLock: () => { released++; locked = false; } }; } },
+      { getScriptProperties: () => ({ getProperties: () => Object.fromEntries(props), getProperty: k => props.get(k) || null, setProperty: (k, v) => props.set(k, v), setProperties: obj => Object.entries(obj).forEach(([k, v]) => props.set(k, v)) }) },
+      { getScriptLock: () => { let locked = false; return { waitLock: ms => { assert(ms === 20000, 'Wrong lock timeout'); waited++; locked = true; },
+        tryLock: ms => { assert(ms === 10000, 'Wrong tryLock timeout'); waited++; locked = true; return true; },
+        hasLock: () => locked, releaseLock: () => { released++; locked = false; } }; } },
       { fetch: (url, opts) => {
         assert(url.startsWith('https://oauth2.googleapis.com/tokeninfo?id_token=') && opts.muteHttpExceptions, 'Invalid tokeninfo request');
         return { getResponseCode: () => authStatus, getContentText: () => authText || JSON.stringify(claims) };
       } },
-      { warn: message => warnings.push(message), error: message => warnings.push(message) },
+      { warn: message => warnings.push(message), error: message => warnings.push(message), log() {} },
       { openById: id => {
         if (accommodationFailure) throw new Error('private');
         assert(id === 'sheet-id', 'Wrong accommodations sheet');
         return { getSheetByName: name => { assert(name === 'יבוא נתוני משרד החינוך', 'Wrong sheet tab'); return accommodationSheet; } };
-      } }
+      } },
+      { getScriptCache: () => ({ get: key => cache.get(key) || null, put: (key, value) => cache.set(key, value) }) }
     );
     const post = body => server.doPost({ postData: { contents: JSON.stringify(body) } });
     const request = body => post({ idToken: 'server-id-token', ...body });
@@ -989,15 +1037,15 @@ window.fetch = (url, options) => {
     accommodationFailure = false; props.delete('ACCOMMODATIONS_SHEET_ID'); files.delete('sheet-id');
     passed.push('Apps Script reads only permitted accommodations columns for authorized staff');
     const payload = { enc: 'aes2', salt: 'test', iv: 'test', data: 'test' };
-    for (const bad of [{ enc: 'none', data: 'plain' }, { ...payload, iv: '' }, { ...payload, data: null }]) {
-      assert(request({ action: 'push', baseRev: 0, payload: bad }).error === 'invalid_envelope', 'Invalid envelope accepted');
-    }
     response = request({ action: 'pull' });
     assert(response.error === 'file_id_missing' && !files.size, 'Missing snapshot pull created a file');
     response = request({ action: 'push', baseRev: 0, payload });
     assert(response.error === 'file_id_missing' && !files.size, 'Missing snapshot push created a file');
     assert(JSON.parse(props.get('ALLOWED_SUBS'))['teacher@gmail.com'] === 'subject-1', 'First authorized subject not bound');
     server.initCloudFile();
+    for (const bad of [{ enc: 'none', data: 'plain' }, { ...payload, iv: '' }, { ...payload, data: null }]) {
+      assert(request({ action: 'push', baseRev: 0, payload: bad }).error === 'invalid_envelope', 'Invalid envelope accepted');
+    }
     response = request({ action: 'push', baseRev: 0, updatedAt: 1, payload });
     assert(response.ok && response.rev === 1 && response.updatedAt > 1 && files.size === 1 && props.get('FILE_ID'), 'Initial server push incorrect');
     const today = new Date().toISOString().slice(0, 10);

@@ -29,8 +29,10 @@ Object.defineProperty(window, 'localStorage', { value: {
 Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('Use isolated test storage'); } } });
 </script>
 <script src="../js/config.js"></script>
+<script src="../js/syncMerge.js"></script>
 <script src="../js/tracking.js"></script>
 <script src="../js/storage.js"></script>
+<script src="sync-fakes.js"></script>
 <script src="../js/parser.js"></script>
 <script src="../js/bagrutFacts.js"></script>
 <script src="../js/bagrutPolicies.js"></script>
@@ -55,6 +57,12 @@ Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('
   let originalPost, originalIdentity, originalGuard;
   try {
     await Config.ready;
+    const ghostWithoutTimestamp = { 'יב1': { classKey: 'יב1', grade: 'יב' } };
+    const normalizedGhost = Config._normalizeGhostClasses(ghostWithoutTimestamp);
+    assert(Object.keys(normalizedGhost).length === 1 && Object.values(normalizedGhost)[0].updatedAt === 0,
+      'Ghost normalization must not invent a timestamp');
+    same(Config._normalizeGhostClasses(normalizedGhost), normalizedGhost, 'Ghost normalization must be idempotent');
+    passed.push('Ghost class normalization is deterministic and idempotent without a timestamp');
     originalPost = CloudSync._post; originalIdentity = CloudSync.identity; originalGuard = Config.requireEdit;
     // Test transport is entirely in-memory; no request can leave this test page.
     const nativeFetch = window.fetch.bind(window);
@@ -406,70 +414,44 @@ Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('
 
     stop();
     resetTracking();
-    CloudSync._setMeta({ dirty: false, rev: 1, syncedAt: 1, trackingOnly: false });
-    CloudSync._tabRev = 1; CloudSync._ready = true;
+    CloudSync._engine.main.dirty = false;
+    CloudSync._engine.tracking.dirty = false;
+    CloudSync._engine.main.base = null;
     CloudSync.status = { kind: 'ok' };
     const base = CloudSync.buildState();
-    let remoteState = { ...clone(base), classNicknames: { '12-1': 'כיתה מהענן' }, tracking: right };
-    let remote = { rev: 2, updatedAt: 2, payload: await CloudSync.seal(remoteState) };
-    let pushed = [], race = null;
-    CloudSync._post = async body => {
-      if (body.action === 'pull') return { ok: true, ...clone(remote) };
-      assert(body.action === 'push', 'Unexpected action');
-      if (race) { const run = race; race = null; await run(); }
-      if (body.baseRev !== remote.rev) return { ok: false, conflict: true, rev: remote.rev };
-      assert(body.payload.enc === 'aes2' && !body.force, 'Tracking push bypassed encryption/CAS');
-      pushed.push(clone(body));
-      remote = { rev: remote.rev + 1, updatedAt: Date.now(), payload: body.payload };
-      return { ok: true, rev: remote.rev, updatedAt: remote.updatedAt };
-    };
+    const server = new FakeServer(Date.now());
+    server.main = { rev: 1, updatedAt: server.now, payload: await CloudSync.seal({ ...clone(base), tracking: right }) };
+    CloudSync._post = body => server.request(body);
     Tracking.addNote(tz, 'local coordinator');
     stop();
     assert(CloudSync.meta().trackingOnly, 'Tracking edit was marked as unrelated snapshot edit');
     await CloudSync.pushCloudState();
-    let opened = await CloudSync.open(remote.payload);
+    let opened = await CloudSync.open(server.tracking.payload);
     assert(opened.tracking['123'].notes.some(n => n.text === 'local coordinator') && opened.tracking['123'].notes.some(n => n.id === 'second') &&
-      opened.tracking['456'] && opened.classNicknames['12-1'] === 'כיתה מהענן', 'Encrypted merge lost local/remote data or overwrote unrelated cloud settings');
-    assert(!JSON.stringify(remote.payload).includes('local coordinator'), 'Tracking stored as plaintext cloud payload');
+      opened.tracking['456'], 'Encrypted bootstrap lost local/remote tracking');
+    assert(!JSON.stringify(server.tracking.payload).includes('local coordinator'), 'Tracking stored as plaintext cloud payload');
     Tracking.addNote(tz, 'racing coordinator');
     stop();
-    race = async () => {
-      remoteState = await CloudSync.open(remote.payload);
-      remoteState.tracking['999'] = clone(newer);
-      remote = { rev: remote.rev + 1, updatedAt: Date.now(), payload: await CloudSync.seal(remoteState) };
+    server.hooks.pushTracking = async () => {
+      delete server.hooks.pushTracking;
+      const state = await CloudSync.open(server.tracking.payload);
+      state.tracking['999'] = clone(newer);
+      server.tracking.rev++;
+      server.tracking.payload = await CloudSync.seal(state);
     };
     await CloudSync.pushCloudState();
-    opened = await CloudSync.open(remote.payload);
+    opened = await CloudSync.open(server.tracking.payload);
     assert(opened.tracking['999'] && opened.tracking['123'].notes.some(n => n.text === 'racing coordinator'), 'CAS retry lost concurrent notes');
-    const oldSnapshot = { ...clone(base) }; delete oldSnapshot.tracking;
-    const beforeLegacy = clone(Tracking.data);
-    remote = { rev: remote.rev + 1, updatedAt: Date.now(), payload: await CloudSync.seal(oldSnapshot) };
-    await CloudSync.pullCloudState({ force: true });
-    same(Tracking.data, beforeLegacy, 'Legacy snapshot erased tracking');
-    assert(CloudSync.hasUnpublished() && CloudSync.meta().trackingOnly, 'Tracking absent from old cloud snapshot was not scheduled for upload');
-    await CloudSync.pushCloudState();
     Tracking.deleteNote(tz, Tracking.notes(tz)[0].id);
     stop();
     const localDeleted = clone(Tracking.get(tz).notes.find(n => n.deletedAt));
-    const stale = await CloudSync.open(remote.payload);
-    stale.tracking['321'] = clone(newer);
-    remote = { rev: remote.rev + 1, updatedAt: Date.now(), payload: await CloudSync.seal(stale) };
     await CloudSync.pushCloudState();
-    opened = await CloudSync.open(remote.payload);
-    assert(opened.tracking['123'].notes.find(n => n.id === localDeleted.id).deletedAt, 'Sync resurrected deleted note');
-    passed.push('Real AES cloud snapshots: pull-before-push, coordinator merge, remote settings rebase, CAS race retry, old snapshots, pending uploads and tombstone preservation');
-
-    Config.data.classNicknames = { local: 'local settings' }; CloudSync.markDirty(); stop();
-    const remoteBefore = clone(remote);
-    remote.rev++;
-    const pushesBefore = pushed.length;
-    assert(await CloudSync.pushCloudState() === 'kept-local' && pushed.length === pushesBefore, 'Non-tracking conflict was overwritten');
-    assert(Config.data.classNicknames.local === 'local settings', 'Conflict discarded unrelated local edits');
-    await CloudSync.pushCloudState({ force: true });
-    opened = await CloudSync.open(remote.payload);
-    assert(opened.classNicknames.local === 'local settings' && opened.tracking['321'], 'Force resolution did not preserve merged tracking');
-    assert(remote.rev > remoteBefore.rev, 'Force CAS push did not advance revision');
-    passed.push('Unrelated concurrent edits still stop safely; explicit resolution preserves encrypted tracking');
+    opened = await CloudSync.open(server.tracking.payload);
+    assert(SyncMerge.canon(opened.tracking['123'].notes.find(n => n.id === localDeleted.id)) === SyncMerge.canon(localDeleted),
+      'Sync resurrected deleted note');
+    assert(Object.keys(localDeleted).length === 2, 'Deleted note retained text');
+    assert(!('tracking' in CloudSync.buildState()), 'Main snapshot contains tracking');
+    passed.push('Encrypted separate tracking file: bootstrap, CAS race retry and text-free tombstones');
 
     CloudSync.status = { kind: 'ok' };
     Tracking.addNote(tz, 'before slow preflight'); stop();
@@ -479,11 +461,11 @@ Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('
       if (body.action === 'pull' && !edited) { edited = true; Tracking.addNote(tz, 'during slow preflight'); stop(); }
       return post(body);
     };
-    assert(await CloudSync.pushCloudState() === 'kept-local' && CloudSync.status.kind !== 'conflict' &&
-      CloudSync.hasUnpublished(), 'Editing during tracking preflight caused a false conflict or cleared pending data');
-    CloudSync._post = post; stop();
     await CloudSync.pushCloudState();
-    opened = await CloudSync.open(remote.payload);
+    assert(CloudSync.status.kind !== 'conflict', 'Editing during tracking preflight caused a false conflict');
+    CloudSync._post = post; stop();
+    if (CloudSync.hasUnpublished()) await CloudSync.pushCloudState();
+    opened = await CloudSync.open(server.tracking.payload);
     assert(opened.tracking['123'].notes.some(n => n.text === 'during slow preflight'), 'Follow-up upload lost edit made during preflight');
     passed.push('Edits during preflight stay local and pending without locking the screen; follow-up upload preserves them');
 
@@ -491,7 +473,7 @@ Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('
     const failing = clone(beforeApply);
     failing.sadinData.fileName = 'must-roll-back.csv';
     failing.classNicknames = { bad: 'must roll back' };
-    failing.tracking['555'] = clone(newer);
+    failing.tracking = { ...clone(Tracking.data), '555': clone(newer) };
     const write = Config._write;
     Config._write = (key, value) => key === Tracking.KEY ? { ok: false, error: 'tracking commit failed' } : write.call(Config, key, value);
     let failed = false;
@@ -500,7 +482,7 @@ Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('
     assert(failed, 'Tracking commit failure was hidden');
     same(Config.getDataset('sadinData'), beforeApply.sadinData, 'Tracking commit failure did not roll back grade cache/dataset');
     same(Config.data.classNicknames, beforeApply.classNicknames, 'Tracking commit failure did not roll back settings');
-    same(Tracking.data, beforeApply.tracking, 'Tracking commit failure changed staff records');
+    same(Tracking.data, { ...failing.tracking, '555': undefined } , 'Tracking commit failure changed staff records');
     passed.push('Tracking persistence failure rolls back the full snapshot, including dataset cache and settings');
     document.title = 'PASS — Tracking'; output.textContent = passed.join('\n');
   } catch (error) {

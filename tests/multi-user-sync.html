@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Multi-user sync tests</title>
+<pre id="results">Running...</pre>
+<script>
+const testStorage = new Map();
+Object.defineProperty(window, 'localStorage', { value: {
+  getItem: key => testStorage.has(key) ? testStorage.get(key) : null,
+  setItem: (key, value) => testStorage.set(String(key), String(value)),
+  removeItem: key => testStorage.delete(key),
+  key: index => [...testStorage.keys()][index] ?? null,
+  get length() { return testStorage.size; }
+} });
+Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('isolated'); } } });
+window.fetch = () => { throw new Error('Outbound network blocked'); };
+</script>
+<script src="../js/config.js"></script>
+<script src="../js/syncMerge.js"></script>
+<script src="../js/tracking.js"></script>
+<script src="../js/storage.js"></script>
+<script src="sync-fakes.js"></script>
+<script>
+(async () => {
+  const output = document.getElementById('results'), passed = [];
+  const assert = (ok, message) => { if (!ok) throw new Error(message); };
+  const same = (a, b, message) => assert(SyncMerge.canon(a) === SyncMerge.canon(b), message);
+  const clone = value => structuredClone(value);
+  const emptyDoc = () => ({ app: 'schoolDashboardTracking', v: 1, tracking: {}, work: {} });
+  const record = () => ({ status: null, statusUpdatedAt: null, statusUpdatedBy: '', notes: [] });
+  const fakeCrypto = {
+    seal: async value => ({ enc: 'aes2', salt: 'test', iv: 'test', data: JSON.stringify(value) }),
+    open: async value => JSON.parse(value.data)
+  };
+  const timer = { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: id => clearTimeout(id) };
+  function client(server, offset = 0, timers = timer, notify = () => {}) {
+    const state = { main: { app: 'schoolDashboard', classNicknames: {}, specialEdClasses: {} }, tracking: emptyDoc(), conflicts: [] };
+    const engine = new SyncEngine({
+      transport: (body, signal) => server.request(body, signal),
+      clock: { now: () => server.now + offset }, timers, crypto: fakeCrypto, notify,
+      onConflict: result => state.conflicts.push(result),
+      stateAdapter: {
+        getMain: () => state.main, setMain: async value => { state.main = clone(value); return 'applied'; },
+        normalizeMain: clone, validateMain: () => '',
+        getTracking: () => state.tracking, setTracking: value => { state.tracking = clone(value); }
+      }
+    });
+    return { state, engine };
+  }
+  async function seed(server, main, tracking) {
+    if (main) server.main = { rev: 1, updatedAt: server.now, payload: await fakeCrypto.seal(main) };
+    if (tracking) server.tracking = { rev: 1, updatedAt: server.now, payload: await fakeCrypto.seal(tracking) };
+  }
+  const run = async (label, fn) => { await fn(); passed.push(label); };
+  try {
+    await Config.ready;
+    await run('Three clients converge in all six push orders; tombstones erase text', async () => {
+      for (const order of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
+        const server = new FakeServer(), doc = emptyDoc();
+        doc.tracking['123'] = { ...record(), notes: [{ id: 'old', text: 'old', author: 'a', createdAt: '2024-01-01T00:00:00.000Z' }] };
+        await seed(server, null, doc);
+        const clients = [client(server), client(server), client(server)];
+        for (const c of clients) await c.engine.syncTracking();
+        clients[0].state.tracking.tracking['123'].status = 'red';
+        clients[0].state.tracking.tracking['123'].statusUpdatedAt = '2024-01-02T00:00:00.000Z';
+        clients[0].state.tracking.tracking['123'].statusUpdatedBy = 'a';
+        clients[1].state.tracking.tracking['123'].notes.push({ id: 'new', text: 'new', author: 'b', createdAt: '2024-01-03T00:00:00.000Z' });
+        clients[2].state.tracking.tracking['123'].notes[0] = { id: 'old', deletedAt: '2024-01-04T00:00:00.000Z' };
+        clients.forEach(c => c.engine.markDirty('tracking'));
+        const gates = [], allEntered = new Promise(resolve => {
+          server.hooks.pushTracking = () => new Promise(release => {
+            gates.push(release);
+            if (gates.length === 3) { delete server.hooks.pushTracking; resolve(); }
+          });
+        });
+        const pending = clients.map(c => c.engine.syncTracking());
+        await allEntered;
+        for (const i of order) { gates[i](); await pending[i]; }
+        for (const c of clients) await c.engine.syncTracking();
+        const stored = await fakeCrypto.open(server.tracking.payload);
+        for (const c of clients) {
+          same(c.state.tracking, stored, 'Clients did not converge: ' + order);
+          assert(!c.state.conflicts.length, 'Tracking produced a conflict');
+        }
+        assert(stored.tracking['123'].status === 'red' && stored.tracking['123'].notes.some(n => n.id === 'new') &&
+          SyncMerge.canon(stored.tracking['123'].notes.find(n => n.id === 'old')) === SyncMerge.canon({ id: 'old', deletedAt: '2024-01-04T00:00:00.000Z' }),
+        'Status, new note or tombstone missing');
+      }
+    });
+    await run('Server clock compensates ten minute client offset', async () => {
+      const server = new FakeServer(), a = client(server), b = client(server, 600000);
+      await a.engine.request({ action: 'meta' }); await b.engine.request({ action: 'meta' });
+      assert(b.engine.skewMs === -600000, 'Clock skew was not calibrated');
+      const one = new Date(b.engine.serverNow()).toISOString();
+      server.now += 5000;
+      const two = new Date(a.engine.serverNow()).toISOString();
+      const docA = emptyDoc(), docB = emptyDoc();
+      docA.tracking['123'] = { ...record(), status: 'red', statusUpdatedAt: one, statusUpdatedBy: 'b' };
+      docB.tracking['123'] = { ...record(), status: 'green', statusUpdatedAt: two, statusUpdatedBy: 'a' };
+      assert(SyncMerge.mergeTrackingDoc(docA, docB).tracking['123'].status === 'green', 'Later real-world update did not win');
+    });
+    await run('Distinct main keys merge; same key requires one decision', async () => {
+      const server = new FakeServer(), base = { app: 'schoolDashboard', classNicknames: {}, specialEdClasses: {} };
+      await seed(server, base, null);
+      const clients = [client(server), client(server), client(server)];
+      for (const c of clients) await c.engine.syncMain();
+      clients[0].state.main.classNicknames.a = 'A';
+      clients[1].state.main.classNicknames.b = 'B';
+      clients[2].state.main.specialEdClasses.c = true;
+      clients.forEach(c => c.engine.markDirty('main'));
+      for (const c of clients) await c.engine.syncMain({ push: true });
+      for (const c of clients) await c.engine.syncMain();
+      const merged = await fakeCrypto.open(server.main.payload);
+      assert(merged.classNicknames.a === 'A' && merged.classNicknames.b === 'B' && merged.specialEdClasses.c, 'Distinct keys lost');
+      clients[0].state.main.classNicknames.a = 'X'; clients[1].state.main.classNicknames.a = 'Y';
+      clients[0].engine.markDirty('main'); clients[1].engine.markDirty('main');
+      await clients[0].engine.syncMain({ push: true });
+      assert(await clients[1].engine.syncMain({ push: true }) === 'kept-local' && clients[1].state.conflicts.length === 1,
+        'Same key did not yield one conflict');
+      assert(clients[1].state.conflicts[0].units[0].key === 'a', 'Wrong conflicting key');
+      await clients[1].engine.syncMain({ push: true, choice: 'local' });
+      assert((await fakeCrypto.open(server.main.payload)).classNicknames.a === 'Y', 'Local conflict resolution lost change');
+    });
+    await run('Edits during pull and push remain pending without false conflict', async () => {
+      const server = new FakeServer(), c = client(server);
+      await seed(server, clone(c.state.main), emptyDoc());
+      await c.engine.syncMain(); await c.engine.syncTracking();
+      let hold = server.hold('pull');
+      const pulling = c.engine.syncMain(); await hold.started;
+      c.state.main.classNicknames.a = 'during pull'; c.engine.markDirty('main');
+      hold.release(); await pulling;
+      assert(c.engine.main.dirty && !c.state.conflicts.length, 'Edit during pull lost or conflicted');
+      await c.engine.syncMain({ push: true });
+      hold = server.hold('pushTracking');
+      c.state.tracking.tracking['123'] = record(); c.engine.markDirty('tracking');
+      const pushing = c.engine.syncTracking(); await hold.started;
+      c.state.tracking.tracking['123'].notes.push({ id: 'during', text: 'during', author: 'a', createdAt: '2024-01-01T00:00:00.000Z' });
+      c.engine.markDirty('tracking'); hold.release(); await pushing;
+      assert(c.engine.tracking.dirty && !c.state.conflicts.length, 'Edit during push lost or conflicted');
+      await c.engine.syncTracking();
+      assert((await fakeCrypto.open(server.tracking.payload)).tracking['123'].notes[0].id === 'during', 'Follow-up push lost edit');
+    });
+    await run('First pull never discards edits made before or during a request', async () => {
+      const server = new FakeServer(), c = client(server);
+      const remote = { ...clone(c.state.main), classNicknames: { a: 'remote' } };
+      await seed(server, remote, null);
+      c.state.main.classNicknames.a = 'local'; c.engine.markDirty('main');
+      const hold = server.hold('pull'), pulling = c.engine.syncMain({ push: true });
+      await hold.started;
+      c.state.main.classNicknames.b = 'during'; c.engine.markDirty('main');
+      hold.release();
+      assert(await pulling === 'pending' && !c.state.conflicts.length, 'Edit during first pull triggered a false conflict');
+      assert(c.state.main.classNicknames.a === 'local' && c.state.main.classNicknames.b === 'during', 'First pull discarded pending edits');
+      assert(await c.engine.syncMain({ push: true }) === 'kept-local' && c.state.conflicts.length === 1,
+        'Actual concurrent same-key change was not reported on retry');
+    });
+    await run('Two tabs receive revision notification without a duplicate push', async () => {
+      const server = new FakeServer(), name = 'sync-test-' + crypto.randomUUID();
+      await seed(server, null, emptyDoc());
+      const tx = new BroadcastChannel(name), rx = new BroadcastChannel(name);
+      const a = client(server, 0, timer, message => tx.postMessage(message)), b = client(server);
+      await a.engine.syncTracking(); await b.engine.syncTracking();
+      const received = new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Broadcast timed out')), 5000);
+        rx.onmessage = async event => {
+          try { if (event.data.trackingRev > b.engine.tracking.rev) await b.engine.syncTracking(); clearTimeout(timeout); resolve(); }
+          catch (error) { clearTimeout(timeout); reject(error); }
+        };
+      });
+      a.state.tracking.tracking['123'] = { ...record(), status: 'red', statusUpdatedAt: '2024-01-01T00:00:00.000Z', statusUpdatedBy: 'a' };
+      a.engine.markDirty('tracking'); await a.engine.syncTracking(); await received;
+      assert(server.calls.filter(call => call.action === 'pushTracking').length === 1, 'Second tab pushed twice');
+      same(a.state.tracking, b.state.tracking, 'Second tab did not update');
+      tx.close(); rx.close();
+    });
+    await run('CloudSync tabs share storage without marking the receiving tab dirty', async () => {
+      const server = new FakeServer(Date.now()), values = new Map(), frames = [], channel = 'tab-fixture-' + crypto.randomUUID();
+      window.tabFixtureStorage = child => ({
+        get length() { return values.size; }, key: i => [...values.keys()][i] ?? null,
+        getItem: key => values.has(key) ? values.get(key) : null,
+        removeItem: key => values.delete(key),
+        setItem: (key, value) => {
+          value = String(value); const previous = values.get(key);
+          values.set(String(key), value);
+          if (previous !== value) for (const frame of frames) {
+            const other = frame.contentWindow;
+            if (other !== child) other.dispatchEvent(new other.StorageEvent('storage', { key: String(key), newValue: value }));
+          }
+        }
+      });
+      window.tabFixtureChannel = channel;
+      try {
+        const source = `<!doctype html><meta charset="utf-8"><script>
+          Object.defineProperty(window, 'localStorage', { value: parent.tabFixtureStorage(window) });
+          Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('isolated'); } } });
+          const NativeChannel = BroadcastChannel;
+          window.BroadcastChannel = class extends NativeChannel { constructor() { super(parent.tabFixtureChannel); } };
+        <\/script><script src="../js/config.js"><\/script><script src="../js/syncMerge.js"><\/script>
+        <script src="../js/tracking.js"><\/script><script src="../js/storage.js"><\/script>`;
+        for (let i = 0; i < 2; i++) {
+          const frame = document.createElement('iframe'); frame.hidden = true;
+          const loaded = new Promise((resolve, reject) => {
+            frame.onload = resolve; frame.onerror = () => reject(new Error('Tab fixture failed'));
+          });
+          frame.srcdoc = source; frames.push(frame); document.body.appendChild(frame); await loaded;
+        }
+        const tabs = frames.map(frame => frame.contentWindow);
+        const clouds = tabs.map(tab => tab.eval('CloudSync'));
+        const trackers = tabs.map(tab => tab.eval('Tracking'));
+        for (let i = 0; i < 2; i++) {
+          await tabs[i].eval('Config.ready');
+          tabs[i].eval('Config.requireEdit = () => null');
+          clouds[i]._set('url', 'https://test.invalid/exec');
+          clouds[i]._set('pass', 'synthetic-tab-pass');
+          clouds[i].identity = () => ({ email: 'a@example.test' });
+          clouds[i]._post = body => server.request(body);
+        }
+        server.tracking = { rev: 1, updatedAt: server.now, payload: await clouds[0].seal(emptyDoc()) };
+        for (let i = 0; i < 2; i++) {
+          await clouds[i].pullCloudState();
+        }
+        trackers[0].setStatus('123', 'red');
+        assert(!clouds[1]._engine.tracking.dirty, 'Storage event marked second tab dirty');
+        await clouds[0].pushCloudState();
+        const deadline = Date.now() + 5000;
+        while (clouds[1]._engine.tracking.rev !== server.tracking.rev) {
+          assert(Date.now() < deadline, 'Second CloudSync tab did not pull broadcast revision');
+          await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        assert(trackers[1].get('123').status === 'red' && !clouds[1]._engine.tracking.dirty &&
+          server.calls.filter(call => call.action === 'pushTracking').length === 1,
+        'Second CloudSync tab did not converge or pushed twice');
+        for (const cloud of clouds) { clearTimeout(cloud._timer); cloud._channel.close(); }
+      } finally {
+        frames.forEach(frame => frame.remove());
+        delete window.tabFixtureStorage;
+        delete window.tabFixtureChannel;
+      }
+    });
+    await run('Busy retries honor retryAfterMs; timeout aborts and later requests work', async () => {
+      const server = new FakeServer(), delays = [];
+      const timers = { setTimeout: (fn, ms) => { delays.push(ms); return setTimeout(fn, ms === 30000 ? 20 : 0); },
+        clearTimeout: id => clearTimeout(id) };
+      const c = client(server, 0, timers);
+      server.busy = 2; server.retryAfterMs = 1700;
+      await c.engine.request({ action: 'meta' });
+      assert(delays.includes(1700) && delays.includes(2000), 'Busy backoff incorrect');
+      server.hooks.meta = () => new Promise(() => {});
+      let error;
+      try { await c.engine.request({ action: 'meta' }); } catch (e) { error = e; }
+      assert(error && error.name === 'AbortError', 'Timeout did not abort');
+      delete server.hooks.meta;
+      assert((await c.engine.request({ action: 'meta' })).ok, 'Request after timeout failed');
+    });
+    await run('Legacy tracking bootstraps once and never returns to snapshot', async () => {
+      const server = new FakeServer(), c = client(server), legacy = { '123': { ...record(), status: 'red',
+        statusUpdatedAt: '2024-01-01T00:00:00.000Z', statusUpdatedBy: 'a' } };
+      await seed(server, { ...c.state.main, tracking: legacy }, null);
+      await c.engine.syncMain(); await c.engine.syncTracking();
+      assert(server.tracking.rev === 1 && (await fakeCrypto.open(server.tracking.payload)).tracking['123'].status === 'red', 'Legacy bootstrap failed');
+      const doc = await fakeCrypto.open(server.tracking.payload);
+      doc.tracking['123'].status = 'green'; doc.tracking['123'].statusUpdatedAt = '2024-01-02T00:00:00.000Z';
+      server.tracking.payload = await fakeCrypto.seal(doc); server.tracking.rev++;
+      await c.engine.syncMain(); await c.engine.syncTracking();
+      assert(c.state.tracking.tracking['123'].status === 'green', 'Legacy tracking overrode tracking file');
+      c.state.main.classNicknames.a = 'new'; c.engine.markDirty('main'); await c.engine.syncMain({ push: true });
+      assert(!('tracking' in await fakeCrypto.open(server.main.payload)), 'Snapshot retained tracking');
+    });
+    await run('Concurrent first bootstrap keeps both clients legacy data after CAS race', async () => {
+      const server = new FakeServer(), a = client(server), b = client(server), legacy = {
+        '123': { ...record(), notes: [{ id: 'legacy', text: 'legacy', author: 'a', createdAt: '2024-01-01T00:00:00.000Z' }] }
+      };
+      await seed(server, { ...a.state.main, tracking: legacy }, null);
+      await a.engine.syncMain(); await b.engine.syncMain();
+      a.state.tracking.tracking['123'] = { ...record(), status: 'red', statusUpdatedAt: '2024-01-02T00:00:00.000Z', statusUpdatedBy: 'a' };
+      b.state.tracking.tracking['456'] = { ...record(), status: 'green', statusUpdatedAt: '2024-01-03T00:00:00.000Z', statusUpdatedBy: 'b' };
+      const hold = server.hold('pushTracking');
+      const first = a.engine.syncTracking(); await hold.started;
+      await b.engine.syncTracking(); hold.release(); await first;
+      const stored = await fakeCrypto.open(server.tracking.payload);
+      assert(stored.tracking['123'].status === 'red' && stored.tracking['456'].status === 'green' &&
+        stored.tracking['123'].notes.some(n => n.id === 'legacy'), 'CAS bootstrap lost tracking');
+    });
+    await run('Work is isolated by email and LWW per student across tabs', async () => {
+      const a = emptyDoc(), b = emptyDoc();
+      a.work['a@example.test'] = { pins: { '123': { on: true, at: 1 } }, deferred: {} };
+      b.work['a@example.test'] = { pins: { '123': { on: false, at: 2 } }, deferred: { '456': { on: true, at: 3 } } };
+      b.work['b@example.test'] = { pins: { '123': { on: true, at: 1 } }, deferred: {} };
+      const merged = SyncMerge.mergeTrackingDoc(a, b);
+      assert(!merged.work['a@example.test'].pins['123'].on && merged.work['b@example.test'].pins['123'].on &&
+        merged.work['a@example.test'].deferred['456'].on, 'Work LWW or isolation failed');
+      same(merged, SyncMerge.mergeTrackingDoc(b, a), 'Work merge is not commutative');
+      const server = new FakeServer(), clients = [client(server), client(server), client(server)];
+      await seed(server, null, emptyDoc());
+      for (const c of clients) await c.engine.syncTracking();
+      clients[0].state.tracking.work['a@example.test'] = clone(a.work['a@example.test']);
+      clients[1].state.tracking.work['a@example.test'] = clone(b.work['a@example.test']);
+      clients[2].state.tracking.work['b@example.test'] = clone(b.work['b@example.test']);
+      clients.forEach(c => c.engine.markDirty('tracking'));
+      for (const c of clients) await c.engine.syncTracking();
+      for (const c of clients) await c.engine.syncTracking();
+      const stored = await fakeCrypto.open(server.tracking.payload);
+      same(stored, merged, 'Work was lost across clients');
+      for (const c of clients) same(c.state.tracking, stored, 'Work did not converge');
+    });
+    output.textContent = passed.join('\n');
+    document.title = 'PASS — Multi-user sync (' + passed.length + ')';
+  } catch (error) {
+    output.textContent = passed.join('\n') + '\nFAIL: ' + (error.stack || error.message);
+    document.title = 'FAIL — Multi-user sync';
+    console.error(error);
+  } finally { clearTimeout(CloudSync._timer); }
+})();
+</script>

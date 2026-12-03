@@ -10,24 +10,28 @@
     return new Date(value).toISOString();
   };
   const order = (a, b) => a < b ? -1 : a > b ? 1 : 0;
-  const winner = (a, b) => order(JSON.stringify(a), JSON.stringify(b)) >= 0 ? a : b;
+  const stable = value => Array.isArray(value) ? value.map(stable) :
+    object(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, stable(value[key])])) : value;
+  const winner = (a, b) => order(JSON.stringify(stable(a)), JSON.stringify(stable(b))) >= 0 ? a : b;
   const mergeRecord = (a, b) => {
-    const status = (a.statusUpdatedAt || '') === (b.statusUpdatedAt || '') ? winner(a, b) :
-      (a.statusUpdatedAt || '') > (b.statusUpdatedAt || '') ? a : b;
+    const statusA = { status: a.status, statusUpdatedAt: a.statusUpdatedAt, statusUpdatedBy: a.statusUpdatedBy };
+    const statusB = { status: b.status, statusUpdatedAt: b.statusUpdatedAt, statusUpdatedBy: b.statusUpdatedBy };
+    const status = (a.statusUpdatedAt || '') === (b.statusUpdatedAt || '') ? winner(statusA, statusB) :
+      (a.statusUpdatedAt || '') > (b.statusUpdatedAt || '') ? statusA : statusB;
     const notes = new Map();
     [...a.notes, ...b.notes].forEach(note => {
       const previous = notes.get(note.id);
       if (!previous) notes.set(note.id, { ...note });
       else {
-        const selected = winner(previous, note);
         const deletedAt = [previous.deletedAt, note.deletedAt].filter(Boolean).sort().pop();
-        notes.set(note.id, { ...selected, ...(deletedAt ? { deletedAt } : {}) });
+        notes.set(note.id, deletedAt ? { id: note.id, deletedAt } : winner(previous, note));
       }
     });
     return { status: status.status, statusUpdatedAt: status.statusUpdatedAt, statusUpdatedBy: status.statusUpdatedBy,
-      notes: [...notes.values()].sort((x, y) => order(x.createdAt, y.createdAt) || order(x.id, y.id)) };
+      notes: [...notes.values()].sort((x, y) => order(x.createdAt || '', y.createdAt || '') || order(x.id, y.id)) };
   };
   function normalize(value) {
+    if (typeof SyncMerge !== 'undefined') return SyncMerge.normalizeTracking(value);
     if (!object(value)) throw new Error('מבנה נתוני המעקב אינו תקין');
     const records = new Map();
     Object.entries(value).forEach(([key, record]) => {
@@ -38,11 +42,12 @@
       const statusUpdatedAt = record.statusUpdatedAt === null ? null : time(record.statusUpdatedAt);
       if (!statusUpdatedAt && (record.status !== null || record.statusUpdatedBy)) throw new Error('חסרים פרטי עדכון הרמזור');
       const notes = record.notes.map(note => {
-        if (!object(note) || typeof note.id !== 'string' || !note.id || typeof note.text !== 'string' ||
+        if (!object(note) || typeof note.id !== 'string' || !note.id) throw new Error('הערת מעקב אינה תקינה');
+        if (note.deletedAt) return { id: note.id, deletedAt: time(note.deletedAt) };
+        if (typeof note.text !== 'string' ||
             !note.text.trim() || note.text.length > 2000 || typeof note.author !== 'string' || !note.author)
           throw new Error('הערת מעקב אינה תקינה');
-        return { id: note.id, text: note.text, author: note.author, createdAt: time(note.createdAt),
-          ...(note.deletedAt ? { deletedAt: time(note.deletedAt) } : {}) };
+        return { id: note.id, text: note.text, author: note.author, createdAt: time(note.createdAt) };
       });
       const next = { status: record.status, statusUpdatedAt, statusUpdatedBy: record.statusUpdatedBy, notes };
       records.set(id, mergeRecord(records.get(id) || empty(), next));
@@ -50,10 +55,12 @@
     return Object.fromEntries([...records].sort(([a], [b]) => order(a, b)));
   }
   function mergeTracking(local, remote) {
+    if (typeof SyncMerge !== 'undefined') return SyncMerge.mergeTracking(local, remote);
     const a = normalize(local), b = normalize(remote);
     return Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].sort().map(id =>
       [id, mergeRecord(a[id] || empty(), b[id] || empty())]));
   }
+  const now = () => typeof CloudSync !== 'undefined' && typeof CloudSync.serverNow === 'function' ? CloudSync.serverNow() : Date.now();
   window.Tracking = {
     KEY, idKey, normalize, mergeTracking, data: {}, error: '',
     load() {
@@ -99,13 +106,13 @@
     setStatus(tz, status) {
       if (status !== null && !colors.includes(status)) throw new Error('צבע רמזור לא תקין');
       this.update(tz, (record, author) => ({ ...record, status,
-        statusUpdatedAt: new Date(Math.max(Date.now(), (Date.parse(record.statusUpdatedAt) || 0) + 1)).toISOString(), statusUpdatedBy: author }));
+        statusUpdatedAt: new Date(Math.max(now(), (Date.parse(record.statusUpdatedAt) || 0) + 1)).toISOString(), statusUpdatedBy: author }));
     },
     addNote(tz, text) {
       if (typeof text !== 'string' || !text.trim() || text.trim().length > 2000) throw new Error('יש להזין עדכון באורך 1–2000 תווים');
       this.update(tz, (record, author) => {
         const lastMs = record.notes.reduce((max, n) => Math.max(max, Date.parse(n.createdAt) || 0), 0);
-        const createdAt = new Date(Math.max(Date.now(), lastMs + 1)).toISOString();
+        const createdAt = new Date(Math.max(now(), lastMs + 1)).toISOString();
         return { ...record, notes: [...record.notes,
           { id: crypto.randomUUID(), text: text.trim(), author, createdAt }] };
       });
@@ -113,7 +120,8 @@
     deleteNote(tz, id) {
       this.update(tz, record => {
         if (!record.notes.some(note => note.id === id && !note.deletedAt)) throw new Error('ההערה אינה זמינה למחיקה');
-        return { ...record, notes: record.notes.map(note => note.id === id ? { ...note, deletedAt: new Date().toISOString() } : note) };
+        return { ...record, notes: record.notes.map(note => note.id === id
+          ? { id, deletedAt: new Date(Math.max(now(), (Date.parse(note.createdAt) || 0) + 1)).toISOString() } : note) };
       });
     }
   };
@@ -126,7 +134,6 @@
     if (event.key !== KEY || event.newValue === null) return;
     try {
       Tracking.accept(mergeTracking(Tracking.data, normalize(JSON.parse(event.newValue))));
-      CloudSync.markDirty({ tracking: true });
     } catch (error) {
       Tracking.error = 'עדכון המעקב מלשונית אחרת נכשל. יש לרענן ולבדוק את הנתונים לפני עריכה.';
       console.error('tracking storage', error);

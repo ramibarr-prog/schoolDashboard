@@ -82,6 +82,175 @@ function sanitizeState(s) {
   return result;
 }
 
+class SyncEngine {
+  constructor({ transport, clock, timers, stateAdapter, crypto, onConflict, notify, protocolHandled = false }) {
+    this.transport = transport;
+    this.clock = clock;
+    this.timers = timers;
+    this.adapter = stateAdapter;
+    this.crypto = crypto;
+    this.onConflict = onConflict;
+    this.notify = notify;
+    this.protocolHandled = protocolHandled;
+    this.samples = [];
+    this.skewMs = 0;
+    this.main = { rev: 0, base: null, gen: 0, dirty: false };
+    this.tracking = { rev: 0, gen: 0, dirty: false };
+    this.legacyTracking = null;
+    this.conflictRev = null;
+  }
+  serverNow() { return this.clock.now() + this.skewMs; }
+  assertCurrent() {
+    if (this.adapter.assertCurrent) this.adapter.assertCurrent();
+  }
+  async request(body) {
+    this.assertCurrent();
+    if (this.protocolHandled) {
+      const result = await this.transport(body);
+      this.assertCurrent();
+      return result;
+    }
+    const delays = [0, 2000, 5000, 15000, 30000];
+    for (let attempt = 0; attempt < delays.length; attempt++) {
+      const controller = new AbortController(), started = this.clock.now();
+      let timeout;
+      const expired = new Promise((resolve, reject) => {
+        timeout = this.timers.setTimeout(() => {
+          controller.abort();
+          const error = new Error('זמן ההמתנה לשרת הענן הסתיים');
+          error.name = 'AbortError';
+          reject(error);
+        }, 30000);
+      });
+      let response;
+      try { response = await Promise.race([this.transport(body, controller.signal), expired]); }
+      finally { this.timers.clearTimeout(timeout); }
+      this.assertCurrent();
+      const received = this.clock.now();
+      if (!response || response.proto !== 2) throw new Error('שרת הענן לא עודכן לגרסה הנדרשת');
+      if (!Number.isFinite(response.serverTime)) throw new Error('זמן השרת אינו תקין');
+      this.samples.push(response.serverTime + (received - started) / 2 - received);
+      if (this.samples.length > 5) this.samples.shift();
+      const sorted = [...this.samples].sort((a, b) => a - b);
+      const middle = Math.floor(sorted.length / 2);
+      this.skewMs = sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+      if (response.error === 'busy') {
+        if (attempt === delays.length - 1) throw new Error('שרת הענן עסוק');
+        if (!Number.isFinite(response.retryAfterMs) || response.retryAfterMs < 0) throw new Error('זמן ההמתנה מהשרת אינו תקין');
+        await new Promise(resolve => this.timers.setTimeout(resolve, Math.max(response.retryAfterMs, delays[attempt])));
+        this.assertCurrent();
+        continue;
+      }
+      if (!response.ok && !response.conflict) {
+        const error = new Error(response.error || 'שרת הענן דחה את הבקשה');
+        error.code = response.error;
+        throw error;
+      }
+      return response;
+    }
+  }
+  async open(payload) {
+    const value = await this.crypto.open(payload);
+    this.assertCurrent();
+    return value;
+  }
+  async seal(value, options) {
+    const payload = await this.crypto.seal(value, options);
+    this.assertCurrent();
+    return payload;
+  }
+  markDirty(kind) {
+    const stream = this[kind];
+    stream.gen++;
+    stream.dirty = true;
+  }
+  snapshot(value) { return JSON.parse(SyncMerge.canon(value)); }
+  async syncTracking() {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const remote = await this.request({ action: 'pullTracking' });
+      if (!Number.isSafeInteger(remote.trackingRev) || remote.trackingRev < 0) throw new Error('גרסת המעקב מהשרת אינה תקינה');
+      const initial = remote.trackingRev === 0 && remote.payload === null;
+      const empty = { app: 'schoolDashboardTracking', v: 1, tracking: {}, work: {} };
+      if (!remote.payload && !initial) throw new Error('קובץ המעקב בענן ריק');
+      const doc = remote.payload ? SyncMerge.normalizeTrackingDoc(await this.open(remote.payload)) : empty;
+      let local = this.snapshot(this.adapter.getTracking());
+      if (initial && this.legacyTracking) {
+        local = SyncMerge.mergeTrackingDoc(local, { ...empty, tracking: this.legacyTracking });
+      }
+      const merged = SyncMerge.mergeTrackingDoc(doc, local);
+      this.adapter.setTracking(merged);
+      this.tracking.rev = remote.trackingRev;
+      const bootstrap = initial && SyncMerge.canon(merged) !== SyncMerge.canon(empty);
+      if (!this.tracking.dirty && !bootstrap) return 'current';
+      if (bootstrap) this.tracking.dirty = true;
+      const gen = this.tracking.gen;
+      const snapshot = this.snapshot(this.adapter.getTracking());
+      const payload = await this.seal(snapshot, { compress: true });
+      const result = await this.request({ action: 'pushTracking', baseTrackingRev: this.tracking.rev, payload });
+      if (result.conflict) continue;
+      if (!Number.isSafeInteger(result.trackingRev) || result.trackingRev <= this.tracking.rev)
+        throw new Error('גרסת המעקב לאחר שמירה אינה תקינה');
+      this.tracking.rev = result.trackingRev;
+      this.legacyTracking = null;
+      if (gen === this.tracking.gen) this.tracking.dirty = false;
+      this.notify({ trackingRev: result.trackingRev });
+      return result;
+    }
+    throw new Error('סנכרון המעקב נכשל לאחר מספר ניסיונות. השינויים נשמרו מקומית.');
+  }
+  async syncMain({ push = false, choice } = {}) {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const startGen = this.main.gen;
+      const response = await this.request({ action: 'pull' });
+      if (!Number.isSafeInteger(response.rev) || response.rev < 0) throw new Error('גרסת הקובץ הראשי אינה תקינה');
+      const remote = response.payload ? this.adapter.normalizeMain(await this.open(response.payload)) : null;
+      if (remote && remote.tracking !== undefined) this.legacyTracking = remote.tracking;
+      if (remote) delete remote.tracking;
+      if (startGen !== this.main.gen) return 'pending';
+      const local = this.snapshot(this.adapter.getMain());
+      let applied = false;
+      if (remote) {
+        const base = this.main.base || (this.main.dirty ? { app: 'schoolDashboard' } : local);
+        const result = this.main.dirty ? SyncMerge.mergeMain(base, local, remote, choice) : { merged: remote, X: [] };
+        if (result.X.length && (!choice || this.conflictRev !== response.rev)) {
+          this.conflictRev = response.rev;
+          this.onConflict({ ...response, units: result.X });
+          return 'kept-local';
+        }
+        const validation = this.adapter.validateMain(result.merged, base);
+        if (validation) {
+          this.conflictRev = response.rev;
+          this.onConflict({ ...response, units: result.X, validation });
+          return 'kept-local';
+        }
+        this.conflictRev = null;
+        if (SyncMerge.changedUnits(local, result.merged).length) {
+          if (await this.adapter.setMain(result.merged) === 'kept-local' || startGen !== this.main.gen) return 'pending';
+          applied = true;
+        }
+        this.main.base = remote;
+        this.main.dirty = SyncMerge.changedUnits(remote, this.adapter.getMain()).length > 0;
+      } else {
+        this.main.base = { app: 'schoolDashboard' };
+      }
+      this.main.rev = response.rev;
+      if (!push || !this.main.dirty) return remote ? (applied ? 'applied' : 'current') : 'empty';
+      const gen = this.main.gen;
+      const snapshot = this.snapshot(this.adapter.getMain());
+      const payload = await this.seal(snapshot);
+      const saved = await this.request({ action: 'push', baseRev: this.main.rev, payload });
+      if (saved.conflict) { choice = undefined; continue; }
+      if (!Number.isSafeInteger(saved.rev) || saved.rev <= this.main.rev) throw new Error('גרסת הקובץ לאחר שמירה אינה תקינה');
+      this.main.base = snapshot;
+      this.main.rev = saved.rev;
+      if (gen === this.main.gen) this.main.dirty = false;
+      this.notify({ rev: saved.rev });
+      return saved;
+    }
+    throw new Error('סנכרון הקובץ הראשי נכשל לאחר מספר ניסיונות. השינויים נשמרו מקומית.');
+  }
+}
+
 const CloudSync = {
   LS: { url: 'sd.cloud.url', clientId: 'sd.cloud.clientId', pass: 'sd.cloud.passcode', meta: 'sd.cloud.meta' },
   status: { kind: 'none', text: '', updatedAt: 0 },
@@ -99,6 +268,13 @@ const CloudSync = {
   _isAdmin: false,
   _authTimer: null,
   _onboarding: false,
+  _engine: null,
+  _work: {},
+  _samples: [],
+  skewMs: 0,
+  _channel: null,
+  _operationSettings: null,
+  serverNow() { return Date.now() + this.skewMs; },
 
   /* ---------- הגדרות ---------- */
   _get(k) { try { return localStorage.getItem(this.LS[k]) || ''; } catch (e) { return ''; } },
@@ -135,6 +311,14 @@ const CloudSync = {
       this._settingsRevision++;
       this._ready = false;
       this._tabRev = 0;
+      if (this._engine) {
+        this._engine.main.base = null;
+        this._engine.main.rev = 0;
+        this._engine.tracking.rev = 0;
+        this._engine.legacyTracking = null;
+      }
+      this._samples = [];
+      this.skewMs = 0;
       this._setMeta({ syncedAt: 0, rev: 0 });
       this.emitStatus({ kind: 'none', text: '', updatedAt: 0 });
     }
@@ -188,28 +372,39 @@ const CloudSync = {
   meta() {
     let m;
     try { m = JSON.parse(localStorage.getItem(this.LS.meta)); } catch (e) { console.error('cloud metadata', e); }
-    return { syncedAt: Number(m?.syncedAt) || 0, dirty: !!m?.dirty, trackingOnly: !!m?.dirty && m?.trackingOnly === true,
+    const mainDirty = this._engine ? this._engine.main.dirty : !!m?.dirty && !m?.trackingOnly;
+    const trackingDirty = this._engine ? this._engine.tracking.dirty : !!m?.dirty && m?.trackingOnly === true;
+    return { syncedAt: Number(m?.syncedAt) || 0, dirty: mainDirty || trackingDirty, trackingOnly: !mainDirty && trackingDirty,
       rev: Number.isSafeInteger(m?.rev) && m.rev >= 0 ? m.rev : 0 };
   },
-  _setMeta(m) { localStorage.setItem(this.LS.meta, JSON.stringify({ ...this.meta(), ...m })); },
+  _setMeta(m) {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(this.LS.meta)) || {}; }
+    catch (e) { console.error('cloud metadata', e); }
+    localStorage.setItem(this.LS.meta, JSON.stringify({ ...saved, ...m }));
+  },
   hasUnpublished() { return !!this.meta().dirty; },
 
   markDirty({ tracking = false } = {}) {
     if (this._suppress) return;
     this._revision++;
-    const meta = this.meta();
-    this._setMeta({ dirty: true, trackingOnly: tracking && (!meta.dirty || meta.trackingOnly) });
+    this._engine.markDirty(tracking ? 'tracking' : 'main');
+    this._persistDirty();
     this.emitStatus();
     this._schedulePush();
   },
   _schedulePush() {
-    if (!this._suppress && !this._wiping && this.configured() && this.hasUnpublished() && this.status.kind !== 'conflict') {
+    if (!this._suppress && !this._wiping && this.configured() && this.hasUnpublished() &&
+        (this.status.kind !== 'conflict' || this._engine.tracking.dirty)) {
       clearTimeout(this._timer);
       this._timer = setTimeout(() => this.pushCloudState({ auto: true }).catch(e => {
         console.error('cloud push', e);
         window.dispatchEvent(new CustomEvent('sd:cloud-auto-error', { detail: { error: e && e.message } }));
       }), 3000);
     }
+  },
+  _persistDirty() {
+    this._setMeta({ dirty: this.hasUnpublished(), trackingOnly: !this._engine.main.dirty && this._engine.tracking.dirty });
   },
   _enqueue(fn) {
     const operation = this._queue.then(() => {
@@ -231,18 +426,11 @@ const CloudSync = {
   },
   async checkCloudMeta() {
     return this._enqueue(async () => {
-      const revision = this._revision;
       try {
         const remote = await this._post({ action: 'meta' });
-        if (revision !== this._revision) return;
-        if (remote.rev > this._tabRev) {
-          if (typeof Tracking !== 'undefined' && (!this.hasUnpublished() || this.meta().trackingOnly)) {
-            const result = await this._pullCloudState();
-            if (result !== 'kept-local') {
-              if (result === 'applied') window.dispatchEvent(new CustomEvent('sd:cloud-rebased'));
-              this._schedulePush();
-            }
-          } else this._conflict(remote);
+        if (remote.rev > this._engine.main.rev || remote.trackingRev > this._engine.tracking.rev) {
+          await this._pullCloudState();
+          this._schedulePush();
         }
       } catch (e) {
         this.emitStatus({ kind: 'error', text: '☁️ בדיקת הענן נכשלה', error: e.message });
@@ -261,7 +449,7 @@ const CloudSync = {
   buildState() {
     const ds = k => Config.getDataset(k);
     return {
-      app: 'schoolDashboard', version: 1, updatedAt: Date.now(),
+      app: 'schoolDashboard', version: 1, schema: 2, updatedAt: Date.now(),
       rosterData: Config.getRosterEntry(),
       bagrutData: ds('bagrutData'), groupsData: ds('groupsData'), sadinData: ds('sadinData'),
       rosterOverrides: Config.data.rosterOverrides,
@@ -272,7 +460,6 @@ const CloudSync = {
       cohortProfiles: Config.data.cohortProfiles, gradeCohortMap: Config.data.gradeCohortMap,
       classNicknames: Config.data.classNicknames, specialEdClasses: Config.data.specialEdClasses,
       accommodationClusters: Config.data.accommodationClusters,
-      ...(typeof Tracking !== 'undefined' ? { tracking: Tracking.data } : {}),
       rosterMismatchDismissed: Config.data.rosterMismatchDismissed,
       fileTimestamps: Object.fromEntries(['masterRoster', ...Config.DATASET_KEYS].map(k => {
         const e = k === 'masterRoster' ? Config.getRosterEntry() : ds(k);
@@ -398,17 +585,28 @@ const CloudSync = {
     const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
     return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
   },
-  async seal(obj, { requirePasscode = true } = {}) {
+  async seal(obj, { requirePasscode = true, compress = false } = {}) {
     const text = JSON.stringify(obj), pass = this.passcode();
     if (!pass) {
       if (requirePasscode) throw new Error('יש להגדיר קוד בית-ספר להצפנה לפני העלאה לענן');
       return { enc: 'none', data: text };
     }
     if (!(window.crypto && crypto.subtle)) throw new Error('הדפדפן אינו תומך בהצפנה מאובטחת');
-    const bytes = new TextEncoder().encode(text);
+    let bytes = new TextEncoder().encode(text), z;
+    if (compress && typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined') {
+      try {
+        bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+        z = 'gzip';
+      } catch (e) { console.warn('tracking compression unavailable', e); bytes = new TextEncoder().encode(text); }
+    }
     const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
     const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await this._key(pass, salt), bytes);
-    return { enc: 'aes2', salt: this._b64(salt), iv: this._b64(iv), data: this._b64(ct) };
+    const envelope = { enc: 'aes2', salt: this._b64(salt), iv: this._b64(iv), data: this._b64(ct), ...(z ? { z } : {}) };
+    if (new TextEncoder().encode(JSON.stringify(envelope)).length > 7000000) {
+      console.warn('cloud payload exceeds 7 MB');
+      window.dispatchEvent(new CustomEvent('sd:cloud-size-warning'));
+    }
+    return envelope;
   },
   async open(env) {
     if (!env || typeof env !== 'object') throw new Error('תמונת מצב ריקה בענן');
@@ -417,14 +615,20 @@ const CloudSync = {
     }
     const pass = this.passcode();
     if (!pass) throw new Error('הנתונים בענן מוצפנים – יש להזין קוד בית-ספר בהגדרות הסנכרון');
+    if (env.enc !== 'aes1' && env.enc !== 'aes2') throw new Error('פורמט הצפנה לא מוכר או שאינו נתמך מסיבות אבטחה');
+    if (!(window.crypto && crypto.subtle)) throw new Error('הדפדפן אינו תומך בפענוח');
+    if (env.z !== undefined && (env.z !== 'gzip' || typeof DecompressionStream === 'undefined'))
+      throw new Error('דחיסת קובץ הענן אינה נתמכת בדפדפן זה');
+    let pt;
     try {
-      if (env.enc === 'aes1' || env.enc === 'aes2') {
-        if (!(window.crypto && crypto.subtle)) throw new Error('הדפדפן אינו תומך בפענוח');
-        const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: this._unb64(env.iv) }, await this._key(pass, this._unb64(env.salt), env.enc === 'aes1' ? 100000 : 600000), this._unb64(env.data));
-        return JSON.parse(new TextDecoder().decode(pt));
-      }
+      pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: this._unb64(env.iv) }, await this._key(pass, this._unb64(env.salt), env.enc === 'aes1' ? 100000 : 600000), this._unb64(env.data));
     } catch (e) { throw new Error(CLOUD_DECRYPT_ERROR); }
-    throw new Error('פורמט הצפנה לא מוכר או שאינו נתמך מסיבות אבטחה');
+    if (env.z === 'gzip') {
+      try { pt = await new Response(new Blob([pt]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }
+      catch (e) { throw new Error('קובץ הענן הדחוס פגום'); }
+    }
+    try { return JSON.parse(new TextDecoder().decode(pt)); }
+    catch (e) { throw new Error('נתוני קובץ הענן אינם תקינים'); }
   },
 
   /** שגיאת רשת / ביטול בקשה → הודעה ברורה בעברית; שגיאות אחרות (כבר בעברית או לא קשורות לרשת) עוברות כמות שהן */
@@ -446,15 +650,43 @@ const CloudSync = {
     const identity = this.identity();
     const settingsRevision = this._settingsRevision;
     if (!identity) throw new Error('נדרשת התחברות מחדש עם Google. הנתונים נשמרו מקומית.');
-    const controller = new AbortController();
-    this._requestController = controller;
-    try {
+    const delays = [0, 2000, 5000, 15000, 30000];
+    for (let attempt = 0; attempt < delays.length; attempt++) {
+      if (this._wiping || this.identity() !== identity || settingsRevision !== this._settingsRevision)
+        throw new Error('החיבור השתנה במהלך הסנכרון');
+      const controller = new AbortController();
+      this._requestController = controller;
+      const started = Date.now();
+      const timeout = setTimeout(() => controller.abort(), 30000);
+      let json;
+      try {
       let res;
       try {
         res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...body, idToken: identity.token }), signal: controller.signal });
+        if (!res.ok) throw new Error(`שגיאת שרת ${res.status}`);
+        json = await res.json();
       } catch (e) { throw this._networkError(e); }
-      if (!res.ok) throw new Error(`שגיאת שרת ${res.status}`);
-      const json = await res.json();
+      } finally {
+        clearTimeout(timeout);
+        if (this._requestController === controller) this._requestController = null;
+      }
+      const received = Date.now();
+      if (!json || json.proto !== 2) throw new Error('שרת הענן לא עודכן לגרסה הנדרשת');
+      if (typeof json.serverTime !== 'number' || !Number.isFinite(json.serverTime)) throw new Error('זמן השרת אינו תקין');
+      this._samples.push(json.serverTime + (received - started) / 2 - received);
+      if (this._samples.length > 5) this._samples.shift();
+      const sorted = [...this._samples].sort((a, b) => a - b);
+      const middle = Math.floor(sorted.length / 2);
+      this.skewMs = sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+      if (this._identity !== identity || this._settingsRevision !== settingsRevision)
+        throw new Error('החיבור השתנה במהלך הסנכרון');
+      if (json.error === 'busy') {
+        if (attempt === delays.length - 1) throw new Error('שרת הענן עסוק. השינויים נשמרו מקומית; יש לנסות שוב.');
+        const retryAfter = Number(json.retryAfterMs);
+        if (!Number.isFinite(retryAfter) || retryAfter < 0) throw new Error('זמן ההמתנה מהשרת אינו תקין');
+        await new Promise(resolve => setTimeout(resolve, Math.max(retryAfter, delays[attempt])));
+        continue;
+      }
       if (!json.ok && !json.conflict) {
         if (json.error === 'unauthorized' || json.error === 'token_expired') {
           if (this._identity === identity) this.signOutGoogle();
@@ -466,6 +698,7 @@ const CloudSync = {
           file_id_missing: 'לא הוגדר קובץ ענן. יש לפנות למנהל המערכת',
           multiple_files: 'נמצאו כמה קובצי ענן. יש לפנות למנהל המערכת',
           invalid_envelope: 'מעטפת ההצפנה אינה תקינה',
+          payload_too_large: 'קובץ הענן גדול מדי לשמירה',
           internal_error: 'שגיאה פנימית בשרת הענן',
           admin_required: 'ייצוא ל-Google Sheets זמין למנהלי המערכת בלבד',
           invalid_export: 'נתוני הייצוא אינם תקינים או גדולים מדי',
@@ -486,8 +719,6 @@ const CloudSync = {
       if (json.ok && typeof json.isAdmin === 'boolean' && this._identity === identity && this._settingsRevision === settingsRevision)
         this._setAdmin(json.isAdmin);
       return json;
-    } finally {
-      if (this._requestController === controller) this._requestController = null;
     }
   },
 
@@ -538,135 +769,41 @@ const CloudSync = {
     return this._enqueue(async () => {
       await Config.ready;
       if (opts.auto && (!this.configured() || !this.hasUnpublished())) return 'current';
-      if (!opts.force && this.status.kind === 'conflict') return 'kept-local';
-      if (!this._ready && !opts.force) {
-        const result = await this._pullCloudState();
-        if (result === 'kept-local') return result;
-        this._ready = true;
-      }
-      return this._pushCloudState(opts);
+      return this._syncCloud({ push: true, choice: opts.force ? 'local' : undefined });
     });
   },
-
-  _mergeTracking(state) {
-    if (typeof Tracking === 'undefined') return;
-    if (Tracking.error) throw new Error(Tracking.error);
-    const remote = state.tracking === undefined ? {} : Tracking.normalize(state.tracking);
-    const merged = Tracking.mergeTracking(Tracking.data, remote);
-    Tracking.accept(merged);
-    const pending = JSON.stringify(Tracking.data) !== JSON.stringify(remote);
-    if (pending) {
-      const meta = this.meta();
-      this._setMeta({ dirty: true, trackingOnly: !meta.dirty || meta.trackingOnly });
-    }
-    return pending;
-  },
-  async _prepareTrackingPush(opts) {
-    const revision = this._revision, settings = this._settingsRevision;
-    const remote = await this._post({ action: 'pull' });
-    const state = remote.payload ? sanitizeState(await this.open(remote.payload)) : { app: 'schoolDashboard' };
-    if (settings !== this._settingsRevision) return 'kept-local';
-    this._mergeTracking(state);
-    if (revision !== this._revision) { this._schedulePush(); return 'kept-local'; }
-    if (remote.rev !== this._tabRev) {
-      if (!opts.force && this.hasUnpublished() && !this.meta().trackingOnly) return this._conflict(remote);
-      if (!opts.force && remote.payload) {
-        if (await this.applyState(state) === 'kept-local') { this._schedulePush(); return 'kept-local'; }
-        window.dispatchEvent(new CustomEvent('sd:cloud-rebased'));
-      }
-      this._tabRev = remote.rev;
-    }
-    return 'ready';
-  },
-  async _pushCloudState(opts = {}) {
-    clearTimeout(this._timer);
-    try {
-      if (typeof Tracking !== 'undefined' && await this._prepareTrackingPush(opts) === 'kept-local') return 'kept-local';
-    } catch (error) {
-      this.emitStatus({ kind: 'error', text: '☁️ הסנכרון נכשל', error: error.message });
-      throw error;
-    }
-    const revision = this._revision;
-    const settingsRevision = this._settingsRevision;
-    const state = this.buildState();
-    this.emitStatus({ kind: 'busy', text: '☁️ מסנכרן...' });
-    try {
-      const payload = await this.seal(state);
-      const bodyData = {
-        action: 'push',
-        baseRev: this._tabRev,
-        force: opts.force === true && typeof Tracking === 'undefined',
-        payload
-      };
-      if (revision !== this._revision) {
-        if (this.status.kind === 'busy') this.emitStatus({ kind: 'none', text: '', error: '' });
-        this._schedulePush();
-        return 'kept-local';
-      }
-      const r = await this._post(bodyData);
-      if (settingsRevision !== this._settingsRevision) {
-        if (this.status.kind === 'busy') this.emitStatus({ kind: 'none', text: '', error: '' });
-        return 'kept-local';
-      }
-      if (r.conflict) {
-        if (typeof Tracking !== 'undefined' && (opts.trackingRetry || 0) < 2)
-          return this._pushCloudState({ ...opts, trackingRetry: (opts.trackingRetry || 0) + 1 });
-        return this._conflict(r);
-      }
-      this._ready = true;
-      this._tabRev = r.rev;
-      this._setMeta({ dirty: revision !== this._revision, syncedAt: r.updatedAt, rev: r.rev });
-      this.emitStatus({ kind: 'ok', updatedAt: r.updatedAt, text: '', error: '' });
-      this._schedulePush();
-      return r;
-    } catch (e) {
-      this.emitStatus({ kind: 'error', text: '☁️ הסנכרון נכשל', error: e.message });
-      throw e;
-    }
-  },
-
   pullCloudState(opts = {}) {
     return this._enqueue(async () => {
       await Config.ready;
-      const result = await this._pullCloudState(opts);
-      this._ready = result !== 'kept-local';
-      if (result !== 'kept-local') this._schedulePush();
-      return result;
+      return this._syncCloud({ choice: opts.force ? 'remote' : undefined });
     });
   },
-  async _pullCloudState(opts = {}) {
-    const revision = this._revision;
+  _pullCloudState() { return this._syncCloud(); },
+  async _syncCloud({ push = false, choice } = {}) {
+    clearTimeout(this._timer);
     const settings = this._settingsRevision;
-    this.emitStatus({ kind: 'busy', text: '☁️ מסנכרן...' });
+    this._operationSettings = settings;
+    const blocked = this.status.kind === 'conflict' && !choice;
+    if (!blocked) this.emitStatus({ kind: 'busy', text: '☁️ מסנכרן...' });
     try {
-      if (!this.url()) throw new Error('לא הוגדרה כתובת סנכרון ענן');
-      const json = await this._post({ action: 'pull' });
-      if (revision !== this._revision) return this._conflict(json);
-      if (!json.payload) {
-        this._tabRev = json.rev;
-        this._setMeta({ rev: json.rev, syncedAt: json.updatedAt });
-        this.emitStatus({ kind: 'ok', updatedAt: json.updatedAt, text: '', error: '' }); return 'empty';
-      }
-      if (json.payload.enc === 'none') throw new Error('הנתונים בענן אינם מוצפנים. יש להשתמש בתמונת מצב מוצפנת ולהזין קוד בית-ספר');
-      const meta = this.meta();
-      if (typeof Tracking === 'undefined' && !opts.force && json.rev === this._tabRev && meta.syncedAt) {
-        this.emitStatus({ kind: 'ok', updatedAt: meta.syncedAt, text: '', error: '' });
-        return 'current';
-      }
-      const state = await this.open(json.payload);
-      if (settings !== this._settingsRevision) return 'kept-local';
-      const trackingPending = typeof Tracking !== 'undefined' && this._mergeTracking(sanitizeState(state));
-      if (this._revision !== revision || (!opts.force && this.hasUnpublished() && !this.meta().trackingOnly)) {
-        return this._conflict(json);
-      }
-      if (await this.applyState(state) === 'kept-local' || revision !== this._revision) return this._conflict(json);
-      this._tabRev = json.rev;
-      this._setMeta({ dirty: !!trackingPending, trackingOnly: !!trackingPending, syncedAt: json.updatedAt, rev: json.rev });
-      this.emitStatus({ kind: 'ok', updatedAt: json.updatedAt, text: '', error: '' });
-      return 'applied';
+      const result = blocked ? 'kept-local' : await this._engine.syncMain({ push, choice });
+      if (settings !== this._settingsRevision) throw new Error('החיבור השתנה במהלך הסנכרון');
+      await this._engine.syncTracking();
+      if (settings !== this._settingsRevision) throw new Error('החיבור השתנה במהלך הסנכרון');
+      this._ready = result !== 'kept-local' && result !== 'pending';
+      this._tabRev = this._engine.main.rev;
+      this._persistDirty();
+      const updatedAt = this.serverNow();
+      this._setMeta({ rev: this._tabRev, syncedAt: updatedAt });
+      if (result !== 'kept-local') this.emitStatus({ kind: 'ok', updatedAt, text: '', error: '' });
+      this._schedulePush();
+      return result === 'pending' ? 'current' : result;
     } catch (e) {
-      this.emitStatus({ kind: 'error', text: '☁️ הסנכרון נכשל', error: e.message });
+      if (this.status.kind !== 'conflict') this.emitStatus({ kind: 'error', text: '☁️ הסנכרון נכשל', error: e.message });
+      if (!this._wiping) this._persistDirty();
       throw e;
+    } finally {
+      this._operationSettings = null;
     }
   },
 
@@ -674,7 +811,7 @@ const CloudSync = {
   async exportBackup() {
     await Config.ready;
     if (this._wiping) throw new Error('לא ניתן לייצא בזמן מחיקת ההפעלה המקומית');
-    const backupObj = { ...this.buildState(), mappingProfiles: Config.data.mappingProfiles };
+    const backupObj = { ...this.buildState(), ...(typeof Tracking !== 'undefined' ? { tracking: Tracking.data } : {}), mappingProfiles: Config.data.mappingProfiles };
     const backup = this.passcode() ? await this.seal(backupObj) : backupObj;
     if (this._wiping) throw new Error('הייצוא בוטל בזמן מחיקת ההפעלה המקומית');
     const blob = new Blob([JSON.stringify(backup)], { type: 'application/json' });
@@ -748,11 +885,95 @@ const CloudSync = {
     location.reload();
   },
 
+  getWork() {
+    const identity = this.identity();
+    if (!identity) throw new Error('יש להתחבר עם Google כדי לקרוא נתוני עבודה');
+    const email = identity.email.toLowerCase();
+    return Util.clone(this._work[email] || { pins: {}, deferred: {} });
+  },
+  setWork(field, tz, on) {
+    const denied = Config.requireEdit();
+    if (denied) throw new Error(denied.error);
+    if (!['pins', 'deferred'].includes(field) || typeof on !== 'boolean') throw new Error('עדכון נתוני עבודה אינו תקין');
+    const identity = this.identity(), id = Tracking.idKey(tz);
+    if (!identity || !id) throw new Error('חסרים משתמש או מזהה חניך');
+    const email = identity.email.toLowerCase(), work = this.getWork();
+    const previous = work[field][id];
+    work[field][id] = { on, at: Math.max(this.serverNow(), previous ? previous.at + 1 : 0) };
+    this._work = { ...this._work, [email]: work };
+    this.markDirty({ tracking: true });
+    return Util.clone(work);
+  },
+  _validateMergedMain(state, base) {
+    const clean = sanitizeState(state);
+    if (clean.customQuestionnaires) {
+      const error = Config.validateRules(clean.customQuestionnaires);
+      if (error) return error;
+    }
+    for (const profile of Object.values(clean.cohortProfiles || {})) {
+      if (profile && profile.rules) {
+        const error = Config.validateRules(profile.rules);
+        if (error) return error;
+      }
+    }
+    const removed = Object.keys(base.ghostClasses || {}).filter(key => !(key in (clean.ghostClasses || {})));
+    if (!removed.length) return '';
+    const overrides = clean.rosterOverrides || {};
+    const rows = clean.rosterData?.data || [];
+    const seen = new Set(rows.map(row => Util.normId(row.tz)));
+    const active = rows.some(row => {
+      const override = overrides[Util.normId(row.tz)];
+      return !Util.isJunior(row.grade) && !override?.hidden && removed.includes(override?.homeroom || row.homeroom);
+    }) || Object.entries(overrides).some(([id, override]) =>
+      !seen.has(id) && !override.hidden && override.grade && removed.includes(override.homeroom));
+    return active ? 'לא ניתן למחוק כיתת רפאים המשויכת לחניכים פעילים' : '';
+  },
+  _createEngine() {
+    const initialMeta = this.meta();
+    const engine = new SyncEngine({
+      transport: body => this._post(body),
+      clock: { now: () => Date.now() },
+      timers: { setTimeout, clearTimeout },
+      protocolHandled: true,
+      crypto: { seal: (value, options) => this.seal(value, options), open: value => this.open(value) },
+      stateAdapter: {
+        assertCurrent: () => {
+          if (this._operationSettings !== this._settingsRevision || this._wiping)
+            throw new Error('החיבור השתנה במהלך הסנכרון');
+        },
+        getMain: () => this.buildState(),
+        normalizeMain: state => sanitizeState(state),
+        validateMain: (state, base) => this._validateMergedMain(state, base),
+        setMain: state => this.applyState(state),
+        getTracking: () => ({ app: 'schoolDashboardTracking', v: 1, tracking: Tracking.data, work: this._work }),
+        setTracking: doc => {
+          Tracking.accept(doc.tracking);
+          this._work = doc.work;
+          window.dispatchEvent(new CustomEvent('sd:cloud-work'));
+        }
+      },
+      onConflict: detail => this._conflict(detail),
+      notify: message => { if (this._channel) this._channel.postMessage(message); }
+    });
+    engine.main.dirty = initialMeta.dirty && !initialMeta.trackingOnly;
+    engine.tracking.dirty = initialMeta.trackingOnly;
+    return engine;
+  },
   init() {
     localStorage.removeItem('sd.cloud.token');
     localStorage.removeItem('sd.cloud.apiToken');
     localStorage.removeItem('apiToken');
     this._tabRev = this.meta().rev || 0;
+    this._engine = this._createEngine();
+    if (typeof BroadcastChannel !== 'undefined') {
+      this._channel = new BroadcastChannel('school-dashboard-cloud-v2');
+      this._channel.onmessage = event => {
+        const data = event.data;
+        if (!data || !this.configured() ||
+            !(data.rev > this._engine.main.rev || data.trackingRev > this._engine.tracking.rev)) return;
+        this._enqueue(() => this._syncCloud()).catch(error => console.error('cloud broadcast', error));
+      };
+    }
     if (location.hash.startsWith('#cloud=')) {
       const hash = location.hash.slice(7);
       history.replaceState(null, '', location.pathname + location.search);

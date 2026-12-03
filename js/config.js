@@ -1154,7 +1154,7 @@ const Config = {
       if (!v || typeof v !== 'object') return;
       const p = Util.parseClass(v.grade || '', v.classKey || k);
       if (!p.classKey || !Util.GRADE_KEYS.includes(p.gradeKey)) return;
-      out[p.classKey] = { classKey: p.classKey, grade: p.gradeKey, dormant: !!v.dormant, updatedAt: Number(v.updatedAt) || Date.now() };
+      out[p.classKey] = { classKey: p.classKey, grade: p.gradeKey, dormant: !!v.dormant, updatedAt: Number(v.updatedAt) || 0 };
     });
     return out;
   },
