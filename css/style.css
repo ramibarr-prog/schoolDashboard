@@ -2020,6 +2020,19 @@ table.grid tbody tr:hover { background: #F7F4EC; }
 .tracking-column-drag { cursor:grab; color:#718578; padding:.15rem; }
 .tracking-column-drag:active { cursor:grabbing; }
 .tracking-column-focus { box-shadow:inset 0 0 0 2px #b4cbb6; }
+.tracking-sort { display:flex; align-items:center; justify-content:inherit; gap:.3rem; width:100%; text-align:inherit; font:inherit; cursor:pointer; }
+.tracking-sort span { flex:none; font-size:.7rem; }
+.tracking-table th[data-tracking-sort] { cursor:pointer; }
+.tracking-notes-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.5rem; }
+.tracking-notes-head .tracking-sort { width:auto; }
+.tracking-sheet-toggle { display:flex; align-items:center; gap:.35rem; padding:.35rem; border-radius:.5rem; background:var(--sage-tint); color:var(--forest); cursor:pointer; white-space:nowrap; font-size:.75rem; }
+.tracking-sheet-toggle input { flex:none; width:16px; height:16px; accent-color:var(--forest); cursor:pointer; }
+.tracking-sheet-open .tracking-sheet-label { display:none; }
+.tracking-sheet-open .tracking-notes-head { flex-wrap:nowrap; gap:.15rem; }
+.tracking-sheet-open .tracking-notes-head .tracking-sort { font-size:.75rem; }
+.tracking-reset { display:block; margin:0 auto .5rem 0; color:#526e5a; text-decoration:underline; font-size:.75rem; }
+.tracking-table th.tracking-drop-before { box-shadow:inset -4px 0 var(--forest); }
+.tracking-table th.tracking-drop-after { box-shadow:inset 4px 0 var(--forest); }
 .tracking-sheet-opening .tracking-grade, .tracking-sheet-opening [data-tracking-column] { animation:tracking-sheet-reveal 240ms ease-out; }
 .tracking-sheet-closing .tracking-grade, .tracking-sheet-closing [data-tracking-column] { animation:tracking-sheet-hide 240ms ease-out both; }
 @keyframes tracking-sheet-reveal { from { opacity:0; clip-path:inset(0 100% 0 0); } to { opacity:1; clip-path:inset(0); } }
@@ -2035,15 +2048,14 @@ table.grid tbody tr:hover { background: #F7F4EC; }
 .tracking-controls label { display:flex; flex-direction:column; gap:.25rem; font-size:.8rem; }
 .tracking-controls select, .tracking-controls input[type="search"], .tracking-input { background:#fff; border:1px solid #e4eae5; border-radius:.7rem; padding:.55rem .65rem; min-width:0; }
 .tracking-controls .tracking-search { flex:1; min-width:180px; }
-.tracking-controls .tracking-sheet-toggle { flex-direction:row; align-items:center; padding:.6rem .8rem; border-radius:.75rem; background:var(--sage-tint); color:var(--forest); font-weight:700; }
 .tracking-filters { display:flex; flex-wrap:wrap; gap:.45rem; margin-bottom:1rem; }
 .tracking-filter { display:flex; gap:.5rem; border-radius:2rem; background:#f0f3ef; padding:.4rem .8rem; font-size:.85rem; }
 .tracking-filter span, .tracking-pop summary { font-variant-numeric:tabular-nums; }
 .tracking-filter span { min-width:3ch; text-align:center; }
 .tracking-filter[aria-pressed="true"] { outline:2px solid var(--forest); outline-offset:1px; }
-.tracking-red { --tracking-color:#b95656; --tracking-pale:#fae4e1; }
-.tracking-orange { --tracking-color:#b57a21; --tracking-pale:#fff0d6; }
-.tracking-green { --tracking-color:#498567; --tracking-pale:#e0f0e5; }
+.tracking-red { --tracking-color:#b95656; --tracking-pale:#fae4e1; --tracking-tint:#f5ceca; }
+.tracking-orange { --tracking-color:#b57a21; --tracking-pale:#fff0d6; --tracking-tint:#ffe0b0; }
+.tracking-green { --tracking-color:#498567; --tracking-pale:#e0f0e5; --tracking-tint:#cce5d2; }
 .tracking-filter.tracking-red, .tracking-filter.tracking-orange, .tracking-filter.tracking-green { background:var(--tracking-pale); color:var(--tracking-color); }
 .tracking-scroll { overflow:auto; max-width:100%; max-height:72vh; border-radius:1rem; background:#fff; }
 .tracking-table { width:100%; table-layout:fixed; border-collapse:separate; border-spacing:0; }
@@ -2054,7 +2066,7 @@ table.grid tbody tr:hover { background: #F7F4EC; }
 .tracking-table tbody tr:nth-child(even) > td { background:#f7faf6; }
 .tracking-lights { display:flex; gap:9px; align-items:center; min-height:30px; }
 .tracking-light { flex:none; width:20px; height:20px; border-radius:50%; background:var(--tracking-pale); border:2px solid var(--tracking-color); opacity:.5; }
-.tracking-light[aria-pressed="true"] { background:var(--tracking-color); opacity:1; box-shadow:0 0 0 3px var(--tracking-pale); }
+.tracking-light[aria-pressed="true"] { background:var(--tracking-color); opacity:1; box-shadow:0 0 0 2px #fff, 0 0 0 4px var(--tracking-color); }
 .tracking-light:focus-visible { outline:2px solid var(--forest); outline-offset:4px; }
 .tracking-status-print { display:none; }
 .tracking-name { display:block; font-weight:700; text-align:right; color:var(--forest); }
@@ -2069,7 +2081,8 @@ table.grid tbody tr:hover { background: #F7F4EC; }
 .tracking-sheet-open .tracking-pin { position:sticky; background:#fff; z-index:2; }
 .tracking-sheet-open .tracking-pin-light { right:0; width:112px; min-width:112px; max-width:112px; }
 .tracking-sheet-open .tracking-pin-name { right:112px; width:220px; min-width:220px; max-width:220px; }
-.tracking-sheet-open .tracking-pin-notes { right:332px; width:78px; min-width:78px; max-width:78px; box-shadow:-4px 0 8px -6px #677c6c; }
+.tracking-sheet-open .tracking-pin-notes { right:332px; width:120px; min-width:120px; max-width:120px; box-shadow:-4px 0 8px -6px #677c6c; }
+.tracking-table tbody tr > td.tracking-tint { background:var(--tracking-tint); }
 .tracking-sheet-open th.tracking-pin { z-index:6; background:#edf3ed; }
 .tracking-sheet-open th:not(.tracking-pin), .tracking-grade { min-width:130px; text-align:center; }
 .tracking-pop summary { cursor:pointer; background:#edf3ed; border-radius:.6rem; padding:.4rem; text-align:center; }
@@ -2086,7 +2099,7 @@ table.grid tbody tr:hover { background: #F7F4EC; }
   .tracking-scroll:not(.tracking-sheet-open) th:nth-child(2) { width:115px; }
   .tracking-sheet-open .tracking-pin-light { width:84px; min-width:84px; max-width:84px; }
   .tracking-sheet-open .tracking-pin-name { right:84px; width:120px; min-width:120px; max-width:120px; }
-  .tracking-sheet-open .tracking-pin-notes { right:204px; width:60px; min-width:60px; max-width:60px; }
+  .tracking-sheet-open .tracking-pin-notes { right:204px; width:96px; min-width:96px; max-width:96px; }
   .tracking-table td, .tracking-table th { padding:.6rem .4rem; }
   .tracking-lights { gap:5px; }
 }

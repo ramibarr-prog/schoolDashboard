@@ -150,14 +150,34 @@ Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('
     TrackingView.bind(app);
     TrackingView.render(app);
     assert(!app.state.tracking.sheet && !document.querySelector('.tracking-grade'), 'Sheet open by default');
+    assert(!document.querySelector('[data-tracking-field="sort"]') &&
+      document.querySelector('[data-tracking-field="sheet"]').closest('th'), 'Sort dropdown remains or sheet toggle is outside table header');
+    const traineeRow = () => document.querySelector(`#trackingRoot [data-act="openProfile"][data-tz="${normalizedTz}"]`).closest('tr');
+    const assertTint = () => {
+      const cells = [...traineeRow().cells], color = getComputedStyle(cells[0]).backgroundColor;
+      assert(cells.slice(0, 2).every(cell => cell.classList.contains('tracking-tint') && getComputedStyle(cell).backgroundColor === color) &&
+        cells.slice(2).every(cell => !cell.classList.contains('tracking-tint') && getComputedStyle(cell).backgroundColor !== color),
+      'Traffic tint must cover only the light and name cells, including striped/pinned rows');
+      const active = traineeRow().querySelector('[data-tracking-status][aria-pressed="true"]');
+      assert(active && getComputedStyle(active).opacity === '1' && getComputedStyle(active).backgroundColor !== color, 'Active traffic light is not clearly filled');
+      return color;
+    };
     const closedScroll = document.querySelector('.tracking-scroll');
     assert(closedScroll.scrollWidth <= closedScroll.clientWidth + 1, 'Closed tracking sheet has horizontal scrolling');
     assert(document.querySelector('.tracking-unmatched').textContent.includes('789'), 'Missing unmatched tracking record');
     const firstLight = document.querySelector(`[data-tracking-status="red"][data-tz="${normalizedTz}"]`);
     firstLight.click();
     assert(Tracking.get(tz).status === 'red', 'Light click failed');
+    const redTint = assertTint();
+    Tracking.setStatus(tz, 'orange');
+    const orangeTint = assertTint();
+    Tracking.setStatus(tz, 'green');
+    const greenTint = assertTint();
+    assert(new Set([redTint, orangeTint, greenTint]).size === 3, 'Traffic colors are not distinct');
+    Tracking.setStatus(tz, 'red');
     document.querySelector(`[data-tracking-status="red"][data-tz="${normalizedTz}"]`).click();
     assert(Tracking.get(tz).status === null, 'Repeat click did not reset light');
+    assert(!traineeRow().querySelector('.tracking-tint'), 'Reset left a traffic background');
     const entry = document.querySelector(`[data-tracking-input="${normalizedTz}"]`);
     entry.value = 'עדכון דרך הטבלה';
     entry.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
@@ -186,13 +206,35 @@ Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('
     assert(document.querySelector('#profBody [data-tracking-input]').value === 'טיוטת כרטיס' &&
       document.querySelector(`#trackingRoot [data-tracking-input="${normalizedTz}"]`).value === 'טיוטת טבלה' &&
       document.activeElement.closest('#trackingRoot'), 'Cloud rebase mixed drafts between hidden profile and visible tracking table');
+    const sort = key => document.querySelector(`button[data-tracking-sort="${key}"]`).click();
+    const order = () => TrackingView.model(app).students.map(t => t.tz);
+    sort('class');
+    same(order(), ['000000456', '000000654', normalizedTz], 'Class/name descending header sort');
+    sort('class');
+    same(order(), [normalizedTz, '000000654', '000000456'], 'Class/name ascending header sort');
+    Tracking.setStatus(tz, 'red'); Tracking.setStatus('456', 'green'); Tracking.setStatus('654', 'orange');
+    sort('status');
+    same(order(), [normalizedTz, '000000654', '000000456'], 'Traffic severity ascending');
+    Tracking.setStatus('654', null);
+    sort('status');
+    same(order(), ['000000456', normalizedTz, '000000654'], 'Traffic severity descending must leave unmarked last');
+    assertTint();
+    Tracking.accept({ '456': newer });
+    sort('notes');
+    same(order(), ['000000456', normalizedTz, '000000654'], 'Oldest latest note first; no notes last');
+    sort('notes');
+    same(order(), [normalizedTz, '000000456', '000000654'], 'Newest latest note first; no notes last');
+    sort('class');
+    Tracking.setStatus(tz, 'green');
     const toggle = document.querySelector('[data-tracking-field="sheet"]');
-    toggle.checked = true; toggle.dispatchEvent(new Event('change', { bubbles: true }));
+    const sortBeforeToggle = [app.state.tracking.sort, app.state.tracking.sortDir];
+    toggle.click();
+    same([app.state.tracking.sort, app.state.tracking.sortDir], sortBeforeToggle, 'Sheet toggle sorted the notes column');
     assert(document.querySelector('.tracking-sheet-open .tracking-pin-notes details'), 'Sheet did not compact notes');
+    assertTint();
     const expected = SadinView.trackingRows([trainee])[0];
     assert(expected.subjects.size, 'Grade fixture has no subjects');
     const subject = [...expected.subjects.values()][0];
-    const traineeRow = () => document.querySelector(`#trackingRoot [data-act="openProfile"][data-tz="${normalizedTz}"]`).closest('tr');
     const subjectCell = [...traineeRow().querySelectorAll('[data-tracking-cell]')].find(cell => cell.dataset.trackingCell === `subj:${subject.name}`);
     assert(subjectCell.innerHTML === SadinView.subjectCell(subject, trainee), 'Tracking grades diverged from shared sheet renderer');
     const overall = SadinView.overallCell(expected), averageCell = traineeRow().querySelector('[data-tracking-cell="avg"]');
@@ -204,18 +246,49 @@ Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('
     document.querySelector('[data-tracking-sort="avg"]').click();
     same(TrackingView.model(app).students.map(t => t.tz), [normalizedTz, '000000654', '000000456'], 'Descending overall-average sort/null-last');
     assert(document.querySelector('[data-tracking-sort="avg"]').textContent.includes('▼'), 'Descending sort indicator missing');
+    sort(`subj:${subject.name}`);
+    same(order(), ['000000654', normalizedTz, '000000456'], 'Subject score ascending/null-last');
+    sort(`subj:${subject.name}`);
+    same(order(), [normalizedTz, '000000654', '000000456'], 'Subject score descending/null-last');
+    assert(document.querySelector(`th[data-tracking-sort="subj:${subject.name}"]`).getAttribute('aria-sort') === 'descending', 'Subject sort indicator missing');
+    assertTint();
     const secondColumn = TrackingView.model(app).columns[1].key;
     TrackingView.reorderColumn(app, 'avg', secondColumn);
     assert(document.querySelectorAll('[data-tracking-column]')[1].dataset.trackingColumn === 'avg' &&
       document.querySelector('[data-tracking-drag="avg"]').draggable, 'Average column is not reorderable');
     document.querySelector('[data-tracking-drag="avg"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true }));
     assert(document.querySelector('[data-tracking-column]').dataset.trackingColumn === 'avg', 'Keyboard RTL column ordering failed');
+    assert(!document.querySelector('[data-tracking-reset]'), 'Reset shown for the default column order');
     const transfer = new DataTransfer(), dragHandle = document.querySelector('[data-tracking-drag="avg"]');
     dragHandle.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: transfer }));
     const dropColumn = document.querySelectorAll('[data-tracking-column]')[1];
-    assert(!dropColumn.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: transfer })), 'Grade column does not accept a drag');
-    dropColumn.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    const dropRect = dropColumn.getBoundingClientRect();
+    assert(!dropColumn.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, clientX: dropRect.right - 1, dataTransfer: transfer })) &&
+      dropColumn.classList.contains('tracking-drop-before'), 'RTL right-edge insertion indicator missing');
+    dropColumn.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, clientX: dropRect.left + 1, dataTransfer: transfer }));
+    assert(dropColumn.classList.contains('tracking-drop-after') && !dropColumn.classList.contains('tracking-drop-before'), 'RTL left-edge insertion indicator missing');
+    dropColumn.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, clientX: dropRect.left + 1, dataTransfer: transfer }));
     assert(document.querySelectorAll('[data-tracking-column]')[1].dataset.trackingColumn === 'avg' && app._trackingDrag === null, 'Drag/drop did not move the average column');
+    assert(document.querySelector('[data-tracking-reset]') && !document.querySelector('.tracking-drop-before, .tracking-drop-after'), 'Custom-order reset or drag cleanup missing');
+    const freshApp = { state: { tracking: { ...clone(app.state.tracking), columnOrder: [] }, filters: clone(app.state.filters) }, toast: app.toast };
+    same(TrackingView.model(freshApp).columns.map(col => col.key), TrackingView.model(app).columns.map(col => col.key), 'Column order did not survive a fresh app instance');
+    const hiddenKey = TrackingView.model(app).columns[2].key;
+    TrackingView.reorderColumn(app, hiddenKey, 'avg');
+    app.state.tracking.query = 'אורי'; TrackingView.render(app);
+    TrackingView.reorderColumn(app, 'avg', secondColumn);
+    assert(app.state.tracking.columnOrder.includes(hiddenKey), 'Reordering a filtered sheet discarded hidden subject preferences');
+    app.state.tracking.query = ''; TrackingView.render(app);
+    const writeColumns = Config._write, previousColumns = clone(app.state.tracking.columnOrder), errors = [];
+    const toastColumns = app.toast; app.toast = message => errors.push(message);
+    Config._write = (key, value) => key === 'sd.tracking.columns.v1' ? { ok: false, error: 'Column order quota test' } : writeColumns.call(Config, key, value);
+    document.querySelector('[data-tracking-reset]').click();
+    Config._write = writeColumns; app.toast = toastColumns;
+    same(app.state.tracking.columnOrder, previousColumns, 'Failed column-order save changed the session');
+    same(errors, ['Column order quota test'], 'Column-order persistence failure was not surfaced');
+    document.querySelector('[data-tracking-reset]').click();
+    assert(!document.querySelector('[data-tracking-reset]') && document.querySelector('[data-tracking-column]').dataset.trackingColumn === 'avg', 'Column reset did not restore default order');
+    const resetApp = { state: { tracking: { ...clone(app.state.tracking), columnOrder: [] }, filters: clone(app.state.filters) }, toast: app.toast };
+    same(TrackingView.model(resetApp).columns.map(col => col.key), TrackingView.model(app).columns.map(col => col.key), 'Reset was not persisted');
     const motionReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     TrackingView.setSheet(app, false);
     if (!motionReduced) assert(document.querySelector('.tracking-sheet-closing'), 'Sheet close disappeared before its animation');
@@ -266,7 +339,8 @@ Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('
     assert(app.state.navOrigin.tab === 'tracking' && app.state.navOrigin.label === 'מעקב ורמזור' &&
       app.navScrollTarget('tracking') === document.querySelector('.tracking-scroll'), '360 back navigation lost tracking origin');
     app.state.navOrigin = null; app._histPushed = false;
-    passed.push('Roster preservation, live manual controls, notes/drafts, shared 360, shared overall averages, null-last sorting, RTL column ordering, sheet animation and scoped alerts');
+    passed.push('Paired traffic-cell backgrounds only, filled active lights, header-only sorting with nulls last, isolated sheet toggle, RTL drag indicators, persisted column order/reset and storage failure handling');
+    passed.push('Roster preservation, live manual controls, notes/drafts, shared 360, shared overall averages, sheet animation and scoped alerts');
 
     stop();
     resetTracking();

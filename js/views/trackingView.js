@@ -57,8 +57,34 @@
     if (nextScroll && scroll) { nextScroll.scrollLeft = scrollLeft; nextScroll.scrollTop = scrollTop; }
   }
   const replace = (host, html) => preserve(host, () => { host.innerHTML = html; });
+  const columnOrderKey = 'sd.tracking.columns.v1';
+  const clearDropIndicators = () => document.querySelectorAll('#trackingRoot .tracking-drop-before, #trackingRoot .tracking-drop-after')
+    .forEach(el => el.classList.remove('tracking-drop-before', 'tracking-drop-after'));
   window.TrackingView = {
     traffic, notesCell, preserve,
+    loadColumnOrder(app) {
+      if (app._trackingColumnsLoaded) return;
+      app._trackingColumnsLoaded = true;
+      app._trackingSavedColumns = [];
+      try {
+        const raw = localStorage.getItem(columnOrderKey), saved = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(saved) || saved.some(key => typeof key !== 'string' || (key !== 'avg' && !key.startsWith('subj:')))) {
+          throw new Error('סדר העמודות השמור אינו תקין.');
+        }
+        app._trackingSavedColumns = [...new Set(saved)];
+        if (saved.length) app.state.tracking.columnOrder = app._trackingSavedColumns.slice();
+      } catch (error) {
+        console.warn('tracking column order', error);
+        app.toast(`לא ניתן לטעון את סדר העמודות: ${error.message}`, 'warn');
+      }
+    },
+    saveColumnOrder(app, keys) {
+      const saved = Config._write(columnOrderKey, keys);
+      if (!saved.ok) { app.toast(saved.error, 'error'); return false; }
+      app._trackingSavedColumns = keys.slice();
+      app.state.tracking.columnOrder = keys.slice();
+      return true;
+    },
     profileMarkup(t) {
       return `<section class="card tracking-profile" data-tracking-profile="${E(t.tz)}" aria-label="מעקב ורמזור">
         ${this.profileBody(t.tz)}</section>`;
@@ -69,19 +95,32 @@
         <div class="tracking-journal">${history(tz, Tracking.notes(tz))}</div>${input(tz)}`;
     },
     model(app) {
+      this.loadColumnOrder(app);
       const st = app.state.tracking, filters = app.state.filters, all = roster();
       const scoped = all.filter(t => (filters.grade === 'all' || t.gradeKey === filters.grade) &&
         (filters.cls === 'all' || t.classKey === filters.cls) && (!st.query || t.name.toLocaleLowerCase().includes(st.query.trim().toLocaleLowerCase())));
       const counts = { all: scoped.length, red: 0, orange: 0, green: 0, none: 0 };
       scoped.forEach(t => counts[Tracking.get(t.tz).status || 'none']++);
-      const rank = { red: 0, orange: 1, green: 2, none: 3 };
-      let students = scoped.filter(t => st.status === 'all' || (Tracking.get(t.tz).status || 'none') === st.status).sort((a, b) =>
-        (st.sort === 'status' ? rank[Tracking.get(a.tz).status || 'none'] - rank[Tracking.get(b.tz).status || 'none'] : 0) || classOrder(a, b));
+      const rank = { red: 0, orange: 1, green: 2 };
+      const students = scoped.filter(t => st.status === 'all' || (Tracking.get(t.tz).status || 'none') === st.status);
       const grades = SadinView.trackingRows(scoped);
       const byId = new Map(grades.map(row => [row.t.tz, row]));
-      if (st.sort === 'avg') students = SadinView.sadinSortRows.call({ state: {
-        sadinSort: { key: 'avg', dir: st.sortDir || 'asc' }
-      } }, students.map(t => byId.get(t.tz)), []).map(row => row.t);
+      const values = new Map(students.map(t => {
+        const row = byId.get(t.tz);
+        const notes = st.sort === 'notes' ? Tracking.notes(t.tz) : [];
+        const value = st.sort === 'status' ? rank[Tracking.get(t.tz).status] ?? null
+          : st.sort === 'notes' ? notes.length ? Date.parse(notes[notes.length - 1].createdAt) : null
+          : st.sort === 'avg' ? row.overall
+          : st.sort.startsWith('subj:') ? row.subjects.get(st.sort.slice(5))?.avg ?? null : null;
+        return [t.tz, value];
+      }));
+      const sign = st.sortDir === 'desc' ? -1 : 1;
+      students.sort((a, b) => {
+        if (st.sort === 'class') return sign * classOrder(a, b);
+        const av = values.get(a.tz), bv = values.get(b.tz);
+        if (av == null || bv == null) return av == null ? bv == null ? classOrder(a, b) : 1 : -1;
+        return sign * (av - bv) || classOrder(a, b);
+      });
       const subjects = [...new Set(grades.flatMap(row => [...row.subjects]
         .filter(([, s]) => s.avg != null || s.events.length || s.missed.size).map(([name]) => name)))].sort(natural);
       const available = new Map([['avg', { key: 'avg', label: 'ממוצע כללי' }],
@@ -99,10 +138,13 @@
       const classes = [...new Set(m.all.filter(t => f.grade === 'all' || t.gradeKey === f.grade).map(t => t.classKey))].sort(natural);
       const sheet = (st.sheet || app._trackingClosing) && m.subjects.length > 0;
       const opening = sheet && !app._trackingClosing && (!host.querySelector('.tracking-sheet-open') || app._trackingReopening);
+      const sortState = key => `data-tracking-sort="${E(key)}" aria-sort="${st.sort === key ? st.sortDir === 'desc' ? 'descending' : 'ascending' : 'none'}"`;
+      const sortButton = (key, label) => `<button type="button" class="tracking-sort" data-tracking-sort="${E(key)}">${E(label)} <span aria-hidden="true">${st.sort === key ? st.sortDir === 'desc' ? '▼' : '▲' : '⇅'}</span></button>`;
       const body = m.students.map(t => {
         const row = m.byId.get(t.tz);
-        return `<tr><td class="tracking-pin tracking-pin-light">${traffic(t.tz)}</td>
-          <td class="tracking-pin tracking-pin-name"><button type="button" class="tracking-name" data-act="openProfile" data-tz="${E(t.tz)}">${E(t.name)}</button>
+        const status = Tracking.get(t.tz).status, tint = status ? ` tracking-tint tracking-${status}` : '';
+        return `<tr><td class="tracking-pin tracking-pin-light${tint}">${traffic(t.tz)}</td>
+          <td class="tracking-pin tracking-pin-name${tint}"><button type="button" class="tracking-name" data-act="openProfile" data-tz="${E(t.tz)}">${E(t.name)}</button>
             <small>${E(Config.classLabel(t.classKey))}</small>${row?.failing ? `<span class="tracking-fail">${row.failing} נכשלים בשוטף</span>` : ''}</td>
           <td class="${sheet ? 'tracking-pin tracking-pin-notes' : 'tracking-notes-wide'}">${notesCell(t.tz, sheet)}</td>
           ${sheet ? m.columns.map(col => {
@@ -119,17 +161,19 @@
           <label>שכבה<select data-tracking-field="grade">${option('all', 'כל השכבות', f.grade)}${Util.GRADE_KEYS.map(g => option(g, Util.gl(g), f.grade)).join('')}</select></label>
           <label>כיתת אם<select data-tracking-field="cls">${option('all', 'כל הכיתות', f.cls)}${classes.map(c => option(c, Config.classLabel(c), f.cls)).join('')}</select></label>
           <label class="tracking-search">חיפוש חניך<input type="search" data-tracking-field="query" value="${E(st.query)}" placeholder="חיפוש לפי שם חניך..."></label>
-          <label>מיון<select data-tracking-field="sort">${option('class', 'כיתה ושם', st.sort)}${option('status', 'רמזור', st.sort)}${option('avg', 'ממוצע כללי', st.sort)}</select></label>
-          <label class="tracking-sheet-toggle"><input type="checkbox" data-tracking-field="sheet"${st.sheet ? ' checked' : ''}> שלוף סדין ציונים</label>
         </div>
         <div class="tracking-filters" role="group" aria-label="סינון רמזור">${Object.entries(labels).map(([key, label]) =>
           `<button type="button" data-tracking-filter="${key}" aria-pressed="${st.status === key}" class="tracking-filter tracking-${key}">${label} <span>${m.counts[key]}</span></button>`).join('')}</div>
         ${st.sheet && !sheet ? '<p class="tracking-muted" role="status">אין עדיין נתוני ציונים שוטפים לשכבה/כיתה שנבחרו. המעקב זמין כרגיל.</p>' : ''}
+        ${sheet && app._trackingSavedColumns.length ? '<button type="button" class="tracking-reset" data-tracking-reset>איפוס סדר עמודות</button>' : ''}
         <div class="tracking-scroll${sheet ? ' tracking-sheet-open' : ''}${app._trackingClosing ? ' tracking-sheet-closing' : opening ? ' tracking-sheet-opening' : ''}"><table class="tracking-table"><thead><tr>
-          <th class="tracking-pin tracking-pin-light">רמזור</th><th class="tracking-pin tracking-pin-name">חניך וכיתה</th>
-          <th class="${sheet ? 'tracking-pin tracking-pin-notes' : ''}">מעקב והערות</th>${sheet ? m.columns.map(col => `<th data-tracking-column="${E(col.key)}"${col.subject === st.focusSubject ? ' class="tracking-column-focus"' : ''}${col.key === 'avg' ? ` aria-sort="${st.sort === 'avg' ? st.sortDir === 'desc' ? 'descending' : 'ascending' : 'none'}"` : ''}>
+          <th class="tracking-pin tracking-pin-light" ${sortState('status')}>${sortButton('status', 'רמזור')}</th>
+          <th class="tracking-pin tracking-pin-name" ${sortState('class')}>${sortButton('class', 'חניך וכיתה')}</th>
+          <th class="${sheet ? 'tracking-pin tracking-pin-notes' : ''}" ${sortState('notes')}><div class="tracking-notes-head">${sortButton('notes', 'מעקב והערות')}
+            <label class="tracking-sheet-toggle" title="שלוף סדין ציונים"><input type="checkbox" data-tracking-field="sheet"${st.sheet ? ' checked' : ''} aria-label="שלוף סדין ציונים"><span class="tracking-sheet-label">שלוף סדין ציונים</span></label>
+          </div></th>${sheet ? m.columns.map(col => `<th data-tracking-column="${E(col.key)}"${col.subject === st.focusSubject ? ' class="tracking-column-focus"' : ''} ${sortState(col.key)}>
             <div class="tracking-column-head"><button type="button" draggable="true" class="tracking-column-drag" data-tracking-drag="${E(col.key)}" aria-label="${E(`סידור עמודת ${col.label}`)}" title="גרור לסידור עמודות · Alt + חץ ימינה/שמאלה">⠿</button>
-            ${col.key === 'avg' ? `<button type="button" data-tracking-sort="avg">${E(col.label)} <span aria-hidden="true">${st.sort === 'avg' ? st.sortDir === 'desc' ? '▼' : '▲' : '⇅'}</span></button>` : E(col.label)}</div></th>`).join('') : ''}
+            ${sortButton(col.key, col.label)}</div></th>`).join('') : ''}
           </tr></thead><tbody>${body || `<tr><td colspan="${3 + (sheet ? m.columns.length : 0)}" class="tracking-muted">אין חניכים בסינון הנוכחי.</td></tr>`}</tbody></table></div>
         ${m.unmatched.length ? `<details class="tracking-unmatched"><summary>חניכים עם מעקב שאינם במצבת הנוכחית (${m.unmatched.length})</summary>
           ${m.unmatched.map(id => `<section><h3>ת״ז ${E(id)}</h3>${traffic(id)}${notesCell(id, false)}</section>`).join('')}</details>` : ''}`);
@@ -150,11 +194,18 @@
         else app.dirty.add('tracking');
       }, 240);
     },
-    reorderColumn(app, from, to) {
+    reorderColumn(app, from, to, side) {
       const keys = this.model(app).columns.map(col => col.key), start = keys.indexOf(from), end = keys.indexOf(to);
       if (start < 0 || end < 0 || start === end) return;
-      keys.splice(start, 1); keys.splice(end, 0, from);
-      app.state.tracking.columnOrder = keys;
+      const previous = keys.slice();
+      keys.splice(start, 1);
+      keys.splice(side ? keys.indexOf(to) + (side === 'after' ? 1 : 0) : end, 0, from);
+      if (keys.every((key, i) => key === previous[i])) return;
+      const visible = new Set(keys);
+      let index = 0;
+      const next = [...new Set([...(app.state.tracking.columnOrder || []), ...keys])].map(key => visible.has(key) ? keys[index++] : key);
+      const canonical = [...next].sort((a, b) => a === 'avg' ? -1 : b === 'avg' ? 1 : natural(a.slice(5), b.slice(5)));
+      if (!this.saveColumnOrder(app, next.every((key, i) => key === canonical[i]) ? [] : next)) return;
       this.render(app);
       const handle = [...document.querySelectorAll('[data-tracking-drag]')].find(el => el.dataset.trackingDrag === from);
       if (handle) handle.focus({ preventScroll: true });
@@ -166,6 +217,7 @@
       app.dirty.add('tracking');
     },
     openFromWeakness(app, el) {
+      this.loadColumnOrder(app);
       const cls = el.dataset.homeroom || el.dataset.class;
       const member = roster().find(t => t.classKey === cls);
       if (!member) { app.toast('כיתת האם אינה זמינה במצבת הנוכחית.', 'warn'); return; }
@@ -182,7 +234,7 @@
       app.state.selectedSearchTz = null;
       const subject = el.dataset.subject && el.dataset.subject !== 'all' ? el.dataset.subject : '';
       const st = app.state.tracking;
-      Object.assign(st, { origin: 'weakness', weaknessState: snapshot, query: '', status: 'all', sort: 'class', sheet: !!subject, focusSubject: subject });
+      Object.assign(st, { origin: 'weakness', weaknessState: snapshot, query: '', status: 'all', sort: 'class', sortDir: 'asc', sheet: !!subject, focusSubject: subject });
       if (subject) st.columnOrder = [...new Set([`subj:${subject}`, 'avg', ...(st.columnOrder || [])])];
       clearTimeout(app._trackingSheetTimer); app._trackingClosing = false;
       app.closeModal();
@@ -258,16 +310,18 @@
         }
       });
       target.addEventListener('click', e => {
-        const el = e.target.closest('[data-tracking-status], [data-tracking-delete], [data-tracking-filter], [data-tracking-print], [data-tracking-sort]');
+        if (e.target.closest('.tracking-sheet-toggle, [data-tracking-drag]')) { e.stopPropagation(); return; }
+        const el = e.target.closest('[data-tracking-status], [data-tracking-delete], [data-tracking-filter], [data-tracking-print], [data-tracking-sort], [data-tracking-reset]');
         if (!el) return;
         try {
           if (el.hasAttribute('data-tracking-filter')) { app.state.tracking.status = el.dataset.trackingFilter; this.render(app); }
           else if (el.hasAttribute('data-tracking-print')) this.print(app);
+          else if (el.hasAttribute('data-tracking-reset')) { if (this.saveColumnOrder(app, [])) this.render(app); }
           else if (el.dataset.trackingSort) {
             const st = app.state.tracking;
-            st.sortDir = st.sort === 'avg' && st.sortDir === 'asc' ? 'desc' : 'asc'; st.sort = 'avg';
+            st.sortDir = st.sort === el.dataset.trackingSort && st.sortDir !== 'desc' ? 'desc' : 'asc'; st.sort = el.dataset.trackingSort;
             this.render(app);
-            document.querySelector('[data-tracking-sort="avg"]')?.focus({ preventScroll: true });
+            [...document.querySelectorAll('button[data-tracking-sort]')].find(button => button.dataset.trackingSort === st.sort)?.focus({ preventScroll: true });
           }
           else {
             if (!app.requireEdit()) return;
@@ -297,16 +351,30 @@
         e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', app._trackingDrag);
       });
       target.addEventListener('dragover', e => {
-        if (app._trackingDrag && e.target.closest('[data-tracking-column]')) e.preventDefault();
+        if (!app._trackingDrag) return;
+        clearDropIndicators();
+        const column = e.target.closest('[data-tracking-column]');
+        if (!column) return;
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+        if (column.dataset.trackingColumn !== app._trackingDrag) {
+          const rect = column.getBoundingClientRect();
+          column.classList.add(e.clientX >= rect.left + rect.width / 2 ? 'tracking-drop-before' : 'tracking-drop-after');
+        }
+      });
+      target.addEventListener('dragleave', e => {
+        const column = e.target.closest('[data-tracking-column]');
+        if (column && (!e.relatedTarget || !column.contains(e.relatedTarget))) column.classList.remove('tracking-drop-before', 'tracking-drop-after');
       });
       target.addEventListener('drop', e => {
         const column = e.target.closest('[data-tracking-column]');
         if (!app._trackingDrag || !column) return;
         e.preventDefault();
-        this.reorderColumn(app, app._trackingDrag, column.dataset.trackingColumn);
-        app._trackingDrag = null;
+        const from = app._trackingDrag, rect = column.getBoundingClientRect();
+        app._trackingDrag = null; clearDropIndicators();
+        this.reorderColumn(app, from, column.dataset.trackingColumn, e.clientX >= rect.left + rect.width / 2 ? 'before' : 'after');
       });
-      target.addEventListener('dragend', () => { app._trackingDrag = null; });
+      target.addEventListener('dragend', () => { app._trackingDrag = null; clearDropIndicators(); });
       target.addEventListener('toggle', e => { if (e.target.matches('.tracking-pop')) this.positionPopovers(); }, true);
       target.addEventListener('scroll', () => this.positionPopovers(), true);
       window.addEventListener('resize', () => this.positionPopovers());
