@@ -1506,14 +1506,19 @@
     const s = this.cloudService().status, url = this.cloudService().url();
     const conflict = $('cloudConflict');
     if (conflict) conflict.hidden = s.kind !== 'conflict';
+    const refresh = $('cloudRefreshButton');
+    if (refresh) refresh.hidden = s.kind !== 'idle' || this.cloudService().hasUnpublished();
     let t;
     if (!url) t = '💾 נתונים מקומיים (ללא סנכרון ענן)';
+    else if (s.kind === 'auth') t = '☁️ נדרשת התחברות מחדש';
+    else if (s.kind === 'offline') t = '☁️ אין חיבור לענן';
+    else if (s.kind === 'fatal') t = '☁️ השמירה נכשלה — נדרשת פעולה';
     else if (!this.cloudService().configured() && s.kind !== 'conflict') t = '☁️ נדרשת התחברות עם Google · הנתונים נשמרו מקומית';
-    else if (s.kind === 'busy') t = '☁️ מסנכרן...';
+    else if (s.kind === 'saving' || s.kind === 'pending') t = '☁️ שומר...';
     else if (s.kind === 'error' || s.kind === 'conflict') t = s.text || s.error ||
       (s.kind === 'error' ? '☁️ הסנכרון נכשל' : '☁️ נדרשת החלטה על התנגשות');
     else if (this.cloudService().hasUnpublished()) t = '☁️ שינויים מקומיים טרם סונכרנו';
-    else if (s.kind === 'ok') t = '☁️ מסונכרן';
+    else if (s.kind === 'idle') t = '☁️ מסונכרן';
     else t = s.text || ((s.updatedAt || this.cloudService().meta().syncedAt) ? '☁️ מסונכרן' : '☁️ טרם סונכרן');
     if (el) {
       el.textContent = t;
@@ -1531,8 +1536,7 @@
         <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-semibold">חיבור ענן</h3><span id="cloudConnectionStatus" class="badge"></span></div>
         <p id="cloudLastSync" class="text-xs text-slate-500"></p>
         <div class="flex flex-wrap gap-2">
-          <button type="button" class="btn btn-primary btn-sm" data-act="cloudSync">סנכרן לענן כעת</button>
-          <button type="button" class="btn btn-ghost btn-sm" data-act="cloudPull">משיכה מהענן</button>
+          <button id="cloudRefreshButton" type="button" class="btn btn-ghost btn-sm" data-act="cloudPull"${cloud.status.kind === 'idle' && !cloud.hasUnpublished() ? '' : ' hidden'}>רענן מהענן</button>
         </div>
         <div id="cloudGoogleAuth"></div>
         ${cloud._onboarding ? '<p class="text-xs text-amber-700">כדי להצטרף יש להתחבר עם Google ולהזין ולשמור את קוד ההצפנה של בית הספר.</p>' : ''}
@@ -1603,7 +1607,7 @@
         <div class="google-button-fallback" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#google-mark"></use></svg><span>המשך באמצעות Google</span></div>
         <div id="googleSignIn" class="google-button-mount"></div>
       </div></div>
-      ${!identity && !(window.google && window.google.accounts && window.google.accounts.id) ? '<p class="text-xs text-slate-500">כפתור Google יופיע כשהשירות יהיה זמין; ניתן להמשיך במצב קריאה בלבד.</p>' : ''}`;
+      ${!identity && !(window.google && window.google.accounts && window.google.accounts.id) ? '<p class="text-xs text-slate-500">כפתור Google יופיע כשהשירות יהיה זמין.</p>' : ''}`;
     const details = container.closest('.card')?.querySelector('details');
     if (details && (!cloud.configured() || cloud._onboarding)) details.open = true;
     if (!identity) cloud.renderGoogleButton($('googleSignIn'));
@@ -1628,7 +1632,7 @@
     if (cloudAccess && identity === cloud.identity() && settingsRevision === cloud._settingsRevision) this.completeCloudAccess(r);
     try {
       this.rosterReport = null;
-      if (r === 'applied') this.afterDataChange();
+      if (r === 'applied') TrackingView.preserve($('mainContent'), () => this.afterDataChange());
       this.renderCloudCard();
     } catch (e) {
       console.error('cloud view refresh', e);
@@ -1840,28 +1844,18 @@
   },
   async cloudPull() {
     if (!this.cloudService().url()) return this.toast('לא הוגדרה כתובת סנכרון ענן', 'warn');
-    if (this.cloudService().hasUnpublished() && !this.confirmAction('יש שינויים שלא סונכרנו. משיכה מהענן תדרוס אותם. להמשיך?')) return;
-    const r = await this.cloudRefresh(() => this.cloudService().pullCloudState({ force: true }), { cloudAccess: true, action: 'pull' });
+    if (this.cloudService().status.kind !== 'idle' || this.cloudService().hasUnpublished()) return;
+    const r = await this.cloudRefresh(() => this.cloudService().pullCloudState(), { cloudAccess: true, action: 'pull' });
     if (r === 'kept-local') this.toast('בוצעו שינויים בזמן המשיכה; הם נשמרו. יש לפתור את ההתנגשות לפני סנכרון.', 'warn');
     else if (r) this.toast(r === 'applied' ? 'הנתונים נטענו מהענן' : 'אין עדיין נתונים בענן', r === 'applied' ? 'ok' : 'info');
   },
-  async cloudSync() {
-    try {
-      saveCloudForm(this.cloudService());
-      if (!this.cloudService().url()) return this.toast('יש להגדיר כתובת סנכרון ענן בהגדרות', 'warn');
-      const r = await this.syncCloudAccess({ push: true });
-      if (!r) return;
-      if (r === 'kept-local') return;
-      this.toast('הנתונים סונכרנו לענן', 'ok');
-    } catch (e) { this.toast(`הסנכרון נכשל: ${e.message}`, 'error'); }
-    finally {
-      this.renderSync();
-    }
+  async cloudResolveRemote() {
+    const r = await this.cloudRefresh(() => this.cloudService().pullCloudState({ force: true }), { cloudAccess: true, action: 'pull' });
+    if (r && r !== 'kept-local') $('cloudConflict').hidden = true;
   },
-  async cloudForcePush() {
-    if (!this.confirmAction('דחיפה כפויה תחליף את נתוני הענן בנתונים המקומיים ותשפיע על כל הצוות. מומלץ לייצא גיבוי מקומי קודם. להמשיך?')) return;
+  async cloudResolveLocal() {
     const r = await this.cloudRefresh(() => this.cloudService().pushCloudState({ force: true }), { cloudAccess: true, action: 'force' });
-    if (r && r !== 'kept-local') this.toast('הנתונים המקומיים נשלחו לענן', 'ok');
+    if (r && r !== 'kept-local') $('cloudConflict').hidden = true;
   },
   async cloudJoinLink() {
     try {

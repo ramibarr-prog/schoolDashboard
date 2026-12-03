@@ -166,14 +166,20 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 .sign-in-pass > button:disabled { opacity: .6; cursor: wait; }
 .sign-in-pass button:focus-visible, .sign-in-pass input:focus-visible { outline: 2px solid #0b57d0; outline-offset: 2px; }
 .google-mark-definition { position: absolute; }
-.sign-in-continue {
-  margin-top: 20px; padding: 6px 8px; border: 0; background: transparent;
-  color: #5f6368; font-size: 13px; text-decoration: underline; cursor: pointer;
-}
-.sign-in-continue:hover { color: #0b57d0; }
+.cloud-status { flex: 0 1 27rem; width: 27rem; min-width: 0; max-width: 100%; padding: .5rem .85rem; border: 0; border-radius: 999px;
+  background: #edf5ef; color: #355747; text-align: start; font: inherit; font-size: .875rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cloud-status:enabled { cursor: pointer; }
+.cloud-status:disabled { opacity: 1; }
+.cloud-status[data-kind="error"], .cloud-status[data-kind="fatal"] { background: #fbedeb; color: #8a3c35; }
+.cloud-status[data-kind="offline"], .cloud-status[data-kind="auth"], .cloud-status[data-kind="conflict"] { background: #fbf3e5; color: #805a24; }
+.cloud-read-only { padding: .45rem .8rem; border-radius: .75rem; background: #fbf3e5; color: #805a24; font-size: .875rem; }
+.cloud-dialog { position: fixed; inset: 0; z-index: 11000; display: grid; place-items: center; padding: 1rem; background: rgba(31, 47, 39, .38); }
+.cloud-dialog[hidden] { display: none; }
+.cloud-dialog-card { width: min(100%, 32rem); padding: 1.5rem; border-radius: 1.25rem; background: white; box-shadow: 0 16px 48px rgba(31, 47, 39, .2); }
+.cloud-dialog-card h2 { font-size: 1.125rem; font-weight: 700; }
+.cloud-dialog-card p { margin: .75rem 0 1rem; }
 .google-account-signout:hover { background: #f0f5ff; border-color: #0b57d0; }
-.sign-in-continue:focus-visible, .sign-in-actions button:focus-visible, .google-account-signout:focus-visible { outline: 2px solid #0b57d0; outline-offset: 2px; }
-.sign-in-hint { margin: 6px 0 0; color: #5f6368; font-size: 12px; }
+.cloud-status:focus-visible, .sign-in-actions button:focus-visible, .google-account-signout:focus-visible { outline: 2px solid #0b57d0; outline-offset: 2px; }
 .sign-in-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; margin-top: 16px; }
 .sign-in-actions button { padding: 4px; color: #0b57d0; font-size: 12px; cursor: pointer; }
 .sign-in-actions button:hover { text-decoration: underline; }

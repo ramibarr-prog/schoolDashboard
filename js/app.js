@@ -82,15 +82,19 @@ const App = {
 
   canEdit() {
     const cloud = this.cloudService();
-    return !!(this._cloudWriteReady && cloud.configured() && cloud.passcode() && cloud.status.kind !== 'conflict' &&
+    return !!(this._cloudWriteReady && !cloud._wiping && cloud.configured() && cloud.passcode() &&
+      !['locked', 'auth', 'fatal', 'offline'].includes(cloud.status.kind) &&
       this._cloudAccessSettingsRevision === cloud._settingsRevision);
   },
 
   requireEdit() {
     if (this.canEdit()) return true;
-    this._cloudWriteReady = false;
     this.renderCloudAccess();
-    this.openCloudAccess();
+    const kind = this.cloudService().status.kind;
+    if (kind === 'offline') this.toast('מצב צפייה בלבד — אין חיבור לענן', 'warn');
+    else if (kind === 'fatal') this.openCloudFatal();
+    else if (kind === 'conflict') this.openCloudConflict();
+    else this.openCloudAccess();
     return false;
   },
 
@@ -99,20 +103,37 @@ const App = {
     if (!identity) this.clearCloudPassInput();
     const status = $('headerCloudStatus');
     if (status) {
-      status.textContent = !identity ? 'לא מחובר' : cloud.status.kind === 'conflict' ? 'נדרשת החלטה על התנגשות' :
-        !cloud.url() ? 'חסרה כתובת ענן' : !cloud.passcode() ? 'חסר קוד בית ספר' :
-        cloud.status.kind === 'error' ? (cloud.status.error || cloud.status.text) :
-        cloud.status.kind === 'busy' ? 'מסנכרן...' :
-        cloud.hasUnpublished() ? 'שינויים מקומיים טרם סונכרנו' : this.canEdit() ? 'מסונכרן' : 'טרם נבדקה עדכניות';
+      const kind = cloud.status.kind, pending = cloud.hasUnpublished();
+      const time = cloud.status.updatedAt ? new Date(cloud.status.updatedAt).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', hour12: false }) : '';
+      const labels = {
+        locked: 'נדרשת כניסה לענן',
+        auth: 'נדרשת התחברות מחדש — השינויים ממתינים',
+        fatal: 'השמירה נכשלה — נדרשת פעולה',
+        conflict: 'נדרשת החלטה — משתמשת אחרת עדכנה את הנתונים',
+        offline: pending ? 'אין חיבור — השינויים ממתינים' : 'אין חיבור',
+        error: 'שגיאת שמירה — נסה שוב',
+        pending: 'שומר...', saving: 'שומר...',
+        idle: time ? `נשמר בענן · ${time}` : 'נשמר בענן'
+      };
+      status.textContent = labels[kind] || labels.locked;
+      status.dataset.kind = kind;
+      status.disabled = !['locked', 'auth', 'fatal', 'conflict', 'offline', 'error'].includes(kind);
+      const seconds = cloud.status.retryAt ? Math.max(0, Math.ceil((cloud.status.retryAt - Date.now()) / 1000)) : 0;
+      status.title = kind === 'error' ? [cloud.status.error, seconds ? `ניסיון נוסף בעוד ${seconds} שניות` : ''].filter(Boolean).join(' · ') : '';
     }
     const banner = $('cloudReadOnly');
-    if (banner) banner.hidden = this.canEdit();
+    if (banner) {
+      banner.hidden = !['offline', 'auth', 'fatal'].includes(cloud.status.kind);
+      banner.textContent = cloud.status.kind === 'offline' ? 'מצב צפייה בלבד — אין חיבור לענן' :
+        cloud.status.kind === 'auth' ? 'מצב צפייה בלבד — נדרשת התחברות מחדש' : 'מצב צפייה בלבד — נדרשת פעולה לשמירה';
+    }
     const message = $('cloudAccessMessage');
     if (message) message.textContent = !identity ? (cloud.status.error || 'יש להתחבר עם Google כדי לערוך ולסנכרן.') :
       cloud.status.kind === 'conflict' ? 'יש לפתור את ההתנגשות בהגדרות הענן לפני עריכה.' :
       !cloud.url() ? 'יש להגדיר כתובת ענן בהגדרות.' : !cloud.passcode() ? 'יש להזין את קוד בית הספר כדי להמשיך.' :
       cloud.status.kind === 'error' ? (cloud.status.error || cloud.status.text) :
-      cloud.status.kind === 'busy' ? 'מסנכרן את הנתונים...' : 'יש לבדוק עדכניות לפני עריכה.';
+      cloud.status.kind === 'offline' ? 'אין חיבור לענן. אפשר לנסות שוב כשהחיבור יחזור.' :
+      cloud.status.kind === 'saving' ? 'מסנכרן את הנתונים...' : 'יש לבדוק עדכניות לפני עריכה.';
     const passForm = $('cloudAccessPassForm'), account = $('cloudAccessAccount');
     const needsPass = !!identity && !!cloud.url() && cloud.status.kind !== 'conflict' &&
       (!cloud.passcode() || (cloud.status.kind === 'error' && cloud.status.error === CLOUD_DECRYPT_ERROR));
@@ -138,8 +159,20 @@ const App = {
       dialog.hidden = false;
       this.renderCloudAccess();
       const passForm = $('cloudAccessPassForm');
-      const focusTarget = passForm && !passForm.hidden ? $('cloudAccessPass') : $('signInOverlay') || $('cloudAccessContinue');
+      const focusTarget = passForm && !passForm.hidden ? $('cloudAccessPass') : $('signInOverlay');
       focusTarget.focus();
+    }
+  },
+  openCloudConflict() {
+    const dialog = $('cloudConflict');
+    if (dialog) { dialog.hidden = false; dialog.querySelector('[role="dialog"]').focus(); }
+  },
+  openCloudFatal() {
+    const dialog = $('cloudFatal');
+    if (dialog) {
+      $('cloudFatalDetails').textContent = this.cloudService().status.error || 'יש לבדוק את הגדרות הענן.';
+      dialog.hidden = false;
+      dialog.querySelector('[role="dialog"]').focus();
     }
   },
 
@@ -170,7 +203,7 @@ const App = {
   completeCloudAccess(result) {
     const cloud = this.cloudService();
     if (!result || result === 'kept-local' || !cloud.configured() || !cloud.passcode() ||
-      cloud.status.kind !== 'ok' || cloud.hasUnpublished()) return false;
+      !cloud._ready || ['auth', 'fatal', 'offline', 'conflict', 'error'].includes(cloud.status.kind)) return false;
     this._cloudWriteReady = true;
     this._cloudAccessSettingsRevision = cloud._settingsRevision;
     const dialog = $('cloudAccessDialog');
@@ -182,11 +215,10 @@ const App = {
 
   async syncCloudAccess({ push = false } = {}) {
     const cloud = this.cloudService();
-    this._cloudWriteReady = this.canEdit();
     this.renderCloudAccess();
     if (!cloud.identity() || !cloud.url() || !cloud.passcode()) { this.openCloudAccess(); return; }
     if (cloud.status.kind === 'conflict') {
-      this.openCloudAccess();
+      this.openCloudConflict();
       return 'kept-local';
     }
     const dirty = cloud.hasUnpublished();
@@ -196,8 +228,8 @@ const App = {
       result = await this.cloudRefresh(() => cloud.pushCloudState(), { cloudAccess: true, action: 'sync' });
     }
     if (!result || result === 'kept-local') {
-      this._cloudWriteReady = false;
-      this.openCloudAccess();
+      if (result === 'kept-local') this.openCloudConflict();
+      else if (!this._cloudWriteReady || ['auth', 'locked'].includes(cloud.status.kind)) this.openCloudAccess();
     }
     this.renderCloudAccess();
     return result;
@@ -250,12 +282,12 @@ const App = {
           this._accommodationsRevision = cloud._settingsRevision;
           Accommodations.clear();
         }
-        if (cloud.status.kind === 'ok' && this._accommodationsStatus !== cloud.status) {
+        if (cloud.status.kind === 'idle' && this._accommodationsStatus !== cloud.status) {
           this._accommodationsStatus = cloud.status;
           Accommodations.refresh(cloud).catch(e => console.error('accommodations refresh', e));
         }
       }
-      if (this.cloudService().status.kind === 'ok') this.completeCloudAccess('current');
+      if (['idle', 'pending'].includes(this.cloudService().status.kind)) this.completeCloudAccess('current');
       this.renderSync(); this.renderCloudAccess();
     });
     window.addEventListener('sd:accommodations', () => {
@@ -273,7 +305,11 @@ const App = {
     window.addEventListener('sd:cloud-signedout', () => {
       this._cloudWriteReady = false;
       if (typeof Accommodations !== 'undefined') Accommodations.clear();
-      this.renderCloudAuth(); this.openCloudAccess();
+      this.renderCloudAuth(); this.renderCloudAccess();
+    });
+    window.addEventListener('sd:cloud-settings', () => {
+      this._cloudWriteReady = false;
+      this.syncCloudAccess().catch(error => console.error('cloud settings', error));
     });
     window.addEventListener('sd:cloud-admin', () => RulesView.renderCloudTeam.call(this));
     window.addEventListener('sd:google-ready', () => { this.renderCloudAuth(); this.renderCloudAccess(); });
@@ -284,9 +320,8 @@ const App = {
       this.toast(message, 'warn');
     });
     window.addEventListener('sd:cloud-conflict', () => {
-      this._cloudWriteReady = false;
       this.renderCloudAccess();
-      this.toast('נשמרו שינויים ממחשב אחר (או מלשונית אחרת). כדי לא למחוק עבודה של אף אחד, השמירה האוטומטית נעצרה — בחרו כיצד להמשיך:', 'warn');
+      this.openCloudConflict();
     });
     Store.refresh();
     SignalEngine.invalidate();
@@ -1261,7 +1296,15 @@ const App = {
 
   bindEvents() {
     if (typeof TrackingView !== 'undefined') TrackingView.bind(this, document);
-    on('headerCloudSync', 'click', () => this.syncCloudAccess({ push: true }));
+    on('headerCloudStatus', 'click', () => {
+      const cloud = this.cloudService(), kind = cloud.status.kind;
+      if (kind === 'fatal') this.openCloudFatal();
+      else if (kind === 'conflict') this.openCloudConflict();
+      else if (kind === 'auth' || kind === 'locked') this.openCloudAccess();
+      else if (kind === 'offline' || kind === 'error') cloud._retryNow();
+    });
+    on('headerCloudStatus', 'mouseenter', () => this.renderCloudAccess());
+    on('cloudFatalClose', 'click', () => { $('cloudFatal').hidden = true; });
     on('cloudAccessRetry', 'click', () => this.syncCloudAccess());
     on('cloudAccessPassForm', 'submit', e => { e.preventDefault(); this.submitCloudPass(); });
     on('cloudAccessPassToggle', 'click', () => {
@@ -1271,7 +1314,6 @@ const App = {
       button.textContent = visible ? 'הסתר' : 'הצג';
       button.setAttribute('aria-pressed', String(visible));
     });
-    on('cloudAccessContinue', 'click', () => { this.clearCloudPassInput(); $('cloudAccessDialog').hidden = true; this.renderCloudAccess(); });
     on('cloudAccessSettings', 'click', () => {
       this.clearCloudPassInput();
       $('cloudAccessDialog').hidden = true;
@@ -1281,13 +1323,13 @@ const App = {
     });
     const editActions = new Set(['ovSave', 'ovRemove', 'ovClearAll', 'excModalSave', 'excModalClear',
       'ruleRemove', 'compRemove', 'qRemove', 'calibDelete', 'formSubmit', 'deleteRoster',
-      'clearPanel', 'clearSadinGrade', 'quarantineClear', 'bagrutPin', 'weaknessRiskApply',
+      'clearPanel', 'clearSadinGrade', 'quarantineClear', 'bagrutPin',
       'hrAddClass', 'hrDeleteGhostClass', 'hrAddStudent', 'hrBatchApply', 'hrAssignSelectedToClass',
       'hrHideSelected', 'hrHideStudent', 'hrRestoreStudent']);
     const editChanges = new Set(['backupImport', 'gradeCohort', 'compEnabled', 'compCodes', 'compWeight',
       'compGrade', 'compMagen', 'ruleToggle', 'clauseCodes', 'clauseKeywords', 'internalGrade',
       'clauseGrade', 'gateToggle', 'gateUnits', 'qName', 'qGrade', 'specialEd', 'classMove', 'classTrack',
-      'weaknessRiskRules', 'hrClassNickname', 'hrClassReview']);
+      'hrClassNickname', 'hrClassReview']);
     const editIds = new Set(['excTrack', 'excNote', 'ruleCompEnabled', 'ruleCompPoints', 'ruleCompMin',
       'ruleCompMax', 'ruleCompCount', 'ruleCompExcluded', 'ruleParamPass', 'ruleParamBorderline',
       'ruleParamBonus', 'ruleParamMagen']);
@@ -1318,7 +1360,6 @@ const App = {
       if (e.target.id === 'ovForm' && !this.requireEdit()) { e.preventDefault(); e.stopImmediatePropagation(); }
     }, true);
     document.addEventListener('click', e => {
-      if (e.target.closest && e.target.closest('#headerCloudSync')) return;
       const el = e.target.closest && e.target.closest('[data-act], [data-upload], [data-rule-add], #rulesReset, #btnClearData, #btnResetConfig');
       if (!el) return;
       if (!(el.dataset.upload || el.dataset.ruleAdd || editActions.has(el.dataset.act) ||
@@ -1585,8 +1626,8 @@ const App = {
     },
     cloudSave(...args) { return RulesView.cloudSave.apply(this, args); },
     cloudPull(...args) { return RulesView.cloudPull.apply(this, args); },
-    cloudSync(...args) { return RulesView.cloudSync.apply(this, args); },
-    cloudForcePush(...args) { return RulesView.cloudForcePush.apply(this, args); },
+    cloudResolveRemote(...args) { return RulesView.cloudResolveRemote.apply(this, args); },
+    cloudResolveLocal(...args) { return RulesView.cloudResolveLocal.apply(this, args); },
     cloudJoinLink(...args) { return RulesView.cloudJoinLink.apply(this, args); },
     cloudTeamLoad(...args) { return RulesView.cloudTeamLoad.apply(this, args); },
     cloudTeamAdd(...args) { return RulesView.cloudTeamAdd.apply(this, args); },

@@ -21,6 +21,7 @@ window.fetch = (url, options) => {
 <script src="../js/ui.js"></script>
 <script src="../js/views/profileView.js"></script>
 <script src="../js/views/sadinView.js"></script>
+<script src="../js/views/trackingView.js"></script>
 <script src="../js/views/rulesView.js"></script>
 <script>
 (async () => {
@@ -38,7 +39,7 @@ window.fetch = (url, options) => {
   let posts = [], remote = { ok: true, rev: 0, updatedAt: 0, payload: null },
     remoteTracking = { ok: true, trackingRev: 0, updatedAt: 0, payload: null },
     failPull = false, failPush = false, authError = '', holdPull = null, holdPost = null;
-  const stopTimer = () => clearTimeout(CloudSync._timer);
+  const stopTimer = () => CloudSync._clearPushTimers();
   try {
     await Config.ready;
     let googleReady = 0;
@@ -119,10 +120,255 @@ window.fetch = (url, options) => {
     assert((await CloudSync.open(remote.payload)).studentMeta[tz].note === 'Local note', 'Encrypted round trip');
     passed.push('Authenticated POST pull/push; aes2 round trip and persisted server revision');
 
+    const unsentNote = document.createElement('input');
+    unsentNote.dataset.trackingInput = 'test';
+    document.body.appendChild(unsentNote);
+    try {
+      const cleanExit = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(cleanExit);
+      assert(!cleanExit.defaultPrevented, 'Empty note incorrectly warned on exit');
+      unsentNote.value = 'unsent draft';
+      const draftExit = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(draftExit);
+      assert(draftExit.defaultPrevented, 'Unsent note did not warn on exit');
+      unsentNote.value = '';
+      CloudSync._pushing = true;
+      const pushingExit = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(pushingExit);
+      assert(pushingExit.defaultPrevented, 'In-flight push did not warn on exit');
+    } finally { CloudSync._pushing = false; unsentNote.remove(); }
+    passed.push('Unsent tracking drafts trigger exit protection');
+
+    {
+      const savedFetch = window.fetch, savedSeal = CloudSync.seal, savedTracking = { ...CloudSync._engine.tracking };
+      let sent = [];
+      window.fetch = async (url, options) => {
+        sent.push(options);
+        return { ok: true, json: async () => ({ ok: true, proto: 2 }) };
+      };
+      try {
+        CloudSync._engine.tracking.dirty = true;
+        await CloudSync._keepaliveTracking();
+        assert(sent.length === 1 && sent[0].keepalive === true &&
+          JSON.parse(sent[0].body).action === 'pushTracking' && new TextEncoder().encode(sent[0].body).length < 60000 &&
+          CloudSync._engine.tracking.dirty, 'Small tracking keepalive was not best-effort');
+        CloudSync._engine.main.dirty = true;
+        await CloudSync._keepaliveTracking();
+        assert(sent.length === 1, 'Keepalive sent a main-file change');
+        CloudSync._engine.main.dirty = false;
+        CloudSync.seal = async () => ({ enc: 'aes2', data: 'x'.repeat(60000) });
+        await CloudSync._keepaliveTracking();
+        assert(sent.length === 1, 'Oversized keepalive was sent');
+      } finally {
+        window.fetch = savedFetch; CloudSync.seal = savedSeal;
+        Object.assign(CloudSync._engine.tracking, savedTracking);
+        CloudSync._engine.main.dirty = false;
+      }
+      passed.push('Pagehide keepalive is tracking-only, size-limited and never acknowledges a save');
+    }
+
+    {
+    const realSetTimeout = window.setTimeout, realClearTimeout = window.clearTimeout, realPush = CloudSync.pushCloudState;
+    const originalMain = { ...CloudSync._engine.main };
+    let now = 0, nextTimer = 0, automaticPushes = 0;
+    const fakeTimers = new Map();
+    window.setTimeout = (fn, delay) => { const id = ++nextTimer; fakeTimers.set(id, { fn, at: now + delay }); return id; };
+    window.clearTimeout = id => fakeTimers.delete(id);
+    CloudSync.pushCloudState = () => { automaticPushes++; return Promise.resolve('current'); };
+    const advance = ms => {
+      const end = now + ms;
+      while (true) {
+        const due = [...fakeTimers.entries()].filter(([, timer]) => timer.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+        if (!due) break;
+        now = due[1].at;
+        fakeTimers.delete(due[0]);
+        due[1].fn();
+      }
+      now = end;
+    };
+    try {
+      for (let i = 0; i < 8; i++) { CloudSync.markDirty(); advance(i === 7 ? 1000 : 2000); }
+      assert(automaticPushes === 1 && now === 15000, 'Continuous editing did not flush at maxWait');
+      CloudSync.markDirty(); advance(3000);
+      assert(automaticPushes === 2, 'Debounce did not flush subsequent edits');
+    } finally {
+      CloudSync._clearPushTimers();
+      window.setTimeout = realSetTimeout; window.clearTimeout = realClearTimeout;
+      CloudSync.pushCloudState = realPush;
+      Object.assign(CloudSync._engine.main, originalMain);
+      CloudSync._persistDirty();
+    }
+    passed.push('Autosave debounces edits and flushes continuous editing at 15 seconds');
+    }
+
+    {
+      const savedFetch = window.fetch, savedSetTimeout = window.setTimeout, savedClearTimeout = window.clearTimeout;
+      const savedRandom = Math.random, timers = new Map(), delays = [];
+      let next = 0;
+      window.setTimeout = (fn, delay) => { const id = ++next; timers.set(id, fn); delays.push(delay); return id; };
+      window.clearTimeout = id => timers.delete(id);
+      Math.random = () => 0.5;
+      try {
+        CloudSync.markDirty({ tracking: true });
+        stopTimer();
+        window.fetch = async () => { throw new TypeError('Failed to fetch'); };
+        await rejects(() => CloudSync.pushCloudState(), 'אין חיבור');
+        assert(CloudSync.status.kind === 'error' && CloudSync.hasUnpublished() && delays.includes(2000),
+          'First network failure did not preserve pending changes with 2-second retry');
+        await rejects(() => CloudSync.pushCloudState(), 'אין חיבור');
+        assert(CloudSync.status.kind === 'offline' && CloudSync.hasUnpublished() && delays.includes(5000),
+          'Second network failure did not enter offline with 5-second retry');
+        window.fetch = savedFetch;
+        window.dispatchEvent(new Event('online'));
+        await CloudSync._queue;
+        assert(CloudSync.status.kind === 'idle' && !CloudSync.hasUnpublished(), 'Online event did not flush pending tracking');
+
+        window.fetch = async () => ({ ok: true, json: async () => ({
+          ok: false, error: 'invalid_envelope', proto: 2, serverTime: Date.now()
+        }) });
+        await rejects(() => CloudSync.pullCloudState(), 'מעטפת');
+        assert(CloudSync.status.kind === 'fatal' && !CloudSync._retryTimer, 'Permanent server error was not fatal');
+        window.fetch = savedFetch;
+        await CloudSync.checkCloudMeta();
+        assert(CloudSync.status.kind === 'fatal', 'Polling incorrectly cleared a fatal error');
+        await CloudSync.pullCloudState();
+        assert(CloudSync.status.kind === 'idle', 'Successful retry did not recover');
+        window.fetch = async () => ({ ok: false, status: 503 });
+        await rejects(() => CloudSync.pullCloudState(), '503');
+        assert(CloudSync.status.kind === 'error' && CloudSync._retryTimer, 'HTTP 5xx did not schedule retry');
+        window.fetch = savedFetch;
+        await CloudSync.pullCloudState();
+        window.fetch = async () => { throw new DOMException('Aborted', 'AbortError'); };
+        await rejects(() => CloudSync.pullCloudState(), 'פג');
+        assert(CloudSync.status.kind === 'error' && CloudSync._retryTimer, 'Timeout did not schedule retry');
+        window.fetch = savedFetch;
+        await CloudSync.pullCloudState();
+        window.fetch = async () => ({ ok: true, json: async () => ({ ok: true }) });
+        await rejects(() => CloudSync.pullCloudState(), 'לא עודכן');
+        assert(CloudSync.status.kind === 'fatal', 'Old server protocol did not enter fatal');
+        window.fetch = savedFetch;
+        await CloudSync.pullCloudState();
+        CloudSync._failure = { message: 'test', code: 'network', fatal: false };
+        CloudSync._retryAttempt = 0;
+        const scheduledDelays = [];
+        for (let i = 0; i < 5; i++) {
+          CloudSync._scheduleRetry(); scheduledDelays.push(delays.at(-1)); CloudSync._clearRetry();
+        }
+        assert(JSON.stringify(scheduledDelays) === JSON.stringify([2000, 5000, 15000, 30000, 30000]), 'Backoff sequence is incorrect');
+        CloudSync._retryAttempt = 0; Math.random = () => 0;
+        CloudSync._scheduleRetry(); assert(delays.at(-1) === 1600, 'Backoff lower jitter bound incorrect'); CloudSync._clearRetry();
+        CloudSync._retryAttempt = 0; Math.random = () => 1;
+        CloudSync._scheduleRetry(); assert(delays.at(-1) === 2400, 'Backoff upper jitter bound incorrect'); CloudSync._clearRetry();
+        CloudSync._failure = null; CloudSync._retryAttempt = 0; CloudSync.emitStatus();
+      } finally {
+        CloudSync._clearRetry(); stopTimer();
+        window.fetch = savedFetch; window.setTimeout = savedSetTimeout; window.clearTimeout = savedClearTimeout;
+        Math.random = savedRandom;
+      }
+      passed.push('Network failures back off, enter offline, recover online and classify fatal errors');
+    }
+
+    {
+      const identity = CloudSync._identity, ready = CloudSync._ready;
+      try {
+        CloudSync._failure = { message: 'fatal', fatal: true };
+        CloudSync._offline = true;
+        CloudSync._identity = null;
+        CloudSync._wiping = true; CloudSync.emitStatus();
+        assert(CloudSync.status.kind === 'locked', 'Locked state lost priority');
+        CloudSync._wiping = false; CloudSync.emitStatus();
+        assert(CloudSync.status.kind === 'auth', 'Auth state lost priority');
+        CloudSync._identity = identity; CloudSync.emitStatus();
+        assert(CloudSync.status.kind === 'fatal', 'Fatal state lost priority');
+        CloudSync._failure = { message: 'error', fatal: false }; CloudSync.emitStatus();
+        assert(CloudSync.status.kind === 'offline', 'Offline state lost priority');
+        CloudSync._offline = false; CloudSync.emitStatus();
+        assert(CloudSync.status.kind === 'error', 'Error state lost priority');
+        CloudSync._failure = null; CloudSync._saving = true; CloudSync.emitStatus();
+        assert(CloudSync.status.kind === 'saving', 'Saving state missing');
+      } finally {
+        CloudSync._identity = identity; CloudSync._ready = ready; CloudSync._wiping = false;
+        CloudSync._offline = false; CloudSync._failure = null; CloudSync._saving = false; CloudSync.emitStatus();
+      }
+      passed.push('Autosave state priority is deterministic');
+    }
+
+    {
+      const savedFetch = window.fetch;
+      window.fetch = async () => ({ ok: true, json: async () => ({
+        ok: false, error: 'busy', retryAfterMs: 30000, proto: 2, serverTime: Date.now()
+      }) });
+      try {
+        const waiting = CloudSync._post({ action: 'meta' });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        CloudSync.signOutGoogle();
+        await rejects(() => waiting, 'החיבור השתנה');
+        assert(!CloudSync._requestController, 'Busy wait remained active after sign-out');
+      } finally {
+        window.fetch = savedFetch;
+        CloudSync.acceptGoogleCredential(token);
+      }
+      await CloudSync.pullCloudState();
+      passed.push('Signing out interrupts busy backoff without blocking the queue');
+    }
+
+    CloudSync._clearKeys();
+    const originalKey = CloudSync._key;
+    let derivations = 0;
+    CloudSync._key = async function (...args) { derivations++; return originalKey.apply(this, args); };
+    try {
+      const [first, second] = await Promise.all([CloudSync.seal({ value: 1 }), CloudSync.seal({ value: 2 })]);
+      assert(derivations === 1 && first.salt === second.salt && first.iv !== second.iv, 'Session encryption did not reuse one key with unique IVs');
+      assert([...CloudSync.keyCache.values()][0].extractable === false, 'Cached CryptoKey is exportable');
+      assert((await CloudSync.open(first)).value === 1 && derivations === 1, 'Decryption did not reuse cached key');
+      const originalUrl = CloudSync.url();
+      CloudSync.saveSettings({ url: 'https://other-cloud.test/exec' });
+      assert(CloudSync.keyCache.size === 0 && CloudSync.sealSalt === null, 'URL change did not clear keys');
+      CloudSync.saveSettings({ url: originalUrl });
+      await CloudSync.seal({ value: 3 });
+      CloudSync.saveSettings({ passcode: 'other-test-pass' });
+      assert(CloudSync.keyCache.size === 0 && CloudSync.sealSalt === null, 'Passcode change did not clear keys');
+      CloudSync.saveSettings({ passcode: 'test-school-pass' });
+      await CloudSync.seal({ value: 4 });
+      let releaseKey;
+      const held = new Promise(resolve => { releaseKey = resolve; });
+      CloudSync._key = async (...args) => { await held; return originalKey.apply(CloudSync, args); };
+      const pendingKey = CloudSync._cachedKey(CloudSync.passcode(), crypto.getRandomValues(new Uint8Array(16)));
+      CloudSync.signOutGoogle();
+      releaseKey();
+      await rejects(() => pendingKey, 'החיבור השתנה');
+      assert(CloudSync.keyCache.size === 0 && CloudSync.sealSalt === null, 'In-flight derivation restored keys after sign-out');
+      CloudSync.acceptGoogleCredential(token);
+    } finally { CloudSync._key = originalKey; }
+    await CloudSync.pullCloudState();
+    passed.push('Non-exportable key cache uses a session salt and fresh IVs; settings changes clear it');
+
+    const preferenceKey = 'schoolDashboard.hotspots.riskRules.v2';
+    const oldPreference = localStorage.getItem(preferenceKey), originalMarkDirty = CloudSync.markDirty;
+    let preferencePushes = 0;
+    CloudSync.markDirty = () => { preferencePushes++; };
+    try {
+      const preferenceApp = {
+        state: { sadin: { mode: 'full', weakRiskDraft: { minFails: 2, minMissed: 1 } } },
+        dirty: new Set(), renderTab() {}, toast(message) { throw new Error(message); },
+        requireEdit() { throw new Error('Display preference requested edit access'); }
+      };
+      SadinView.weaknessRiskApply.call(preferenceApp);
+      SadinView.weaknessRiskChange.call(preferenceApp, { dataset: { key: 'minFails' }, value: '3' });
+      assert(JSON.parse(localStorage.getItem(preferenceKey)).minFails === 3 && preferencePushes === 0,
+        'Display preference was not saved locally without cloud changes');
+    } finally {
+      CloudSync.markDirty = originalMarkDirty;
+      if (oldPreference === null) localStorage.removeItem(preferenceKey); else localStorage.setItem(preferenceKey, oldPreference);
+    }
+    passed.push('Risk display preferences do not require edit permission or mark cloud data dirty');
+
     CloudSync.markDirty();
     authError = 'token_expired';
     await rejects(() => CloudSync._post({ action: 'meta' }), 'להתחבר מחדש');
     assert(!CloudSync.identity() && CloudSync.hasUnpublished(), 'Expired server token retained identity or lost local edits');
+    assert(CloudSync.status.kind === 'auth', 'Expired token did not enter auth');
+    assert(CloudSync.keyCache.size === 0 && CloudSync.sealSalt === null, 'Sign-out did not clear the key cache');
     authError = '';
     CloudSync.acceptGoogleCredential(token);
     CloudSync._engine.main.dirty = false;
@@ -133,9 +379,9 @@ window.fetch = (url, options) => {
     await rejects(() => CloudSync.open({ enc: 'none', data: '{}' }), 'אינם מוצפנים');
     const savedRemote = remote;
     remote = { ...remote, payload: { enc: 'none', data: '{}' } };
+    CloudSync._set('pass', 'test-school-pass');
     await rejects(() => CloudSync.pullCloudState({ force: true }), 'אינם מוצפנים');
     remote = savedRemote;
-    CloudSync._set('pass', 'test-school-pass');
     await rejects(() => CloudSync.open({ enc: 'none', data: '{}' }), 'אינם מוצפנים');
     const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
     const legacy = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await CloudSync._key(CloudSync.passcode(), salt, 100000), new TextEncoder().encode('{"legacy":true}'));
@@ -221,7 +467,7 @@ window.fetch = (url, options) => {
 
     failPush = true;
     await rejects(() => CloudSync.pushCloudState({ force: true }), 'מעטפת ההצפנה');
-    assert(CloudSync.hasUnpublished() && CloudSync.status.kind === 'error', 'Write error lost dirty data');
+    assert(CloudSync.hasUnpublished() && CloudSync.status.kind === 'fatal', 'Write error lost dirty data or fatal status');
     failPush = false;
     CloudSync._ready = false; failPull = true;
     before = posts.filter(p => p.action === 'push').length;
@@ -370,6 +616,46 @@ window.fetch = (url, options) => {
     }
     passed.push('Base64url team onboarding saves settings and immediately strips secrets from hash');
 
+    {
+      const callbacks = {}, intervals = [], timeouts = new Map(), values = new Map();
+      let next = 0, checks = 0, pushes = 0, channel;
+      const fakeWindow = { addEventListener(type, fn) { callbacks['window:' + type] = fn; }, dispatchEvent() {} };
+      const fakeDocument = { visibilityState: 'visible', addEventListener(type, fn) { callbacks['document:' + type] = fn; }, getElementById() { return null; } };
+      const fakeStorage = { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) };
+      class FakeChannel { constructor() { channel = this; } postMessage() {} }
+      const scheduled = new Function('Config', 'Util', 'localStorage', 'window', 'document', 'location', 'history',
+        'navigator', 'BroadcastChannel', 'setInterval', 'setTimeout', 'clearTimeout', storageSource + '\nreturn CloudSync;')(
+        Config, Util, fakeStorage, fakeWindow, fakeDocument, { hash: '' }, {}, { onLine: true }, FakeChannel,
+        (fn, delay) => { intervals.push({ fn, delay }); },
+        (fn, delay) => { const id = ++next; timeouts.set(id, { fn, delay }); return id; },
+        id => timeouts.delete(id)
+      );
+      scheduled.configured = () => true;
+      scheduled.checkCloudMeta = async () => { checks++; };
+      scheduled.hasUnpublished = () => true;
+      scheduled.pushCloudState = async () => { pushes++; };
+      const poll = intervals.find(timer => timer.delay === 60000);
+      assert(poll, 'No 60-second polling interval');
+      poll.fn();
+      fakeDocument.visibilityState = 'hidden'; poll.fn();
+      assert(checks === 1, 'Polling was not restricted to visible tabs');
+      callbacks['document:visibilitychange']();
+      assert(pushes === 1, 'Hiding the tab did not flush pending changes');
+      fakeDocument.visibilityState = 'visible'; callbacks['document:visibilitychange']();
+      assert(checks === 2, 'Becoming visible did not check meta');
+      channel.onmessage({ data: { rev: 1 } }); channel.onmessage({ data: { rev: 2 } });
+      assert(timeouts.size === 1 && [...timeouts.values()][0].delay === 1000, 'Broadcast meta checks were not debounced');
+      [...timeouts.values()][0].fn();
+      assert(checks === 3, 'Broadcast did not check meta');
+      scheduled._offline = true;
+      scheduled.hasUnpublished = () => false;
+      const reconnect = intervals.find(timer => timer.delay === 30000);
+      assert(reconnect, 'No 30-second offline retry interval');
+      reconnect.fn();
+      assert(checks === 4, 'Offline interval did not retry');
+      passed.push('Visible polling, hidden flush and debounced broadcast scheduling');
+    }
+
     const appSource = await (await localFetch('../js/app.js')).text();
     const indexSource = await (await localFetch('../index.html')).text();
     const indexDocument = new DOMParser().parseFromString(indexSource, 'text/html');
@@ -377,7 +663,9 @@ window.fetch = (url, options) => {
       .map(el => new URL(el.getAttribute('src') || el.getAttribute('href'), location.href).searchParams.get('v'));
     assert(assetVersions.every(Boolean) && new Set(assetVersions).size === 1, 'Index assets do not share a cache version');
     const ui = document.createElement('div');
-    ui.innerHTML = '<div id="cloudBody"></div><div id="cloudConflict" hidden></div>';
+    ui.innerHTML = '<div id="cloudBody"></div>';
+    ui.appendChild(indexDocument.getElementById('cloudConflict').cloneNode(true));
+    ui.appendChild(indexDocument.getElementById('cloudFatal').cloneNode(true));
     ui.appendChild(indexDocument.getElementById('syncStatus').cloneNode(true));
     document.body.appendChild(ui);
     let parsedRoster, allowConfirm = false;
@@ -439,23 +727,25 @@ window.fetch = (url, options) => {
     app.renderCloudAuth();
     assert(CloudSync.identity().email === 'teacher@example.test' && document.querySelector('[data-act="cloudGoogleSignOut"]'), 'Google identity not shown');
     delete window.google;
+    CloudSync._engine.conflictRev = 99;
     CloudSync._conflict({ rev: 99 });
     app.renderSync();
     assert(!document.getElementById('cloudConflict').hidden, 'Conflict prompt hidden');
     app._cloudWriteReady = true;
     app._cloudAccessSettingsRevision = CloudSync._settingsRevision;
-    let uiPushes = 0, uiToasts = [];
+    let uiToasts = [];
     app.cloudRefresh = async () => 'kept-local';
     app.toast = message => uiToasts.push(message);
-    const realPush = CloudSync.pushCloudState;
-    CloudSync.pushCloudState = async () => { uiPushes++; return {}; };
-    try { await app.acts.cloudSync.call(app); } finally { CloudSync.pushCloudState = realPush; }
-    assert(uiPushes === 0 && uiToasts.length === 0, 'UI pushed or reported success after kept-local');
+    await app.acts.cloudResolveLocal.call(app);
+    assert(!document.getElementById('cloudConflict').hidden && uiToasts.length === 0, 'UI dismissed unresolved conflict or reported success');
     assert(CloudSync.passcode() === savedPass, 'Blank sync erased passcode');
-    CloudSync.status = { kind: 'ok', text: '', updatedAt: 0 };
+    CloudSync._engine.conflictRev = null;
+    CloudSync._failure = null;
+    CloudSync._ready = true;
     CloudSync._engine.main.dirty = false;
     CloudSync._engine.tracking.dirty = false;
     CloudSync._setMeta({ dirty: false });
+    CloudSync.emitStatus();
     assert(app.completeCloudAccess('current'), 'Fixture could not resume after simulated conflict resolution');
     passed.push('Google account settings/join button/conflict prompt; UI stops after kept-local without false success');
 
@@ -524,7 +814,7 @@ window.fetch = (url, options) => {
     passed.push('Admin team UI adds, removes, changes roles and displays errors');
 
     const syncUi = document.createElement('div');
-    syncUi.appendChild(indexDocument.getElementById('headerCloudSync').parentElement.cloneNode(true));
+    syncUi.appendChild(indexDocument.getElementById('headerCloudStatus').parentElement.cloneNode(true));
     syncUi.appendChild(indexDocument.getElementById('cloudAccessDialog').cloneNode(true));
     syncUi.appendChild(indexDocument.querySelector('style').cloneNode(true));
     syncUi.appendChild(indexDocument.getElementById('syncLogList').cloneNode(true));
@@ -570,15 +860,95 @@ window.fetch = (url, options) => {
     const synced = label => {
       assert(syncApp.canEdit() && document.getElementById('cloudReadOnly').hidden, label + ': read-only gate retained');
       assert(getComputedStyle(document.getElementById('cloudReadOnly')).display === 'none', label + ': read-only banner still visible');
-      assert(document.getElementById('headerCloudStatus').textContent === 'מסונכרן', label + ': stale top-bar status');
+      assert(document.getElementById('headerCloudStatus').textContent.startsWith('נשמר בענן'), label + ': stale top-bar status');
       assert(document.getElementById('syncStatus').textContent === '☁️ מסונכרן', label + ': stale ribbon sync status');
       assert(overviewSync.textContent === '☁️ מסונכרן', label + ': stale overview sync status');
-      assert(CloudSync.status.kind === 'ok' && !CloudSync.hasUnpublished(), label + ': cloud not settled');
+      assert(CloudSync.status.kind === 'idle' && !CloudSync.hasUnpublished(), label + ': cloud not settled');
     };
     CloudSync.acceptGoogleCredential(token);
     await authDone;
     synced('Google sign-in event');
-    CloudSync.emitStatus({ kind: 'ok', text: '☁️ מסנכרן...' });
+    {
+      const actualStatus = CloudSync.status;
+      const expectations = [
+        ['pending', 'שומר...', true, false],
+        ['saving', 'שומר...', true, false],
+        ['error', 'שגיאת שמירה — נסה שוב', true, false],
+        ['offline', 'אין חיבור', false, true],
+        ['auth', 'נדרשת התחברות מחדש — השינויים ממתינים', false, true],
+        ['fatal', 'השמירה נכשלה — נדרשת פעולה', false, true]
+      ];
+      try {
+        for (const [kind, label, editable, banner] of expectations) {
+          CloudSync.status = { kind, error: 'test details', retryAt: Date.now() + 5000, updatedAt: 0 };
+          syncApp.renderCloudAccess(); syncApp.renderSync();
+          assert(document.getElementById('headerCloudStatus').textContent === label &&
+            syncApp.canEdit() === editable && document.getElementById('cloudReadOnly').hidden !== banner,
+            'Wrong UI state: ' + kind);
+          assert(document.getElementById('cloudRefreshButton').hidden, 'Refresh was available in ' + kind);
+        }
+        document.getElementById('headerCloudStatus').click();
+        assert(!document.getElementById('cloudFatal').hidden &&
+          document.getElementById('cloudFatalDetails').textContent === 'test details', 'Fatal details were not shown');
+        document.getElementById('cloudFatalClose').click();
+        assert(document.getElementById('cloudFatal').hidden, 'Fatal details did not close');
+        CloudSync._engine.tracking.dirty = true;
+        CloudSync.status = { kind: 'offline' };
+        syncApp.renderCloudAccess();
+        assert(document.getElementById('headerCloudStatus').textContent === 'אין חיבור — השינויים ממתינים',
+          'Offline status omitted pending changes');
+        CloudSync._engine.tracking.dirty = false;
+      } finally {
+        CloudSync.status = actualStatus;
+        syncApp.renderCloudAccess(); syncApp.renderSync();
+      }
+      assert(!document.getElementById('cloudRefreshButton').hidden, 'Refresh was hidden when idle');
+      passed.push('Header states, edit permissions, banner, fatal details and refresh visibility');
+    }
+    {
+      const main = document.createElement('main');
+      main.id = 'mainContent';
+      main.innerHTML = '<input data-tracking-input="123" type="text">';
+      document.body.appendChild(main);
+      const input = main.querySelector('input');
+      input.value = 'unsent synthetic draft';
+      input.focus(); input.setSelectionRange(3, 8);
+      const oldAfterDataChange = syncApp.afterDataChange;
+      syncApp.afterDataChange = () => { main.innerHTML = '<input data-tracking-input="123" type="text">'; };
+      try {
+        const changed = await CloudSync.open(remote.payload);
+        changed.classNicknames = { ...changed.classNicknames, pollFixture: 'updated' };
+        remote = { ...remote, rev: remote.rev + 1, payload: await CloudSync.seal(changed) };
+        await CloudSync.checkCloudMeta();
+        const restored = main.querySelector('input');
+        assert(Config.data.classNicknames.pollFixture === 'updated' && restored.value === 'unsent synthetic draft' &&
+          document.activeElement === restored && restored.selectionStart === 3 && restored.selectionEnd === 8,
+          'Polling failed to merge or preserve the focused draft');
+      } finally { syncApp.afterDataChange = oldAfterDataChange; main.remove(); }
+      passed.push('Background meta refresh preserves note draft, focus and selection');
+    }
+    {
+      for (const choice of ['remote', 'local']) {
+        const cloudState = await CloudSync.open(remote.payload);
+        const theirs = `other-${choice}`, mine = `mine-${choice}`;
+        cloudState.studentMeta[tz].note = theirs;
+        remote = { ...remote, rev: remote.rev + 1, payload: await CloudSync.seal(cloudState) };
+        assert(Config.setException(tz, { note: mine }).ok, 'Could not create conflict fixture');
+        stopTimer();
+        assert(await syncApp.syncCloudAccess() === 'kept-local', 'Real conflict was not reported');
+        const dialog = document.getElementById('cloudConflict');
+        assert(!dialog.hidden && dialog.querySelector('[data-act="backupExport"]') &&
+          dialog.querySelector('[data-act="cloudResolveRemote"]') && dialog.querySelector('[data-act="cloudResolveLocal"]'),
+          'Single conflict dialog is missing a choice or encrypted backup');
+        await syncApp.acts[choice === 'remote' ? 'cloudResolveRemote' : 'cloudResolveLocal'].call(syncApp);
+        const expected = choice === 'remote' ? theirs : mine;
+        assert(dialog.hidden && Config.getException(tz).note === expected &&
+          (await CloudSync.open(remote.payload)).studentMeta[tz].note === expected,
+          'Conflict choice did not preserve the selected value');
+      }
+      passed.push('Single conflict dialog resolves real remote and local choices');
+    }
+    CloudSync.emitStatus();
     synced('successful status overrides stale busy text');
     let releaseRefresh;
     holdPull = new Promise(resolve => { releaseRefresh = resolve; });
@@ -590,14 +960,16 @@ window.fetch = (url, options) => {
     holdPull = null;
     synced('verified access survives routine refresh');
     refreshed = 0;
-    // Test the actual header handler without mounting the settings form.
+    // The automatic status replaces the old manual header button.
     document.getElementById('cloudBody').innerHTML = '';
     remote = { ...remote, rev: remote.rev + 1 };
-    syncApp._cloudWriteReady = false;
     syncApp.renderCloudAccess();
-    assert(!document.getElementById('cloudReadOnly').hidden, 'Read-only banner not exercised before header sync');
-    CloudSync.emitStatus({ kind: 'busy', text: '☁️ מסנכרן...' });
-    assert(document.getElementById('headerCloudStatus').textContent === 'מסנכרן...', 'Top-bar busy state not exercised');
+    assert(!document.getElementById('headerCloudSync') && !document.getElementById('cloudAccessContinue'), 'Obsolete buttons remain');
+    CloudSync._saving = true;
+    CloudSync.emitStatus();
+    assert(document.getElementById('headerCloudStatus').textContent === 'שומר...', 'Top-bar saving state not exercised');
+    CloudSync._saving = false;
+    CloudSync.emitStatus();
     const syncAccess = syncApp.syncCloudAccess.bind(syncApp);
     const logEntries = () => JSON.parse(localStorage.getItem('sd.cloud.log') || '[]');
     const logged = (action, label) => {
@@ -607,31 +979,10 @@ window.fetch = (url, options) => {
     };
     localStorage.removeItem('sd.cloud.log');
     const logStarted = Date.now();
-    let editChecks = 0;
-    const requireSyncEdit = syncApp.requireEdit;
-    syncApp.requireEdit = () => { editChecks++; return false; };
-    const header = document.getElementById('headerCloudSync');
-    const headerChild = document.createElement('span');
-    headerChild.dataset.upload = 'masterRoster';
-    headerChild.textContent = header.textContent;
-    header.textContent = '';
-    header.appendChild(headerChild);
-    const headerDone = new Promise(resolve => {
-      syncApp.syncCloudAccess = async (...args) => { const result = await syncAccess(...args); resolve(result); return result; };
-    });
-    headerChild.click();
-    assert(await headerDone, 'Header did not complete the pull/push flow');
-    syncApp.requireEdit = requireSyncEdit;
-    assert(editChecks === 0, 'Header sync was subjected to the read-only edit guard');
-    syncApp.syncCloudAccess = syncAccess;
-    synced('header pull');
-    assert(refreshed === 0 && !syncErrors.length, 'Unchanged header sync refreshed data or reported a false error');
-    const headerLog = logEntries();
-    assert(headerLog.length === 2 && headerLog[0].action === 'pull' && headerLog[1].action === 'sync',
-      'Header pull/push were not logged exactly once each');
-    assert(headerLog[0].rev === remote.rev && headerLog[1].rev === remote.rev &&
-      headerLog.every(entry => entry.at >= logStarted && entry.at <= Date.now()), 'Header log lost operation revisions or timestamps');
-    logged('sync', 'header sync');
+    await syncApp.syncCloudAccess();
+    synced('automatic refresh');
+    assert(!syncErrors.length && logEntries().at(-1).at >= logStarted, 'Refresh was not recorded or reported an error');
+    logged('pull', 'automatic refresh');
     assert(Config.setException(tz, { note: 'Pending header upload' }).ok, 'Could not create pending header edit'); stopTimer();
     syncApp.renderSync();
     assert(!document.getElementById('syncStatus').textContent.includes('מסנכרן...'), 'Idle dirty state shown as busy');
@@ -640,13 +991,11 @@ window.fetch = (url, options) => {
     logged('sync', 'header dirty upload');
     assert((await CloudSync.open(remote.payload)).studentMeta[tz].note === 'Pending header upload', 'Header lost pending edits');
     assert(Config.setException(tz, { note: 'Pending settings upload' }).ok, 'Could not create pending settings edit'); stopTimer();
-    syncApp._cloudWriteReady = false;
     const beforeSettingsSync = logEntries().length;
-    await syncApp.acts.cloudSync.call(syncApp);
+    await syncApp.syncCloudAccess();
     synced('settings sync');
     assert(logEntries().length === beforeSettingsSync + 1, 'Settings dirty upload logged twice or not at all');
     logged('sync', 'settings sync');
-    syncApp._cloudWriteReady = false;
     const beforeSettingsPull = logEntries().length;
     await syncApp.acts.cloudPull.call(syncApp);
     synced('settings pull');
@@ -654,7 +1003,7 @@ window.fetch = (url, options) => {
     logged('pull', 'settings pull');
     failPull = true;
     await syncApp.syncCloudAccess();
-    assert(!syncApp.canEdit() && syncErrors.at(-1).includes('Test offline'), 'Real pull failure did not retain read-only/error');
+    assert(syncApp.canEdit() && syncErrors.at(-1).includes('Test offline'), 'Transient error unexpectedly blocked edits or was hidden');
     assert(logEntries().at(-1).action === 'pull' && logEntries().at(-1).status === 'error', 'Failed pull missing from shared log');
     failPull = false;
     await syncApp.syncCloudAccess();
@@ -668,6 +1017,7 @@ window.fetch = (url, options) => {
     CloudSync.saveSettings({ passcode: '' });
     CloudSync.signOutGoogle();
     assert(document.getElementById('cloudAccessPassForm').hidden, 'Code form shown before Google sign-in');
+    document.getElementById('headerCloudStatus').click();
     assert(document.activeElement === document.getElementById('signInOverlay'), 'Sign-in dialog focused the read-only fallback');
     CloudSync.acceptGoogleCredential(token);
     await authDone;
@@ -678,10 +1028,7 @@ window.fetch = (url, options) => {
     passForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     assert(!CloudSync.passcode() && document.getElementById('cloudAccessMessage').textContent.includes('יש להזין'),
       'Empty school code was accepted');
-    loginPass.value = 'unfinished-secret';
-    document.getElementById('cloudAccessContinue').click();
-    assert(!loginPass.value && document.getElementById('cloudAccessDialog').hidden && !syncApp.canEdit(),
-      'Read-only choice retained an unfinished school code or enabled editing');
+    assert(!document.getElementById('cloudAccessContinue'), 'Read-only continuation button remains');
     await syncApp.syncCloudAccess();
     document.getElementById('cloudAccessPassToggle').click();
     assert(loginPass.type === 'text' && document.getElementById('cloudAccessPassToggle').getAttribute('aria-pressed') === 'true',
@@ -1097,16 +1444,18 @@ window.fetch = (url, options) => {
     passed.push('Apps Script FILE_ID migration: 0 files rejected, 1 file adopted, >1 files rejected without guessing');
 
     const accessUi = document.createElement('div');
-    accessUi.innerHTML = `<span id="headerCloudStatus"></span><span id="cloudReadOnly"></span>
-      <button id="headerCloudSync"></button><div id="cloudAccessDialog" hidden>
+    accessUi.innerHTML = `<button id="headerCloudStatus"></button><span id="cloudReadOnly"></span>
+      <div id="cloudAccessDialog" hidden><div id="signInOverlay" tabindex="-1"></div>
       <span id="cloudAccessMessage"></span><div id="cloudAccessGoogle"></div>
-      <button id="cloudAccessContinue"></button><button id="cloudAccessRetry"></button>
+      <button id="cloudAccessRetry"></button>
       <button id="cloudAccessSettings"></button></div>
       <select id="excTrack"><option value="">default</option><option value="רגילה">regular</option></select><div id="sadinPop"></div>`;
+    accessUi.appendChild(indexDocument.getElementById('cloudConflict').cloneNode(true));
+    accessUi.appendChild(indexDocument.getElementById('cloudFatal').cloneNode(true));
     document.body.appendChild(accessUi);
     let accessIdentity = null, accessDirty = false, accessPulls = 0, accessFailure = false, wipedFromAccess = false;
     const accessCloud = {
-      status: { kind: 'none', text: '' }, _settingsRevision: 0,
+      status: { kind: 'auth', text: '' }, _settingsRevision: 0, _ready: false,
       identity: () => accessIdentity, configured: () => !!accessIdentity,
       url: () => 'https://cloud-sync.test/exec', passcode: () => 'test-school-pass',
       hasUnpublished: () => accessDirty, meta: () => ({ syncedAt: 1 }),
@@ -1117,7 +1466,8 @@ window.fetch = (url, options) => {
       async pullCloudState() {
         accessPulls++;
         if (accessFailure) { this.status = { kind: 'error', error: 'test offline' }; throw new Error('test offline'); }
-        this.status = { kind: 'ok' };
+        this._ready = true;
+        this.status = { kind: 'idle' };
         return 'current';
       }
     };
@@ -1141,16 +1491,15 @@ window.fetch = (url, options) => {
     accessCloud.status = { kind: 'error', error: 'ההתחברות נדחתה' };
     accessApp.renderCloudAccess();
     assert(document.getElementById('cloudAccessMessage').textContent.includes('ההתחברות נדחתה'), 'Rejected sign-in was not displayed');
-    accessCloud.status = { kind: 'none' };
-    document.getElementById('cloudAccessContinue').click();
-    assert(document.getElementById('cloudAccessDialog').hidden && !document.getElementById('cloudReadOnly').hidden, 'Read-only choice not visible');
+    accessCloud.status = { kind: 'auth' };
+    accessApp.renderCloudAccess();
+    assert(!document.getElementById('cloudAccessDialog').hidden && !document.getElementById('cloudReadOnly').hidden, 'Signed-out gate or banner not visible');
     const beforeAccess = JSON.stringify(Config.data), beforeRoster = Config.getRosterEntry();
     assert(!Config.setException(tz, { note: 'blocked' }).ok, 'Exception edit was not blocked');
     assert(!Config.updateRules(r => { r.passGrade = 99; }).ok, 'Rule edit was not blocked');
     assert(!Config.setRoster([row('123', 'י', 'י1')], 'blocked.csv').ok, 'Roster edit was not blocked');
     assert(JSON.stringify(Config.data) === beforeAccess && Config.getRosterEntry() === beforeRoster, 'Blocked edits mutated data');
     assert(!document.getElementById('cloudAccessDialog').hidden, 'Blocked edit did not reopen prompt');
-    document.getElementById('cloudAccessContinue').click();
     const trackControl = document.getElementById('excTrack');
     trackControl.focus(); trackControl.value = 'רגילה';
     trackControl.dispatchEvent(new Event('change', { bubbles: true }));
@@ -1166,7 +1515,7 @@ window.fetch = (url, options) => {
       'Unpublished changes were not preserved for conflict resolution');
     await accessApp.syncCloudAccess();
     assert(accessPulls === pullsBeforeDirty, 'Sync while conflicted must not pull');
-    accessDirty = false; accessCloud.status = { kind: 'none' };
+    accessDirty = false; accessCloud.status = { kind: 'locked' };
     await accessApp.syncCloudAccess();
     assert(accessApp._cloudWriteReady && document.getElementById('cloudReadOnly').hidden, 'Successful pull did not enable editing');
     assert(Config.setException(tz, { note: 'allowed' }).ok, 'Authenticated edit rejected');

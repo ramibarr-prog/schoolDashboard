@@ -253,9 +253,10 @@ class SyncEngine {
 
 const CloudSync = {
   LS: { url: 'sd.cloud.url', clientId: 'sd.cloud.clientId', pass: 'sd.cloud.passcode', meta: 'sd.cloud.meta' },
-  status: { kind: 'none', text: '', updatedAt: 0 },
+  status: { kind: 'locked', text: '', updatedAt: 0 },
   _suppress: 0,
   _timer: null,
+  _maxTimer: null,
   _revision: 0,
   /* גרסת הענן שהלשונית הזו עצמה סנכרנה לאחרונה; localStorage משותף לכל הלשוניות ולכן אינו משמש לבדיקת דריסה */
   _tabRev: 0,
@@ -273,10 +274,72 @@ const CloudSync = {
   _samples: [],
   skewMs: 0,
   _channel: null,
+  _metaTimer: null,
   _operationSettings: null,
+  _failure: null,
+  _offline: navigator.onLine === false,
+  _networkFailures: 0,
+  _retryAttempt: 0,
+  _retryTimer: null,
+  _retryAt: 0,
+  _saving: false,
+  _pushing: false,
+  _lastSavedAt: 0,
+  keyCache: new Map(),
+  _keyPending: new Map(),
+  sealSalt: null,
+  _keyEpoch: 0,
+  _keyContext: null,
   serverNow() { return Date.now() + this.skewMs; },
 
   /* ---------- הגדרות ---------- */
+  _clearKeys() {
+    this._keyEpoch++;
+    this.keyCache.clear();
+    this._keyPending.clear();
+    this.sealSalt = null;
+    this._keyContext = null;
+  },
+  _clearPushTimers() {
+    clearTimeout(this._timer);
+    clearTimeout(this._maxTimer);
+    this._timer = null;
+    this._maxTimer = null;
+  },
+  _clearRetry() {
+    clearTimeout(this._retryTimer);
+    this._retryTimer = null;
+    this._retryAt = 0;
+  },
+  _retryNow() {
+    this._clearRetry();
+    if (!this.configured() || this._wiping || this._failure?.fatal) return;
+    const operation = this.hasUnpublished() ? this.pushCloudState({ auto: true }) : this.checkCloudMeta();
+    operation.catch(error => console.error('cloud retry', error));
+  },
+  _scheduleRetry() {
+    if (this._retryTimer || this._wiping || !this.configured() || this._failure?.fatal) return;
+    const delays = [2000, 5000, 15000, 30000];
+    const delay = Math.round(delays[Math.min(this._retryAttempt++, delays.length - 1)] * (0.8 + Math.random() * 0.4));
+    this._retryAt = Date.now() + delay;
+    this._retryTimer = setTimeout(() => { this._retryTimer = null; this._retryNow(); }, delay);
+  },
+  _recordFailure(error) {
+    if (this._wiping) return;
+    const fatal = ['forbidden', 'invalid_envelope', 'payload_too_large', 'file_id_missing',
+      'multiple_files', 'unknown_action', 'protocol'].includes(error.code);
+    this._failure = { message: error.message, code: error.code || '', fatal };
+    if (['busy', 'server', 'internal_error', 'timeout', 'network'].includes(error.code)) this._scheduleRetry();
+    this.emitStatus();
+  },
+  _ensureKeyContext(pass) {
+    const url = this.url();
+    if (pass !== this.passcode()) throw new Error('קוד בית הספר השתנה במהלך ההצפנה');
+    if (!this._keyContext || this._keyContext.pass !== pass || this._keyContext.url !== url) {
+      this._clearKeys();
+      this._keyContext = { pass, url };
+    }
+  },
   _get(k) { try { return localStorage.getItem(this.LS[k]) || ''; } catch (e) { return ''; } },
   _set(k, v) { if (v) localStorage.setItem(this.LS[k], v); else localStorage.removeItem(this.LS[k]); },
   url() { return (this._get('url') || '').trim(); },
@@ -305,8 +368,14 @@ const CloudSync = {
       if (!wasSignedIn) window.dispatchEvent(new CustomEvent('sd:google-ready'));
     }
     if (this.url() !== previousUrl || this.passcode() !== previousPass || this.clientId() !== previousClientId) {
+      this._clearKeys();
       this._setAdmin(false);
-      clearTimeout(this._timer);
+      this._clearPushTimers();
+      this._clearRetry();
+      if (this._requestController) this._requestController.abort();
+      this._failure = null;
+      this._retryAttempt = 0;
+      this._lastSavedAt = 0;
       this._revision++;
       this._settingsRevision++;
       this._ready = false;
@@ -337,6 +406,7 @@ const CloudSync = {
     }
     this._setAdmin(false);
     this._identity = { token, email: claims.email, exp: Number(claims.exp) };
+    this._failure = null;
     this._revision++;
     this._settingsRevision++;
     this._ready = false;
@@ -347,7 +417,9 @@ const CloudSync = {
   },
   signOutGoogle() {
     clearTimeout(this._authTimer);
-    clearTimeout(this._timer);
+    this._clearPushTimers();
+    this._clearRetry();
+    this._clearKeys();
     const googleId = window.google && window.google.accounts && window.google.accounts.id;
     if (googleId && typeof googleId.disableAutoSelect === 'function') googleId.disableAutoSelect();
     if (!this._identity) return;
@@ -395,12 +467,18 @@ const CloudSync = {
   },
   _schedulePush() {
     if (!this._suppress && !this._wiping && this.configured() && this.hasUnpublished() &&
+        !this._retryTimer && !this._failure?.fatal && !this._offline &&
         (this.status.kind !== 'conflict' || this._engine.tracking.dirty)) {
       clearTimeout(this._timer);
-      this._timer = setTimeout(() => this.pushCloudState({ auto: true }).catch(e => {
+      const push = () => {
+        this._clearPushTimers();
+        this.pushCloudState({ auto: true }).catch(e => {
         console.error('cloud push', e);
         window.dispatchEvent(new CustomEvent('sd:cloud-auto-error', { detail: { error: e && e.message } }));
-      }), 3000);
+        });
+      };
+      this._timer = setTimeout(push, 3000);
+      if (this._maxTimer === null) this._maxTimer = setTimeout(push, 15000);
     }
   },
   _persistDirty() {
@@ -416,24 +494,41 @@ const CloudSync = {
   },
   emitStatus(patch) {
     if (patch) this.status = { ...this.status, ...patch };
+    const conflict = this._engine && this._engine.conflictRev !== null;
+    const failure = this._failure;
+    const locked = this._wiping || !this.url() || !this.passcode();
+    const auth = !this._identity;
+    this.status.kind = locked ? 'locked' : auth ? 'auth' : failure?.fatal ? 'fatal' :
+      this._offline || navigator.onLine === false ? 'offline' : conflict ? 'conflict' :
+      failure ? 'error' : !this._ready && !this._saving ? 'locked' :
+      this._saving ? 'saving' : this.hasUnpublished() ? 'pending' : 'idle';
+    this.status.error = failure?.message || '';
+    this.status.updatedAt = this._lastSavedAt;
+    this.status.retryAt = this._retryAt;
     window.dispatchEvent(new CustomEvent('sd:cloud-status', { detail: this.status }));
   },
   _conflict(remote) {
-    clearTimeout(this._timer);
-    this.emitStatus({ kind: 'conflict', text: 'נשמרו שינויים ממחשב אחר (או מלשונית אחרת). כדי לא למחוק עבודה של אף אחד, השמירה האוטומטית נעצרה — בחרו כיצד להמשיך:' });
+    this._clearPushTimers();
+    this.emitStatus({ text: 'משתמשת אחרת עדכנה את הנתונים' });
     window.dispatchEvent(new CustomEvent('sd:cloud-conflict', { detail: remote }));
     return 'kept-local';
   },
   async checkCloudMeta() {
+    if (this._failure?.fatal) return;
     return this._enqueue(async () => {
       try {
         const remote = await this._post({ action: 'meta' });
-        if (remote.rev > this._engine.main.rev || remote.trackingRev > this._engine.tracking.rev) {
+        if (!this._ready || remote.rev > this._engine.main.rev || remote.trackingRev > this._engine.tracking.rev) {
           await this._pullCloudState();
           this._schedulePush();
         }
+        this._failure = null;
+        this._retryAttempt = 0;
+        this._clearRetry();
+        this.emitStatus();
+        this._schedulePush();
       } catch (e) {
-        this.emitStatus({ kind: 'error', text: '☁️ בדיקת הענן נכשלה', error: e.message });
+        this._recordFailure(e);
         throw e;
       }
     });
@@ -585,6 +680,22 @@ const CloudSync = {
     const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
     return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
   },
+  async _cachedKey(pass, salt, iterations = 600000) {
+    this._ensureKeyContext(pass);
+    const id = `${iterations}:${this._b64(salt)}`, epoch = this._keyEpoch;
+    if (this.keyCache.has(id)) return this.keyCache.get(id);
+    if (this._keyPending.has(id)) return this._keyPending.get(id);
+    const pending = this._key(pass, salt, iterations).then(key => {
+      if (epoch !== this._keyEpoch || pass !== this.passcode() || this._keyContext.url !== this.url())
+        throw new Error('החיבור השתנה במהלך ההצפנה');
+      this.keyCache.set(id, key);
+      return key;
+    }).finally(() => {
+      if (this._keyPending.get(id) === pending) this._keyPending.delete(id);
+    });
+    this._keyPending.set(id, pending);
+    return pending;
+  },
   async seal(obj, { requirePasscode = true, compress = false } = {}) {
     const text = JSON.stringify(obj), pass = this.passcode();
     if (!pass) {
@@ -592,6 +703,8 @@ const CloudSync = {
       return { enc: 'none', data: text };
     }
     if (!(window.crypto && crypto.subtle)) throw new Error('הדפדפן אינו תומך בהצפנה מאובטחת');
+    this._ensureKeyContext(pass);
+    const keyEpoch = this._keyEpoch;
     let bytes = new TextEncoder().encode(text), z;
     if (compress && typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined') {
       try {
@@ -599,8 +712,11 @@ const CloudSync = {
         z = 'gzip';
       } catch (e) { console.warn('tracking compression unavailable', e); bytes = new TextEncoder().encode(text); }
     }
-    const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
-    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await this._key(pass, salt), bytes);
+    if (keyEpoch !== this._keyEpoch) throw new Error('החיבור השתנה במהלך ההצפנה');
+    this._ensureKeyContext(pass);
+    const salt = this.sealSalt || (this.sealSalt = crypto.getRandomValues(new Uint8Array(16)));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await this._cachedKey(pass, salt), bytes);
     const envelope = { enc: 'aes2', salt: this._b64(salt), iv: this._b64(iv), data: this._b64(ct), ...(z ? { z } : {}) };
     if (new TextEncoder().encode(JSON.stringify(envelope)).length > 7000000) {
       console.warn('cloud payload exceeds 7 MB');
@@ -619,9 +735,10 @@ const CloudSync = {
     if (!(window.crypto && crypto.subtle)) throw new Error('הדפדפן אינו תומך בפענוח');
     if (env.z !== undefined && (env.z !== 'gzip' || typeof DecompressionStream === 'undefined'))
       throw new Error('דחיסת קובץ הענן אינה נתמכת בדפדפן זה');
+    const key = await this._cachedKey(pass, this._unb64(env.salt), env.enc === 'aes1' ? 100000 : 600000);
     let pt;
     try {
-      pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: this._unb64(env.iv) }, await this._key(pass, this._unb64(env.salt), env.enc === 'aes1' ? 100000 : 600000), this._unb64(env.data));
+      pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: this._unb64(env.iv) }, key, this._unb64(env.data));
     } catch (e) { throw new Error(CLOUD_DECRYPT_ERROR); }
     if (env.z === 'gzip') {
       try { pt = await new Response(new Blob([pt]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }
@@ -634,14 +751,40 @@ const CloudSync = {
   /** שגיאת רשת / ביטול בקשה → הודעה ברורה בעברית; שגיאות אחרות (כבר בעברית או לא קשורות לרשת) עוברות כמות שהן */
   _networkError(e) {
     const text = String((e && e.message) || '');
-    if (e && e.name === 'AbortError') return new Error('החיבור לענן פג (זמן תגובה ארוך מדי). הנתונים נשמרו מקומית.');
+    if (e && e.name === 'AbortError') {
+      const error = new Error('החיבור לענן פג (זמן תגובה ארוך מדי). הנתונים נשמרו מקומית.');
+      error.code = 'timeout';
+      return error;
+    }
     if (navigator.onLine === false || (e && e.name === 'TypeError') || /Failed to fetch|Load failed|NetworkError|Network request failed/i.test(text)) {
-      return new Error('אין חיבור לרשת או ששרת הענן אינו זמין. הנתונים נשמרו מקומית; אפשר לנסות לסנכרן שוב.');
+      const error = new Error('אין חיבור לרשת או ששרת הענן אינו זמין. הנתונים נשמרו מקומית; אפשר לנסות לסנכרן שוב.');
+      error.code = 'network';
+      this._networkFailures++;
+      if (!this._offline && (navigator.onLine === false || this._networkFailures >= 2)) {
+        this._offline = true;
+        this.emitStatus();
+      }
+      return error;
     }
     return e;
   },
 
   /* ---------- תקשורת ---------- */
+  async _busyWait(delay) {
+    const controller = new AbortController();
+    this._requestController = controller;
+    try {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(resolve, delay);
+        controller.signal.addEventListener('abort', () => {
+          clearTimeout(timer);
+          reject(new Error('החיבור השתנה במהלך הסנכרון'));
+        }, { once: true });
+      });
+    } finally {
+      if (this._requestController === controller) this._requestController = null;
+    }
+  },
   async _post(body) {
     if (this._wiping) throw new Error('הסנכרון חסום בזמן מחיקת הנתונים המקומיים');
     const url = this.url();
@@ -663,7 +806,12 @@ const CloudSync = {
       let res;
       try {
         res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...body, idToken: identity.token }), signal: controller.signal });
-        if (!res.ok) throw new Error(`שגיאת שרת ${res.status}`);
+        this._networkFailures = 0;
+        if (!res.ok) {
+          const error = new Error(`שגיאת שרת ${res.status}`);
+          error.code = res.status >= 500 ? 'server' : 'http';
+          throw error;
+        }
         json = await res.json();
       } catch (e) { throw this._networkError(e); }
       } finally {
@@ -671,7 +819,11 @@ const CloudSync = {
         if (this._requestController === controller) this._requestController = null;
       }
       const received = Date.now();
-      if (!json || json.proto !== 2) throw new Error('שרת הענן לא עודכן לגרסה הנדרשת');
+      if (!json || json.proto !== 2) {
+        const error = new Error('שרת הענן לא עודכן לגרסה הנדרשת');
+        error.code = 'protocol';
+        throw error;
+      }
       if (typeof json.serverTime !== 'number' || !Number.isFinite(json.serverTime)) throw new Error('זמן השרת אינו תקין');
       this._samples.push(json.serverTime + (received - started) / 2 - received);
       if (this._samples.length > 5) this._samples.shift();
@@ -681,10 +833,18 @@ const CloudSync = {
       if (this._identity !== identity || this._settingsRevision !== settingsRevision)
         throw new Error('החיבור השתנה במהלך הסנכרון');
       if (json.error === 'busy') {
-        if (attempt === delays.length - 1) throw new Error('שרת הענן עסוק. השינויים נשמרו מקומית; יש לנסות שוב.');
+        if (attempt === delays.length - 1) {
+          const error = new Error('שרת הענן עסוק. השינויים נשמרו מקומית; יש לנסות שוב.');
+          error.code = 'busy';
+          throw error;
+        }
         const retryAfter = Number(json.retryAfterMs);
         if (!Number.isFinite(retryAfter) || retryAfter < 0) throw new Error('זמן ההמתנה מהשרת אינו תקין');
-        await new Promise(resolve => setTimeout(resolve, Math.max(retryAfter, delays[attempt])));
+        if (attempt >= 2) {
+          this._failure = { message: 'שרת הענן עסוק', code: 'busy', fatal: false };
+          this.emitStatus();
+        }
+        await this._busyWait(Math.max(retryAfter, Math.round(delays[attempt + 1] * (0.8 + Math.random() * 0.4))));
         continue;
       }
       if (!json.ok && !json.conflict) {
@@ -718,6 +878,12 @@ const CloudSync = {
       }
       if (json.ok && typeof json.isAdmin === 'boolean' && this._identity === identity && this._settingsRevision === settingsRevision)
         this._setAdmin(json.isAdmin);
+      this._networkFailures = 0;
+      this._offline = false;
+      if (this._failure?.code === 'busy') {
+        this._failure = null;
+        this.emitStatus();
+      }
       return json;
     }
   },
@@ -780,26 +946,40 @@ const CloudSync = {
   },
   _pullCloudState() { return this._syncCloud(); },
   async _syncCloud({ push = false, choice } = {}) {
-    clearTimeout(this._timer);
+    this._clearPushTimers();
+    this._clearRetry();
     const settings = this._settingsRevision;
     this._operationSettings = settings;
     const blocked = this.status.kind === 'conflict' && !choice;
-    if (!blocked) this.emitStatus({ kind: 'busy', text: '☁️ מסנכרן...' });
+    this._saving = true;
+    this._pushing = push || this._engine.tracking.dirty;
+    this._failure = null;
+    this.emitStatus();
     try {
+      let trackingResult;
+      if (this._engine.main.base !== null) trackingResult = await this._engine.syncTracking();
       const result = blocked ? 'kept-local' : await this._engine.syncMain({ push, choice });
       if (settings !== this._settingsRevision) throw new Error('החיבור השתנה במהלך הסנכרון');
-      await this._engine.syncTracking();
+      if (trackingResult === undefined) trackingResult = await this._engine.syncTracking();
       if (settings !== this._settingsRevision) throw new Error('החיבור השתנה במהלך הסנכרון');
-      this._ready = result !== 'kept-local' && result !== 'pending';
+      if (result !== 'kept-local' && result !== 'pending') this._ready = true;
       this._tabRev = this._engine.main.rev;
       this._persistDirty();
       const updatedAt = this.serverNow();
       this._setMeta({ rev: this._tabRev, syncedAt: updatedAt });
-      if (result !== 'kept-local') this.emitStatus({ kind: 'ok', updatedAt, text: '', error: '' });
+      if (typeof result === 'object' || typeof trackingResult === 'object')
+        this._lastSavedAt = Number((typeof result === 'object' ? result : trackingResult).updatedAt) || updatedAt;
+      this._failure = null;
+      this._retryAttempt = 0;
+      this._saving = false;
+      this._pushing = false;
+      this.emitStatus();
       this._schedulePush();
       return result === 'pending' ? 'current' : result;
     } catch (e) {
-      if (this.status.kind !== 'conflict') this.emitStatus({ kind: 'error', text: '☁️ הסנכרון נכשל', error: e.message });
+      this._saving = false;
+      this._pushing = false;
+      if (settings === this._settingsRevision) this._recordFailure(e);
       if (!this._wiping) this._persistDirty();
       throw e;
     } finally {
@@ -820,6 +1000,25 @@ const CloudSync = {
     a.download = `school-dashboard-backup-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  },
+  async _keepaliveTracking() {
+    if (this._wiping || !this.configured() || !this.passcode() || this._engine.main.dirty ||
+        !this._engine.tracking.dirty) return;
+    const identity = this.identity(), settings = this._settingsRevision;
+    const gen = this._engine.tracking.gen, rev = this._engine.tracking.rev;
+    const snapshot = this._engine.snapshot({ app: 'schoolDashboardTracking', v: 1, tracking: Tracking.data, work: this._work });
+    const payload = await this.seal(snapshot, { compress: true });
+    if (this._wiping || identity !== this.identity() || settings !== this._settingsRevision ||
+        gen !== this._engine.tracking.gen || rev !== this._engine.tracking.rev || this._engine.main.dirty) return;
+    const body = JSON.stringify({ action: 'pushTracking', baseTrackingRev: rev, payload, idToken: identity.token });
+    if (new TextEncoder().encode(body).length >= 60000) return;
+    const response = await fetch(this.url(), {
+      method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body, keepalive: true
+    });
+    if (!response.ok) throw new Error(`שליחת מעקב ביציאה נכשלה (${response.status})`);
+    const result = await response.json();
+    if (!result || result.proto !== 2 || (!result.ok && !result.conflict))
+      throw new Error('שליחת המעקב ביציאה לא אושרה');
   },
   importBackup(text) { return this._enqueue(() => this._importBackup(text)); },
   async _importBackup(text) {
@@ -852,7 +1051,7 @@ const CloudSync = {
 
   async wipeLocalSession() {
     this._suppress++;
-    clearTimeout(this._timer);
+    this._clearPushTimers();
     this._wiping = true;
     Config._sessionClosing = true;
     this.signOutGoogle();
@@ -944,7 +1143,11 @@ const CloudSync = {
         getMain: () => this.buildState(),
         normalizeMain: state => sanitizeState(state),
         validateMain: (state, base) => this._validateMergedMain(state, base),
-        setMain: state => this.applyState(state),
+        setMain: async state => {
+          const result = await this.applyState(state);
+          if (result === 'applied') window.dispatchEvent(new CustomEvent('sd:cloud-rebased'));
+          return result;
+        },
         getTracking: () => ({ app: 'schoolDashboardTracking', v: 1, tracking: Tracking.data, work: this._work }),
         setTracking: doc => {
           Tracking.accept(doc.tracking);
@@ -971,7 +1174,11 @@ const CloudSync = {
         const data = event.data;
         if (!data || !this.configured() ||
             !(data.rev > this._engine.main.rev || data.trackingRev > this._engine.tracking.rev)) return;
-        this._enqueue(() => this._syncCloud()).catch(error => console.error('cloud broadcast', error));
+        clearTimeout(this._metaTimer);
+        this._metaTimer = setTimeout(() => {
+          this._metaTimer = null;
+          this.checkCloudMeta().catch(error => console.error('cloud broadcast', error));
+        }, 1000);
       };
     }
     if (location.hash.startsWith('#cloud=')) {
@@ -992,14 +1199,56 @@ const CloudSync = {
     }
     const googleScript = document.getElementById('googleIdentityScript');
     if (googleScript) googleScript.addEventListener('load', () => window.dispatchEvent(new CustomEvent('sd:google-ready')));
+    window.addEventListener('storage', event => {
+      if (event.key !== this.LS.url && event.key !== this.LS.pass && event.key !== null) return;
+      this._clearKeys();
+      this._clearPushTimers();
+      this._clearRetry();
+      if (this._requestController) this._requestController.abort();
+      this._revision++;
+      this._settingsRevision++;
+      this._ready = false;
+      this._failure = null;
+      this._retryAttempt = 0;
+      this._lastSavedAt = 0;
+      this._engine.main.base = null;
+      this._engine.main.rev = 0;
+      this._engine.tracking.rev = 0;
+      this._engine.legacyTracking = null;
+      this._samples = [];
+      this.skewMs = 0;
+      this.emitStatus();
+      window.dispatchEvent(new CustomEvent('sd:cloud-settings'));
+    });
     ['config-changed', 'dataset-changed', 'roster-changed', 'rules-changed', 'exceptions-changed'].forEach(n => window.addEventListener(`sd:${n}`, e => {
       if (n !== 'config-changed' || !e.detail || !e.detail.localOnly) this.markDirty();
     }));
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && this.configured()) this.checkCloudMeta().catch(e => console.error('cloud meta', e));
+      else if (document.visibilityState === 'hidden' && this.hasUnpublished() && this.configured())
+        this.pushCloudState({ auto: true }).catch(e => console.error('cloud background push', e));
     });
+    window.addEventListener('offline', () => {
+      this._offline = true;
+      this.emitStatus();
+    });
+    window.addEventListener('online', () => {
+      if (this.configured()) this._retryNow();
+      else this.emitStatus();
+    });
+    setInterval(() => {
+      if (this._offline && this.configured() && !this._wiping) this._retryNow();
+    }, 30000);
+    setInterval(() => {
+      if (document.visibilityState === 'visible' && this.configured() && !this._wiping)
+        this.checkCloudMeta().catch(e => console.error('cloud polling', e));
+    }, 60000);
     window.addEventListener('beforeunload', e => {
-      if (!this._wiping && this.hasUnpublished()) { e.preventDefault(); e.returnValue = ''; }
+      const draft = [...document.querySelectorAll('[data-tracking-input]')].some(input => input.value.trim());
+      if (!this._wiping && (this.hasUnpublished() || this._pushing || draft)) { e.preventDefault(); e.returnValue = ''; }
+    });
+    window.addEventListener('pagehide', () => {
+      this._keepaliveTracking().catch(error => console.warn('cloud pagehide', error));
     });
   }
 };

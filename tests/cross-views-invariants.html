@@ -2329,7 +2329,7 @@ window.fetch = (input, options) => {
         check(!!select, `${screen}: ${field} selector exists`);
         if (select) { select.value = value; select.dispatchEvent(new Event('change', { bubbles: true })); }
       };
-      check(bar.hidden && doc.querySelector('#headerCloudSync + [data-act="openDataTools"]'), 'Hidden global bar and accessible header data loading');
+      check(bar.hidden && doc.querySelector('#headerCloudStatus + [data-act="openDataTools"]'), 'Hidden global bar and accessible header data loading');
       setScope('overview', 'grade', 'יב');
       same(app.overviewModel().list.map(t => t.tz).sort(), [T(1), T(2), T(3)], 'Overview grade selector filters overview');
       $id('tab-sadin').click();
@@ -3213,7 +3213,7 @@ window.fetch = (input, options) => {
         const f = app.state.filters, isHidden = el => el.classList.contains('hidden');
         const trackBox = $id('fTrack').closest('[data-hide-overview]'), searchBox = $id('globalSearch').closest('#searchWrap');
         check(bar.hidden && !bar.querySelector('[data-act="openDataTools"]') &&
-          doc.querySelector('#headerCloudSync + [data-act="openDataTools"]'), 'Global bar is hidden and data loading is beside cloud sync');
+          doc.querySelector('#headerCloudStatus + [data-act="openDataTools"]'), 'Global bar is hidden and data loading is beside cloud status');
         app.showTab('bagrut');
         check(!isHidden($id('bagrutActions')), 'Simulation controls visible in eligibility');
         same(app.filtered().map(t => t.tz), [T(5)], 'Precondition: search + track narrow bagrut to one pupil');
