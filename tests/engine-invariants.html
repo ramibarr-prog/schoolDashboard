@@ -115,7 +115,7 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
     senior(6, 'יב2', { '22283': null, '22261': 60 });
     senior(7, 'יב2', { '22283': null, '22261': 20 });
     senior(8, 'יב2', { '35571': 80, '35471': 60, '35472': 70 });
-    senior(9, 'יב2', { '43183': null, '43351': 80 });
+    senior(9, 'יב2', { '43183': null, '43381': 80 });
     senior(10, 'יב2', { ...Object.fromEntries(Object.keys(BASE).map(code => [code, null])) });
     senior(11, 'יב2', { '22283': 30, '22261': 30, '34221': 30, '34225': 30, '5384': { final: 70, subject: 'אנגלית' } });
     senior(12, 'יב1', { '22283': 55, '22261': 54 });
@@ -390,7 +390,7 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
         const one = evalFull(solo({ '43183': null }));
         const sci1 = one.internals.find(i => i.id === 'science');
         check(sci1.required && !sci1.exempt && kinds(one).includes('internal'), 'One science major must still require the science unit');
-        const two = evalFull(solo({ '43183': null, '43351': 80 }));
+        const two = evalFull(solo({ '43183': null, '43381': 80 }));
         const sci2 = two.internals.find(i => i.id === 'science');
         check(sci2.exempt === true && two.tier === 1 && !kinds(two).length, 'Two science majors must exempt the science unit');
       });
@@ -803,6 +803,7 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
       await part('F.1 exact curriculum weights and internal/external classification drive the weighted grades', async () => {
         const rules = Config.rules();
         const english = rules.coreSubjects.find(s => s.id === 'english'), math = rules.coreSubjects.find(s => s.id === 'math');
+        const geography = rules.majors.find(m => m.id === 'geography'), portuguese = rules.majors.find(m => m.id === 'portuguese');
         const englishCodes = {
           3: [['16381'], ['16382'], ['16383', '16384'], ['16387', '16385']],
           4: [['16382'], ['16471', '16481'], ['16483', '16484'], ['16486', '16487', '16485']],
@@ -823,7 +824,44 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
           [['34263', '34283', '34273', '34221', '34224'], 30],
           [['34271', '34274', '34281', '34284', '34225'], 70]
         ], 'Civics keeps the existing codes as alternatives in the 30/70 curriculum');
+        same(geography.codes, ['57381', '57283', '57288', '57282', '57387', '57379', '57279'],
+          'Geography uses only official booklet questionnaire codes');
+        same(portuguese.codes, ['581282', '581283', '581382', '581385', '581589'],
+          'Portuguese uses its official written, oral, internal and project questionnaire codes');
+        const configuredCodes = new Set([
+          ...rules.coreSubjects.flatMap(s => s.variableUnits ? Object.values(s.levels).flatMap(list => list.flatMap(c => c.codes)) : s.components.flatMap(c => c.codes)),
+          ...rules.majors.flatMap(m => m.codes), ...rules.internals.flatMap(i => i.codes)
+        ]);
+        const obsoleteMappings = ['18371', '18381', '23371', '23381', '35380', '35382', '36381', '37371', '41371',
+          '43331', '43351', '58381', '65371', '65381', '74381', '76371', '76381', '819387', '841381'];
+        check(obsoleteMappings.every(code => !configuredCodes.has(code)),
+          'Incorrect or non-questionnaire defaults are removed from all configured components');
+        check(!rules.questionnaires['35380'] && !rules.questionnaires['35382'],
+          'Non-questionnaire Mathematics root and absent symbol are removed from the catalog');
+        check(portuguese.codes.every(code => rules.questionnaires[code] && rules.questionnaires[code].name),
+          'Every Portuguese alternative has named catalog metadata');
+        check(geography.codes.every(code => rules.questionnaires[code] && rules.questionnaires[code].name),
+          'Every Geography alternative has named catalog metadata');
+        same([Config.magenWeight('581385', rules), Config.magenWeight('581589', rules), rules.questionnaires['581283'].expectedGrade],
+          [30, 50, 'יב'], 'Portuguese catalog records official submission weights without using minimum permitted grade as expectedGrade');
+        const defaultCodes = new Set([
+          ...rules.coreSubjects.flatMap(s => s.variableUnits ? Object.values(s.levels).flatMap(list => list.flatMap(c => c.codes)) : s.components.flatMap(c => c.codes)),
+          ...rules.majors.flatMap(m => m.codes), ...rules.internals.flatMap(i => i.codes)
+        ]);
+        const hamadCodes = ['29283', '2383', '5316', '5283', '5383'];
+        check(hamadCodes.every(code => !defaultCodes.has(code) && !rules.questionnaires[code]),
+          'Hamad-only questionnaires are absent from default components, majors and catalog');
+        const hamadEval = evalFull(solo(Object.fromEntries(hamadCodes.map(code => [code, 60]))));
+        same(hamadEval.manualReview.foreignCodes.map(c => [c.code, c.reason]),
+          hamadCodes.sort().map(code => [code, 'unlisted-code']),
+          'Hamad-only questionnaires in student results require manual review as unlisted codes');
         same(math.levels['3'][0].codes, ['35173', '35183', '35172'], 'Math alternative-assessment codes');
+        same(math.levels['3'].slice(1).map(c => c.codes), [['35371', '35381'], ['35372']],
+          'Math 3-unit exam codes retain old alternatives alongside official new codes');
+        same(math.levels['4'].map(c => c.codes), [['35471', '35481'], ['35472', '35482']],
+          'Math 4-unit exam codes retain old alternatives alongside official new codes');
+        same(math.levels['5'].map(c => c.codes), [['35571', '35581'], ['35572', '35582']],
+          'Math 5-unit exam codes retain old alternatives alongside official new codes');
         check(BagrutFacts.isInternalComp(math.levels['3'][0], math.levels['3']), 'The 25% math alternative assessment must be internal');
 
         [3, 4, 5].forEach(level => {
@@ -871,6 +909,8 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
         const legacy = defaultBagrutRules();
         legacy.version = 3;
         const english = legacy.coreSubjects.find(s => s.id === 'english'), math = legacy.coreSubjects.find(s => s.id === 'math');
+        legacy.coreSubjects.find(s => s.id === 'history').components[0].codes.push('29283');
+        legacy.questionnaires['29283'] = { name: 'היסטוריה חמ"ד – שאלון שמור', expectedGrade: 'יא', verifiedGrade: true };
         english.levels['4'] = [{ codes: ['16382'], weight: 50, expectedGrade: 'יא' }, { codes: ['16471'], weight: 50, expectedGrade: 'יב' }];
         math.levels['4'][0].weight = 61; math.levels['4'][1].weight = 39;
         legacy.coreSubjects.find(s => s.id === 'history').components[0].expectedGrade = 'יא';
@@ -905,12 +945,14 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
         resetConfig();
       });
 
-      await part('F.4 per-questionnaire magen weight: math 50% vs cycle default 30% in parsing, cohort regrade and magenForecast; overrides stay cohort-local', async () => {
+      await part('F.4 per-questionnaire magen weight: official math and physics weights in parsing, cohort regrade and magenForecast; overrides stay cohort-local', async () => {
         resetConfig();
-        same([Config.magenWeight(), Config.magenWeight('35471'), Config.magenWeight('035471'), Config.magenWeight('22261'), Config.magenWeight('36361')], [30, 50, 50, 30, 50],
-          'Cycle default 30%; math and physics externals 50%');
-        same([Parser.resolveAttempt('', 40, 80, '35471').cls.num, Parser.resolveAttempt('', 40, 80, '22261').cls.num], [60, 52],
-          'Parser: submission 80 + exam 40 => 60 in math, 52 in history');
+        same([Config.magenWeight(), Config.magenWeight('35471'), Config.magenWeight('035471'), Config.magenWeight('22261'),
+          Config.magenWeight('36361'), Config.magenWeight('36371')], [30, 50, 50, 30, 30, 30],
+        'Cycle default is 30%; math is 50/50 and physics uses the official 70/30 exam/submission split');
+        same([Parser.resolveAttempt('', 40, 80, '35471').cls.num, Parser.resolveAttempt('', 40, 80, '22261').cls.num,
+          Parser.resolveAttempt('', 40, 80, '36361').cls.num], [60, 52, 52],
+        'Parser: submission 80 + exam 40 => 60 in math and 52 in history/physics');
         const pass = Config.rules().passGrade, compMin = Config.rules().compensationMin;
         const shown = tz => code => { const a = Store.attemptsOf(tz).find(x => x.code === code); return a && a.cls.kind === 'num' ? a.cls.num : null; };
 
