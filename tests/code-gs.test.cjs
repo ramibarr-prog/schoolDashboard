@@ -1,0 +1,366 @@
+/* Apps Script simulation tests for cloud/Code.gs (sync protocol 2).
+   Mocks PropertiesService, LockService, DriveApp, CacheService and UrlFetchApp; no network.
+   Usage: node tests/code-gs.test.cjs [path-to-Code.gs]   (exit 0 = PASS) */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const assert = require('assert');
+
+const codePath = process.argv[2] || path.join(__dirname, '..', 'cloud', 'Code.gs');
+const code = fs.readFileSync(codePath, 'utf8');
+const today = new Date().toISOString().slice(0, 10);
+const dayOffset = days => new Date(Date.parse(today + 'T00:00:00Z') + days * 86400000).toISOString().slice(0, 10);
+const env = data => ({ enc: 'aes2', iv: 'aXY=', salt: 'c2FsdA==', data });
+
+function makeWorld() {
+  const counters = {};
+  const count = name => { counters[name] = (counters[name] || 0) + 1; };
+  const logs = [];
+  let props = {};
+  const store = {
+    getProperties() { count('getProperties'); return { ...props }; },
+    getProperty(key) { count('getProperty'); return Object.prototype.hasOwnProperty.call(props, key) ? props[key] : null; },
+    setProperty(key, value) { count('setProperty'); props[key] = String(value); return store; },
+    setProperties(values) { count('setProperties'); Object.entries(values).forEach(([k, v]) => { props[k] = String(v); }); return store; }
+  };
+  const lockState = { heldByOther: false, held: false };
+  const LockService = {
+    getScriptLock() {
+      return {
+        tryLock() { count('tryLock'); if (lockState.heldByOther) return false; lockState.held = true; this._mine = true; return true; },
+        waitLock() { count('waitLock'); if (lockState.heldByOther) throw new Error('Lock timeout'); lockState.held = true; this._mine = true; },
+        hasLock() { return !!this._mine; },
+        releaseLock() { if (this._mine) { this._mine = false; lockState.held = false; } }
+      };
+    }
+  };
+  let nextId = 1;
+  const files = new Map();
+  const iter = list => { let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; };
+  class Folder {
+    constructor(name) { this.id = 'folder' + nextId++; this.name = name; }
+    getFiles() { return iter([...files.values()].filter(f => f.parent === this && !f.trashed)); }
+    createFile(name, content) { count('createFile'); return new DFile(name, content, this); }
+  }
+  class DFile {
+    constructor(name, content, parent) { this.id = 'file' + nextId++; this.name = name; this.content = content; this.parent = parent; this.trashed = false; files.set(this.id, this); }
+    getId() { return this.id; }
+    getName() { return this.name; }
+    isTrashed() { return this.trashed; }
+    setTrashed(v) { this.trashed = v; }
+    getParents() { return iter(this.parent ? [this.parent] : []); }
+    getBlob() { count('getBlob'); const c = this.content; return { getDataAsString: () => c }; }
+    setContent(text) { count('setContent'); if (text.length > 10 * 1024 * 1024) throw new Error('content larger than 10MB'); this.content = text; return this; }
+    makeCopy(name, folder) { count('makeCopy'); return new DFile(name, this.content, folder); }
+    getLastUpdated() { return new Date(); }
+  }
+  const root = new Folder('root');
+  const DriveApp = {
+    getFileById(id) { const f = files.get(id); if (!f) throw new Error('No item with the given ID'); return f; },
+    getFilesByName(name) { count('search'); return iter([...files.values()].filter(f => f.name === name)); },
+    createFile(name, content) { return new DFile(name, content, root); },
+    getRootFolder() { return root; }
+  };
+  let cache = {};
+  const CacheService = { getScriptCache() { return {
+    get(k) { count('cacheGet'); return Object.prototype.hasOwnProperty.call(cache, k) ? cache[k] : null; },
+    put(k, v) { count('cachePut'); cache[k] = v; }
+  }; } };
+  const ContentService = { MimeType: { JSON: 'application/json' }, createTextOutput(text) { return { text, setMimeType() { return this; } }; } };
+  const context = {
+    PropertiesService: { getScriptProperties: () => store }, LockService, DriveApp, CacheService, ContentService,
+    MimeType: { PLAIN_TEXT: 'text/plain' },
+    UrlFetchApp: { fetch(url) {
+      count('urlFetch');
+      const token = decodeURIComponent(url.split('id_token=')[1]);
+      if (token === 'bad') return { getResponseCode: () => 400, getContentText: () => '{}' };
+      const [email, sub] = token.split('|');
+      return { getResponseCode: () => 200, getContentText: () => JSON.stringify({
+        iss: 'https://accounts.google.com', aud: context.DEFAULT_GOOGLE_CLIENT_ID, sub, email, email_verified: true,
+        exp: String(Math.floor(Date.now() / 1000) + 3600) }) };
+    } },
+    SpreadsheetApp: { openById() { throw new Error('not used'); }, create() { throw new Error('not used in these tests'); } },
+    console: { log: (...a) => logs.push(['log', a.join(' ')]), warn: (...a) => logs.push(['warn', a.join(' ')]), error: (...a) => logs.push(['error', a.join(' ')]) },
+    Date, JSON, Math, Number, Object, Array, String, RegExp, Error, Set, Map
+  };
+  vm.createContext(context);
+  vm.runInContext(code, context, { filename: 'Code.gs' });
+  const call = (user, body) => {
+    const out = context.doPost({ postData: { contents: JSON.stringify({ ...body, idToken: user }) } });
+    return JSON.parse(out.text);
+  };
+  const folder = new Folder('school');
+  const main = new DFile('school-dashboard-snapshot.json', '', folder);
+  props = {
+    ALLOWED_EMAILS: 'a@gmail.com\nb@gmail.com\nc@gmail.com', ADMIN_EMAILS: 'a@gmail.com',
+    ALLOWED_SUBS: JSON.stringify({ 'a@gmail.com': 'sa', 'b@gmail.com': 'sb' }), FILE_ID: main.id
+  };
+  return { context, counters, logs, store, lockState, files, folder, main, root, call, DFile, Folder,
+    props: () => props, setProps: p => { props = p; }, cache: () => cache, clearCache: () => { cache = {}; },
+    reset: () => { Object.keys(counters).forEach(k => delete counters[k]); logs.length = 0; } };
+}
+
+const A = 'a@gmail.com|sa', B = 'b@gmail.com|sb', C = 'c@gmail.com|sc';
+const passed = [];
+const check = (name, fn) => { fn(); passed.push(name); };
+
+check('Every response carries serverTime and proto 2 (ok, errors, doGet)', () => {
+  const w = makeWorld();
+  const before = Date.now();
+  for (const r of [w.call(A, { action: 'meta' }), w.call('bad', { action: 'meta' }), w.call(A, { action: 'nope' }),
+    JSON.parse(w.context.doGet({}).text), JSON.parse(w.context.doPost({ postData: { contents: 'not json' } }).text)]) {
+    assert.strictEqual(r.proto, 2);
+    assert.ok(Number.isFinite(r.serverTime) && r.serverTime >= before);
+  }
+  assert.strictEqual(w.call('bad', { action: 'meta' }).error, 'unauthorized');
+  assert.strictEqual(w.call(A, { action: 'nope' }).error, 'unknown_action');
+});
+
+check('Old-client protocol shape: pull / push / conflict / meta unchanged', () => {
+  const w = makeWorld();
+  let r = w.call(A, { action: 'pull' });
+  assert.deepStrictEqual([r.ok, r.rev, r.payload, r.isAdmin], [true, 0, null, true]);
+  r = w.call(A, { action: 'push', baseRev: 0, payload: env('one') });
+  assert.deepStrictEqual([r.ok, r.rev], [true, 1]);
+  assert.ok(r.updatedAt > 0 && !('trackingRev' in r));
+  r = w.call(B, { action: 'push', baseRev: 0, payload: env('stale') });
+  assert.deepStrictEqual([r.ok, r.error, r.conflict, r.rev], [false, 'conflict', true, 1]);
+  r = w.call(B, { action: 'pull' });
+  assert.deepStrictEqual([r.rev, r.payload.data, r.isAdmin], [1, 'one', false]);
+  r = w.call(B, { action: 'meta' });
+  assert.deepStrictEqual([r.ok, r.rev, r.trackingRev, r.isAdmin], [true, 1, 0, false]);
+});
+
+check('rev/updatedAt come from the file content, not Script Properties', () => {
+  const w = makeWorld();
+  w.main.content = JSON.stringify({ rev: 7, updatedAt: 1234, payload: env('file') });
+  w.setProps({ ...w.props(), REV: '99', UPDATED_AT: '5555' });
+  let r = w.call(A, { action: 'pull' });
+  assert.deepStrictEqual([r.rev, r.updatedAt, r.payload.data], [7, 1234, 'file']);
+  w.clearCache();
+  r = w.call(A, { action: 'meta' });
+  assert.deepStrictEqual([r.rev, r.updatedAt], [7, 1234]);
+  assert.strictEqual(w.call(A, { action: 'push', baseRev: 99, payload: env('x') }).error, 'conflict');
+  r = w.call(A, { action: 'push', baseRev: 7, payload: env('x') });
+  assert.deepStrictEqual([r.ok, r.rev], [true, 8]);
+  assert.strictEqual(JSON.parse(w.main.content).rev, 8);
+  assert.strictEqual(w.props().REV, '99', 'push must not rewrite REV in Properties');
+});
+
+check('Reads take no lock; writes use tryLock and return busy with retryAfterMs when locked', () => {
+  const w = makeWorld();
+  w.call(A, { action: 'push', baseRev: 0, payload: env('one') });
+  w.reset();
+  for (const action of ['meta', 'pull', 'pullTracking', 'getAccommodations']) assert.strictEqual(w.call(B, { action }).ok, true, action);
+  assert.ok(!w.counters.tryLock && !w.counters.waitLock, 'read actions locked');
+  w.lockState.heldByOther = true;
+  assert.strictEqual(w.call(B, { action: 'pull' }).ok, true, 'pull blocked by a held lock');
+  for (const body of [{ action: 'push', baseRev: 1, payload: env('two') }, { action: 'pushTracking', baseTrackingRev: 0, payload: env('t') },
+    { action: 'listAllowedEmails' }]) {
+    const r = w.call(A, body);
+    assert.strictEqual(r.error, 'busy', body.action);
+    assert.ok(r.retryAfterMs >= 1500 && r.retryAfterMs <= 3000);
+  }
+  assert.strictEqual(JSON.parse(w.main.content).payload.data, 'one', 'busy push wrote');
+  w.lockState.heldByOther = false;
+  assert.strictEqual(w.call(A, { action: 'push', baseRev: 1, payload: env('two') }).rev, 2);
+});
+
+check('First sign-in binds the Google sub under the lock; read actions then release it', () => {
+  const w = makeWorld();
+  w.lockState.heldByOther = true;
+  assert.strictEqual(w.call(C, { action: 'meta' }).error, 'busy');
+  assert.ok(!JSON.parse(w.props().ALLOWED_SUBS)['c@gmail.com']);
+  w.lockState.heldByOther = false;
+  assert.strictEqual(w.call(C, { action: 'meta' }).ok, true);
+  assert.strictEqual(JSON.parse(w.props().ALLOWED_SUBS)['c@gmail.com'], 'sc');
+  assert.ok(!w.lockState.held, 'lock leaked after read');
+  assert.strictEqual(w.call('c@gmail.com|other', { action: 'meta' }).error, 'forbidden');
+  assert.strictEqual(w.call('z@gmail.com|sz', { action: 'meta' }).error, 'forbidden');
+});
+
+check('Properties: one batched read per read request, two per write, no per-push writes', () => {
+  const w = makeWorld();
+  w.call(A, { action: 'push', baseRev: 0, payload: env('one') });
+  w.call(A, { action: 'push', baseRev: 1, payload: env('two') });
+  w.reset();
+  w.call(B, { action: 'meta' });
+  assert.deepStrictEqual([w.counters.getProperties, w.counters.getProperty || 0, w.counters.setProperty || 0], [1, 0, 0]);
+  w.reset();
+  w.call(B, { action: 'pull' });
+  assert.deepStrictEqual([w.counters.getProperties, w.counters.getProperty || 0], [1, 0]);
+  w.reset();
+  w.call(A, { action: 'push', baseRev: 2, payload: env('three') });
+  assert.deepStrictEqual([w.counters.getProperties, w.counters.getProperty || 0, w.counters.setProperty || 0, w.counters.setProperties || 0], [2, 0, 0, 0]);
+});
+
+check('meta is served from CacheService after writes and repopulated after a cache miss', () => {
+  const w = makeWorld();
+  w.call(A, { action: 'push', baseRev: 0, payload: env('one') });
+  w.call(A, { action: 'pushTracking', baseTrackingRev: 0, payload: env('t1') });
+  w.reset();
+  let r = w.call(B, { action: 'meta' });
+  assert.deepStrictEqual([r.rev, r.trackingRev], [1, 1]);
+  assert.ok(!w.counters.getBlob && !w.counters.search, 'cached meta touched Drive');
+  w.clearCache();
+  w.reset();
+  r = w.call(B, { action: 'meta' });
+  assert.deepStrictEqual([r.rev, r.trackingRev], [1, 1]);
+  assert.strictEqual(w.counters.getBlob, 2);
+  w.reset();
+  w.call(B, { action: 'meta' });
+  assert.ok(!w.counters.getBlob, 'cache not repopulated');
+});
+
+check('Stale cache writes never lower a cached revision', () => {
+  const w = makeWorld();
+  w.call(A, { action: 'push', baseRev: 0, payload: env('one') });
+  w.call(A, { action: 'push', baseRev: 1, payload: env('two') });
+  w.context.rememberMeta_('main', 1, 1);
+  assert.strictEqual(w.call(B, { action: 'meta' }).rev, 2);
+});
+
+check('Tracking file: pull before creation, auto-create next to snapshot, CAS, independent revision', () => {
+  const w = makeWorld();
+  let r = w.call(B, { action: 'pullTracking' });
+  assert.deepStrictEqual([r.ok, r.trackingRev, r.payload], [true, 0, null]);
+  assert.ok(!('rev' in r));
+  r = w.call(B, { action: 'pushTracking', baseTrackingRev: 0, payload: { ...env('t1'), z: 'gzip' } });
+  assert.deepStrictEqual([r.ok, r.trackingRev], [true, 1]);
+  const tracking = [...w.files.values()].find(f => f.name === 'school-dashboard-tracking.json');
+  assert.ok(tracking && tracking.parent === w.folder && w.props().TRACKING_FILE_ID === tracking.id);
+  r = w.call(C, { action: 'pullTracking' });
+  assert.deepStrictEqual([r.trackingRev, r.payload.data, r.payload.z], [1, 't1', 'gzip']);
+  r = w.call(C, { action: 'pushTracking', baseTrackingRev: 0, payload: env('stale') });
+  assert.deepStrictEqual([r.error, r.conflict, r.trackingRev], ['conflict', true, 1]);
+  r = w.call(C, { action: 'pushTracking', baseTrackingRev: 0, force: true, payload: env('forced') });
+  assert.strictEqual(r.error, 'conflict', 'force must not bypass tracking CAS');
+  assert.strictEqual(w.call(A, { action: 'pull' }).rev, 0, 'tracking push changed the main revision');
+  assert.strictEqual(w.call(A, { action: 'push', baseRev: 0, payload: env('m') }).rev, 1);
+  assert.strictEqual(w.call(A, { action: 'pullTracking' }).trackingRev, 1);
+  assert.strictEqual([...w.files.values()].filter(f => f.name === 'school-dashboard-tracking.json').length, 1);
+});
+
+check('Main force flag still accepted for compatibility', () => {
+  const w = makeWorld();
+  w.call(A, { action: 'push', baseRev: 0, payload: env('one') });
+  const r = w.call(B, { action: 'push', baseRev: 0, force: true, payload: env('forced') });
+  assert.deepStrictEqual([r.ok, r.rev], [true, 2]);
+});
+
+check('Envelope validation: aes2 + iv/salt/data strings, optional z must be gzip', () => {
+  const w = makeWorld();
+  for (const [action, base] of [['push', 'baseRev'], ['pushTracking', 'baseTrackingRev']]) {
+    for (const payload of [null, { ...env('x'), enc: 'aes1' }, { ...env('x'), enc: 'none' }, { enc: 'aes2', iv: 'a', salt: 'b' },
+      { ...env('x'), iv: ' ' }, { ...env('x'), z: 'deflate' }, [1]]) {
+      assert.strictEqual(w.call(A, { action, [base]: 0, payload }).error, 'invalid_envelope', action + ' ' + JSON.stringify(payload));
+    }
+  }
+  assert.strictEqual(w.main.content, '');
+  assert.strictEqual(w.call(A, { action: 'push', baseRev: 0, payload: { ...env('x'), z: 'gzip' } }).ok, true);
+});
+
+check('payload_too_large above 9.5MB: nothing written, size logged without content', () => {
+  const w = makeWorld();
+  w.call(A, { action: 'push', baseRev: 0, payload: env('small') });
+  w.reset();
+  const big = 'Q'.repeat(9600000);
+  for (const [action, base] of [['push', 'baseRev'], ['pushTracking', 'baseTrackingRev']]) {
+    const r = w.call(A, { action, [base]: action === 'push' ? 1 : 0, payload: env(big) });
+    assert.strictEqual(r.error, 'payload_too_large', action);
+  }
+  assert.ok(!w.counters.setContent && !w.counters.makeCopy);
+  assert.strictEqual(JSON.parse(w.main.content).payload.data, 'small');
+  assert.ok(w.logs.some(([, line]) => /^main push: rev 2, \d+ chars$/.test(line)));
+  assert.ok(w.logs.every(([, line]) => line.length < 200 && !line.includes('QQQQ')), 'payload content leaked to logs');
+  const ok = w.call(A, { action: 'push', baseRev: 1, payload: env('Q'.repeat(9000000)) });
+  assert.strictEqual(ok.rev, 2, 'payload under the limit rejected');
+});
+
+check('Daily backups for both files, once a day, 14-day retention per prefix', () => {
+  const w = makeWorld();
+  const old = new w.DFile(`school-dashboard-backup-${dayOffset(-20)}.json`, 'x', w.folder);
+  const recent = new w.DFile(`school-dashboard-backup-${dayOffset(-3)}.json`, 'x', w.folder);
+  const oldTracking = new w.DFile(`school-dashboard-tracking-backup-${dayOffset(-20)}.json`, 'x', w.folder);
+  const unrelated = new w.DFile('notes.json', 'x', w.folder);
+  w.call(A, { action: 'push', baseRev: 0, payload: env('one') });
+  assert.ok(!w.props().LAST_BACKUP_DAY, 'empty file backed up');
+  w.call(A, { action: 'push', baseRev: 1, payload: env('two') });
+  const backup = [...w.files.values()].find(f => f.name === `school-dashboard-backup-${today}.json`);
+  assert.ok(backup && JSON.parse(backup.content).payload.data === 'one' && backup.parent === w.folder);
+  assert.ok(old.trashed && !recent.trashed && !oldTracking.trashed && !unrelated.trashed);
+  assert.strictEqual(w.props().LAST_BACKUP_DAY, today);
+  w.call(A, { action: 'push', baseRev: 2, payload: env('three') });
+  assert.strictEqual([...w.files.values()].filter(f => f.name === `school-dashboard-backup-${today}.json`).length, 1);
+  w.call(A, { action: 'pushTracking', baseTrackingRev: 0, payload: env('t1') });
+  w.call(A, { action: 'pushTracking', baseTrackingRev: 1, payload: env('t2') });
+  const tBackup = [...w.files.values()].find(f => f.name === `school-dashboard-tracking-backup-${today}.json`);
+  assert.ok(tBackup && JSON.parse(tBackup.content).payload.data === 't1');
+  assert.ok(oldTracking.trashed && !recent.trashed && !unrelated.trashed);
+  assert.strictEqual(w.props().LAST_TRACKING_BACKUP_DAY, today);
+});
+
+check('Corrupted cloud file is never overwritten', () => {
+  const w = makeWorld();
+  w.main.content = '{not json';
+  assert.strictEqual(w.call(A, { action: 'push', baseRev: 0, payload: env('x') }).error, 'internal_error');
+  assert.strictEqual(w.call(A, { action: 'pull' }).error, 'internal_error');
+  assert.strictEqual(w.main.content, '{not json');
+  assert.ok(!w.lockState.held, 'lock leaked after error');
+});
+
+check('File discovery: adopt by name, multiple_files, file_id_missing, initCloudFile', () => {
+  let w = makeWorld();
+  w.setProps({ ...w.props(), FILE_ID: '' });
+  delete w.props().FILE_ID;
+  assert.strictEqual(w.call(A, { action: 'pull' }).ok, true);
+  assert.strictEqual(w.props().FILE_ID, w.main.id);
+  w = makeWorld();
+  const p = w.props(); delete p.FILE_ID; w.setProps(p);
+  new w.DFile('school-dashboard-snapshot.json', '', w.root);
+  assert.strictEqual(w.call(A, { action: 'pull' }).error, 'multiple_files');
+  w = makeWorld();
+  const q = w.props(); delete q.FILE_ID; w.setProps(q);
+  w.main.trashed = true;
+  assert.strictEqual(w.call(A, { action: 'pull' }).error, 'file_id_missing');
+  assert.strictEqual(w.call(A, { action: 'pushTracking', baseTrackingRev: 0, payload: env('t') }).error, 'file_id_missing');
+  const id = w.context.initCloudFile();
+  assert.strictEqual(w.props().FILE_ID, id);
+  assert.strictEqual(w.context.initCloudFile(), id);
+  const n = [...w.files.values()].filter(f => f.name === 'school-dashboard-tracking.json').length;
+  w.call(A, { action: 'pushTracking', baseTrackingRev: 0, payload: env('t') });
+  assert.strictEqual([...w.files.values()].filter(f => f.name === 'school-dashboard-tracking.json').length, n + 1);
+  assert.strictEqual(w.files.get(w.props().TRACKING_FILE_ID).parent, w.root);
+});
+
+check('Team management and admin-only actions unchanged (locked writes, same errors)', () => {
+  const w = makeWorld();
+  w.reset();
+  let r = w.call(A, { action: 'listAllowedEmails' });
+  assert.deepStrictEqual(r.emails, ['a@gmail.com', 'b@gmail.com', 'c@gmail.com']);
+  assert.strictEqual(w.counters.tryLock, 1);
+  assert.strictEqual(w.call(B, { action: 'listAllowedEmails' }).error, 'forbidden');
+  r = w.call(A, { action: 'addAllowedEmails', emails: 'D@gmail.com' });
+  assert.ok(r.emails.includes('d@gmail.com'));
+  assert.ok(w.props().ALLOWED_EMAILS.includes('d@gmail.com'));
+  assert.strictEqual(w.call(A, { action: 'addAllowedEmails', emails: 'not-an-email' }).error, 'invalid_email');
+  assert.strictEqual(w.call(A, { action: 'removeAllowedEmail', email: 'a@gmail.com' }).error, 'self_removal');
+  r = w.call(A, { action: 'setAdmin', email: 'b@gmail.com', isAdmin: true });
+  assert.deepStrictEqual(r.admins, ['a@gmail.com', 'b@gmail.com']);
+  assert.strictEqual(w.call(A, { action: 'setAdmin', email: 'a@gmail.com', isAdmin: false }).error, 'self_demotion');
+  assert.strictEqual(w.call(A, { action: 'setAdmin', email: 'x@gmail.com', isAdmin: true }).error, 'user_not_found');
+  r = w.call(A, { action: 'removeAllowedEmail', email: 'b@gmail.com' });
+  assert.ok(!r.emails.includes('b@gmail.com') && !r.admins.includes('b@gmail.com'));
+  assert.ok(!JSON.parse(w.props().ALLOWED_SUBS)['b@gmail.com']);
+  assert.strictEqual(w.call(B, { action: 'pull' }).error, 'forbidden');
+  assert.strictEqual(w.call(C, { action: 'exportToSheet' }).error, 'admin_required');
+  w.reset();
+  assert.strictEqual(w.call(A, { action: 'exportToSheet', headers: [], rows: [] }).error, 'invalid_export');
+  assert.ok(!w.counters.tryLock, 'export should not hold the script lock');
+  r = w.call(C, { action: 'getAccommodations' });
+  assert.deepStrictEqual([r.ok, r.configured, r.rows.length], [true, false, 0]);
+});
+
+console.log(passed.map((name, i) => `PASS ${i + 1}. ${name}`).join('\n'));
+console.log(`\nALL ${passed.length} CHECKS PASSED`);

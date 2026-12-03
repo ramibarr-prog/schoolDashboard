@@ -13,59 +13,204 @@
  *  בעדכון פרויקט קיים: Deploy ← Manage deployments ← Edit ← New version ← Deploy.
  *
  * כל הפעולות דורשות POST עם Google ID token של איש צוות מורשה.
+ *
+ * פרוטוקול 2: כל תשובה כוללת serverTime ו-proto. המעקב נשמר בקובץ מוצפן נפרד
+ * (school-dashboard-tracking.json, מזהה ב-TRACKING_FILE_ID) שנוצר אוטומטית ליד קובץ הסנאפשוט
+ * בדחיפת המעקב הראשונה. לכל קובץ rev משלו, השמור בתוך הקובץ עצמו, וגיבוי יומי ל-14 יום.
+ * קריאות (meta / pull / pullTracking / getAccommodations) אינן נועלות; כתיבות מחזירות busy כשהנעילה תפוסה.
  */
 var FILE_NAME = 'school-dashboard-snapshot.json';
+var TRACKING_FILE_NAME = 'school-dashboard-tracking.json';
 var DEFAULT_GOOGLE_CLIENT_ID = '567539420558-c7ciqfeis5vr320bjhsh47o2af0ltntb.apps.googleusercontent.com';
+var PROTO = 2;
+var LOCK_TIMEOUT_MS = 10000;
+// Drive setContent rejects files over 10MB; keep a margin for the JSON wrapper.
+var MAX_FILE_CHARS = 9500000;
+var BACKUP_KEEP_DAYS = 14;
+var META_CACHE_KEY = 'sd.meta.v2';
+var META_CACHE_SECONDS = 21600;
+var DOCS = {
+  main: { fileName: FILE_NAME, idKey: 'FILE_ID', backupKey: 'LAST_BACKUP_DAY', backupPrefix: 'school-dashboard-backup-',
+    revField: 'rev', baseField: 'baseRev', updatedField: 'updatedAt' },
+  tracking: { fileName: TRACKING_FILE_NAME, idKey: 'TRACKING_FILE_ID', backupKey: 'LAST_TRACKING_BACKUP_DAY',
+    backupPrefix: 'school-dashboard-tracking-backup-', revField: 'trackingRev', baseField: 'baseTrackingRev', updatedField: 'trackingUpdatedAt' }
+};
+var TEAM_ACTIONS = ['listAllowedEmails', 'addAllowedEmails', 'removeAllowedEmail', 'setAdmin'];
+var WRITE_ACTIONS = ['push', 'pushTracking'].concat(TEAM_ACTIONS);
 
-function snapshotFile_() {
-  var props = PropertiesService.getScriptProperties();
-  var fileId = props.getProperty('FILE_ID');
+// One Properties read per call keeps request costs low on the Gmail quota (50,000 reads/writes a day).
+function propsSnapshot_(store) {
+  var all = store.getProperties() || {};
+  return { getProperty: function (key) { return Object.prototype.hasOwnProperty.call(all, key) ? all[key] : null; } };
+}
+
+function findFile_(doc, props, store) {
+  var fileId = props.getProperty(doc.idKey);
   // An inaccessible configured file is an error, not permission to replace it.
   if (fileId) return DriveApp.getFileById(fileId);
-  // FILE_ID is missing: adopt an existing snapshot instead of creating an empty file next to it.
+  // The ID is missing: adopt an existing file instead of creating an empty file next to it.
   var found = [];
-  var matches = DriveApp.getFilesByName(FILE_NAME);
+  var matches = DriveApp.getFilesByName(doc.fileName);
   while (matches.hasNext()) {
     var candidate = matches.next();
     if (!candidate.isTrashed()) found.push(candidate);
   }
   if (found.length > 1) return { error: 'multiple_files' };
   if (found.length === 1) {
-    props.setProperty('FILE_ID', found[0].getId());
+    store.setProperty(doc.idKey, found[0].getId());
     return found[0];
   }
-  return { error: 'file_id_missing' };
+  return null;
+}
+
+function snapshotFile_(props, store) {
+  return findFile_(DOCS.main, props, store) || { error: 'file_id_missing' };
+}
+
+/** קובץ המעקב, או null אם טרם נוצר. create=true (רק תחת נעילה) יוצר אותו בתיקיית קובץ הסנאפשוט */
+function trackingFile_(props, store, create) {
+  var file = findFile_(DOCS.tracking, props, store);
+  if (file || !create) return file;
+  var snapshot = snapshotFile_(props, store);
+  if (snapshot.error) return snapshot;
+  var parents = snapshot.getParents();
+  var folder = parents.hasNext() ? parents.next() : DriveApp.getRootFolder();
+  file = folder.createFile(TRACKING_FILE_NAME, '', MimeType.PLAIN_TEXT);
+  store.setProperty(DOCS.tracking.idKey, file.getId());
+  return file;
 }
 
 function initCloudFile() {
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    var file = snapshotFile_();
+    var store = PropertiesService.getScriptProperties();
+    var file = snapshotFile_(propsSnapshot_(store), store);
     if (!file.error) return file.getId();
     if (file.error !== 'file_id_missing') throw new Error(file.error);
     file = DriveApp.createFile(FILE_NAME, '', MimeType.PLAIN_TEXT);
-    PropertiesService.getScriptProperties().setProperty('FILE_ID', file.getId());
+    store.setProperty('FILE_ID', file.getId());
     return file.getId();
   } finally { lock.releaseLock(); }
 }
 
-function backupDaily_(file, props, today) {
-  if (props.getProperty('LAST_BACKUP_DAY') === today || !file.getBlob().getDataAsString()) return;
+/** תוכן הקובץ הוא מקור האמת של rev / updatedAt; קובץ שאינו JSON תקין נכשל ואינו נדרס */
+function readDoc_(file) {
+  var text = file.getBlob().getDataAsString();
+  if (!text) return { rev: 0, updatedAt: 0, payload: null, text: '' };
+  var doc = JSON.parse(text);
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Error('invalid cloud file');
+  var rev = Number(doc.rev), updatedAt = Number(doc.updatedAt);
+  return {
+    rev: Number.isSafeInteger(rev) && rev >= 0 ? rev : 0,
+    updatedAt: Number.isFinite(updatedAt) && updatedAt > 0 ? updatedAt : 0,
+    payload: doc.payload || null,
+    text: text
+  };
+}
+
+function validEnvelope_(payload) {
+  return !!payload && typeof payload === 'object' && !Array.isArray(payload) && payload.enc === 'aes2' &&
+    ['iv', 'salt', 'data'].every(function (key) { return typeof payload[key] === 'string' && !!payload[key].trim(); }) &&
+    (payload.z === undefined || payload.z === 'gzip');
+}
+
+function backupDaily_(file, doc, text, props, store, today) {
+  if (props.getProperty(doc.backupKey) === today || !text) return;
   var parents = file.getParents();
   var folder = parents.hasNext() ? parents.next() : DriveApp.getRootFolder();
-  file.makeCopy('school-dashboard-backup-' + today + '.json', folder);
-  var cutoff = new Date(Date.parse(today + 'T00:00:00Z') - 14 * 86400000).toISOString().slice(0, 10);
+  file.makeCopy(doc.backupPrefix + today + '.json', folder);
+  var cutoff = new Date(Date.parse(today + 'T00:00:00Z') - BACKUP_KEEP_DAYS * 86400000).toISOString().slice(0, 10);
+  var pattern = new RegExp('^' + doc.backupPrefix + '(\\d{4}-\\d{2}-\\d{2})\\.json$');
   var backups = folder.getFiles();
   while (backups.hasNext()) {
     var backup = backups.next();
-    var match = /^school-dashboard-backup-(\d{4}-\d{2}-\d{2})\.json$/.exec(backup.getName());
+    var match = pattern.exec(backup.getName());
     if (match && match[1] < cutoff) backup.setTrashed(true);
   }
-  props.setProperty('LAST_BACKUP_DAY', today);
+  store.setProperty(doc.backupKey, today);
+}
+
+function isRev_(value) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function cachedMeta_() {
+  try {
+    var raw = CacheService.getScriptCache().get(META_CACHE_KEY);
+    var meta = raw ? JSON.parse(raw) : null;
+    return meta && typeof meta === 'object' && !Array.isArray(meta) ? meta : {};
+  } catch (err) { return {}; }
+}
+
+// The cached revisions are hints for meta only; conflicts are always decided against the file itself.
+function rememberMeta_(kind, rev, updatedAt) {
+  try {
+    var doc = DOCS[kind], meta = cachedMeta_();
+    if (isRev_(meta[doc.revField]) && meta[doc.revField] > rev) return;
+    meta[doc.revField] = rev;
+    meta[doc.updatedField] = updatedAt;
+    CacheService.getScriptCache().put(META_CACHE_KEY, JSON.stringify(meta), META_CACHE_SECONDS);
+  } catch (err) { console.warn('meta cache unavailable'); }
+}
+
+function docMeta_(kind, props, store) {
+  var doc = DOCS[kind], meta = cachedMeta_();
+  if (isRev_(meta[doc.revField])) return { rev: meta[doc.revField], updatedAt: Number(meta[doc.updatedField]) || 0 };
+  var file = kind === 'main' ? snapshotFile_(props, store) : trackingFile_(props, store, false);
+  if (file && file.error) return file;
+  var current = file ? readDoc_(file) : { rev: 0, updatedAt: 0 };
+  rememberMeta_(kind, current.rev, current.updatedAt);
+  return { rev: current.rev, updatedAt: current.updatedAt };
+}
+
+function pullDoc_(kind, props, store, isAdmin) {
+  var file = kind === 'main' ? snapshotFile_(props, store) : trackingFile_(props, store, false);
+  if (file && file.error) return { ok: false, error: file.error };
+  var current = file ? readDoc_(file) : { rev: 0, updatedAt: 0, payload: null };
+  rememberMeta_(kind, current.rev, current.updatedAt);
+  var result = { ok: true, updatedAt: current.updatedAt, payload: current.payload, isAdmin: isAdmin };
+  result[DOCS[kind].revField] = current.rev;
+  return result;
+}
+
+/** דחיפה בהשוואת גרסה (CAS) מול ה-rev שבתוך הקובץ. נקרא רק תחת נעילת הסקריפט */
+function pushDoc_(kind, body, props, store) {
+  var doc = DOCS[kind];
+  var file = kind === 'main' ? snapshotFile_(props, store) : trackingFile_(props, store, true);
+  if (file.error) return { ok: false, error: file.error };
+  var current = readDoc_(file);
+  if (Number(body[doc.baseField]) !== current.rev && !(kind === 'main' && body.force === true)) {
+    var conflict = { ok: false, error: 'conflict', conflict: true, updatedAt: current.updatedAt };
+    conflict[doc.revField] = current.rev;
+    return conflict;
+  }
+  if (!validEnvelope_(body.payload)) return { ok: false, error: 'invalid_envelope' };
+  var now = Date.now(), rev = current.rev + 1;
+  var text = JSON.stringify({ rev: rev, updatedAt: now, payload: body.payload });
+  console.log(kind + ' push: rev ' + rev + ', ' + text.length + ' chars');
+  if (text.length > MAX_FILE_CHARS) return { ok: false, error: 'payload_too_large' };
+  backupDaily_(file, doc, current.text, props, store, new Date(now).toISOString().slice(0, 10));
+  file.setContent(text);
+  rememberMeta_(kind, rev, now);
+  var saved = { ok: true, updatedAt: now };
+  saved[doc.revField] = rev;
+  return saved;
+}
+
+function busy_() {
+  return { ok: false, error: 'busy', retryAfterMs: 1500 + Math.floor(Math.random() * 1500) };
+}
+
+function subsOf_(props) {
+  var subs = JSON.parse(props.getProperty('ALLOWED_SUBS') || '{}');
+  if (!subs || typeof subs !== 'object' || Array.isArray(subs)) throw new Error('invalid subs');
+  return subs;
 }
 
 function json_(obj) {
+  obj.serverTime = Date.now();
+  obj.proto = PROTO;
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -207,37 +352,43 @@ function exportToSheet_(body, email) {
 function doPost(e) {
   var lock = null;
   try {
-    var props = PropertiesService.getScriptProperties();
+    var store = PropertiesService.getScriptProperties();
+    var props = propsSnapshot_(store);
     var body;
     try { body = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: deny_('unauthorized').error }); }
     var identity = authenticate_(body, props);
     if (identity.error) return json_({ ok: false, error: identity.error });
-    lock = LockService.getScriptLock();
-    lock.waitLock(20000);
+    var writes = WRITE_ACTIONS.indexOf(body.action) !== -1;
+    // Reads skip the lock, except for an account's first request, which must bind its Google sub.
+    if (writes || !Object.prototype.hasOwnProperty.call(subsOf_(props), identity.email)) {
+      lock = LockService.getScriptLock();
+      if (!lock.tryLock(LOCK_TIMEOUT_MS)) return json_(busy_());
+      // Re-read under the lock so access checks and writes see the latest team settings.
+      props = propsSnapshot_(store);
+    }
     if (!allowedEmail_(props, identity.email)) return json_({ ok: false, error: deny_('forbidden').error });
-    var subs = JSON.parse(props.getProperty('ALLOWED_SUBS') || '{}');
-    if (!subs || typeof subs !== 'object' || Array.isArray(subs)) throw new Error('invalid subs');
+    var subs = subsOf_(props);
     if (Object.prototype.hasOwnProperty.call(subs, identity.email) && subs[identity.email] !== identity.sub)
       return json_({ ok: false, error: deny_('forbidden').error });
     if (!Object.prototype.hasOwnProperty.call(subs, identity.email)) {
       subs[identity.email] = identity.sub;
-      props.setProperty('ALLOWED_SUBS', JSON.stringify(subs));
+      store.setProperty('ALLOWED_SUBS', JSON.stringify(subs));
+    }
+    if (!writes && lock) {
+      lock.releaseLock();
+      lock = null;
     }
     var admins = emailList_(props.getProperty('ADMIN_EMAILS'));
     var isAdmin = admins.indexOf(identity.email) !== -1;
-    if (body.action === 'getAccommodations') {
-      lock.releaseLock();
-      lock = null;
-      return json_(getAccommodations_(props));
-    }
-    if (['listAllowedEmails', 'addAllowedEmails', 'removeAllowedEmail', 'setAdmin'].indexOf(body.action) !== -1) {
+    if (body.action === 'getAccommodations') return json_(getAccommodations_(props));
+    if (TEAM_ACTIONS.indexOf(body.action) !== -1) {
       if (!isAdmin) return json_({ ok: false, error: deny_('forbidden').error });
       var emails = emailList_(props.getProperty('ALLOWED_EMAILS'));
       if (body.action === 'addAllowedEmails') {
         var added = inputEmails_(body.emails);
         if (!added) return json_({ ok: false, error: 'invalid_email' });
         emails = emailList_(emails.concat(added).join('\n'));
-        props.setProperty('ALLOWED_EMAILS', emails.join('\n'));
+        store.setProperty('ALLOWED_EMAILS', emails.join('\n'));
       } else if (body.action === 'removeAllowedEmail') {
         var removed = inputEmails_(body.email);
         if (!removed || removed.length !== 1 || typeof body.email !== 'string' || /[,\r\n]/.test(body.email))
@@ -247,7 +398,7 @@ function doPost(e) {
         if (!emails.length) return json_({ ok: false, error: 'last_allowed_email' });
         delete subs[removed[0]];
         admins = admins.filter(function (email) { return email !== removed[0]; });
-        props.setProperties({ ALLOWED_EMAILS: emails.join('\n'), ADMIN_EMAILS: admins.join('\n'), ALLOWED_SUBS: JSON.stringify(subs) });
+        store.setProperties({ ALLOWED_EMAILS: emails.join('\n'), ADMIN_EMAILS: admins.join('\n'), ALLOWED_SUBS: JSON.stringify(subs) });
       } else if (body.action === 'setAdmin') {
         var targetEmail = inputEmails_(body.email);
         if (!targetEmail || targetEmail.length !== 1 || typeof body.email !== 'string' || /[,\r\n]/.test(body.email))
@@ -258,7 +409,7 @@ function doPost(e) {
         admins = admins.filter(function (email) { return email !== targetEmail[0]; });
         if (body.isAdmin) admins.push(targetEmail[0]);
         admins.sort();
-        props.setProperty('ADMIN_EMAILS', admins.join('\n'));
+        store.setProperty('ADMIN_EMAILS', admins.join('\n'));
       }
       return json_({ ok: true, emails: emails, admins: admins });
     }
@@ -266,29 +417,19 @@ function doPost(e) {
       if (!isAdmin) return json_({ ok: false, error: deny_('admin_required').error });
       return json_(exportToSheet_(body, identity.email));
     }
-    var rev = Number(props.getProperty('REV')) || 0;
-    var updatedAt = Number(props.getProperty('UPDATED_AT')) || 0;
-    if (body.action === 'meta') return json_({ ok: true, rev: rev, updatedAt: updatedAt, isAdmin: isAdmin });
-    if (body.action === 'pull') {
-      var file = snapshotFile_();
-      if (file.error) return json_({ ok: false, error: file.error });
-      var text = file.getBlob().getDataAsString();
-      var snap = text ? JSON.parse(text) : null;
-      return json_({ ok: true, rev: rev, updatedAt: updatedAt || (snap && snap.updatedAt) || 0, payload: snap ? snap.payload : null, isAdmin: isAdmin });
+    if (body.action === 'meta') {
+      var main = docMeta_('main', props, store);
+      if (main.error) return json_({ ok: false, error: main.error });
+      var tracking = docMeta_('tracking', props, store);
+      if (tracking.error) return json_({ ok: false, error: tracking.error });
+      return json_({ ok: true, rev: main.rev, updatedAt: main.updatedAt, trackingRev: tracking.rev,
+        trackingUpdatedAt: tracking.updatedAt, isAdmin: isAdmin });
     }
-    if (body.action !== 'push') return json_({ ok: false, error: 'internal_error' });
-    if (Number(body.baseRev) !== rev && body.force !== true) return json_({ ok: false, error: 'conflict', conflict: true, rev: rev, updatedAt: updatedAt });
-    if (!body.payload || body.payload.enc !== 'aes2' || ['iv', 'salt', 'data'].some(function (key) {
-      return typeof body.payload[key] !== 'string' || !body.payload[key].trim();
-    })) return json_({ ok: false, error: 'invalid_envelope' });
-    var target = snapshotFile_();
-    if (target.error) return json_({ ok: false, error: target.error });
-    backupDaily_(target, props, new Date().toISOString().slice(0, 10));
-    var serverNow = Date.now();
-    rev = rev + 1;
-    target.setContent(JSON.stringify({ rev: rev, updatedAt: serverNow, payload: body.payload }));
-    props.setProperties({ REV: String(rev), UPDATED_AT: String(serverNow) });
-    return json_({ ok: true, rev: rev, updatedAt: serverNow });
+    if (body.action === 'pull') return json_(pullDoc_('main', props, store, isAdmin));
+    if (body.action === 'pullTracking') return json_(pullDoc_('tracking', props, store, isAdmin));
+    if (body.action === 'push') return json_(pushDoc_('main', body, props, store));
+    if (body.action === 'pushTracking') return json_(pushDoc_('tracking', body, props, store));
+    return json_({ ok: false, error: 'unknown_action' });
   } catch (err) {
     console.error(String(err && err.stack || err));
     return json_({ ok: false, error: 'internal_error' });
