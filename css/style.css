@@ -33,7 +33,7 @@
 .accom-cluster-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: .6rem; margin-top: .75rem; }
 .accom-cluster-settings label { display: flex; flex-direction: column; gap: .25rem; font-size: .82rem; }
 .accom-report-status { font-size: .85rem; font-weight: 600; }
-.accom-report-toolbar, .accom-report-switch { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; }
+.accom-report-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; }
 .accom-report-toolbar .accom-count { margin: 0; }
 .accom-report-toolbar .accom-report-print-button { width: auto; flex: 0 0 auto; }
 .accom-report-wrap { overflow: auto; max-height: 65vh; }
@@ -64,8 +64,6 @@
   #accomPrint .accom-report-table th, #accomPrint .accom-report-table td { position: static; min-width: 0; border: 1px solid #777; padding: 1mm; overflow-wrap: anywhere; }
   #accomPrint .accom-report-table thead { display: table-header-group; }
   #accomPrint .accom-report-table tr > :first-child { width: 6mm; }
-  #accomPrint .accom-report-table .accom-tag { padding: 0; margin: 0 .4mm; color: #111; background: none; font-size: inherit; }
-  #accomPrint .accom-report-table .accom-tag + .accom-tag::before { content: ' · '; }
   #accomPrint .accom-report-badge { white-space: normal; }
   #accomPrint .accom-report-class { color: #555; white-space: normal; }
 }

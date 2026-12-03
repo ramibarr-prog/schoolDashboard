@@ -46,7 +46,7 @@ function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numer
       'Normalized ID matching or unmatched isolation failed');
     const app = {
       state: { filters: { grade: 'all' }, accommodations: { query: '', selectedTz: '', active: -1, open: false },
-        accomReport: { mode: 'search', subject: '', scope: 'all', hideEmpty: true, view: 'students' } },
+        accomReport: { mode: 'search', subject: '', scope: 'all', hideEmpty: true } },
       renderAccommodationsResults() { AccommodationsView.renderResults.call(this); }
     };
     AccommodationsView.render.call(app);
@@ -162,12 +162,13 @@ function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numer
     assert(report.people === 1 && report.assignments === 1, 'Regular scope ignored configured special education status');
     app.state.accomReport.mode = 'report'; app.state.accomReport.scope = 'all';
     AccommodationsView.render.call(app);
-    let reportTable = document.querySelector('.accom-report-table');
-    assert(reportTable && reportTable.tBodies[0].rows.length === 3 &&
-      reportTable.tBodies[0].rows[0].textContent.includes('Student One') &&
+    let reportTable = document.querySelector('.accom-report-categories');
+    assert(reportTable && reportTable.tHead.rows[0].cells.length === 4 &&
+      !document.querySelector('[data-act="accomReportView"]') &&
       reportTable.querySelector('[data-section="accommodations"][data-tz="000000123"]') &&
+      reportTable.textContent.includes('התאמה חדשה') && !reportTable.textContent.includes('מילונית לאנגלית') &&
       !reportTable.textContent.includes('Sheet Only') && document.querySelector('.accom-unmatched').textContent.includes('Fallback'),
-      'Student report order, profile link, or unmatched isolation failed');
+      'Default category table, profile link, or unmatched isolation failed');
     let printHtml = '';
     window.print = () => {
       printHtml = document.getElementById('accomPrint').innerHTML;
@@ -177,15 +178,8 @@ function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numer
     AccommodationsView.printReport.call(app); window.print = print;
     assert(printed.includes('סה"כ נבחנים זכאים: 3') && printed.includes('התאמה חדשה') && !printed.includes('מילונית לאנגלית'),
       'Printed report missed counts, unknown category, or included empty categories');
-    assert(printHtml.includes('accom-report-table') && !printHtml.includes('data-act="openProfile"'),
-      'Student report print is not a clean table');
-    app.state.accomReport.view = 'categories';
-    AccommodationsView.render.call(app);
-    reportTable = document.querySelector('.accom-report-categories');
-    assert(reportTable && reportTable.tHead.rows[0].cells.length === 4 &&
-      reportTable.querySelector('[data-tz="000000123"]') && reportTable.textContent.includes('התאמה חדשה') &&
-      !reportTable.textContent.includes('מילונית לאנגלית') && !reportTable.textContent.includes('Sheet Only'),
-      'Category table lost active columns, links, or unmatched isolation');
+    assert(printHtml.includes('accom-report-categories') && !printHtml.includes('data-act="openProfile"'),
+      'Report print is not a clean category table');
     app.state.accomReport.hideEmpty = false;
     AccommodationsView.render.call(app);
     assert(document.querySelector('.accom-report-categories').tHead.rows[0].cells.length === 15,
@@ -193,7 +187,7 @@ function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numer
     window.print = () => { printHtml = document.getElementById('accomPrint').innerHTML; window.dispatchEvent(new Event('afterprint')); };
     AccommodationsView.printReport.call(app); window.print = print;
     assert(printHtml.includes('accom-report-categories') && !printHtml.includes('מילונית לאנגלית'),
-      'Category print did not preserve the view and exclude empty categories');
+      'Category print did not exclude empty categories');
     app.state.accomReport.mode = 'search';
     Config.data.accommodationClusters = priorClusters;
     Accommodations.state.rows = parsed;

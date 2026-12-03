@@ -47,7 +47,7 @@ const App = {
     anomalyExport: { cat: 'duplicate', excluded: [], open: false, busy: false, result: null, error: '' },
     anomalySubject: 'all',
     accommodations: { query: '', selectedTz: '', active: -1, open: false },
-    accomReport: { mode: 'search', subject: '', scope: 'all', hideEmpty: true, view: 'students' },
+    accomReport: { mode: 'search', subject: '', scope: 'all', hideEmpty: true },
     /* חריגות כפילות במקצועות שגרתיים (חינוך / מגדר / מפגש בוקר) מוסתרות כברירת מחדל */
     showRoutineDuplicates: false,
     /* מיון סדין הציונים השוטפים: class_name = כיתה ואז שם (ברירת מחדל) */
@@ -1593,7 +1593,6 @@ const App = {
       this.renderAccommodationsResults();
     },
     accomMode(el) { this.state.accomReport.mode = el.dataset.value; this.renderAccommodations(); },
-    accomReportView(el) { this.state.accomReport.view = el.dataset.value; this.renderAccommodations(); },
     accomPrintReport() { AccommodationsView.printReport.call(this); },
     accomPrintProfile(el) { AccommodationsView.printProfile.call(this, el); },
     profileSection(el) { this.state.profileSection = el.dataset.section; this.dirty.add('profile'); this.renderTab('profile'); },
