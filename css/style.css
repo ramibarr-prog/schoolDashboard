@@ -2051,7 +2051,7 @@ table.grid tbody tr:hover { background: #F7F4EC; }
 .tracking-filter span, .tracking-pop summary { font-variant-numeric:tabular-nums; }
 .tracking-filter span { min-width:3ch; text-align:center; }
 .tracking-filter[aria-pressed="true"] { outline:2px solid var(--forest); outline-offset:1px; }
-.tracking-red { --tracking-color:#b95656; --tracking-pale:#fae4e1; --tracking-tint:#f5ceca; }
+.tracking-red { --tracking-color:#dc2626; --tracking-pale:#fee2e2; --tracking-tint:#fecaca; }
 .tracking-orange { --tracking-color:#b57a21; --tracking-pale:#fff0d6; --tracking-tint:#ffe0b0; }
 .tracking-green { --tracking-color:#498567; --tracking-pale:#e0f0e5; --tracking-tint:#cce5d2; }
 .tracking-filter.tracking-red, .tracking-filter.tracking-orange, .tracking-filter.tracking-green { background:var(--tracking-pale); color:var(--tracking-color); }
