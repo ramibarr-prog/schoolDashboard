@@ -10,6 +10,14 @@ window.fetch = (input, options) => {
   if (url.origin !== location.origin) throw new Error('Outbound network blocked by cross-view tests (QA-0.4)');
   return nativeFetch(input, options);
 };
+window.CloudSync = {
+  work: { pins: {}, deferred: {} },
+  identity: () => ({ email: 'test@example.test' }),
+  getWork() { return structuredClone(this.work); },
+  setWork(field, tz, on) { this.work[field][String(tz)] = { on, at: Date.now() }; },
+  markDirty() {},
+  serverNow: () => Date.now()
+};
 </script>
 <script src="../js/config.js"></script>
 <script src="../js/tracking.js"></script>
@@ -79,6 +87,7 @@ window.fetch = (input, options) => {
   let saved = null, appSource = null;
   const resetConfig = () => {
     storage.clear();
+    CloudSync.work = { pins: {}, deferred: {} };
     Tracking.data = {};
     Config.data = Config.defaults();
     Config._activeCohort = Config.data.gradeCohortMap['12'];
@@ -2749,7 +2758,7 @@ window.fetch = (input, options) => {
         row(T(2)).querySelector('button.bagrut-name[data-act="openProfile"]:not([aria-pressed])'), 'Selected row and profile button are present');
       click.fn({ target: row(T(3)).querySelector('[data-act="bagrutPin"]') });
       same(app.state.bagrut.workTz, T(2), 'Deferring another student does not select that row');
-      check(JSON.parse(window.localStorage.getItem('sd.bagrut.deferred.v1')).includes(T(3)), 'Row pin action still defers its student');
+      check(CloudSync.getWork().deferred[T(3)]?.on, 'Row pin action still defers its student');
       click.fn({ target: row(T(3)).querySelector('[data-act="bagrutPin"]') });
 
       const layout = () => $id('bagrut-table').querySelector('.bagrut-work-layout');
@@ -3017,13 +3026,13 @@ window.fetch = (input, options) => {
       const originalIds = [...app._bagrutWorkIds];
       const target = originalIds[1];
       app.acts.bagrutPin.call(app, { dataset: { tz: T(101) } });
-      const oldPins = window.localStorage.getItem('schoolDashboard.bagrut.pins.v1');
+      const oldPins = CloudSync.getWork().pins;
       choose(target);
       app.acts.bagrutPin.call(app, detail().querySelector('[data-act="bagrutPin"][data-defer="true"]'));
       check(!app._bagrutWorkIds.includes(target) && $id('bagrut-table').textContent.includes('חניכים שהורדו למטה (1)'),
         'Deferred student moves to a separate lower section');
-      check(JSON.parse(window.localStorage.getItem('sd.bagrut.deferred.v1')).includes(target), 'Deferral is persisted locally');
-      same(window.localStorage.getItem('schoolDashboard.bagrut.pins.v1'), oldPins, 'Existing close-monitoring pins are not reinterpreted or changed');
+      check(CloudSync.getWork().deferred[target]?.on, 'Deferral is saved in cloud work');
+      same(CloudSync.getWork().pins, oldPins, 'Existing close-monitoring pins are not reinterpreted or changed');
       const activeIds = [...app._bagrutWorkIds];
       choose(activeIds[0]);
       app.acts.bagrutWorkStep.call(app, { dataset: { step: '1' } });
@@ -3039,7 +3048,7 @@ window.fetch = (input, options) => {
       app.requireEdit = () => true;
       app.acts.bagrutPin.call(app, detail().querySelector('[data-act="bagrutPin"][data-defer="true"]'));
       same(app._bagrutWorkIds, originalIds, 'Restoring returns the student to the main ordering');
-      check(!JSON.parse(window.localStorage.getItem('sd.bagrut.deferred.v1')).includes(target), 'Restore persists locally');
+      check(CloudSync.getWork().deferred[target]?.on === false, 'Restore is saved in cloud work');
       check(!$id('bagrut-table').textContent.includes('חניכים שהורדו למטה (1)'), 'Empty deferred section is removed');
       app.acts.bagrutPin.call(app, { dataset: { tz: T(101) } });
       choose(T(101));

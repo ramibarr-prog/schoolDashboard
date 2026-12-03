@@ -306,6 +306,7 @@ window.fetch = (url, options) => {
         assert(!CloudSync._requestController, 'Busy wait remained active after sign-out');
       } finally {
         window.fetch = savedFetch;
+        CloudSync.saveSettings({ passcode: 'test-school-pass' });
         CloudSync.acceptGoogleCredential(token);
       }
       await CloudSync.pullCloudState();
@@ -338,6 +339,7 @@ window.fetch = (url, options) => {
       releaseKey();
       await rejects(() => pendingKey, 'החיבור השתנה');
       assert(CloudSync.keyCache.size === 0 && CloudSync.sealSalt === null, 'In-flight derivation restored keys after sign-out');
+      CloudSync.saveSettings({ passcode: 'test-school-pass' });
       CloudSync.acceptGoogleCredential(token);
     } finally { CloudSync._key = originalKey; }
     await CloudSync.pullCloudState();
@@ -374,12 +376,12 @@ window.fetch = (url, options) => {
     CloudSync._engine.main.dirty = false;
     passed.push('Expired server token clears RAM identity and retains unpublished local changes');
 
-    CloudSync._set('pass', '');
+    sessionStorage.removeItem(CloudSync.PASS_KEY);
     await rejects(() => CloudSync.seal({}), 'קוד בית-ספר');
     await rejects(() => CloudSync.open({ enc: 'none', data: '{}' }), 'אינם מוצפנים');
     const savedRemote = remote;
     remote = { ...remote, payload: { enc: 'none', data: '{}' } };
-    CloudSync._set('pass', 'test-school-pass');
+    sessionStorage.setItem(CloudSync.PASS_KEY, 'test-school-pass');
     await rejects(() => CloudSync.pullCloudState({ force: true }), 'אינם מוצפנים');
     remote = savedRemote;
     await rejects(() => CloudSync.open({ enc: 'none', data: '{}' }), 'אינם מוצפנים');
@@ -592,9 +594,10 @@ window.fetch = (url, options) => {
     assert(join.url === CloudSync.url() && !('token' in join) && !('pass' in join) && !('idToken' in join), 'Join link contains credentials');
     const values = new Map(), testLocation = new URL(link);
     let stripped = '';
-    const isolated = new Function('Config', 'Util', 'localStorage', 'window', 'document', 'location', 'history', storageSource + '\nreturn CloudSync;')(
+    const isolated = new Function('Config', 'Util', 'localStorage', 'sessionStorage', 'indexedDB', 'window', 'document', 'location', 'history', storageSource + '\nreturn CloudSync;')(
       Config, Util,
       { getItem: k => values.get(k) || null, setItem: (k, v) => values.set(k, v), removeItem: k => values.delete(k) },
+      { getItem: () => null, setItem() {}, removeItem() {} }, undefined,
       { addEventListener() {}, dispatchEvent() {} }, { addEventListener() {}, getElementById() { return null; } }, testLocation,
       { replaceState: (data, title, path) => { stripped = path; } }
     );
@@ -603,16 +606,19 @@ window.fetch = (url, options) => {
     for (const allow of [false, true]) {
       const old = new Map([['sd.cloud.url', 'https://old-cloud.test/exec'], ['sd.cloud.clientId', 'old-client'], ['sd.cloud.passcode', 'old-pass']]);
       let confirmCount = 0, removedHash = '';
-      const existing = new Function('Config', 'Util', 'localStorage', 'window', 'document', 'location', 'history', storageSource + '\nreturn CloudSync;')(
+      const session = new Map([['sd.session.passcode', 'old-pass']]);
+      const existing = new Function('Config', 'Util', 'localStorage', 'sessionStorage', 'indexedDB', 'window', 'document', 'location', 'history', storageSource + '\nreturn CloudSync;')(
         Config, Util,
         { getItem: k => old.get(k) || null, setItem: (k, v) => old.set(k, v), removeItem: k => old.delete(k) },
+        { getItem: k => session.get(k) || null, setItem: (k, v) => session.set(k, v), removeItem: k => session.delete(k) }, undefined,
         { addEventListener() {}, dispatchEvent() {}, confirm() { confirmCount++; return allow; } },
         { addEventListener() {}, getElementById() { return null; } }, new URL(link),
         { replaceState: (data, title, path) => { removedHash = path; } }
       );
       assert(confirmCount === 1 && removedHash === testLocation.pathname + testLocation.search, 'Existing cloud URL did not prompt or strip the hash');
       assert(existing.url() === (allow ? CloudSync.url() : 'https://old-cloud.test/exec') && existing._onboarding === allow, 'Onboarding ignored confirmation');
-      assert(existing.passcode() === 'old-pass' && (allow || existing.clientId() === 'old-client'), 'Onboarding lost existing credentials');
+      assert(existing.passcode() === (allow ? '' : 'old-pass') && (allow || existing.clientId() === 'old-client'),
+        'Onboarding did not preserve session credentials unless the client changed');
     }
     passed.push('Base64url team onboarding saves settings and immediately strips secrets from hash');
 
@@ -724,6 +730,7 @@ window.fetch = (url, options) => {
     app.renderCloudCard();
     assert(googleRendered && typeof googleCallback === 'function', 'Official Google button was not initialized');
     googleCallback({ credential: token });
+    CloudSync.saveSettings({ passcode: savedPass });
     app.renderCloudAuth();
     assert(CloudSync.identity().email === 'teacher@example.test' && document.querySelector('[data-act="cloudGoogleSignOut"]'), 'Google identity not shown');
     delete window.google;
@@ -1162,42 +1169,26 @@ window.fetch = (url, options) => {
     assert(await CloudSync.importBackup(backupText) === 'full', 'Encrypted backup not detected');
     assert(Config.getException(tz).note === (backupState.studentMeta[tz]?.note || ''), 'Encrypted backup not applied');
     const beforeWrongPass = JSON.stringify(Config.data);
-    CloudSync._set('pass', 'wrong-pass');
+    sessionStorage.setItem(CloudSync.PASS_KEY, 'wrong-pass');
     await rejects(() => CloudSync.importBackup(backupText), 'קוד בית-ספר');
     assert(JSON.stringify(Config.data) === beforeWrongPass, 'Wrong-pass backup modified local data');
-    CloudSync._set('pass', '');
-    await rejects(() => CloudSync.importBackup(backupText), "קובץ הגיבוי מוצפן — יש להזין את קוד בית-הספר למעלה וללחוץ על 'שמירת הגדרות' לפני השחזור.");
+    sessionStorage.removeItem(CloudSync.PASS_KEY);
+    await rejects(() => CloudSync.importBackup(backupText), 'קוד בית ספר');
     assert(JSON.stringify(Config.data) === beforeWrongPass, 'Backup without a passcode modified local data');
-    CloudSync._set('pass', 'test-school-pass');
+    sessionStorage.setItem(CloudSync.PASS_KEY, 'test-school-pass');
     assert(await CloudSync.importBackup(JSON.stringify(backupState)) === 'full', 'Plaintext full backup compatibility lost');
     assert(await CloudSync.importBackup(JSON.stringify(Config.exportObject())) === 'legacy', 'Legacy config compatibility lost');
     const legacyIv = crypto.getRandomValues(new Uint8Array(12));
     const legacyBackup = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: legacyIv }, await CloudSync._key(CloudSync.passcode(), salt, 100000), new TextEncoder().encode(JSON.stringify(backupState)));
     assert(await CloudSync.importBackup(JSON.stringify({ enc: 'aes1', salt: CloudSync._b64(salt), iv: CloudSync._b64(legacyIv), data: CloudSync._b64(legacyBackup) })) === 'full', 'Legacy encrypted backup import failed');
-    CloudSync._set('pass', '');
+    sessionStorage.removeItem(CloudSync.PASS_KEY);
     URL.createObjectURL = blob => { backupBlob = blob; return 'blob:' + location.origin + '/test-backup'; };
     HTMLAnchorElement.prototype.click = () => {};
-    try { await CloudSync.exportBackup(); } finally { URL.createObjectURL = nativeCreate; HTMLAnchorElement.prototype.click = nativeClick; }
-    assert(JSON.parse(await backupBlob.text()).app === 'schoolDashboard', 'No-pass local backup compatibility lost');
-    CloudSync._set('pass', 'test-school-pass');
+    try { await rejects(() => CloudSync.exportBackup(), 'קוד בית ספר'); } finally { URL.createObjectURL = nativeCreate; HTMLAnchorElement.prototype.click = nativeClick; }
+    sessionStorage.setItem(CloudSync.PASS_KEY, 'test-school-pass');
     stopTimer();
     passed.push('Encrypted local backup round trip; wrong-pass safety; aes1/plaintext/config compatibility');
     ui.remove();
-
-    const idbDescriptor = Object.getOwnPropertyDescriptor(window, 'indexedDB');
-    let pendingOpen, lateClosed = false;
-    try {
-      Object.defineProperty(window, 'indexedDB', { configurable: true, value: { open: () => (pendingOpen = {}) } });
-      const opening = Config._openIdb();
-      pendingOpen.onblocked();
-      assert(await opening === null, 'Blocked IndexedDB open did not fail over');
-      pendingOpen.result = { close: () => { lateClosed = true; } };
-      pendingOpen.onsuccess();
-      assert(lateClosed, 'Late IndexedDB connection remained open after fallback');
-    } finally {
-      if (idbDescriptor) Object.defineProperty(window, 'indexedDB', idbDescriptor);
-      else delete window.indexedDB;
-    }
 
     const wipeValues = new Map([
       ['sd.cloud.url', 'https://cloud-sync.test/exec'], ['sd.cloud.token', 'test-token'],
@@ -1220,22 +1211,40 @@ window.fetch = (url, options) => {
       _write: Config._write, _storePut: Config._storePut,
       _storeDelete: async key => { assert(wipeSync._suppress > 0, 'Wipe not suppressed before storage access'); deleted.push(key); wipeSync.markDirty(); }
     };
-    const wipeIdb = { deleteDatabase: name => {
+    const wipeSessionValues = new Map([['sd.session.passcode', 'test-pass'], ['other', 'value']]);
+    const wipeSession = {
+      getItem: key => wipeSessionValues.get(key) || null,
+      setItem: (key, value) => wipeSessionValues.set(key, value),
+      removeItem: key => wipeSessionValues.delete(key),
+      clear: () => wipeSessionValues.clear()
+    };
+    const wipeIdb = { open: () => {
+      const request = {};
+      setTimeout(() => { request.result = { objectStoreNames: { contains: () => false }, close() {} }; request.onsuccess(); }, 0);
+      return request;
+    }, deleteDatabase: name => {
       assert(wipeSync._suppress > 0, 'Wipe not suppressed before storage access');
       deleted.push(name); wipeSync.markDirty();
       const request = {};
       setTimeout(() => deleteFails ? request.onerror() : request.onsuccess(), 0);
       return request;
     } };
-    wipeSync = new Function('Config', 'Util', 'localStorage', 'window', 'document', 'location', 'history', 'fetch', 'indexedDB', storageSource + '\nreturn CloudSync;')(
-      wipeConfig, Util, wipeStorage, { addEventListener() {}, dispatchEvent() {}, google: { accounts: { id: { disableAutoSelect() { autoSelectDisabled = true; } } } } }, { addEventListener() {}, getElementById() { return null; } },
+    wipeSync = new Function('Config', 'Util', 'localStorage', 'sessionStorage', 'window', 'document', 'location', 'history', 'fetch', 'indexedDB', storageSource + '\nreturn CloudSync;')(
+      wipeConfig, Util, wipeStorage, wipeSession, { addEventListener() {}, dispatchEvent() {}, google: { accounts: { id: { disableAutoSelect() { autoSelectDisabled = true; } } } } }, { addEventListener() {}, getElementById() { return null; } },
       { hash: '', reload: () => { reloaded = true; } }, {},
       (url, opts) => {
         requestCount++; startedRequest();
         return new Promise((resolve, reject) => opts.signal.addEventListener('abort', () => { aborted = true; reject(new DOMException('Aborted', 'AbortError')); }));
       }, wipeIdb
     );
+    await wipeSync._migrationReady;
+    wipeSync._legacy = null;
     wipeSync.acceptGoogleCredential(token);
+    wipeSync.keyCache.set('test', {});
+    wipeSync.sealSalt = new Uint8Array(16);
+    wipeSync._work = { 'teacher@example.test': { pins: { '123': { on: true, at: 1 } }, deferred: {} } };
+    wipeConfig._memory = { synthetic: true };
+    wipeConfig.data = { synthetic: true };
     wipeSync.buildState = () => ({ app: 'schoolDashboard' });
     wipeSync.seal = async () => ({ enc: 'aes2', data: 'mock' });
     const activePush = wipeSync.pushCloudState({ force: true }).catch(e => e);
@@ -1246,7 +1255,10 @@ window.fetch = (url, options) => {
     await Promise.all([activePush, queuedPush]);
     await new Promise(resolve => setTimeout(resolve, 30));
     assert(aborted && requestCount === 1 && !timerFired && !writesDuringWipe.length, 'Wipe allowed queued/late writes or uploads');
-    assert(reloaded && autoSelectDisabled && deleted.join() === 'schoolDashboard' && !wipeSync.identity() && wipeValues.size === 2 && wipeValues.get('unrelated') === 'keep' && wipeValues.get('schoolDashboardOther') === 'keep', 'Wipe missed dashboard storage or removed unrelated data');
+    assert(reloaded && autoSelectDisabled && deleted.join() === 'schoolDashboard' && !wipeSync.identity() && wipeSessionValues.size === 0 && wipeValues.size === 2 && wipeValues.get('unrelated') === 'keep' && wipeValues.get('schoolDashboardOther') === 'keep', 'Wipe missed dashboard storage or removed unrelated data');
+    assert(wipeSync.keyCache.size === 0 && wipeSync.sealSalt === null && !wipeSync._engine &&
+      !Object.keys(wipeSync._work).length && !Object.keys(wipeConfig._memory).length &&
+      !wipeConfig.data.synthetic, 'Wipe retained sensitive keys or RAM state');
     assert(!wipeConfig._write('sd.config.v2', {}).ok && !(await wipeConfig._storePut('groupsData', { data: [] })).ok, 'A late file import could repopulate storage after wipe');
     await rejects(() => wipeSync.pushCloudState({ force: true }), 'הסנכרון חסום');
     reloaded = false;
@@ -1445,7 +1457,7 @@ window.fetch = (url, options) => {
 
     const accessUi = document.createElement('div');
     accessUi.innerHTML = `<button id="headerCloudStatus"></button><span id="cloudReadOnly"></span>
-      <div id="cloudAccessDialog" hidden><div id="signInOverlay" tabindex="-1"></div>
+      <div id="cloudAccessDialog" hidden><div id="signInOverlay" tabindex="-1"></div><h1 id="cloudAccessTitle"></h1>
       <span id="cloudAccessMessage"></span><div id="cloudAccessGoogle"></div>
       <button id="cloudAccessRetry"></button>
       <button id="cloudAccessSettings"></button></div>
@@ -1486,6 +1498,13 @@ window.fetch = (url, options) => {
     accessApp.hideMxPop = () => {};
     accessApp.bindEvents();
     accessApp.state.profileTz = tz;
+    accessCloud._offline = true;
+    accessApp.renderCloudAccess();
+    assert(document.getElementById('cloudAccessTitle').textContent === 'אין חיבור לענן' &&
+      !document.getElementById('cloudAccessRetry').hidden &&
+      document.getElementById('signInOverlay').classList.contains('startup-offline') &&
+      !accessApp._cloudWriteReady && accessPulls === 0, 'Offline startup did not show a clean retry screen');
+    accessCloud._offline = false;
     await accessApp.syncCloudAccess();
     assert(!document.getElementById('cloudAccessDialog').hidden && !accessApp._cloudWriteReady, 'Signed-out entry must prompt');
     accessCloud.status = { kind: 'error', error: 'ההתחברות נדחתה' };
@@ -1523,21 +1542,12 @@ window.fetch = (url, options) => {
     assert(!accessApp.canEdit(), 'Changed cloud settings retained edit access');
     await accessApp.syncCloudAccess();
     assert(accessApp.canEdit(), 'Fresh check did not authorize changed settings');
-    const savedIdb = Config._idb, beforeDataset = Config.getDataset('sadinData');
-    let abortedTransaction = false;
-    Config._idb = { transaction() {
-      return {
-        objectStore: () => ({ put: () => ({}) }),
-        abort() { abortedTransaction = true; this.onabort(); }
-      };
-    } };
-    const pendingWrite = Config.setDataset('sadinData', [{ tz, score: 11 }], 'pending.csv');
+    const beforeDataset = Config.getDataset('sadinData');
     accessIdentity = null;
     window.dispatchEvent(new Event('sd:cloud-signedout'));
-    const pendingResult = await pendingWrite;
-    Config._idb = savedIdb;
-    assert(abortedTransaction && !pendingResult.ok && Config.getDataset('sadinData') === beforeDataset,
-      'Sign-out during an IndexedDB write did not abort the pending transaction');
+    const blockedDataset = await Config.setDataset('sadinData', [{ tz, score: 11 }], 'blocked.csv');
+    assert(!blockedDataset.ok && Config.getDataset('sadinData') === beforeDataset,
+      'Signed-out dataset edit mutated RAM state');
     accessIdentity = { email: 'teacher@example.test' };
     await accessApp.syncCloudAccess();
     const afterAllowed = JSON.stringify(Config.data);
@@ -1547,7 +1557,7 @@ window.fetch = (url, options) => {
     accessApp.confirmAction = () => true;
     await accessApp.acts.cloudWipeLocal.call(accessApp);
     assert(wipedFromAccess, 'Local wipe blocked while read-only');
-    accessUi.remove();
+    accessUi.hidden = true;
     passed.push('Read-only sign-in gate, real Config mutation guards, control restoration, failed pull, conflict and local wipe');
 
     results.textContent = passed.map(name => 'PASS ' + name).join('\n') + '\nAll tests passed.';

@@ -181,6 +181,10 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 .google-account-signout:hover { background: #f0f5ff; border-color: #0b57d0; }
 .cloud-status:focus-visible, .sign-in-actions button:focus-visible, .google-account-signout:focus-visible { outline: 2px solid #0b57d0; outline-offset: 2px; }
 .sign-in-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; margin-top: 16px; }
+.startup-offline .sign-in-logo, .startup-offline .sign-in-subtitle,
+.startup-offline .google-button-area, .startup-offline .sign-in-unavailable,
+.startup-offline .sign-in-account, .startup-offline .sign-in-footer,
+.startup-offline #cloudAccessSettings { display: none; }
 .sign-in-actions button { padding: 4px; color: #0b57d0; font-size: 12px; cursor: pointer; }
 .sign-in-actions button:hover { text-decoration: underline; }
 .sign-in-footer { display: flex; align-items: center; justify-content: center; gap: 4px; margin: 24px 0 0; color: #747775; font-size: 12px; }

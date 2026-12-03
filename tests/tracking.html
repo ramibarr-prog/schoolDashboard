@@ -26,7 +26,7 @@ Object.defineProperty(window, 'localStorage', { value: {
   key: index => [...testStorage.keys()][index] ?? null,
   get length() { return testStorage.size; }
 } });
-Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('Use isolated test storage'); } } });
+Object.defineProperty(window, 'indexedDB', { value: undefined });
 </script>
 <script src="../js/config.js"></script>
 <script src="../js/syncMerge.js"></script>
@@ -72,7 +72,7 @@ Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('
     };
     Config.requireEdit = () => null;
     CloudSync.identity = () => ({ email: 'first@example.test' });
-    CloudSync._set('pass', 'synthetic-tracking-pass');
+    sessionStorage.setItem(CloudSync.PASS_KEY, 'synthetic-tracking-pass');
     CloudSync._set('url', 'https://tracking.invalid/exec');
     CloudSync._post = async () => { throw new Error('Unexpected cloud request'); };
     resetTracking();
@@ -89,7 +89,9 @@ Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('
     Tracking.deleteNote(tz, first.notes[0].id);
     assert(!Tracking.notes(tz).length && Tracking.get(tz).notes[0].deletedAt, 'Deletion tombstone missing');
     Tracking.load();
-    assert(!Tracking.notes(tz).length && Tracking.get(tz).notes[0].deletedAt, 'Reload resurrected note');
+    assert(!Tracking.notes(tz).length && !Tracking.get(tz).notes.length && !localStorage.getItem(Tracking.KEY),
+      'Tracking load must start empty without reading or writing localStorage');
+    Tracking.accept({ [tz]: { ...first, notes: [{ id: first.notes[0].id, deletedAt: new Date().toISOString() }] } });
     const noteBefore = clone(Tracking.data);
     Config.requireEdit = () => ({ error: 'read-only' });
     let denied = false;
@@ -97,14 +99,8 @@ Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('
     assert(denied, 'Read-only data-layer mutation allowed');
     same(Tracking.data, noteBefore, 'Denied update mutated data');
     Config.requireEdit = () => null;
-    const originalWrite = Config._write;
-    Config._write = (key, value) => key === Tracking.KEY ? { ok: false, error: 'tracking quota test' } : originalWrite.call(Config, key, value);
-    let quota = false;
-    try { Tracking.setStatus(tz, 'orange'); } catch (e) { quota = e.message === 'tracking quota test'; }
-    Config._write = originalWrite;
-    assert(quota, 'Tracking storage failure did not surface');
-    same(Tracking.data, noteBefore, 'Failed write changed in-memory tracking');
-    passed.push('Manual traffic lights, normalization, author/time, rapid updates, reset, notes, tombstones, reload and read-only guard');
+    assert(localStorage.getItem(Tracking.KEY) === null, 'Tracking persisted to localStorage');
+    passed.push('Manual traffic lights, notes, RAM-only tracking and read-only guard');
 
     const older = { ...first, status: 'red', statusUpdatedAt: '2025-01-01T10:00:00.000Z' };
     const newer = { ...first, status: 'green', statusUpdatedAt: '2025-01-02T10:00:00.000Z',
@@ -474,16 +470,16 @@ Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('
     failing.sadinData.fileName = 'must-roll-back.csv';
     failing.classNicknames = { bad: 'must roll back' };
     failing.tracking = { ...clone(Tracking.data), '555': clone(newer) };
-    const write = Config._write;
-    Config._write = (key, value) => key === Tracking.KEY ? { ok: false, error: 'tracking commit failed' } : write.call(Config, key, value);
+    const accept = Tracking.accept;
+    Tracking.accept = () => { throw new Error('tracking commit failed'); };
     let failed = false;
     try { await CloudSync.applyState(failing); } catch (error) { failed = error.message === 'tracking commit failed'; }
-    Config._write = write;
+    Tracking.accept = accept;
     assert(failed, 'Tracking commit failure was hidden');
     same(Config.getDataset('sadinData'), beforeApply.sadinData, 'Tracking commit failure did not roll back grade cache/dataset');
     same(Config.data.classNicknames, beforeApply.classNicknames, 'Tracking commit failure did not roll back settings');
     same(Tracking.data, { ...failing.tracking, '555': undefined } , 'Tracking commit failure changed staff records');
-    passed.push('Tracking persistence failure rolls back the full snapshot, including dataset cache and settings');
+    passed.push('Tracking apply failure rolls back the full RAM snapshot, including dataset cache and settings');
     document.title = 'PASS — Tracking'; output.textContent = passed.join('\n');
   } catch (error) {
     document.title = 'FAIL — Tracking'; output.textContent = passed.join('\n') + '\n' + (error.stack || error);

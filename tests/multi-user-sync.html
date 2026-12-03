@@ -12,7 +12,7 @@ Object.defineProperty(window, 'localStorage', { value: {
   key: index => [...testStorage.keys()][index] ?? null,
   get length() { return testStorage.size; }
 } });
-Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('isolated'); } } });
+Object.defineProperty(window, 'indexedDB', { value: undefined });
 window.fetch = () => { throw new Error('Outbound network blocked'); };
 </script>
 <script src="../js/config.js"></script>
@@ -192,7 +192,7 @@ window.fetch = () => { throw new Error('Outbound network blocked'); };
       try {
         const source = `<!doctype html><meta charset="utf-8"><script>
           Object.defineProperty(window, 'localStorage', { value: parent.tabFixtureStorage(window) });
-          Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('isolated'); } } });
+          Object.defineProperty(window, 'indexedDB', { value: undefined });
           const NativeChannel = BroadcastChannel;
           window.BroadcastChannel = class extends NativeChannel { constructor() { super(parent.tabFixtureChannel); } };
         <\/script><script src="../js/config.js"><\/script><script src="../js/syncMerge.js"><\/script>
@@ -211,7 +211,7 @@ window.fetch = () => { throw new Error('Outbound network blocked'); };
           await tabs[i].eval('Config.ready');
           tabs[i].eval('Config.requireEdit = () => null');
           clouds[i]._set('url', 'https://test.invalid/exec');
-          clouds[i]._set('pass', 'synthetic-tab-pass');
+          tabs[i].sessionStorage.setItem(clouds[i].PASS_KEY, 'synthetic-tab-pass');
           clouds[i].identity = () => ({ email: 'a@example.test' });
           clouds[i]._post = body => server.request(body);
         }

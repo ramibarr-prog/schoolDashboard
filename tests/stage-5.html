@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Stage 5 migration tests</title>
+<pre id="results">Running...</pre>
+<script>
+const localValues = new Map(), sessionValues = new Map();
+const memoryStorage = map => ({
+  get length() { return map.size; },
+  key: i => [...map.keys()][i] ?? null,
+  getItem: key => map.has(String(key)) ? map.get(String(key)) : null,
+  setItem: (key, value) => map.set(String(key), String(value)),
+  removeItem: key => map.delete(String(key)),
+  clear: () => map.clear()
+});
+Object.defineProperty(window, 'localStorage', { value: memoryStorage(localValues) });
+Object.defineProperty(window, 'sessionStorage', { value: memoryStorage(sessionValues) });
+window.fetch = () => { throw new Error('Outbound network blocked'); };
+</script>
+<script src="../js/config.js"></script>
+<script src="../js/syncMerge.js"></script>
+<script src="../js/tracking.js"></script>
+<script src="../js/storage.js"></script>
+<script src="sync-fakes.js"></script>
+<script>
+(async () => {
+  const output = document.getElementById('results'), passed = [];
+  const assert = (condition, message) => { if (!condition) throw new Error(message); };
+  const rejects = async (fn, message) => {
+    let error;
+    try { await fn(); } catch (e) { error = e; }
+    assert(error && error.message.includes(message), 'Expected error: ' + message);
+  };
+  const exists = async () => (await indexedDB.databases()).some(db => db.name === 'schoolDashboard');
+  const createDb = () => new Promise((resolve, reject) => {
+    const request = indexedDB.open('schoolDashboard', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('datasets');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result, tx = db.transaction('datasets', 'readwrite');
+      tx.objectStore('datasets').put({ data: [], fileName: 'synthetic.csv', uploadedAt: 1 }, 'groupsData');
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    };
+  });
+  const token = 'header.' + btoa(JSON.stringify({ email: 'teacher@example.test', aud: Config.GOOGLE_CLIENT_ID,
+    exp: Math.floor(Date.now() / 1000) + 3600 })) + '.signature';
+  const empty = { status: null, statusUpdatedAt: null, statusUpdatedBy: '', notes: [] };
+  let server;
+  const seed = async dirty => {
+    assert(!await exists(), 'Test database already exists');
+    localValues.clear();
+    localStorage.setItem('sd.cloud.url', 'https://cloud.invalid/exec');
+    localStorage.setItem('sd.config.v2', JSON.stringify({ ...Config.defaults(),
+      classNicknames: { 'יב1': 'כיתה בדיקה' }, mappingProfiles: { grades: { tz: 'id' } } }));
+    localStorage.setItem('sd.cloud.meta', JSON.stringify({ dirty, rev: 0 }));
+    localStorage.setItem('sd.tracking.v1', JSON.stringify({ '123': { ...empty,
+      notes: [{ id: 'legacy-note', text: 'synthetic', author: 'teacher', createdAt: '2025-01-01T00:00:00.000Z' }] } }));
+    localStorage.setItem('schoolDashboard.bagrut.pins.v1', '["123"]');
+    localStorage.setItem('sd.bagrut.deferred.v1', '["456"]');
+    localStorage.setItem('sd.unlisted.test', 'remove');
+    sessionStorage.setItem(CloudSync.PASS_KEY, 'synthetic-pass');
+    Config.mappingProfiles = {};
+    server = new FakeServer(Date.now());
+    CloudSync._post = body => server.request(body);
+    CloudSync._legacy = null;
+    await createDb();
+    await CloudSync._loadLegacy();
+    assert(CloudSync._legacy && CloudSync._legacy.database, 'Legacy database not detected');
+  };
+  const legacyKeysRemain = () => ['sd.config.v2', 'sd.cloud.meta', 'sd.tracking.v1',
+    'schoolDashboard.bagrut.pins.v1', 'sd.bagrut.deferred.v1'].every(key => localStorage.getItem(key) !== null);
+  try {
+    assert(!await exists(), 'Refusing to overwrite an existing database');
+    await CloudSync._migrationReady;
+    CloudSync.acceptGoogleCredential(token);
+    await seed(false);
+    assert(await CloudSync.prepareMigration() === 'done', 'Clean migration did not complete');
+    const work = (await CloudSync.open(server.tracking.payload)).work['teacher@example.test'];
+    assert(work.pins['123'].on && work.deferred['456'].on, 'Legacy work did not reach cloud');
+    assert(JSON.parse(localStorage.getItem(Config.MAPPING_KEY)).grades.tz === 'id', 'Mapping preference missing');
+    assert(!await exists() && !legacyKeysRemain() && localStorage.getItem('sd.unlisted.test') === null,
+      'Clean migration did not clean legacy data and database');
+    const marker = JSON.parse(localStorage.getItem('sd.migration.v1'));
+    assert(marker.doneAt && marker.trackingRev === server.tracking.rev && marker.rev === server.main.rev,
+      'Migration marker has wrong revisions');
+    assert([...localValues.keys()].every(key => LOCAL_PREF_KEYS.has(key)) && sessionStorage.getItem(CloudSync.PASS_KEY),
+      'Non-whitelisted local data remained or session passcode was lost');
+    passed.push('Clean migration moves work and mapping, verifies cloud, deletes database and enforces whitelist');
+
+    await seed(true);
+    assert(await CloudSync.prepareMigration() === 'needs-choice' && legacyKeysRemain(), 'Dirty migration did not wait for choice');
+    const createUrl = URL.createObjectURL, revokeUrl = URL.revokeObjectURL, click = HTMLAnchorElement.prototype.click;
+    let blob;
+    URL.createObjectURL = value => { blob = value; return 'blob:synthetic'; };
+    URL.revokeObjectURL = () => {};
+    HTMLAnchorElement.prototype.click = () => {};
+    try { await CloudSync.exportLegacyBackup(); }
+    finally { URL.createObjectURL = createUrl; URL.revokeObjectURL = revokeUrl; HTMLAnchorElement.prototype.click = click; }
+    const backup = JSON.parse(await blob.text());
+    assert(backup.enc === 'aes2' && (await CloudSync.open(backup)).app === 'schoolDashboardLegacyBundle',
+      'Legacy backup was not encrypted');
+    assert(await CloudSync.migrateLegacy() === 'done' && server.main.rev > 0 && server.tracking.rev > 0,
+      'Dirty migration did not upload both streams');
+    assert(!await exists() && !legacyKeysRemain(), 'Dirty migration did not clean after verification');
+    passed.push('Dirty migration waits, exports encrypted legacy backup and verifies both streams before cleanup');
+
+    await seed(true);
+    server.hooks.push = () => { throw new Error('synthetic push failure'); };
+    await rejects(() => CloudSync.migrateLegacy(), 'synthetic push failure');
+    assert(legacyKeysRemain() && await exists(), 'Push failure removed legacy data');
+    delete server.hooks.push;
+    server.hooks.pullTracking = () => { if (server.tracking.rev) throw new Error('synthetic verification failure'); };
+    await rejects(() => CloudSync.migrateLegacy(), 'synthetic verification failure');
+    assert(legacyKeysRemain() && await exists(), 'Verification failure removed legacy data');
+    delete server.hooks.pullTracking;
+    const held = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('schoolDashboard');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      await rejects(() => CloudSync.migrateLegacy(), 'סגרו לשוניות');
+      assert(legacyKeysRemain(), 'Blocked deletion removed legacy localStorage keys');
+    } finally { held.close(); }
+    const deadline = Date.now() + 5000;
+    while (await exists()) {
+      assert(Date.now() < deadline, 'Blocked database deletion did not finish after closing the connection');
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert(legacyKeysRemain(), 'Late database deletion removed legacy keys');
+    passed.push('Push, verification and blocked database deletion retain all legacy localStorage keys');
+
+    CloudSync._legacy = null;
+    sessionStorage.removeItem(CloudSync.PASS_KEY);
+    await rejects(() => CloudSync.exportBackup(), 'קוד בית ספר');
+    await rejects(() => CloudSync.importBackup('{}'), 'קוד בית ספר');
+    sessionStorage.setItem(CloudSync.PASS_KEY, 'synthetic-pass');
+    const ciphertext = await CloudSync.seal({ synthetic: true });
+    assert(ciphertext.enc === 'aes2' && !JSON.stringify(ciphertext).includes('synthetic'), 'Backup encryption exposed plaintext');
+    passed.push('Backup export and import require a session passcode and encryption');
+
+    let disabled = 0;
+    window.google = { accounts: { id: { disableAutoSelect() { disabled++; } } } };
+    CloudSync.markDirty();
+    CloudSync._expireGoogle();
+    assert(!disabled && !CloudSync.identity() && CloudSync.hasUnpublished() &&
+      sessionStorage.getItem(CloudSync.PASS_KEY) && CloudSync.status.kind === 'auth', 'Expiry lost RAM edits or disabled auto-select');
+    CloudSync.acceptGoogleCredential(token);
+    assert(CloudSync.hasUnpublished(), 'Sign-in discarded pending edits');
+    delete window.google;
+    passed.push('Token expiry keeps pending RAM edits and does not disable auto-select');
+
+    output.textContent = passed.join('\n');
+    document.title = `PASS — Stage 5 (${passed.length})`;
+  } catch (error) {
+    output.textContent = passed.join('\n') + '\nFAIL: ' + (error.stack || error);
+    document.title = 'FAIL — Stage 5';
+    console.error(error);
+  } finally { CloudSync._clearPushTimers(); CloudSync._clearRetry(); }
+})();
+</script>
+</html>

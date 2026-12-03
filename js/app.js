@@ -79,6 +79,8 @@ const App = {
   busy: false,
   _timer: null,
   _cloudWriteReady: false,
+  _migrationPreparing: false,
+  _legacyPassPrefilled: false,
 
   canEdit() {
     const cloud = this.cloudService();
@@ -101,6 +103,11 @@ const App = {
   renderCloudAccess() {
     const cloud = this.cloudService(), identity = cloud.identity();
     if (!identity) this.clearCloudPassInput();
+    const startupOffline = !cloud._ready && (cloud._offline || navigator.onLine === false);
+    const title = $('cloudAccessTitle');
+    if (title) title.textContent = startupOffline ? 'אין חיבור לענן' : 'כניסה ללוח הבקרה הפדגוגי';
+    const overlay = $('signInOverlay');
+    if (overlay) overlay.classList.toggle('startup-offline', startupOffline);
     const status = $('headerCloudStatus');
     if (status) {
       const kind = cloud.status.kind, pending = cloud.hasUnpublished();
@@ -128,16 +135,20 @@ const App = {
         cloud.status.kind === 'auth' ? 'מצב צפייה בלבד — נדרשת התחברות מחדש' : 'מצב צפייה בלבד — נדרשת פעולה לשמירה';
     }
     const message = $('cloudAccessMessage');
-    if (message) message.textContent = !identity ? (cloud.status.error || 'יש להתחבר עם Google כדי לערוך ולסנכרן.') :
+    if (message) message.textContent = startupOffline ? 'בדקו את החיבור ונסו שוב.' : !identity ? (cloud.status.error || 'יש להתחבר עם Google כדי לערוך ולסנכרן.') :
       cloud.status.kind === 'conflict' ? 'יש לפתור את ההתנגשות בהגדרות הענן לפני עריכה.' :
       !cloud.url() ? 'יש להגדיר כתובת ענן בהגדרות.' : !cloud.passcode() ? 'יש להזין את קוד בית הספר כדי להמשיך.' :
       cloud.status.kind === 'error' ? (cloud.status.error || cloud.status.text) :
       cloud.status.kind === 'offline' ? 'אין חיבור לענן. אפשר לנסות שוב כשהחיבור יחזור.' :
       cloud.status.kind === 'saving' ? 'מסנכרן את הנתונים...' : 'יש לבדוק עדכניות לפני עריכה.';
     const passForm = $('cloudAccessPassForm'), account = $('cloudAccessAccount');
-    const needsPass = !!identity && !!cloud.url() && cloud.status.kind !== 'conflict' &&
+    const needsPass = !startupOffline && !!identity && !!cloud.url() && cloud.status.kind !== 'conflict' &&
       (!cloud.passcode() || (cloud.status.kind === 'error' && cloud.status.error === CLOUD_DECRYPT_ERROR));
     if (passForm) passForm.hidden = !needsPass;
+    if (needsPass && cloud._legacy && !this._legacyPassPrefilled) {
+      const oldPass = cloud._legacy.raw['sd.cloud.passcode'];
+      if (oldPass) { $('cloudAccessPass').value = oldPass; this._legacyPassPrefilled = true; }
+    }
     if (account) {
       account.hidden = !identity;
       account.textContent = identity ? `מחובר עם ${identity.email}` : '';
@@ -192,7 +203,8 @@ const App = {
     }
     submit.disabled = true;
     try {
-      cloud.saveSettings({ passcode: input.value });
+      if (cloud._legacy) cloud.setMigrationPasscode(input.value);
+      else cloud.saveSettings({ passcode: input.value });
       this.clearCloudPassInput();
       await this.syncCloudAccess();
     } catch (e) {
@@ -215,8 +227,43 @@ const App = {
 
   async syncCloudAccess({ push = false } = {}) {
     const cloud = this.cloudService();
+    try { await cloud._migrationReady; }
+    catch (error) {
+      console.error('cloud migration detection', error);
+      this.openCloudAccess();
+      $('cloudAccessMessage').textContent = `לא ניתן לבדוק נתונים מקומיים: ${error.message}`;
+      return;
+    }
     this.renderCloudAccess();
     if (!cloud.identity() || !cloud.url() || !cloud.passcode()) { this.openCloudAccess(); return; }
+    if (cloud._legacy) {
+      if (this._migrationPreparing || cloud._migrationRunning) return;
+      this._migrationPreparing = true;
+      try {
+        const result = await cloud.prepareMigration();
+        if (result === 'needs-choice') {
+          $('cloudAccessDialog').hidden = true;
+          this.showMigrationDialog();
+          return;
+        }
+        if (result === 'conflict') {
+          $('cloudAccessDialog').hidden = true;
+          this.openCloudConflict();
+          return;
+        }
+      } catch (error) {
+        console.error('cloud migration', error);
+        if (error.message === CLOUD_DECRYPT_ERROR) {
+          cloud.setMigrationPasscode('');
+          this.openCloudAccess();
+          $('cloudAccessMessage').textContent = error.message;
+          return;
+        }
+        $('cloudAccessDialog').hidden = true;
+        this.showMigrationDialog(error);
+        return;
+      } finally { this._migrationPreparing = false; }
+    }
     if (cloud.status.kind === 'conflict') {
       this.openCloudConflict();
       return 'kept-local';
@@ -233,6 +280,36 @@ const App = {
     }
     this.renderCloudAccess();
     return result;
+  },
+
+  showMigrationDialog(error) {
+    const dialog = $('cloudMigration');
+    $('cloudMigrationMessage').textContent = error ?
+      `המעבר לענן לא הושלם. הנתונים המקומיים נשמרו במחשב ולא נמחקו. ${error.message}` :
+      'אפשר להוריד גיבוי מוצפן ולהעלות את הנתונים לענן.';
+    $('cloudMigrationUpload').textContent = error ? 'נסה שוב' : 'העלה ומזג לענן';
+    dialog.hidden = false;
+    dialog.querySelector('[role="dialog"]').focus();
+  },
+  async runMigration(choice) {
+    const cloud = this.cloudService(), button = $('cloudMigrationUpload');
+    if (cloud._migrationRunning) return;
+    button.disabled = true;
+    try {
+      const result = await cloud.migrateLegacy(choice);
+      if (result === 'conflict') {
+        $('cloudMigration').hidden = true;
+        this.openCloudConflict();
+      } else {
+        $('cloudMigration').hidden = true;
+        $('cloudConflict').hidden = true;
+        await this.syncCloudAccess();
+      }
+    } catch (error) {
+      console.error('cloud migration', error);
+      $('cloudConflict').hidden = true;
+      this.showMigrationDialog(error);
+    } finally { button.disabled = false; }
   },
 
   /* ------------------------------------------------------------------
@@ -297,6 +374,10 @@ const App = {
     window.addEventListener('sd:cloud-rebased', () => {
       TrackingView.preserve($('mainContent'), () => this.afterDataChange());
     });
+    window.addEventListener('sd:cloud-work', () => {
+      this.dirty.add('bagrut');
+      if (this.state.tab === 'bagrut') this.renderTab('bagrut');
+    });
     window.addEventListener('sd:cloud-auth', async () => {
       this.renderSync();
       this.renderCloudAuth();
@@ -322,6 +403,12 @@ const App = {
     window.addEventListener('sd:cloud-conflict', () => {
       this.renderCloudAccess();
       this.openCloudConflict();
+    });
+    window.addEventListener('sd:migration-blocked', () => {
+      this.showMigrationDialog(new Error('סגרו לשוניות אחרות ונסו שוב.'));
+    });
+    window.addEventListener('online', () => {
+      if (!this.cloudService()._ready) this.syncCloudAccess().catch(error => console.error('cloud reconnect', error));
     });
     Store.refresh();
     SignalEngine.invalidate();
@@ -1306,6 +1393,13 @@ const App = {
     on('headerCloudStatus', 'mouseenter', () => this.renderCloudAccess());
     on('cloudFatalClose', 'click', () => { $('cloudFatal').hidden = true; });
     on('cloudAccessRetry', 'click', () => this.syncCloudAccess());
+    on('cloudMigrationUpload', 'click', () => this.runMigration());
+    on('cloudMigrationBackup', 'click', () => {
+      this.cloudService().exportLegacyBackup().catch(error => {
+        console.error('legacy backup', error);
+        this.showMigrationDialog(error);
+      });
+    });
     on('cloudAccessPassForm', 'submit', e => { e.preventDefault(); this.submitCloudPass(); });
     on('cloudAccessPassToggle', 'click', () => {
       const input = $('cloudAccessPass'), button = $('cloudAccessPassToggle');
@@ -1626,8 +1720,14 @@ const App = {
     },
     cloudSave(...args) { return RulesView.cloudSave.apply(this, args); },
     cloudPull(...args) { return RulesView.cloudPull.apply(this, args); },
-    cloudResolveRemote(...args) { return RulesView.cloudResolveRemote.apply(this, args); },
-    cloudResolveLocal(...args) { return RulesView.cloudResolveLocal.apply(this, args); },
+    cloudResolveRemote(...args) {
+      if (this.cloudService()._legacy) return this.runMigration('remote');
+      return RulesView.cloudResolveRemote.apply(this, args);
+    },
+    cloudResolveLocal(...args) {
+      if (this.cloudService()._legacy) return this.runMigration('local');
+      return RulesView.cloudResolveLocal.apply(this, args);
+    },
     cloudJoinLink(...args) { return RulesView.cloudJoinLink.apply(this, args); },
     cloudTeamLoad(...args) { return RulesView.cloudTeamLoad.apply(this, args); },
     cloudTeamAdd(...args) { return RulesView.cloudTeamAdd.apply(this, args); },
@@ -1641,11 +1741,15 @@ const App = {
       this.renderAccommodationsResults();
     },
     accomMode(el) { this.state.accomReport.mode = el.dataset.value; this.renderAccommodations(); },
+    accomRefresh() { Accommodations.refresh().catch(e => this.toast(e.message, 'error')); },
     accomPrintReport() { AccommodationsView.printReport.call(this); },
     accomPrintProfile(el) { AccommodationsView.printProfile.call(this, el); },
     profileSection(el) { this.state.profileSection = el.dataset.section; this.dirty.add('profile'); this.renderTab('profile'); },
     cloudGoogleSignOut(...args) { return RulesView.cloudGoogleSignOut.apply(this, args); },
-    backupExport(...args) { return RulesView.backupExport.apply(this, args); },
+    backupExport(...args) {
+      if (!this.cloudService()._legacy) return RulesView.backupExport.apply(this, args);
+      return this.cloudService().exportLegacyBackup().catch(error => this.toast(error.message, 'error'));
+    },
     cloudWipeLocal(...args) { return RulesView.cloudWipeLocal.apply(this, args); },
     calibAdd(...args) { return RulesView.calibAdd.apply(this, args); },
     calibAssign(...args) { return RulesView.calibAssign.apply(this, args); },

@@ -304,17 +304,27 @@ const Config = {
   _sessionClosing: false,
   _cache: {},
   _staleDismissed: {},
+  _memory: {},
+  mappingProfiles: {},
+  MAPPING_KEY: 'sd.prefs.mappingProfiles.v1',
 
   /* ---------- אחסון בטוח ---------- */
   _read(key) {
     try {
-      const raw = localStorage.getItem(key);
-      return raw ? JSON.parse(raw) : null;
+      if (key === this.MAPPING_KEY || key === 'sd.tracking.columns.v1') {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : null;
+      }
+      return this._memory[key] ?? null;
     } catch (e) { return null; }
   },
   _write(key, value) {
     if (this._sessionClosing) return { ok: false, error: 'ההפעלה המקומית נסגרת; לא ניתן לשמור נתונים.' };
-    try { localStorage.setItem(key, JSON.stringify(value)); return { ok: true }; }
+    try {
+      if (key === this.MAPPING_KEY || key === 'sd.tracking.columns.v1') localStorage.setItem(key, JSON.stringify(value));
+      else this._memory[key] = value;
+      return { ok: true };
+    }
     catch (e) {
       const quota = e && (e.name === 'QuotaExceededError' || e.code === 22);
       return { ok: false, error: quota ? 'נפח האחסון בדפדפן מלא. יש לנקות נתונים ישנים או לטעון קובץ קטן יותר.' : `שמירה נכשלה: ${e.message}` };
@@ -329,7 +339,7 @@ const Config = {
   /* ---------- טעינה ושמירה ---------- */
   defaults() {
     return {
-      version: 2, classNicknames: {}, specialEdClasses: {}, mappingProfiles: {}, accommodationClusters: {},
+      version: 2, classNicknames: {}, specialEdClasses: {}, accommodationClusters: {},
       cohortProfiles: defaultCohortProfiles(defaultBagrutRules()), gradeCohortMap: defaultGradeCohortMap(),
       traineeExceptions: {}, rosterOverrides: {}, rosterMismatchDismissed: {},
       ghostClasses: {}, classReviews: {}
@@ -367,7 +377,6 @@ const Config = {
       d.classNicknames = stored.classNicknames && typeof stored.classNicknames === 'object' ? stored.classNicknames : {};
       d.specialEdClasses = stored.specialEdClasses && typeof stored.specialEdClasses === 'object' ? stored.specialEdClasses : {};
       d.accommodationClusters = this.normalizeAccommodationClusters(stored.accommodationClusters);
-      d.mappingProfiles = stored.mappingProfiles && typeof stored.mappingProfiles === 'object' ? stored.mappingProfiles : {};
       d.traineeExceptions = stored.traineeExceptions && typeof stored.traineeExceptions === 'object' ? stored.traineeExceptions : {};
       d.rosterOverrides = stored.rosterOverrides && typeof stored.rosterOverrides === 'object' ? stored.rosterOverrides : {};
       d.rosterMismatchDismissed = stored.rosterMismatchDismissed && typeof stored.rosterMismatchDismissed === 'object' ? stored.rosterMismatchDismissed : {};
@@ -379,6 +388,7 @@ const Config = {
       d.gradeCohortMap = cohorts.map;
     }
     this.data = d;
+    this.mappingProfiles = this._read(this.MAPPING_KEY) || {};
     this._activeCohort = d.gradeCohortMap['12'];
     this._rulesOverride = null;
     this._syncQuestionnaires();
@@ -408,7 +418,7 @@ const Config = {
     this.setRosterCleared(false);
     /* איפוס מלא: גם רשימת ההתעלמות המצטברת מחניכי חטיבה מתאפסת */
     this._ignoredCache = new Set();
-    try { localStorage.removeItem(this.KEYS.ignoredIds); } catch (e) { /* noop */ }
+    delete this._memory[this.KEYS.ignoredIds];
     const e = this.getRosterEntry();
     if (e) { e.ignoredIds = []; this._write(this.KEYS.masterRoster, e); }
     if (opts.silent) return;
@@ -417,10 +427,10 @@ const Config = {
   },
 
   /** המשתמש מחק את המצבת במכוון: לא טוענים נתוני דמו אוטומטית עד לטעינת מצבת חדשה או איפוס */
-  isRosterCleared() { return localStorage.getItem(this.KEYS.rosterCleared) === '1'; },
+  isRosterCleared() { return this._memory[this.KEYS.rosterCleared] === true; },
   setRosterCleared(v) {
     const denied = this.requireEdit(); if (denied) return denied;
-    try { if (v) localStorage.setItem(this.KEYS.rosterCleared, '1'); else localStorage.removeItem(this.KEYS.rosterCleared); } catch (e) { /* noop */ }
+    this._memory[this.KEYS.rosterCleared] = !!v;
   },
 
   /* ---------- מצבת חניכים עליונה (מקור אמת) ---------- */
@@ -892,12 +902,12 @@ const Config = {
   },
   clearRoster() {
     const denied = this.requireEdit(); if (denied) return denied;
-    localStorage.removeItem(this.KEYS.masterRoster);
+    delete this._memory[this.KEYS.masterRoster];
     delete this._cache.masterRoster;
     this.emit('roster-changed');
   },
 
-  /* ---------- קובצי משנה + עדכניות (IndexedDB, עם גיבוי ל-localStorage) ---------- */
+  /* ---------- קובצי משנה + עדכניות בזיכרון ---------- */
   _idb: null,
   ready: null,
 
@@ -939,22 +949,16 @@ const Config = {
   },
 
   async _storeGet(key) {
-    if (this._idb) { try { return await this._idbRun('readonly', s => s.get(key)); } catch (e) { return null; } }
     return this._read(this.KEYS[key]);
   },
   async _storePut(key, entry, userEdit = false) {
     if (this._sessionClosing) return { ok: false, error: 'ההפעלה המקומית נסגרת; לא ניתן לשמור נתונים.' };
     if (userEdit) { const denied = this.requireEdit(); if (denied) return denied; }
-    if (this._idb) {
-      try { await this._idbRun('readwrite', s => s.put(entry, key), userEdit); this._purgeLegacyCopy(key); return { ok: true }; }
-      catch (e) { return { ok: false, error: `שמירה נכשלה: ${e && e.message ? e.message : 'שגיאת אחסון'}` }; }
-    }
     return this._write(this.KEYS[key], entry);
   },
   async _storeDelete(key, userEdit = false) {
     if (userEdit) { const denied = this.requireEdit(); if (denied) throw new Error(denied.error); }
-    if (this._idb) await this._idbRun('readwrite', s => s.delete(key), userEdit);
-    localStorage.removeItem(this.KEYS[key]);
+    delete this._memory[this.KEYS[key]];
   },
 
   /** הסרת עותקים ישנים (לפני המעבר ל-IndexedDB) מ-localStorage, כדי שלא יצרכו את מכסת ה-5MB */
@@ -964,23 +968,6 @@ const Config = {
 
   /** טוען את קובצי המשנה השמורים לזיכרון. יש להמתין ל-Config.ready לפני קריאה ראשונה */
   async initStorage() {
-    this._idb = await this._openIdb();
-    for (const key of this.DATASET_KEYS) {
-      let e = await this._storeGet(key);
-      if (this._idb) {
-        if (e) this._purgeLegacyCopy(key);
-        else {
-          /* מיגרציה: עותק ישן ב-localStorage עובר ל-IndexedDB ונמחק משם רק לאחר שמירה מוצלחת */
-          const legacy = this._read(this.KEYS[key]);
-          if (legacy && Array.isArray(legacy.data)) {
-            e = legacy;
-            if ((await this._storePut(key, legacy)).ok) this._purgeLegacyCopy(key);
-          }
-        }
-      }
-      this._cache[key] = e && Array.isArray(e.data) ? e : null;
-    }
-    await this.scrubDatasets();
     return this;
   },
 
@@ -1140,10 +1127,12 @@ const Config = {
   },
 
   /* ---------- פרופילי מיפוי עמודות ---------- */
-  getMapping(type) { return this.data.mappingProfiles[type] || null; },
+  getMapping(type) { return this.mappingProfiles[type] || null; },
   setMapping(type, mapping) {
-    const denied = this.requireEdit(); if (denied) return denied;
-    this.data.mappingProfiles[type] = mapping; return this.save({ localOnly: true });
+    const next = { ...this.mappingProfiles, [type]: mapping };
+    const result = this._write(this.MAPPING_KEY, next);
+    if (result.ok) this.mappingProfiles = next;
+    return result;
   },
 
   /* ---------- כינויי כיתות, כיתות רפאים וסימון בדיקה ---------- */
@@ -1861,7 +1850,7 @@ const Config = {
   exportObject() {
     return {
       app: 'schoolDashboard', version: 2, exportedAt: new Date().toISOString(),
-      classNicknames: this.data.classNicknames, specialEdClasses: this.data.specialEdClasses, mappingProfiles: this.data.mappingProfiles,
+      classNicknames: this.data.classNicknames, specialEdClasses: this.data.specialEdClasses, mappingProfiles: this.mappingProfiles,
       accommodationClusters: this.data.accommodationClusters,
       cohortProfiles: this.data.cohortProfiles, gradeCohortMap: this.data.gradeCohortMap,
       /* שדה תאימות לגרסאות קודמות: כללי מחזור י"ב */
@@ -1902,7 +1891,11 @@ const Config = {
     if (obj.classNicknames && typeof obj.classNicknames === 'object') d.classNicknames = obj.classNicknames;
     if (obj.specialEdClasses && typeof obj.specialEdClasses === 'object') d.specialEdClasses = obj.specialEdClasses;
     if (obj.accommodationClusters !== undefined) d.accommodationClusters = this.normalizeAccommodationClusters(obj.accommodationClusters);
-    if (obj.mappingProfiles && typeof obj.mappingProfiles === 'object') d.mappingProfiles = obj.mappingProfiles;
+    if (obj.mappingProfiles && typeof obj.mappingProfiles === 'object') {
+      const saved = this._write(this.MAPPING_KEY, obj.mappingProfiles);
+      if (!saved.ok) throw new Error(saved.error);
+      this.mappingProfiles = obj.mappingProfiles;
+    }
     if (obj.traineeExceptions && typeof obj.traineeExceptions === 'object') {
       /* מפתחות החריגים מנורמלים (ריפוד ל-9 ספרות), גם אם הקובץ נערך ידנית */
       const exceptions = {};

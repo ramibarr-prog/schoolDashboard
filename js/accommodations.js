@@ -79,42 +79,10 @@
           if (!same()) return;
           this.state = { configured: result.configured, rows: result.rows.map(normalize).filter(row => row.id),
             updatedAt: result.updatedAt, error: '', stale: false, loading: false };
-          try {
-            if (result.configured) {
-              const cache = await cloud.seal({ app: 'schoolDashboardAccommodations', url: cloud.url(), email: identity.email.toLowerCase(), result });
-              if (!same()) return;
-              await cloud._enqueue(async () => {
-                if (!same()) return;
-                const saved = await Config._storePut('accommodationsCache', cache);
-                if (!saved.ok) throw new Error(saved.error);
-              });
-            } else await cloud._enqueue(async () => {
-              if (same()) await Config._storeDelete('accommodationsCache');
-            });
-          } catch (cacheError) {
-            if (!same()) return;
-            this.state.error = `שמירת מטמון ההתאמות נכשלה: ${cacheError.message}`;
-          }
         } catch (e) {
           if (!same()) return;
-          if (e.code === 'forbidden') {
-            this.state = { configured: false, rows: [], updatedAt: null, error: e.message, stale: false, loading: false };
-            return;
-          }
-          let cached = null;
-          try {
-            const envelope = await Config._storeGet('accommodationsCache');
-            if (envelope) {
-              const data = await cloud.open(envelope);
-              if (data.app === 'schoolDashboardAccommodations' && data.url === cloud.url() &&
-                  data.email === identity.email.toLowerCase() && data.result && Array.isArray(data.result.rows)) cached = data.result;
-            }
-          } catch (cacheError) { console.warn('קריאת מטמון ההתאמות נכשלה', cacheError); }
-          if (!same()) return;
-          this.state = { configured: !!cached || this.state.configured,
-            rows: cached ? cached.rows.map(normalize).filter(row => row.id) : this.state.rows,
-            updatedAt: cached ? cached.updatedAt : this.state.updatedAt,
-            error: e.message || 'טעינת ההתאמות נכשלה', stale: !!cached || this.state.rows.length > 0, loading: false };
+          this.state = { configured: false, rows: [], updatedAt: null,
+            error: e.message || 'טעינת ההתאמות נכשלה', stale: false, loading: false };
         } finally {
           if (same()) this.notify();
         }

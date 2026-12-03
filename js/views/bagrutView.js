@@ -45,8 +45,6 @@
     </details>`;
   }
 
-  const PINS_KEY = 'schoolDashboard.bagrut.pins.v1';
-  const DEFERRED_KEY = 'sd.bagrut.deferred.v1';
   const WIDTHS_KEY = 'schoolDashboard.bagrut.colWidths.v1';
   const WORK_SPLIT_KEY = 'schoolDashboard.bagrut.workSplit.v1';
   const WORK_SPLIT_DEFAULT = 42, WORK_SPLIT_MIN = 24, WORK_SPLIT_MAX = 72;
@@ -54,8 +52,6 @@
     list: [['name', 'חניך', 150], ['class', 'כיתה', 85], ['issues', 'מה חוסם או דורש בדיקה', 240], ['order', 'סדר ברשימה', 135]],
     subjects: [['subject', 'מקצוע', 140], ['exams', 'תוצאות שאלונים', 180], ['status', 'סטטוס נוכחי', 135], ['target', 'ציון נדרש ב-30%', 165], ['details', 'פרטי חישוב', 110]]
   };
-  let pinsCache = null;
-  let deferredCache = null;
   let widthsCache = null;
   let workSplitCache = null;
   function loadWorkSplit() {
@@ -231,28 +227,14 @@
     saveWorkSplit();
   });
   function loadPins() {
-    if (pinsCache) return pinsCache;
-    pinsCache = new Set();
-    try {
-      const saved = JSON.parse(window.localStorage.getItem(PINS_KEY) || '[]');
-      if (Array.isArray(saved)) saved.forEach(tz => pinsCache.add(String(tz)));
-    } catch (e) { /* אחסון חסום או נתון פגום: ממשיכים בלי סיכות שמורות */ }
-    return pinsCache;
-  }
-  function savePins() {
-    try { window.localStorage.setItem(PINS_KEY, JSON.stringify([...loadPins()])); } catch (e) { /* האחסון לא זמין: הסיכות תקפות לסשן הנוכחי */ }
+    return loadWork('pins');
   }
   function loadDeferred() {
-    if (deferredCache) return deferredCache;
-    try {
-      const saved = JSON.parse(window.localStorage.getItem(DEFERRED_KEY) || '[]');
-      if (!Array.isArray(saved)) throw new Error('רשימת החניכים שהורדו אינה תקינה');
-      deferredCache = new Set(saved.map(String));
-      return deferredCache;
-    } catch (e) {
-      console.error('טעינת חניכים שהורדו נכשלה', e);
-      throw e;
-    }
+    return loadWork('deferred');
+  }
+  function loadWork(field) {
+    if (!CloudSync.identity()) return new Set();
+    return new Set(Object.entries(CloudSync.getWork()[field]).filter(([, value]) => value.on).map(([id]) => Util.normId(id)));
   }
 
   function hideBreakdownTooltip() {
@@ -599,16 +581,13 @@
     if (!this.requireEdit()) return;
     if (el.dataset.defer === 'true') {
       const deferred = loadDeferred(), tz = el.dataset.tz, wasDeferred = deferred.has(tz);
-      const next = new Set(deferred);
-      if (wasDeferred) next.delete(tz); else next.add(tz);
       try {
-        window.localStorage.setItem(DEFERRED_KEY, JSON.stringify([...next]));
+        CloudSync.setWork('deferred', tz, !wasDeferred);
       } catch (e) {
         console.error('שמירת חניכים שהורדו נכשלה', e);
         this.toast('לא ניתן לשמור את השינוי בסדר החניכים.', 'error');
         return;
       }
-      deferredCache = next;
       if (!wasDeferred && this.state.bagrut.workTz === tz) {
         const ids = this._bagrutWorkIds || [], index = ids.indexOf(tz);
         this.state.bagrut.workTz = ids[index + 1] || ids[index - 1] || '';
@@ -617,8 +596,8 @@
       return;
     }
     const pins = loadPins(), tz = el.dataset.tz;
-    if (pins.has(tz)) pins.delete(tz); else pins.add(tz);
-    savePins();
+    try { CloudSync.setWork('pins', tz, !pins.has(tz)); }
+    catch (e) { console.error('שמירת מעקב צמוד נכשלה', e); this.toast(e.message, 'error'); return; }
     this.dirty.add('bagrut'); this.renderTab('bagrut');
   },
 

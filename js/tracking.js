@@ -64,8 +64,7 @@
   window.Tracking = {
     KEY, idKey, normalize, mergeTracking, data: {}, error: '',
     load() {
-      const raw = localStorage.getItem(KEY);
-      this.data = raw ? normalize(JSON.parse(raw)) : {};
+      this.data = {};
       this.error = '';
     },
     get(tz) { return this.data[idKey(tz)] || empty(); },
@@ -78,11 +77,8 @@
     },
     accept(data) {
       if (this.error) throw new Error(this.error);
-      const saved = localStorage.getItem(KEY);
-      const next = mergeTracking(data, saved ? normalize(JSON.parse(saved)) : {});
+      const next = mergeTracking(this.data, data);
       if (JSON.stringify(next) === JSON.stringify(this.data)) return;
-      const result = Config._write(KEY, next);
-      if (!result.ok) throw new Error(result.error);
       this.data = next;
       window.dispatchEvent(new CustomEvent('sd:tracking'));
     },
@@ -97,8 +93,6 @@
       if (this.error) throw new Error(this.error);
       const id = idKey(tz);
       if (!id) throw new Error('חסר מזהה חניך למעקב');
-      const saved = localStorage.getItem(KEY);
-      this.data = mergeTracking(this.data, saved ? normalize(JSON.parse(saved)) : {});
       const next = change(Util.clone(this.get(id)), this.author());
       this.accept({ ...this.data, [id]: next });
       CloudSync.markDirty({ tracking: true });
@@ -130,14 +124,4 @@
     Tracking.error = 'טעינת המעקב המקומי נכשלה. אין לערוך עד לשחזור הנתונים.';
     console.error('tracking load', error);
   }
-  window.addEventListener('storage', event => {
-    if (event.key !== KEY || event.newValue === null) return;
-    try {
-      Tracking.accept(mergeTracking(Tracking.data, normalize(JSON.parse(event.newValue))));
-    } catch (error) {
-      Tracking.error = 'עדכון המעקב מלשונית אחרת נכשל. יש לרענן ולבדוק את הנתונים לפני עריכה.';
-      console.error('tracking storage', error);
-      window.dispatchEvent(new CustomEvent('sd:tracking'));
-    }
-  });
 })();
