@@ -2077,6 +2077,7 @@ table.grid tbody tr:hover { background: #F7F4EC; }
 .tracking-note p { white-space:pre-wrap; overflow-wrap:anywhere; font-size:.9rem; }
 .tracking-delete { position:absolute; left:0; top:.4rem; color:#826d65; font-size:.7rem; }
 .tracking-notes-wide summary, .tracking-unmatched summary { cursor:pointer; font-size:.8rem; color:#64756c; }
+.tracking-history { margin-bottom:.35rem; }
 .tracking-sheet-open .tracking-table { width:max(100%, calc(var(--tracking-fixed-width) + var(--tracking-grade-count) * 160px)); }
 .tracking-sheet-open .tracking-column-head { white-space:normal; }
 .tracking-sheet-open .tracking-pin { position:sticky; background:#fff; z-index:2; }

@@ -62,7 +62,13 @@
       this.error = '';
     },
     get(tz) { return this.data[idKey(tz)] || empty(); },
-    notes(tz) { return this.get(tz).notes.filter(note => !note.deletedAt); },
+    notes(tz) {
+      return this.get(tz).notes
+        .filter(note => !note.deletedAt)
+        .map((note, index) => ({ note, index }))
+        .sort((a, b) => (Date.parse(a.note.createdAt) - Date.parse(b.note.createdAt)) || (a.index - b.index))
+        .map(item => item.note);
+    },
     accept(data) {
       if (this.error) throw new Error(this.error);
       const saved = localStorage.getItem(KEY);
@@ -97,8 +103,12 @@
     },
     addNote(tz, text) {
       if (typeof text !== 'string' || !text.trim() || text.trim().length > 2000) throw new Error('יש להזין עדכון באורך 1–2000 תווים');
-      this.update(tz, (record, author) => ({ ...record, notes: [...record.notes,
-        { id: crypto.randomUUID(), text: text.trim(), author, createdAt: new Date().toISOString() }] }));
+      this.update(tz, (record, author) => {
+        const lastMs = record.notes.reduce((max, n) => Math.max(max, Date.parse(n.createdAt) || 0), 0);
+        const createdAt = new Date(Math.max(Date.now(), lastMs + 1)).toISOString();
+        return { ...record, notes: [...record.notes,
+          { id: crypto.randomUUID(), text: text.trim(), author, createdAt }] };
+      });
     },
     deleteNote(tz, id) {
       this.update(tz, record => {

@@ -203,6 +203,28 @@ Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('
     entry.value = 'עדכון דרך הטבלה';
     entry.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     assert(Tracking.notes(tz).some(n => n.text === 'עדכון דרך הטבלה'), 'Enter did not save note');
+    Tracking.addNote(tz, 'עדכון שני באותה שנייה');
+    const sameStamp = new Date().toISOString();
+    Tracking.update(tz, record => ({ ...record, notes: [...record.notes,
+      { id: 'tie-1', text: 'שוויון זמן א', author: 'first@example.test', createdAt: sameStamp },
+      { id: 'tie-2', text: 'שוויון זמן ב', author: 'first@example.test', createdAt: sameStamp }
+    ] }));
+    TrackingView.render(app);
+    app.state.profileTz = normalizedTz;
+    app.renderTrainee360Panel();
+    const closedCell = traineeRow().querySelector('.tracking-notes-wide');
+    const historyDetails = closedCell.querySelector('[data-tracking-details^="history:"]');
+    const latestArticle = [...closedCell.children].find(el => el.classList.contains('tracking-note'));
+    const closedInput = closedCell.querySelector('[data-tracking-input]');
+    assert(historyDetails && latestArticle && closedInput &&
+      (historyDetails.compareDocumentPosition(latestArticle) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+      (latestArticle.compareDocumentPosition(closedInput) & Node.DOCUMENT_POSITION_FOLLOWING),
+    'Closed-sheet cell must place previous-notes toggle above latest note and input at bottom');
+    historyDetails.open = true;
+    const closedNotesOrder = [...closedCell.querySelectorAll('.tracking-note p')].map(p => p.textContent);
+    const profileNotesOrder = [...document.querySelectorAll('#profBody [data-tracking-profile] .tracking-note p')].map(p => p.textContent);
+    same(closedNotesOrder, ['עדכון דרך הטבלה', 'עדכון שני באותה שנייה', 'שוויון זמן א', 'שוויון זמן ב'], 'Chronological note order or tie-breaker failed in closed sheet');
+    same(profileNotesOrder, closedNotesOrder, '360 profile note order differs from closed sheet');
     const draft = document.querySelector(`[data-tracking-input="${normalizedTz}"]`);
     draft.value = 'טיוטה לא שמורה'; draft.focus();
     Tracking.setStatus('456', 'orange');
@@ -341,8 +363,10 @@ Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('
     assert(pins.every((el, i) => Math.abs(el.getBoundingClientRect().right - positions[i]) < 1),
       `RTL pinned controls moved with grade columns: ${JSON.stringify(positions)} -> ${JSON.stringify(pins.map(el => el.getBoundingClientRect().right))}`);
     sheetScroll.scrollLeft = 0;
-    const pop = document.querySelector('.tracking-pop');
+    const pop = traineeRow().querySelector('.tracking-pop');
     pop.open = true; TrackingView.positionPopovers();
+    const popNotesOrder = [...pop.querySelectorAll('.tracking-note p')].map(p => p.textContent);
+    same(popNotesOrder, closedNotesOrder, 'Open-sheet popover note order differs from closed sheet and 360 profile');
     const popRect = pop.querySelector('.tracking-pop-body').getBoundingClientRect();
     assert(popRect.left >= 0 && popRect.right <= document.documentElement.clientWidth + 1 &&
       popRect.top >= 0 && popRect.bottom <= innerHeight + 1, 'Note popover overflows viewport');

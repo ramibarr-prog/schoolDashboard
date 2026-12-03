@@ -25,8 +25,8 @@
     if (compact) return `<details class="tracking-pop" data-tracking-details="pop:${E(tz)}">
       <summary title="${E(last ? `${last.text} · ${last.author} · ${date(last.createdAt)}` : 'הוספת עדכון')}">✎ <span>${notes.length}</span><span class="sr-only">הערות צוות</span></summary>
       <div class="tracking-pop-body">${history(tz, notes)}${input(tz)}</div></details>`;
-    return `${last ? note(last, tz) : '<span class="tracking-muted">טרם נוספו עדכונים</span>'}
-      ${notes.length > 1 ? `<details data-tracking-details="history:${E(tz)}"><summary>${notes.length - 1} עדכונים קודמים</summary>${history(tz, notes.slice(0, -1))}</details>` : ''}
+    return `${notes.length > 1 ? `<details class="tracking-history" data-tracking-details="history:${E(tz)}"><summary>${notes.length - 1} עדכונים קודמים</summary>${history(tz, notes.slice(0, -1))}</details>` : ''}
+      ${last ? note(last, tz) : '<span class="tracking-muted">טרם נוספו עדכונים</span>'}
       ${input(tz)}`;
   };
   // Keep unsent text and open histories stable when another record changes.
