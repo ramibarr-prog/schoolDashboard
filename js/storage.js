@@ -92,6 +92,7 @@ const CloudSync = {
   _requestController: null,
   _queue: Promise.resolve(),
   _identity: null,
+  _isAdmin: false,
   _authTimer: null,
   _onboarding: false,
 
@@ -104,6 +105,12 @@ const CloudSync = {
   identity() {
     if (this._identity && this._identity.exp * 1000 <= Date.now()) this.signOutGoogle();
     return this._identity;
+  },
+  isAdmin() { return !!this.identity() && this._isAdmin; },
+  _setAdmin(value) {
+    if (this._isAdmin === value) return;
+    this._isAdmin = value;
+    window.dispatchEvent(new CustomEvent('sd:cloud-admin'));
   },
   configured() { return !!(this.url() && this.identity()); },
   saveSettings({ url, clientId, passcode }) {
@@ -118,6 +125,7 @@ const CloudSync = {
       if (!wasSignedIn) window.dispatchEvent(new CustomEvent('sd:google-ready'));
     }
     if (this.url() !== previousUrl || this.passcode() !== previousPass || this.clientId() !== previousClientId) {
+      this._setAdmin(false);
       clearTimeout(this._timer);
       this._revision++;
       this._settingsRevision++;
@@ -139,6 +147,7 @@ const CloudSync = {
         !Number.isFinite(Number(claims.exp)) || Number(claims.exp) * 1000 <= Date.now()) {
       throw new Error('פרטי ההתחברות פגי תוקף או אינם תקינים. יש להתחבר מחדש עם Google');
     }
+    this._setAdmin(false);
     this._identity = { token, email: claims.email, exp: Number(claims.exp) };
     this._revision++;
     this._settingsRevision++;
@@ -155,6 +164,7 @@ const CloudSync = {
     if (googleId && typeof googleId.disableAutoSelect === 'function') googleId.disableAutoSelect();
     if (!this._identity) return;
     this._identity = null;
+    this._setAdmin(false);
     this._revision++;
     this._settingsRevision++;
     this._ready = false;
@@ -413,6 +423,7 @@ const CloudSync = {
     if (!url) throw new Error('לא הוגדרה כתובת סנכרון ענן');
     if (new URL(url).protocol !== 'https:') throw new Error('כתובת הענן חייבת להשתמש ב-HTTPS');
     const identity = this.identity();
+    const settingsRevision = this._settingsRevision;
     if (!identity) throw new Error('נדרשת התחברות מחדש עם Google. הנתונים נשמרו מקומית.');
     const controller = new AbortController();
     this._requestController = controller;
@@ -436,14 +447,38 @@ const CloudSync = {
           invalid_envelope: 'מעטפת ההצפנה אינה תקינה',
           internal_error: 'שגיאה פנימית בשרת הענן',
           admin_required: 'ייצוא ל-Google Sheets זמין למנהלי המערכת בלבד',
-          invalid_export: 'נתוני הייצוא אינם תקינים או גדולים מדי'
+          invalid_export: 'נתוני הייצוא אינם תקינים או גדולים מדי',
+          invalid_email: 'כתובת דוא״ל אינה תקינה',
+          invalid_role: 'תפקיד המשתמש אינו תקין',
+          user_not_found: 'המשתמש אינו ברשימת המורשים; יש לרענן את הרשימה',
+          self_removal: 'לא ניתן להסיר את החשבון המחובר',
+          self_demotion: 'לא ניתן להסיר את הרשאת המנהל של החשבון המחובר',
+          last_allowed_email: 'לא ניתן להסיר את המשתמש המורשה האחרון'
         };
+        if (json.error === 'forbidden' && this._identity === identity && this._settingsRevision === settingsRevision) this._setAdmin(false);
         throw new Error(messages[json.error] || 'שרת הענן דחה את הבקשה');
       }
+      if (json.ok && typeof json.isAdmin === 'boolean' && this._identity === identity && this._settingsRevision === settingsRevision)
+        this._setAdmin(json.isAdmin);
       return json;
     } finally {
       if (this._requestController === controller) this._requestController = null;
     }
+  },
+
+  teamRequest(body) {
+    const identity = this.identity(), settingsRevision = this._settingsRevision;
+    return this._enqueue(async () => {
+      if (!identity || identity !== this.identity() || settingsRevision !== this._settingsRevision)
+        throw new Error('החיבור השתנה. יש להתחבר מחדש ולנסות שוב');
+      const result = await this._post(body);
+      if (identity !== this.identity() || settingsRevision !== this._settingsRevision)
+        throw new Error('החיבור השתנה במהלך הפעולה. יש לרענן את הרשימה');
+      if (!Array.isArray(result.emails) || !Array.isArray(result.admins) ||
+          !result.emails.every(email => typeof email === 'string') || !result.admins.every(email => typeof email === 'string'))
+        throw new Error('שרת הענן החזיר רשימת צוות לא תקינה');
+      return result;
+    });
   },
 
   /** יוצר בענן גיליון Google Sheets פרטי משורות "שיבוצים לתיקון"; מחזיר { url, title } או זורק שגיאה בעברית */

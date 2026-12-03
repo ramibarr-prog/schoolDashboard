@@ -424,6 +424,69 @@ window.fetch = (url, options) => {
     assert(app.completeCloudAccess('current'), 'Fixture could not resume after simulated conflict resolution');
     passed.push('Google account settings/join button/conflict prompt; UI stops after kept-local without false success');
 
+    const savedFetch = window.fetch, savedTeamToast = app.toast;
+    const teamMessages = [], teamPosts = [];
+    let teamEmails = ['teacher@example.test', 'staff@example.test'], teamAdmins = ['teacher@example.test'];
+    app.toast = message => teamMessages.push(message);
+    allowConfirm = true;
+    window.fetch = async (url, options) => {
+      const body = JSON.parse(options.body); teamPosts.push(body);
+      if (body.action === 'addAllowedEmails') {
+        if (body.emails === 'bad') return { ok: true, json: async () => ({ ok: false, error: 'invalid_email' }) };
+        teamEmails.push(body.emails);
+      }
+      if (body.action === 'setAdmin') teamAdmins = body.isAdmin ? teamAdmins.concat(body.email) : teamAdmins.filter(email => email !== body.email);
+      if (body.action === 'removeAllowedEmail') {
+        teamEmails = teamEmails.filter(email => email !== body.email);
+        teamAdmins = teamAdmins.filter(email => email !== body.email);
+      }
+      if (body.action === 'meta') return { ok: true, json: async () => ({ ok: true, isAdmin: true }) };
+      return { ok: true, json: async () => ({ ok: true, emails: teamEmails, admins: teamAdmins }) };
+    };
+    try {
+      CloudSync._setAdmin(false);
+      app.renderCloudCard();
+      assert(!document.getElementById('cloudTeamContent'), 'Non-admin can see team management');
+      CloudSync._setAdmin(true);
+      RulesView.renderCloudTeam.call(app);
+      await app.acts.cloudTeamLoad.call(app);
+      assert(document.querySelector('[data-act="cloudTeamRole"][data-email="staff@example.test"]'), 'Team list missing role control');
+      assert(!document.querySelector('[data-act="cloudTeamRemove"][data-email="teacher@example.test"]'), 'Self removal control shown');
+      const input = document.getElementById('cloudTeamEmails');
+      input.value = 'bad';
+      await app.acts.cloudTeamAdd.call(app);
+      assert(input.value === 'bad' && teamMessages.at(-1).includes('אינה תקינה'), 'Failed add lost input or hid error');
+      input.value = 'new@gmail.com';
+      await app.acts.cloudTeamAdd.call(app);
+      assert(document.querySelector('[data-email="new@gmail.com"]') && teamPosts.at(-1).idToken === token, 'Adding team member failed or omitted ID token');
+      await app.acts.cloudTeamRole.call(app, document.querySelector('[data-act="cloudTeamRole"][data-email="new@gmail.com"]'));
+      assert(teamPosts.at(-1).isAdmin === true && document.querySelector('[data-act="cloudTeamRole"][data-email="new@gmail.com"]').dataset.admin === 'false', 'Promotion did not update role');
+      await app.acts.cloudTeamRole.call(app, document.querySelector('[data-act="cloudTeamRole"][data-email="new@gmail.com"]'));
+      assert(teamPosts.at(-1).isAdmin === false, 'Demotion was not submitted');
+      await app.acts.cloudTeamRemove.call(app, document.querySelector('[data-act="cloudTeamRemove"][data-email="new@gmail.com"]'));
+      assert(!document.querySelector('[data-email="new@gmail.com"]'), 'Removed user remained in list');
+      CloudSync._setAdmin(false);
+      RulesView.renderCloudTeam.call(app);
+      assert(!document.getElementById('cloudTeamContent'), 'Team management remained visible after role loss');
+      await CloudSync._post({ action: 'meta' });
+      assert(CloudSync.isAdmin(), 'Authenticated server role not applied');
+      let finishMeta, metaStarted;
+      const metaWaiting = new Promise(resolve => { metaStarted = resolve; });
+      window.fetch = () => { metaStarted(); return new Promise(resolve => { finishMeta = resolve; }); };
+      const staleMeta = CloudSync._post({ action: 'meta' });
+      await metaWaiting;
+      CloudSync.acceptGoogleCredential(token);
+      finishMeta({ ok: true, json: async () => ({ ok: true, isAdmin: true }) });
+      await staleMeta;
+      assert(!CloudSync.isAdmin(), 'Stale response granted admin to a new session');
+    } finally {
+      CloudSync._setAdmin(false);
+      window.fetch = savedFetch;
+      app.toast = savedTeamToast;
+      allowConfirm = false;
+    }
+    passed.push('Admin team UI adds, removes, changes roles and displays errors');
+
     const syncUi = document.createElement('div');
     syncUi.appendChild(indexDocument.getElementById('headerCloudSync').parentElement.cloneNode(true));
     syncUi.appendChild(indexDocument.getElementById('cloudAccessDialog').cloneNode(true));
@@ -797,7 +860,7 @@ window.fetch = (url, options) => {
         assert(url.startsWith('https://oauth2.googleapis.com/tokeninfo?id_token=') && opts.muteHttpExceptions, 'Invalid tokeninfo request');
         return { getResponseCode: () => authStatus, getContentText: () => authText || JSON.stringify(claims) };
       } },
-      { warn: message => warnings.push(message) }
+      { warn: message => warnings.push(message), error: message => warnings.push(message) }
     );
     const post = body => server.doPost({ postData: { contents: JSON.stringify(body) } });
     const request = body => post({ idToken: 'server-id-token', ...body });
@@ -824,11 +887,45 @@ window.fetch = (url, options) => {
     props.delete('ALLOWED_SUBS');
     assert(waited === 0 && driveCalls === 0, 'Unauthorized request acquired lock or accessed Drive');
     assert(warnings.every(message => !message.includes('teacher') && !message.includes('server-id-token')), 'Sensitive auth log');
+    let response;
+    for (const body of [
+      { action: 'listAllowedEmails' },
+      { action: 'addAllowedEmails', emails: 'other@gmail.com' },
+      { action: 'removeAllowedEmail', email: 'teacher@gmail.com' },
+      { action: 'setAdmin', email: 'teacher@gmail.com', isAdmin: true }
+    ]) assert(request(body).error === 'forbidden', 'Non-admin performed ' + body.action);
+    props.set('ADMIN_EMAILS', 'teacher@gmail.com');
+    assert(request({ action: 'addAllowedEmails', emails: 'bad' }).error === 'invalid_email', 'Invalid team address accepted');
+    response = request({ action: 'addAllowedEmails', emails: ' Other@gmail.com,\nother@gmail.com' });
+    assert(response.ok && response.emails.join() === 'other@gmail.com,teacher@gmail.com', 'Team add did not normalize or deduplicate');
+    assert(request({ action: 'setAdmin', email: 'missing@gmail.com', isAdmin: true }).error === 'user_not_found', 'Unlisted user became admin');
+    assert(request({ action: 'setAdmin', email: 'other@gmail.com', isAdmin: 'true' }).error === 'invalid_role', 'Invalid role accepted');
+    assert(request({ action: 'setAdmin', email: 'teacher@gmail.com', isAdmin: false }).error === 'self_demotion', 'Self demotion accepted');
+    assert(request({ action: 'removeAllowedEmail', email: 'teacher@gmail.com' }).error === 'self_removal', 'Self removal accepted');
+    response = request({ action: 'setAdmin', email: 'other@gmail.com', isAdmin: true });
+    assert(response.admins.includes('other@gmail.com'), 'Promotion failed');
+    claims.email = 'other@gmail.com'; claims.sub = 'subject-2';
+    assert(request({ action: 'listAllowedEmails' }).ok, 'Promoted user cannot manage team');
+    claims.email = 'teacher@gmail.com'; claims.sub = 'subject-1';
+    response = request({ action: 'setAdmin', email: 'other@gmail.com', isAdmin: false });
+    assert(!response.admins.includes('other@gmail.com'), 'Demotion failed');
+    claims.email = 'other@gmail.com'; claims.sub = 'subject-2';
+    assert(request({ action: 'addAllowedEmails', emails: 'third@gmail.com' }).error === 'forbidden', 'Demoted user retained admin rights');
+    claims.email = 'teacher@gmail.com'; claims.sub = 'subject-1';
+    request({ action: 'setAdmin', email: 'other@gmail.com', isAdmin: true });
+    response = request({ action: 'removeAllowedEmail', email: 'other@gmail.com' });
+    assert(!response.emails.includes('other@gmail.com') && !response.admins.includes('other@gmail.com') &&
+      !JSON.parse(props.get('ALLOWED_SUBS'))['other@gmail.com'], 'Removal retained role or subject binding');
+    response = request({ action: 'addAllowedEmails', emails: 'other@gmail.com' });
+    assert(!response.admins.includes('other@gmail.com'), 'Re-added user regained admin');
+    request({ action: 'removeAllowedEmail', email: 'other@gmail.com' });
+    props.delete('ADMIN_EMAILS');
+    passed.push('Apps Script team management enforces admin authorization, role changes and safe removal');
     const payload = { enc: 'aes2', salt: 'test', iv: 'test', data: 'test' };
     for (const bad of [{ enc: 'none', data: 'plain' }, { ...payload, iv: '' }, { ...payload, data: null }]) {
       assert(request({ action: 'push', baseRev: 0, payload: bad }).error === 'invalid_envelope', 'Invalid envelope accepted');
     }
-    let response = request({ action: 'pull' });
+    response = request({ action: 'pull' });
     assert(response.error === 'file_id_missing' && !files.size, 'Missing snapshot pull created a file');
     response = request({ action: 'push', baseRev: 0, payload });
     assert(response.error === 'file_id_missing' && !files.size, 'Missing snapshot push created a file');

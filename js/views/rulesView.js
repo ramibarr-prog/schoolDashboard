@@ -85,6 +85,41 @@
       last.textContent = `${when ? `סנכרון אחרון: ${when}` : 'טרם בוצע סנכרון'}${meta.rev ? ` · rev ${meta.rev}` : ''}`;
     }
   };
+  const renderTeamList = (host, result, identity) => {
+    host.innerHTML = `<div class="space-y-3">
+      <label class="flex flex-col gap-1" for="cloudTeamEmails">הוספת כתובות דוא״ל (מופרדות בפסיק או בשורה חדשה)
+        <textarea id="cloudTeamEmails" class="inp" dir="ltr" rows="2"></textarea></label>
+      <button type="button" class="btn btn-primary btn-sm" data-act="cloudTeamAdd">הוספת משתמשים</button>
+      <ul class="space-y-2">${result.emails.map(email => {
+        const admin = result.admins.includes(email), self = email.toLowerCase() === identity.email.trim().toLowerCase();
+        return `<li class="flex flex-wrap items-center gap-2 border-b border-slate-100 pb-2">
+          <bdi dir="ltr">${E(email)}</bdi><span class="badge">${admin ? 'מנהל' : 'משתמש'}</span>
+          ${self ? '<span class="text-xs text-slate-500">החשבון שלך</span>' : `
+          <button type="button" class="btn btn-ghost btn-sm" data-act="cloudTeamRole" data-email="${E(email)}" data-admin="${admin ? 'false' : 'true'}">${admin ? 'ביטול הרשאת מנהל' : 'הפיכה למנהל'}</button>
+          <button type="button" class="btn btn-danger btn-sm" data-act="cloudTeamRemove" data-email="${E(email)}">הסרה</button>`}
+        </li>`;
+      }).join('')}</ul>
+      <button type="button" class="btn btn-ghost btn-sm" data-act="cloudTeamLoad">רענון רשימה</button>
+    </div>`;
+  };
+  const runTeamAction = async (app, body) => {
+    const cloud = app.cloudService(), host = $('cloudTeamContent'), identity = cloud.identity(), settingsRevision = cloud._settingsRevision;
+    if (!host || !identity || !cloud.isAdmin() || host.dataset.busy) return;
+    host.dataset.busy = 'true';
+    host.querySelectorAll('button, textarea').forEach(el => { el.disabled = true; });
+    try {
+      const result = await cloud.teamRequest(body);
+      if (host === $('cloudTeamContent') && identity === cloud.identity() && cloud.isAdmin()) {
+        renderTeamList(host, result, identity);
+        if (body.action !== 'listAllowedEmails') app.toast('רשימת הצוות עודכנה', 'ok');
+      }
+    } catch (e) {
+      if (identity === cloud.identity() && settingsRevision === cloud._settingsRevision) app.toast(e.message || 'ניהול הצוות נכשל', 'error');
+    } finally {
+      delete host.dataset.busy;
+      host.querySelectorAll('button, textarea').forEach(el => { el.disabled = false; });
+    }
+  };
 
   window.RulesView = {
   applyRule(res) {
@@ -1511,10 +1546,37 @@
         <h3 class="font-semibold">שיתוף עם הצוות</h3>
         <p class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800">הקישור מכיל את כתובת השרת בלבד ללא סודות, ומזהה לקוח Google אם הוגדר מזהה שונה מברירת המחדל. להצטרפות נדרשים חשבון Google מורשה ברשימת הצוות וקוד בית-הספר בנפרד.</p>
         <button type="button" class="btn btn-ghost btn-sm" data-act="cloudJoinLink">העתקת קישור הצטרפות לצוות</button>
-      </section>`;
+      </section>
+      <div id="cloudTeam"></div>`;
     this.renderCloudAuth();
+    RulesView.renderCloudTeam.call(this);
     renderCloudSummary(cloud);
     renderCloudLog();
+  },
+
+  renderCloudTeam() {
+    const host = $('cloudTeam');
+    if (!host) return;
+    host.innerHTML = this.cloudService().isAdmin() ? `<section class="card p-4 space-y-3">
+      <h3 class="font-semibold">ניהול הרשאות צוות</h3>
+      <p class="text-xs text-slate-500">מנהלים יכולים להוסיף ולהסיר משתמשים ולשנות הרשאות מנהל. לאחר ההוספה יש להעביר למשתמש את קוד בית הספר בנפרד. הסרה חוסמת גישה עתידית לענן, אך אינה מוחקת נתונים שכבר נשמרו במכשיר המשתמש.</p>
+      <div id="cloudTeamContent"><button type="button" class="btn btn-ghost btn-sm" data-act="cloudTeamLoad">הצגת רשימת הצוות</button></div>
+    </section>` : '';
+  },
+
+  cloudTeamLoad() { return runTeamAction(this, { action: 'listAllowedEmails' }); },
+  cloudTeamAdd() {
+    const input = $('cloudTeamEmails');
+    if (input) return runTeamAction(this, { action: 'addAllowedEmails', emails: input.value });
+  },
+  cloudTeamRemove(el) {
+    if (this.confirmAction(`להסיר את ${el.dataset.email} מרשימת המורשים?`))
+      return runTeamAction(this, { action: 'removeAllowedEmail', email: el.dataset.email });
+  },
+  cloudTeamRole(el) {
+    const isAdmin = el.dataset.admin === 'true';
+    if (this.confirmAction(isAdmin ? `להעניק ל-${el.dataset.email} הרשאת מנהל לניהול הצוות?` : `לבטל את הרשאת המנהל של ${el.dataset.email}?`))
+      return runTeamAction(this, { action: 'setAdmin', email: el.dataset.email, isAdmin });
   },
 
   renderCloudAuth() {

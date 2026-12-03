@@ -201,7 +201,7 @@ function doPost(e) {
     }
     var admins = emailList_(props.getProperty('ADMIN_EMAILS'));
     var isAdmin = admins.indexOf(identity.email) !== -1;
-    if (['listAllowedEmails', 'addAllowedEmails', 'removeAllowedEmail'].indexOf(body.action) !== -1) {
+    if (['listAllowedEmails', 'addAllowedEmails', 'removeAllowedEmail', 'setAdmin'].indexOf(body.action) !== -1) {
       if (!isAdmin) return json_({ ok: false, error: deny_('forbidden').error });
       var emails = emailList_(props.getProperty('ALLOWED_EMAILS'));
       if (body.action === 'addAllowedEmails') {
@@ -217,7 +217,19 @@ function doPost(e) {
         emails = emails.filter(function (email) { return email !== removed[0]; });
         if (!emails.length) return json_({ ok: false, error: 'last_allowed_email' });
         delete subs[removed[0]];
-        props.setProperties({ ALLOWED_EMAILS: emails.join('\n'), ALLOWED_SUBS: JSON.stringify(subs) });
+        admins = admins.filter(function (email) { return email !== removed[0]; });
+        props.setProperties({ ALLOWED_EMAILS: emails.join('\n'), ADMIN_EMAILS: admins.join('\n'), ALLOWED_SUBS: JSON.stringify(subs) });
+      } else if (body.action === 'setAdmin') {
+        var targetEmail = inputEmails_(body.email);
+        if (!targetEmail || targetEmail.length !== 1 || typeof body.email !== 'string' || /[,\r\n]/.test(body.email))
+          return json_({ ok: false, error: 'invalid_email' });
+        if (typeof body.isAdmin !== 'boolean') return json_({ ok: false, error: 'invalid_role' });
+        if (emails.indexOf(targetEmail[0]) === -1) return json_({ ok: false, error: 'user_not_found' });
+        if (!body.isAdmin && targetEmail[0] === identity.email) return json_({ ok: false, error: 'self_demotion' });
+        admins = admins.filter(function (email) { return email !== targetEmail[0]; });
+        if (body.isAdmin) admins.push(targetEmail[0]);
+        admins.sort();
+        props.setProperty('ADMIN_EMAILS', admins.join('\n'));
       }
       return json_({ ok: true, emails: emails, admins: admins });
     }
