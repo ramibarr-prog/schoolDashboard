@@ -46,8 +46,8 @@ const App = {
     anomalyCategoryFilter: 'all',
     anomalyExport: { cat: 'duplicate', excluded: [], open: false, busy: false, result: null, error: '' },
     anomalySubject: 'all',
-    accommodations: { classes: null, types: null, subject: 'all', includeAll: true, source: 'all', group: 'all', query: '', view: 'list' },
-    accomReport: { mode: 'search', subject: 'global', scope: 'all', hideEmpty: true, view: 'students' },
+    accommodations: { query: '', selectedTz: '', active: -1, open: false },
+    accomReport: { mode: 'search', subject: '', scope: 'all', hideEmpty: true, view: 'students' },
     /* חריגות כפילות במקצועות שגרתיים (חינוך / מגדר / מפגש בוקר) מוסתרות כברירת מחדל */
     showRoutineDuplicates: false,
     /* מיון סדין הציונים השוטפים: class_name = כיתה ואז שם (ברירת מחדל) */
@@ -749,7 +749,7 @@ const App = {
   /** שינוי שכבה בסינון העליון (#fGrade): בורר השכבות בלשונית הבגרות עובר לאותה שכבה */
   changeGradeFilter(grade) {
     const st = this.state;
-    if (st.filters.grade !== grade) { st.accommodations.classes = null; st.accomReport.scope = 'all'; }
+    if (st.filters.grade !== grade) st.accomReport.scope = 'all';
     st.filters.grade = grade;
     st.filters.cls = 'all';
     st.bagrutScope = this.scopeOfGrade(grade);
@@ -1533,8 +1533,11 @@ const App = {
     });
     document.addEventListener('input', e => {
       if (e.target.id !== 'accomSearch') return;
-      this.state.accommodations.query = e.target.value;
+      Object.assign(this.state.accommodations, { query: e.target.value, selectedTz: '', active: -1, open: true });
       this.renderAccommodationsResults();
+    });
+    document.addEventListener('keydown', e => {
+      if (e.target.id === 'accomSearch') AccommodationsView.searchKeydown.call(this, e);
     });
   },
 
@@ -1582,34 +1585,17 @@ const App = {
     cloudTeamAdd(...args) { return RulesView.cloudTeamAdd.apply(this, args); },
     cloudTeamRemove(...args) { return RulesView.cloudTeamRemove.apply(this, args); },
     cloudTeamRole(...args) { return RulesView.cloudTeamRole.apply(this, args); },
-    accomClass(el) {
-      const grade = this.state.filters.grade;
-      const classes = Store.classes().filter(c => grade === 'all' || Util.parseClass('', c).gradeKey === grade);
-      AccommodationsView.updateSelection.call(this, 'classes', el.dataset.value, classes);
+    accomSearchPick(el) { AccommodationsView.selectTrainee.call(this, el.dataset.tz); },
+    accomSearchClear() {
+      Object.assign(this.state.accommodations, { query: '', selectedTz: '', active: -1, open: false });
+      const input = $('accomSearch');
+      if (input) { input.value = ''; input.focus(); }
+      this.renderAccommodationsResults();
     },
-    accomClassesAll() { this.state.accommodations.classes = null; this.renderAccommodations(); },
-    accomClassesNone() { this.state.accommodations.classes = []; this.renderAccommodations(); },
-    accomRegular() {
-      const grade = this.state.filters.grade;
-      this.state.accommodations.classes = Store.classes().filter(c => (grade === 'all' || Util.parseClass('', c).gradeKey === grade) && !Config.isSpecialEdClass(c));
-      this.renderAccommodations();
-    },
-    accomType(el) {
-      AccommodationsView.updateSelection.call(this, 'types', el.dataset.value, [...new Set(Accommodations.state.rows.map(row => row.type).filter(Boolean))]);
-    },
-    accomTypesAll() { this.state.accommodations.types = null; this.renderAccommodations(); },
-    accomTypesNone() { this.state.accommodations.types = []; this.renderAccommodations(); },
-    accomView(el) { this.state.accommodations.view = el.dataset.value; this.renderAccommodations(); },
     accomMode(el) { this.state.accomReport.mode = el.dataset.value; this.renderAccommodations(); },
     accomReportView(el) { this.state.accomReport.view = el.dataset.value; this.renderAccommodations(); },
     accomPrintReport() { AccommodationsView.printReport.call(this); },
-    accomClear() {
-      Object.assign(this.state.accommodations, { classes: null, types: null, subject: 'all', includeAll: true, source: 'all', group: 'all', query: '' });
-      this.changeGradeFilter('all');
-    },
-    accomPrintList() { AccommodationsView.printList.call(this); },
     accomPrintProfile(el) { AccommodationsView.printProfile.call(this, el); },
-    accomCsv() { AccommodationsView.csv.call(this); },
     profileSection(el) { this.state.profileSection = el.dataset.section; this.dirty.add('profile'); this.renderTab('profile'); },
     cloudGoogleSignOut(...args) { return RulesView.cloudGoogleSignOut.apply(this, args); },
     backupExport(...args) { return RulesView.backupExport.apply(this, args); },
@@ -1929,10 +1915,6 @@ const App = {
     accomReportScope(el) { this.state.accomReport.scope = el.value; this.renderAccommodations(); },
     accomReportHideEmpty(el) { this.state.accomReport.hideEmpty = el.checked; this.renderAccommodations(); },
     accomGrade(el) { this.changeGradeFilter(el.value); },
-    accomSubject(el) { this.state.accommodations.subject = el.value; this.renderAccommodations(); },
-    accomSource(el) { this.state.accommodations.source = el.value; this.renderAccommodations(); },
-    accomGroup(el) { this.state.accommodations.group = el.value; this.renderAccommodations(); },
-    accomIncludeAll(el) { this.state.accommodations.includeAll = el.checked; this.renderAccommodations(); },
     screenScope(el) {
       if (el.dataset.field === 'grade') this.changeGradeFilter(el.value);
       else if (el.dataset.field === 'cls') { this.state.filters.cls = el.value; this.onFilterChange(); }

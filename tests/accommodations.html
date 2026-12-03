@@ -45,44 +45,47 @@ function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numer
     assert(match.matched.length === 4 && match.unmatched.length === 1 && match.matched[0].trainee.name === 'Student One',
       'Normalized ID matching or unmatched isolation failed');
     const app = {
-      state: { filters: { grade: 'all' }, accommodations: { classes: null, types: null, subject: 'אנגלית', includeAll: true, source: 'all', group: 'all', query: '', view: 'list' },
-        accomReport: { mode: 'search', subject: 'global', scope: 'all', hideEmpty: true, view: 'students' } },
-      matchTrainee: (t, q) => t.name.toLowerCase().includes(q.toLowerCase()) || t.tz.includes(q),
+      state: { filters: { grade: 'all' }, accommodations: { query: '', selectedTz: '', active: -1, open: false },
+        accomReport: { mode: 'search', subject: '', scope: 'all', hideEmpty: true, view: 'students' } },
       renderAccommodationsResults() { AccommodationsView.renderResults.call(this); }
     };
-    assert(AccommodationsView.rowsFor(app).length === 2, 'Subject filter did not include all-subject rows');
-    app.state.accommodations.includeAll = false;
-    assert(AccommodationsView.rowsFor(app).length === 1, 'All-subject toggle was ignored');
-    app.state.accommodations.subject = 'all'; app.state.accommodations.group = 'g1';
-    assert(AccommodationsView.rowsFor(app).length === 2, 'Group filter did not include every accommodation of group members');
-    app.state.accommodations.group = 'all';
     AccommodationsView.render.call(app);
-    assert(document.querySelector('[data-section="accommodations"][data-tz="000000123"]') &&
-      document.getElementById('accomUnmatched').textContent.includes('1 חניכים'), 'Results or unmatched section missing');
+    assert(!document.getElementById('accomResults').textContent.trim() &&
+      document.getElementById('accomSearch').placeholder === 'הקלד שם חניך לחיפוש מהיר...',
+      'Search is not empty and quiet before typing');
+    Object.assign(app.state.accommodations, { query: 'student', open: true });
+    AccommodationsView.renderResults.call(app);
+    assert(document.querySelectorAll('#accomSearchResults [role="option"]').length === 2 &&
+      document.getElementById('accomSearchResults').textContent.includes('2 התאמות'),
+      'Live name search or accommodation counts are incorrect');
+    const key = value => AccommodationsView.searchKeydown.call(app, { key: value, preventDefault() {}, stopPropagation() {} });
+    key('ArrowDown'); key('ArrowDown');
+    assert(document.getElementById('accomSearch').getAttribute('aria-activedescendant') === 'accom-option-1',
+      'Keyboard navigation did not update the active result');
+    key('Enter');
+    assert(app.state.accommodations.selectedTz === '000000456' && !document.getElementById('accomSearchResults'),
+      'Keyboard selection did not choose the highlighted student');
     const profile = document.createElement('div');
-    profile.innerHTML = AccommodationsView.profileMarkup(trainees.get('000000123'));
-    assert(profile.textContent.includes('בחינה בע"פ (חנ"מ)'),
-      'Profile did not display operational type');
+    profile.innerHTML = AccommodationsView.profileMarkup(trainees.get('000000456'));
+    assert(document.querySelector('#accomResults .accom-profile').outerHTML === profile.firstElementChild.outerHTML &&
+      document.querySelector('#accomResults [data-act="openProfile"][data-tz="000000456"]'),
+      'Search and 360 profile do not share identical accommodation markup');
+    AccommodationsView.selectTrainee.call(app, '000000123');
+    assert(document.querySelector('#accomResults .accom-profile').textContent.includes('בחינה בע"פ (חנ"מ)') &&
+      document.querySelector('#accomResults .accom-profile').textContent.includes('בחינה בע"פ (במחשב)'),
+      'Click selection or oral exam classifications missing from the shared panel');
+    trainees.set('000000789', { tz: '000000789', name: 'Student Empty', gradeKey: 'יב', classKey: 'יב2', inRoster: true });
+    AccommodationsView.selectTrainee.call(app, '000000789');
+    assert(document.querySelector('#accomResults .accom-profile').textContent.includes('אין התאמות רשומות') &&
+      document.querySelector('#accomResults [data-act="accomPrintProfile"]'), 'Empty profile or personal print button missing');
     let printed = '';
     const print = window.print;
     window.print = () => { printed = document.getElementById('accomPrint').textContent; window.dispatchEvent(new Event('afterprint')); };
     AccommodationsView.printProfile({ dataset: { tz: '000000123' } });
     assert(printed.includes('Student One') && !printed.includes('Student Two') && !document.body.classList.contains('accom-printing'),
       'Profile print included another student or did not clean up');
-    AccommodationsView.printList.call(app);
-    assert(printed.includes('Student One') && printed.includes('Student Two') && printed.includes('שכבה:'),
-      'List print omitted filtered results or filter summary');
     window.print = print;
-    const createUrl = URL.createObjectURL, revokeUrl = URL.revokeObjectURL, click = HTMLAnchorElement.prototype.click;
-    let exported;
-    URL.createObjectURL = blob => { exported = blob; return 'blob:test'; };
-    URL.revokeObjectURL = () => {};
-    HTMLAnchorElement.prototype.click = () => {};
-    AccommodationsView.csv.call(app);
-    const csv = await exported.text();
-    URL.createObjectURL = createUrl; URL.revokeObjectURL = revokeUrl; HTMLAnchorElement.prototype.click = click;
-    assert(csv.includes('Student One') && csv.includes('Student Two') && csv.includes('בחינה בע""פ'), 'CSV omitted visible rows');
-    passed.push('Normalization, roster matching, subject and group filtering, profile and unmatched list');
+    passed.push('Normalization, roster matching, live search, keyboard selection and shared profile');
 
     const raw = ['תוספת זמן של 25%', 'כיתה מצומצמת - באישור בית ספרי', 'הקראת / השמעת שאלון', 'הקלדה ב itest',
       'בחינה בעל פה', 'שאלון מותאם', 'הגדלת שאלון הבחינה', 'דף נוסחאות מורחב', 'התעלמות משגיאות כתיב',
@@ -112,6 +115,29 @@ function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numer
     const forged = Accommodations.normalize({ ...row('999', raw[0], 'רבי מלל', '', 'Sheet Only'), classKey: 'יב1', gradeKey: 'יב' });
     assert(!('classKey' in forged) && !('gradeKey' in forged) && Accommodations.matched(Store).unmatched.some(r => r.id === '999'),
       'Spreadsheet class or a non-roster student entered roster matching');
+    app.state.accomReport.subject = '';
+    app.state.accomReport.mode = 'report';
+    AccommodationsView.render.call(app);
+    const select = document.querySelector('[data-chg="accomReportSubject"]');
+    assert(![...select.options].some(option => option.value === 'global' || option.textContent === 'כל המקצועות') &&
+      select.value === 'school:אנגלית' && select.options.length === 7,
+      'Report subject options or first mapped school subject default is incorrect');
+    Config.data.accommodationClusters = {};
+    app.state.accomReport.subject = '';
+    AccommodationsView.render.call(app);
+    assert(document.querySelector('[data-chg="accomReportSubject"]').value === 'cluster:רבי מלל',
+      'Report did not default to the first cluster when no school subjects are mapped');
+    Config.data.accommodationClusters = { 'ספרות': 'רבי מלל', 'אנגלית': 'אנגלית' };
+    for (const cluster of Config.ACCOMMODATION_CLUSTERS) {
+      app.state.accomReport.subject = `cluster:${cluster}`;
+      assert(AccommodationsView.reportModel(app).rows.some(r => r.id === '123' && r.appliesToAllSubjects),
+        'All-subject accommodation missing from cluster ' + cluster);
+    }
+    for (const subject of ['ספרות', 'אנגלית']) {
+      app.state.accomReport.subject = `school:${subject}`;
+      assert(AccommodationsView.reportModel(app).rows.some(r => r.id === '123' && r.appliesToAllSubjects),
+        'All-subject accommodation missing from school subject ' + subject);
+    }
     app.state.accomReport.subject = 'school:ספרות';
     let report = AccommodationsView.reportModel(app);
     assert(report.people === 2 && report.assignments === 3 && report.categories[12].students.length === 1 &&
@@ -128,10 +154,7 @@ function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numer
     assert(report.people === 1 && report.assignments === 1 && report.groups.length === 2, 'Group intersection included a different group or subject');
     app.state.accomReport.scope = 'group:g3';
     assert(AccommodationsView.reportModel(app).people === 0, 'Unrelated group was accepted');
-    app.state.accomReport.subject = 'global'; app.state.accomReport.scope = 'all';
-    report = AccommodationsView.reportModel(app);
-    assert(report.people === 1 && report.assignments === 1, 'All-subject choice must show only global accommodations');
-    app.state.accomReport.subject = 'cluster:רבי מלל';
+    app.state.accomReport.subject = 'cluster:רבי מלל'; app.state.accomReport.scope = 'all';
     const special = Config.isSpecialEdClass;
     Config.isSpecialEdClass = key => key === 'יב2';
     app.state.accomReport.scope = 'regular'; report = AccommodationsView.reportModel(app);
@@ -184,7 +207,7 @@ function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numer
     assert(!JSON.stringify(GroupsView.anomalyExportModel.call(app, anomaly).payload).includes(marker) &&
       !JSON.stringify(CloudSync.buildState()).includes(marker), 'Accommodations leaked into snapshot or AI export');
     Store.groups.forEach(group => { group.inFile = true; });
-    passed.push('Profile/list print, CSV and exclusion from cloud snapshot and AI export');
+    passed.push('Profile print and exclusion from cloud snapshot and AI export');
 
     const configBefore = localStorage.getItem(Config.KEYS.config), clustersBefore = Config.data.accommodationClusters;
     try {

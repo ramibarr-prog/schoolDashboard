@@ -12,6 +12,7 @@ window.fetch = (input, options) => {
 };
 </script>
 <script src="../js/config.js"></script>
+<script src="../js/accommodations.js"></script>
 <script src="../js/parser.js"></script>
 <script src="../js/bagrutFacts.js"></script>
 <script src="../js/bagrutPolicies.js"></script>
@@ -22,6 +23,7 @@ window.fetch = (input, options) => {
 <script src="../js/ui.js"></script>
 <script src="../js/views/overviewView.js"></script>
 <script src="../js/views/profileView.js"></script>
+<script src="../js/views/accommodationsView.js"></script>
 <script src="../js/views/groupsView.js"></script>
 <script src="../js/views/sadinView.js"></script>
 <script src="../js/views/bagrutView.js"></script>
@@ -3543,6 +3545,45 @@ window.fetch = (input, options) => {
         same([Number(summary.dataset.total), Number(summary.dataset.offTrack)], [row.total, row.offTrack], 'Custom subject overview/matrix parity');
         same(errorsOf(app), [], 'No custom-subject navigation errors');
       });
+    });
+
+    await group('Accommodation search and 360 share the same panel', async () => {
+      resetConfig();
+      world({ roster: [stu(1, 'יב', 'יב1'), stu(2, 'יב', 'יב2')] });
+      Accommodations.state = { configured: true, rows: [
+        Accommodations.normalize({ id: T(1), name: '', accommodation: 'בחינה בעל פה', subjects: 'כל המקצועות', source: 'חינוך מיוחד' })
+      ], updatedAt: null, error: '', stale: false, loading: false };
+      const listeners = [], app = newApp(null, listeners);
+      $id('stage').insertAdjacentHTML('beforeend', '<div id="accommodationsBody"></div><div id="sadinPop"></div>');
+      app.state.tab = 'accommodations';
+      app.bindRulesEvents = () => {};
+      const windowListeners = [], addWindowListener = window.addEventListener;
+      window.addEventListener = function (...args) { windowListeners.push(args); return addWindowListener.apply(this, args); };
+      try { app.bindEvents(); } finally { window.addEventListener = addWindowListener; }
+      listeners.forEach(({ type, fn, options }) => $id('stage').addEventListener(type, fn, options));
+      try {
+        app.renderAccommodations();
+        const input = $id('accomSearch');
+        input.value = 'חניך1'; input.dispatchEvent(new Event('input', { bubbles: true }));
+        check($id('accomSearchResults').textContent.includes('חניך1'), 'Typing shows roster results');
+        input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowDown' }));
+        input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }));
+        const searchPanel = $id('accomResults').querySelector('.accom-profile');
+        check(!!searchPanel, 'Keyboard selection displays a panel');
+        app.state.profileTz = T(1); app.state.profileSection = 'accommodations';
+        app.renderTrainee360Panel();
+        const profilePanel = $id('profBody').querySelector('.accom-profile');
+        same(searchPanel && searchPanel.outerHTML, profilePanel && profilePanel.outerHTML, 'Search and actual 360 panel are identical');
+        let opened = null;
+        app.openProfile = (tz, el) => { opened = [tz, el.dataset.section]; };
+        $id('accomResults').querySelector('[data-act="openProfile"]').click();
+        same(opened, [T(1), 'accommodations'], 'Search link opens the 360 accommodation tab');
+        $id('stage').querySelector('[data-act="accomSearchClear"]').click();
+        check(!$id('accomSearch').value && !$id('accomResults').textContent.trim(), 'Clear button resets search and panel');
+      } finally {
+        windowListeners.forEach(args => window.removeEventListener(args[0], args[1], args[2]));
+        Accommodations.clear();
+      }
     });
 
     await group('Weakness subjects lens excludes onlyMissedZeros identically at subject and group levels', async () => {

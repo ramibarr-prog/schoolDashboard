@@ -7,33 +7,6 @@
     `<option value="${E(value)}"${value === selected ? ' selected' : ''}>${E(label)}</option>`).join('');
   const subjectTags = row => row.subjects.map(subject =>
     `<span class="accom-tag" title="${E(subject)}">${E(Accommodations.subjectLabel(subject))}</span>`).join(' ');
-  const rowsFor = app => {
-    const state = app.state.accommodations, grade = app.state.filters.grade;
-    return Accommodations.matched(Store).matched.filter(row => {
-      const t = row.trainee;
-      if (grade !== 'all' && t.gradeKey !== grade) return false;
-      if (state.classes !== null && !state.classes.includes(t.classKey)) return false;
-      if (state.types !== null && !state.types.includes(row.type)) return false;
-      if (state.source !== 'all' && !row.tags.includes(state.source)) return false;
-      if (state.group !== 'all') {
-        const group = Store.groups.get(state.group);
-        if (!group || !group.inFile || !group.members.has(t.tz)) return false;
-      }
-      if (state.subject !== 'all') {
-        const wanted = Util.norm(state.subject);
-        const direct = row.subjects.some(subject => {
-          const value = Util.norm(subject);
-          return value === wanted || value.startsWith(wanted + ':');
-        });
-        if (!direct && !(state.includeAll && wanted !== 'כל המקצועות' && row.appliesToAllSubjects)) return false;
-      }
-      if (state.query && !app.matchTrainee(t, state.query)) return false;
-      return true;
-    }).sort((a, b) => Util.ord(a.trainee.gradeKey) - Util.ord(b.trainee.gradeKey) ||
-      natural(a.trainee.classKey, b.trainee.classKey) || natural(a.trainee.name, b.trainee.name) || natural(a.type, b.type));
-  };
-  const table = rows => `<table class="grid w-full accom-table"><thead><tr><th>חניך</th><th>כיתת אם</th><th>התאמה</th><th>מקצועות / קבוצה</th><th>מקור / סיבה</th></tr></thead><tbody>${rows.map(row =>
-    `<tr><td><button type="button" class="accom-name" data-act="openProfile" data-section="accommodations" data-tz="${E(row.trainee.tz)}">${E(row.trainee.name)}</button></td><td>${E(Config.classLabel(row.trainee.classKey))}</td><td><strong>${E(row.type)}</strong></td><td>${subjectTags(row)}</td><td>${E(row.source || '—')}</td></tr>`).join('')}</tbody></table>`;
   const printTable = rows => `<table><thead><tr><th>חניך</th><th>כיתה</th><th>התאמה</th><th>מקצועות / קבוצה</th><th>מקור / סיבה</th></tr></thead><tbody>${rows.map(row =>
     `<tr><td>${E(row.trainee.name)}</td><td>${E(Config.classLabel(row.trainee.classKey))}</td><td>${E(row.type)}</td><td>${E(row.subjects.join(', '))}</td><td>${E(row.source)}</td></tr>`).join('')}</tbody></table>`;
   const showPrint = (html, report = false) => {
@@ -59,8 +32,18 @@
     return `<p class="accom-status">עדכון הגיליון: ${E(date(s.updatedAt))}</p>`;
   };
   const schoolGroups = () => [...Store.groups.values()].filter(g => g.inFile && g.subject);
+  const mappedSubjects = () => Object.entries(Config.data.accommodationClusters)
+    .filter(([name, cluster]) => name && Config.ACCOMMODATION_CLUSTERS.includes(cluster))
+    .sort((a, b) => natural(a[0], b[0]));
   const reportSubject = app => {
-    const selection = app.state.accomReport.subject;
+    const state = app.state.accomReport, subjects = mappedSubjects();
+    let selection = state.subject || '';
+    if (!subjects.some(([name]) => selection === `school:${name}`) &&
+        !Config.ACCOMMODATION_CLUSTERS.some(cluster => selection === `cluster:${cluster}`)) {
+      selection = subjects.length ? `school:${subjects[0][0]}` : `cluster:${Config.ACCOMMODATION_CLUSTERS[0]}`;
+      state.subject = selection;
+      state.scope = 'all';
+    }
     if (selection.startsWith('school:')) {
       const name = selection.slice(7), cluster = Config.data.accommodationClusters[name];
       return cluster ? { name, cluster, school: name } : null;
@@ -69,7 +52,7 @@
       const cluster = selection.slice(8);
       return Config.ACCOMMODATION_CLUSTERS.includes(cluster) ? { name: cluster, cluster, school: '' } : null;
     }
-    return selection === 'global' ? { name: 'כל המקצועות', cluster: '', school: '' } : null;
+    return null;
   };
   const reportGroups = subject => {
     if (!subject || !subject.cluster) return [];
@@ -155,6 +138,7 @@
       const host = $('accommodationsBody');
       if (!host) return;
       const focused = host.contains(document.activeElement) ? document.activeElement : null;
+      const searchSelection = focused && focused.id === 'accomSearch' ? [focused.selectionStart, focused.selectionEnd] : null;
       const focusAct = focused && focused.dataset.act, focusValue = focused && focused.dataset.value, focusChange = focused && focused.dataset.chg;
       const report = this.state.accomReport;
       const tabs = `<div class="accom-toolbar" role="tablist" aria-label="תצוגות התאמות">
@@ -162,14 +146,14 @@
         <button type="button" class="accom-pill" role="tab" data-act="accomMode" data-value="report" aria-selected="${report.mode === 'report'}" aria-pressed="${report.mode === 'report'}">דוח היערכות למבחן</button></div>`;
       if (report.mode === 'report') {
         const model = reportModel(this), grade = this.state.filters.grade;
-        const subjects = Object.entries(Config.data.accommodationClusters).sort((a, b) => natural(a[0], b[0]));
+        const subjects = mappedSubjects();
         const classes = Store.classes().filter(key => grade === 'all' || Util.parseClass('', key).gradeKey === grade);
         const groupOptions = model.groups.sort((a, b) => natural(a.name || a.subject, b.name || b.subject));
         host.innerHTML = `<div class="accom-page"><header><h2>התאמות בחינה</h2>${status()}</header>${tabs}
           <div class="accom-filters">
             <label>שכבה<select class="inp" data-chg="accomGrade">${options([['all', 'כל השכבות'], ...Util.GRADE_KEYS.map(g => [g, Util.gl(g)])], grade)}</select></label>
-            <label>מקצוע המבחן<select class="inp" data-chg="accomReportSubject">${options([['global', 'כל המקצועות'], ...Config.ACCOMMODATION_CLUSTERS.map(c => [`cluster:${c}`, c]),
-              ...subjects.map(([name, cluster]) => [`school:${name}`, `${name} (${cluster})`])], report.subject)}</select></label>
+            <label>מקצוע המבחן<select class="inp" data-chg="accomReportSubject">${options([...subjects.map(([name, cluster]) => [`school:${name}`, `${name} (${cluster})`]),
+              ...Config.ACCOMMODATION_CLUSTERS.map(c => [`cluster:${c}`, c])], report.subject)}</select></label>
             <label>כיתה / קבוצת לימוד<select class="inp" data-chg="accomReportScope">${options([['all', 'הכל'], ['regular', 'שכבה רגילה (ללא חנ"מ)'],
               ...classes.map(c => [`class:${c}`, Config.classLabel(c)]), ...groupOptions.map(g => [`group:${g.groupId}`, [g.name || g.subject, g.teacher].filter(Boolean).join(' · ')])], report.scope)}</select></label>
             <label class="accom-check"><input type="checkbox" data-chg="accomReportHideEmpty"${report.hideEmpty ? ' checked' : ''}> הסתר קטגוריות ריקות</label>
@@ -188,42 +172,16 @@
           ${unmatchedMarkup()}
         </div>`;
       } else {
-      const st = this.state.accommodations, grade = this.state.filters.grade;
-      const classes = Store.classes().filter(key => grade === 'all' || Util.parseClass('', key).gradeKey === grade);
-      const data = Accommodations.state.rows;
-      const types = [...new Set(data.map(row => row.type).filter(Boolean))].sort(natural);
-      const subjects = [...new Set(['כל המקצועות', 'אנגלית', 'עברית', 'מתמטיקה', 'רבי מלל', 'דלי מלל', ...data.flatMap(row => row.subjects)])].sort(natural);
-      const groups = [...Store.groups.values()].filter(g => g.inFile).sort((a, b) => natural(a.name || a.subject, b.name || b.subject));
-      const pill = (act, key, label, active) => `<button type="button" class="accom-pill" data-act="${act}" data-value="${E(key)}" aria-pressed="${active}">${E(label)}</button>`;
+      const st = this.state.accommodations;
       host.innerHTML = `<div class="accom-page">
         <header><h2>התאמות בחינה</h2>${status()}</header>${tabs}
-        <div class="accom-filters">
-          <label>שכבה<select class="inp" data-chg="accomGrade">${options([['all', 'כל השכבות'], ...Util.GRADE_KEYS.map(g => [g, Util.gl(g)])], grade)}</select></label>
-          <label>מקצוע / אשכול<select class="inp" data-chg="accomSubject">${options([['all', 'כל המקצועות והאשכולות'], ...subjects.map(s => [s, Accommodations.subjectLabel(s)])], st.subject)}</select></label>
-          <label>מקור / סיבה<select class="inp" data-chg="accomSource">${options([['all', 'הכל'], ['חנ"מ', 'חנ"מ'], ['מל"ל', 'מל"ל'], ['עולים', 'עולים'], ['מב"ר', 'מב"ר']], st.source)}</select></label>
-          <label>קבוצת לימוד / מורה<select class="inp" data-chg="accomGroup">${options([['all', 'כל הקבוצות'], ...groups.map(g => [String(g.groupId), [g.name || g.subject, g.teacher].filter(Boolean).join(' · ')])], st.group)}</select></label>
-          <label>חיפוש לפי שם או ת.ז<input id="accomSearch" class="inp" type="search" value="${E(st.query)}"></label>
-          <label class="accom-check"><input type="checkbox" data-chg="accomIncludeAll"${st.includeAll ? ' checked' : ''}> כלול "כל המקצועות"</label>
+        <div class="accom-search">
+          <div class="accom-search-input">
+            <input id="accomSearch" class="inp" type="search" value="${E(st.query)}" placeholder="הקלד שם חניך לחיפוש מהיר..." autocomplete="off" role="combobox" aria-label="חיפוש חניך לפי שם" aria-autocomplete="list" aria-expanded="false" aria-controls="accomSearchResults">
+            <button type="button" class="accom-search-clear" data-act="accomSearchClear" aria-label="ניקוי החיפוש"${st.query ? '' : ' hidden'}>×</button>
+          </div>
+          <div id="accomResults"></div>
         </div>
-        <div class="accom-filter-row"><strong>כיתות אם</strong>
-          <button type="button" class="accom-link" data-act="accomClassesAll">בחר הכל</button>
-          <button type="button" class="accom-link" data-act="accomClassesNone">נקה</button>
-          <button type="button" class="accom-link" data-act="accomRegular">שכבה רגילה (ללא חנ"מ)</button>
-          <div class="accom-pills">${classes.map(c => pill('accomClass', c, Config.classLabel(c), st.classes === null || st.classes.includes(c))).join('') || '<span>אין כיתות במצבת</span>'}</div>
-        </div>
-        <div class="accom-filter-row"><strong>סוג התאמה</strong>
-          <button type="button" class="accom-link" data-act="accomTypesAll">בחר הכל</button>
-          <button type="button" class="accom-link" data-act="accomTypesNone">נקה</button>
-          <div class="accom-pills">${types.map(t => pill('accomType', t, t, st.types === null || st.types.includes(t))).join('') || '<span>אין סוגי התאמות</span>'}</div>
-        </div>
-        <div class="accom-toolbar">
-          <button type="button" class="accom-pill" data-act="accomView" data-value="list" aria-pressed="${st.view === 'list'}">רשימת פילוח</button>
-          <button type="button" class="accom-pill" data-act="accomView" data-value="board" aria-pressed="${st.view === 'board'}">לוח לפי התאמות</button>
-          <button type="button" class="accom-link" data-act="accomClear">נקה סינון</button>
-          <button type="button" class="btn btn-ghost btn-sm" data-act="accomPrintList">הדפסת רשימה (PDF)</button>
-          <button type="button" class="btn btn-ghost btn-sm" data-act="accomCsv">ייצוא CSV</button>
-        </div>
-        <div id="accomResults"></div><div id="accomUnmatched"></div>
       </div>`;
       this.renderAccommodationsResults();
       }
@@ -231,46 +189,64 @@
         const next = [...host.querySelectorAll('[data-act], [data-chg]')].find(el =>
           focusAct ? el.dataset.act === focusAct && el.dataset.value === focusValue : el.dataset.chg === focusChange);
         if (next) next.focus({ preventScroll: true });
+      } else if (searchSelection && $('accomSearch')) {
+        $('accomSearch').focus({ preventScroll: true });
+        $('accomSearch').setSelectionRange(...searchSelection);
       }
     },
     renderResults() {
-      const host = $('accomResults'), unmatchedHost = $('accomUnmatched');
-      if (!host || !unmatchedHost) return;
-      const rows = rowsFor(this), st = this.state.accommodations;
-      const count = new Set(rows.map(row => row.trainee.tz)).size;
-      let content = '<p class="accom-empty">אין התאמות להצגה בסינון הנוכחי.</p>';
-      if (rows.length && st.view === 'list') content = `<div class="tbl-wrap">${table(rows)}</div>`;
-      if (rows.length && st.view === 'board') {
-        const types = [...new Set(rows.map(row => row.type))];
-        content = `<div class="accom-board">${types.map(type => `<section><h3>${E(type)}</h3><ul>${rows.filter(row => row.type === type).map(row =>
-          `<li><button type="button" class="accom-name" data-act="openProfile" data-section="accommodations" data-tz="${E(row.trainee.tz)}">${E(row.trainee.name)}</button> · ${E(Config.classLabel(row.trainee.classKey))}<div>${subjectTags(row)}</div></li>`).join('')}</ul></section>`).join('')}</div>`;
-      }
-      host.innerHTML = `<p class="accom-count" role="status">${count} חניכים • ${rows.length} רשומות</p>${content}`;
-      unmatchedHost.innerHTML = unmatchedMarkup();
+      const host = $('accomResults'), input = $('accomSearch'), st = this.state.accommodations;
+      if (!host || !input) return;
+      const selected = Store.trainees.get(st.selectedTz);
+      const query = Util.norm(st.query).toLocaleLowerCase().trim();
+      const matches = query && st.open ? [...Store.trainees.values()].filter(t => t.inRoster === true &&
+        query.split(/\s+/).every(word => Util.norm(t.name).toLocaleLowerCase().includes(word)))
+        .sort((a, b) => natural(a.name, b.name) || natural(a.classKey, b.classKey)) : [];
+      const counts = new Map();
+      if (matches.length) Accommodations.matched(Store).matched.forEach(row =>
+        counts.set(row.trainee.tz, (counts.get(row.trainee.tz) || 0) + 1));
+      const open = !!query && st.open;
+      input.setAttribute('aria-expanded', String(open));
+      if (open && matches[st.active]) input.setAttribute('aria-activedescendant', `accom-option-${st.active}`);
+      else input.removeAttribute('aria-activedescendant');
+      const clear = document.querySelector('[data-act="accomSearchClear"]');
+      if (clear) clear.hidden = !st.query;
+      host.innerHTML = `${open ? `<ul id="accomSearchResults" class="accom-search-results" role="listbox" aria-label="תוצאות חיפוש חניכים">${matches.map((t, i) =>
+        `<li id="accom-option-${i}" role="option" aria-selected="${i === st.active}" data-act="accomSearchPick" data-tz="${E(t.tz)}"><strong>${E(t.name)}</strong><span>${E(Config.classLabel(t.classKey))}</span>${counts.has(t.tz) ? `<span class="accom-tag">${counts.get(t.tz)} התאמות</span>` : ''}</li>`).join('')}</ul>${matches.length ? '' : '<p class="accom-empty" role="status">לא נמצאו חניכים בשם זה.</p>'}` : ''}
+        ${selected && selected.inRoster === true ? `<section class="accom-search-selected"><div class="accom-search-heading"><strong>${E(selected.name)} · ${E(Config.classLabel(selected.classKey))}</strong><button type="button" class="accom-link" data-act="openProfile" data-section="accommodations" data-tz="${E(selected.tz)}">פתח כרטיס חניך 360</button></div>${AccommodationsView.profileMarkup(selected)}</section>` : ''}`;
     },
     profileMarkup(trainee) {
       const rows = Accommodations.forTrainee(trainee.tz), tags = [...new Set(rows.flatMap(row => row.tags))];
-      return `<div class="accom-profile">${status()}${rows.length ? `<div class="accom-profile-head"><strong>סה"כ ${rows.length} התאמות מאושרות</strong> ${tags.map(tag => `<span class="accom-tag">${E(tag)}</span>`).join(' ')}
+      return `<div class="accom-profile">${status()}<div class="accom-profile-head"><strong>סה"כ ${rows.length} התאמות מאושרות</strong> ${tags.map(tag => `<span class="accom-tag">${E(tag)}</span>`).join(' ')}
         <button type="button" class="btn btn-ghost btn-sm" data-act="accomPrintProfile" data-tz="${E(trainee.tz)}">הדפסת כרטיס התאמות</button></div>
-        <ul>${rows.map(row => `<li><strong>${E(row.type)}</strong><div>${subjectTags(row)}</div>${row.source ? `<small>${E(row.source)}</small>` : ''}</li>`).join('')}</ul>` :
+        ${rows.length ? `<ul>${rows.map(row => `<li><strong>${E(row.type)}</strong><div>${subjectTags(row)}</div>${row.source ? `<small>${E(row.source)}</small>` : ''}</li>`).join('')}</ul>` :
         '<p class="accom-empty">אין התאמות רשומות לחניך בגיליון הזמין.</p>'}</div>`;
     },
-    updateSelection(key, value, allValues) {
-      const state = this.state.accommodations;
-      const selected = state[key] === null ? allValues.slice() : state[key].slice();
-      state[key] = selected.includes(value) ? selected.filter(item => item !== value) : [...selected, value];
-      this.renderAccommodations();
+    selectTrainee(tz) {
+      const trainee = Store.trainees.get(tz);
+      if (!trainee || trainee.inRoster !== true) return;
+      Object.assign(this.state.accommodations, { query: trainee.name, selectedTz: tz, active: -1, open: false });
+      const input = $('accomSearch');
+      if (input) input.value = trainee.name;
+      this.renderAccommodationsResults();
     },
-    printList() {
-      const st = this.state.accommodations, rows = rowsFor(this);
-      const filters = [`שכבה: ${this.state.filters.grade === 'all' ? 'הכל' : Util.gl(this.state.filters.grade)}`,
-        `כיתות: ${st.classes === null ? 'הכל' : st.classes.map(c => Config.classLabel(c)).join(', ') || 'ללא בחירה'}`,
-        `התאמות: ${st.types === null ? 'הכל' : st.types.join(', ') || 'ללא בחירה'}`,
-        `מקצוע: ${st.subject === 'all' ? 'הכל' : st.subject}`, `כלול כל המקצועות: ${st.includeAll ? 'כן' : 'לא'}`,
-        `מקור: ${st.source === 'all' ? 'הכל' : st.source}`,
-        `קבוצה: ${st.group === 'all' ? 'הכל' : (Store.groups.get(st.group)?.name || st.group)}`,
-        `חיפוש: ${st.query || 'ללא'}`].join(' · ');
-      showPrint(`<h1>רשימת התאמות בחינה</h1><p>${E(filters)}</p><p>הודפס: ${E(date(new Date().toISOString()))} · עדכון גיליון: ${E(date(Accommodations.state.updatedAt))}</p>${printTable(rows)}`);
+    searchKeydown(event) {
+      const st = this.state.accommodations;
+      if (!st.open) return;
+      const items = [...document.querySelectorAll('#accomSearchResults [role="option"]')];
+      if (event.key === 'Escape') {
+        event.preventDefault(); event.stopPropagation(); st.open = false; st.active = -1;
+      } else if (items.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+        event.preventDefault();
+        st.active = st.active < 0 ? (event.key === 'ArrowDown' ? 0 : items.length - 1) :
+          (st.active + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      } else if (items.length && event.key === 'Enter') {
+        event.preventDefault();
+        return AccommodationsView.selectTrainee.call(this, items[Math.max(0, st.active)].dataset.tz);
+      } else return;
+      this.renderAccommodationsResults();
+      const active = $('accom-option-' + st.active);
+      if (active) active.scrollIntoView({ block: 'nearest' });
     },
     printProfile(el) {
       const trainee = Store.trainees.get(el.dataset.tz);
@@ -283,19 +259,6 @@
       showPrint(`<h1>דוח היערכות למבחן</h1>${status()}<p>${E(model.statusLine)}</p><p>סה"כ נבחנים זכאים: ${model.people} · סה"כ התאמות מוקצות: ${model.assignments}</p>
         <p>הודפס: ${E(date(new Date().toISOString()))} · עדכון גיליון: ${E(date(Accommodations.state.updatedAt))}</p>${reportTable(model, this.state.accomReport.view, true, true)}`, true);
     },
-    csv() {
-      const cell = value => {
-        let s = String(value ?? '');
-        if (/^[\s]*[=+\-@\t\r]/.test(s)) s = "'" + s;
-        return `"${s.replace(/"/g, '""')}"`;
-      };
-      const data = [['חניך', 'ת.ז', 'כיתת אם', 'התאמה', 'מקצועות / קבוצה', 'מקור / סיבה'],
-        ...rowsFor(this).map(row => [row.trainee.name, row.trainee.tz, Config.classLabel(row.trainee.classKey), row.type, row.subjects.join(', '), row.source])];
-      const blob = new Blob(['\ufeff' + data.map(row => row.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
-      const url = URL.createObjectURL(blob), link = document.createElement('a');
-      link.href = url; link.download = 'accommodations.csv'; document.body.appendChild(link); link.click(); link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    },
-    rowsFor, reportModel
+    reportModel
   };
 })();
