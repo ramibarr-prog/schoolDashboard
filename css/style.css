@@ -1,3 +1,50 @@
+.accom-page { display: grid; gap: 1rem; color: #355747; }
+.accom-page h2 { font-size: 1.4rem; font-weight: 700; }
+.accom-status, .accom-empty { color: #5f7068; font-size: .82rem; }
+.accom-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .75rem; align-items: end; }
+.accom-filters label:not(.accom-check) { display: flex; flex-direction: column; gap: .3rem; font-size: .8rem; font-weight: 600; min-width: 0; }
+.accom-check { display: flex; align-items: center; gap: .4rem; font-size: .8rem; }
+.accom-filter-row, .accom-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; font-size: .82rem; }
+.accom-pills { display: flex; flex-wrap: wrap; gap: .35rem; flex-basis: 100%; }
+.accom-pill { border: 0; border-radius: 999px; padding: .4rem .8rem; color: #355747; background: #edf2eb; cursor: pointer; }
+.accom-pill[aria-pressed="true"] { background: #d3e6d5; font-weight: 700; }
+.accom-link, .accom-name { border: 0; padding: .2rem; background: transparent; color: #355747; text-decoration: underline; cursor: pointer; }
+.accom-link:focus-visible, .accom-name:focus-visible, .accom-pill:focus-visible { outline: 2px solid #75977d; outline-offset: 2px; }
+.accom-count { margin: .25rem 0 .6rem; font-size: .8rem; color: #5f7068; }
+.accom-tag { display: inline-block; margin: .1rem; padding: .18rem .5rem; border-radius: 999px; background: #edf2eb; color: #355747; font-size: .75rem; }
+.accom-table td { vertical-align: top; }
+.accom-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .8rem; }
+.accom-board section, .accom-profile { padding: 1rem; border-radius: 16px; background: #fffdf9; box-shadow: 0 8px 26px rgba(53, 87, 71, .07); }
+.accom-board h3 { font-weight: 700; }
+.accom-board li, .accom-profile li { padding: .55rem 0; border-bottom: 1px solid #edf2eb; }
+.accom-profile-tabs { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .8rem; }
+.accom-profile-tabs [aria-selected="true"] { background: #d3e6d5; font-weight: 700; }
+.accom-profile-head { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.accom-profile small, .accom-unmatched { color: #5f7068; font-size: .8rem; }
+.accom-unmatched summary { cursor: pointer; }
+.accom-unmatched ul { margin-top: .5rem; }
+.accom-cluster-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: .6rem; margin-top: .75rem; }
+.accom-cluster-settings label { display: flex; flex-direction: column; gap: .25rem; font-size: .82rem; }
+.accom-report-status { font-size: .85rem; font-weight: 600; }
+.accom-report-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: .7rem; }
+.accom-report-board section { padding: .8rem; border-radius: 12px; background: #fffdf9; box-shadow: 0 4px 16px rgba(53, 87, 71, .07); }
+.accom-report-board h3 { font-weight: 700; font-size: .85rem; }
+.accom-report-board li { padding: .3rem 0; font-size: .8rem; }
+#accomPrint { display: none; }
+@page accomLandscape { size: A4 landscape; margin: 8mm; }
+@media print {
+  body.accom-printing > :not(#accomPrint) { display: none !important; }
+  body.accom-printing #accomPrint { display: block; color: #111; font: 11pt sans-serif; direction: rtl; }
+  #accomPrint h1 { font-size: 18pt; margin-bottom: 1rem; }
+  #accomPrint p { margin: .5rem 0; }
+  #accomPrint table { width: 100%; border-collapse: collapse; }
+  #accomPrint th, #accomPrint td { border: 1px solid #aaa; padding: .4rem; text-align: right; vertical-align: top; }
+  #accomPrint tr { break-inside: avoid; }
+  #accomPrint.accom-report-print { page: accomLandscape; font-size: 8pt; }
+  #accomPrint .accom-report-board { display: grid; grid-template-columns: repeat(var(--accom-columns), minmax(0, 1fr)); gap: 1mm; }
+  #accomPrint .accom-report-board section { border: 1px solid #bbb; box-shadow: none; padding: 1mm; break-inside: avoid; overflow-wrap: anywhere; }
+  #accomPrint .accom-report-board h3, #accomPrint .accom-report-board li { font-size: 7pt; }
+}
 .aip-heading { margin-bottom: .6rem; }
 .aip-heading h2 { font-size: 1.3rem; font-weight: 700; color: #355747; }
 .aip-heading p, .aip-hint, .aip-note { font-size: .8rem; color: #5f7068; line-height: 1.6; }

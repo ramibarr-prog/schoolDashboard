@@ -870,6 +870,7 @@ window.fetch = (url, options) => {
 
     const serverSource = await (await localFetch('../cloud/Code.gs')).text();
     const props = new Map([['ALLOWED_EMAILS', 'teacher@gmail.com']]), files = new Map(), backups = [], warnings = [];
+    let accommodationSheet = null, accommodationFailure = false;
     let waited = 0, released = 0, nextId = 0, driveCalls = 0, authStatus = 200, authText = '';
     let claims = { iss: 'https://accounts.google.com', aud: Config.GOOGLE_CLIENT_ID, exp: Math.floor(Date.now() / 1000) + 3600, email_verified: true, email: 'teacher@gmail.com', sub: 'subject-1' };
     const iterator = items => { let i = 0; return { hasNext: () => i < items.length, next: () => items[i++] }; };
@@ -884,7 +885,7 @@ window.fetch = (url, options) => {
       };
       return f;
     };
-    const server = new Function('DriveApp', 'ContentService', 'MimeType', 'PropertiesService', 'LockService', 'UrlFetchApp', 'console', serverSource + '\nreturn { doPost, doGet, initCloudFile };')(
+    const server = new Function('DriveApp', 'ContentService', 'MimeType', 'PropertiesService', 'LockService', 'UrlFetchApp', 'console', 'SpreadsheetApp', serverSource + '\nreturn { doPost, doGet, initCloudFile };')(
       {
         getFileById: id => { driveCalls++; if (!files.has(id)) throw new Error('sensitive exception'); return files.get(id); },
         createFile: (name, content) => { driveCalls++; const f = file(name, content); const id = f.getId(); f.getId = () => id; files.set(id, f); return f; },
@@ -899,7 +900,12 @@ window.fetch = (url, options) => {
         assert(url.startsWith('https://oauth2.googleapis.com/tokeninfo?id_token=') && opts.muteHttpExceptions, 'Invalid tokeninfo request');
         return { getResponseCode: () => authStatus, getContentText: () => authText || JSON.stringify(claims) };
       } },
-      { warn: message => warnings.push(message), error: message => warnings.push(message) }
+      { warn: message => warnings.push(message), error: message => warnings.push(message) },
+      { openById: id => {
+        if (accommodationFailure) throw new Error('private');
+        assert(id === 'sheet-id', 'Wrong accommodations sheet');
+        return { getSheetByName: name => { assert(name === 'יבוא נתוני משרד החינוך', 'Wrong sheet tab'); return accommodationSheet; } };
+      } }
     );
     const post = body => server.doPost({ postData: { contents: JSON.stringify(body) } });
     const request = body => post({ idToken: 'server-id-token', ...body });
@@ -960,6 +966,27 @@ window.fetch = (url, options) => {
     request({ action: 'removeAllowedEmail', email: 'other@gmail.com' });
     props.delete('ADMIN_EMAILS');
     passed.push('Apps Script team management enforces admin authorization, role changes and safe removal');
+    response = request({ action: 'getAccommodations' });
+    assert(response.ok && !response.configured && !response.rows.length && response.updatedAt === null, 'Unconfigured accommodations failed');
+    props.set('ACCOMMODATIONS_SHEET_ID', 'sheet-id');
+    assert(request({ action: 'getAccommodations' }).error === 'accommodations_sheet_missing', 'Missing accommodations tab accepted');
+    const sheetRows = [['חינוך מיוחד', 'sensitive-clinical-value', 'אנגלית', 'בחינה בעל פה', 'יב1', 'Test', '000000123'], ['כותרת', 'secret', 'מקצוע', 'התאמה', 'כיתה', 'שם', 'תז']];
+    accommodationSheet = {
+      getLastRow: () => sheetRows.length,
+      getRange: (row, col, count, width) => {
+        assert(col !== 2 && !(col < 2 && col + width > 2), 'Sensitive column B was read');
+        return { getDisplayValues: () => sheetRows.map(r => r.slice(col - 1, col - 1 + width)) };
+      }
+    };
+    files.set('sheet-id', { getLastUpdated: () => new Date('2026-01-02T03:04:05.000Z') });
+    response = request({ action: 'getAccommodations' });
+    assert(response.ok && response.configured && response.updatedAt === '2026-01-02T03:04:05.000Z' &&
+      response.rows.length === 1 && response.rows[0].id === '000000123' && !JSON.stringify(response).includes('sensitive-clinical-value'),
+      'Accommodations response is incorrect or exposes sensitive data');
+    accommodationFailure = true;
+    assert(request({ action: 'getAccommodations' }).error === 'accommodations_unavailable', 'Sheet error was not isolated');
+    accommodationFailure = false; props.delete('ACCOMMODATIONS_SHEET_ID'); files.delete('sheet-id');
+    passed.push('Apps Script reads only permitted accommodations columns for authorized staff');
     const payload = { enc: 'aes2', salt: 'test', iv: 'test', data: 'test' };
     for (const bad of [{ enc: 'none', data: 'plain' }, { ...payload, iv: '' }, { ...payload, data: null }]) {
       assert(request({ action: 'push', baseRev: 0, payload: bad }).error === 'invalid_envelope', 'Invalid envelope accepted');

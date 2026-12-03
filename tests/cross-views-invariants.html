@@ -2279,6 +2279,9 @@ window.fetch = (input, options) => {
       const doc = new DOMParser().parseFromString(await (await fetch('../index.html')).text(), 'text/html');
       const stage = $id('stage');
       stage.innerHTML = '';
+      const scrollFixture = document.createElement('style');
+      scrollFixture.textContent = '#sadin-table .sticky-scroll { width: 160px; max-width: 160px; overflow-x: auto; direction: rtl; }';
+      stage.appendChild(scrollFixture);
       ['tabs', 'globalFilterBar', 'mainContent'].forEach(id => stage.appendChild(document.importNode(doc.getElementById(id), true)));
       app.bindRulesEvents = () => {};
       const windowListeners = [], addWindowListener = window.addEventListener;
@@ -2348,11 +2351,12 @@ window.fetch = (input, options) => {
       let menu = openMenu('subject');
       check(menu && menu.parentElement === document.body && menu.textContent.includes('8801') && menu.textContent.includes('2 חניכים'),
         'Subject menu is portaled to body with group and student count');
-      $id('sadin-table').querySelector('.sticky-scroll').scrollLeft = 80;
+      $id('sadin-table').querySelector('.sticky-scroll').scrollLeft = -80;
+      same($id('sadin-table').querySelector('.sticky-scroll').scrollLeft, -80, 'Fixture permits horizontal RTL scrolling');
       menu.querySelector('[data-choice="group"][data-value="8801"]').click();
       check($id('sadinActiveFilters').textContent.includes('8801') &&
         stage.querySelector('[data-filter-kind="subject"].is-active'), 'Group selection creates a chip and highlights the column');
-      same($id('sadin-table').querySelector('.sticky-scroll').scrollLeft, 80, 'Filtering preserves horizontal scroll');
+      same($id('sadin-table').querySelector('.sticky-scroll').scrollLeft, -80, 'Filtering preserves horizontal scroll');
       menu = openMenu('subject');
       menu.querySelector('[data-choice="status"][data-value="fail"]').click();
       same(tzsIn($id('sadin-table')), [T(1)], 'Subject failure filter uses the actual subject score');

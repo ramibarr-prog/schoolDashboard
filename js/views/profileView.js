@@ -449,6 +449,11 @@
 
     setHtml('profBody', `
       <div class="p360-sheet">
+        <div class="accom-profile-tabs" role="tablist" aria-label="תצוגת כרטיס חניך">
+          <button type="button" class="chip" role="tab" data-act="profileSection" data-section="overview" aria-selected="${this.state.profileSection !== 'accommodations'}">סקירה</button>
+          <button type="button" class="chip" role="tab" data-act="profileSection" data-section="accommodations" aria-selected="${this.state.profileSection === 'accommodations'}">התאמות${typeof Accommodations !== 'undefined' && Accommodations.forTrainee(t.tz).length ? ` (${Accommodations.forTrainee(t.tz).length})` : ''}</button>
+        </div>
+        <div ${this.state.profileSection === 'accommodations' ? 'hidden' : ''}>
         <section class="card p360-snapshot" aria-label="תמונת מצב קצרה"><div id="profile-kpi-slot"></div></section>
         <div class="card p360-accordion">
           <details class="p360-sec" data-p360-sec="bagrut">
@@ -496,6 +501,8 @@
           <div class="p360-note-head"><h3>הערת רכזת</h3><small id="profile-note-status" role="status">נשמר בשינוי השדה</small></div>
           <div id="profile-note-slot"></div>
         </section>
+        </div>
+        <div ${this.state.profileSection !== 'accommodations' ? 'hidden' : ''}>${typeof AccommodationsView !== 'undefined' ? AccommodationsView.profileMarkup(t) : ''}</div>
       </div>`);
     const kpiSlot = $('profile-kpi-slot'), noteSlot = $('profile-note-slot');
     if (kpiSlot && $('profKpis')) kpiSlot.appendChild($('profKpis'));
@@ -648,7 +655,10 @@
 
   openProfile(tz, el) {
     const o = this.state.navOrigin;
-    if (this.state.tab !== 'profile') this.captureNavOrigin(tz, el);
+    if (this.state.tab !== 'profile') {
+      this.state.profileSection = el && el.dataset.section === 'accommodations' ? 'accommodations' : 'overview';
+      this.captureNavOrigin(tz, el);
+    }
     else if (o) {
       o.tz = tz;
       if (o.orderedTzList && !o.orderedTzList.includes(tz)) o.orderedTzList = null;

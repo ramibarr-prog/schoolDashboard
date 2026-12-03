@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<meta charset="utf-8">
+<title>Accommodations tests</title>
+<pre id="results">Running...</pre>
+<div id="accommodationsBody"></div>
+<script src="../js/config.js"></script>
+<script src="../js/storage.js"></script>
+<script src="../js/accommodations.js"></script>
+<script src="../js/ui.js"></script>
+<script src="../js/views/accommodationsView.js"></script>
+<script src="../js/views/groupsView.js"></script>
+<script>
+function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numeric: true }); }
+(async () => {
+  const output = document.getElementById('results'), passed = [];
+  const assert = (ok, message) => { if (!ok) throw new Error(message); };
+  const row = (id, accommodation, subjects, source, name = 'Fallback') => ({ id, name, accommodation, subjects, source });
+  const saved = { put: Config._storePut, get: Config._storeGet, del: Config._storeDelete };
+  try {
+    await Config.ready;
+    const oral = 'בחינה בעל פה';
+    const rows = [
+      row('000000123', oral, 'עברית: הבעה, הבנה ולשון, אנגלית', 'חינוך מיוחד, מל"ל'),
+      row('123', oral, 'כל המקצועות', 'מל"ל'),
+      row('000000456', oral, 'מתמטיקה', 'עולה חדש'),
+      row('000000456', '  תוספת   זמן ', '1.63852e+14', 'מב"ר'),
+      row('000000999', 'הקראה', 'אנגלית', 'אחר')
+    ];
+    const parsed = rows.map(Accommodations.normalize);
+    assert(parsed[0].type === 'בחינה בע"פ (חנ"מ)' && parsed[1].type === 'בחינה בע"פ (במחשב)' &&
+      parsed[2].type === 'בחינה בע"פ (במחשב)', 'Oral exam classifications incorrect');
+    assert(parsed[0].subjects.join('|') === 'עברית: הבעה, הבנה ולשון|אנגלית' && parsed[1].appliesToAllSubjects,
+      'Subject parsing broke embedded comma or all-subject marker');
+    assert(parsed[3].type === 'תוספת זמן' && Accommodations.subjectLabel(parsed[3].subjects[0]) === 'שאלונים ייעודיים',
+      'Whitespace or malformed questionnaire formatting incorrect');
+    const trainees = new Map([
+      ['000000123', { tz: '000000123', name: 'Student One', nameKey: 'student one', gradeKey: 'יב', classKey: 'יב1', inRoster: true }],
+      ['000000456', { tz: '000000456', name: 'Student Two', nameKey: 'student two', gradeKey: 'יב', classKey: 'יב2', inRoster: true }]
+    ]);
+    window.Store = { trainees, groups: new Map([['g1', { groupId: 'g1', name: 'English', teacher: 'Teacher', inFile: true, members: new Set(['000000123']) }]]),
+      classes: () => ['יב1', 'יב2'] };
+    Accommodations.state = { configured: true, rows: parsed, updatedAt: '2026-01-02T00:00:00Z', error: '', stale: false, loading: false };
+    const match = Accommodations.matched(Store);
+    assert(match.matched.length === 4 && match.unmatched.length === 1 && match.matched[0].trainee.name === 'Student One',
+      'Normalized ID matching or unmatched isolation failed');
+    const app = {
+      state: { filters: { grade: 'all' }, accommodations: { classes: null, types: null, subject: 'אנגלית', includeAll: true, source: 'all', group: 'all', query: '', view: 'list' },
+        accomReport: { mode: 'search', subject: 'global', scope: 'all', hideEmpty: true } },
+      matchTrainee: (t, q) => t.name.toLowerCase().includes(q.toLowerCase()) || t.tz.includes(q),
+      renderAccommodationsResults() { AccommodationsView.renderResults.call(this); }
+    };
+    assert(AccommodationsView.rowsFor(app).length === 2, 'Subject filter did not include all-subject rows');
+    app.state.accommodations.includeAll = false;
+    assert(AccommodationsView.rowsFor(app).length === 1, 'All-subject toggle was ignored');
+    app.state.accommodations.subject = 'all'; app.state.accommodations.group = 'g1';
+    assert(AccommodationsView.rowsFor(app).length === 2, 'Group filter did not include every accommodation of group members');
+    app.state.accommodations.group = 'all';
+    AccommodationsView.render.call(app);
+    assert(document.querySelector('[data-section="accommodations"][data-tz="000000123"]') &&
+      document.getElementById('accomUnmatched').textContent.includes('1 חניכים'), 'Results or unmatched section missing');
+    const profile = document.createElement('div');
+    profile.innerHTML = AccommodationsView.profileMarkup(trainees.get('000000123'));
+    assert(profile.textContent.includes('בחינה בע"פ (חנ"מ)'),
+      'Profile did not display operational type');
+    let printed = '';
+    const print = window.print;
+    window.print = () => { printed = document.getElementById('accomPrint').textContent; window.dispatchEvent(new Event('afterprint')); };
+    AccommodationsView.printProfile({ dataset: { tz: '000000123' } });
+    assert(printed.includes('Student One') && !printed.includes('Student Two') && !document.body.classList.contains('accom-printing'),
+      'Profile print included another student or did not clean up');
+    AccommodationsView.printList.call(app);
+    assert(printed.includes('Student One') && printed.includes('Student Two') && printed.includes('שכבה:'),
+      'List print omitted filtered results or filter summary');
+    window.print = print;
+    const createUrl = URL.createObjectURL, revokeUrl = URL.revokeObjectURL, click = HTMLAnchorElement.prototype.click;
+    let exported;
+    URL.createObjectURL = blob => { exported = blob; return 'blob:test'; };
+    URL.revokeObjectURL = () => {};
+    HTMLAnchorElement.prototype.click = () => {};
+    AccommodationsView.csv.call(app);
+    const csv = await exported.text();
+    URL.createObjectURL = createUrl; URL.revokeObjectURL = revokeUrl; HTMLAnchorElement.prototype.click = click;
+    assert(csv.includes('Student One') && csv.includes('Student Two') && csv.includes('בחינה בע""פ'), 'CSV omitted visible rows');
+    passed.push('Normalization, roster matching, subject and group filtering, profile and unmatched list');
+
+    const raw = ['תוספת זמן של 25%', 'כיתה מצומצמת - באישור בית ספרי', 'הקראת / השמעת שאלון', 'הקלדה ב itest',
+      'בחינה בעל פה', 'שאלון מותאם', 'הגדלת שאלון הבחינה', 'דף נוסחאות מורחב', 'התעלמות משגיאות כתיב',
+      'E - שימוש במילונית לאנגלית', 'מתוקשב', 'בוחן אנושי לשאלון בשפה דבורה', 'מלווה לכבדי שמיעה וחרשים',
+      'הקראת שאלון ע"י גורם אנושי (עד 20% מחנ"מ)'];
+    const expected = [0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 12, 12];
+    raw.forEach((value, i) => assert(Accommodations.normalize(row('123', value, 'רבי מלל', '')).category === Accommodations.categories[expected[i]],
+      'Incorrect category for ' + value));
+    assert(Accommodations.normalize(row('123', raw[4], '', 'חנ"מ')).category === Accommodations.categories[4],
+      'Special education oral category incorrect');
+    assert(Accommodations.normalize(row('123', 'התאמה חדשה', '', '')).category === 'התאמה חדשה',
+      'Unknown accommodation disappeared');
+    const priorClusters = Config.data.accommodationClusters;
+    trainees.set('000000789', { tz: '000000789', name: 'Student Three', nameKey: 'student three', gradeKey: 'יב', classKey: 'יב2', inRoster: true });
+    Config.data.accommodationClusters = { 'ספרות': 'רבי מלל', 'אנגלית': 'אנגלית' };
+    Store.groups = new Map([
+      ['g1', { groupId: 'g1', name: 'ספרות א', subject: 'ספרות', teacher: 'Teacher', inFile: true, members: new Set(['000000123']) }],
+      ['g2', { groupId: 'g2', name: 'ספרות ב', subject: 'ספרות', inFile: true, members: new Set(['000000456']) }],
+      ['g3', { groupId: 'g3', name: 'אנגלית', subject: 'אנגלית', inFile: true, members: new Set(['000000123']) }]
+    ]);
+    Accommodations.state.rows = [
+      row('123', raw[11], 'רבי מלל', ''), row('123', raw[12], 'כל המקצועות', ''),
+      row('123', raw[0], 'אנגלית', ''), row('456', raw[0], 'רבי מלל', ''),
+      row('456', 'התאמה חדשה', 'רבי מלל', ''), row('789', raw[0], 'רבי מלל', ''), row('999', raw[0], 'רבי מלל', '')
+    ].map(Accommodations.normalize);
+    app.state.accomReport.subject = 'school:ספרות';
+    let report = AccommodationsView.reportModel(app);
+    assert(report.people === 2 && report.assignments === 3 && report.categories[12].students.length === 1 &&
+      report.categories[12].students[0].names.size === 2 && report.categories.at(-1).name === 'התאמה חדשה',
+      'Report failed subject intersection, deduplication, human grouping or unknown category');
+    app.state.filters.grade = 'יא';
+    assert(AccommodationsView.reportModel(app).people === 0, 'Grade scope included another grade');
+    app.state.filters.grade = 'all';
+    app.state.accomReport.scope = 'group:g1'; report = AccommodationsView.reportModel(app);
+    assert(report.people === 1 && report.assignments === 1 && report.groups.length === 2, 'Group intersection included a different group or subject');
+    app.state.accomReport.scope = 'group:g3';
+    assert(AccommodationsView.reportModel(app).people === 0, 'Unrelated group was accepted');
+    app.state.accomReport.subject = 'global'; app.state.accomReport.scope = 'all';
+    report = AccommodationsView.reportModel(app);
+    assert(report.people === 1 && report.assignments === 1, 'All-subject choice must show only global accommodations');
+    app.state.accomReport.subject = 'cluster:רבי מלל';
+    const special = Config.isSpecialEdClass;
+    Config.isSpecialEdClass = key => key === 'יב2';
+    app.state.accomReport.scope = 'regular'; report = AccommodationsView.reportModel(app);
+    Config.isSpecialEdClass = special;
+    assert(report.people === 1 && report.assignments === 1, 'Regular scope ignored configured special education status');
+    app.state.accomReport.mode = 'report'; app.state.accomReport.scope = 'all';
+    AccommodationsView.render.call(app);
+    assert(document.querySelectorAll('.accom-report-board section').length === 3, 'Report did not hide empty categories');
+    window.print = () => { printed = document.getElementById('accomPrint').textContent; window.dispatchEvent(new Event('afterprint')); };
+    AccommodationsView.printReport.call(app); window.print = print;
+    assert(printed.includes('סה"כ נבחנים זכאים: 3') && printed.includes('התאמה חדשה') && !printed.includes('מילונית לאנגלית'),
+      'Printed report missed counts, unknown category, or included empty categories');
+    app.state.accomReport.mode = 'search';
+    Config.data.accommodationClusters = priorClusters;
+    Accommodations.state.rows = parsed;
+    passed.push('All operational mappings, unknown types, enrollment intersections, deduplicated report and print');
+
+    const marker = 'PRIVATE_ACCOMMODATION_SENTINEL';
+    Accommodations.state.rows[0].source = marker;
+    app.state.anomalyExport = { cat: 'missing', excluded: [] };
+    Store.groups.forEach(group => { group.inFile = false; });
+    const anomaly = { rows: [{ category: 'missing', tz: '000000123', t: trainees.get('000000123'), subject: 'English', groups: [], accommodation: marker }] };
+    assert(!JSON.stringify(GroupsView.anomalyExportModel.call(app, anomaly).payload).includes(marker) &&
+      !JSON.stringify(CloudSync.buildState()).includes(marker), 'Accommodations leaked into snapshot or AI export');
+    Store.groups.forEach(group => { group.inFile = true; });
+    passed.push('Profile/list print, CSV and exclusion from cloud snapshot and AI export');
+
+    const configBefore = localStorage.getItem(Config.KEYS.config), clustersBefore = Config.data.accommodationClusters;
+    try {
+      assert(Config.setAccommodationCluster('ספרות', 'רבי מלל').ok, 'Explicit mapping failed to save');
+      const snapshot = CloudSync.buildState();
+      assert(snapshot.accommodationClusters['ספרות'] === 'רבי מלל' && Config.exportObject().accommodationClusters['ספרות'] === 'רבי מלל',
+        'Cluster mapping missing from cloud state or settings backup');
+      Config.data.accommodationClusters = {};
+      await CloudSync.applyState(snapshot);
+      assert(Config.data.accommodationClusters['ספרות'] === 'רבי מלל', 'Cloud restore lost cluster mapping');
+      await CloudSync.applyState({ app: 'schoolDashboard' });
+      assert(Config.data.accommodationClusters['ספרות'] === 'רבי מלל', 'Legacy cloud state erased cluster mapping');
+      assert(!Config.setAccommodationCluster('ספרות', 'unknown').ok, 'Invalid cluster was accepted');
+    } finally {
+      Config.data.accommodationClusters = clustersBefore;
+      if (configBefore === null) localStorage.removeItem(Config.KEYS.config);
+      else localStorage.setItem(Config.KEYS.config, configBefore);
+    }
+    passed.push('Explicit cluster configuration survives sync and legacy snapshots');
+
+    let cache = null, failure = '', finish, stored = 0;
+    Config._storePut = async (key, value) => { stored++; cache = value; return { ok: true }; };
+    Config._storeGet = async () => cache;
+    Config._storeDelete = async () => { cache = null; };
+    const identity = { email: 'teacher@example.test' };
+    const result = { configured: true, updatedAt: '2026-01-02T00:00:00Z', rows };
+    const api = Object.assign(Object.create(CloudSync), {
+      _queue: Promise.resolve(), _settingsRevision: 1, identity: () => identity,
+      _post: async () => ({ ...result, rows: [{ ...rows[0], clinical: marker }] })
+    });
+    const response = await api.fetchAccommodations();
+    assert(!JSON.stringify(response).includes(marker), 'Unexpected server fields reached the accommodations model');
+    api._post = async () => ({ configured: false, updatedAt: null, rows: [rows[0]] });
+    let invalidRejected = false;
+    try { await api.fetchAccommodations(); } catch (e) { invalidRejected = e.message.includes('לא תקינים'); }
+    assert(invalidRejected, 'Invalid unconfigured response was accepted');
+    const cloud = Object.assign(Object.create(CloudSync), {
+      identity: () => identity, _settingsRevision: 1, url: () => 'https://test.invalid/exec', passcode: () => 'test-secret',
+      fetchAccommodations: async () => { if (failure) { const e = new Error(failure); if (failure === 'forbidden') e.code = failure; throw e; } return result; },
+      seal: CloudSync.seal, open: CloudSync.open
+    });
+    Accommodations.clear();
+    await Accommodations.refresh(cloud);
+    assert(cache && cache.enc === 'aes2' && !JSON.stringify(cache).includes('חינוך מיוחד') && Accommodations.state.rows.length === 5,
+      'Accommodations cache was not encrypted or results were not loaded');
+    Config._storePut = async () => ({ ok: false, error: 'quota' });
+    await Accommodations.refresh(cloud);
+    assert(Accommodations.state.rows.length === 5 && !Accommodations.state.stale && Accommodations.state.error.includes('quota'),
+      'Cache write failure replaced fresh data or hid the error');
+    Config._storePut = async (key, value) => { stored++; cache = value; return { ok: true }; };
+    Accommodations.clear(); failure = 'offline';
+    await Accommodations.refresh(cloud);
+    assert(Accommodations.state.stale && Accommodations.state.rows.length === 5 && Accommodations.state.error === 'offline',
+      'Offline cache fallback was not marked stale');
+    failure = 'forbidden';
+    await Accommodations.refresh(cloud);
+    assert(!Accommodations.state.rows.length && !Accommodations.state.stale, 'Revoked account retained cached accommodations');
+    failure = '';
+    cloud.fetchAccommodations = () => new Promise(resolve => { finish = resolve; });
+    const pending = Accommodations.refresh(cloud), before = stored;
+    Accommodations.clear(); finish(result); await pending;
+    assert(!Accommodations.state.rows.length && stored === before, 'Late response repopulated cleared session');
+    passed.push('Encrypted cache, offline indication, revoked access and late response isolation');
+    output.textContent = passed.map(p => 'PASS ' + p).join('\n') + '\nAll tests passed.';
+    document.title = 'PASS - Accommodations tests';
+  } catch (e) {
+    output.textContent = passed.map(p => 'PASS ' + p).join('\n') + '\nFAIL ' + (e.stack || e);
+    document.title = 'FAIL - Accommodations tests';
+    console.error(e);
+  } finally {
+    Config._storePut = saved.put; Config._storeGet = saved.get; Config._storeDelete = saved.del;
+  }
+})();
+</script>
+</html>

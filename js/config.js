@@ -294,6 +294,7 @@ const Config = {
     groupsData: 'sd.groupsData.v2',
     sadinData: 'sd.sadinData.v2',
     bagrutData: 'sd.bagrutData.v2',
+    accommodationsCache: 'sd.accommodations.cache.v1',
     rosterCleared: 'sd.rosterClearedByUser.v1',
     ignoredIds: 'sd.ignoredIds.v1'
   },
@@ -328,7 +329,7 @@ const Config = {
   /* ---------- טעינה ושמירה ---------- */
   defaults() {
     return {
-      version: 2, classNicknames: {}, specialEdClasses: {}, mappingProfiles: {},
+      version: 2, classNicknames: {}, specialEdClasses: {}, mappingProfiles: {}, accommodationClusters: {},
       cohortProfiles: defaultCohortProfiles(defaultBagrutRules()), gradeCohortMap: defaultGradeCohortMap(),
       traineeExceptions: {}, rosterOverrides: {}, rosterMismatchDismissed: {},
       ghostClasses: {}, classReviews: {}
@@ -365,6 +366,7 @@ const Config = {
     if (stored && typeof stored === 'object') {
       d.classNicknames = stored.classNicknames && typeof stored.classNicknames === 'object' ? stored.classNicknames : {};
       d.specialEdClasses = stored.specialEdClasses && typeof stored.specialEdClasses === 'object' ? stored.specialEdClasses : {};
+      d.accommodationClusters = this.normalizeAccommodationClusters(stored.accommodationClusters);
       d.mappingProfiles = stored.mappingProfiles && typeof stored.mappingProfiles === 'object' ? stored.mappingProfiles : {};
       d.traineeExceptions = stored.traineeExceptions && typeof stored.traineeExceptions === 'object' ? stored.traineeExceptions : {};
       d.rosterOverrides = stored.rosterOverrides && typeof stored.rosterOverrides === 'object' ? stored.rosterOverrides : {};
@@ -1285,6 +1287,24 @@ const Config = {
   },
 
   /* ---------- כיתות חנ"מ ---------- */
+  ACCOMMODATION_CLUSTERS: ['רבי מלל', 'דלי מלל', 'אנגלית', 'עברית', 'מתמטיקה'],
+  normalizeAccommodationClusters(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+    return Object.fromEntries(Object.entries(value).filter(([subject, cluster]) =>
+      subject.trim() && !['__proto__', 'prototype', 'constructor'].includes(subject) && this.ACCOMMODATION_CLUSTERS.includes(cluster)));
+  },
+  setAccommodationCluster(subject, cluster) {
+    const denied = this.requireEdit(); if (denied) return denied;
+    if (!subject || ['__proto__', 'prototype', 'constructor'].includes(subject) ||
+        (cluster && !this.ACCOMMODATION_CLUSTERS.includes(cluster))) return { ok: false, error: 'מקצוע או אשכול לא תקין' };
+    const previous = this.data.accommodationClusters;
+    this.data.accommodationClusters = { ...previous };
+    if (cluster) this.data.accommodationClusters[subject] = cluster;
+    else delete this.data.accommodationClusters[subject];
+    const result = this.save();
+    if (!result.ok) this.data.accommodationClusters = previous;
+    return result;
+  },
   /** ברירת מחדל: כינוי או שם כיתה שמכילים "חנמ" / "מרחב" */
   autoSpecialEdClass(classKey) {
     const text = Util.stripQuotes(this.nickname(classKey) || this.rosterClassNames()[classKey]);
@@ -1842,6 +1862,7 @@ const Config = {
     return {
       app: 'schoolDashboard', version: 2, exportedAt: new Date().toISOString(),
       classNicknames: this.data.classNicknames, specialEdClasses: this.data.specialEdClasses, mappingProfiles: this.data.mappingProfiles,
+      accommodationClusters: this.data.accommodationClusters,
       cohortProfiles: this.data.cohortProfiles, gradeCohortMap: this.data.gradeCohortMap,
       /* שדה תאימות לגרסאות קודמות: כללי מחזור י"ב */
       bagrutRules: this.rulesForGrade('12'), traineeExceptions: this.data.traineeExceptions,
@@ -1880,6 +1901,7 @@ const Config = {
     const d = this.data;
     if (obj.classNicknames && typeof obj.classNicknames === 'object') d.classNicknames = obj.classNicknames;
     if (obj.specialEdClasses && typeof obj.specialEdClasses === 'object') d.specialEdClasses = obj.specialEdClasses;
+    if (obj.accommodationClusters !== undefined) d.accommodationClusters = this.normalizeAccommodationClusters(obj.accommodationClusters);
     if (obj.mappingProfiles && typeof obj.mappingProfiles === 'object') d.mappingProfiles = obj.mappingProfiles;
     if (obj.traineeExceptions && typeof obj.traineeExceptions === 'object') {
       /* מפתחות החריגים מנורמלים (ריפוד ל-9 ספרות), גם אם הקובץ נערך ידנית */

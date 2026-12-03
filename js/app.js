@@ -14,9 +14,9 @@ const setText = (id, text) => { const el = $(id); if (el) el.textContent = text;
 const setVal = (id, v) => { const el = $(id); if (el) el.value = v; };
 const on = (id, ev, fn) => { const el = $(id); if (el) el.addEventListener(ev, fn); };
 
-const TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'sadin', 'profile', 'settings', 'aiPrivacy'];
+const TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'sadin', 'profile', 'settings', 'aiPrivacy', 'accommodations'];
 /* לשוניות שתוכנן תלוי בסינון הגלובלי ובהערכות הזכאות */
-const FILTERED_TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'sadin', 'profile'];
+const FILTERED_TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'sadin', 'profile', 'accommodations'];
 const BAGRUT_CORE = [['hebrew', 'עברית'], ['history', 'היסטוריה'], ['civics', 'אזרחות'], ['tanach', 'תנ"ך'], ['literature', 'ספרות'], ['english', 'אנגלית'], ['math', 'מתמטיקה']];
 
 /* סוג קובץ בממשק ← מפתח אחסון */
@@ -46,6 +46,8 @@ const App = {
     anomalyCategoryFilter: 'all',
     anomalyExport: { cat: 'duplicate', excluded: [], open: false, busy: false, result: null, error: '' },
     anomalySubject: 'all',
+    accommodations: { classes: null, types: null, subject: 'all', includeAll: true, source: 'all', group: 'all', query: '', view: 'list' },
+    accomReport: { mode: 'search', subject: 'global', scope: 'all', hideEmpty: true },
     /* חריגות כפילות במקצועות שגרתיים (חינוך / מגדר / מפגש בוקר) מוסתרות כברירת מחדל */
     showRoutineDuplicates: false,
     /* מיון סדין הציונים השוטפים: class_name = כיתה ואז שם (ברירת מחדל) */
@@ -241,8 +243,23 @@ const App = {
     try { await Config.ready; } catch (e) { console.warn('config storage', e); }
     this.renderSync();
     window.addEventListener('sd:cloud-status', () => {
+      const cloud = this.cloudService();
+      if (typeof Accommodations !== 'undefined' && typeof cloud.fetchAccommodations === 'function') {
+        if (this._accommodationsRevision !== cloud._settingsRevision) {
+          this._accommodationsRevision = cloud._settingsRevision;
+          Accommodations.clear();
+        }
+        if (cloud.status.kind === 'ok' && this._accommodationsStatus !== cloud.status) {
+          this._accommodationsStatus = cloud.status;
+          Accommodations.refresh(cloud).catch(e => console.error('accommodations refresh', e));
+        }
+      }
       if (this.cloudService().status.kind === 'ok') this.completeCloudAccess('current');
       this.renderSync(); this.renderCloudAccess();
+    });
+    window.addEventListener('sd:accommodations', () => {
+      this.dirty.add('accommodations'); this.dirty.add('profile');
+      if (this.state.tab === 'accommodations' || this.state.tab === 'profile') this.renderTab(this.state.tab);
     });
     window.addEventListener('sd:cloud-auth', async () => {
       this.renderSync();
@@ -251,6 +268,7 @@ const App = {
     });
     window.addEventListener('sd:cloud-signedout', () => {
       this._cloudWriteReady = false;
+      if (typeof Accommodations !== 'undefined') Accommodations.clear();
       this.renderCloudAuth(); this.openCloudAccess();
     });
     window.addEventListener('sd:cloud-admin', () => RulesView.renderCloudTeam.call(this));
@@ -380,7 +398,8 @@ const App = {
     this.dirty.delete(tab);
     const fn = {
       overview: this.renderOverviewPanel, bagrut: this.renderBagrutPanel, groups: this.renderGroupsPanel, groupDesk: this.renderGroupDeskPanel, sadin: this.renderSadinPanel,
-      profile: this.renderTrainee360Panel, settings: this.renderSettingsPanel, aiPrivacy: this.renderAiPrivacyPanel
+      profile: this.renderTrainee360Panel, settings: this.renderSettingsPanel, aiPrivacy: this.renderAiPrivacyPanel,
+      accommodations: this.renderAccommodations
     }[tab];
     try { fn.call(this); } catch (e) { console.error(e); this.toast(`שגיאה בהצגת הפאנל: ${e.message}`, 'error'); }
     this.icons();
@@ -730,6 +749,7 @@ const App = {
   /** שינוי שכבה בסינון העליון (#fGrade): בורר השכבות בלשונית הבגרות עובר לאותה שכבה */
   changeGradeFilter(grade) {
     const st = this.state;
+    if (st.filters.grade !== grade) { st.accommodations.classes = null; st.accomReport.scope = 'all'; }
     st.filters.grade = grade;
     st.filters.cls = 'all';
     st.bagrutScope = this.scopeOfGrade(grade);
@@ -1210,7 +1230,7 @@ const App = {
   saveProfileField(...args) { return ProfileView.saveProfileField.apply(this, args); },
   renderProfile(...args) { return this.renderTrainee360Panel(...args); },
 
-  NAV_LABELS: { overview: 'חדר בקרה', bagrut: 'צפי זכאות לבגרות', groups: 'שיבוצים לתיקון', groupDesk: 'שולחן קבוצות', sadin: 'סדין ציונים שוטפים', settings: 'הגדרות ומצבת' },
+  NAV_LABELS: { overview: 'חדר בקרה', bagrut: 'צפי זכאות לבגרות', groups: 'שיבוצים לתיקון', groupDesk: 'שולחן קבוצות', sadin: 'סדין ציונים שוטפים', settings: 'הגדרות ומצבת', accommodations: 'התאמות' },
 
   /* ==================================================================
      פאנל 5 – הגדרות ומצבת חניכים
@@ -1511,6 +1531,11 @@ const App = {
       const fn = el && this.chgs[el.dataset.chg];
       if (fn) fn.call(this, el, e);
     });
+    document.addEventListener('input', e => {
+      if (e.target.id !== 'accomSearch') return;
+      this.state.accommodations.query = e.target.value;
+      this.renderAccommodationsResults();
+    });
   },
 
   /** כינוי או הגדרת חנ"מ של כיתה משפיעים על תוויות, מסלולים וחישובי הזכאות */
@@ -1523,6 +1548,8 @@ const App = {
   renderCloudCard(...args) { return RulesView.renderCloudCard.apply(this, args); },
   renderCloudAuth(...args) { return RulesView.renderCloudAuth.apply(this, args); },
   cloudRefresh(...args) { return RulesView.cloudRefresh.apply(this, args); },
+  renderAccommodations(...args) { return AccommodationsView.render.apply(this, args); },
+  renderAccommodationsResults(...args) { return AccommodationsView.renderResults.apply(this, args); },
 
   CALIB_ORDER: ['עברית', 'היסטוריה', 'אזרחות', 'תנ"ך', 'ספרות', 'אנגלית', 'מתמטיקה'],
 
@@ -1555,6 +1582,34 @@ const App = {
     cloudTeamAdd(...args) { return RulesView.cloudTeamAdd.apply(this, args); },
     cloudTeamRemove(...args) { return RulesView.cloudTeamRemove.apply(this, args); },
     cloudTeamRole(...args) { return RulesView.cloudTeamRole.apply(this, args); },
+    accomClass(el) {
+      const grade = this.state.filters.grade;
+      const classes = Store.classes().filter(c => grade === 'all' || Util.parseClass('', c).gradeKey === grade);
+      AccommodationsView.updateSelection.call(this, 'classes', el.dataset.value, classes);
+    },
+    accomClassesAll() { this.state.accommodations.classes = null; this.renderAccommodations(); },
+    accomClassesNone() { this.state.accommodations.classes = []; this.renderAccommodations(); },
+    accomRegular() {
+      const grade = this.state.filters.grade;
+      this.state.accommodations.classes = Store.classes().filter(c => (grade === 'all' || Util.parseClass('', c).gradeKey === grade) && !Config.isSpecialEdClass(c));
+      this.renderAccommodations();
+    },
+    accomType(el) {
+      AccommodationsView.updateSelection.call(this, 'types', el.dataset.value, [...new Set(Accommodations.state.rows.map(row => row.type).filter(Boolean))]);
+    },
+    accomTypesAll() { this.state.accommodations.types = null; this.renderAccommodations(); },
+    accomTypesNone() { this.state.accommodations.types = []; this.renderAccommodations(); },
+    accomView(el) { this.state.accommodations.view = el.dataset.value; this.renderAccommodations(); },
+    accomMode(el) { this.state.accomReport.mode = el.dataset.value; this.renderAccommodations(); },
+    accomPrintReport() { AccommodationsView.printReport.call(this); },
+    accomClear() {
+      Object.assign(this.state.accommodations, { classes: null, types: null, subject: 'all', includeAll: true, source: 'all', group: 'all', query: '' });
+      this.changeGradeFilter('all');
+    },
+    accomPrintList() { AccommodationsView.printList.call(this); },
+    accomPrintProfile(el) { AccommodationsView.printProfile.call(this, el); },
+    accomCsv() { AccommodationsView.csv.call(this); },
+    profileSection(el) { this.state.profileSection = el.dataset.section; this.dirty.add('profile'); this.renderTab('profile'); },
     cloudGoogleSignOut(...args) { return RulesView.cloudGoogleSignOut.apply(this, args); },
     backupExport(...args) { return RulesView.backupExport.apply(this, args); },
     cloudWipeLocal(...args) { return RulesView.cloudWipeLocal.apply(this, args); },
@@ -1863,6 +1918,20 @@ const App = {
   },
 
   chgs: {
+    accomClusterSetting(el) {
+      const result = Config.setAccommodationCluster(el.dataset.subject, el.value);
+      if (!result.ok) this.toast(result.error, 'error');
+      this.renderRulesDrawer();
+      this.dirty.add('accommodations');
+    },
+    accomReportSubject(el) { this.state.accomReport.subject = el.value; this.state.accomReport.scope = 'all'; this.renderAccommodations(); },
+    accomReportScope(el) { this.state.accomReport.scope = el.value; this.renderAccommodations(); },
+    accomReportHideEmpty(el) { this.state.accomReport.hideEmpty = el.checked; this.renderAccommodations(); },
+    accomGrade(el) { this.changeGradeFilter(el.value); },
+    accomSubject(el) { this.state.accommodations.subject = el.value; this.renderAccommodations(); },
+    accomSource(el) { this.state.accommodations.source = el.value; this.renderAccommodations(); },
+    accomGroup(el) { this.state.accommodations.group = el.value; this.renderAccommodations(); },
+    accomIncludeAll(el) { this.state.accommodations.includeAll = el.checked; this.renderAccommodations(); },
     screenScope(el) {
       if (el.dataset.field === 'grade') this.changeGradeFilter(el.value);
       else if (el.dataset.field === 'cls') { this.state.filters.cls = el.value; this.onFilterChange(); }

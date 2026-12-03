@@ -77,6 +77,7 @@ function sanitizeState(s) {
       .filter(([k, v]) => !['__proto__', 'prototype', 'constructor'].includes(k) && typeof v === type)
       .map(([k, v]) => [key === 'rosterMismatchDismissed' ? id(k) : k, v]).filter(([k]) => k));
   }
+  if (s.accommodationClusters !== undefined) result.accommodationClusters = Config.normalizeAccommodationClusters(s.accommodationClusters);
   return result;
 }
 
@@ -259,6 +260,7 @@ const CloudSync = {
       customQuestionnaires: Config.rulesForGrade('12'),
       cohortProfiles: Config.data.cohortProfiles, gradeCohortMap: Config.data.gradeCohortMap,
       classNicknames: Config.data.classNicknames, specialEdClasses: Config.data.specialEdClasses,
+      accommodationClusters: Config.data.accommodationClusters,
       rosterMismatchDismissed: Config.data.rosterMismatchDismissed,
       fileTimestamps: Object.fromEntries(['masterRoster', ...Config.DATASET_KEYS].map(k => {
         const e = k === 'masterRoster' ? Config.getRosterEntry() : ds(k);
@@ -310,6 +312,7 @@ const CloudSync = {
         if (s.studentMeta !== undefined) d.traineeExceptions = s.studentMeta;
         if (s.classNicknames !== undefined) d.classNicknames = s.classNicknames;
         if (s.specialEdClasses !== undefined) d.specialEdClasses = s.specialEdClasses;
+        if (s.accommodationClusters !== undefined) d.accommodationClusters = s.accommodationClusters;
         if (s.rosterMismatchDismissed !== undefined) d.rosterMismatchDismissed = s.rosterMismatchDismissed;
         Config.applyCohortState(s.cohortProfiles, s.gradeCohortMap, s.customQuestionnaires);
         Config._syncQuestionnaires();
@@ -450,6 +453,8 @@ const CloudSync = {
           internal_error: 'שגיאה פנימית בשרת הענן',
           admin_required: 'ייצוא ל-Google Sheets זמין למנהלי המערכת בלבד',
           invalid_export: 'נתוני הייצוא אינם תקינים או גדולים מדי',
+          accommodations_sheet_missing: 'לא נמצאה לשונית יבוא נתוני משרד החינוך בגיליון ההתאמות',
+          accommodations_unavailable: 'לא ניתן לקרוא את גיליון ההתאמות. יש לבדוק הרשאות וגישה לגיליון',
           invalid_email: 'כתובת דוא״ל אינה תקינה',
           invalid_role: 'תפקיד המשתמש אינו תקין',
           user_not_found: 'המשתמש אינו ברשימת המורשים; יש לרענן את הרשימה',
@@ -458,7 +463,9 @@ const CloudSync = {
           last_allowed_email: 'לא ניתן להסיר את המשתמש המורשה האחרון'
         };
         if (json.error === 'forbidden' && this._identity === identity && this._settingsRevision === settingsRevision) this._setAdmin(false);
-        throw new Error(messages[json.error] || 'שרת הענן דחה את הבקשה');
+        const error = new Error(messages[json.error] || 'שרת הענן דחה את הבקשה');
+        error.code = json.error;
+        throw error;
       }
       if (json.ok && typeof json.isAdmin === 'boolean' && this._identity === identity && this._settingsRevision === settingsRevision)
         this._setAdmin(json.isAdmin);
@@ -466,6 +473,27 @@ const CloudSync = {
     } finally {
       if (this._requestController === controller) this._requestController = null;
     }
+  },
+
+  fetchAccommodations() {
+    const identity = this.identity(), settingsRevision = this._settingsRevision;
+    return this._enqueue(async () => {
+      if (!identity || identity !== this.identity() || settingsRevision !== this._settingsRevision)
+        throw new Error('החיבור השתנה. יש להתחבר מחדש');
+      const result = await this._post({ action: 'getAccommodations' });
+      if (identity !== this.identity() || settingsRevision !== this._settingsRevision)
+        throw new Error('החיבור השתנה בזמן טעינת ההתאמות');
+      if (typeof result.configured !== 'boolean' || !Array.isArray(result.rows) ||
+          !(result.updatedAt === null || typeof result.updatedAt === 'string') ||
+          (!result.configured && (result.rows.length || result.updatedAt !== null)) ||
+          result.rows.some(row => !row || typeof row !== 'object' ||
+            ['id', 'name', 'accommodation', 'subjects', 'source'].some(key => typeof row[key] !== 'string')))
+        throw new Error('שרת הענן החזיר נתוני התאמות לא תקינים');
+      return {
+        configured: result.configured, updatedAt: result.updatedAt,
+        rows: result.rows.map(({ id, name, accommodation, subjects, source }) => ({ id, name, accommodation, subjects, source }))
+      };
+    });
   },
 
   teamRequest(body) {

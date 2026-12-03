@@ -150,6 +150,14 @@
 
   renderRulesDrawer() {
     this.renderCohortUi();
+    const configured = Config.data.accommodationClusters || {};
+    const groupSubjects = Store.groups instanceof Map ? [...Store.groups.values()].filter(g => g.inFile && g.subject).map(g => g.subject) : [];
+    const schoolSubjects = [...new Set([...groupSubjects, ...Object.keys(configured)])].sort(natural);
+    setHtml('accomClusterSettings', schoolSubjects.map(subject => `<label>${E(subject)}
+      <select class="inp" data-chg="accomClusterSetting" data-subject="${E(subject)}" aria-label="${E(`אשכול התאמות משה"ח: ${subject}`)}">
+      ${[['', 'ללא שיוך'], ...Config.ACCOMMODATION_CLUSTERS.map(cluster => [cluster, cluster])].map(([value, label]) =>
+        `<option value="${E(value)}"${configured[subject] === value ? ' selected' : ''}>${E(label)}</option>`).join('')}</select></label>`).join('') ||
+      '<p class="text-sm text-slate-500">יש לטעון שיבוצי משו"ב כדי להציג מקצועות לשיוך.</p>');
     const r = Config.editRules();
     if (!r.coreSubjects.some(s => s.id === this.state.selectedCoreSubjectId))
       this.state.selectedCoreSubjectId = r.coreSubjects.length ? r.coreSubjects[0].id : '';

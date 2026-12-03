@@ -8,6 +8,7 @@
  *     מופרדים בפסיק או בשורה חדשה; מנהל חייב להופיע בשתיהן.
  *     בהיעדר ADMIN_EMAILS לא ניתן לנהל את הרשימה. במידת הצורך הגדירו GOOGLE_CLIENT_ID.
  *  4. הגדירו באפליקציה כתובת Web App וקוד בית-ספר, והתחברו עם Google.
+ *  אופציונלי: הגדירו ACCOMMODATIONS_SHEET_ID למזהה גיליון ההתאמות.
  *  הגדירו FILE_ID לקובץ קיים או הריצו initCloudFile פעם אחת מעורך הסקריפטים.
  *  בעדכון פרויקט קיים: Deploy ← Manage deployments ← Edit ← New version ← Deploy.
  *
@@ -120,6 +121,29 @@ function authenticate_(body, props) {
   return { email: email, sub: info.sub };
 }
 
+function getAccommodations_(props) {
+  var id = props.getProperty('ACCOMMODATIONS_SHEET_ID');
+  if (!id) return { ok: true, configured: false, rows: [], updatedAt: null };
+  try {
+    var sheet = SpreadsheetApp.openById(id).getSheetByName('יבוא נתוני משרד החינוך');
+    if (!sheet) return { ok: false, error: 'accommodations_sheet_missing' };
+    var count = sheet.getLastRow(), rows = [];
+    if (count) {
+      var source = sheet.getRange(1, 1, count, 1).getDisplayValues();
+      var details = sheet.getRange(1, 3, count, 2).getDisplayValues();
+      var people = sheet.getRange(1, 6, count, 2).getDisplayValues();
+      for (var i = 0; i < count; i++) {
+        if (!/\d/.test(people[i][1])) continue;
+        rows.push({ id: people[i][1], name: people[i][0], accommodation: details[i][1], subjects: details[i][0], source: source[i][0] });
+      }
+    }
+    return { ok: true, configured: true, updatedAt: DriveApp.getFileById(id).getLastUpdated().toISOString(), rows: rows };
+  } catch (err) {
+    console.warn('accommodations_unavailable');
+    return { ok: false, error: 'accommodations_unavailable' };
+  }
+}
+
 var EXPORT_LIMITS = { rows: 5000, cols: 12, cell: 2000, title: 150, prompt: 8000 };
 
 function exportText_(value, max) {
@@ -201,6 +225,11 @@ function doPost(e) {
     }
     var admins = emailList_(props.getProperty('ADMIN_EMAILS'));
     var isAdmin = admins.indexOf(identity.email) !== -1;
+    if (body.action === 'getAccommodations') {
+      lock.releaseLock();
+      lock = null;
+      return json_(getAccommodations_(props));
+    }
     if (['listAllowedEmails', 'addAllowedEmails', 'removeAllowedEmail', 'setAdmin'].indexOf(body.action) !== -1) {
       if (!isAdmin) return json_({ ok: false, error: deny_('forbidden').error });
       var emails = emailList_(props.getProperty('ALLOWED_EMAILS'));
