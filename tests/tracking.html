@@ -3,11 +3,17 @@
 <meta charset="utf-8">
 <title>Tracking tests</title>
 <link id="weakness-styles" rel="stylesheet" href="../css/style.css">
+<style>
+  #trackingLayout { display:flex; max-width:100%; }
+  #trackingTestSidebar { flex:0 0 180px; }
+  #mainContent { flex:1; }
+  @media (max-width:640px) { #trackingTestSidebar { display:none; } }
+</style>
 <pre id="results">Running...</pre>
-<main id="mainContent"><section id="panel-tracking"><div id="trackingRoot"></div></section><div id="profileTest">
+<div id="trackingLayout"><aside id="trackingTestSidebar"></aside><main id="mainContent"><section id="panel-tracking"><div id="trackingRoot"></div></section><div id="profileTest">
   <select id="profSelect"></select><div id="profName"></div><div id="profMeta"></div><div id="profBadges"></div><div id="profKpis"></div><div id="profBody"></div>
   <span id="profPos"></span><button id="profBack"></button><select id="excTrack"></select><textarea id="excNote"></textarea><button id="excOpen"></button><button id="profilePin"></button>
-</div></main>
+</div></main></div>
 <div id="sadinPop"></div>
 <script>
 // Keep synthetic staff records out of the dashboard's real browser storage.
@@ -130,7 +136,8 @@ Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('
       { tz, grp: 'g1', ev: 'בוחן (25)', sc: 40, dt: '2025-01-01' },
       { tz, grp: 'g1', ev: 'מבחן (75)', sc: 80, dt: '2025-02-01' },
       { tz, grp: 'g2', ev: 'מבחן (100)', sc: 100, dt: '2025-01-01' },
-      { tz: '000000654', grp: 'g1', ev: 'מבחן (100)', sc: 60, dt: '2025-01-01' }
+      { tz: '000000654', grp: 'g1', ev: 'מבחן (100)', sc: 60, dt: '2025-01-01' },
+      ...Array.from({ length: 15 }, (_, i) => ({ tz, grp: `g${i + 3}`, ev: 'מבחן (100)', sc: 100, dt: '2025-01-01' }))
     ],
       { tz: 'tz', group: 'grp', event: 'ev', score: 'sc', date: 'dt' }).rows;
     assert((await Config.setDataset('sadinData', rows, 'synthetic-sadin.csv')).ok, 'Grade fixture save');
@@ -152,6 +159,20 @@ Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('
     assert(!app.state.tracking.sheet && !document.querySelector('.tracking-grade'), 'Sheet open by default');
     assert(!document.querySelector('[data-tracking-field="sort"]') &&
       document.querySelector('[data-tracking-field="sheet"]').closest('th'), 'Sort dropdown remains or sheet toggle is outside table header');
+    const sheetToggle = () => document.querySelector('[data-tracking-field="sheet"]');
+    const assertToggle = open => {
+      const button = sheetToggle(), label = button.querySelector('.tracking-sheet-label'), rect = button.getBoundingClientRect();
+      const wrapper = document.querySelector('.tracking-scroll').getBoundingClientRect();
+      assert(button.tagName === 'BUTTON' && label.textContent === (open ? 'הסתר סדין' : 'שלוף סדין') &&
+        label.getBoundingClientRect().width > 0 && getComputedStyle(label).display !== 'none' &&
+        button.getAttribute('aria-expanded') === String(open), 'Sheet button text/state disappeared');
+      assert(getComputedStyle(button.closest('.tracking-notes-head')).justifyContent === 'flex-start', 'Notes header pushes the sheet button away from names');
+      assert(rect.left >= wrapper.left - 1 && rect.right <= wrapper.right + 1, 'Sheet button is clipped outside the visible table wrapper');
+      return rect;
+    };
+    const assertSamePosition = (before, after) => assert(Math.abs(before.x - after.x) < 1 && Math.abs(before.y - after.y) < 1,
+      `Sheet button jumped: (${before.x}, ${before.y}) -> (${after.x}, ${after.y})`);
+    assertToggle(false);
     const traineeRow = () => document.querySelector(`#trackingRoot [data-act="openProfile"][data-tz="${normalizedTz}"]`).closest('tr');
     const assertTint = () => {
       const cells = [...traineeRow().cells], color = getComputedStyle(cells[0]).backgroundColor;
@@ -226,9 +247,18 @@ Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('
     same(order(), [normalizedTz, '000000456', '000000654'], 'Newest latest note first; no notes last');
     sort('class');
     Tracking.setStatus(tz, 'green');
-    const toggle = document.querySelector('[data-tracking-field="sheet"]');
+    const toggle = sheetToggle(), closedToggleRect = assertToggle(false);
+    const closedPinnedWidths = [...document.querySelectorAll('th.tracking-pin')].map(cell => cell.getBoundingClientRect().width);
     const sortBeforeToggle = [app.state.tracking.sort, app.state.tracking.sortDir];
     toggle.click();
+    assertSamePosition(closedToggleRect, assertToggle(true));
+    const openPinnedWidths = [...document.querySelectorAll('th.tracking-pin')].slice(0, 2).map(cell => cell.getBoundingClientRect().width);
+    assert(openPinnedWidths.every((width, i) => Math.abs(width - closedPinnedWidths[i]) < 1), 'Light/name widths changed when opening the sheet');
+    const openWrapper = document.querySelector('.tracking-scroll');
+    assert(openWrapper.scrollWidth > openWrapper.clientWidth && getComputedStyle(openWrapper).overflowX === 'auto' &&
+      document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 &&
+      document.getElementById('trackingLayout').scrollWidth <= document.getElementById('trackingLayout').clientWidth + 1,
+    'Wide grade sheet expanded the page/sidebar instead of scrolling inside its wrapper');
     same([app.state.tracking.sort, app.state.tracking.sortDir], sortBeforeToggle, 'Sheet toggle sorted the notes column');
     assert(document.querySelector('.tracking-sheet-open .tracking-pin-notes details'), 'Sheet did not compact notes');
     assertTint();
@@ -270,6 +300,12 @@ Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('
     dropColumn.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, clientX: dropRect.left + 1, dataTransfer: transfer }));
     assert(document.querySelectorAll('[data-tracking-column]')[1].dataset.trackingColumn === 'avg' && app._trackingDrag === null, 'Drag/drop did not move the average column');
     assert(document.querySelector('[data-tracking-reset]') && !document.querySelector('.tracking-drop-before, .tracking-drop-after'), 'Custom-order reset or drag cleanup missing');
+    const customToggleRect = assertToggle(true);
+    sheetToggle().click();
+    await new Promise(resolve => setTimeout(resolve, 270));
+    assertSamePosition(customToggleRect, assertToggle(false));
+    sheetToggle().click();
+    assertSamePosition(customToggleRect, assertToggle(true));
     const freshApp = { state: { tracking: { ...clone(app.state.tracking), columnOrder: [] }, filters: clone(app.state.filters) }, toast: app.toast };
     same(TrackingView.model(freshApp).columns.map(col => col.key), TrackingView.model(app).columns.map(col => col.key), 'Column order did not survive a fresh app instance');
     const hiddenKey = TrackingView.model(app).columns[2].key;
@@ -294,6 +330,7 @@ Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('
     if (!motionReduced) assert(document.querySelector('.tracking-sheet-closing'), 'Sheet close disappeared before its animation');
     await new Promise(resolve => setTimeout(resolve, 270));
     assert(!document.querySelector('.tracking-grade'), 'Sheet stayed open after close animation');
+    assertSamePosition(closedToggleRect, assertToggle(false));
     TrackingView.setSheet(app, true);
     assert(getComputedStyle(document.querySelector('.tracking-scroll')).transform === 'none', 'Sheet animation breaks sticky via wrapper transform');
     assert(Tracking.get(tz).status === 'green', 'Grade loading changed manual traffic status');
@@ -301,7 +338,8 @@ Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('
     const pins = [...sheetScroll.querySelectorAll('tbody tr:first-child .tracking-pin')];
     const positions = pins.map(el => el.getBoundingClientRect().right);
     sheetScroll.scrollLeft = -sheetScroll.scrollWidth;
-    assert(pins.every((el, i) => Math.abs(el.getBoundingClientRect().right - positions[i]) < 1), 'RTL pinned controls moved with grade columns');
+    assert(pins.every((el, i) => Math.abs(el.getBoundingClientRect().right - positions[i]) < 1),
+      `RTL pinned controls moved with grade columns: ${JSON.stringify(positions)} -> ${JSON.stringify(pins.map(el => el.getBoundingClientRect().right))}`);
     sheetScroll.scrollLeft = 0;
     const pop = document.querySelector('.tracking-pop');
     pop.open = true; TrackingView.positionPopovers();

@@ -155,7 +155,8 @@
       replace(host, `${st.origin === 'weakness' ? '<div class="tracking-back-bar"><button type="button" class="nav-back" data-act="trackingBack">→ חזרה למוקדי חולשה</button></div>' : ''}
         <header class="tracking-heading"><div><h2>מעקב ורמזור</h2><p class="tracking-muted">סימון צוות ידני בלבד · ציוני המשוב מוצגים לעזר ואינם משנים את הרמזור</p></div>
         <div class="tracking-actions"><button type="button" class="btn btn-ghost" data-act="trackingAlerts">🔔 שליחת התראות</button>
-        <button type="button" class="btn btn-ghost" data-tracking-print>הדפסת רשימת מעקב</button></div></header>
+        <button type="button" class="btn btn-ghost" data-tracking-print>הדפסת רשימת מעקב</button>
+        ${app._trackingSavedColumns.length ? '<button type="button" class="tracking-reset" data-tracking-reset>איפוס סדר עמודות</button>' : ''}</div></header>
         ${Tracking.error ? `<p role="alert">${E(Tracking.error)}</p>` : ''}
         <div class="tracking-controls">
           <label>שכבה<select data-tracking-field="grade">${option('all', 'כל השכבות', f.grade)}${Util.GRADE_KEYS.map(g => option(g, Util.gl(g), f.grade)).join('')}</select></label>
@@ -164,17 +165,17 @@
         </div>
         <div class="tracking-filters" role="group" aria-label="סינון רמזור">${Object.entries(labels).map(([key, label]) =>
           `<button type="button" data-tracking-filter="${key}" aria-pressed="${st.status === key}" class="tracking-filter tracking-${key}">${label} <span>${m.counts[key]}</span></button>`).join('')}</div>
-        ${st.sheet && !sheet ? '<p class="tracking-muted" role="status">אין עדיין נתוני ציונים שוטפים לשכבה/כיתה שנבחרו. המעקב זמין כרגיל.</p>' : ''}
-        ${sheet && app._trackingSavedColumns.length ? '<button type="button" class="tracking-reset" data-tracking-reset>איפוס סדר עמודות</button>' : ''}
-        <div class="tracking-scroll${sheet ? ' tracking-sheet-open' : ''}${app._trackingClosing ? ' tracking-sheet-closing' : opening ? ' tracking-sheet-opening' : ''}"><table class="tracking-table"><thead><tr>
+        <div class="tracking-scroll${sheet ? ' tracking-sheet-open' : ''}${app._trackingClosing ? ' tracking-sheet-closing' : opening ? ' tracking-sheet-opening' : ''}"><table id="trackingSheetTable" class="tracking-table" style="--tracking-grade-count:${sheet ? m.columns.length : 0}">
+          <colgroup><col class="tracking-col-light"><col class="tracking-col-name"><col class="tracking-col-notes">${sheet ? m.columns.map(() => '<col>').join('') : ''}</colgroup><thead><tr>
           <th class="tracking-pin tracking-pin-light" ${sortState('status')}>${sortButton('status', 'רמזור')}</th>
           <th class="tracking-pin tracking-pin-name" ${sortState('class')}>${sortButton('class', 'חניך וכיתה')}</th>
           <th class="${sheet ? 'tracking-pin tracking-pin-notes' : ''}" ${sortState('notes')}><div class="tracking-notes-head">${sortButton('notes', 'מעקב והערות')}
-            <label class="tracking-sheet-toggle" title="שלוף סדין ציונים"><input type="checkbox" data-tracking-field="sheet"${st.sheet ? ' checked' : ''} aria-label="שלוף סדין ציונים"><span class="tracking-sheet-label">שלוף סדין ציונים</span></label>
+            <button type="button" class="tracking-sheet-toggle" data-tracking-field="sheet" aria-expanded="${st.sheet}" aria-controls="trackingSheetTable"><span aria-hidden="true">${st.sheet ? '−' : '+'}</span><span class="tracking-sheet-label">${st.sheet ? 'הסתר סדין' : 'שלוף סדין'}</span></button>
           </div></th>${sheet ? m.columns.map(col => `<th data-tracking-column="${E(col.key)}"${col.subject === st.focusSubject ? ' class="tracking-column-focus"' : ''} ${sortState(col.key)}>
             <div class="tracking-column-head"><button type="button" draggable="true" class="tracking-column-drag" data-tracking-drag="${E(col.key)}" aria-label="${E(`סידור עמודת ${col.label}`)}" title="גרור לסידור עמודות · Alt + חץ ימינה/שמאלה">⠿</button>
             ${sortButton(col.key, col.label)}</div></th>`).join('') : ''}
           </tr></thead><tbody>${body || `<tr><td colspan="${3 + (sheet ? m.columns.length : 0)}" class="tracking-muted">אין חניכים בסינון הנוכחי.</td></tr>`}</tbody></table></div>
+        ${st.sheet && !sheet ? '<p class="tracking-muted" role="status">אין עדיין נתוני ציונים שוטפים לשכבה/כיתה שנבחרו. המעקב זמין כרגיל.</p>' : ''}
         ${m.unmatched.length ? `<details class="tracking-unmatched"><summary>חניכים עם מעקב שאינם במצבת הנוכחית (${m.unmatched.length})</summary>
           ${m.unmatched.map(id => `<section><h3>ת״ז ${E(id)}</h3>${traffic(id)}${notesCell(id, false)}</section>`).join('')}</details>` : ''}`);
       this.positionPopovers();
@@ -310,7 +311,8 @@
         }
       });
       target.addEventListener('click', e => {
-        if (e.target.closest('.tracking-sheet-toggle, [data-tracking-drag]')) { e.stopPropagation(); return; }
+        if (e.target.closest('.tracking-sheet-toggle')) { e.stopPropagation(); this.setSheet(app, !app.state.tracking.sheet); return; }
+        if (e.target.closest('[data-tracking-drag]')) { e.stopPropagation(); return; }
         const el = e.target.closest('[data-tracking-status], [data-tracking-delete], [data-tracking-filter], [data-tracking-print], [data-tracking-sort], [data-tracking-reset]');
         if (!el) return;
         try {
@@ -332,13 +334,12 @@
       });
       const filter = e => {
         const el = e.target, field = el.dataset.trackingField;
-        if (!field || (e.type === 'input') !== (field === 'query')) return;
+        if (!field || field === 'sheet' || (e.type === 'input') !== (field === 'query')) return;
         if (field === 'grade' || field === 'cls') {
           app.state.filters[field] = el.value;
           if (field === 'grade') app.state.filters.cls = 'all';
           app.syncFilters(); app.invalidateAll();
-        } else if (field === 'sheet') this.setSheet(app, el.checked);
-        else {
+        } else {
           app.state.tracking[field] = el.value;
           this.render(app);
         }
