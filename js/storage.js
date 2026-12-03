@@ -2,6 +2,8 @@
    storage.js – סנכרון ענן אוטומטי (Google Apps Script), עם הגנות אבטחה
    ומונע דריסות עיוורות באמצעות גרסאות שרת.
    ===================================================================== */
+const CLOUD_DECRYPT_ERROR = 'קוד בית-ספר שגוי או נתונים פגומים';
+
 function sanitizeState(s) {
   const obj = v => !!v && typeof v === 'object' && !Array.isArray(v);
   if (!obj(s) || s.app !== 'schoolDashboard') throw new Error('קובץ / תמונת מצב לא תקינים');
@@ -402,7 +404,7 @@ const CloudSync = {
         const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: this._unb64(env.iv) }, await this._key(pass, this._unb64(env.salt), env.enc === 'aes1' ? 100000 : 600000), this._unb64(env.data));
         return JSON.parse(new TextDecoder().decode(pt));
       }
-    } catch (e) { throw new Error('קוד בית-ספר שגוי או נתונים פגומים'); }
+    } catch (e) { throw new Error(CLOUD_DECRYPT_ERROR); }
     throw new Error('פורמט הצפנה לא מוכר או שאינו נתמך מסיבות אבטחה');
   },
 

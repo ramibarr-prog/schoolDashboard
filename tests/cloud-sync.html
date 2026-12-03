@@ -629,6 +629,45 @@ window.fetch = (url, options) => {
     synced('view failure after successful sync');
     assert(syncErrors.at(-1).includes('רענון התצוגה נכשל'), 'Rendering error mislabeled as cloud failure');
     syncApp.renderCloudCard = renderCard;
+    CloudSync.saveSettings({ passcode: '' });
+    CloudSync.signOutGoogle();
+    assert(document.getElementById('cloudAccessPassForm').hidden, 'Code form shown before Google sign-in');
+    assert(document.activeElement === document.getElementById('signInOverlay'), 'Sign-in dialog focused the read-only fallback');
+    CloudSync.acceptGoogleCredential(token);
+    await authDone;
+    const passForm = document.getElementById('cloudAccessPassForm'), loginPass = document.getElementById('cloudAccessPass');
+    assert(!passForm.hidden && !document.getElementById('cloudAccessDialog').hidden && loginPass.type === 'password',
+      'First sign-in did not offer a masked school code field');
+    assert(document.activeElement === loginPass && !syncApp.canEdit(), 'Missing code did not focus the field or block editing');
+    passForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    assert(!CloudSync.passcode() && document.getElementById('cloudAccessMessage').textContent.includes('יש להזין'),
+      'Empty school code was accepted');
+    loginPass.value = 'unfinished-secret';
+    document.getElementById('cloudAccessContinue').click();
+    assert(!loginPass.value && document.getElementById('cloudAccessDialog').hidden && !syncApp.canEdit(),
+      'Read-only choice retained an unfinished school code or enabled editing');
+    await syncApp.syncCloudAccess();
+    document.getElementById('cloudAccessPassToggle').click();
+    assert(loginPass.type === 'text' && document.getElementById('cloudAccessPassToggle').getAttribute('aria-pressed') === 'true',
+      'School code visibility toggle failed');
+    let passSync;
+    syncApp.syncCloudAccess = (...args) => { passSync = syncAccess(...args); return passSync; };
+    const snapshotBeforeWrongPass = clone(remote);
+    loginPass.value = 'wrong-school-pass';
+    passForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await passSync;
+    assert(!passForm.hidden && !document.getElementById('cloudAccessDialog').hidden && !syncApp.canEdit() &&
+      document.getElementById('cloudAccessMessage').textContent.includes('קוד בית-ספר שגוי') &&
+      !loginPass.value && loginPass.type === 'password' && JSON.stringify(remote) === JSON.stringify(snapshotBeforeWrongPass),
+      'Incorrect code did not show an in-place retry or changed cloud data');
+    loginPass.value = savedPass;
+    passForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await passSync;
+    syncApp.syncCloudAccess = syncAccess;
+    assert(passForm.hidden && document.getElementById('cloudAccessDialog').hidden && !loginPass.value,
+      'Correct code did not complete sign-in or clear the field');
+    synced('school code sign-in');
+    passed.push('Sign-in screen accepts school code, retries wrong code and preserves encrypted cloud data');
     const realSeal = CloudSync.seal;
     CloudSync.seal = async (...args) => {
       const payload = await realSeal.apply(CloudSync, args);

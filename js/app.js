@@ -93,6 +93,7 @@ const App = {
 
   renderCloudAccess() {
     const cloud = this.cloudService(), identity = cloud.identity();
+    if (!identity) this.clearCloudPassInput();
     const status = $('headerCloudStatus');
     if (status) {
       status.textContent = !identity ? 'לא מחובר' : cloud.status.kind === 'conflict' ? 'נדרשת החלטה על התנגשות' :
@@ -106,8 +107,19 @@ const App = {
     const message = $('cloudAccessMessage');
     if (message) message.textContent = !identity ? (cloud.status.error || 'יש להתחבר עם Google כדי לערוך ולסנכרן.') :
       cloud.status.kind === 'conflict' ? 'יש לפתור את ההתנגשות בהגדרות הענן לפני עריכה.' :
-      !cloud.url() ? 'יש להגדיר כתובת ענן בהגדרות.' : !cloud.passcode() ? 'יש להגדיר קוד בית ספר בהגדרות.' :
-      cloud.status.kind === 'error' ? (cloud.status.error || cloud.status.text) : 'יש לבדוק עדכניות לפני עריכה.';
+      !cloud.url() ? 'יש להגדיר כתובת ענן בהגדרות.' : !cloud.passcode() ? 'יש להזין את קוד בית הספר כדי להמשיך.' :
+      cloud.status.kind === 'error' ? (cloud.status.error || cloud.status.text) :
+      cloud.status.kind === 'busy' ? 'מסנכרן את הנתונים...' : 'יש לבדוק עדכניות לפני עריכה.';
+    const passForm = $('cloudAccessPassForm'), account = $('cloudAccessAccount');
+    const needsPass = !!identity && !!cloud.url() && cloud.status.kind !== 'conflict' &&
+      (!cloud.passcode() || (cloud.status.kind === 'error' && cloud.status.error === CLOUD_DECRYPT_ERROR));
+    if (passForm) passForm.hidden = !needsPass;
+    if (account) {
+      account.hidden = !identity;
+      account.textContent = identity ? `מחובר עם ${identity.email}` : '';
+    }
+    const retry = $('cloudAccessRetry');
+    if (retry) retry.hidden = needsPass;
     const button = $('cloudAccessGoogle'), dialog = $('cloudAccessDialog');
     if (button && dialog && !dialog.hidden) {
       const area = button.closest('.google-button-area');
@@ -119,7 +131,37 @@ const App = {
 
   openCloudAccess() {
     const dialog = $('cloudAccessDialog');
-    if (dialog) { dialog.hidden = false; this.renderCloudAccess(); $('cloudAccessContinue').focus(); }
+    if (dialog) {
+      dialog.hidden = false;
+      this.renderCloudAccess();
+      const passForm = $('cloudAccessPassForm');
+      const focusTarget = passForm && !passForm.hidden ? $('cloudAccessPass') : $('signInOverlay') || $('cloudAccessContinue');
+      focusTarget.focus();
+    }
+  },
+
+  clearCloudPassInput() {
+    const input = $('cloudAccessPass'), toggle = $('cloudAccessPassToggle');
+    if (input) { input.value = ''; input.type = 'password'; }
+    if (toggle) { toggle.textContent = 'הצג'; toggle.setAttribute('aria-pressed', 'false'); }
+  },
+
+  async submitCloudPass() {
+    const cloud = this.cloudService(), input = $('cloudAccessPass'), submit = $('cloudAccessPassSubmit');
+    if (!input || !submit || submit.disabled || !cloud.identity() || !cloud.url()) return;
+    if (!input.value) {
+      $('cloudAccessMessage').textContent = 'יש להזין את קוד בית הספר שקיבלתם.';
+      input.focus();
+      return;
+    }
+    submit.disabled = true;
+    try {
+      cloud.saveSettings({ passcode: input.value });
+      this.clearCloudPassInput();
+      await this.syncCloudAccess();
+    } catch (e) {
+      $('cloudAccessMessage').textContent = `שמירת הקוד נכשלה: ${e.message}`;
+    } finally { submit.disabled = false; }
   },
 
   completeCloudAccess(result) {
@@ -1195,8 +1237,17 @@ const App = {
   bindEvents() {
     on('headerCloudSync', 'click', () => this.syncCloudAccess({ push: true }));
     on('cloudAccessRetry', 'click', () => this.syncCloudAccess());
-    on('cloudAccessContinue', 'click', () => { $('cloudAccessDialog').hidden = true; this.renderCloudAccess(); });
+    on('cloudAccessPassForm', 'submit', e => { e.preventDefault(); this.submitCloudPass(); });
+    on('cloudAccessPassToggle', 'click', () => {
+      const input = $('cloudAccessPass'), button = $('cloudAccessPassToggle');
+      const visible = input.type === 'password';
+      input.type = visible ? 'text' : 'password';
+      button.textContent = visible ? 'הסתר' : 'הצג';
+      button.setAttribute('aria-pressed', String(visible));
+    });
+    on('cloudAccessContinue', 'click', () => { this.clearCloudPassInput(); $('cloudAccessDialog').hidden = true; this.renderCloudAccess(); });
     on('cloudAccessSettings', 'click', () => {
+      this.clearCloudPassInput();
       $('cloudAccessDialog').hidden = true;
       this.state.settingsView = 'system';
       this.dirty.add('settings');

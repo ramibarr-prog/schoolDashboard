@@ -78,19 +78,31 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
   font-size: 14px; font-weight: 500; pointer-events: none;
 }
 .google-button-mount { position: absolute; top: 2px; left: 50%; width: 320px; transform: translateX(-50%); }
+#signInOverlay .google-button-area { width: 352px; height: 48px; }
+#signInOverlay .google-button-mount { transform: translateX(-50%) scale(1.1); transform-origin: top center; }
+#signInOverlay .google-button-fallback { font-size: 15px; }
 .google-button-area:has(.google-button-mount:not(:empty)) .google-button-fallback { visibility: hidden; }
 .sign-in-unavailable { margin: 6px 0 0; color: #5f6368; font-size: 12px; }
 .google-button-area:has(.google-button-mount:not(:empty)) + .sign-in-unavailable,
 .google-button-area[hidden] + .sign-in-unavailable { display: none; }
+.sign-in-account { margin: 0 0 12px; color: #5f6368; font-size: 13px; overflow-wrap: anywhere; }
+.sign-in-pass { width: 320px; max-width: 100%; margin: 0 auto; text-align: right; }
+.sign-in-pass[hidden] { display: none; }
+.sign-in-pass label { display: block; color: #1f1f1f; font-size: 14px; font-weight: 600; }
+.sign-in-pass p { margin: 4px 0 8px; color: #5f6368; font-size: 12px; }
+.sign-in-pass-input { display: flex; gap: 8px; }
+.sign-in-pass-input input { box-sizing: border-box; flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid #747775; border-radius: 8px; direction: ltr; }
+.sign-in-pass-input button { padding: 8px; color: #0b57d0; cursor: pointer; }
+.sign-in-pass > button { width: 100%; margin-top: 12px; padding: 10px 24px; border-radius: 24px; background: #0b57d0; color: white; font-weight: 600; cursor: pointer; }
+.sign-in-pass > button:disabled { opacity: .6; cursor: wait; }
+.sign-in-pass button:focus-visible, .sign-in-pass input:focus-visible { outline: 2px solid #0b57d0; outline-offset: 2px; }
 .google-mark-definition { position: absolute; }
-.sign-in-divider { display: flex; align-items: center; gap: 12px; margin: 20px 0; color: #747775; font-size: 13px; }
-.sign-in-divider::before, .sign-in-divider::after { content: ''; flex: 1; height: 1px; background: #dadce0; }
 .sign-in-continue {
-  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  width: 320px; max-width: 100%; padding: 10px 24px; border: 1px solid #dadce0; border-radius: 24px;
-  background: #fff; color: #0b57d0; font-size: 14px; font-weight: 500; cursor: pointer; transition: all .2s;
+  margin-top: 20px; padding: 6px 8px; border: 0; background: transparent;
+  color: #5f6368; font-size: 13px; text-decoration: underline; cursor: pointer;
 }
-.sign-in-continue:hover, .google-account-signout:hover { background: #f0f5ff; border-color: #0b57d0; }
+.sign-in-continue:hover { color: #0b57d0; }
+.google-account-signout:hover { background: #f0f5ff; border-color: #0b57d0; }
 .sign-in-continue:focus-visible, .sign-in-actions button:focus-visible, .google-account-signout:focus-visible { outline: 2px solid #0b57d0; outline-offset: 2px; }
 .sign-in-hint { margin: 6px 0 0; color: #5f6368; font-size: 12px; }
 .sign-in-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; margin-top: 16px; }
@@ -106,15 +118,27 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 .google-account-signout { padding: 8px 14px; border: 1px solid #dadce0; border-radius: 20px; background: #fff; color: #0b57d0; font-size: 13px; font-weight: 500; cursor: pointer; transition: all .2s; }
 .google-account-prompt { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; color: #5f6368; font-size: 14px; }
 .google-account-prompt .google-button-area { margin: 0; }
+@media (max-width: 450px) {
+  #signInOverlay .google-button-mount { transform: translateX(-50%); }
+}
+@media (max-width: 418px) {
+  #signInOverlay .google-button-mount { transform: translateX(-50%) scale(.94); }
+}
 @media (max-width: 400px) {
   .sign-in-card { padding-inline: 16px; }
   .google-button-mount { transform: translateX(-50%) scale(.9); transform-origin: top center; }
+  #signInOverlay .google-button-mount { transform: translateX(-50%) scale(.88); }
 }
 @media (max-width: 350px) {
   .google-button-mount { transform: translateX(-50%) scale(.75); }
+  #signInOverlay .google-button-mount { transform: translateX(-50%) scale(.72); }
 }
 @media (max-width: 300px) {
   .google-button-mount { transform: translateX(-50%) scale(.6); }
+  #signInOverlay .google-button-mount { transform: translateX(-50%) scale(.55); }
+}
+@media (max-width: 250px) {
+  #signInOverlay .google-button-mount { transform: translateX(-50%) scale(.4); }
 }
 #globalFilterBar[hidden] { display: none !important; }
 #localControls.hidden { display: none; }
