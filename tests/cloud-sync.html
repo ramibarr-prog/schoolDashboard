@@ -975,6 +975,7 @@ window.fetch = (url, options) => {
       getLastRow: () => sheetRows.length,
       getRange: (row, col, count, width) => {
         assert(col !== 2 && !(col < 2 && col + width > 2), 'Sensitive column B was read');
+        assert(col !== 5 && !(col < 5 && col + width > 5), 'Spreadsheet class column E was read');
         return { getDisplayValues: () => sheetRows.map(r => r.slice(col - 1, col - 1 + width)) };
       }
     };

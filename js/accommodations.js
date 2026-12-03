@@ -48,11 +48,12 @@
       return /^(?:\d{6,}|\d+(?:\.\d+)?e[+-]?\d+)$/i.test(subject) ? 'שאלונים ייעודיים' : subject;
     },
     matched(store) {
-      const roster = new Map([...store.trainees.values()].map(trainee => [idKey(trainee.tz), trainee]));
+      const roster = new Map([...store.trainees.values()].filter(trainee => trainee.inRoster === true && idKey(trainee.tz))
+        .map(trainee => [idKey(trainee.tz), trainee]));
       const matched = [], unmatched = [];
       this.state.rows.forEach(row => {
         const trainee = roster.get(row.id);
-        if (trainee && trainee.inRoster !== false) matched.push({ ...row, trainee });
+        if (trainee) matched.push({ ...row, trainee });
         else unmatched.push(row);
       });
       return { matched, unmatched };

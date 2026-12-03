@@ -112,9 +112,43 @@
     return { subject, groups, rows, categories, statusLine, people: new Set(rows.map(r => r.trainee.tz)).size,
       assignments: categories.reduce((sum, c) => sum + c.students.length, 0) };
   };
-  const reportCards = categories => `<div class="accom-report-board" style="--accom-columns:${Math.min(13, categories.length || 1)}">${categories.map(category => `<section>
-    <h3>${E(category.name)} <span>(${category.students.length})</span></h3><ul>${category.students.map(item =>
-      `<li title="${E([...item.names].join(' · '))}">${E(item.trainee.name)} · ${E(Config.classLabel(item.trainee.classKey))}</li>`).join('')}</ul></section>`).join('')}</div>`;
+  const reportTable = (model, view, hideEmpty, printing = false) => {
+    const categories = model.categories.filter(c => !hideEmpty || c.students.length);
+    const heading = category => {
+      const words = category.name.split(' '), last = words.pop();
+      return `${E(words.join(' '))}${words.length ? ' ' : ''}<span class="accom-report-badge">${E(last)} (${category.students.length})</span>`;
+    };
+    const person = (trainee, names) => {
+      const name = E(trainee.name), title = E([...names].join(' · '));
+      return printing ? `<strong title="${title}">${name}</strong>` :
+        `<button type="button" class="accom-name" data-act="openProfile" data-section="accommodations" data-tz="${E(trainee.tz)}" title="${title}">${name}</button>`;
+    };
+    if (view === 'categories') {
+      const count = Math.max(0, ...categories.map(c => c.students.length));
+      return `<table class="accom-report-table accom-report-categories"><thead><tr><th scope="col">#</th>${categories.map(c =>
+        `<th scope="col">${heading(c)}</th>`).join('')}</tr></thead><tbody>${Array.from({ length: count }, (_, i) =>
+        `<tr><td class="accom-report-number">${i + 1}</td>${categories.map(c => {
+          const item = c.students[i];
+          return `<td>${item ? `${person(item.trainee, item.names)} <span class="accom-report-class">${E(Config.classLabel(item.trainee.classKey))}</span>` : ''}</td>`;
+        }).join('')}</tr>`).join('')}</tbody></table>`;
+    }
+    const students = new Map();
+    categories.forEach(category => category.students.forEach(item => {
+      if (!students.has(item.trainee.tz)) students.set(item.trainee.tz, { trainee: item.trainee, categories: [] });
+      students.get(item.trainee.tz).categories.push({ name: category.name, names: item.names });
+    }));
+    const ordered = [...students.values()].sort((a, b) => Util.ord(a.trainee.gradeKey) - Util.ord(b.trainee.gradeKey) ||
+      natural(a.trainee.classKey, b.trainee.classKey) || natural(a.trainee.name, b.trainee.name));
+    return `<table class="accom-report-table"><thead><tr><th scope="col">#</th><th scope="col">שם החניך</th><th scope="col">כיתה</th><th scope="col">ההתאמות למבחן</th></tr></thead><tbody>${ordered.map((item, i) =>
+      `<tr><td class="accom-report-number">${i + 1}</td><td>${person(item.trainee, [])}</td><td>${E(Config.classLabel(item.trainee.classKey))}</td><td>${item.categories.map(c =>
+        `<span class="accom-tag" title="${E([...c.names].join(' · '))}">${E(c.name)}</span>`).join(' ')}</td></tr>`).join('')}</tbody></table>`;
+  };
+  const unmatchedMarkup = () => {
+    const unmatched = Accommodations.matched(Store).unmatched;
+    const people = new Set(unmatched.map(row => row.id)).size;
+    return people ? `<details class="accom-unmatched"><summary>${people} חניכים מגיליון ההתאמות שאינם במצבת הנוכחית</summary><ul>${unmatched.map(row =>
+      `<li><bdi>${E(row.name || row.id)}</bdi> · <bdi>${E(row.id)}</bdi> · ${E(row.type)} · ${E(row.subjects.join(', '))} · ${E(row.source)}</li>`).join('')}</ul></details>` : '';
+  };
 
   window.AccommodationsView = {
     render() {
@@ -141,10 +175,17 @@
             <label class="accom-check"><input type="checkbox" data-chg="accomReportHideEmpty"${report.hideEmpty ? ' checked' : ''}> הסתר קטגוריות ריקות</label>
           </div>
           <p class="accom-report-status">${E(model.statusLine)}</p>
-          <p class="accom-count">סה"כ נבחנים זכאים: ${model.people} · סה"כ התאמות מוקצות: ${model.assignments}</p>
+          <div class="accom-report-toolbar">
+            <p class="accom-count" role="status">סה"כ נבחנים זכאים: ${model.people} · סה"כ התאמות מוקצות: ${model.assignments}</p>
+            <div class="accom-report-switch" role="group" aria-label="תצוגת דוח">
+              <button type="button" class="accom-pill" data-act="accomReportView" data-value="students" aria-pressed="${report.view !== 'categories'}">רשימה לפי חניך</button>
+              <button type="button" class="accom-pill" data-act="accomReportView" data-value="categories" aria-pressed="${report.view === 'categories'}">טבלה לפי התאמות</button>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm accom-report-print-button" data-act="accomPrintReport"${!Accommodations.state.configured || Accommodations.state.loading ? ' disabled' : ''}>הדפסה לרוחב (A4 PDF)</button>
+          </div>
           ${model.subject && model.subject.school && !model.groups.length ? '<p class="accom-status">לא נמצאו קבוצות משוב למקצוע זה. יש לבדוק את השיבוץ ואת שם המקצוע.</p>' : ''}
-          <button type="button" class="btn btn-ghost btn-sm" data-act="accomPrintReport"${!Accommodations.state.configured || Accommodations.state.loading ? ' disabled' : ''}>הדפסה לרוחב (A4 PDF)</button>
-          ${reportCards(model.categories.filter(c => !report.hideEmpty || c.students.length))}
+          ${model.people || (report.view === 'categories' && !report.hideEmpty) ? `<div class="accom-report-wrap">${reportTable(model, report.view, report.hideEmpty)}</div>` : '<p class="accom-empty">אין התאמות להצגה בסינון הנוכחי.</p>'}
+          ${unmatchedMarkup()}
         </div>`;
       } else {
       const st = this.state.accommodations, grade = this.state.filters.grade;
@@ -205,10 +246,7 @@
           `<li><button type="button" class="accom-name" data-act="openProfile" data-section="accommodations" data-tz="${E(row.trainee.tz)}">${E(row.trainee.name)}</button> · ${E(Config.classLabel(row.trainee.classKey))}<div>${subjectTags(row)}</div></li>`).join('')}</ul></section>`).join('')}</div>`;
       }
       host.innerHTML = `<p class="accom-count" role="status">${count} חניכים • ${rows.length} רשומות</p>${content}`;
-      const unmatched = Accommodations.matched(Store).unmatched;
-      const people = new Set(unmatched.map(row => row.id)).size;
-      unmatchedHost.innerHTML = people ? `<details class="accom-unmatched"><summary>${people} חניכים מגיליון ההתאמות שאינם במצבת הנוכחית</summary><ul>${unmatched.map(row =>
-        `<li><bdi>${E(row.name || row.id)}</bdi> · <bdi>${E(row.id)}</bdi> · ${E(row.type)} · ${E(row.subjects.join(', '))} · ${E(row.source)}</li>`).join('')}</ul></details>` : '';
+      unmatchedHost.innerHTML = unmatchedMarkup();
     },
     profileMarkup(trainee) {
       const rows = Accommodations.forTrainee(trainee.tz), tags = [...new Set(rows.flatMap(row => row.tags))];
@@ -243,7 +281,7 @@
     printReport() {
       const model = reportModel(this);
       showPrint(`<h1>דוח היערכות למבחן</h1>${status()}<p>${E(model.statusLine)}</p><p>סה"כ נבחנים זכאים: ${model.people} · סה"כ התאמות מוקצות: ${model.assignments}</p>
-        <p>הודפס: ${E(date(new Date().toISOString()))} · עדכון גיליון: ${E(date(Accommodations.state.updatedAt))}</p>${reportCards(model.categories.filter(c => c.students.length))}`, true);
+        <p>הודפס: ${E(date(new Date().toISOString()))} · עדכון גיליון: ${E(date(Accommodations.state.updatedAt))}</p>${reportTable(model, this.state.accomReport.view, true, true)}`, true);
     },
     csv() {
       const cell = value => {
