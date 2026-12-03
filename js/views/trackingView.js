@@ -75,49 +75,137 @@
       const counts = { all: scoped.length, red: 0, orange: 0, green: 0, none: 0 };
       scoped.forEach(t => counts[Tracking.get(t.tz).status || 'none']++);
       const rank = { red: 0, orange: 1, green: 2, none: 3 };
-      const students = scoped.filter(t => st.status === 'all' || (Tracking.get(t.tz).status || 'none') === st.status).sort((a, b) =>
+      let students = scoped.filter(t => st.status === 'all' || (Tracking.get(t.tz).status || 'none') === st.status).sort((a, b) =>
         (st.sort === 'status' ? rank[Tracking.get(a.tz).status || 'none'] - rank[Tracking.get(b.tz).status || 'none'] : 0) || classOrder(a, b));
       const grades = SadinView.trackingRows(scoped);
       const byId = new Map(grades.map(row => [row.t.tz, row]));
-      const subjects = [...new Set(grades.flatMap(row => [...row.subjects].filter(([, s]) => s.avg != null).map(([name]) => name)))].sort(natural);
+      if (st.sort === 'avg') students = SadinView.sadinSortRows.call({ state: {
+        sadinSort: { key: 'avg', dir: st.sortDir || 'asc' }
+      } }, students.map(t => byId.get(t.tz)), []).map(row => row.t);
+      const subjects = [...new Set(grades.flatMap(row => [...row.subjects]
+        .filter(([, s]) => s.avg != null || s.events.length || s.missed.size).map(([name]) => name)))].sort(natural);
+      const available = new Map([['avg', { key: 'avg', label: 'ממוצע כללי' }],
+        ...subjects.map(name => [`subj:${name}`, { key: `subj:${name}`, label: name, subject: name }])]);
+      const keys = [...new Set([...(st.columnOrder || []), ...available.keys()])].filter(key => available.has(key));
+      const columns = keys.map(key => available.get(key));
       const known = new Set(all.map(t => Tracking.idKey(t.tz)));
       const unmatched = Object.keys(Tracking.data).filter(id => !known.has(id) && (Tracking.get(id).status !== null || Tracking.notes(id).length));
-      return { counts, students, byId, subjects, unmatched, all };
+      return { counts, students, byId, subjects, columns, unmatched, all };
     },
     render(app) {
       const host = document.getElementById('trackingRoot');
       if (!host) return;
       const st = app.state.tracking, f = app.state.filters, m = this.model(app);
       const classes = [...new Set(m.all.filter(t => f.grade === 'all' || t.gradeKey === f.grade).map(t => t.classKey))].sort(natural);
-      const sheet = st.sheet && m.subjects.length > 0;
+      const sheet = (st.sheet || app._trackingClosing) && m.subjects.length > 0;
+      const opening = sheet && !app._trackingClosing && (!host.querySelector('.tracking-sheet-open') || app._trackingReopening);
       const body = m.students.map(t => {
         const row = m.byId.get(t.tz);
         return `<tr><td class="tracking-pin tracking-pin-light">${traffic(t.tz)}</td>
           <td class="tracking-pin tracking-pin-name"><button type="button" class="tracking-name" data-act="openProfile" data-tz="${E(t.tz)}">${E(t.name)}</button>
             <small>${E(Config.classLabel(t.classKey))}</small>${row?.failing ? `<span class="tracking-fail">${row.failing} נכשלים בשוטף</span>` : ''}</td>
           <td class="${sheet ? 'tracking-pin tracking-pin-notes' : 'tracking-notes-wide'}">${notesCell(t.tz, sheet)}</td>
-          ${sheet ? m.subjects.map(name => `<td class="tracking-grade">${SadinView.subjectCell(row?.subjects.get(name), t)}</td>`).join('') : ''}</tr>`;
+          ${sheet ? m.columns.map(col => {
+            const overall = col.key === 'avg' ? SadinView.overallCell(row) : null;
+            return `<td class="tracking-grade${col.subject && col.subject === st.focusSubject ? ' tracking-column-focus' : ''}" data-tracking-cell="${E(col.key)}"${overall ? ` title="${E(overall.title)}"` : ''}>${overall ? overall.html : SadinView.subjectCell(row.subjects.get(col.subject), t)}</td>`;
+          }).join('') : ''}</tr>`;
       }).join('');
-      replace(host, `<header class="tracking-heading"><div><h2>מעקב ורמזור</h2><p class="tracking-muted">סימון צוות ידני בלבד · ציוני המשוב מוצגים לעזר ואינם משנים את הרמזור</p></div>
-        <button type="button" class="btn btn-ghost" data-tracking-print>הדפסת רשימת מעקב</button></header>
+      replace(host, `${st.origin === 'weakness' ? '<div class="tracking-back-bar"><button type="button" class="nav-back" data-act="trackingBack">→ חזרה למוקדי חולשה</button></div>' : ''}
+        <header class="tracking-heading"><div><h2>מעקב ורמזור</h2><p class="tracking-muted">סימון צוות ידני בלבד · ציוני המשוב מוצגים לעזר ואינם משנים את הרמזור</p></div>
+        <div class="tracking-actions"><button type="button" class="btn btn-ghost" data-act="trackingAlerts">🔔 שליחת התראות</button>
+        <button type="button" class="btn btn-ghost" data-tracking-print>הדפסת רשימת מעקב</button></div></header>
         ${Tracking.error ? `<p role="alert">${E(Tracking.error)}</p>` : ''}
         <div class="tracking-controls">
           <label>שכבה<select data-tracking-field="grade">${option('all', 'כל השכבות', f.grade)}${Util.GRADE_KEYS.map(g => option(g, Util.gl(g), f.grade)).join('')}</select></label>
           <label>כיתת אם<select data-tracking-field="cls">${option('all', 'כל הכיתות', f.cls)}${classes.map(c => option(c, Config.classLabel(c), f.cls)).join('')}</select></label>
           <label class="tracking-search">חיפוש חניך<input type="search" data-tracking-field="query" value="${E(st.query)}" placeholder="חיפוש לפי שם חניך..."></label>
-          <label>מיון<select data-tracking-field="sort">${option('class', 'כיתה ושם', st.sort)}${option('status', 'רמזור', st.sort)}</select></label>
+          <label>מיון<select data-tracking-field="sort">${option('class', 'כיתה ושם', st.sort)}${option('status', 'רמזור', st.sort)}${option('avg', 'ממוצע כללי', st.sort)}</select></label>
           <label class="tracking-sheet-toggle"><input type="checkbox" data-tracking-field="sheet"${st.sheet ? ' checked' : ''}> שלוף סדין ציונים</label>
         </div>
         <div class="tracking-filters" role="group" aria-label="סינון רמזור">${Object.entries(labels).map(([key, label]) =>
           `<button type="button" data-tracking-filter="${key}" aria-pressed="${st.status === key}" class="tracking-filter tracking-${key}">${label} <span>${m.counts[key]}</span></button>`).join('')}</div>
         ${st.sheet && !sheet ? '<p class="tracking-muted" role="status">אין עדיין נתוני ציונים שוטפים לשכבה/כיתה שנבחרו. המעקב זמין כרגיל.</p>' : ''}
-        <div class="tracking-scroll${sheet ? ' tracking-sheet-open' : ''}"><table class="tracking-table"><thead><tr>
+        <div class="tracking-scroll${sheet ? ' tracking-sheet-open' : ''}${app._trackingClosing ? ' tracking-sheet-closing' : opening ? ' tracking-sheet-opening' : ''}"><table class="tracking-table"><thead><tr>
           <th class="tracking-pin tracking-pin-light">רמזור</th><th class="tracking-pin tracking-pin-name">חניך וכיתה</th>
-          <th class="${sheet ? 'tracking-pin tracking-pin-notes' : ''}">מעקב והערות</th>${sheet ? m.subjects.map(name => `<th>${E(name)}</th>`).join('') : ''}
-          </tr></thead><tbody>${body || `<tr><td colspan="${3 + (sheet ? m.subjects.length : 0)}" class="tracking-muted">אין חניכים בסינון הנוכחי.</td></tr>`}</tbody></table></div>
+          <th class="${sheet ? 'tracking-pin tracking-pin-notes' : ''}">מעקב והערות</th>${sheet ? m.columns.map(col => `<th data-tracking-column="${E(col.key)}"${col.subject === st.focusSubject ? ' class="tracking-column-focus"' : ''}${col.key === 'avg' ? ` aria-sort="${st.sort === 'avg' ? st.sortDir === 'desc' ? 'descending' : 'ascending' : 'none'}"` : ''}>
+            <div class="tracking-column-head"><button type="button" draggable="true" class="tracking-column-drag" data-tracking-drag="${E(col.key)}" aria-label="${E(`סידור עמודת ${col.label}`)}" title="גרור לסידור עמודות · Alt + חץ ימינה/שמאלה">⠿</button>
+            ${col.key === 'avg' ? `<button type="button" data-tracking-sort="avg">${E(col.label)} <span aria-hidden="true">${st.sort === 'avg' ? st.sortDir === 'desc' ? '▼' : '▲' : '⇅'}</span></button>` : E(col.label)}</div></th>`).join('') : ''}
+          </tr></thead><tbody>${body || `<tr><td colspan="${3 + (sheet ? m.columns.length : 0)}" class="tracking-muted">אין חניכים בסינון הנוכחי.</td></tr>`}</tbody></table></div>
         ${m.unmatched.length ? `<details class="tracking-unmatched"><summary>חניכים עם מעקב שאינם במצבת הנוכחית (${m.unmatched.length})</summary>
           ${m.unmatched.map(id => `<section><h3>ת״ז ${E(id)}</h3>${traffic(id)}${notesCell(id, false)}</section>`).join('')}</details>` : ''}`);
       this.positionPopovers();
+    },
+    setSheet(app, checked) {
+      clearTimeout(app._trackingSheetTimer);
+      const wasClosing = app._trackingClosing;
+      const visible = !!document.querySelector('#trackingRoot .tracking-sheet-open');
+      app.state.tracking.sheet = checked;
+      app._trackingClosing = !checked && visible && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+      app._trackingReopening = checked && wasClosing;
+      this.render(app);
+      app._trackingReopening = false;
+      if (app._trackingClosing) app._trackingSheetTimer = setTimeout(() => {
+        app._trackingClosing = false;
+        if (app.state.tab === 'tracking') this.render(app);
+        else app.dirty.add('tracking');
+      }, 240);
+    },
+    reorderColumn(app, from, to) {
+      const keys = this.model(app).columns.map(col => col.key), start = keys.indexOf(from), end = keys.indexOf(to);
+      if (start < 0 || end < 0 || start === end) return;
+      keys.splice(start, 1); keys.splice(end, 0, from);
+      app.state.tracking.columnOrder = keys;
+      this.render(app);
+      const handle = [...document.querySelectorAll('[data-tracking-drag]')].find(el => el.dataset.trackingDrag === from);
+      if (handle) handle.focus({ preventScroll: true });
+    },
+    clearOrigin(app) {
+      const st = app.state.tracking;
+      if (!st.origin) return;
+      st.origin = null; st.weaknessState = null; st.focusSubject = '';
+      app.dirty.add('tracking');
+    },
+    openFromWeakness(app, el) {
+      const cls = el.dataset.homeroom || el.dataset.class;
+      const member = roster().find(t => t.classKey === cls);
+      if (!member) { app.toast('כיתת האם אינה זמינה במצבת הנוכחית.', 'warn'); return; }
+      const panel = document.getElementById('panel-sadin') || document.getElementById('sadin-table');
+      const main = document.getElementById('mainContent'), pane = panel?.querySelector('.weak-detail-pane');
+      const snapshot = {
+        filters: Util.clone(app.state.filters), sadin: Util.clone(app.state.sadin),
+        selectedSearchTz: app.state.selectedSearchTz, mainScroll: main?.scrollTop || 0, windowScroll: window.scrollY,
+        paneScroll: pane?.scrollTop || 0, details: [...(panel?.querySelectorAll('details') || [])].map(detail => detail.open)
+      };
+      app.rememberScreenFilters();
+      app.resetOverviewDrillFilters();
+      app.state.filters = { grade: member.gradeKey, cls, track: 'all', q: '' };
+      app.state.selectedSearchTz = null;
+      const subject = el.dataset.subject && el.dataset.subject !== 'all' ? el.dataset.subject : '';
+      const st = app.state.tracking;
+      Object.assign(st, { origin: 'weakness', weaknessState: snapshot, query: '', status: 'all', sort: 'class', sheet: !!subject, focusSubject: subject });
+      if (subject) st.columnOrder = [...new Set([`subj:${subject}`, 'avg', ...(st.columnOrder || [])])];
+      clearTimeout(app._trackingSheetTimer); app._trackingClosing = false;
+      app.closeModal();
+      app.onFilterChange(); app.dirty.add('tracking'); app.showTab('tracking');
+    },
+    returnToWeakness(app) {
+      const snapshot = app.state.tracking.weaknessState;
+      if (app.state.tracking.origin !== 'weakness' || !snapshot) return;
+      this.clearOrigin(app);
+      app.state.filters = Util.clone(snapshot.filters);
+      app.state.sadin = Util.clone(snapshot.sadin);
+      app.state.selectedSearchTz = snapshot.selectedSearchTz;
+      app.dirty.add('sadin'); app.showTab('sadin');
+      const restore = () => {
+        if (app.state.tab !== 'sadin' || app.state.sadin.mode === 'full') return;
+        const panel = document.getElementById('panel-sadin') || document.getElementById('sadin-table');
+        panel?.querySelectorAll('details').forEach((detail, i) => { detail.open = !!snapshot.details[i]; });
+        const pane = panel?.querySelector('.weak-detail-pane'), main = document.getElementById('mainContent');
+        if (pane) pane.scrollTop = snapshot.paneScroll;
+        if (main) main.scrollTop = snapshot.mainScroll;
+        window.scrollTo(0, snapshot.windowScroll);
+      };
+      restore(); requestAnimationFrame(restore);
     },
     refresh(app) {
       app.dirty.add('tracking'); app.dirty.add('profile');
@@ -145,9 +233,16 @@
       window.addEventListener('afterprint', () => { document.body.classList.remove('tracking-printing'); host.remove(); }, { once: true });
       window.print();
     },
-    bind(app) {
+    bind(app, target = document) {
       window.addEventListener('sd:tracking', () => this.refresh(app));
-      document.addEventListener('keydown', e => {
+      target.addEventListener('keydown', e => {
+        if (e.altKey && ['ArrowLeft', 'ArrowRight'].includes(e.key) && e.target.dataset.trackingDrag) {
+          e.preventDefault();
+          const columns = this.model(app).columns, index = columns.findIndex(col => col.key === e.target.dataset.trackingDrag);
+          const next = columns[index + (e.key === 'ArrowLeft' ? 1 : -1)];
+          if (next) this.reorderColumn(app, e.target.dataset.trackingDrag, next.key);
+          return;
+        }
         if (e.key === 'Escape') document.querySelectorAll('.tracking-pop[open]').forEach(pop => { pop.open = false; pop.querySelector('summary').focus(); });
         if (e.key !== 'Enter' || e.isComposing || !e.target.matches('[data-tracking-input]')) return;
         e.preventDefault();
@@ -162,12 +257,18 @@
           app.toast(error.message, 'error');
         }
       });
-      document.addEventListener('click', e => {
-        const el = e.target.closest('[data-tracking-status], [data-tracking-delete], [data-tracking-filter], [data-tracking-print]');
+      target.addEventListener('click', e => {
+        const el = e.target.closest('[data-tracking-status], [data-tracking-delete], [data-tracking-filter], [data-tracking-print], [data-tracking-sort]');
         if (!el) return;
         try {
           if (el.hasAttribute('data-tracking-filter')) { app.state.tracking.status = el.dataset.trackingFilter; this.render(app); }
           else if (el.hasAttribute('data-tracking-print')) this.print(app);
+          else if (el.dataset.trackingSort) {
+            const st = app.state.tracking;
+            st.sortDir = st.sort === 'avg' && st.sortDir === 'asc' ? 'desc' : 'asc'; st.sort = 'avg';
+            this.render(app);
+            document.querySelector('[data-tracking-sort="avg"]')?.focus({ preventScroll: true });
+          }
           else {
             if (!app.requireEdit()) return;
             if (el.dataset.trackingStatus) Tracking.setStatus(el.dataset.tz, Tracking.get(el.dataset.tz).status === el.dataset.trackingStatus ? null : el.dataset.trackingStatus);
@@ -182,14 +283,32 @@
           app.state.filters[field] = el.value;
           if (field === 'grade') app.state.filters.cls = 'all';
           app.syncFilters(); app.invalidateAll();
-        } else {
-          app.state.tracking[field] = field === 'sheet' ? el.checked : el.value;
+        } else if (field === 'sheet') this.setSheet(app, el.checked);
+        else {
+          app.state.tracking[field] = el.value;
           this.render(app);
         }
       };
-      document.addEventListener('input', filter); document.addEventListener('change', filter);
-      document.addEventListener('toggle', e => { if (e.target.matches('.tracking-pop')) this.positionPopovers(); }, true);
-      document.addEventListener('scroll', () => this.positionPopovers(), true);
+      target.addEventListener('input', filter); target.addEventListener('change', filter);
+      target.addEventListener('dragstart', e => {
+        const handle = e.target.closest('[data-tracking-drag]');
+        if (!handle || !e.dataTransfer) return;
+        app._trackingDrag = handle.dataset.trackingDrag;
+        e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', app._trackingDrag);
+      });
+      target.addEventListener('dragover', e => {
+        if (app._trackingDrag && e.target.closest('[data-tracking-column]')) e.preventDefault();
+      });
+      target.addEventListener('drop', e => {
+        const column = e.target.closest('[data-tracking-column]');
+        if (!app._trackingDrag || !column) return;
+        e.preventDefault();
+        this.reorderColumn(app, app._trackingDrag, column.dataset.trackingColumn);
+        app._trackingDrag = null;
+      });
+      target.addEventListener('dragend', () => { app._trackingDrag = null; });
+      target.addEventListener('toggle', e => { if (e.target.matches('.tracking-pop')) this.positionPopovers(); }, true);
+      target.addEventListener('scroll', () => this.positionPopovers(), true);
       window.addEventListener('resize', () => this.positionPopovers());
     }
   };

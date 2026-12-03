@@ -2014,6 +2014,21 @@ table.grid tbody tr:hover { background: #F7F4EC; }
 /* Manual staff tracking stays visually separate from imported grade signals. */
 .tracking-heading, .tracking-profile-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.75rem; }
 .tracking-heading h2 { font-size:1.3rem; font-weight:700; color:var(--forest); }
+.tracking-back-bar { display:flex; justify-content:flex-start; margin-bottom:.65rem; }
+.tracking-actions { display:flex; flex-wrap:wrap; gap:.5rem; }
+.tracking-column-head { display:flex; align-items:center; justify-content:center; gap:.3rem; white-space:nowrap; }
+.tracking-column-drag { cursor:grab; color:#718578; padding:.15rem; }
+.tracking-column-drag:active { cursor:grabbing; }
+.tracking-column-focus { box-shadow:inset 0 0 0 2px #b4cbb6; }
+.tracking-sheet-opening .tracking-grade, .tracking-sheet-opening [data-tracking-column] { animation:tracking-sheet-reveal 240ms ease-out; }
+.tracking-sheet-closing .tracking-grade, .tracking-sheet-closing [data-tracking-column] { animation:tracking-sheet-hide 240ms ease-out both; }
+@keyframes tracking-sheet-reveal { from { opacity:0; clip-path:inset(0 100% 0 0); } to { opacity:1; clip-path:inset(0); } }
+@keyframes tracking-sheet-hide { from { opacity:1; clip-path:inset(0); } to { opacity:0; clip-path:inset(0 100% 0 0); } }
+.weak-focus-strip[data-act="weaknessTracking"] { width:100%; text-align:right; cursor:pointer; }
+@media (prefers-reduced-motion:reduce) {
+  .tracking-sheet-opening .tracking-grade, .tracking-sheet-opening [data-tracking-column],
+  .tracking-sheet-closing .tracking-grade, .tracking-sheet-closing [data-tracking-column] { animation:none; }
+}
 .tracking-muted, .tracking-note small, .tracking-pin-name small { color:#64756c; font-size:.8rem; }
 .tracking-table th, .tracking-table td, .tracking-input, .tracking-controls input, .tracking-controls select, .tracking-light, .tracking-pop-body { box-sizing:border-box; }
 .tracking-controls { display:flex; align-items:end; flex-wrap:wrap; gap:.75rem; margin:1rem 0; }

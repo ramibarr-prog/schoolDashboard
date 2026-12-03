@@ -122,10 +122,16 @@ Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('
     same(Tracking.data, beforeRoster, 'Replacing roster erased tracking');
     await loadRoster([
       { tz, firstName: 'תמר', lastName: 'בדיקה', grade: 'יב', homeroom: 'יב1' },
-      { tz: '000000456', firstName: 'נעם', lastName: 'בדיקה', grade: 'יב', homeroom: 'יב2' }
+      { tz: '000000456', firstName: 'נעם', lastName: 'בדיקה', grade: 'יב', homeroom: 'יב2' },
+      { tz: '000000654', firstName: 'אורי', lastName: 'בדיקה', grade: 'יב', homeroom: 'יב2' }
     ]);
     Tracking.setStatus('789', 'orange');
-    const rows = Parser.normalize('grades', [{ tz, grp: 'g1', ev: 'בוחן', sc: 40, dt: '2025-01-01' }],
+    const rows = Parser.normalize('grades', [
+      { tz, grp: 'g1', ev: 'בוחן (25)', sc: 40, dt: '2025-01-01' },
+      { tz, grp: 'g1', ev: 'מבחן (75)', sc: 80, dt: '2025-02-01' },
+      { tz, grp: 'g2', ev: 'מבחן (100)', sc: 100, dt: '2025-01-01' },
+      { tz: '000000654', grp: 'g1', ev: 'מבחן (100)', sc: 60, dt: '2025-01-01' }
+    ],
       { tz: 'tz', group: 'grp', event: 'ev', score: 'sc', date: 'dt' }).rows;
     assert((await Config.setDataset('sadinData', rows, 'synthetic-sadin.csv')).ok, 'Grade fixture save');
     Store.refresh();
@@ -186,7 +192,37 @@ Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('
     const expected = SadinView.trackingRows([trainee])[0];
     assert(expected.subjects.size, 'Grade fixture has no subjects');
     const subject = [...expected.subjects.values()][0];
-    assert(document.querySelector('.tracking-grade').innerHTML === SadinView.subjectCell(subject, trainee), 'Tracking grades diverged from shared sheet renderer');
+    const traineeRow = () => document.querySelector(`#trackingRoot [data-act="openProfile"][data-tz="${normalizedTz}"]`).closest('tr');
+    const subjectCell = [...traineeRow().querySelectorAll('[data-tracking-cell]')].find(cell => cell.dataset.trackingCell === `subj:${subject.name}`);
+    assert(subjectCell.innerHTML === SadinView.subjectCell(subject, trainee), 'Tracking grades diverged from shared sheet renderer');
+    const overall = SadinView.overallCell(expected), averageCell = traineeRow().querySelector('[data-tracking-cell="avg"]');
+    same([averageCell.innerHTML, averageCell.title], [overall.html, overall.title], 'Overall average differs from original sheet formatting or source');
+    assert(document.querySelector('[data-tracking-column]').dataset.trackingColumn === 'avg', 'Overall average is not first after pinned controls');
+    document.querySelector('[data-tracking-sort="avg"]').click();
+    same(TrackingView.model(app).students.map(t => t.tz), ['000000654', normalizedTz, '000000456'], 'Ascending overall-average sort/null-last');
+    assert(document.querySelector('[data-tracking-column="avg"]').getAttribute('aria-sort') === 'ascending', 'Accessible ascending sort missing');
+    document.querySelector('[data-tracking-sort="avg"]').click();
+    same(TrackingView.model(app).students.map(t => t.tz), [normalizedTz, '000000654', '000000456'], 'Descending overall-average sort/null-last');
+    assert(document.querySelector('[data-tracking-sort="avg"]').textContent.includes('▼'), 'Descending sort indicator missing');
+    const secondColumn = TrackingView.model(app).columns[1].key;
+    TrackingView.reorderColumn(app, 'avg', secondColumn);
+    assert(document.querySelectorAll('[data-tracking-column]')[1].dataset.trackingColumn === 'avg' &&
+      document.querySelector('[data-tracking-drag="avg"]').draggable, 'Average column is not reorderable');
+    document.querySelector('[data-tracking-drag="avg"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true }));
+    assert(document.querySelector('[data-tracking-column]').dataset.trackingColumn === 'avg', 'Keyboard RTL column ordering failed');
+    const transfer = new DataTransfer(), dragHandle = document.querySelector('[data-tracking-drag="avg"]');
+    dragHandle.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: transfer }));
+    const dropColumn = document.querySelectorAll('[data-tracking-column]')[1];
+    assert(!dropColumn.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: transfer })), 'Grade column does not accept a drag');
+    dropColumn.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    assert(document.querySelectorAll('[data-tracking-column]')[1].dataset.trackingColumn === 'avg' && app._trackingDrag === null, 'Drag/drop did not move the average column');
+    const motionReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    TrackingView.setSheet(app, false);
+    if (!motionReduced) assert(document.querySelector('.tracking-sheet-closing'), 'Sheet close disappeared before its animation');
+    await new Promise(resolve => setTimeout(resolve, 270));
+    assert(!document.querySelector('.tracking-grade'), 'Sheet stayed open after close animation');
+    TrackingView.setSheet(app, true);
+    assert(getComputedStyle(document.querySelector('.tracking-scroll')).transform === 'none', 'Sheet animation breaks sticky via wrapper transform');
     assert(Tracking.get(tz).status === 'green', 'Grade loading changed manual traffic status');
     const sheetScroll = document.querySelector('.tracking-scroll');
     const pins = [...sheetScroll.querySelectorAll('tbody tr:first-child .tracking-pin')];
@@ -217,12 +253,20 @@ Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('
     assert(document.querySelectorAll('.tracking-table tbody tr').length === 1, 'Name filter failed');
     assert(document.querySelector('[role="status"]').textContent.includes('אין עדיין'), 'Missing no-grades notice for filtered roster');
     const index = await (await fetch('../index.html')).text();
-    assert(index.indexOf('id="tab-tracking"') < index.indexOf('id="tab-sadin"'), 'Sidebar ordering incorrect');
+    const indexDoc = new DOMParser().parseFromString(index, 'text/html');
+    assert(indexDoc.getElementById('tab-sadin').hidden && indexDoc.getElementById('tab-tracking'), 'Legacy sheet not hidden from sidebar');
+    assert(document.querySelector('[data-act="trackingAlerts"]'), 'Tracking alerts action missing');
+    const openAlerts = app.openSadinAlerts;
+    let alertScope;
+    app.openSadinAlerts = (context, scope) => { alertScope = scope.map(t => t.tz); };
+    app.acts.trackingAlerts.call(app);
+    same(alertScope, ['000000456'], 'Tracking alerts ignored the current name filter');
+    app.openSadinAlerts = openAlerts;
     app.captureNavOrigin(normalizedTz, document.querySelector('.tracking-name'));
     assert(app.state.navOrigin.tab === 'tracking' && app.state.navOrigin.label === 'מעקב ורמזור' &&
       app.navScrollTarget('tracking') === document.querySelector('.tracking-scroll'), '360 back navigation lost tracking origin');
     app.state.navOrigin = null; app._histPushed = false;
-    passed.push('Roster replacement preservation, unmatched section, live UI/manual toggles, keyboard notes, draft/focus stability, shared 360 panel and pulled-out grade sheet');
+    passed.push('Roster preservation, live manual controls, notes/drafts, shared 360, shared overall averages, null-last sorting, RTL column ordering, sheet animation and scoped alerts');
 
     stop();
     resetTracking();

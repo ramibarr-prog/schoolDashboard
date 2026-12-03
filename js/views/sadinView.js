@@ -1485,18 +1485,18 @@
         s.failCount ? `${s.failCount} נכשלים (${s.failPct}%)` : '',
         s.missedCount ? `${s.missedCount} החמצות` : ''
       ].filter(Boolean).join(' · ');
-      return `<div class="weak-focus-strip ${stripTone}">
+      return `<button type="button" class="weak-focus-strip ${stripTone}" data-act="weaknessTracking" data-class="${E(selected.key)}" data-subject="${E(s.name)}" title="פתח ברמזור">
         <div class="weak-focus-strip-main">
           <strong class="weak-impact-name">${E(s.name)}</strong>
           <span class="weak-focus-strip-meta">${E(meta)}</span>
         </div>
         <span class="weak-focus-badge">${s.failPct ? `${s.failPct}%` : `${s.missedCount} החמ'`}</span>
-      </div>`;
+      </button>`;
     }).join('');
 
     const okPills = okSubs.length ? `<div class="weak-ok-section">
       <span class="weak-ok-label">מקצועות יציבים:</span>
-      <div class="weak-ok-pills">${okSubs.map(s => `<span class="weak-ok-pill">${E(s.name)} <strong>${s.avg == null ? '—' : Util.fmt(s.avg, 1)}</strong></span>`).join('')}</div>
+      <div class="weak-ok-pills">${okSubs.map(s => `<button type="button" class="weak-ok-pill" data-act="weaknessTracking" data-class="${E(selected.key)}" data-subject="${E(s.name)}" title="פתח ברמזור">${E(s.name)} <strong>${s.avg == null ? '—' : Util.fmt(s.avg, 1)}</strong></button>`).join('')}</div>
     </div>` : '';
 
     const detailHtml = `
@@ -1526,7 +1526,7 @@
         ${selected.omittedSubjectsCount ? `<p class="weak-omitted-note">הושמטו ${selected.omittedSubjectsCount} מקצועות בחירה עם נוכחות זעירה בכיתה כדי למנוע רעש.</p>` : ''}
       </div>
       <div class="weak-home-zoom-foot">
-        <button type="button" class="btn btn-primary weak-spotlight-cta" data-act="sadinCellSheet" data-class="${E(selected.key)}" data-subject="all">פתח בסדין</button>
+        <button type="button" class="btn btn-primary weak-spotlight-cta" data-act="weaknessTracking" data-class="${E(selected.key)}" data-subject="all">פתח ברמזור</button>
       </div>`;
 
     setHtml('sadin-table', `<div class="weak-home-layout weak-lens-enter" data-weak-lens="classes">
@@ -1965,6 +1965,16 @@
     return GroupAnalyzer.sadinSheet(roster).map(row => normalizeRow(row, false));
   },
 
+  overallCell(row) {
+    const hasSocial = Store.activeCurrentOf(row.t.tz).some(e => e.avg != null && isSocial(e.subject));
+    return {
+      html: hasSocial && row.overall != null
+        ? `<span class="sadin-score">${Util.fmt(row.overall, 0)}</span>`
+        : Config.withRulesForGrade(row.t.gradeKey, () => SadinView.sadinScore(row.overall, false, false)),
+      title: `ממוצע שווה-משקל של ממוצעי המקצועות: ${row.overall == null ? '—' : String(row.overall)}${hasSocial ? ' · כולל מעורבות חברתית בסולם שונה' : ''}`
+    };
+  },
+
   subjectCell(subject, trainee) {
     if (!subject) return '<span class="text-slate-300">—</span>';
     const hasGroups = SignalEngine.prerequisitesFor(trainee.gradeKey).hasGroups;
@@ -2022,9 +2032,7 @@
     const body = rowsSorted.map((r, index) => {
       const readiness = prereqs.get(r.t.gradeKey);
       const score = (value, missed, social, fail) => Config.withRulesForGrade(r.t.gradeKey, () => this.sadinScore(value, missed, social, fail));
-      const hasSocial = Store.activeCurrentOf(r.t.tz).some(e => e.avg != null && isSocial(e.subject));
-      const overall = hasSocial && r.overall != null
-        ? `<span class="sadin-score">${Util.fmt(r.overall, 0)}</span>` : score(r.overall, false, false);
+      const overall = SadinView.overallCell(r);
       const cells = columns.map(col => {
         const s = r.subjects.get(col.name);
         const sty = wStyle(colKey(col));
@@ -2051,7 +2059,7 @@
           : '<span class="neg-ok">✓ תקין</span>';
       return `<tr><td class="sx-number">${index + 1}</td><td class="sx-name" style="${wStyle('name')}"><button type="button" class="font-bold text-indigo-700 hover:text-indigo-900 hover:underline cursor-pointer" data-act="openProfile" data-tz="${E(r.t.tz)}" title="${E(r.t.name)} · ת.ז ${E(r.t.tz)}">${E(r.t.name)}</button></td>
         <td class="sx-room" style="${wStyle('homeroom')}">${E(Config.classLabel(r.t.classKey))}${this.overrideBadge(r.t.tz)}</td>
-        <td class="sx-avg font-bold" style="${wStyle('avg')}" title="${E(`ממוצע שווה-משקל של ממוצעי המקצועות: ${r.overall == null ? '—' : String(r.overall)}${hasSocial ? ' · כולל מעורבות חברתית בסולם שונה' : ''}`)}">${overall}</td>
+        <td class="sx-avg font-bold" style="${wStyle('avg')}" title="${E(overall.title)}">${overall.html}</td>
         <td class="sx-neg" style="${wStyle('negatives')}" title="${E(`${r.failing} נכשלים · ${missed} חסרים${uncertain ? ` · ${uncertain} ללא שיבוץ מאומת` : ''}`)}">${negBadges}</td>${cells}</tr>`;
     }).join('');
     const sort = this.state.sadinSort, sortKey = sort.key === 'class_name' ? 'homeroom' : sort.key;
@@ -2200,9 +2208,10 @@
         </div></div>`).join(''));
   },
 
-  openSadinAlerts(context = null) {
+  openSadinAlerts(context = null, rosterScope = null) {
     const st = this.state.sadin;
     this._weakAlertContext = context;
+    this._sadinAlertTzs = rosterScope === null ? null : rosterScope.map(t => t.tz);
     if (context) st.alertBy = 'teacher';
     const scopeTitle = context
       ? `${E(context.subject)}${context.cls && context.cls !== 'all' ? ` · ${E(Config.classLabel(context.cls))}` : context.groupLabel ? ` · ${E(context.groupLabel)}` : ''}`
@@ -2238,7 +2247,9 @@
   async generateAlerts() {
     const context = this._weakAlertContext;
     const by = context ? 'teacher' : this.state.sadin.alertBy === 'class' ? 'homeroom' : this.state.sadin.alertBy;
-    const roster = this.filtered().filter(t => !context || !context.cls || context.cls === 'all' || t.classKey === context.cls);
+    const scoped = this._sadinAlertTzs === null || this._sadinAlertTzs === undefined ? null
+      : this._sadinAlertTzs.map(tz => Store.trainees.get(tz)).filter(t => t && t.inRoster === true);
+    const roster = (scoped || this.filtered()).filter(t => !context || !context.cls || context.cls === 'all' || t.classKey === context.cls);
     const prereqs = prerequisitesByGrade(roster);
     const ready = roster.filter(t => {
       const p = prereqs.get(t.gradeKey);
@@ -2252,7 +2263,7 @@
     }
     const groups = new Map(), st = this.state.sadin;
     const teacherFilter = context && $('weakAlertTeacher') ? $('weakAlertTeacher').value : st.teacher;
-    const sheet = GroupAnalyzer.sadinSheet(ready, context ? { subject: context.subject, teacher: teacherFilter } : st).map(r => normalizeRow(r, true));
+    const sheet = GroupAnalyzer.sadinSheet(ready, context ? { subject: context.subject, teacher: teacherFilter } : scoped ? {} : st).map(r => normalizeRow(r, true));
     sheet.forEach(r => Config.withRulesForGrade(r.t.gradeKey, () => {
       const ex = Config.getException(r.t.tz);
       if (ex.isException && ex.overrideStatus === 'twelve') return;

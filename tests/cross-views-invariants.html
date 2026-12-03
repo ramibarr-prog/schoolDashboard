@@ -12,6 +12,7 @@ window.fetch = (input, options) => {
 };
 </script>
 <script src="../js/config.js"></script>
+<script src="../js/tracking.js"></script>
 <script src="../js/accommodations.js"></script>
 <script src="../js/parser.js"></script>
 <script src="../js/bagrutFacts.js"></script>
@@ -26,6 +27,7 @@ window.fetch = (input, options) => {
 <script src="../js/views/accommodationsView.js"></script>
 <script src="../js/views/groupsView.js"></script>
 <script src="../js/views/sadinView.js"></script>
+<script src="../js/views/trackingView.js"></script>
 <script src="../js/views/bagrutView.js"></script>
 <script src="../js/views/rulesView.js"></script>
 <script>
@@ -77,6 +79,7 @@ window.fetch = (input, options) => {
   let saved = null, appSource = null;
   const resetConfig = () => {
     storage.clear();
+    Tracking.data = {};
     Config.data = Config.defaults();
     Config._activeCohort = Config.data.gradeCohortMap['12'];
     Config._rulesOverride = null;
@@ -125,7 +128,7 @@ window.fetch = (input, options) => {
   };
   const MOUNT = `<div id="mainContent"></div>
     <div id="bagrut-kpis"></div><select id="bagrutSubjectDrillSelect"></select><div id="bagrut-whatif"></div><div id="bagrut-cohort"></div><div id="bagrut-table"></div>
-    <div id="overview-body"></div>
+    <div id="overview-body"></div><div id="trackingRoot"></div>
     <select id="sadinSubjectSelect"></select><select id="sadinTeacherSelect"></select><select id="sadinFilterSelect"></select><div id="sadin-table"></div>
     <div id="groups-head"><div id="groups-mode"></div></div><div id="groups-kpis"></div><div id="groups-student-map" class="hidden"></div><div id="groups-table"></div><div id="groups-strip"></div><div id="groups-master"></div><div id="groups-detail"></div><select id="groupSubjectSelect"></select><select id="groupTeacherSelect"></select>
     <select id="profSelect"></select><div id="profName"></div><div id="profMeta"></div><div id="profBadges"></div><div id="profKpis"></div><div id="profBody"></div>
@@ -2068,7 +2071,7 @@ window.fetch = (input, options) => {
       check($id('overview-body').querySelector('.ov-card[data-go="sadin"]').textContent.includes('לא ניתן לקבוע'), 'Missing sadin displays unknown rather than a numeric count');
     });
 
-    await group('Separate weakness and current-grades navigation and submitted questionnaires', async () => {
+    await group('Weakness-to-tracking navigation, exact contextual back, shared scoped alerts and retained legacy sheet', async () => {
       resetConfig();
       const english = 'אנגלית 4 יח"ל יא1 מיכל בדיקה [9911]';
       const englishB = 'אנגלית 5 יח"ל יא2 רונית בדיקה [9913]';
@@ -2115,9 +2118,10 @@ window.fetch = (input, options) => {
       listeners.forEach(({ type, fn, options }) => $id('stage').addEventListener(type, fn, options));
       const index = new DOMParser().parseFromString(await (await fetch('../index.html')).text(), 'text/html');
       const weakNav = index.querySelector('#tab-weakness'), sheetNav = index.querySelector('#tab-sadin');
-      check(weakNav && sheetNav && weakNav.dataset.sadinMode === 'early' && sheetNav.dataset.sadinMode === 'full',
-        'Two distinct main navigation entries select the heatmap and the sheet');
-      $id('stage').append(weakNav, sheetNav);
+      const trackingNav = index.querySelector('#tab-tracking');
+      check(weakNav && sheetNav && trackingNav && sheetNav.hidden && sheetNav.classList.contains('hidden') &&
+        weakNav.dataset.sadinMode === 'early', 'Main navigation exposes weakness/tracking and hides the legacy sheet');
+      $id('stage').append(weakNav, sheetNav, trackingNav);
       weakNav.click();
       app.changeGradeFilter('יא');
       check($id('sadin-table').querySelector('[data-weak-lens="classes"]') && weakNav.getAttribute('aria-selected') === 'true' &&
@@ -2132,14 +2136,42 @@ window.fetch = (input, options) => {
         clsDetail.querySelector('.weak-impact-list').textContent.includes('אנגלית') &&
         !clsDetail.querySelector('.weak-impact-list').textContent.includes('פיזיקה') &&
         clsDetail.textContent.includes('הושמטו 1 מקצועות בחירה'), 'Class breakdown uses visual impact bars (no table) and omits 1-student major with a quiet note');
-      clsDetail.querySelector('[data-act="sadinCellSheet"]').click();
-      same([app.state.sadin.mode, app.state.sadin.subject, app.state.sadin.teacher, app.state.filters.cls],
-        ['full', 'all', 'all', 'יא1'], 'Class lens opens Sadin filtered strictly to that homeroom');
-      const backFromClass = $id('sadin-mode').querySelector('[data-back-weakness="1"]');
+      const beforeTracking = { sadin: Util.clone(app.state.sadin), filters: Util.clone(app.state.filters) };
+      clsDetail.querySelector('[data-act="weaknessTracking"][data-subject="all"]').click();
+      same([app.state.tab, app.state.filters.grade, app.state.filters.cls, app.state.tracking.sheet],
+        ['tracking', 'יא', 'יא1', false], 'Class lens opens tracking filtered strictly to its grade and homeroom');
+      const backFromClass = $id('trackingRoot').querySelector('[data-act="trackingBack"]');
       check(backFromClass && backFromClass.classList.contains('nav-back') && backFromClass.textContent.includes('→'), 'Back button uses unified RTL nav-back style');
       backFromClass.click();
-      same([app.state.sadin.mode, app.state.sadin.weakLens, app.state.sadin.weakClassKey, app.state.filters.cls],
-        ['early', 'classes', 'יא1', 'all'], 'Returning from Sadin restores classes lens and selected class');
+      same([app.state.tab, app.state.sadin, app.state.filters],
+        ['sadin', beforeTracking.sadin, beforeTracking.filters], 'Returning from tracking restores the complete weakness state and filters');
+      check($id('sadin-table').querySelector('.weak-detail-pane').textContent.includes('יא1'), 'Returning restores the selected class detail pane');
+      $id('sadin-table').querySelector('.weak-focus-strip[data-subject="אנגלית"]').click();
+      same([app.state.tab, app.state.filters.grade, app.state.filters.cls, app.state.tracking.sheet, app.state.tracking.focusSubject],
+        ['tracking', 'יא', 'יא1', true, 'אנגלית'], 'Class/subject action opens the pulled-out sheet for the exact homeroom');
+      const firstTrackingColumn = $id('trackingRoot').querySelector('[data-tracking-column]');
+      check(firstTrackingColumn.dataset.trackingColumn === 'subj:אנגלית' && firstTrackingColumn.classList.contains('tracking-column-focus'),
+        'The originating subject is first and highlighted after pinned controls');
+      check(!!$id('trackingRoot').querySelector('[data-tracking-column="avg"]'), 'Overall average remains available in context drill-down');
+      app.state.tracking.query = 'חניך1';
+      app.state.sadin.subject = 'מתמטיקה'; app.state.sadin.teacher = 'מורה מחוץ לסינון';
+      TrackingView.render(app);
+      $id('trackingRoot').querySelector('[data-act="trackingAlerts"]').click();
+      check(!!$id('alertBy') && !!$id('alertOut'), 'Tracking reuses the real alerts modal');
+      await app.generateAlerts();
+      check(app.alertOut.some(item => item.text.includes('חניך1') && item.text.includes('אנגלית')) &&
+        !app.alertOut.some(item => /חניך[256]/.test(item.text)), 'Alerts respect tracking scope and ignore stale legacy subject/teacher filters');
+      app.closeModal();
+      $id('trackingRoot').querySelector('[data-act="trackingBack"]').click();
+      same([app.state.sadin, app.state.filters], [beforeTracking.sadin, beforeTracking.filters], 'Back restores state even after alert filters changed');
+      $id('sadin-table').querySelector('.weak-home-zoom-foot [data-act="weaknessTracking"]').click();
+      trackingNav.click();
+      check(app.state.tracking.origin === null && !$id('trackingRoot').querySelector('[data-act="trackingBack"]'),
+        'Direct tracking sidebar entry clears the conditional back button');
+      weakNav.click();
+      $id('sadin-table').querySelector('.weak-home-zoom-foot [data-act="weaknessTracking"]').click();
+      weakNav.click();
+      check(app.state.tracking.origin === null, 'Switching to another sidebar entry clears tracking origin');
 
       /* בדיקת משקפת 2 (מקצועות וקבוצות): פיצול לקבוצות לימוד ומורים, פער מממוצע המקצוע וניווט לסדין מורה + חזרה */
       $id('sadin-mode').querySelector('[data-lens="subjects"]').click();

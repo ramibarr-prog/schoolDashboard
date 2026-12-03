@@ -48,7 +48,7 @@ const App = {
     anomalySubject: 'all',
     accommodations: { query: '', selectedTz: '', active: -1, open: false },
     accomReport: { mode: 'search', subject: '', scope: 'all', hideEmpty: true },
-    tracking: { status: 'all', query: '', sort: 'class', sheet: false },
+    tracking: { status: 'all', query: '', sort: 'class', sortDir: 'asc', sheet: false, columnOrder: [], focusSubject: '', origin: null, weaknessState: null },
     /* חריגות כפילות במקצועות שגרתיים (חינוך / מגדר / מפגש בוקר) מוסתרות כברירת מחדל */
     showRoutineDuplicates: false,
     /* מיון סדין הציונים השוטפים: class_name = כיתה ואז שם (ברירת מחדל) */
@@ -434,6 +434,7 @@ const App = {
 
   showTab(name) {
     if (!TABS.includes(name)) return;
+    if (name !== 'tracking' && name !== 'profile' && this.state.tracking.origin) TrackingView.clearOrigin(this);
     if (name !== 'sadin' || this.state.sadin.mode !== 'full') SadinView.closeColumnFilter.call(this);
     /* חלונית "מפת שיבוצים" שייכת למסך השיבוצים בלבד */
     if (name !== 'groups' && this.state.studentMapTz) GroupsView.closeStudentMap.call(this, false);
@@ -1259,7 +1260,7 @@ const App = {
   bindRulesEvents(...args) { return RulesView.bindRulesEvents.apply(this, args); },
 
   bindEvents() {
-    if (typeof TrackingView !== 'undefined') TrackingView.bind(this);
+    if (typeof TrackingView !== 'undefined') TrackingView.bind(this, document);
     on('headerCloudSync', 'click', () => this.syncCloudAccess({ push: true }));
     on('cloudAccessRetry', 'click', () => this.syncCloudAccess());
     on('cloudAccessPassForm', 'submit', e => { e.preventDefault(); this.submitCloudPass(); });
@@ -1355,6 +1356,7 @@ const App = {
       const tab = e.target.closest('[data-tab]');
       if (tab) {
         e.stopPropagation();
+        if (typeof TrackingView !== 'undefined') TrackingView.clearOrigin(this);
         const key = this.screenKey(tab.dataset.tab, tab.dataset.sadinMode);
         if (['overview', 'groups', 'bagrut', 'sheet', 'weakness'].includes(key)) this.switchScreenFilters(key);
         if (tab.dataset.sadinMode) return SadinView.sadinMode.call(this, { dataset: { mode: tab.dataset.sadinMode } }, true);
@@ -1618,6 +1620,12 @@ const App = {
     bagrutWorkGrade12() { return BagrutView.workGrade12.call(this); },
     closeModal() { this.closeModal(); },
     sadinAlerts() { this.openSadinAlerts(); },
+    trackingAlerts() {
+      this.alertOut = [];
+      this.openSadinAlerts(null, TrackingView.model(this).students);
+    },
+    weaknessTracking(el) { TrackingView.openFromWeakness(this, el); },
+    trackingBack() { TrackingView.returnToWeakness(this); },
     sadinMode(el) { return SadinView.sadinMode.call(this, el); },
     weaknessRiskToggle() { return SadinView.weaknessRiskToggle.call(this); },
     weaknessRiskAdjust(el) { return SadinView.weaknessRiskAdjust.call(this, el); },
