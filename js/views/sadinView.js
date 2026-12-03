@@ -1961,6 +1961,19 @@
       <tbody>${body || '<tr><td colspan="4" class="text-center text-slate-500 py-8">אין ממצאים להצגה בנתונים הזמינים</td></tr>'}</tbody></table>`);
   },
 
+  trackingRows(roster) {
+    return GroupAnalyzer.sadinSheet(roster).map(row => normalizeRow(row, false));
+  },
+
+  subjectCell(subject, trainee) {
+    if (!subject) return '<span class="text-slate-300">—</span>';
+    const hasGroups = SignalEngine.prerequisitesFor(trainee.gradeKey).hasGroups;
+    const missed = confirmedMissed(subject, hasGroups, trainee.tz);
+    const score = Config.withRulesForGrade(trainee.gradeKey, () =>
+      SadinView.sadinScore(subject.avg, missed > 0, isSocial(subject.name), failingSubject(subject)));
+    return `<button type="button" class="w-full text-center" data-act="sadinPop" data-tip="${E(SadinView.sadinTip(subject, hasGroups, trainee.tz))}" aria-label="${E(`${subject.name}: ממוצע ${Util.fmt(subject.avg, 1)}. ${missed ? `${missed} אירועים שהוחמצו. ` : ''}הצגת פירוט`)}">${score}${missedLabel(missed)}</button>`;
+  },
+
   renderSadinSheet(rows, eventsMode) {
     const prereqs = prerequisitesByGrade(rows.map(r => r.t));
     const coreOrder = GroupAnalyzer.coreSubjects().map(s => s.name);
@@ -2025,8 +2038,7 @@
           const eventTip = `${col.name} · ${col.event.eventName || 'אירוע'}${col.event.date ? ` · ${col.event.date}` : ''} · משקל ${col.event.weight} · ${val != null ? String(val) : text || (missed ? 'חסר' : uncertain ? 'לא ניתן לקבוע ללא שיבוץ מאומת' : '—')}${missed && val === 0 ? ' · הוחמץ' : ''}`;
           return `<td class="sx-s" style="${sty}" title="${E(eventTip)}">${val != null || missed ? score(val, missed, isSocial(col.name)) : text ? E(text) : '<span class="text-slate-300">—</span>'}${missed && val === 0 ? ' <span class="miss-grade">הוחמץ</span>' : ''}</td>`;
         }
-        const missed = confirmedMissed(s, readiness.hasGroups, r.t.tz);
-        return `<td class="sx-s" style="${sty}"><button type="button" class="w-full text-center" data-act="sadinPop" data-tip="${E(this.sadinTip(s, readiness.hasGroups, r.t.tz))}" aria-label="${E(`${col.name}: ממוצע ${Util.fmt(s.avg, 1)}. ${missed ? `${missed} אירועים שהוחמצו. ` : ''}הצגת פירוט`)}">${score(s.avg, missed > 0, isSocial(col.name), failingSubject(s))}${missedLabel(missed)}</button></td>`;
+        return `<td class="sx-s" style="${sty}">${SadinView.subjectCell(s, r.t)}</td>`;
       }).join('');
       /* נכשלים וחסרים בתגים נפרדים, כדי שלא יתבלבלו זה בזה */
       const missed = [...r.subjects.values()].reduce((n, s) => n + confirmedMissed(s, readiness.hasGroups, r.t.tz), 0);

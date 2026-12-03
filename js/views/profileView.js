@@ -501,6 +501,7 @@
           <div class="p360-note-head"><h3>הערת רכזת</h3><small id="profile-note-status" role="status">נשמר בשינוי השדה</small></div>
           <div id="profile-note-slot"></div>
         </section>
+        ${typeof TrackingView !== 'undefined' ? TrackingView.profileMarkup(t) : ''}
         </div>
         <div ${this.state.profileSection !== 'accommodations' ? 'hidden' : ''}>${typeof AccommodationsView !== 'undefined' ? AccommodationsView.profileMarkup(t) : ''}</div>
       </div>`);
@@ -625,6 +626,7 @@
 
   /** מכל הלשוניות: האלמנט הפנימי שגולל (עטיפת הטבלה עם הכותרת הצמודה) */
   navScrollTarget(tab) {
+    if (tab === 'tracking') return document.querySelector('#trackingRoot .tracking-scroll');
     if (tab === 'bagrut') return $('bagrut-table');
     if (tab === 'sadin') return document.querySelector('#sadin-table .sticky-scroll') || $('sadin-table');
     if (tab === 'groups') return document.querySelector(this.state.groupsViewMode === 'explorer' ? '#groups-detail .sticky-scroll' : '#groups-table .sticky-scroll');

@@ -14,9 +14,9 @@ const setText = (id, text) => { const el = $(id); if (el) el.textContent = text;
 const setVal = (id, v) => { const el = $(id); if (el) el.value = v; };
 const on = (id, ev, fn) => { const el = $(id); if (el) el.addEventListener(ev, fn); };
 
-const TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'sadin', 'profile', 'settings', 'aiPrivacy', 'accommodations'];
+const TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'tracking', 'sadin', 'profile', 'settings', 'aiPrivacy', 'accommodations'];
 /* לשוניות שתוכנן תלוי בסינון הגלובלי ובהערכות הזכאות */
-const FILTERED_TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'sadin', 'profile', 'accommodations'];
+const FILTERED_TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'tracking', 'sadin', 'profile', 'accommodations'];
 const BAGRUT_CORE = [['hebrew', 'עברית'], ['history', 'היסטוריה'], ['civics', 'אזרחות'], ['tanach', 'תנ"ך'], ['literature', 'ספרות'], ['english', 'אנגלית'], ['math', 'מתמטיקה']];
 
 /* סוג קובץ בממשק ← מפתח אחסון */
@@ -48,6 +48,7 @@ const App = {
     anomalySubject: 'all',
     accommodations: { query: '', selectedTz: '', active: -1, open: false },
     accomReport: { mode: 'search', subject: '', scope: 'all', hideEmpty: true },
+    tracking: { status: 'all', query: '', sort: 'class', sheet: false },
     /* חריגות כפילות במקצועות שגרתיים (חינוך / מגדר / מפגש בוקר) מוסתרות כברירת מחדל */
     showRoutineDuplicates: false,
     /* מיון סדין הציונים השוטפים: class_name = כיתה ואז שם (ברירת מחדל) */
@@ -261,6 +262,9 @@ const App = {
       this.dirty.add('accommodations'); this.dirty.add('profile');
       if (this.state.tab === 'accommodations' || this.state.tab === 'profile') this.renderTab(this.state.tab);
     });
+    window.addEventListener('sd:cloud-rebased', () => {
+      TrackingView.preserve($('mainContent'), () => this.afterDataChange());
+    });
     window.addEventListener('sd:cloud-auth', async () => {
       this.renderSync();
       this.renderCloudAuth();
@@ -399,7 +403,7 @@ const App = {
     const fn = {
       overview: this.renderOverviewPanel, bagrut: this.renderBagrutPanel, groups: this.renderGroupsPanel, groupDesk: this.renderGroupDeskPanel, sadin: this.renderSadinPanel,
       profile: this.renderTrainee360Panel, settings: this.renderSettingsPanel, aiPrivacy: this.renderAiPrivacyPanel,
-      accommodations: this.renderAccommodations
+      accommodations: this.renderAccommodations, tracking() { TrackingView.render(this); }
     }[tab];
     try { fn.call(this); } catch (e) { console.error(e); this.toast(`שגיאה בהצגת הפאנל: ${e.message}`, 'error'); }
     this.icons();
@@ -1230,7 +1234,7 @@ const App = {
   saveProfileField(...args) { return ProfileView.saveProfileField.apply(this, args); },
   renderProfile(...args) { return this.renderTrainee360Panel(...args); },
 
-  NAV_LABELS: { overview: 'חדר בקרה', bagrut: 'צפי זכאות לבגרות', groups: 'שיבוצים לתיקון', groupDesk: 'שולחן קבוצות', sadin: 'סדין ציונים שוטפים', settings: 'הגדרות ומצבת', accommodations: 'התאמות' },
+  NAV_LABELS: { overview: 'חדר בקרה', bagrut: 'צפי זכאות לבגרות', groups: 'שיבוצים לתיקון', groupDesk: 'שולחן קבוצות', tracking: 'מעקב ורמזור', sadin: 'סדין ציונים שוטפים', settings: 'הגדרות ומצבת', accommodations: 'התאמות' },
 
   /* ==================================================================
      פאנל 5 – הגדרות ומצבת חניכים
@@ -1255,6 +1259,7 @@ const App = {
   bindRulesEvents(...args) { return RulesView.bindRulesEvents.apply(this, args); },
 
   bindEvents() {
+    if (typeof TrackingView !== 'undefined') TrackingView.bind(this);
     on('headerCloudSync', 'click', () => this.syncCloudAccess({ push: true }));
     on('cloudAccessRetry', 'click', () => this.syncCloudAccess());
     on('cloudAccessPassForm', 'submit', e => { e.preventDefault(); this.submitCloudPass(); });

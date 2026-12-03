@@ -8,6 +8,7 @@
 <div id="sadinPop"></div>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script src="../js/config.js"></script>
+<script src="../js/tracking.js"></script>
 <script>
 let roster = [
   { tz: '900000001', firstName: 'תמר', lastName: 'בדיקתית', homeroom: 'יב1' },
@@ -17,9 +18,11 @@ let salt = '';
 const Store = { version: 1, trainees: new Map([[roster[0].tz, roster[0]]]), hasData() { return this.trainees.size > 0; } };
 const CloudSync = { passcode: () => salt };
 const SadinView = { closeColumnFilter() {} };
+const natural = (a, b) => String(a).localeCompare(String(b), 'he', { numeric: true });
 Config.getRosterAll = () => roster;
 </script>
 <script src="../js/views/aiPrivacyView.js"></script>
+<script src="../js/views/groupsView.js"></script>
 <script>
 (async () => {
   const results = document.getElementById('results'), passed = [];
@@ -42,6 +45,10 @@ Config.getRosterAll = () => roster;
   try {
     await Config.ready;
     const A = AiPrivacyView, map = A.engine();
+    const trackingSentinel = 'PRIVATE_TRACKING_SENTINEL_NEVER_EXPORT';
+    Tracking.data = { '900000001': { status: 'red', statusUpdatedAt: '2025-01-01T00:00:00.000Z',
+      statusUpdatedBy: 'staff@example.test', notes: [{ id: 'private-note', text: trackingSentinel,
+        author: 'staff@example.test', createdAt: '2025-01-01T00:00:00.000Z' }] } };
     const first = map.tzToCode.get('900000001'), hidden = map.tzToCode.get('900000002');
     const reordered = A.createEngine([...roster].reverse(), 'sd-local-salt');
     assert(/^\[\[S\d{9}\]\]$/.test(first) && first.slice(3, -2) !== roster[0].tz, 'Code shape or original ID disclosure');
@@ -176,6 +183,22 @@ Config.getRosterAll = () => roster;
     assert(downloads[1].name === 'reply_מתורגם.xlsx' && downloads[1].wb.Sheets['ב'].A1.v === 'אורי ניסיוני', 'Returned-file download failed');
     assert(globalImports === 0 && !notices.some(n => n.kind === 'error'), 'Read-only flow imported data or raised an error');
     passed.push('Real App read-only actions: isolated drops, sheet selection, pills, downloads, live text, copy and clear');
+
+    Store.groups = new Map();
+    const exportApp = {
+      state: { anomalyExport: { cat: 'duplicate', excluded: [] }, filters: { grade: 'all' } }
+    };
+    const exportModel = GroupsView.anomalyExportModel.call(exportApp, { rows: [{
+      category: 'duplicate', tz: roster[0].tz, t: { ...roster[0], name: 'תמר בדיקתית', classKey: '12-1',
+        tracking: Tracking.data['900000001'] }, subject: 'אנגלית', groups: []
+    }] });
+    const aiOutput = JSON.stringify({ payload: exportModel.payload, masked: masked,
+      workbooks: downloads.map(item => item.wb), prompt: copies[0] });
+    assert(!aiOutput.includes(trackingSentinel) && !aiOutput.includes('statusUpdatedAt') &&
+      !aiOutput.includes('statusUpdatedBy') && !aiOutput.includes('private-note') &&
+      !aiOutput.includes('"tracking"') && !aiOutput.includes('"status":"red"'),
+      'Tracking notes/status leaked into an AI export');
+    passed.push('Dashboard tracking/status/author/timestamps excluded from AI masking outputs, AI prompt and real anomaly Sheets payload');
 
     const feedbackHeaders = ['ת.ז', 'שם', 'כיתה', ...Array.from({ length: 35 }, (_, i) => `ציון ${i + 1}`), 'הערות'];
     const feedbackData = ['900000001', 'תמר בדיקתית', 'יב1', ...Array(35).fill(88), 'תמר בדיקתית מתקדמת'];

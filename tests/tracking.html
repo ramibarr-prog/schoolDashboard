@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<meta charset="utf-8">
+<title>Tracking tests</title>
+<link id="weakness-styles" rel="stylesheet" href="../css/style.css">
+<pre id="results">Running...</pre>
+<main id="mainContent"><section id="panel-tracking"><div id="trackingRoot"></div></section><div id="profileTest">
+  <select id="profSelect"></select><div id="profName"></div><div id="profMeta"></div><div id="profBadges"></div><div id="profKpis"></div><div id="profBody"></div>
+  <span id="profPos"></span><button id="profBack"></button><select id="excTrack"></select><textarea id="excNote"></textarea><button id="excOpen"></button><button id="profilePin"></button>
+</div></main>
+<div id="sadinPop"></div>
+<script>
+// Keep synthetic staff records out of the dashboard's real browser storage.
+const testStorage = new Map();
+Object.defineProperty(window, 'localStorage', { value: {
+  getItem: key => testStorage.has(key) ? testStorage.get(key) : null,
+  setItem: (key, value) => testStorage.set(String(key), String(value)),
+  removeItem: key => testStorage.delete(key),
+  clear: () => testStorage.clear(),
+  key: index => [...testStorage.keys()][index] ?? null,
+  get length() { return testStorage.size; }
+} });
+Object.defineProperty(window, 'indexedDB', { value: { open() { throw new Error('Use isolated test storage'); } } });
+</script>
+<script src="../js/config.js"></script>
+<script src="../js/tracking.js"></script>
+<script src="../js/storage.js"></script>
+<script src="../js/parser.js"></script>
+<script src="../js/bagrutFacts.js"></script>
+<script src="../js/bagrutPolicies.js"></script>
+<script src="../js/bagrutEngine.js"></script>
+<script src="../js/bagrutAdvisor.js"></script>
+<script src="../js/groupAnalyzer.js"></script>
+<script src="../js/signalEngine.js"></script>
+<script src="../js/ui.js"></script>
+<script src="../js/views/profileView.js"></script>
+<script src="../js/views/groupsView.js"></script>
+<script src="../js/views/bagrutView.js"></script>
+<script src="../js/views/sadinView.js"></script>
+<script src="../js/views/trackingView.js"></script>
+<script>
+(async () => {
+  const output = document.getElementById('results'), passed = [];
+  const assert = (condition, message) => { if (!condition) throw new Error(message); };
+  const same = (a, b, message) => assert(JSON.stringify(a) === JSON.stringify(b), message);
+  const clone = value => JSON.parse(JSON.stringify(value));
+  const stop = () => clearTimeout(CloudSync._timer);
+  const resetTracking = () => { localStorage.removeItem(Tracking.KEY); Tracking.data = {}; Tracking.error = ''; };
+  let originalPost, originalIdentity, originalGuard;
+  try {
+    await Config.ready;
+    originalPost = CloudSync._post; originalIdentity = CloudSync.identity; originalGuard = Config.requireEdit;
+    // Test transport is entirely in-memory; no request can leave this test page.
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = (url, opts) => {
+      if (new URL(url, location.href).origin !== location.origin) throw new Error('Outbound network blocked');
+      return nativeFetch(url, opts);
+    };
+    Config.requireEdit = () => null;
+    CloudSync.identity = () => ({ email: 'first@example.test' });
+    CloudSync._set('pass', 'synthetic-tracking-pass');
+    CloudSync._set('url', 'https://tracking.invalid/exec');
+    CloudSync._post = async () => { throw new Error('Unexpected cloud request'); };
+    resetTracking();
+    const tz = '000000123';
+    Tracking.setStatus(tz, 'red');
+    assert(Tracking.get('123').status === 'red' && Tracking.get('123').statusUpdatedBy === 'first@example.test', 'Manual status/ID normalization/author');
+    Tracking.setStatus(tz, 'green');
+    assert(Tracking.get(tz).status === 'green', 'Rapid manual status update lost');
+    Tracking.setStatus(tz, null);
+    assert(Tracking.get(tz).status === null && Tracking.get(tz).statusUpdatedAt, 'Reset must remain a dated change');
+    Tracking.addNote(tz, 'עדכון צוות סינתטי');
+    const first = clone(Tracking.get(tz));
+    assert(first.notes[0].author === 'first@example.test' && Date.parse(first.notes[0].createdAt), 'Note author/time missing');
+    Tracking.deleteNote(tz, first.notes[0].id);
+    assert(!Tracking.notes(tz).length && Tracking.get(tz).notes[0].deletedAt, 'Deletion tombstone missing');
+    Tracking.load();
+    assert(!Tracking.notes(tz).length && Tracking.get(tz).notes[0].deletedAt, 'Reload resurrected note');
+    const noteBefore = clone(Tracking.data);
+    Config.requireEdit = () => ({ error: 'read-only' });
+    let denied = false;
+    try { Tracking.addNote(tz, 'אסור'); } catch (e) { denied = e.message === 'read-only'; }
+    assert(denied, 'Read-only data-layer mutation allowed');
+    same(Tracking.data, noteBefore, 'Denied update mutated data');
+    Config.requireEdit = () => null;
+    const originalWrite = Config._write;
+    Config._write = (key, value) => key === Tracking.KEY ? { ok: false, error: 'tracking quota test' } : originalWrite.call(Config, key, value);
+    let quota = false;
+    try { Tracking.setStatus(tz, 'orange'); } catch (e) { quota = e.message === 'tracking quota test'; }
+    Config._write = originalWrite;
+    assert(quota, 'Tracking storage failure did not surface');
+    same(Tracking.data, noteBefore, 'Failed write changed in-memory tracking');
+    passed.push('Manual traffic lights, normalization, author/time, rapid updates, reset, notes, tombstones, reload and read-only guard');
+
+    const older = { ...first, status: 'red', statusUpdatedAt: '2025-01-01T10:00:00.000Z' };
+    const newer = { ...first, status: 'green', statusUpdatedAt: '2025-01-02T10:00:00.000Z',
+      statusUpdatedBy: 'second@example.test', notes: [{ id: 'second', text: 'שיחה מתואמת', author: 'second@example.test', createdAt: '2025-01-03T10:00:00.000Z' }] };
+    const left = { '000123': older }, right = { '123': newer, '456': newer };
+    const merged = Tracking.mergeTracking(left, right);
+    assert(merged['123'].status === 'green' && merged['123'].notes.length === 2 && merged['456'], 'Merge lost coordinator changes');
+    same(merged, Tracking.mergeTracking(right, left), 'Merge is not commutative');
+    same(merged, Tracking.mergeTracking(merged, merged), 'Merge is not idempotent');
+    const tombstone = clone(left);
+    tombstone['000123'].notes[0].deletedAt = '2025-03-01T00:00:00.000Z';
+    const deleted = Tracking.mergeTracking(tombstone, left);
+    assert(deleted['123'].notes[0].deletedAt, 'Stale note resurrected after merge');
+    const tie = { '123': { ...older, status: 'orange', notes: [] } };
+    same(Tracking.mergeTracking(left, tie), Tracking.mergeTracking(tie, left), 'Equal-timestamp tie is not deterministic');
+    same(Tracking.mergeTracking(Tracking.mergeTracking(left, right), tombstone),
+      Tracking.mergeTracking(left, Tracking.mergeTracking(right, tombstone)), 'Merge is not associative');
+    passed.push('Two-coordinator union, latest status, deterministic ties, chronological notes and permanent tombstones');
+
+    const loadRoster = async rows => {
+      const saved = Config.setRoster(rows, 'synthetic-roster.csv');
+      assert(saved.ok, saved.error);
+      Store.refresh();
+    };
+    await loadRoster([{ tz, firstName: 'תמר', lastName: 'בדיקה', grade: 'יב', homeroom: 'יב1' }]);
+    const normalizedTz = [...Store.trainees.keys()][0];
+    const beforeRoster = clone(Tracking.data);
+    await loadRoster([{ tz: '000000456', firstName: 'נעם', lastName: 'בדיקה', grade: 'יב', homeroom: 'יב2' }]);
+    same(Tracking.data, beforeRoster, 'Replacing roster erased tracking');
+    await loadRoster([
+      { tz, firstName: 'תמר', lastName: 'בדיקה', grade: 'יב', homeroom: 'יב1' },
+      { tz: '000000456', firstName: 'נעם', lastName: 'בדיקה', grade: 'יב', homeroom: 'יב2' }
+    ]);
+    Tracking.setStatus('789', 'orange');
+    const rows = Parser.normalize('grades', [{ tz, grp: 'g1', ev: 'בוחן', sc: 40, dt: '2025-01-01' }],
+      { tz: 'tz', group: 'grp', event: 'ev', score: 'sc', date: 'dt' }).rows;
+    assert((await Config.setDataset('sadinData', rows, 'synthetic-sadin.csv')).ok, 'Grade fixture save');
+    Store.refresh();
+    const source = await (await fetch('../js/app.js')).text();
+    const doc = new Proxy(document, { get(target, key) {
+      if (key === 'readyState') return 'loading';
+      if (key === 'addEventListener') return () => {};
+      const value = Reflect.get(target, key);
+      return typeof value === 'function' ? value.bind(target) : value;
+    } });
+    const app = new Function('document', source + '\nreturn App;')(doc);
+    app.requireEdit = () => true;
+    app.syncFilters = () => {};
+    app.toast = message => { throw new Error(message); };
+    app.state.tab = 'tracking';
+    TrackingView.bind(app);
+    TrackingView.render(app);
+    assert(!app.state.tracking.sheet && !document.querySelector('.tracking-grade'), 'Sheet open by default');
+    const closedScroll = document.querySelector('.tracking-scroll');
+    assert(closedScroll.scrollWidth <= closedScroll.clientWidth + 1, 'Closed tracking sheet has horizontal scrolling');
+    assert(document.querySelector('.tracking-unmatched').textContent.includes('789'), 'Missing unmatched tracking record');
+    const firstLight = document.querySelector(`[data-tracking-status="red"][data-tz="${normalizedTz}"]`);
+    firstLight.click();
+    assert(Tracking.get(tz).status === 'red', 'Light click failed');
+    document.querySelector(`[data-tracking-status="red"][data-tz="${normalizedTz}"]`).click();
+    assert(Tracking.get(tz).status === null, 'Repeat click did not reset light');
+    const entry = document.querySelector(`[data-tracking-input="${normalizedTz}"]`);
+    entry.value = 'עדכון דרך הטבלה';
+    entry.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    assert(Tracking.notes(tz).some(n => n.text === 'עדכון דרך הטבלה'), 'Enter did not save note');
+    const draft = document.querySelector(`[data-tracking-input="${normalizedTz}"]`);
+    draft.value = 'טיוטה לא שמורה'; draft.focus();
+    Tracking.setStatus('456', 'orange');
+    assert(document.activeElement.dataset.trackingInput === normalizedTz && document.activeElement.value === 'טיוטה לא שמורה', 'Live refresh lost note draft/focus');
+    const trainee = Store.trainees.get(normalizedTz);
+    app.state.profileTz = normalizedTz;
+    app.renderTrainee360Panel();
+    const profile = document.querySelector('#profBody [data-tracking-profile]');
+    assert(profile, 'Actual 360 card did not render shared tracking panel');
+    const expectedPanel = document.createElement('div');
+    expectedPanel.innerHTML = TrackingView.profileBody(normalizedTz);
+    same(profile.innerHTML.trim(), expectedPanel.innerHTML.trim(), 'Profile does not use shared panel');
+    profile.querySelector('[data-tracking-status="green"]').click();
+    assert(document.querySelector(`#trackingRoot [data-tracking-status="green"][data-tz="${normalizedTz}"]`).getAttribute('aria-pressed') === 'true', 'Profile update did not reach tracking screen');
+    const listDraft = document.querySelector(`#trackingRoot [data-tracking-input="${normalizedTz}"]`);
+    listDraft.value = 'טיוטת טבלה';
+    document.querySelector('#profBody [data-tracking-input]').value = 'טיוטת כרטיס';
+    listDraft.focus();
+    TrackingView.preserve(document.getElementById('mainContent'), () => {
+      TrackingView.render(app); app.renderTrainee360Panel();
+    });
+    assert(document.querySelector('#profBody [data-tracking-input]').value === 'טיוטת כרטיס' &&
+      document.querySelector(`#trackingRoot [data-tracking-input="${normalizedTz}"]`).value === 'טיוטת טבלה' &&
+      document.activeElement.closest('#trackingRoot'), 'Cloud rebase mixed drafts between hidden profile and visible tracking table');
+    const toggle = document.querySelector('[data-tracking-field="sheet"]');
+    toggle.checked = true; toggle.dispatchEvent(new Event('change', { bubbles: true }));
+    assert(document.querySelector('.tracking-sheet-open .tracking-pin-notes details'), 'Sheet did not compact notes');
+    const expected = SadinView.trackingRows([trainee])[0];
+    assert(expected.subjects.size, 'Grade fixture has no subjects');
+    const subject = [...expected.subjects.values()][0];
+    assert(document.querySelector('.tracking-grade').innerHTML === SadinView.subjectCell(subject, trainee), 'Tracking grades diverged from shared sheet renderer');
+    assert(Tracking.get(tz).status === 'green', 'Grade loading changed manual traffic status');
+    const sheetScroll = document.querySelector('.tracking-scroll');
+    const pins = [...sheetScroll.querySelectorAll('tbody tr:first-child .tracking-pin')];
+    const positions = pins.map(el => el.getBoundingClientRect().right);
+    sheetScroll.scrollLeft = -sheetScroll.scrollWidth;
+    assert(pins.every((el, i) => Math.abs(el.getBoundingClientRect().right - positions[i]) < 1), 'RTL pinned controls moved with grade columns');
+    sheetScroll.scrollLeft = 0;
+    const pop = document.querySelector('.tracking-pop');
+    pop.open = true; TrackingView.positionPopovers();
+    const popRect = pop.querySelector('.tracking-pop-body').getBoundingClientRect();
+    assert(popRect.left >= 0 && popRect.right <= document.documentElement.clientWidth + 1 &&
+      popRect.top >= 0 && popRect.bottom <= innerHeight + 1, 'Note popover overflows viewport');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    assert(!pop.open, 'Escape did not close compact notes');
+    const originalPrint = window.print;
+    let printed = false;
+    window.print = () => {
+      const report = document.getElementById('trackingPrint');
+      printed = report.querySelectorAll('th').length === 3 && !report.querySelector('input, .tracking-grade') &&
+        report.textContent.includes(trainee.name) && report.textContent.includes('עדכון דרך הטבלה');
+    };
+    TrackingView.print(app);
+    window.dispatchEvent(new Event('afterprint'));
+    window.print = originalPrint;
+    assert(printed && !document.getElementById('trackingPrint'), 'Clean notes-only print or cleanup failed');
+    const search = document.querySelector('[data-tracking-field="query"]');
+    search.value = 'נעם'; search.dispatchEvent(new Event('input', { bubbles: true }));
+    assert(document.querySelectorAll('.tracking-table tbody tr').length === 1, 'Name filter failed');
+    assert(document.querySelector('[role="status"]').textContent.includes('אין עדיין'), 'Missing no-grades notice for filtered roster');
+    const index = await (await fetch('../index.html')).text();
+    assert(index.indexOf('id="tab-tracking"') < index.indexOf('id="tab-sadin"'), 'Sidebar ordering incorrect');
+    app.captureNavOrigin(normalizedTz, document.querySelector('.tracking-name'));
+    assert(app.state.navOrigin.tab === 'tracking' && app.state.navOrigin.label === 'מעקב ורמזור' &&
+      app.navScrollTarget('tracking') === document.querySelector('.tracking-scroll'), '360 back navigation lost tracking origin');
+    app.state.navOrigin = null; app._histPushed = false;
+    passed.push('Roster replacement preservation, unmatched section, live UI/manual toggles, keyboard notes, draft/focus stability, shared 360 panel and pulled-out grade sheet');
+
+    stop();
+    resetTracking();
+    CloudSync._setMeta({ dirty: false, rev: 1, syncedAt: 1, trackingOnly: false });
+    CloudSync._tabRev = 1; CloudSync._ready = true;
+    CloudSync.status = { kind: 'ok' };
+    const base = CloudSync.buildState();
+    let remoteState = { ...clone(base), classNicknames: { '12-1': 'כיתה מהענן' }, tracking: right };
+    let remote = { rev: 2, updatedAt: 2, payload: await CloudSync.seal(remoteState) };
+    let pushed = [], race = null;
+    CloudSync._post = async body => {
+      if (body.action === 'pull') return { ok: true, ...clone(remote) };
+      assert(body.action === 'push', 'Unexpected action');
+      if (race) { const run = race; race = null; await run(); }
+      if (body.baseRev !== remote.rev) return { ok: false, conflict: true, rev: remote.rev };
+      assert(body.payload.enc === 'aes2' && !body.force, 'Tracking push bypassed encryption/CAS');
+      pushed.push(clone(body));
+      remote = { rev: remote.rev + 1, updatedAt: Date.now(), payload: body.payload };
+      return { ok: true, rev: remote.rev, updatedAt: remote.updatedAt };
+    };
+    Tracking.addNote(tz, 'local coordinator');
+    stop();
+    assert(CloudSync.meta().trackingOnly, 'Tracking edit was marked as unrelated snapshot edit');
+    await CloudSync.pushCloudState();
+    let opened = await CloudSync.open(remote.payload);
+    assert(opened.tracking['123'].notes.some(n => n.text === 'local coordinator') && opened.tracking['123'].notes.some(n => n.id === 'second') &&
+      opened.tracking['456'] && opened.classNicknames['12-1'] === 'כיתה מהענן', 'Encrypted merge lost local/remote data or overwrote unrelated cloud settings');
+    assert(!JSON.stringify(remote.payload).includes('local coordinator'), 'Tracking stored as plaintext cloud payload');
+    Tracking.addNote(tz, 'racing coordinator');
+    stop();
+    race = async () => {
+      remoteState = await CloudSync.open(remote.payload);
+      remoteState.tracking['999'] = clone(newer);
+      remote = { rev: remote.rev + 1, updatedAt: Date.now(), payload: await CloudSync.seal(remoteState) };
+    };
+    await CloudSync.pushCloudState();
+    opened = await CloudSync.open(remote.payload);
+    assert(opened.tracking['999'] && opened.tracking['123'].notes.some(n => n.text === 'racing coordinator'), 'CAS retry lost concurrent notes');
+    const oldSnapshot = { ...clone(base) }; delete oldSnapshot.tracking;
+    const beforeLegacy = clone(Tracking.data);
+    remote = { rev: remote.rev + 1, updatedAt: Date.now(), payload: await CloudSync.seal(oldSnapshot) };
+    await CloudSync.pullCloudState({ force: true });
+    same(Tracking.data, beforeLegacy, 'Legacy snapshot erased tracking');
+    assert(CloudSync.hasUnpublished() && CloudSync.meta().trackingOnly, 'Tracking absent from old cloud snapshot was not scheduled for upload');
+    await CloudSync.pushCloudState();
+    Tracking.deleteNote(tz, Tracking.notes(tz)[0].id);
+    stop();
+    const localDeleted = clone(Tracking.get(tz).notes.find(n => n.deletedAt));
+    const stale = await CloudSync.open(remote.payload);
+    stale.tracking['321'] = clone(newer);
+    remote = { rev: remote.rev + 1, updatedAt: Date.now(), payload: await CloudSync.seal(stale) };
+    await CloudSync.pushCloudState();
+    opened = await CloudSync.open(remote.payload);
+    assert(opened.tracking['123'].notes.find(n => n.id === localDeleted.id).deletedAt, 'Sync resurrected deleted note');
+    passed.push('Real AES cloud snapshots: pull-before-push, coordinator merge, remote settings rebase, CAS race retry, old snapshots, pending uploads and tombstone preservation');
+
+    Config.data.classNicknames = { local: 'local settings' }; CloudSync.markDirty(); stop();
+    const remoteBefore = clone(remote);
+    remote.rev++;
+    const pushesBefore = pushed.length;
+    assert(await CloudSync.pushCloudState() === 'kept-local' && pushed.length === pushesBefore, 'Non-tracking conflict was overwritten');
+    assert(Config.data.classNicknames.local === 'local settings', 'Conflict discarded unrelated local edits');
+    await CloudSync.pushCloudState({ force: true });
+    opened = await CloudSync.open(remote.payload);
+    assert(opened.classNicknames.local === 'local settings' && opened.tracking['321'], 'Force resolution did not preserve merged tracking');
+    assert(remote.rev > remoteBefore.rev, 'Force CAS push did not advance revision');
+    passed.push('Unrelated concurrent edits still stop safely; explicit resolution preserves encrypted tracking');
+
+    CloudSync.status = { kind: 'ok' };
+    Tracking.addNote(tz, 'before slow preflight'); stop();
+    const post = CloudSync._post;
+    let edited = false;
+    CloudSync._post = async body => {
+      if (body.action === 'pull' && !edited) { edited = true; Tracking.addNote(tz, 'during slow preflight'); stop(); }
+      return post(body);
+    };
+    assert(await CloudSync.pushCloudState() === 'kept-local' && CloudSync.status.kind !== 'conflict' &&
+      CloudSync.hasUnpublished(), 'Editing during tracking preflight caused a false conflict or cleared pending data');
+    CloudSync._post = post; stop();
+    await CloudSync.pushCloudState();
+    opened = await CloudSync.open(remote.payload);
+    assert(opened.tracking['123'].notes.some(n => n.text === 'during slow preflight'), 'Follow-up upload lost edit made during preflight');
+    passed.push('Edits during preflight stay local and pending without locking the screen; follow-up upload preserves them');
+
+    const beforeApply = clone(CloudSync.buildState());
+    const failing = clone(beforeApply);
+    failing.sadinData.fileName = 'must-roll-back.csv';
+    failing.classNicknames = { bad: 'must roll back' };
+    failing.tracking['555'] = clone(newer);
+    const write = Config._write;
+    Config._write = (key, value) => key === Tracking.KEY ? { ok: false, error: 'tracking commit failed' } : write.call(Config, key, value);
+    let failed = false;
+    try { await CloudSync.applyState(failing); } catch (error) { failed = error.message === 'tracking commit failed'; }
+    Config._write = write;
+    assert(failed, 'Tracking commit failure was hidden');
+    same(Config.getDataset('sadinData'), beforeApply.sadinData, 'Tracking commit failure did not roll back grade cache/dataset');
+    same(Config.data.classNicknames, beforeApply.classNicknames, 'Tracking commit failure did not roll back settings');
+    same(Tracking.data, beforeApply.tracking, 'Tracking commit failure changed staff records');
+    passed.push('Tracking persistence failure rolls back the full snapshot, including dataset cache and settings');
+    document.title = 'PASS — Tracking'; output.textContent = passed.join('\n');
+  } catch (error) {
+    document.title = 'FAIL — Tracking'; output.textContent = passed.join('\n') + '\n' + (error.stack || error);
+    console.error(error);
+  } finally {
+    stop();
+    if (originalPost) CloudSync._post = originalPost;
+    if (originalIdentity) CloudSync.identity = originalIdentity;
+    if (originalGuard) Config.requireEdit = originalGuard;
+  }
+})();
+</script>
+</html>

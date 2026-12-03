@@ -78,6 +78,7 @@ function sanitizeState(s) {
       .map(([k, v]) => [key === 'rosterMismatchDismissed' ? id(k) : k, v]).filter(([k]) => k));
   }
   if (s.accommodationClusters !== undefined) result.accommodationClusters = Config.normalizeAccommodationClusters(s.accommodationClusters);
+  if (s.tracking !== undefined) result.tracking = Tracking.normalize(s.tracking);
   return result;
 }
 
@@ -187,15 +188,17 @@ const CloudSync = {
   meta() {
     let m;
     try { m = JSON.parse(localStorage.getItem(this.LS.meta)); } catch (e) { console.error('cloud metadata', e); }
-    return { syncedAt: Number(m?.syncedAt) || 0, dirty: !!m?.dirty, rev: Number.isSafeInteger(m?.rev) && m.rev >= 0 ? m.rev : 0 };
+    return { syncedAt: Number(m?.syncedAt) || 0, dirty: !!m?.dirty, trackingOnly: !!m?.dirty && m?.trackingOnly === true,
+      rev: Number.isSafeInteger(m?.rev) && m.rev >= 0 ? m.rev : 0 };
   },
   _setMeta(m) { localStorage.setItem(this.LS.meta, JSON.stringify({ ...this.meta(), ...m })); },
   hasUnpublished() { return !!this.meta().dirty; },
 
-  markDirty() {
+  markDirty({ tracking = false } = {}) {
     if (this._suppress) return;
     this._revision++;
-    this._setMeta({ dirty: true });
+    const meta = this.meta();
+    this._setMeta({ dirty: true, trackingOnly: tracking && (!meta.dirty || meta.trackingOnly) });
     this.emitStatus();
     this._schedulePush();
   },
@@ -232,7 +235,15 @@ const CloudSync = {
       try {
         const remote = await this._post({ action: 'meta' });
         if (revision !== this._revision) return;
-        if (remote.rev > this._tabRev) this._conflict(remote);
+        if (remote.rev > this._tabRev) {
+          if (typeof Tracking !== 'undefined' && (!this.hasUnpublished() || this.meta().trackingOnly)) {
+            const result = await this._pullCloudState();
+            if (result !== 'kept-local') {
+              if (result === 'applied') window.dispatchEvent(new CustomEvent('sd:cloud-rebased'));
+              this._schedulePush();
+            }
+          } else this._conflict(remote);
+        }
       } catch (e) {
         this.emitStatus({ kind: 'error', text: '☁️ בדיקת הענן נכשלה', error: e.message });
         throw e;
@@ -261,6 +272,7 @@ const CloudSync = {
       cohortProfiles: Config.data.cohortProfiles, gradeCohortMap: Config.data.gradeCohortMap,
       classNicknames: Config.data.classNicknames, specialEdClasses: Config.data.specialEdClasses,
       accommodationClusters: Config.data.accommodationClusters,
+      ...(typeof Tracking !== 'undefined' ? { tracking: Tracking.data } : {}),
       rosterMismatchDismissed: Config.data.rosterMismatchDismissed,
       fileTimestamps: Object.fromEntries(['masterRoster', ...Config.DATASET_KEYS].map(k => {
         const e = k === 'masterRoster' ? Config.getRosterEntry() : ds(k);
@@ -299,9 +311,11 @@ const CloudSync = {
       // Suppress only our synchronous commit, never user edits during IndexedDB awaits.
       if (userEdit) { const denied = Config.requireEdit(); if (denied) throw new Error(denied.error); }
       const previous = Config.data, activeCohort = Config._activeCohort;
-      const savedKeys = [Config.KEYS.config, Config.KEYS.masterRoster, Config.KEYS.rosterCleared];
+      const savedKeys = [Config.KEYS.config, Config.KEYS.masterRoster, Config.KEYS.rosterCleared,
+        ...(s.tracking !== undefined ? [Tracking.KEY] : [])];
       const previousStorage = savedKeys.map(key => localStorage.getItem(key));
-      const previousRoster = Config._cache.masterRoster;
+      const previousCache = { ...Config._cache };
+      const previousTracking = typeof Tracking !== 'undefined' ? Tracking.data : null;
       this._suppress++;
       try {
         Config.data = Util.clone(previous);
@@ -333,13 +347,15 @@ const CloudSync = {
         for (const key of written) Config._cache[key] = s[key];
         Config._cache = { ...Config._cache };
         Config._invalidateRoster();
+        if (s.tracking !== undefined) Tracking.accept(Tracking.mergeTracking(Tracking.data, s.tracking));
         committed = true;
         return 'applied';
       } catch (e) {
         Config.data = previous;
         Config.rev++;
         Config._activeCohort = activeCohort;
-        Config._cache.masterRoster = previousRoster;
+        Config._cache = previousCache;
+        if (previousTracking) Tracking.data = previousTracking;
         savedKeys.forEach((key, i) => {
           if (previousStorage[i] === null) localStorage.removeItem(key);
           else localStorage.setItem(key, previousStorage[i]);
@@ -532,8 +548,44 @@ const CloudSync = {
     });
   },
 
+  _mergeTracking(state) {
+    if (typeof Tracking === 'undefined') return;
+    if (Tracking.error) throw new Error(Tracking.error);
+    const remote = state.tracking === undefined ? {} : Tracking.normalize(state.tracking);
+    const merged = Tracking.mergeTracking(Tracking.data, remote);
+    Tracking.accept(merged);
+    const pending = JSON.stringify(Tracking.data) !== JSON.stringify(remote);
+    if (pending) {
+      const meta = this.meta();
+      this._setMeta({ dirty: true, trackingOnly: !meta.dirty || meta.trackingOnly });
+    }
+    return pending;
+  },
+  async _prepareTrackingPush(opts) {
+    const revision = this._revision, settings = this._settingsRevision;
+    const remote = await this._post({ action: 'pull' });
+    const state = remote.payload ? sanitizeState(await this.open(remote.payload)) : { app: 'schoolDashboard' };
+    if (settings !== this._settingsRevision) return 'kept-local';
+    this._mergeTracking(state);
+    if (revision !== this._revision) { this._schedulePush(); return 'kept-local'; }
+    if (remote.rev !== this._tabRev) {
+      if (!opts.force && this.hasUnpublished() && !this.meta().trackingOnly) return this._conflict(remote);
+      if (!opts.force && remote.payload) {
+        if (await this.applyState(state) === 'kept-local') { this._schedulePush(); return 'kept-local'; }
+        window.dispatchEvent(new CustomEvent('sd:cloud-rebased'));
+      }
+      this._tabRev = remote.rev;
+    }
+    return 'ready';
+  },
   async _pushCloudState(opts = {}) {
     clearTimeout(this._timer);
+    try {
+      if (typeof Tracking !== 'undefined' && await this._prepareTrackingPush(opts) === 'kept-local') return 'kept-local';
+    } catch (error) {
+      this.emitStatus({ kind: 'error', text: '☁️ הסנכרון נכשל', error: error.message });
+      throw error;
+    }
     const revision = this._revision;
     const settingsRevision = this._settingsRevision;
     const state = this.buildState();
@@ -543,7 +595,7 @@ const CloudSync = {
       const bodyData = {
         action: 'push',
         baseRev: this._tabRev,
-        force: opts.force === true,
+        force: opts.force === true && typeof Tracking === 'undefined',
         payload
       };
       if (revision !== this._revision) {
@@ -556,7 +608,11 @@ const CloudSync = {
         if (this.status.kind === 'busy') this.emitStatus({ kind: 'none', text: '', error: '' });
         return 'kept-local';
       }
-      if (r.conflict) return this._conflict(r);
+      if (r.conflict) {
+        if (typeof Tracking !== 'undefined' && (opts.trackingRetry || 0) < 2)
+          return this._pushCloudState({ ...opts, trackingRetry: (opts.trackingRetry || 0) + 1 });
+        return this._conflict(r);
+      }
       this._ready = true;
       this._tabRev = r.rev;
       this._setMeta({ dirty: revision !== this._revision, syncedAt: r.updatedAt, rev: r.rev });
@@ -580,6 +636,7 @@ const CloudSync = {
   },
   async _pullCloudState(opts = {}) {
     const revision = this._revision;
+    const settings = this._settingsRevision;
     this.emitStatus({ kind: 'busy', text: '☁️ מסנכרן...' });
     try {
       if (!this.url()) throw new Error('לא הוגדרה כתובת סנכרון ענן');
@@ -592,17 +649,19 @@ const CloudSync = {
       }
       if (json.payload.enc === 'none') throw new Error('הנתונים בענן אינם מוצפנים. יש להשתמש בתמונת מצב מוצפנת ולהזין קוד בית-ספר');
       const meta = this.meta();
-      if (!opts.force && json.rev === this._tabRev && meta.syncedAt) {
+      if (typeof Tracking === 'undefined' && !opts.force && json.rev === this._tabRev && meta.syncedAt) {
         this.emitStatus({ kind: 'ok', updatedAt: meta.syncedAt, text: '', error: '' });
         return 'current';
       }
       const state = await this.open(json.payload);
-      if (this._revision !== revision || (!opts.force && this.hasUnpublished())) {
+      if (settings !== this._settingsRevision) return 'kept-local';
+      const trackingPending = typeof Tracking !== 'undefined' && this._mergeTracking(sanitizeState(state));
+      if (this._revision !== revision || (!opts.force && this.hasUnpublished() && !this.meta().trackingOnly)) {
         return this._conflict(json);
       }
       if (await this.applyState(state) === 'kept-local' || revision !== this._revision) return this._conflict(json);
       this._tabRev = json.rev;
-      this._setMeta({ dirty: false, syncedAt: json.updatedAt, rev: json.rev });
+      this._setMeta({ dirty: !!trackingPending, trackingOnly: !!trackingPending, syncedAt: json.updatedAt, rev: json.rev });
       this.emitStatus({ kind: 'ok', updatedAt: json.updatedAt, text: '', error: '' });
       return 'applied';
     } catch (e) {
