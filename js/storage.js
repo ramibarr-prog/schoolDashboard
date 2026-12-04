@@ -69,7 +69,9 @@ function sanitizeState(s) {
     isException: v.isException === true,
     overrideStatus: Config.OVERRIDE_STATUSES.some(status => status.value === v.overrideStatus) ? v.overrideStatus : '',
     trackOverride: Config.TRACKS.includes(v.trackOverride) ? v.trackOverride : '',
-    reason: text(v.reason), note: text(v.note)
+    reason: text(v.reason), note: text(v.note),
+    ...(obj(v.subjectLevels) ? { subjectLevels: Object.fromEntries(Object.entries(v.subjectLevels)
+      .filter(([key, value]) => /^[a-zA-Z0-9_-]+$/.test(key) && typeof value === 'string' && /^\d+$/.test(value))) } : {})
   }));
   for (const [key, type] of [['classNicknames', 'string'], ['specialEdClasses', 'boolean'], ['rosterMismatchDismissed', 'string'], ['classReviews', 'boolean']]) {
     if (s[key] === undefined) continue;

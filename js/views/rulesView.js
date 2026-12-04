@@ -14,31 +14,14 @@
   const traineeCount = count => count === 1 ? 'חניך אחד' : `${count} חניכים`;
   const qualityRecords = signals => {
     const records = [];
-    signals.forEach(signal => signal.dataQuality.forEach(flag => {
-      const add = (type, key, name, detail, reason) => records.push({ type, key, name, detail, reason, signal });
-      if (flag.id === 'data.sadin_not_enrolled') return;
-      if (flag.id === 'data.manual_review') {
-        const ev = signal.ev, review = ev && ev.manualReview;
-        const codes = review ? review.foreignCodes : [], reasons = review ? review.reasons : [];
-        const descriptions = {
-          'unlisted-code': 'שאלון לא ממופה בתוכנית ההיבחנות',
-          'other-level': 'שאלון המשויך לרמת יח״ל אחרת',
-          'other-cohort': 'שאלון המשויך למחזור אחר',
-          immigrant: 'שאלון עולים / מותאם'
-        };
-        codes.forEach(code => {
-          const description = descriptions[code.reason] || 'שאלון לבדיקת התאמה';
-          const context = [code.subject, code.level ? `${code.level} יח״ל` : '', code.cohort,
-            code.informational ? 'לידיעה בלבד' : 'נדרשת החלטת רכזת'].filter(Boolean).join(' · ');
-          add('questionnaires', `code:${code.code}`, `${description}: ${code.code}`,
-            `${description}: ${code.code}${context ? ` · ${context}` : ''}`, code.reason);
-        });
-        reasons.forEach(reason => {
-          add('questionnaires', `reason:${reason}`, reason, reason);
-        });
-        if (!codes.length && !reasons.length) add('questionnaires', 'review', 'בדיקת שאלונים ופטורים', 'נדרשת החלטת רכזת');
-      } else add('other', `other:${flag.id}`, flag.label || 'איכות נתונים', [flag.label, flag.detail].filter(Boolean).join(': '));
-    }));
+    signals.forEach(signal => {
+      const review = signal.ev && signal.ev.manualReview;
+      (review ? review.foreignCodes : []).filter(code => code.reason === 'unlisted-code').forEach(code => {
+        const name = `שאלון לא ממופה בתוכנית ההיבחנות: ${code.code}`;
+        records.push({ key: `code:${code.code}`, name,
+          detail: `${name}${code.subject ? ` · ${code.subject}` : ''}`, signal });
+      });
+    });
     return records;
   };
   const cloudLogActions = { pull: 'משיכה מהענן', sync: 'סנכרון לענן', force: 'דחיפה כפויה' };
@@ -371,30 +354,20 @@
     const records = qualityRecords(SignalEngine.computeAll(this.state.sim).list);
     this._qualityCount = records.length;
     RulesView.renderDataStatus.call(this, records);
-    const filter = ['all', 'questionnaires'].includes(this.state.qualityFilter) ? this.state.qualityFilter : 'all';
-    this.state.qualityFilter = filter;
     const groups = new Map();
-    records.filter(record => filter === 'all' || record.type === filter).forEach(record => {
+    records.forEach(record => {
       if (!groups.has(record.key)) groups.set(record.key, []);
       if (!groups.get(record.key).some(row => row.signal.tz === record.signal.tz)) groups.get(record.key).push(record);
     });
-    this._qualityGroups = [...groups.values()].map(rows => {
-      const reasons = new Set(rows.map(row => row.reason));
-      const name = rows[0].key.startsWith('code:') && reasons.size > 1
-        ? `שאלון לבדיקת התאמה בתוכנית ההיבחנות: ${rows[0].key.slice(5)}` : rows[0].name;
-      return [name, rows];
-    }).sort((a, b) => b[1].length - a[1].length || natural(a[0], b[0]));
+    this._qualityGroups = [...groups.values()].map(rows => [rows[0].name, rows])
+      .sort((a, b) => b[1].length - a[1].length || natural(a[0], b[0]));
     const visible = this.state.qualityExpanded ? this._qualityGroups : this._qualityGroups.slice(0, 5);
-    const filters = [['all', 'הכול', records.length],
-      ['questionnaires', 'שאלונים', records.filter(r => r.type === 'questionnaires').length]];
     host.innerHTML = `<div class="flex flex-wrap items-baseline justify-between gap-2">
         <h4 class="font-semibold text-sm text-[#355747]">איכות הקליטה · ${records.length} רשומות לבדיקה</h4>
-        <span class="text-xs text-slate-500">קיבוץ לפי סמל שאלון או סיבת בדיקה; חניך עשוי להופיע ביותר מקבוצה אחת.</span>
+        <span class="text-xs text-slate-500">שאלונים לא ממופים מקובצים לפי סמל; חניך עשוי להופיע ביותר מקבוצה אחת.</span>
       </div>
-      <div class="flex flex-wrap gap-2">${filters.map(([key, label, count]) =>
-        `<button type="button" class="btn btn-ghost btn-sm sd-quality-filter" data-quality-filter="${E(key)}" aria-pressed="${String(filter === key)}">${E(label)} (${count})</button>`).join('')}</div>
       ${visible.length ? `<div class="space-y-1.5">${visible.map(([name, rows], i) => `<div class="sd-quality-row flex flex-wrap items-center justify-between gap-2 text-sm"><span><strong>${E(name)}</strong> (${traineeCount(rows.length)})</span><button type="button" class="btn btn-ghost btn-sm" data-quality-open="${i}">פתח</button></div>`).join('')}</div>`
-        : '<p class="text-sm text-slate-500">לא נמצאו רשומות לבדיקה בסינון הנבחר.</p>'}
+        : '<p class="text-sm text-slate-500">לא נמצאו שאלונים לא ממופים.</p>'}
       ${!this.state.qualityExpanded && this._qualityGroups.length > 5 ? `<button type="button" class="btn btn-ghost btn-sm" data-quality-more>עוד ${this._qualityGroups.length - 5} קבוצות</button>` : ''}`;
   },
 
@@ -2110,13 +2083,6 @@
       });
     }, true);
     on('qualityDetails', 'click', e => {
-      const filter = e.target.closest('[data-quality-filter]');
-      if (filter) {
-        this.state.qualityFilter = filter.dataset.qualityFilter;
-        this.state.qualityExpanded = false;
-        this.renderQualityCard();
-        return;
-      }
       if (e.target.closest('[data-quality-more]')) {
         this.state.qualityExpanded = true;
         this.renderQualityCard();

@@ -365,6 +365,16 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 .bagrut-target-condition { color: #92400e; font-size: .72rem; }
 .bagrut-subject-toggle { color: var(--forest); font-weight: 600; text-decoration: underline; cursor: pointer; }
 .bagrut-work-subjects .bagrut-subject-detail-row td { color: var(--muted); background: var(--sage-tint); white-space: normal; line-height: 1.5; }
+.bagrut-level-warning, .bagrut-level-info { margin-top: .35rem; padding: .35rem .5rem; border-radius: .35rem; }
+.bagrut-level-warning { color: #92400e; background: #fef3c7; }
+.bagrut-level-info { color: #475569; background: #e2e8f0; }
+.bagrut-level-details { display: grid; gap: .45rem; color: #334155; }
+.bagrut-level-details label { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.bagrut-level-table-wrap { overflow-x: auto; }
+.bagrut-level-table { min-width: 34rem; text-align: right; }
+.bagrut-level-tr { display: grid; grid-template-columns: 2fr 2fr 1fr 1fr 1fr; border-bottom: 1px solid #d5dfd8; }
+.bagrut-level-tr > * { padding: .3rem; }
+.bagrut-level-details ul { margin: .25rem 1.25rem; list-style: disc; }
 .bagrut-work-detail h2 { color: var(--forest); font-size: 1.1rem; font-weight: 700; }
 .bagrut-work-pin {
   display: inline-flex; align-items: center; justify-content: center;
@@ -1320,6 +1330,8 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 .bagrut-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
 .bagrut-tabs .gstat { height: 1.9rem; padding: .2rem .45rem; font-size: .75rem; }
 .bagrut-tabs .gstat[data-chip="all"] { justify-content: center; }
+.bagrut-tabs .gstat[data-chip="levelReview"] span:last-child::before { content: '('; }
+.bagrut-tabs .gstat[data-chip="levelReview"] span:last-child::after { content: ')'; }
 .bagrut-tab-count { padding: .1rem .45rem; border-radius: .4rem; background: var(--track); font-weight: 700; }
 .bagrut-attention { width: 100%; color: var(--forest); font-size: .8rem; }
 .bagrut-sort { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; padding: .2rem .5rem; color: var(--muted); font-size: .75rem; }

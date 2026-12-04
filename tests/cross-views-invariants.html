@@ -914,18 +914,15 @@ window.CloudSync = {
         const first = rows.find(row => row.textContent.includes('819387'));
         const second = rows.find(row => row.textContent.includes('999999'));
         const otherLevel = rows.find(row => row.textContent.includes('16381'));
-        check(rows.length === 3 && first && first.textContent.includes('שאלון לא ממופה בתוכנית ההיבחנות: 819387') &&
+        check(rows.length === 2 && first && first.textContent.includes('שאלון לא ממופה בתוכנית ההיבחנות: 819387') &&
           first.textContent.includes('2 חניכים') && second && second.textContent.includes('חניך אחד'),
           'Each code is shown once and counts distinct students, not attempts or subjects');
-        check(otherLevel && otherLevel.textContent.includes('שאלון המשויך לרמת יח״ל אחרת'),
-          'A mapped questionnaire at another level is not mislabeled as unmapped');
+        check(!otherLevel, 'A mapped questionnaire at another level is excluded from intake quality');
         check(!host.textContent.includes('ציון בסדין ללא שיבוץ לקבוצה') && !host.textContent.includes('נדרשת בדיקת נתונים'),
           'Neither placement mismatches nor generic warning labels appear in intake quality');
         if (first) first.querySelector('button').click();
         check(modal.includes('819387') && !modal.includes('999999') && !modal.includes('ציון בסדין ללא שיבוץ לקבוצה') &&
           !modal.includes('נדרשת בדיקת נתונים'), 'Drill-down shows only the selected finding per student');
-        if (otherLevel) otherLevel.querySelector('button').click();
-        check(modal.includes('16381') && modal.includes('לידיעה בלבד'), 'A completed level change stays informational in the drill-down');
       });
       await part('QA-9.2 sadin: below-threshold and real zero fail and count; an empty cell is neither a zero nor a failure', async () => {
         resetConfig();
@@ -2590,9 +2587,102 @@ window.CloudSync = {
       $id('tab-bagrut').click();
       check($id('panel-bagrut').contains($id('localControls')) &&
         !$id('localControls').querySelector('[data-scope-controls]:not(.hidden)'), 'Eligibility uses its own toolbar without other screen scope controls');
+      search.value = 'חניך'; search.dispatchEvent(new Event('input', { bubbles: true }));
+      app.showSuggestions();
+      const index = app._sg.items.findIndex(item => item.kind === 's' && item.tz === T(2));
+      const suggestion = popup.querySelector(`[data-act="sgPick"][data-i="${index}"]`);
+      check(!!suggestion, 'Eligibility search offers the matching student');
+      if (suggestion) suggestion.click();
+      await tick(220);
+      same([app.state.tab, app.state.selectedSearchTz, app.state.bagrut.workTz], ['bagrut', T(2), T(2)],
+        'Clicking a search suggestion filters and selects the student in eligibility, including after the search debounce');
+      same(tzsIn($id('bagrut-table')), [T(2)], 'Eligibility worklist contains only the selected student');
+      check(popup.classList.contains('hidden') && search.value === Store.trainees.get(T(2)).name,
+        'The selected student name remains in the search box and the popup closes');
+      stage.querySelector('[data-act="searchClear"]').click();
+      same([app.state.tab, app.state.selectedSearchTz, search.value], ['bagrut', null, ''],
+        'Clearing search unlocks the student without leaving eligibility');
+      same(tzsIn($id('bagrut-table')), [T(1), T(2), T(3)], 'Clearing search restores the worklist');
+      search.value = 'חניך3'; search.dispatchEvent(new Event('input', { bubbles: true }));
+      search.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      search.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      same([app.state.tab, app.state.selectedSearchTz, app.state.bagrut.workTz], ['bagrut', T(3), T(3)],
+        'Keyboard suggestion selection also filters eligibility');
+      app.clearSearch();
+      const drill = $id('bagrutSubjectDrillSelect');
+      drill.value = 'core:english'; drill.dispatchEvent(new Event('change', { bubbles: true }));
+      search.value = 'חניך1'; search.dispatchEvent(new Event('input', { bubbles: true }));
+      app.showSuggestions();
+      const drillSuggestion = popup.querySelector('[data-act="sgPick"]');
+      if (drillSuggestion) drillSuggestion.click();
+      same([app.state.tab, app.state.bagrut.drill, app.state.selectedSearchTz], ['bagrut', 'core:english', T(1)],
+        'Selection preserves the current subject drill');
+      same(tzsIn($id('bagrut-table')), [T(1)], 'Subject drill is filtered to the selected student');
+      app.clearSearch();
       same(errorsOf(app), [], 'No panel errors in read-only filtering');
       listeners.forEach(({ type, fn, options }) => stage.removeEventListener(type, fn, options));
       windowListeners.forEach(args => window.removeEventListener(...args));
+    });
+
+    await group('Level decision in eligibility and intake quality', async () => {
+      resetConfig();
+      world({ roster: [stu(1, 'יב', 'יב1'), stu(2, 'יב', 'יב2')], bagrut: bagrutRows([
+        { tz: T(1), code: '16471', subject: 'אנגלית', final: 70 },
+        { tz: T(1), code: '16586', subject: 'אנגלית', exam: 80 },
+        { tz: T(1), code: '16486', subject: 'אנגלית', final: 75 },
+        { tz: T(2), code: '819387', subject: 'מכטרוניקה', final: 70 }
+      ]) });
+      const app = newApp({ grade: 'יב' });
+      app.state.tab = 'bagrut';
+      app.state.bagrut.workTz = T(1);
+      app.renderBagrutPanel();
+      const chip = () => $id('bagrut-kpis').querySelector('[data-chip="levelReview"]');
+      const workRow = () => $id('bagrut-table').querySelector(`tr[data-act="bagrutWorkSelect"][data-tz="${T(1)}"]`);
+      const subjectRow = () => $id('bagrut-table').querySelector('tr[data-subject="english"]');
+      let details = subjectRow().nextElementSibling;
+      check(chip() && chip().getAttribute('aria-label').includes('(1)'), 'Live filter counts the level conflict');
+      check(workRow().textContent.includes('נדרשת החלטת רכזת') && subjectRow().textContent.includes('נדרשת החלטת רכזת'),
+        'Conflict appears in the student summary and subject cell');
+      check(details.textContent.includes('מחושב לפי מסלול') && details.textContent.includes('רכיב') &&
+        details.textContent.includes('משקל') && details.textContent.includes('שאלונים נוספים של החניך') &&
+        (details.textContent.includes('16586') || details.textContent.includes('16486')) &&
+        details.textContent.includes('80') && details.textContent.includes('דיווח חלקי'), 'Details show calculation, additional questionnaire and partial score');
+      check(details.querySelector('select[data-chg="bagrutSubjectLevel"]') &&
+        !$id('bagrut-table').querySelector('tr[data-subject="history"]').nextElementSibling?.querySelector('select[data-chg="bagrutSubjectLevel"]'),
+        'Only multi-level subjects offer a level selector');
+      app.acts.bagrutChip.call(app, chip());
+      same(tzsIn($id('bagrut-table')), [T(1)], 'Level filter shows only the student needing a decision');
+      app.state.bagrut.chip = 'all';
+      app.dirty.add('bagrut'); app.renderTab('bagrut');
+      let select = subjectRow().nextElementSibling.querySelector('select');
+      select.value = '5';
+      app.chgs.bagrutSubjectLevel.call(app, select);
+      await tick();
+      details = subjectRow().nextElementSibling;
+      check(Config.getException(T(1)).subjectLevels.english === '5' && details.textContent.includes('נקבע ידנית') &&
+        details.textContent.includes('16486') && details.textContent.includes('לידיעה בלבד'), 'Manual choice persists and presents other levels as information');
+      check(chip().getAttribute('aria-label').includes('(0)') && !workRow().textContent.includes('נדרשת החלטת רכזת'), 'Manual choice removes the pending decision');
+      check(!details.hidden, 'Details remain open after a manual selection');
+      select = details.querySelector('select');
+      select.value = '';
+      app.chgs.bagrutSubjectLevel.call(app, select);
+      await tick();
+      check(chip().getAttribute('aria-label').includes('(1)') && !Config.getException(T(1)).subjectLevels?.english,
+        'Returning to automatic restores the pending decision');
+      const host = document.createElement('div'); host.id = 'qualityDetails'; $id('stage').appendChild(host);
+      check(Config.setException(T(2), { isException: true, overrideStatus: 'eligible' }).ok, 'Save a general eligibility decision');
+      app.renderQualityCard();
+      check(host.textContent.includes('819387') && !host.textContent.includes('16586') && !host.textContent.includes('16486'),
+        'Only genuinely unmapped questionnaires appear in intake quality, even after a general decision');
+      app.state.filters.cls = 'יב1';
+      app.renderOverviewPanel();
+      check(!$id('overview-body').querySelector('.ov-dashboard-quality'),
+        'A level conflict alone does not trigger an intake-quality warning');
+      app.state.filters.cls = 'יב2';
+      app.renderOverviewPanel();
+      check($id('overview-body').querySelector('.ov-dashboard-quality')?.title.includes('שאלונים לא ממופים'),
+        'The control room still reports unmapped questionnaires');
     });
 
     await group('Grade-12 focused eligibility worklist', async () => {

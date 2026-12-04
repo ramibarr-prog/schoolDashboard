@@ -526,10 +526,6 @@ const BagrutPolicies = (() => {
     return mode === 'ontrack' ? `שכבה ${label}: ${text}` : text;
   }
 
-  /** המקצוע ברמה שנבחרה הושלם ועבר בפועל: כל רכיביו דווחו בבגרות, ללא פטור, תחזית או קיזוז */
-  const passedClean = s => !!s && s.status === 'pass' && s.source === 'bagrut' && !s.forecast && !s.compApplied &&
-    s.comps.length > 0 && s.comps.every(c => !c.incompleteAttempt && (c.state === 'num' || c.state === 'pass'));
-
   /* ---------- ליבה משותפת: הרצת שלושת השערים על עובדות החניך ---------- */
   function runGates(facts) {
     const { tz, ctx } = facts;
@@ -574,10 +570,11 @@ const BagrutPolicies = (() => {
     /* אין קובץ בגרויות ואין תחזית משוטף: מצב ניטרלי במקום סימון כולם כנכשלים */
     const noBagrut = !manual && !facts.bagrutLoaded && !opts.useCurrent;
 
-    /* גם חניך שעבר את השערים נדרש לבדיקה אם דווחו לו פטורים או סמלים שאינם ממופים למסלול.
-       סמל ברמת יח"ל אחרת הוא לידיעה בלבד כשהמקצוע ברמה שנבחרה הושלם ועבר (החלפת רמה נקייה). */
-    const foreignCodes = !manual && !noBagrut ? facts.foreignCodes().map(f =>
-      (f.reason === 'other-level' && passedClean(subjects.find(s => s.id === f.subjectId)) ? { ...f, informational: true } : f)) : [];
+    /* בחירת רמה ידנית פותרת את אי ההתאמה, אך השאלונים הנוספים נשארים זמינים לידיעה. */
+    const foreignCodes = !noBagrut ? facts.foreignCodes().map(f =>
+      ((manual && f.reason !== 'other-level') ||
+        (f.reason === 'other-level' && (ex.subjectLevels || {})[f.subjectId] === String((subjects.find(s => s.id === f.subjectId) || {}).units))
+        ? { ...f, informational: true } : f)) : [];
     const reviewCodes = foreignCodes.filter(f => !f.informational);
     const reviewReasons = !manual && !noBagrut ? B.filter(b => b.k === 'exempt-review').map(b => b.text) : [];
     const reviewRequired = reviewCodes.length > 0 || reviewReasons.length > 0;

@@ -159,6 +159,8 @@ const BagrutAdvisor = (() => {
     const cells = {};
     ev.subjects.forEach(s => { cells[s.id] = subjectCell(tz, s, ctx); });
     const focus = juniorPace ? [...ev.paceInfo.focus, ...focusItems([], ev.reverse)] : focusItems(ev.blockers, ev.reverse);
+    if (!juniorPace && ev.autoTier <= 2 && ev.manualReview.required)
+      manualReviewLines(ev).forEach(text => focus.push({ text, hard: true, kind: 'manual-review' }));
     return { cells, majorCell: majorCell(tz, ev.major, ev.blockers, ctx), internalCells: internalCells(ev.internals), focus };
   }
   BagrutEngine.registerDecorator(decorate);
@@ -191,7 +193,7 @@ const BagrutAdvisor = (() => {
   function manualReviewLines(ev) {
     const mr = ev && ev.manualReview;
     if (!mr || !mr.required) return [];
-    return mr.foreignCodes.map(f => {
+    return mr.foreignCodes.filter(f => !f.informational).map(f => {
       const where = [f.subject, f.level ? `${f.level} יח"ל` : '', f.cohort].filter(Boolean).join(' · ');
       const score = f.grade != null ? `ציון ${Math.round(f.grade)}` : f.status === 'pass' ? 'עובר' : f.status === 'fail' ? 'לא עבר' : 'ללא ציון';
       return `שאלון ${f.code}${where ? ` (${where})` : ''}: ${FOREIGN_REASON[f.reason] || f.reason} · ${score}`;

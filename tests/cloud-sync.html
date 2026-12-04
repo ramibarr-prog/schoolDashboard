@@ -120,11 +120,17 @@ window.fetch = (url, options) => {
       assert((await Config.setDataset(key, [{ tz, gradeKey: 'י', score: 80, cls: { kind: 'fail', block: true } }], key + '.csv')).ok, 'Dataset save');
     }
     Config.setException(tz, { note: 'Local note' });
+    assert(Config.setSubjectLevel(tz, 'english', '5').ok, 'Save manual subject level');
     stopTimer();
     await CloudSync.pushCloudState();
     assert(!CloudSync.hasUnpublished() && CloudSync.meta().rev === 1, 'Revision not persisted');
     assert(remote.payload.enc === 'aes2', 'Push was not aes2');
-    assert((await CloudSync.open(remote.payload)).studentMeta[tz].note === 'Local note', 'Encrypted round trip');
+    const savedStudentMeta = (await CloudSync.open(remote.payload)).studentMeta[tz];
+    assert(savedStudentMeta.note === 'Local note' && savedStudentMeta.subjectLevels.english === '5', 'Encrypted metadata round trip');
+    assert(sanitizeState(await CloudSync.open(remote.payload)).studentMeta[tz].subjectLevels.english === '5', 'Cloud sanitization preserves subject level');
+    await CloudSync.applyState(await CloudSync.open(remote.payload));
+    assert(Config.getException(tz).subjectLevels.english === '5' && Config.getException(tz).note === 'Local note',
+      'Cloud restore preserves the manual subject level and other student metadata');
     passed.push('Authenticated POST pull/push; aes2 round trip and persisted server revision');
 
     {
@@ -554,13 +560,15 @@ window.fetch = (url, options) => {
     bad.rosterData.data[0].tz = '123';
     bad.groupsData.data.push(null, [], 'invalid', { tz: { unexpected: true } });
     bad.sadinData = { data: [{ tz: '123', gradeKey: 'יא', classKey: 'יא3' }], fileName: 'grades.xlsx', uploadedAt: 1 };
-    bad.studentMeta = { '123': { note: 'Normalized', isException: 'false', reason: {} }, bad: null };
+    bad.studentMeta = { '123': { note: 'Normalized', isException: 'false', reason: {}, subjectLevels: { english: '5', math: '4', invalid: [] } }, bad: null };
     bad.rosterOverrides = { '123': { tz: '<script>', note: {}, hidden: 'false', homeroom: [], manual: true } };
     bad.ghostClasses = { 'יא5': { classKey: 'יא5', grade: 'יא', dormant: 'no', updatedAt: 'bad' }, invalid: { classKey: 'ז1', grade: 'ז' } };
     const clean = sanitizeState(bad);
     assert(clean.rosterData.data[0].tz === tz && clean.groupsData.data.length === 1, 'Rows not sanitized');
     assert(clean.sadinData.data[0].tz === tz && clean.sadinData.data[0].classKey === 'יא3', 'Current-grade homeroom did not survive cloud sanitization');
     assert(clean.studentMeta[tz].note === 'Normalized' && !clean.studentMeta[tz].isException && clean.studentMeta[tz].reason === '', 'Metadata types invalid');
+    assert(clean.studentMeta[tz].subjectLevels.english === '5' && clean.studentMeta[tz].subjectLevels.math === '4' &&
+      !('invalid' in clean.studentMeta[tz].subjectLevels), 'Subject levels not sanitized');
     assert(clean.rosterOverrides[tz].tz === tz && !clean.rosterOverrides[tz].hidden && clean.rosterOverrides[tz].manual === true && clean.rosterOverrides[tz].note === '', 'Override types invalid');
     assert(clean.ghostClasses['יא5'] && clean.ghostClasses['יא5'].dormant === false && !clean.ghostClasses.invalid, 'Ghost classes not sanitized');
     assert(clean.bagrutData.data[0].cls.kind === 'fail' && clean.bagrutData.data[0].cls.block, 'Blocking grade changed');

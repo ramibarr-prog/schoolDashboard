@@ -1384,12 +1384,26 @@ const Config = {
     if (next.isException && !next.overrideStatus) next.overrideStatus = this.OVERRIDE_STATUSES[1].value;
     if (next.overrideStatus && !this.OVERRIDE_STATUSES.some(s => s.value === next.overrideStatus)) next.overrideStatus = '';
     if (next.trackOverride && !this.TRACKS.includes(next.trackOverride)) next.trackOverride = '';
-    const empty = !next.isException && !next.reason && !next.trackOverride && !next.note;
+    const empty = !next.isException && !next.reason && !next.trackOverride && !next.note &&
+      !Object.keys(next.subjectLevels || {}).length;
     if (empty) delete this.data.traineeExceptions[id]; else this.data.traineeExceptions[id] = next;
     const res = this.save();
     /* עריכת הערה בלבד אינה משנה שום חישוב: אין צורך בהערכה מחדש של כל החניכים */
     if (!Object.keys(patch).every(k => k === 'note')) this.emit('exceptions-changed', { tz: id });
     return res;
+  },
+  setSubjectLevel(tz, subjectId, level) {
+    const id = Util.normId(tz), trainee = this.rosterMap().get(id);
+    if (!trainee) return { ok: false, error: 'החניך אינו במצבת' };
+    const subject = this.rulesForGrade(trainee.grade).coreSubjects.find(s => s.id === subjectId && s.variableUnits);
+    if (!subject || Object.keys(subject.levels || {}).length < 2)
+      return { ok: false, error: 'המקצוע אינו רב־רמתי' };
+    const value = String(level || '');
+    if (value && !Object.prototype.hasOwnProperty.call(subject.levels, value))
+      return { ok: false, error: 'רמת היח״ל אינה מוגדרת במקצוע' };
+    const levels = { ...(this.getException(id).subjectLevels || {}) };
+    if (value) levels[subjectId] = value; else delete levels[subjectId];
+    return this.setException(id, { subjectLevels: levels });
   },
   exceptionCount() { return Object.values(this.data.traineeExceptions).filter(e => e && e.isException).length; },
 

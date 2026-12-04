@@ -743,7 +743,7 @@ const App = {
     if (item.kind === 's') this.selectStudent(item.tz); else this.selectGroup(item.id);
   },
 
-  /** בסדין בחירה מסננת לחניך; בשאר המסכים נפתח כרטיס 360°. */
+  /** בזכאות ובסדין בחירה מסננת לחניך; בשאר המסכים נפתח כרטיס 360°. */
   selectStudent(tz) {
     const t = Store.trainees.get(tz);
     if (!t) return;
@@ -753,8 +753,8 @@ const App = {
     setVal('globalSearch', t.name);
     FILTERED_TABS.forEach(tab => this.dirty.add(tab));
     this.renderSearchChrome();
-    if (this.state.tab === 'sadin' && this.state.sadin.mode === 'full') {
-      this.renderTab('sadin');
+    if (this.state.tab === 'bagrut' || (this.state.tab === 'sadin' && this.state.sadin.mode === 'full')) {
+      this.renderTab(this.state.tab);
       return;
     }
     this.openProfile(tz);
@@ -2178,6 +2178,23 @@ const App = {
       if (!['ignoreInternals', 'sim100'].includes(el.dataset.key)) throw new Error('אפשרות זכאות לא מוכרת');
       this.state.bagrut[el.dataset.key] = el.checked;
       this.dirty.add('bagrut'); this.renderTab('bagrut');
+    },
+    bagrutSubjectLevel(el) {
+      const { tz, subject } = el.dataset;
+      const result = Config.setSubjectLevel(tz, subject, el.value);
+      if (!result.ok) {
+        this.toast(result.error || 'לא ניתן לשמור את רמת היח״ל', 'warn');
+        this.dirty.add('bagrut'); this.renderTab('bagrut');
+        return;
+      }
+      this.dirty.add('bagrut'); this.renderTab('bagrut');
+      setTimeout(() => {
+        if (this.state.bagrut.workTz !== tz) return;
+        const row = [...document.querySelectorAll('#bagrut-table tr[data-subject]')].find(item => item.dataset.subject === subject);
+        const button = row && row.querySelector('[data-bagrut-subject-details]');
+        const details = button && document.getElementById(button.getAttribute('aria-controls'));
+        if (details) { details.hidden = false; button.setAttribute('aria-expanded', 'true'); }
+      }, 0);
     },
     exportTargets30Subject(el) { return BagrutView.exportTargets30Subject.call(this, el); },
     weaknessRiskRules(el) { return SadinView.weaknessRiskChange.call(this, el); },

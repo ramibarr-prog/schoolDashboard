@@ -145,13 +145,27 @@ const BagrutFacts = (() => {
   }
 
   /* ---------- רכיבי מקצוע ורמת יח"ל ---------- */
-  function detectLevel(tz, subj) {
+  function levelChoice(tz, subj) {
     const levels = Object.keys(subj.levels || {}).sort();
-    if (!levels.length) return null;
-    const g = Store.groupsOf(tz).find(x => !x.reinforcement && Util.matchKeywords(x.subject, subj.keywords) && x.units && subj.levels[x.units]);
-    if (g) return g.units;
+    if (!levels.length) return { level: null, source: 'default' };
+    const manual = (Config.getException(tz).subjectLevels || {})[subj.id];
+    if (manual && levels.includes(manual)) return { level: manual, source: 'manual' };
+    const attempts = new Set(Store.attemptsOf(tz).map(a => String(a.code)));
+    const codeLevels = new Map();
+    levels.forEach(level => activeOnly(subj.levels[level]).forEach(comp => comp.codes.forEach(code => {
+      const key = String(code);
+      if (!codeLevels.has(key)) codeLevels.set(key, new Set());
+      codeLevels.get(key).add(level);
+    })));
+    const reported = [...attempts].filter(code => codeLevels.has(code));
+    const compatible = reported.length ? levels.filter(level => reported.every(code => codeLevels.get(code).has(level))) : [];
+    if (compatible.length === 1) return { level: compatible[0], source: 'questionnaires' };
+    const candidates = compatible.length ? compatible : levels;
+    const g = Store.groupsOf(tz).find(x => !x.reinforcement && Util.matchKeywords(x.subject, subj.keywords) &&
+      x.units && candidates.includes(String(x.units)));
+    if (g) return { level: String(g.units), source: 'group' };
     let best = null, bestScore = 0, partialBest = null, partialScore = 0;
-    levels.forEach(l => {
+    candidates.forEach(l => {
       const comps = activeOnly(subj.levels[l]);
       const results = comps.map(c => Store.bagrutBest(tz, c.codes));
       const matched = results.filter(b => b && b.kind !== 'none').length;
@@ -161,8 +175,10 @@ const BagrutFacts = (() => {
       if (score > bestScore || (score > 0 && score === bestScore && l === String(subj.defaultLevel))) { best = l; bestScore = score; }
       if (incompleteScore > partialScore || (incompleteScore > 0 && incompleteScore === partialScore && l === String(subj.defaultLevel))) { partialBest = l; partialScore = incompleteScore; }
     });
-    return best || partialBest || subj.defaultLevel || levels[0];
+    return { level: String(best || partialBest || (candidates.includes(String(subj.defaultLevel)) ? subj.defaultLevel : candidates[0])),
+      source: best || partialBest ? 'questionnaires' : 'default' };
   }
+  function detectLevel(tz, subj) { return levelChoice(tz, subj).level; }
 
   function componentsOf(tz, subj) {
     if (subj.variableUnits) {
@@ -307,6 +323,7 @@ const BagrutFacts = (() => {
     if (det.flagMixedLevels !== false) {
       rules.coreSubjects.filter(s => s.enabled !== false && s.variableUnits).forEach(s => {
         const lv = Object.keys(s.levels || {});
+        if (lv.includes((Config.getException(tz).subjectLevels || {})[s.id])) return;
         const hits = lv.filter(l => {
           const others = new Set(lv.filter(x => x !== l).flatMap(x => (s.levels[x] || []).flatMap(c => c.codes)));
           const unique = (s.levels[l] || []).flatMap(c => c.codes).filter(code => !others.has(code));
@@ -478,7 +495,7 @@ const BagrutFacts = (() => {
     DEFAULT_OPTS, COHORT_MIN_PCT, COHORT_MAJOR_PCT,
     activeOnly, validRank, gradeRank, codeOfComp, compOrd, resolveTiming, timingClass,
     cohortOf, levelScope, enrolledInMajor, activeCohortQuestionnaires,
-    detectLevel, componentsOf, isInternalComp, bestResult, resolveComp, currentInfo,
+    detectLevel, levelChoice, componentsOf, isInternalComp, bestResult, resolveComp, currentInfo,
     groupsLoadedFor, scienceMajorCount, countUnits, immigrantCodeSet, immigrantReason, isNonBagrut,
     detectPotentialException, detectForeignCodes, subjectSignature, advisoryHints, passesUnder,
     buildCtx, buildStudentFacts

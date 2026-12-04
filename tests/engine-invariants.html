@@ -157,6 +157,60 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
       });
     });
 
+    await group('Intermediate level selection and coordinator decisions', async () => {
+      resetConfig();
+      await part('Compatible shared and unique questionnaires determine the level', async () => {
+        const group4 = groupRows([{ tz: T(1), grade: 'יב', cls: 'יב1', gid: 'אנגלית 4 יח"ל יב1 דוד בדיקה [7001]' }]);
+        for (const result of [{ final: 80 }, { exam: 80 }, { final: '' }]) {
+          world({ roster: [stu(1, 'יב', 'יב1')], groups: group4, bagrut: bagrutRows([
+            { tz: T(1), code: '16471', final: 70 }, { tz: T(1), code: '16586', ...result }
+          ]) });
+          const ev = evalFull(), english = subj(ev, 'english');
+          check(Store.attemptsOf(T(1)).some(attempt => attempt.code === '16586'), 'Questionnaire registration is retained');
+          same(english.units, '5', 'A compatible five-unit questionnaire overrides the group and the four-unit default');
+          check(!ev.manualReview.foreignCodes.some(f => f.reason === 'other-level'), 'A shared questionnaire is not a level conflict');
+          check(!ev.manualReview.required, 'No coordinator decision for compatible questionnaires');
+        }
+        world({ roster: [stu(1, 'יב', 'יב1')],
+          groups: groupRows([{ tz: T(1), grade: 'יב', cls: 'יב1', gid: 'אנגלית 5 יח"ל יב1 דוד בדיקה [7001]' }]),
+          bagrut: bagrutRows([{ tz: T(1), code: '16382', final: 70 }]) });
+        const shared = evalFull();
+        same(subj(shared, 'english').units, '4', 'Group outside compatible levels does not create a false level conflict');
+        check(!shared.manualReview.foreignCodes.some(f => f.reason === 'other-level'), 'A shared questionnaire alone does not require a decision');
+      });
+      await part('Conflicting levels and manual selection', async () => {
+        world({ roster: [stu(1, 'יב', 'יב1')], bagrut: bagrutRows([
+          { tz: T(1), code: '16471', final: 70 }, { tz: T(1), code: '16586', final: 80 },
+          { tz: T(1), code: '16382', final: 75 }, { tz: T(1), code: '16486', final: 75 }
+        ]) });
+        let ev = evalFull();
+        check(ev.manualReview.required && ev.manualReview.foreignCodes.some(f => f.reason === 'other-level' && !f.informational),
+          'Incompatible questionnaires require a coordinator decision');
+        check(Config.setSubjectLevel(T(1), 'english', '5').ok, 'Save manual English level');
+        ev = evalFull();
+        same(subj(ev, 'english').units, '5', 'Manual choice controls the calculated level');
+        check(ev.manualReview.foreignCodes.some(f => f.code === '16486' && f.informational) &&
+          !ev.manualReview.foreignCodes.some(f => f.reason === 'other-level' && !f.informational),
+          'Other-level questionnaires remain visible as informational after the decision');
+        check(!ev.suspect.some(reason => reason.includes('רמות יח"ל מעורבות באנגלית')),
+          'A resolved level conflict does not remain as a suspected exception');
+        check(Config.setSubjectLevel(T(1), 'math', '3').ok, 'Independent subject choice is preserved');
+        check(!Config.setSubjectLevel(T(1), 'english', '9').ok && !Config.setSubjectLevel(T(1), 'history', '5').ok,
+          'Reject invalid level or non-variable subject');
+        check(Config.setSubjectLevel(T(1), 'english', '').ok, 'Return English to automatic');
+        same(Config.getException(T(1)).subjectLevels, { math: '3' }, 'Returning to automatic preserves other subject decisions');
+        check(evalFull().manualReview.foreignCodes.some(f => f.reason === 'other-level' && !f.informational),
+          'Returning to automatic restores the level conflict');
+        check(Config.setException(T(1), { isException: true, overrideStatus: 'eligible' }).ok, 'Save a general eligibility decision');
+        check(evalFull().manualReview.foreignCodes.some(f => f.reason === 'other-level' && !f.informational),
+          'A general eligibility decision does not resolve a subject-level conflict');
+        check(Config.setException(T(1), { isException: false, overrideStatus: '' }).ok, 'Clear general eligibility decision');
+        check(Config.setSubjectLevel(T(1), 'math', '').ok && !Config.data.traineeExceptions[T(1)],
+          'Removing the last decision removes the empty metadata record');
+      });
+      resetConfig();
+    });
+
     /* ====================================================================
        קבוצה A — שלמות נתונים ואינווריאנטים
        QA-1.1, QA-1.2, QA-1.3/INV-1, QA-1.12/INV-2, QA-1.14/INV-10
@@ -524,7 +578,7 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
         rows.forEach(ev => {
           if (ev.manual || ev.tier === 0) return;
           const label = `${ev.tz}/${ev.adaptive ? 'adaptive' : 'full'}`;
-          const texts = [...ev.focus.map(f => f.text), ...ev.blockers.filter(b => !b.info && b.k !== 'enroll').map(b => b.text)];
+          const texts = [...ev.focus.filter(f => f.kind !== 'manual-review').map(f => f.text), ...ev.blockers.filter(b => !b.info && b.k !== 'enroll').map(b => b.text)];
           ev.subjects.filter(s => s.status === 'pass' && !s.unresolved.length).forEach(s => {
             check(!texts.some(t => t.includes(s.name)), `${label}: advisor recommends action on the completed subject ${s.name}`);
           });
@@ -1261,13 +1315,17 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
         }
       });
 
-      await run(13, 'English level change 5 to 4 is informational only', async () => {
+      await run(13, 'Completed English with conflicting levels requires a decision', async () => {
         golden(13, { '16582': 40 });
         const ev = final(13), english = subj(ev, 'english');
-        same([english.units, english.comps.length, english.final, ev.totalUnits, ev.tier], ['4', 4, 80, 23, 1], 'Only complete four-unit English is counted');
+        same([english.units, english.comps.length, english.final, ev.totalUnits], ['4', 4, 80, 23], 'Only complete four-unit English is counted');
         const old = ev.manualReview.foreignCodes.find(c => c.code === '16582');
-        check(old && old.reason === 'other-level' && old.informational === true, 'Old five-unit questionnaire remains informational');
-        check(!ev.manualReview.required && ev.blockers.length === 0 && !ev.manual, 'Clean level change needs no blocking coordinator decision');
+        check(old && old.reason === 'other-level' && !old.informational, 'Old five-unit questionnaire is a level conflict');
+        check(ev.manualReview.required && !ev.manual, 'Completed path still needs a coordinator decision');
+        check(Config.setSubjectLevel(id(13), 'english', '4').ok, 'Coordinator confirms the four-unit level');
+        const decided = final(13);
+        check(decided.manualReview.foreignCodes.some(f => f.code === '16582' && f.informational) && !decided.manualReview.required,
+          'After confirmation the additional questionnaire is informational');
       });
 
       await run(14, 'best repeated sitting is selected once regardless of row order', async () => {

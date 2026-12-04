@@ -1069,13 +1069,16 @@
     const lowered = selected.filter(r => deferred.has(r.t.tz)).sort(workComparator);
     this._bagrutWorkIds = active.map(r => r.t.tz);
     if (!selected.some(r => r.t.tz === st.workTz)) st.workTz = active.length ? active[0].t.tz : (lowered.length ? lowered[0].t.tz : '');
-    const quick = (id, label) => `<button type="button" class="gstat" data-act="bagrutChip" data-chip="${id}" aria-pressed="${st.chip === id}"><span>${label}</span><span>${rows.filter(r => matches(r, id)).length}</span></button>`;
+    const quick = (id, label) => {
+      const count = rows.filter(r => matches(r, id)).length;
+      return `<button type="button" class="gstat" data-act="bagrutChip" data-chip="${id}" aria-pressed="${st.chip === id}"${id === 'levelReview' ? ` aria-label="${E(`${label} (${count})`)}"` : ''}><span>${label}</span><span>${count}</span></button>`;
+    };
     setHtml('bagrut-kpis', `<div class="card bagrut-work-summary">
       <div class="bagrut-work-metrics">${metric(todayCount, st.sim100 ? 'עומדים בתנאי סוף י״ב בסימולציה' : 'עומדים היום בתנאי סוף י״ב')}</div>
       <p>מתוך חניכי י״ב בסינון עם נתוני בגרות, כולל הכרעות ידניות; ללא חנ״מ ומסלול 12 שנות לימוד.${st.ignoreInternals ? ' הבדיקה מתעלמת מיחידות פנימיות ואינה קביעה סופית.' : ''}</p>
       ${st.overviewEntry ? '<p>הרשימה שומרת על החניכים שנבחרו בחדר הבקרה; מצב כל חניך נבדק כאן לפי סוף י״ב.</p>' : ''}
       ${attention ? `<p>במעקב: ${attention.tzSet.size} חניכים · ${attention.bagrutRisk.length} בסיכון בבגרות · ${attention.multi.length} עם 2+ שליליים/חסרים בשוטף${attention.both ? ` (${attention.both} בשניהם)` : ''}</p>` : ''}
-      <div class="bagrut-tabs" role="group" aria-label="סינון רשימת העבודה">${quick('all', 'הכל')}${quick('risk', 'בסיכון')}${quick('eligible', 'עומדים בתנאים')}${quick('pinned', 'במעקב צמוד')}</div></div>`);
+      <div class="bagrut-tabs" role="group" aria-label="סינון רשימת העבודה">${quick('all', 'הכל')}${quick('risk', 'בסיכון')}${quick('eligible', 'עומדים בתנאים')}${quick('pinned', 'במעקב צמוד')}${quick('levelReview', 'נדרשת החלטת רכזת')}</div></div>`);
     const kpis = $('bagrut-kpis');
     if (kpis) kpis.classList.remove('hidden');
     const pinButton = t => `<button type="button" class="btn btn-ghost btn-sm" data-act="bagrutPin" data-defer="true" data-tz="${E(t.tz)}" aria-pressed="${deferred.has(t.tz)}" aria-label="${deferred.has(t.tz) ? 'החזר למעלה' : 'הורד למטה'}: ${E(t.name)}">${deferred.has(t.tz) ? 'החזר למעלה' : 'הורד למטה'}</button>`;
@@ -1083,13 +1086,21 @@
       const { t, ev } = r;
       const { summary } = metaOf(r);
       const rowCls = [t.tz === st.workTz ? 'is-selected' : '', eligible(ev) ? '' : 'is-not-eligible'].filter(Boolean).join(' ');
+      const levelIssues = ev.manualReview.foreignCodes.filter(f => f.reason === 'other-level' && !f.informational);
       return `<tr class="${rowCls}" data-act="bagrutWorkSelect" data-tz="${E(t.tz)}"><td><button type="button" class="bagrut-name" data-act="openProfile" data-tz="${E(t.tz)}" title="ת.ז ${E(t.tz)}">${E(t.name)}</button>${BagrutView.renderExceptionBadges.call(this, t, ev)}</td>
-        <td>${E(Config.classLabel(t.classKey))}</td><td>${E(summary)}</td><td>${pinButton(t)}</td></tr>`;
+        <td>${E(Config.classLabel(t.classKey))}</td><td>${E(summary)}${levelIssues.map(f => `<div class="bagrut-level-warning">${E(`קיים גם שאלון ${f.code} (${f.subject} ${f.level} יח״ל) — נדרשת החלטת רכזת`)}</div>`).join('')}</td><td>${pinButton(t)}</td></tr>`;
     }).join('');
     const selectedRow = selected.find(r => r.t.tz === st.workTz);
     let detail = '<p>אין חניכים להצגה בסינון הנוכחי.</p>';
     if (selectedRow) {
       const { t, ev } = selectedRow, actualEv = actualSignals.get(t.tz).ev, noData = noBagrutData(signalMap.get(t.tz), options);
+      const attempts = Store.attemptsOf(t.tz);
+      const partialScore = code => {
+        const attempt = attempts.find(a => a.code === code && ['exam', 'magen', 'submission'].includes(a.partial) &&
+          Util.parseScore(a.partial === 'exam' ? a.exam : a.submission) != null);
+        if (!attempt) return null;
+        return { label: attempt.partial === 'exam' ? 'בחינה' : 'הגשה', value: Util.parseScore(attempt.partial === 'exam' ? attempt.exam : attempt.submission) };
+      };
       const b = UI.buildBagrutBreakdown(t, ev, { noData });
       const index = this._bagrutWorkIds.indexOf(t.tz);
       const issues = ev.blockers.filter(x => !x.info);
@@ -1105,16 +1116,17 @@
         return `<span class="bagrut-exam"><bdi dir="ltr">${E(comp.code)}</bdi> – ${comp.internal ? '30%' : 'חיצוני'}: <bdi>${E(value)}</bdi></span>`;
       };
       const alternatives = comps => comps.filter(c => c.state === 'missing' && !c.failed && !c.blocked && c.codes.length > 1)
-        .map(c => `חלופות לשאלון ${c.code}: ${c.codes.join(' / ')}`);
+        .map(c => `שאלונים חלופיים מוכרים: ${c.codes.join(' / ')}`);
       let detailIndex = 0;
-      const subjectRow = (id, name, exams, target, status, notes, statusTip = '') => {
+      const subjectRow = (id, name, exams, target, status, notes, statusTip = '', extra = '', calculation = '') => {
         const unique = [...new Set(notes.filter(Boolean))], detailsId = `bagrut-subject-details-${detailIndex++}`;
+        const hasDetails = unique.length || calculation;
         const statusClass = status.startsWith('עובר') ? 'pass' : status === 'נכשל' ? 'bad' : 'neutral';
-        const button = unique.length ? `<button type="button" class="bagrut-subject-toggle" data-bagrut-subject-details aria-expanded="false" aria-controls="${detailsId}" aria-label="${E(`פרטים: ${name}`)}">פרטים</button>` : '-';
+        const button = hasDetails ? `<button type="button" class="bagrut-subject-toggle" data-bagrut-subject-details aria-expanded="false" aria-controls="${detailsId}" aria-label="${E(`פרטים: ${name}`)}">פרטים</button>` : '-';
         return `<tr data-subject="${E(id)}"><th scope="row"><strong>${E(name)}</strong></th>
-          <td><div class="bagrut-exams">${exams.map(examTag).join('') || '-'}</div></td>
+          <td><div class="bagrut-exams">${exams.map(examTag).join('') || '-'}</div>${extra}</td>
           <td><span class="bagrut-subject-status is-${statusClass}"${statusTip ? ` title="${E(statusTip)}"` : ''}>${E(status)}</span></td><td>${target}</td><td>${button}</td></tr>
-          ${unique.length ? `<tr id="${detailsId}" class="bagrut-subject-detail-row" hidden><td colspan="5">${unique.map(note => `<div>${E(note)}</div>`).join('')}</td></tr>` : ''}`;
+          ${hasDetails ? `<tr id="${detailsId}" class="bagrut-subject-detail-row" hidden><td colspan="5">${calculation}${unique.map(note => `<div>${E(note)}</div>`).join('')}</td></tr>` : ''}`;
       };
       const subjects = ev.subjects.map(s => {
         const actual = actualEv.subjects.find(subject => subject.id === s.id);
@@ -1134,7 +1146,11 @@
         const status = b.noData ? '-' : s.exempt ? 'פטור' : mechanism
           ? `עובר (${mechanism})${simulatedForOffset ? ' (סימולציה)' : ''}` : s.status === 'pass'
           ? s.comps.some(c => c.simulated) && actual.status !== 'pass' ? 'עובר (סימולציה)' : 'עובר' : 'נכשל';
-        const notes = alternatives(s.comps);
+        const def = rules.coreSubjects.find(subject => subject.id === s.id);
+        const multiLevel = def && def.variableUnits && Object.keys(def.levels || {}).length > 1;
+        const foreign = ev.manualReview.foreignCodes.filter(f => f.reason === 'other-level' && f.subjectId === s.id);
+        const extra = foreign.map(f => `<div class="${f.informational ? 'bagrut-level-info' : 'bagrut-level-warning'}">${E(`קיים גם שאלון ${f.code} (${s.name} ${f.level} יח״ל) — ${f.informational ? 'לידיעה בלבד' : 'נדרשת החלטת רכזת'}`)}</div>`).join('');
+        const notes = multiLevel ? [] : alternatives(s.comps);
         blockers.filter(x => x.k !== 'questionnaire' && !['reverse30', 'reverse-pending'].includes(x.k))
           .forEach(x => notes.push(x.text));
         if (s.compApplied && mechanism) {
@@ -1155,7 +1171,35 @@
               : 'קומפנסציה מושבתת בכללי המחזור.');
           }
         }
-        return subjectRow(s.id, s.name, s.comps, targetCell, status, notes, statusTip);
+        let calculation = '';
+        if (multiLevel) {
+          const choice = BagrutFacts.levelChoice(t.tz, def);
+          const explanation = { manual: 'נקבע ידנית על ידי רכזת', questionnaires: 'נקבע לפי השאלונים שדווחו',
+            group: 'נקבע לפי קבוצת הלימוד', default: 'ברירת המחדל של המחזור' }[choice.source];
+          const option = (value, label) => `<option value="${E(value)}"${choice.source === 'manual' && choice.level === value || !value && choice.source !== 'manual' ? ' selected' : ''}>${E(label)}</option>`;
+          const components = s.comps.map(c => {
+            const name = ((rules.questionnaires || {})[c.code] || {}).name || `שאלון ${c.code}`;
+            const partial = c.incompleteAttempt && partialScore(c.code);
+            const score = c.state === 'num' ? Util.fmt(c.reportedNum ?? c.num, 1) : partial ? Util.fmt(partial.value, 1) : '—';
+            const state = c.simulated ? 'סימולציה' : c.incompleteAttempt ? 'דיווח חלקי' : c.state === 'num' ? 'דווח' : c.state === 'pass' ? 'עבר' :
+              c.state === 'exempt' ? 'פטור' : c.blocked ? 'חסום' : c.failed ? 'נכשל' :
+                attempts.some(a => c.codes.includes(a.code)) ? 'רישום ללא ציון' : 'טרם דווח';
+            return `<div role="row" class="bagrut-level-tr"><span role="cell">${E(name)}</span><span role="cell"><bdi dir="ltr">${E(c.code)}</bdi>${c.codes.length > 1 ? `<br><small>חלופות מוכרות: ${E(c.codes.join(' / '))}</small>` : ''}</span><span role="cell">${E(c.weight)}%</span><span role="cell">${E(score)}</span><span role="cell">${E(state)}</span></div>`;
+          }).join('');
+          const additional = foreign.map(f => {
+            const result = Store.bagrutBest(t.tz, [f.code]);
+            const partial = partialScore(f.code);
+            const value = result && result.kind === 'num' ? `ציון ${Util.fmt(result.num, 1)}` : result && result.exempt ? 'פטור' :
+              result && result.kind === 'pass' ? 'עבר' : result && result.kind === 'fail' ? (result.block ? 'חסום' : 'נכשל') :
+                result && result.incomplete ? (partial ? `ציון ${partial.label} ${Util.fmt(partial.value, 1)} (דיווח חלקי)` : 'דיווח חלקי') : 'רישום ללא ציון';
+            return `<li>${E(((rules.questionnaires || {})[f.code] || {}).name || s.name)} · <bdi dir="ltr">${E(f.code)}</bdi> · ${E(value)} · ${E(f.level)} יח״ל</li>`;
+          }).join('');
+          calculation = `<div class="bagrut-level-details"><strong>מחושב לפי מסלול ${E(choice.level)} יח״ל — ${E(explanation)}</strong>
+            <label>רמת יח״ל לחישוב <select class="inp" data-chg="bagrutSubjectLevel" data-tz="${E(t.tz)}" data-subject="${E(s.id)}" aria-label="${E(`רמת יח״ל: ${s.name}`)}">${option('', 'אוטומטי (לפי שאלונים וקבוצה)')}${Object.keys(def.levels).sort(natural).map(level => option(level, `${level} יח״ל`)).join('')}</select></label>
+            <div class="bagrut-level-table-wrap"><div class="bagrut-level-table" role="table" aria-label="רכיבי החישוב"><div role="row" class="bagrut-level-tr"><strong role="columnheader">רכיב</strong><strong role="columnheader">שאלון</strong><strong role="columnheader">משקל</strong><strong role="columnheader">ציון</strong><strong role="columnheader">סטטוס</strong></div>${components}</div></div>
+            ${additional ? `<div class="${foreign.some(f => !f.informational) ? 'bagrut-level-warning' : 'bagrut-level-info'}"><strong>שאלונים נוספים של החניך במקצוע שאינם נכללים במסלול זה</strong><ul>${additional}</ul>${foreign.every(f => f.informational) ? 'לידיעה בלבד — הרמה נקבעה ידנית.' : 'נדרשת החלטת רכזת.'}</div>` : ''}</div>`;
+        }
+        return subjectRow(s.id, s.name, s.comps, targetCell, status, notes, statusTip, extra, calculation);
       }).join('');
       const majors = ev.major.cands.filter(c => !c.coreId).map(c => {
         const def = rules.majors.find(m => m.id === c.id);
@@ -1337,6 +1381,7 @@
     if (chip === 'pinned') return loadPins().has(r.t.tz);
     if (chip === 'track12') return ev.tier === 5;
     if (chip === 'exception') return ev.manual;
+    if (chip === 'levelReview') return !!(ev.manualReview && ev.manualReview.foreignCodes.some(f => f.reason === 'other-level' && !f.informational));
     if (isUnknown(signal)) return chip === 'tier0';
     if (chip === 'risk') return ev.tier !== 5 && (this.tierBased(ev) ? ev.tier === 4 : ev.paceStatus === 'pace_lag');
     if (chip === 'completion') return ev.tier !== 5 && (this.tierBased(ev) ? ev.tier === 3 : ev.paceStatus === 'pace_warning');
@@ -1599,6 +1644,7 @@
         ${quick('all', 'gstat-ok', 'הכל')}
         ${quick('risk', 'gstat-bad', 'בסיכון')}
         ${quick('completion', 'gstat-amber', 'השלמה או החלטה')}
+        ${quick('levelReview', 'gstat-amber', 'נדרשת החלטת רכזת')}
         ${juniorGrade ? '' : quick('eligible', 'gstat-ok', 'זכאים')}
         ${quick('pinned', 'gstat-violet', 'במעקב צמוד')}
         ${paceRows.length ? quick('pace:on_track', 'gstat-ok', 'תקין לקצב') + quick('pace:not_started', 'gstat-violet', 'טרם החלו') : ''}
