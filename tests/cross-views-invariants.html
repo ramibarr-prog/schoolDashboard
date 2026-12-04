@@ -877,7 +877,7 @@ window.CloudSync = {
         same(overview.sheet.find(r => r.t.tz === T(1)).overall, 80, 'Overview excludes former score');
         check(!SadinView.earlyWarningRows(overview.list).some(r => [T(1), T(2), T(3)].includes(r.t.tz)), 'No historical-score early warning');
         app.state.profileTz = T(1);
-        app.state.profTab = 'events';
+        app.state.profile.sadinTab = 'events';
         app.renderTrainee360Panel();
         const body = $id('profBody');
         check(body.textContent.includes('ציונים מקבוצה קודמת (לא נכללים בממוצע)') && body.textContent.includes('[8101]') && body.textContent.includes('מורה ותיק'), 'Profile displays neutral previous group details');
@@ -887,6 +887,74 @@ window.CloudSync = {
         app.state.profileTz = T(3);
         app.renderTrainee360Panel();
         check($id('profBody').textContent.includes('ללא שיבוץ'), 'Unassigned event is labeled neutrally');
+      });
+      await part('360 sections and internal tabs remain stable', async () => {
+        resetConfig();
+        const group = 'אנגלית 4 יח"ל יב1 מורה [8101]';
+        world({
+          roster: [stu(1, 'יב', 'יב1'), stu(2, 'יב', 'יב1')],
+          bagrut: bagrutRows([...profile(T(1)), ...profile(T(2))]),
+          groups: groupRows([{ tz: T(1), grade: 'יב', cls: 'יב1', gid: group }]),
+          sadin: sadinRows([{ tz: T(1), ev: 'מבחן ראשון (10)', sc: 80, grp: group, dt: '01/10/2026' }])
+        });
+        const listeners = [], app = newApp(null, listeners);
+        app.bindSadinColResize = () => {};
+        app.bindEvents();
+        const delegate = listeners.find(({ type, fn }) => type === 'click' && fn.toString().includes("closest('[data-act]')"));
+        check(!!delegate, 'The app provides the delegated action handler');
+        if (!delegate) return;
+        const stage = $id('stage');
+        stage.addEventListener('click', delegate.fn);
+        try {
+          app.state.profileTz = T(1);
+          app.state.tab = 'profile';
+          app.renderTrainee360Panel();
+          const body = $id('profBody'), sheet = body.querySelector('.p360-sheet');
+          const sections = [...body.querySelectorAll('details.p360-sec')];
+          const source = $id('profile-more'), subject = body.querySelector('details.profile-360-details');
+          sections.forEach(el => { el.open = true; });
+          source.open = true; subject.open = true;
+          await tick();
+          check(app.state.profile.openSections['detail:source'] && app.state.profile.openSections[`detail:${subject.dataset.p360Detail}`],
+            'Nested open state is recorded in profile state');
+          same(source.querySelector('summary').textContent.trim(), 'נתוני מקור: שאלונים וקבוצות', 'Source section has the updated title');
+          same([...source.querySelectorAll('[role="tab"]')].map(el => el.dataset.sub), ['bagrut', 'groups'], 'Source has exactly the two relevant tabs');
+          const sadin = body.querySelector('[data-p360-sec="sadin"]');
+          check(sadin.querySelector('[data-sub="events"][role="tab"]').textContent.includes('ציר אירועי הערכה') &&
+            $id('profile-sadin-events').textContent.includes('מבחן ראשון') && !$id('profile-sadin-events').hidden &&
+            !source.textContent.includes('ציר אירועי הערכה'), 'Event timeline is visible in current grades and absent from source data');
+          check(sadin.querySelector('summary').textContent.includes('ממוצע 80'), 'Current grades summary remains in the section heading');
+
+          source.querySelector('[data-sub="groups"][role="tab"]').click();
+          check(body.querySelector('.p360-sheet') === sheet && source.open && sections.every(el => el.open) && subject.open,
+            'Clicking a source tab does not rerender or close any section');
+          check(!$id('profile-source-groups').hidden && $id('profile-source-bagrut').hidden &&
+            source.querySelector('[data-sub="groups"][role="tab"]').getAttribute('aria-selected') === 'true',
+            'The selected source tab alone is visible and marked selected');
+          sadin.querySelector('[data-sub="summary"][role="tab"]').click();
+          check(body.querySelector('.p360-sheet') === sheet && sadin.open && source.open &&
+            !$id('profile-sadin-summary').hidden && $id('profile-sadin-events').hidden &&
+            $id('profile-sadin-summary').textContent.includes('אנגלית'), 'Current grades switch to the subject summary without collapsing');
+          sadin.querySelector('[data-sub="events"][role="tab"]').click();
+          check(!$id('profile-sadin-events').hidden && $id('profile-sadin-summary').hidden && sadin.open,
+            'Switching back restores the event timeline without collapsing');
+
+          app.renderTrainee360Panel();
+          check([...body.querySelectorAll('details.p360-sec')].every(el => el.open) && $id('profile-more').open &&
+            body.querySelector(`details[data-p360-detail="${subject.dataset.p360Detail}"]`).open,
+            'A full rerender restores all main and nested sections');
+          $id('profile-more').open = false;
+          app.renderTrainee360Panel();
+          check(!$id('profile-more').open && body.querySelector('[data-p360-sec="bagrut"]').open,
+            'Closing a nested section is preserved even if rerender happens before the toggle event');
+          app.setProfile(T(2));
+          check([...body.querySelectorAll('details.p360-sec')].every(el => !el.open) && !$id('profile-more').open,
+            'Open sections do not leak to another student');
+          app.setProfile(T(1));
+          check([...body.querySelectorAll('details.p360-sec')].every(el => !el.open), 'Returning to a student starts with closed sections');
+        } finally {
+          stage.removeEventListener('click', delegate.fn);
+        }
       });
       await part('Intake quality groups foreign codes by student and excludes placement mismatches', async () => {
         resetConfig();
@@ -1636,7 +1704,8 @@ window.CloudSync = {
         app.renderSadinPanel(); probe('sadin');
         app.renderGroupsPanel(); probe('groups');
         app.state.profileTz = T(1);
-        for (const tab of ['bagrut', 'events', 'groups']) { app.state.profTab = tab; app.renderTrainee360Panel(); probe(`360/${tab}`); }
+        for (const tab of ['bagrut', 'groups']) { app.state.profTab = tab; app.renderTrainee360Panel(); probe(`360/${tab}`); }
+        app.state.profile.sadinTab = 'events'; app.renderTrainee360Panel(); probe('360/events');
         const originalAttempts = Store.attemptsOf;
         try {
           Store.attemptsOf = tz => {
@@ -1686,7 +1755,8 @@ window.CloudSync = {
         });
         const tokensA = ['ALPHA-A', A, 'TEACHER-A', 'EVENT-A', 'MOED-A', 'SUBJ-A', 'REASON-A', 'NOTE-A'];
         for (const tab of ['bagrut', 'events', 'groups']) {
-          app.state.profTab = tab;
+          app.state.profTab = tab === 'groups' ? 'groups' : 'bagrut';
+          app.state.profile.sadinTab = tab === 'events' ? 'events' : 'summary';
           app.setProfile(A);
           const first = snapshot();
           check(first.name.includes('ALPHA-A') && first.note === 'NOTE-A' && /מצב חריג פעיל/.test(first.openText), `${tab}: student A must show his own data`);

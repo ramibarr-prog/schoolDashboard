@@ -6,6 +6,29 @@
   const setText = (id, text) => { const el = $(id); if (el) el.textContent = text; };
   const setVal = (id, value) => { const el = $(id); if (el) el.value = value; };
   const passingScore = (score, subject) => SignalEngine.isPassingScore(score, { social: Util.norm(subject) === Util.norm('מעורבות חברתית') });
+  const detailKey = el => el.dataset.p360Sec ? `section:${el.dataset.p360Sec}` :
+    el.dataset.p360Detail ? `detail:${el.dataset.p360Detail}` :
+      el.dataset.trackingDetails ? `tracking:${el.dataset.trackingDetails}` : '';
+
+  function rememberProfileSections(state, body) {
+    const sheet = body && body.querySelector('[data-profile-tz]');
+    if (!sheet || sheet.dataset.profileTz !== state.profile.sectionsTz) return;
+    body.querySelectorAll('details').forEach(el => {
+      const key = detailKey(el);
+      if (key) state.profile.openSections[key] = el.open;
+    });
+  }
+
+  function selectProfileTab(scope, id) {
+    const body = $('profBody');
+    if (!body) return;
+    body.querySelectorAll(`[data-profile-tabs="${scope}"] [role="tab"]`).forEach(el => {
+      const selected = el.dataset.sub === id;
+      el.setAttribute('aria-selected', String(selected));
+      el.setAttribute('aria-pressed', String(selected));
+    });
+    body.querySelectorAll(`[data-profile-panel="${scope}"]`).forEach(el => { el.hidden = el.dataset.sub !== id; });
+  }
 
   function restoreProfileControls() {
     const body = $('profBody'), parent = $('profile-stable') || (body && body.parentElement);
@@ -92,8 +115,12 @@
 
   profTab(id) {
     this.state.profTab = id;
-    this.dirty.add('profile');
-    this.renderTab('profile');
+    selectProfileTab('source', id);
+  },
+
+  profileSadinTab(id) {
+    this.state.profile.sadinTab = id;
+    selectProfileTab('sadin', id);
   },
 
   profileSubjectUnits(tz, s, def) {
@@ -227,6 +254,14 @@
   },
 
   renderTrainee360Inner() {
+    const body = $('profBody');
+    rememberProfileSections(this.state, body);
+    if (body && this._profileDetailsHost !== body) {
+      this._profileDetailsHost = body;
+      body.addEventListener('toggle', e => {
+        if (body.contains(e.target) && e.target.matches('details')) rememberProfileSections(this.state, body);
+      }, true);
+    }
     restoreProfileControls();
     const list = this.profileList();
     const sel = $('profSelect');
@@ -243,6 +278,10 @@
     let idx = list.findIndex(t => t.tz === this.state.profileTz);
     if (idx < 0) idx = 0;
     const t = list[idx];
+    if (this.state.profile.sectionsTz !== t.tz) {
+      this.state.profile.sectionsTz = t.tz;
+      this.state.profile.openSections = {};
+    }
     return Config.withRulesForGrade(t.gradeKey, () => {
     this.state.profileTz = t.tz;
     const ev = this.getEval(t.tz), ex = Config.getException(t.tz), rules = Config.rules();
@@ -281,7 +320,7 @@
     const scoreText = (value, detail = '', compensated = false) => value == null ? '<span class="text-slate-400">—</span>' :
       `<span class="${compensated ? 'text-amber-700 font-semibold' : value < rules.passGrade ? 'score-alert' : 'text-slate-800 font-normal'}"${detail ? ` title="${E(detail)}"` : ''}>${E(Util.fmt(value, 0))}</span>`;
     const examProgress = (comps, subject) => comps.length ? `<span class="profile-360-exam-count">${comps.filter(c => !c.failed && !c.blocked && (c.state === 'pass' || c.state === 'num' && passingScore(c.reportedNum ?? c.num, subject))).length} מתוך ${comps.length}</span>` : '';
-    const details = (comps, reverse) => `<details class="profile-360-details"><summary aria-label="פתיחת פירוט שאלונים">⌄</summary><div class="profile-360-detail-content">${comps.length ? comps.map(c => {
+    const details = (comps, reverse, key) => `<details class="profile-360-details" data-p360-detail="${E(key)}"><summary aria-label="פתיחת פירוט שאלונים">⌄</summary><div class="profile-360-detail-content">${comps.length ? comps.map(c => {
       const value = c.state === 'num' ? Util.fmt(c.reportedNum ?? c.num, 0) : c.state === 'pass' ? 'עבר' : c.state === 'exempt' ? 'פטור' : c.failed || c.blocked ? 'לא עבר' : 'טרם דווח';
       const bad = c.failed || c.blocked || (c.state === 'num' && !passingScore(c.reportedNum ?? c.num, ''));
       return `<div><strong>שאלון ${E(c.code)}</strong>${c.alternative ? ' (חלופה)' : ''} · <span class="${bad ? 'score-alert' : ''}">${E(value)}</span>${c.internal == null ? '' : ` · ${c.internal ? 'פנימי' : 'חיצוני'}`}${c.weight ? ` ${E(c.weight)}%` : ''}${c.magenForecast ? ' · מגן משוער' : ''}</div>`;
@@ -298,7 +337,7 @@
       const final = s.exempt ? '<span class="text-amber-700 font-semibold">פטור</span>' : s.incomplete ? `<span class="profile-360-partial">${E(this.subjectDisplayCell(ev, s.id).text)} · נצברו</span>` : value != null ? scoreText(value, `${Util.fmt(value, 1)}${suffix}`, !!s.compApplied) : s.allPass ? 'עבר' : '—';
       return `<tr data-act="profileSubjectToggle"><td><strong>${E(s.name)}</strong>${subjectUnits ? ` <span class="text-slate-500">· ${E(subjectUnits)} יח׳</span>` : ''}</td>
         <td>${this.profileComponents(external, s.variableUnits)} ${examProgress(external, s.name)}</td><td>${this.profileComponents(internal, false)}</td>
-        <td>${final}</td><td>${status}</td><td>${details(s.comps, s.reverse)}</td></tr>`;
+        <td>${final}</td><td>${status}</td><td>${details(s.comps, s.reverse, `core:${s.id}`)}</td></tr>`;
     }).join('');
     const majors = ev.major.cands.filter(c => !c.coreId);
     const majorRows = majors.map(c => {
@@ -315,7 +354,7 @@
         return { code, state: best ? best.kind : 'missing', num: best && best.num, failed: best && best.kind === 'fail', blocked: best && best.block, weight: def.weights && def.weights[code], alternative: def.codeMode === 'any' };
       });
       return `<tr data-act="profileSubjectToggle"><td><strong>${E(c.name)}</strong>${units ? ` <span class="text-slate-500">· ${E(units.units)} יח׳</span>` : ''}</td>
-        <td title="${E(codes.length ? `שאלונים: ${codes.join(', ')}` : '')}">${c.bagrut != null ? scoreText(c.bagrut) : c.exempt ? 'פטור' : c.bagrutPass ? 'עבר' : '—'}</td><td class="text-slate-400">—</td><td>${c.exempt ? '<span class="text-amber-700 font-semibold">פטור</span>' : value != null ? `${scoreText(value, detail)}${!c.complete ? ' · ציון חלקי' : ''}` : c.bagrutPass ? `<span title="${E(detail)}">עבר</span>` : '—'}</td><td>${status}</td><td>${details(comps)}</td></tr>`;
+        <td title="${E(codes.length ? `שאלונים: ${codes.join(', ')}` : '')}">${c.bagrut != null ? scoreText(c.bagrut) : c.exempt ? 'פטור' : c.bagrutPass ? 'עבר' : '—'}</td><td class="text-slate-400">—</td><td>${c.exempt ? '<span class="text-amber-700 font-semibold">פטור</span>' : value != null ? `${scoreText(value, detail)}${!c.complete ? ' · ציון חלקי' : ''}` : c.bagrutPass ? `<span title="${E(detail)}">עבר</span>` : '—'}</td><td>${status}</td><td>${details(comps, null, `major:${c.id}`)}</td></tr>`;
     });
     const missingMajor = !breakdown.isTrack12 && !bagrutUnknown && (signal.prereqs.hasGroups || ev.mode === 'full' && !ev.adaptive) && ev.blockers.some(b => b.k === 'major-none') ? '<tr><td colspan="6" class="score-alert">ללא מגמה — חסר מקצוע מורחב 5 יח"ל</td></tr>' : '';
     const g2 = missingMajor + majorRows.join('') || `<tr><td colspan="6" class="text-slate-500">${ev.major.chosen && ev.major.chosen.coreId ? 'מקצוע מורחב נכלל במקצועות הליבה' : 'לא נמצאה מגמת בחירה'}</td></tr>`;
@@ -369,9 +408,10 @@
     }).join('');
 
     const emptyRow = (cols, text) => `<tr><td colspan="${cols}" class="text-slate-400">${text}</td></tr>`;
-    const PROFILE_TABS = [['bagrut', 'שאלוני בגרות'], ['events', 'ציר אירועי הערכה'], ['groups', 'קבוצות לימוד ומורים']];
-    const counts = { bagrut: Store.attemptsOf(t.tz).length, events: events.length, groups: Store.groupsOf(t.tz).length };
+    const PROFILE_TABS = [['bagrut', 'שאלוני בגרות'], ['groups', 'קבוצות לימוד ומורים']];
+    const counts = { bagrut: Store.attemptsOf(t.tz).length, groups: Store.groupsOf(t.tz).length };
     const profTab = this.state.profTab && PROFILE_TABS.some(x => x[0] === this.state.profTab) ? this.state.profTab : 'bagrut';
+    const sadinTab = this.state.profile.sadinTab === 'summary' ? 'summary' : 'events';
     const tabTables = {
       bagrut: `<table class="grid w-full"><thead><tr><th class="text-right">סמל</th><th class="text-right">שאלון</th><th class="text-right">מקצוע</th><th class="text-right">הגשה</th><th class="text-right">בחינה</th><th class="text-right">סופי</th><th class="text-right">מועד</th><th class="text-right">סטטוס</th></tr></thead><tbody>${attRows || emptyRow(8, 'אין ציוני בגרות')}</tbody></table>`,
       events: `<table class="grid w-full"><thead><tr><th class="text-right">תאריך</th><th class="text-right">מקצוע</th><th class="text-right">אירוע</th><th class="text-right">משקל</th><th class="text-right">ציון</th></tr></thead><tbody>${eventsRows || emptyRow(5, 'אין אירועים')}</tbody></table>`,
@@ -448,7 +488,7 @@
     const internalTone = !breakdown.isTrack12 && breakdown.internalCount > 0 ? 'is-warn' : '';
 
     setHtml('profBody', `
-      <div class="p360-sheet">
+      <div class="p360-sheet" data-profile-tz="${E(t.tz)}">
         <div class="accom-profile-tabs" role="tablist" aria-label="תצוגת כרטיס חניך">
           <button type="button" class="chip" role="tab" data-act="profileSection" data-section="overview" aria-selected="${this.state.profileSection !== 'accommodations'}">סקירה</button>
           <button type="button" class="chip" role="tab" data-act="profileSection" data-section="accommodations" aria-selected="${this.state.profileSection === 'accommodations'}">התאמות${typeof Accommodations !== 'undefined' && Accommodations.forTrainee(t.tz).length ? ` (${Accommodations.forTrainee(t.tz).length})` : ''}</button>
@@ -459,18 +499,18 @@
           <details class="p360-sec" data-p360-sec="bagrut">
             <summary><div class="p360-sec-head"><strong>זכאות לבגרות</strong><span class="p360-sec-sub ${bagrutTone}">${E(bagrutSummary)}</span></div><span class="p360-chevron" aria-hidden="true">⌄</span></summary>
             <div class="p360-sec-body">
-              <div class="p360-focus"><h3 class="p360-subhead">מיקוד פדגוגי ויעדים לחניך</h3>${paceLine}${focusHtml}${remainingFocus.length ? `<details><summary class="profile-360-more">עוד ${remainingFocus.length} פעולות</summary>${actionList(remainingFocus)}</details>` : ''}${bagrutUnknown || breakdown.isTrack12 ? '' : this.advisoryHtml(ev)}</div>
+              <div class="p360-focus"><h3 class="p360-subhead">מיקוד פדגוגי ויעדים לחניך</h3>${paceLine}${focusHtml}${remainingFocus.length ? `<details data-p360-detail="focus"><summary class="profile-360-more">עוד ${remainingFocus.length} פעולות</summary>${actionList(remainingFocus)}</details>` : ''}${bagrutUnknown || breakdown.isTrack12 ? '' : this.advisoryHtml(ev)}</div>
               <section id="profile-academic" class="profile-360-academic">
                 <div class="tbl-wrap"><table class="grid w-full" aria-label="מקצועות בגרות — ליבה ומגמות"><thead><tr><th>מקצוע ויח״ל</th><th>בחינה חיצונית</th><th>הערכה פנימית</th><th>סופי / מצטבר</th><th>סטטוס</th><th>פירוט</th></tr></thead><tbody>
                   <tr class="room-divider"><td colspan="6">מקצועות ליבה (שער 1)</td></tr>${g1 || '<tr><td colspan="6" class="text-slate-500">אין מקצועות פעילים</td></tr>'}
                   <tr class="room-divider"><td colspan="6">מגמות ומקצועות בחירה (שער 2)</td></tr>${g2}
                 </tbody></table></div>
               </section>
-              <details id="profile-more" class="p360-sub-details">
-                <summary class="profile-360-more">נתוני מקור: שאלונים, אירועים וקבוצות</summary>
-                <div class="flex flex-wrap gap-2 my-2" role="tablist" aria-label="נתוני חניך">${PROFILE_TABS.map(([id, label]) => `
-                  <button type="button" role="tab" class="chip" data-act="profTab" data-sub="${id}" aria-selected="${profTab === id}" aria-pressed="${profTab === id}">${label} (${counts[id]})</button>`).join('')}</div>
-                <div class="tbl-wrap">${tabTables[profTab]}</div>
+              <details id="profile-more" class="p360-sub-details" data-p360-detail="source">
+                <summary class="profile-360-more">נתוני מקור: שאלונים וקבוצות</summary>
+                <div class="flex flex-wrap gap-2 my-2" role="tablist" aria-label="נתוני חניך" data-profile-tabs="source">${PROFILE_TABS.map(([id, label]) => `
+                  <button type="button" role="tab" class="chip" data-act="profTab" data-sub="${id}" aria-controls="profile-source-${id}" aria-selected="${profTab === id}" aria-pressed="${profTab === id}">${label} (${counts[id]})</button>`).join('')}</div>
+                ${PROFILE_TABS.map(([id]) => `<div id="profile-source-${id}" role="tabpanel" data-profile-panel="source" data-sub="${id}" ${profTab === id ? '' : 'hidden'}><div class="tbl-wrap">${tabTables[id]}</div></div>`).join('')}
               </details>
             </div>
           </details>
@@ -485,9 +525,15 @@
           <details class="p360-sec" data-p360-sec="sadin">
             <summary><div class="p360-sec-head"><strong>ציונים שוטפים</strong><span class="p360-sec-sub ${sadinTone}">${E(sadinSummary)}</span></div><span class="p360-chevron" aria-hidden="true">⌄</span></summary>
             <div class="p360-sec-body">
-              ${!signal.prereqs.hasSadin ? `<p class="text-slate-500 text-xs">${UI.signalBadge('sadin.unknown')}</p>` :
-                `<div class="tbl-wrap"><table class="grid w-full" aria-label="ציונים שוטפים לחניך"><thead><tr><th>מקצוע</th><th>קבוצה ומורה</th><th>ציון שוטף</th><th>הוחמצו</th></tr></thead><tbody>${sadinRows || emptyRow(4, 'אין ציונים שוטפים להצגה')}</tbody></table></div>`}
-              ${inactiveRows ? `<div class="text-slate-500 text-xs mt-2"><strong>ציונים מקבוצה קודמת (לא נכללים בממוצע)</strong><ul class="mt-1 space-y-1">${inactiveRows}</ul></div>` : ''}
+              ${!signal.prereqs.hasSadin ? `<p class="text-slate-500 text-xs">${UI.signalBadge('sadin.unknown')}</p>` : ''}
+              <div class="flex flex-wrap gap-2" role="tablist" aria-label="תצוגת ציונים שוטפים" data-profile-tabs="sadin">${[['events', `ציר אירועי הערכה (${events.length})`], ['summary', 'סיכום לפי מקצוע וקבוצה']].map(([id, label]) => `
+                <button type="button" role="tab" class="chip" data-act="profileSadinTab" data-sub="${id}" aria-controls="profile-sadin-${id}" aria-selected="${sadinTab === id}" aria-pressed="${sadinTab === id}">${label}</button>`).join('')}</div>
+              <div id="profile-sadin-events" role="tabpanel" data-profile-panel="sadin" data-sub="events" ${sadinTab === 'events' ? '' : 'hidden'}><div class="tbl-wrap">${tabTables.events}</div></div>
+              <div id="profile-sadin-summary" role="tabpanel" data-profile-panel="sadin" data-sub="summary" ${sadinTab === 'summary' ? '' : 'hidden'}>
+                ${!signal.prereqs.hasSadin ? '' :
+                  `<div class="tbl-wrap"><table class="grid w-full" aria-label="ציונים שוטפים לחניך"><thead><tr><th>מקצוע</th><th>קבוצה ומורה</th><th>ציון שוטף</th><th>הוחמצו</th></tr></thead><tbody>${sadinRows || emptyRow(4, 'אין ציונים שוטפים להצגה')}</tbody></table></div>`}
+                ${inactiveRows ? `<div class="text-slate-500 text-xs mt-2"><strong>ציונים מקבוצה קודמת (לא נכללים בממוצע)</strong><ul class="mt-1 space-y-1">${inactiveRows}</ul></div>` : ''}
+              </div>
             </div>
           </details>
           <details class="p360-sec" data-p360-sec="internals">
@@ -505,6 +551,10 @@
         </div>
         <div ${this.state.profileSection !== 'accommodations' ? 'hidden' : ''}>${typeof AccommodationsView !== 'undefined' ? AccommodationsView.profileMarkup(t) : ''}</div>
       </div>`);
+    if (body) body.querySelectorAll('details').forEach(el => {
+      const key = detailKey(el);
+      if (key && this.state.profile.openSections[key]) el.open = true;
+    });
     const kpiSlot = $('profile-kpi-slot'), noteSlot = $('profile-note-slot');
     if (kpiSlot && $('profKpis')) kpiSlot.appendChild($('profKpis'));
     if (noteSlot && $('excNote')) noteSlot.appendChild($('excNote'));

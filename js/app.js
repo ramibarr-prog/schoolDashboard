@@ -59,6 +59,7 @@ const App = {
     sadinColWidths: {},
     sadin: { subject: 'all', teacher: 'all', view: 'sheet', mode: 'early', strip: 'all', alertBy: 'teacher', initials: false, weakLens: 'classes', weakClassKey: '', weakSubjectKey: '', weakGroupKey: null, weakSubjectKind: 'all', weakStudentFilter: 'all', weakStudentTz: null },
     profileTz: null,
+    profile: { sectionsTz: null, openSections: {}, sadinTab: 'events' },
     selectedSearchTz: null,
     /* חניך שחלונית "מפת שיבוצים" הצפה פתוחה עבורו במסך שיבוצים לתיקון (null = סגורה) */
     studentMapTz: null,
@@ -2059,6 +2060,7 @@ const App = {
     excModalSave(el) { this.saveProfileException(el); },
     excModalClear(el) { this.clearProfileException(el); },
     profTab(el) { this.profTab(el.dataset.sub); },
+    profileSadinTab(el) { ProfileView.profileSadinTab.call(this, el.dataset.sub); },
     rulesTab(...args) { return RulesView.rulesTab.apply(this, args); },
     cohortEdit(...args) { return RulesView.cohortEdit.apply(this, args); },
     cohortCopy(...args) { return RulesView.cohortCopy.apply(this, args); },
