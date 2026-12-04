@@ -102,6 +102,19 @@
 .aip-status.aip-warning { color: #8d491f; }
 .aip-session { margin-top: auto; font-size: .73rem; line-height: 1.6; color: #5f7068; }
 .aip-session summary { cursor: pointer; }
+.import-ai-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.import-card, .import-ai-card { min-width: 0; }
+.import-card { display: flex; flex-direction: column; gap: .75rem; }
+.import-freshness { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; font-size: .75rem; color: #5f7068; }
+.import-freshness span { padding: .4rem; border-radius: .5rem; background: #f0f4ed; }
+.import-drop { display: flex; flex-direction: column; align-items: center; gap: .5rem; padding: 1.5rem; border: 2px dashed #9bb9a0; border-radius: 16px; background: #f0f4ed; text-align: center; }
+.import-drop.over { background: #deebdc; border-color: #355747; }
+.import-drop small { color: #5f7068; }
+.import-summary-list { display: grid; gap: .5rem; margin: .5rem 0; }
+.import-summary-item { padding: .5rem; background: #f8faf8; border-radius: .5rem; overflow-wrap: anywhere; font-size: .8rem; }
+.import-summary-item select { max-width: 100%; }
+.import-ai-card .aip-grid { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 959px) { .import-ai-layout { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 959px) { .aip-grid { grid-template-columns: minmax(0, 1fr); } }
 body.sadin-active.sadin-weak-active #localControls { display: none; }
 .sd-sadin-legacy { display: none !important; }

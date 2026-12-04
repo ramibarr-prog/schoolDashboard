@@ -127,6 +127,44 @@ window.fetch = (url, options) => {
     assert((await CloudSync.open(remote.payload)).studentMeta[tz].note === 'Local note', 'Encrypted round trip');
     passed.push('Authenticated POST pull/push; aes2 round trip and persisted server revision');
 
+    {
+      const savedSync = CloudSync._syncCloud, savedMain = { ...CloudSync._engine.main };
+      const savedMeta = { ...CloudSync._meta }, savedRevision = CloudSync._revision;
+      const visibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+      let release, started = false, syncs = 0;
+      const gate = new Promise(resolve => { release = resolve; });
+      const pending = CloudSync._enqueue(async () => { started = true; await gate; });
+      await Promise.resolve();
+      const beginning = CloudSync.beginBatch();
+      try {
+        assert(started && CloudSync._batchActive, 'Batch did not wait for the in-flight cloud queue');
+        release(); await pending; await beginning;
+        CloudSync._syncCloud = async () => {
+          syncs++;
+          assert(CloudSync._engine.main.dirty, 'Batch lost its dirty generation');
+          return 'saved';
+        };
+        CloudSync.markDirty();
+        CloudSync.markDirty();
+        assert(CloudSync._engine.main.dirty && !CloudSync._timer && !CloudSync._maxTimer, 'Batch scheduled an early push');
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+        document.dispatchEvent(new Event('visibilitychange'));
+        assert(await CloudSync.pushCloudState({ auto: true }) === 'deferred' &&
+          await CloudSync.checkCloudMeta() === 'deferred', 'Background sync was not deferred');
+        await rejects(() => CloudSync.pullCloudState(), 'בזמן קליטת');
+        assert(syncs === 0, 'Cloud sync started before batch finished');
+        await CloudSync.endBatch();
+        assert(syncs === 1 && !CloudSync._batchActive, 'Batch did not request exactly one final sync');
+      } finally {
+        release(); CloudSync._batchActive = false; CloudSync._clearPushTimers();
+        CloudSync._syncCloud = savedSync; Object.assign(CloudSync._engine.main, savedMain);
+        CloudSync._meta = savedMeta; CloudSync._revision = savedRevision;
+        if (visibility) Object.defineProperty(document, 'visibilityState', visibility);
+        else delete document.visibilityState;
+      }
+      passed.push('Batch drains in-flight sync, preserves dirty changes and defers visibility push until one final sync');
+    }
+
     const unsentNote = document.createElement('input');
     unsentNote.dataset.trackingInput = 'test';
     document.body.appendChild(unsentNote);

@@ -2034,7 +2034,7 @@
         ? Util.GRADE_KEYS.filter(g => sadinGrades.has(g)).map(g =>
           `<button type="button" class="btn btn-ghost btn-sm w-full justify-between" data-act="clearSadinGrade" data-grade="${E(g)}" title="הסרת שורות סדין של שכבה ${E(Util.gl(g))}">הסרת שכבה ${E(Util.gl(g))} (${sadinGrades.get(g).size}) ×</button>`).join('')
         : '';
-      return `<section class="card p-4 sd-source-card" data-drop="${E(key)}">
+      return `<section class="card p-4 sd-source-card">
         <div class="flex items-center justify-between gap-2"><h3 class="font-semibold">${E(DATASETS[key].title)}</h3>
           <details class="sd-kebab"><summary class="btn btn-ghost btn-sm" aria-label="${E(`פעולות ${DATASETS[key].title}`)}">⋯</summary>
             <div class="sd-kebab-menu">
@@ -2047,7 +2047,6 @@
         <div data-fresh-bar="${key}" role="status"></div>
         <div class="text-xs text-slate-500">${loaded ? `${Config.getRows(key).length} שורות · ${files} קבצים` : 'טרם נטענו נתונים'}</div>
         <div class="flex flex-wrap gap-1">${this.coverageHtml(key)}</div>
-        <button type="button" class="btn btn-primary w-full sd-source-upload" data-upload="${E(key)}">טעינת קובץ</button>
       </section>`;
     };
     setHtml('dataTools', Object.keys(DATASETS).map(card).join(''));

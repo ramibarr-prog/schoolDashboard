@@ -491,6 +491,21 @@ const CloudSync = {
   },
   hasUnpublished() { return !!this.meta().dirty; },
 
+  async beginBatch() {
+    if (this._batchActive) throw new Error('כבר מתבצעת קליטת אצווה');
+    this._batchActive = true;
+    this._clearPushTimers();
+    this._clearRetry();
+    await this._queue;
+  },
+  async endBatch() {
+    if (!this._batchActive) throw new Error('אין אצוות קליטה פעילה');
+    this._batchActive = false;
+    if (!this.hasUnpublished()) return 'current';
+    if (!this.configured() || this._wiping || this._failure?.fatal) return 'deferred';
+    return this.pushCloudState({ auto: true });
+  },
+
   markDirty({ tracking = false } = {}) {
     if (this._suppress) return;
     this._revision++;
@@ -500,7 +515,7 @@ const CloudSync = {
     this._schedulePush();
   },
   _schedulePush() {
-    if (!this._suppress && !this._wiping && this.configured() && this.hasUnpublished() &&
+    if (!this._batchActive && !this._suppress && !this._wiping && this.configured() && this.hasUnpublished() &&
         !this._retryTimer && !this._failure?.fatal && !this._offline &&
         (this.status.kind !== 'conflict' || this._engine.tracking.dirty)) {
       clearTimeout(this._timer);
@@ -548,6 +563,7 @@ const CloudSync = {
     return 'kept-local';
   },
   async checkCloudMeta() {
+    if (this._batchActive) return 'deferred';
     if (this._failure?.fatal) return;
     return this._enqueue(async () => {
       await this._migrationReady;
@@ -1046,6 +1062,10 @@ const CloudSync = {
   },
 
   pushCloudState(opts = {}) {
+    if (this._batchActive) {
+      if (opts.auto) return Promise.resolve('deferred');
+      return Promise.reject(new Error('הסנכרון יוכל להתבצע לאחר סיום קליטת האצווה'));
+    }
     return this._enqueue(async () => {
       await Config.ready;
       if (opts.auto && (!this.configured() || !this.hasUnpublished())) return 'current';
@@ -1053,6 +1073,7 @@ const CloudSync = {
     });
   },
   pullCloudState(opts = {}) {
+    if (this._batchActive) return Promise.reject(new Error('לא ניתן לטעון מהענן בזמן קליטת אצווה'));
     return this._enqueue(async () => {
       await Config.ready;
       return this._syncCloud({ choice: opts.force ? 'remote' : undefined });
@@ -1137,7 +1158,10 @@ const CloudSync = {
     if (!result || result.proto !== 2 || (!result.ok && !result.conflict))
       throw new Error('שליחת המעקב ביציאה לא אושרה');
   },
-  importBackup(text) { return this._enqueue(() => this._importBackup(text)); },
+  importBackup(text) {
+    if (this._batchActive) return Promise.reject(new Error('לא ניתן לשחזר גיבוי בזמן קליטת אצווה'));
+    return this._enqueue(() => this._importBackup(text));
+  },
   async _importBackup(text) {
     await Config.ready;
     let s;

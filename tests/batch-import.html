@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Batch import tests</title>
+<pre id="results">Running...</pre>
+<div id="batchSummary"></div>
+<div id="mappingModal" class="hidden">
+  <h2 id="mappingTitle"></h2>
+  <div id="mappingError"></div><div id="mappingFields"></div><div id="mappingPreview"></div>
+  <button id="mappingConfirm">Confirm</button><button id="mappingCancel">Cancel</button><button id="mappingClose">Close</button>
+</div>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/parser.js"></script>
+<script src="../js/groupAnalyzer.js"></script>
+<script src="../js/importQuarantine.js"></script>
+<script src="../js/app.js"></script>
+<script>
+App.init = () => {};
+(async () => {
+  const output = document.getElementById('results'), passed = [];
+  const assert = (condition, message) => { if (!condition) throw new Error(message); };
+  const file = (name, rows) => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), 'נתונים');
+    const bytes = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+    return { name, arrayBuffer: async () => bytes };
+  };
+  const waitFor = async predicate => {
+    const deadline = Date.now() + 5000;
+    while (!predicate()) {
+      assert(Date.now() < deadline, 'Timed out waiting for mapping');
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+  };
+  try {
+    await Config.ready;
+    Config.data = Config.defaults();
+    Config._cache = {};
+    Config._ignoredCache = new Set();
+    Config._write = () => ({ ok: true });
+    Config._storePut = async () => ({ ok: true });
+    Config._storeDelete = async () => {};
+    App.requireEdit = () => true;
+    App.toast = () => {};
+    let begins = 0, ends = 0, refreshes = 0;
+    App.cloudService = () => ({
+      beginBatch: async () => { begins++; },
+      endBatch: async () => { ends++; }
+    });
+    App.afterDataChange = () => { refreshes++; Store.refresh(); };
+    assert(Config.setRoster([{ tz: '123', firstName: 'פרטי', lastName: 'משפחה', grade: 'יא', homeroom: 'יא2' }], 'old.xlsx').ok,
+      'Could not set up previous roster');
+    assert(Config.setRosterOverride('123', { grade: 'יא', homeroom: 'יא4' }).ok, 'Could not set up override');
+    App.confirmRosterImport = async () => 'replace';
+    const roster = file('roster.xlsx', [
+      ['שכבה יא'], [], ['מספר', 'ת.ז', 'שם משפחה', 'שם פרטי', 'כיתה', 'מקבילה', 'שם כיתה'],
+      [1, '123', 'משפחה', 'פרטי', 'יא', 3, 'מדעים']
+    ]);
+    const groups = file('groups.xlsx', [['ת.ז', 'שכבה', 'מספר קבוצה'], ['123', 'יא', '1042']]);
+    const grades = file('grades.xlsx', [['ת.ז', 'שכבה', 'אירוע', 'ציון', 'שיוך'], ['123', 'יא', 'מבחן', 80, 'מתמטיקה [1042]']]);
+    const bagrut = file('bagrut.xlsx', [['ת.ז', 'סמל שאלון', 'ציון סופי'], ['123', '8283', 85]]);
+    const unknown = file('unknown.xlsx', [['לא מוכר', 'ערך'], ['בדיקה', 1]]);
+    await App.prepareBatch([bagrut, grades, unknown, groups, roster]);
+    assert(App._batchItems.map(item => item.type).join(',') === 'bagrut,grades,unknown,groups,roster', 'File detection failed');
+    const running = App.startBatch();
+    await waitFor(() => !document.getElementById('mappingModal').classList.contains('hidden'));
+    assert(document.getElementById('mappingTitle').textContent.includes('grades.xlsx'), 'Mapping dialog lost the file name');
+    assert(Config.getRosterEntry() && Config.getRows('groupsData').length === 1 && !Config.getDataset('bagrutData'),
+      'Roster and groups were not imported before current grades');
+    document.querySelector('[data-map="group"]').value = 'שיוך';
+    document.getElementById('mappingConfirm').click();
+    await running;
+    assert(Config.getRows('sadinData').length === 1 && Config.getRows('bagrutData').length === 1, 'Secondary datasets were not imported');
+    assert(Config.rosterMap().get(Util.normId('123')).homeroom === 'יא4' && Store.trainees.get(Util.normId('123')).classKey === 'יא4',
+      'Roster override was lost during batch import');
+    assert(App._batchItems.find(item => item.file === unknown).status === 'דולג', 'Unknown file was not skipped');
+    assert(begins === 1 && ends === 1 && refreshes === 1, 'Batch did not finish with one refresh and one sync');
+    assert(ImportQuarantine.latestImport().fileType === 'bagrutData', 'Quarantine did not run in batch order');
+    passed.push('Real mixed import preserves ordering, mapping, quarantine and one final refresh/sync');
+
+    await App.prepareBatch([groups, file('groups2.xlsx', [['ת.ז', 'שכבה', 'מספר קבוצה'], ['123', 'יא', '1043']])]);
+    let warning = '';
+    App.confirmAction = message => { warning = message; return false; };
+    await App.startBatch();
+    assert(warning.includes('groups.xlsx') && warning.includes('groups2.xlsx') && begins === 1, 'Duplicate layer was not confirmed before writes');
+    passed.push('Overlapping files warn before any writes');
+
+    await App.prepareBatch([groups, roster]);
+    assert(!App._batchFinished && document.querySelector('[data-act="startBatch"]'), 'A second batch cannot be started');
+    App.confirmRosterImport = async () => null;
+    App.confirmAction = () => false;
+    await App.startBatch();
+    assert(App._batchItems.find(item => item.file === groups).status.includes('בוטל') && begins === 2 && ends === 2 && refreshes === 2,
+      'Cancelled roster did not stop remaining files and finalize the batch');
+    passed.push('Cancelled roster stops dependent imports and still finalizes');
+
+    await App.prepareBatch([groups, roster]);
+    App.confirmAction = () => true;
+    await App.startBatch();
+    assert(App._batchItems.find(item => item.file === groups).status === 'נקלט בהצלחה' &&
+      begins === 3 && ends === 3 && refreshes === 3, 'Continuing after a cancelled roster failed');
+    passed.push('Cancelled roster can continue against the existing roster');
+
+    const broken = { name: 'broken.xlsx', arrayBuffer: async () => { throw new Error('test read failure'); } };
+    await App.prepareBatch([bagrut, broken]);
+    App._batchItems.find(item => item.file === broken).type = 'groups';
+    await App.startBatch();
+    assert(App._batchItems.find(item => item.file === broken).status.includes('test read failure') &&
+      App._batchItems.find(item => item.file === bagrut).status === 'נקלט בהצלחה' &&
+      begins === 4 && ends === 4 && refreshes === 4, 'A failed file prevented partial batch finalization');
+    passed.push('A failed file is reported while remaining files and final sync continue');
+    output.textContent = passed.map(name => 'PASS ' + name).join('\n');
+    document.title = 'PASS - Batch import tests';
+  } catch (error) {
+    output.textContent = passed.map(name => 'PASS ' + name).join('\n') + '\nFAIL ' + error.stack;
+    document.title = 'FAIL - Batch import tests';
+    console.error(error);
+  }
+})();
+</script>
+</html>

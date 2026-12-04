@@ -26,6 +26,8 @@ const DATASETS = {
   sadinData: { type: 'sadin', panel: 'sadin', title: 'ציונים שוטפים' }
 };
 const PANEL_KEY = { bagrut: 'bagrutData', groups: 'groupsData', sadin: 'sadinData', roster: 'masterRoster' };
+const BATCH_TYPES = { roster: 'מצבת', groups: 'קבוצות לימוד', grades: 'ציונים שוטפים', bagrut: 'בגרות' };
+const BATCH_KEYS = { roster: 'masterRoster', groups: 'groupsData', grades: 'sadinData', bagrut: 'bagrutData' };
 const WA_URL_MAX = 2000;
 const MAIL_URL_MAX = 1900;
 
@@ -331,6 +333,7 @@ const App = {
       if (this.state.tab === 'accommodations' || this.state.tab === 'profile') this.renderTab(this.state.tab);
     });
     window.addEventListener('sd:cloud-rebased', () => {
+      if (this._batchRunning) return;
       TrackingView.preserve($('mainContent'), () => this.afterDataChange());
     });
     window.addEventListener('sd:cloud-work', () => {
@@ -972,6 +975,7 @@ const App = {
    * כך שקובץ של שכבה אחת אינו מוחק את שאר השכבות; הרינדור מחדש מתבצע פעם אחת בסוף.
    */
   async handleFiles(key, files, opts = {}) {
+    if (key === 'batch') return this.prepareBatch(files);
     const list = [...(files || [])].filter(Boolean);
     if (!list.length || this.busy) return;
     if (!this.requireEdit()) return;
@@ -996,6 +1000,128 @@ const App = {
       console.error(err);
       this.toast(err.message || 'שגיאה בקריאת הקובץ', 'error');
     } finally { this.busy = false; }
+  },
+
+  async prepareBatch(files) {
+    const list = [...(files || [])].filter(Boolean);
+    if (!list.length || this.busy || !this.requireEdit()) return;
+    this.busy = true;
+    this._batchItems = [];
+    this._batchFinished = false;
+    setText('batchSummary', 'מזהים את הקבצים…');
+    try {
+      for (const file of list) {
+        let detection;
+        try {
+          detection = Parser.detectFileType(Parser.readWorkbook(await file.arrayBuffer(), file.name));
+        } catch (error) {
+          console.error('batch detection', error);
+          detection = { type: 'unknown', confidence: 0, grades: [], gradesComplete: false, reason: `לא ניתן לקרוא את הקובץ: ${error.message}` };
+        }
+        this._batchItems.push({ file, ...detection, status: '' });
+      }
+    } finally {
+      this.busy = false;
+      this.renderBatchSummary();
+    }
+  },
+
+  renderBatchSummary() {
+    const items = this._batchItems || [];
+    if (!items.length) { setHtml('batchSummary', ''); return; }
+    const options = [['skip', 'דילוג'], ...Object.entries(BATCH_TYPES)];
+    setHtml('batchSummary', `<h4 class="font-semibold text-sm">סיכום קבצים</h4>
+      <div class="import-summary-list">${items.map((item, index) => `<div class="import-summary-item">
+        <strong>${E(item.file.name)}</strong> · ${E(BATCH_TYPES[item.type] || (item.type === 'skip' ? 'דילוג' : 'לא זוהה'))}
+        · ${item.grades.length ? item.grades.map(g => E(Util.gl(g))).join(', ') : 'שכבה לא זוהתה'}
+        ${item.status ? `<div>${E(item.status)}</div>` : `<div class="text-slate-500">${E(item.reason)}</div>`}
+        ${item.confidence === 0 && !this._batchFinished ? `<label>סוג הקובץ:
+          <select class="inp" data-batch-type="${index}" ${this.busy ? 'disabled' : ''}>
+            ${options.map(([value, label]) => `<option value="${value}" ${item.type === value || (item.type === 'unknown' && value === 'skip') ? 'selected' : ''}>${E(label)}</option>`).join('')}
+          </select></label>` : ''}
+      </div>`).join('')}</div>
+      ${!this._batchFinished ? `<button type="button" class="btn btn-primary" data-act="startBatch" ${this.busy ? 'disabled' : ''}>התחלת קליטה</button>` : ''}`);
+  },
+
+  batchOverlapWarnings(items) {
+    const warnings = [];
+    for (let i = 0; i < items.length; i++) {
+      for (let j = i + 1; j < items.length; j++) {
+        const a = items[i], b = items[j];
+        if (a.type !== b.type || !BATCH_TYPES[a.type]) continue;
+        const shared = a.grades.filter(grade => b.grades.includes(grade));
+        if (shared.length || !a.grades.length || !b.grades.length || !a.gradesComplete || !b.gradesComplete ||
+            Config.getMapping(a.type)) {
+          warnings.push(`${a.file.name} / ${b.file.name}: ${BATCH_TYPES[a.type]}, ${shared.length ? shared.map(Util.gl).join(', ') : 'ייתכן שהשכבות חופפות'}`);
+        }
+      }
+    }
+    return warnings;
+  },
+
+  async startBatch() {
+    if (this.busy || !this.requireEdit()) return;
+    const items = Parser.sortImportBatch(this._batchItems || []);
+    const active = items.filter(item => BATCH_KEYS[item.type]);
+    if (!active.length) { this.toast('לא נבחרו קבצים לקליטה', 'warn'); return; }
+    const warnings = this.batchOverlapWarnings(active);
+    if (active.filter(item => item.type === 'roster').length > 1)
+      warnings.push('יש כמה קובצי מצבת: בהחלפה מלאה, מצבת מאוחרת תחליף מצבת קודמת.');
+    if (warnings.length && !this.confirmAction(`קבצים באצווה עלולים לדרוס נתונים קודמים:\n${warnings.join('\n')}\n\nלהמשיך?`)) return;
+    this.busy = true;
+    this._batchRunning = true;
+    this._batchFinished = false;
+    items.filter(item => !BATCH_KEYS[item.type]).forEach(item => { item.status = 'דולג'; });
+    this.renderBatchSummary();
+    let begun = false;
+    try {
+      await this.cloudService().beginBatch();
+      begun = true;
+      for (let i = 0; i < active.length; i++) {
+        const item = active[i], key = BATCH_KEYS[item.type];
+        item.status = 'בקליטה…';
+        this.renderBatchSummary();
+        try {
+          const ok = item.type === 'roster'
+            ? await this.importRoster(item.file, { deferRefresh: true })
+            : await this.importDataset(key, item.file);
+          item.status = ok ? 'נקלט בהצלחה' : 'לא נקלט או בוטל';
+          if (ok) this.lastFiles[key] = item.file;
+          if (!ok && item.type === 'roster' && i + 1 < active.length &&
+              !this.confirmAction('המצבת לא נקלטה. להמשיך עם שאר הקבצים מול המצבת הקיימת?')) {
+            active.slice(i + 1).forEach(next => { next.status = 'בוטל בעקבות אי-קליטת המצבת'; });
+            break;
+          }
+        } catch (error) {
+          console.error('batch import', error);
+          item.status = `שגיאה: ${error.message}`;
+          if (item.type === 'roster' && i + 1 < active.length &&
+              !this.confirmAction('קליטת המצבת נכשלה. להמשיך עם שאר הקבצים מול המצבת הקיימת?')) {
+            active.slice(i + 1).forEach(next => { next.status = 'בוטל בעקבות אי-קליטת המצבת'; });
+            break;
+          }
+        }
+      }
+    } catch (error) {
+      console.error('batch', error);
+      this.toast(`קליטת האצווה נכשלה: ${error.message}`, 'error');
+    } finally {
+      if (begun) {
+        try {
+          const result = await this.cloudService().endBatch();
+          if (result === 'deferred') this.toast('הנתונים נשמרו מקומית וממתינים לסנכרון הענן.', 'warn');
+        }
+        catch (error) {
+          console.error('batch sync', error);
+          this.toast(`הנתונים נשמרו מקומית; הסנכרון לענן נכשל: ${error.message}`, 'error');
+        }
+      }
+      this._batchRunning = false;
+      this.busy = false;
+      this._batchFinished = true;
+      if (begun) this.afterDataChange();
+      this.renderBatchSummary();
+    }
   },
 
   /** מיפוי עמודות ידני מחדש: על הקובץ האחרון שנטען בהפעלה זו, ואם אין כזה – אחרי בחירת קובץ */
@@ -1102,7 +1228,7 @@ const App = {
     await this.reportImportQuarantine('masterRoster', file, res, {
       replaceAll: !merged, grades: [...new Set(diff.incoming.map(r => r.grade).filter(Boolean))]
     });
-    this.afterDataChange();
+    if (!opts.deferRefresh) this.afterDataChange();
     return true;
   },
 
@@ -1253,7 +1379,15 @@ const App = {
      ================================================================== */
   renderGroupsPanel(...args) { return GroupsView.renderGroupsPanel.apply(this, args); },
   renderGroupDeskPanel(...args) { return typeof GroupDeskView !== 'undefined' ? GroupDeskView.renderGroupDeskPanel.apply(this, args) : undefined; },
-  renderAiPrivacyPanel() { return AiPrivacyView.render.call(this); },
+  renderAiPrivacyPanel() {
+    const labels = { masterRoster: 'מצבת', groupsData: 'קבוצות', sadinData: 'ציונים שוטפים', bagrutData: 'בגרות' };
+    setHtml('batchFreshness', Object.entries(labels).map(([key, label]) => {
+      const info = Config.getFreshnessInfo(key);
+      return `<span><strong>${E(label)}</strong><br>${E(info.dateTime || 'טרם נטען')}</span>`;
+    }).join(''));
+    this.renderBatchSummary();
+    return AiPrivacyView.render.call(this);
+  },
   visibleGroupCount(...args) { return GroupsView.visibleGroupCount.apply(this, args); },
   renderGroupsModeBar(...args) { return GroupsView.renderGroupsModeBar.apply(this, args); },
   renderAnomalyWorkspace(...args) { return GroupsView.renderAnomalyWorkspace.apply(this, args); },
@@ -1468,7 +1602,15 @@ const App = {
       this.handleFiles(key, files);
     }, true);
     window.addEventListener('sd:file-selected', e => this.handleFiles(e.detail.key, e.detail.files || [e.detail.file]));
-    window.addEventListener('sd:rules-changed', () => { Store.refresh(); SignalEngine.invalidate(); this.schedule(() => this.invalidateAll()); });
+    window.addEventListener('sd:rules-changed', () => {
+      if (this._batchRunning) return;
+      Store.refresh(); SignalEngine.invalidate(); this.schedule(() => this.invalidateAll());
+    });
+    on('batchSummary', 'change', e => {
+      const index = e.target.dataset.batchType;
+      if (index === undefined || !this._batchItems || !this._batchItems[index]) return;
+      this._batchItems[index].type = e.target.value;
+    });
     window.addEventListener('resize', () => { this.syncGroupsHeadHeight(); this.fitTables(); });
     if (window.ResizeObserver) {
       const ro = new ResizeObserver(() => this.fitTables());
@@ -1659,6 +1801,7 @@ const App = {
   afterRulesEdit(...args) { return RulesView.afterRulesEdit.apply(this, args); },
 
   acts: {
+    startBatch() { return this.startBatch(); },
     aipColumn(el) { return AiPrivacyView.toggleColumn.call(this, el); },
     aipDownload() { return AiPrivacyView.download.call(this); },
     aipPrompt() { return AiPrivacyView.copyPrompt.call(this); },

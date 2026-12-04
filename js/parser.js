@@ -252,9 +252,10 @@ const Parser = (() => {
   }
 
   /** חלון מיפוי עמודות למצבת, על בסיס הגיליון הסביר ביותר; המיפוי שנבחר נשמר ומשמש בכל הגיליונות */
-  async function confirmRosterMapping(wb) {
+  async function confirmRosterMapping(wb, fileName) {
     const best = pickBestSheet(wb);
     const table = buildTable(best.aoa, best.idx);
+    table.fileName = fileName;
     return openMappingModal('roster', table, autoMap('roster', table.headers));
   }
 
@@ -263,14 +264,14 @@ const Parser = (() => {
     const wb = readWorkbook(await file.arrayBuffer(), file.name);
     let override = null;
     if (opts.confirmMapping) {
-      override = await confirmRosterMapping(wb);
+      override = await confirmRosterMapping(wb, file.name);
       if (!override) return null;
     }
     const warnings = [];
     let res = extractRoster(wb, file, override, warnings);
     /* כותרות המצבת לא זוהו אוטומטית: במקום להיכשל נפתח אשף מיפוי העמודות */
     if (!res && !override) {
-      override = await confirmRosterMapping(wb);
+      override = await confirmRosterMapping(wb, file.name);
       if (!override) return null;
       warnings.length = 0;
       res = extractRoster(wb, file, override, warnings);
@@ -638,6 +639,78 @@ const Parser = (() => {
     return null;
   }
 
+  /** זיהוי שמרני ללא שימוש בפרופיל מיפוי שמור או שינוי נתונים. */
+  function detectFileType(wb) {
+    if (!wb || !Array.isArray(wb.SheetNames) || !wb.Sheets) throw new Error('חוברת Excel אינה תקינה');
+    const kinds = new Set(), grades = new Set(), bySheet = new Map();
+    let gradesComplete = true;
+    wb.SheetNames.forEach(name => {
+      const aoa = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: '' });
+      if (!aoa.some(row => row.some(value => String(value ?? '').trim()))) return;
+      const roster = rosterHeader(aoa);
+      const sniff = sniffHeader(aoa);
+      const headers = headerNames(aoa[sniff.idx]);
+      const normalized = headers.map(hn);
+      const exact = (type, key) => {
+        const field = SCHEMA[type].fields.find(f => f.key === key);
+        return normalized.findIndex(h => field.syn.some(s => hn(s) === h));
+      };
+      const wide = detectWide(aoa, sniff.idx);
+      const candidates = [];
+      const hasId = type => exact(type, 'tz') >= 0;
+      const group = hasId('groups') && exact('groups', 'groupId') >= 0;
+      const current = hasId('grades') && exact('grades', 'event') >= 0 && exact('grades', 'score') >= 0;
+      const bagrut = hasId('bagrut') && exact('bagrut', 'questionnaireCode') >= 0;
+      if (wide) {
+        const cells = aoa[sniff.idx] || [];
+        if (fixedCols(cells).tz === undefined) { bySheet.set(name, []); return; }
+        const wideKinds = new Set(cells.map(cell => detectWide([[cell]], 0)).filter(Boolean));
+        if (detectWide([cells.filter(cell => !/\n/.test(String(cell ?? '')))], 0) === 'groups') wideKinds.add('groups');
+        wideKinds.forEach(type => candidates.push(type));
+      }
+      const add = type => { if (!candidates.includes(type)) candidates.push(type); };
+      if (group && !(current && exact('groups', 'groupId') === exact('grades', 'group'))) add('groups');
+      if (current) add('grades');
+      if (bagrut) add('bagrut');
+      if (!wide) {
+        const explicitRoster = roster && (roster.columns.classNum !== undefined ||
+          normalized.includes('מספר') || normalized.includes('שםכיתה'));
+        if (roster && (!candidates.length || explicitRoster)) candidates.push('roster');
+      }
+      bySheet.set(name, candidates);
+      candidates.forEach(type => kinds.add(type));
+      if (!candidates.length) return;
+      const headerIndex = candidates.includes('roster') && roster ? roster.rowIndex : sniff.idx;
+      const sheetGrade = gradeFromSheet(name, aoa, headerIndex);
+      if (sheetGrade && Util.GRADE_KEYS.includes(sheetGrade.gradeKey)) grades.add(sheetGrade.gradeKey);
+      const cols = candidates.includes('roster') && roster ? roster.columns : fixedCols(aoa[headerIndex]);
+      const gradeCol = cols.grade, classCol = cols.classNum !== undefined ? cols.classNum : cols.cls;
+      aoa.slice(headerIndex + 1).forEach(row => {
+        if (!row.some(value => String(value ?? '').trim())) return;
+        const grade = candidates.includes('roster') && sheetGrade ? sheetGrade.gradeKey :
+          Util.parseClass(row[gradeCol], row[classCol]).gradeKey;
+        if (Util.GRADE_KEYS.includes(grade)) grades.add(grade);
+        else gradesComplete = false;
+      });
+    });
+    let type = kinds.size === 1 ? [...kinds][0] : 'unknown';
+    if (type !== 'unknown' && type !== 'roster') {
+      const best = pickBestSheet(wb);
+      if (!(bySheet.get(best.name) || []).includes(type)) type = 'unknown';
+    }
+    return { type, confidence: type === 'unknown' ? 0 : 1, gradesComplete: type !== 'unknown' && gradesComplete,
+      grades: Util.GRADE_KEYS.filter(grade => grades.has(grade)),
+      reason: !kinds.size ? 'לא נמצאה חתימה מוכרת' : kinds.size > 1 ? `חתימות סותרות: ${[...kinds].join(', ')}` :
+        type === 'unknown' ? 'החתימה לא נמצאה בגיליון שייבחר לקליטה' : `זוהתה חתימת ${type}` };
+  }
+
+  function sortImportBatch(items) {
+    const order = { roster: 0, groups: 1, grades: 2, bagrut: 3, unknown: 4, skip: 4 };
+    return items.map((item, index) => ({ item, index }))
+      .sort((a, b) => (order[a.item.type] ?? 4) - (order[b.item.type] ?? 4) || a.index - b.index)
+      .map(entry => entry.item);
+  }
+
   /** שורות נתונים של חניכים (עם ת.ז); שורות סיכום בתחתית ("מס' בנים"...) נדלגות */
   function wideStudents(aoa, headerIdx, col) {
     const out = [];
@@ -798,7 +871,7 @@ const Parser = (() => {
       const $ = id => document.getElementById(id);
       const fields = SCHEMA[type].fields;
       const opts = cur => `<option value="">— לא ממופה —</option>${table.headers.map(h => `<option value="${Util.esc(h)}" ${h === cur ? 'selected' : ''}>${Util.esc(h)}</option>`).join('')}`;
-      $('mappingTitle').textContent = `מיפוי עמודות – ${SCHEMA[type].title}`;
+      $('mappingTitle').textContent = `מיפוי עמודות – ${table.fileName ? table.fileName + ' – ' : ''}${SCHEMA[type].title}`;
       $('mappingError').textContent = '';
       $('mappingFields').innerHTML = fields.map(f => `
         <label class="flex flex-col gap-1 text-sm">${Util.esc(f.label)}${f.req ? ' <span class="text-red-500">*</span>' : ''}
@@ -888,7 +961,7 @@ const Parser = (() => {
   return {
     SCHEMA, readFile, readRosterFile, sniffHeader, buildTable, autoMap, missingRequired, normalize, classify,
     parseGroupString, parseEventString, parseEvent: parseEventString, normalizeTz, slimRows, validateAgainstRoster,
-    resolveAttempt, roundWeightedScore, openMappingModal, parseExcelFile, detectWide, canonSubject
+    resolveAttempt, roundWeightedScore, openMappingModal, parseExcelFile, detectWide, detectFileType, readWorkbook, sortImportBatch, canonSubject
   };
 })();
 

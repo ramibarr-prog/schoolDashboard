@@ -86,6 +86,41 @@ window.fetch = (input, options) => {
     passed.push('Every skipped roster sheet reports its exact name and reason; all-invalid files retain diagnostics');
 
     const mashovHeaders = ['מספר', 'ת.ז', 'שם משפחה', 'שם פרטי', 'כיתה', 'מקבילה', 'שם כיתה', 'מין'];
+    const detectionWorkbook = sheets => {
+      const wb = XLSX.utils.book_new();
+      sheets.forEach(([name, rows]) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), name));
+      return wb;
+    };
+    const detect = sheets => Parser.detectFileType(detectionWorkbook(sheets));
+    const rosterDetection = detect(['י', 'יא', 'יב'].map((grade, i) => [grade, [
+      [`שכבה ${grade}`], [], mashovHeaders, [1, String(101 + i), 'משפחה', 'פרטי', grade, 3, 'כיתה', 'נקבה']
+    ]]));
+    assert(rosterDetection.type === 'roster' && rosterDetection.confidence > 0 &&
+      rosterDetection.grades.join(',') === 'י,יא,יב', 'Multi-sheet roster identification or grades failed');
+    for (const [type, rows] of [
+      ['groups', [['ת.ז', 'מספר קבוצה'], ['123', '1042']]],
+      ['grades', [['ת.ז', 'אירוע', 'ציון'], ['123', 'מבחן', 80]]],
+      ['bagrut', [['ת.ז', 'סמל שאלון'], ['123', '8283']]],
+      ['groups', [['ת.ז', 'שם', 'שכבה', 'כיתה', 'א [1]', 'ב [2]', 'ג [3]'], ['123', 'Test', 'יא', 'יא3', 'x', '', '']]],
+      ['grades', [['ת.ז', 'שם', 'שכבה', 'כיתה', 'מתמטיקה [1042]\nמבחן\nמשקל 100'], ['123', 'Test', 'יא', 'יא3', 80]]],
+      ['bagrut', [['ת.ז', 'שם', 'שכבה', 'כיתה', 'ספרות (008283)\nקיץ (2026)\nציון סופי'], ['123', 'Test', 'יא', 'יא3', 80]]]
+    ]) {
+      const result = detect([['נתונים', rows]]);
+      assert(result.type === type && result.confidence > 0, `Wrong flat/wide detection for ${type}: ${result.type}`);
+    }
+    assert(detect([['לא מוכר', [['תיאור', 'ערך'], ['בדיקה', 42]]]]).type === 'unknown', 'Unknown file was classified');
+    assert(detect([['עמום', [['ת.ז', 'אירוע', 'ציון', 'סמל שאלון'], ['123', 'מבחן', 80, '8283']]]]).type === 'unknown',
+      'Ambiguous flat signatures were classified');
+    assert(detect([['עמום', [['ת.ז', 'שם', 'ספרות (8283)\nקיץ\nציון סופי', 'מתמטיקה [1]\nמבחן\nמשקל 100'], ['123', 'Test', 80, 90]]]]).type === 'unknown',
+      'Ambiguous wide signatures were classified');
+    assert(detect([['עמום', [['ת.ז', 'שם', 'סמל שאלון', 'מתמטיקה [1]\nמבחן\nמשקל 100'], ['123', 'Test', '8283', 90]]]]).type === 'unknown',
+      'Mixed wide and flat signatures were classified');
+    assert(detect([['ללא תז', [['שם', 'א [1]', 'ב [2]', 'ג [3]'], ['Test', 'x', '', '']]]]).type === 'unknown',
+      'Wide file without an ID column was classified');
+    const sorted = Parser.sortImportBatch(['bagrut', 'grades', 'groups', 'roster', 'groups', 'unknown'].map((type, id) => ({ type, id })));
+    assert(sorted.map(item => item.type).join(',') === 'roster,groups,groups,grades,bagrut,unknown' &&
+      sorted.filter(item => item.type === 'groups').map(item => item.id).join(',') === '2,4', 'Mixed batch order is not stable');
+    passed.push('Conservative flat/wide type detection, multi-sheet roster, ambiguity and mixed batch order');
     const mashovFile = workbook([['Roster', [
       ['שכבה יא'], [], mashovHeaders, [1, '123', 'משפחה', 'פרטי', 'יא', 3, 'כיתת מדעים', 'נקבה']
     ]]]);
