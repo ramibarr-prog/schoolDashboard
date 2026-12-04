@@ -827,23 +827,35 @@ const CloudSync = {
     const url = this.url(), identity = this.identity(), revision = this._settingsRevision;
     if (!url || new URL(url).protocol !== 'https:' || !identity) throw new Error('נדרשת התחברות לענן');
     const controller = new AbortController();
+    let timedOut = false;
+    const failures = new WeakSet();
+    const failure = (message, reason) => {
+      const error = Object.assign(new Error(message), { reason });
+      failures.add(error);
+      return error;
+    };
     const abort = () => controller.abort();
     if (signal) {
       if (signal.aborted) abort();
       else signal.addEventListener('abort', abort, { once: true });
     }
-    const timer = setTimeout(abort, 35000);
+    const timer = setTimeout(() => { timedOut = true; abort(); }, 35000);
     try {
       const response = await fetch(url, {
         method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({ action: 'aiAsk', question: payload.question, context: payload.context, idToken: identity.token }),
         signal: controller.signal
       });
-      if (!response.ok) throw new Error('לא ניתן לקבל תשובה כרגע');
-      const result = await response.json();
+      if (!response.ok) throw failure('לא ניתן לקבל תשובה כרגע', `http_${Number(response.status) || 0}`);
+      let result;
+      try { result = await response.json(); }
+      catch (error) {
+        if (controller.signal.aborted) throw error;
+        throw failure('שרת הענן החזיר תשובה לא תקינה', 'protocol');
+      }
       if (this._wiping || this.identity() !== identity || this._settingsRevision !== revision)
-        throw new Error('החיבור השתנה במהלך הבקשה');
-      if (!result || result.proto !== 2) throw new Error('שרת הענן לא עודכן');
+        throw failure('החיבור השתנה במהלך הבקשה', 'session_changed');
+      if (!result || result.proto !== 2) throw failure('שרת הענן לא עודכן', 'protocol');
       if (!result.ok) {
         const messages = {
           AI_NOT_CONFIGURED: 'שירות ה-AI עדיין לא הוגדר',
@@ -853,10 +865,22 @@ const CloudSync = {
           unauthorized: 'נדרשת התחברות מחדש', token_expired: 'נדרשת התחברות מחדש',
           forbidden: 'החשבון אינו מורשה', auth_unavailable: 'לא ניתן לאמת את החשבון כרגע'
         };
-        throw new Error(messages[result.error] || 'לא ניתן לקבל תשובה כרגע');
+        const status = Number(result.httpStatus);
+        const reasons = ['not_configured', 'gemini_failure', 'server'];
+        const reason = Number.isInteger(status) && status >= 100 && status <= 599 ? `http_${status}` :
+          reasons.includes(result.reason) ? result.reason :
+          Object.prototype.hasOwnProperty.call(messages, result.error) ? result.error : 'server';
+        throw failure(messages[result.error] || 'לא ניתן לקבל תשובה כרגע', reason);
       }
-      if (typeof result.answer !== 'string' || !result.answer) throw new Error('לא התקבלה תשובה');
+      if (typeof result.answer !== 'string' || !result.answer) throw failure('לא התקבלה תשובה', 'protocol');
       return result.answer;
+    } catch (error) {
+      const known = error && typeof error === 'object' && failures.has(error);
+      const reason = controller.signal.aborted ? (timedOut ? 'timeout' : 'abort') : known ? error.reason : 'network';
+      console.warn('AI request failed:', reason);
+      if (controller.signal.aborted) throw failure(timedOut ? 'הזמן להמתנה הסתיים.' : 'הבקשה בוטלה.', reason);
+      if (known) throw error;
+      throw failure('לא ניתן להתחבר לשירות כרגע', reason);
     } finally {
       clearTimeout(timer);
       if (signal) signal.removeEventListener('abort', abort);

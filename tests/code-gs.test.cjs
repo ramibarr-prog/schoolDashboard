@@ -125,6 +125,12 @@ check('AI authorization, unlocked fetch and no secret or prompt logging', () => 
   assert.strictEqual(w.call('outsider@gmail.com|sx', { action: 'aiAsk', question, context: '' }).error, 'forbidden');
   assert.strictEqual(w.call('b@gmail.com|wrong', { action: 'aiAsk', question, context: '' }).error, 'forbidden');
   assert.strictEqual(w.counters.aiFetch, undefined);
+  w.setAiFetch((url, options) => {
+    assert.strictEqual(url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent');
+    const payload = JSON.parse(options.payload);
+    assert.strictEqual(payload.generationConfig.thinkingConfig.thinkingBudget, 0);
+    return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ candidates: [{ content: { parts: [{ text: 'תשובה' }] } }] }) };
+  });
   w.reset();
   const result = w.call(C, { action: 'aiAsk', question, context: 'PRIVATE_CONTEXT' });
   assert.strictEqual(result.answer, 'תשובה');
@@ -150,11 +156,17 @@ check('AI limits and clean failures', () => {
   w.setAiFetch(() => ({ getResponseCode: () => 200, getContentText: () => JSON.stringify({ promptFeedback: { blockReason: 'SAFETY' } }) }));
   assert.strictEqual(w.call(B, req).error, 'AI_BLOCKED');
   w.setAiFetch(() => ({ getResponseCode: () => 500, getContentText: () => 'SECRET_KEY' }));
-  assert.strictEqual(w.call(B, req).error, 'AI_ERROR');
+  const httpFailure = w.call(B, req);
+  assert.strictEqual(httpFailure.error, 'AI_ERROR');
+  assert.strictEqual(httpFailure.httpStatus, 500);
   w.setAiFetch(() => { throw new Error('SECRET_KEY PRIVATE_QUESTION'); });
   const result = w.call(B, req);
   assert.strictEqual(result.error, 'AI_ERROR');
   assert.ok(!JSON.stringify(result).includes('SECRET_KEY') && !JSON.stringify(w.logs).includes('SECRET_KEY'));
+  w.context.LockService.getScriptLock = () => { throw new Error('SECRET_KEY PRIVATE_QUESTION'); };
+  const lockFailure = w.call(B, req);
+  assert.strictEqual(lockFailure.reason, 'server');
+  assert.ok(!JSON.stringify(lockFailure).includes('SECRET_KEY') && !JSON.stringify(w.logs).includes('SECRET_KEY'));
 });
 
 check('Every response carries serverTime and proto 2 (ok, errors, doGet)', () => {

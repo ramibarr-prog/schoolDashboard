@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const E = Util.esc;
-  const state = { open: false, choice: 'none', history: [], controller: null, generation: 0, focus: null, app: null, sent: null };
+  const state = { open: false, choice: 'none', tab: null, history: [], controller: null, generation: 0, focus: null, app: null, sent: null, previewTimer: null, contexts: new Map() };
   const root = () => document.getElementById('ai-assistant-root');
   const blocked = () => !!document.querySelector('#modal-root [role="dialog"], #mappingModal:not(.hidden), .cloud-dialog:not([hidden]), #cloudAccessDialog:not([hidden]), .bg-drawer, #groups-student-map:not(.hidden), #hrClassPopover:not(.hidden)');
   function close(restore = true) {
@@ -18,6 +18,9 @@
     state.history = [];
     state.sent = null;
     state.choice = 'none';
+    state.tab = null;
+    clearTimeout(state.previewTimer);
+    state.contexts.clear();
     const el = root();
     if (!el) return;
     close(false);
@@ -29,11 +32,21 @@
     el.querySelector('.aia-send').disabled = false;
   }
   function context() {
-    return AiContext.build(state.app, state.choice);
+    if (state.choice === 'none') return '';
+    const st = state.app.state;
+    const key = JSON.stringify([st.tab, state.choice, Store.version, Config.rev, CloudSync.passcode(),
+      typeof BagrutEngine === 'undefined' ? null : BagrutEngine.decoratorVersion,
+      AiPrivacy.engine().codeToName.size, st.filters, st.sim, st.bagrut, st.bagrutScope, st.profileTz,
+      st.anomalyCategoryFilter, st.anomalySubject, st.showRoutineDuplicates, st.sadin]);
+    if (!state.contexts.has(key)) {
+      if (state.contexts.size >= 12) state.contexts.delete(state.contexts.keys().next().value);
+      state.contexts.set(key, AiContext.build(state.app, state.choice));
+    }
+    return state.contexts.get(key);
   }
   function preview() {
     const el = root();
-    if (!el || !state.open) return;
+    if (!el || !state.open || !el.querySelector('details').open) return;
     try {
       const question = AiPrivacy.maskFreeText(el.querySelector('textarea').value);
       el.querySelector('.aia-preview').textContent = `הקשר:\n${context() || 'ללא הקשר'}\n\nשאלה:\n${question}`;
@@ -43,16 +56,22 @@
   }
   function choices() {
     if (!state.open) return;
-    const options = AiContext.options(state.app.state.tab);
-    if (!options.some(item => item[0] === state.choice)) state.choice = 'none';
+    const tab = state.app.state.tab, options = AiContext.options(tab);
+    if (state.tab !== tab) { state.tab = tab; state.choice = options[0]?.[0] || 'none'; }
+    else if (state.choice !== 'none' && !options.some(item => item[0] === state.choice)) state.choice = options[0]?.[0] || 'none';
     root().querySelector('.aia-choices').innerHTML = [['none', 'ללא הקשר'], ...options]
       .map(([id, label]) => `<button type="button" data-choice="${E(id)}" aria-pressed="${state.choice === id}">${E(label)}</button>`).join('');
-    preview();
+    if (root().querySelector('details').open) schedulePreview();
+  }
+  function schedulePreview() {
+    clearTimeout(state.previewTimer);
+    state.previewTimer = setTimeout(preview, 250);
   }
   function open() {
     if (blocked()) return;
     state.focus = document.activeElement;
     state.open = true;
+    state.tab = null;
     const el = root();
     el.querySelector('.aia-popup').hidden = false;
     el.querySelector('.aia-launch').setAttribute('aria-expanded', 'true');
@@ -145,7 +164,13 @@
       else if (target.dataset.copy) copy(target.dataset.copy);
     });
     el.querySelector('form').addEventListener('submit', event => { event.preventDefault(); send(); });
-    el.querySelector('textarea').addEventListener('input', preview);
+    el.querySelector('textarea').addEventListener('input', () => {
+      if (el.querySelector('details').open) schedulePreview();
+    });
+    el.querySelector('details').addEventListener('toggle', () => {
+      clearTimeout(state.previewTimer);
+      if (el.querySelector('details').open) preview();
+    });
     document.addEventListener('pointerdown', event => { if (state.open && !el.contains(event.target)) close(); }, true);
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape' && state.open) { event.preventDefault(); event.stopImmediatePropagation(); close(); return; }
@@ -155,13 +180,15 @@
         event.preventDefault(); state.open ? close() : open();
       }
     }, true);
-    const observer = new MutationObserver(records => {
-      if (records.every(record => el.contains(record.target))) return;
+    const observer = new MutationObserver(() => {
       const hide = blocked();
       el.classList.toggle('aia-obscured', hide);
       if (hide) close(false);
     });
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'class'] });
+    [document.body, document.getElementById('modal-root'), document.getElementById('panel-bagrut')]
+      .filter(Boolean).forEach(node => observer.observe(node, { childList: true }));
+    document.querySelectorAll('#mappingModal, .cloud-dialog, #cloudAccessDialog, #groups-student-map, #hrClassPopover')
+      .forEach(node => observer.observe(node, { attributes: true, attributeFilter: ['hidden', 'class'] }));
     window.addEventListener('sd:cloud-signedout', clear);
     window.addEventListener('sd:cloud-wipe', clear);
     el.classList.toggle('aia-obscured', blocked());

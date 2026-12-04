@@ -20,9 +20,12 @@ Config.getRosterEntry = () => ({ data: roster });
 CloudSync.url = () => 'https://example.test/exec';
 CloudSync._teamKey = '1'.repeat(64);
 CloudSync._identity = { token: 'test-token', exp: Math.floor(Date.now() / 1000) + 3600 };
-const requests = [], copies = [];
+const requests = [], copies = [], signals = [];
+let releaseFetch = null, holdFetch = false;
 window.fetch = async (url, opts) => {
+  signals.push(opts.signal);
   const body = JSON.parse(opts.body); requests.push(body);
+  if (holdFetch) await new Promise(resolve => { releaseFetch = resolve; });
   return { ok: true, json: async () => ({ ok: true, proto: 2, answer: `<img src=x onerror="window.pwned=1"> **${AiPrivacy.engine().tzToCode.get(roster[0].tz)}**` }) };
 };
 const GroupsView = { topAnomalyHotspots: () => ({ items: [] }) };
@@ -45,10 +48,30 @@ const GroupsView = { topAnomalyHotspots: () => ({ items: [] }) };
     const overlap = { codeToName: new Map([['S-1', { name: 'אחד' }], ['S-12', { name: 'שנים' }]]) };
     assert(AiPrivacy.translateDisplay('S-12 S-1 S-123', overlap) === 'שנים אחד S-123', 'overlapping codes');
     assert(AiPrivacy.translateDisplay(`ל${c1}`) === 'לתמר בדיקתית', 'prefixed bracketed code');
+    const temporaryMap = AiPrivacy.createEngine(roster, 'test');
+    AiPrivacy.maskFreeText('תמר', temporaryMap);
+    const added = temporaryMap.resolve('900000099', 'דנה ניסויית');
+    assert(AiPrivacy.maskFreeText('דנה ניסויית', temporaryMap) === added.code, 'index ignored new mapping');
+    const many = Array.from({ length: 600 }, (_, i) => ({
+      tz: String(800000000 + i), firstName: `פרטי${i}`, lastName: `משפחה${i}`, name: `פרטי${i} משפחה${i}`
+    }));
+    const largeMap = AiPrivacy.createEngine(many, 'test');
+    const longQuestion = Array.from({ length: 60 }, (_, i) => `לפרטי${i} משפחה${i}`).join(' ');
+    AiPrivacy.maskFreeText(longQuestion, largeMap);
+    const started = performance.now();
+    for (let i = 0; i < 30; i++) {
+      const output = AiPrivacy.maskFreeText(longQuestion, largeMap);
+      assert(!output.includes('משפחה'), 'large roster masking leaked a name');
+    }
+    assert((performance.now() - started) / 30 < 5, 'masking exceeded 5ms per question');
+    roster.push(...many);
+    Store.trainees = new Map(roster.map(t => [t.tz, t]));
+    Store.version++;
+    let builds = 0;
     const app = {
       state: { tab: 'groups', filters: { grade: 'יב', cls: 'all' }, anomalyCategoryFilter: 'duplicate', anomalySubject: 'all' },
       filtered: () => roster,
-      placementAnomaliesModel: () => ({ total: 1, studentsCount: 1, rows: [{ t: { ...roster[0], note: 'PRIVATE_NOTE', tracking: { notes: [{ text: 'PRIVATE_TRACKING' }] } }, category: 'duplicate', subject: 'מתמטיקה', groups: [], reason: 'PRIVATE_REASON' }] }),
+      placementAnomaliesModel: () => { builds++; return { total: 1, studentsCount: 1, rows: [{ t: { ...roster[0], note: 'PRIVATE_NOTE', tracking: { notes: [{ text: 'PRIVATE_TRACKING' }] } }, category: 'duplicate', subject: 'מתמטיקה', groups: [], reason: 'PRIVATE_REASON' }] }; },
       copyText: async text => { copies.push(text); return true; }, toast() {}
     };
     AiAssistantView.init(app);
@@ -59,12 +82,24 @@ const GroupsView = { topAnomalyHotspots: () => ({ items: [] }) };
     assert(!document.querySelector('.aia-popup').hidden, 'Ctrl+K did not open');
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     document.querySelector('.aia-launch').focus();
+    const openStarted = performance.now();
     document.querySelector('.aia-launch').click();
+    assert(performance.now() - openStarted < 50 && builds === 0, 'opening built context or was slow');
+    assert(document.querySelector('[data-choice="summary"]').getAttribute('aria-pressed') === 'true', 'default context');
+    const chipStarted = performance.now();
     document.querySelector('[data-choice="rows"]').click();
+    assert(performance.now() - chipStarted < 50 && builds === 0, 'chip built context or was slow');
     const input = document.getElementById('aia-question');
     input.value = 'מה עם תמר בדיקתית ו-900000001?';
     input.dispatchEvent(new Event('input', { bubbles: true }));
+    assert(builds === 0, 'typing built context');
+    holdFetch = true;
     document.querySelector('.aia-popup form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await wait(() => !!releaseFetch);
+    AiAssistantView.choices();
+    document.querySelector('[data-choice="summary"]').click();
+    assert(!signals[0].aborted, 'render or chip change aborted request');
+    releaseFetch();
     await wait(() => requests.length === 1 && !document.querySelector('.aia-actions').hidden);
     assert(CloudSync._requestController === syncController && !syncController.signal.aborted, 'AI disturbed sync controller');
     const sent = JSON.stringify(requests[0]);
@@ -77,6 +112,30 @@ const GroupsView = { topAnomalyHotspots: () => ({ items: [] }) };
     document.querySelector('[data-copy="answer"]').click();
     await wait(() => copies.length === 2);
     assert(copies[1].includes('תמר בדיקתית'), 'answer copy did not restore names');
+    const savedFetch = window.fetch, savedWarn = console.warn, warnings = [];
+    console.warn = (...args) => warnings.push(args.join(' '));
+    let attempts = 0;
+    window.fetch = async () => { attempts++; throw new TypeError('SECRET PRIVATE QUESTION'); };
+    try { await CloudSync.askAi({ question: 'test', context: '' }); assert(false, 'network error not raised'); }
+    catch (error) { assert(error.reason === 'network', 'network diagnostic'); }
+    assert(attempts === 1 && warnings[0].includes('network') && !warnings[0].includes('SECRET'), 'unsafe or repeated network failure');
+    window.fetch = async () => ({ ok: true, json: async () => ({ proto: 2, ok: false, error: 'AI_ERROR', httpStatus: 403 }) });
+    try { await CloudSync.askAi({ question: 'test', context: '' }); assert(false, 'server error not raised'); }
+    catch (error) { assert(error.reason === 'http_403', 'HTTP diagnostic'); }
+    window.fetch = savedFetch;
+    console.warn = savedWarn;
+    document.querySelector('.aia-popup details').open = true;
+    await wait(() => builds === 2);
+    input.value = 'אורי';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.value = 'לתמר בדיקתית';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await new Promise(resolve => setTimeout(resolve, 320));
+    assert(builds === 2 && document.querySelector('.aia-preview').textContent.includes(c1), 'debounced preview or cache');
+    app.state.filters.grade = 'יא';
+    AiAssistantView.choices();
+    await wait(() => builds === 3);
+    assert(document.querySelector('.aia-preview').textContent.includes('שכבה יא'), 'stale filter context');
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     assert(document.querySelector('.aia-popup').hidden && document.activeElement.classList.contains('aia-launch'), 'escape or focus');
     const modal = document.createElement('div'); modal.setAttribute('role', 'dialog'); document.getElementById('modal-root').appendChild(modal);

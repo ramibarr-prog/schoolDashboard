@@ -2126,6 +2126,6 @@ table.grid tbody tr:hover { background: #F7F4EC; }
 .aia-answer { line-height: 1.7; overflow-wrap: anywhere; margin: .7rem 0; }
 .aia-error { color: #a53e2b; font-size: .85rem; }
 .aia-popup form { display: flex; gap: .5rem; align-items: end; margin-top: .6rem; }
-.aia-popup textarea { resize: vertical; flex: 1; min-width: 0; padding: .7rem; border: 0; border-radius: .8rem; background: #f0f4ee; color: var(--ink); }
+.aia-popup textarea { resize: none; flex: 1; min-width: 0; padding: .7rem; border: 0; border-radius: .8rem; background: #f0f4ee; color: var(--ink); }
 .aia-send { border: 0; border-radius: .8rem; padding: .7rem; background: var(--forest); color: white; }
 .aia-send:disabled { opacity: .5; }

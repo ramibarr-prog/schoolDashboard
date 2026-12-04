@@ -1,7 +1,8 @@
 (function () {
   'use strict';
   const sessionMap = new Map();
-  let cachedVersion, cachedSalt, cachedEngine;
+  let cachedVersion, cachedConfigRev, cachedSalt, cachedEngine;
+  const maskIndexes = new WeakMap();
   const nameKey = value => Util.norm(value).toLocaleLowerCase();
   const headerKey = value => nameKey(value).replace(/[\s."״'׳_-]/g, '');
   const fullName = row => String(row.name || `${row.firstName || ''} ${row.lastName || ''}`).trim();
@@ -78,9 +79,10 @@
 
   function engine() {
     const salt = CloudSync.passcode() || 'sd-local-salt';
-    if (!cachedEngine || cachedVersion !== Store.version || cachedSalt !== salt) {
+    if (!cachedEngine || cachedVersion !== Store.version || cachedConfigRev !== Config.rev || cachedSalt !== salt) {
       cachedEngine = createEngine([...Store.trainees.values(), ...Config.getRosterAll()], salt, sessionMap);
       cachedVersion = Store.version;
+      cachedConfigRev = Config.rev;
       cachedSalt = salt;
     }
     return cachedEngine;
@@ -123,7 +125,9 @@
     return { output, stats };
   }
 
-  function maskFreeText(text, map = engine()) {
+  function maskIndex(map) {
+    const cached = maskIndexes.get(map);
+    if (cached && cached.size === map.codeToName.size) return cached.root;
     const tokens = new Map();
     const add = (value, code) => {
       const key = nameKey(value).normalize('NFC');
@@ -143,14 +147,44 @@
         add(row.tz.replace(/^0+(?=\d)/, ''), row.code);
       }
     });
-    const keys = [...tokens.keys()].sort((a, b) => b.length - a.length || a.localeCompare(b));
-    if (!keys.length) return String(text);
-    const alternatives = keys.map(key => escapeRegex(key).replace(/ /g, '\\s+')).join('|');
-    const pattern = new RegExp(`(^|[^\\p{L}\\p{N}])([והלבכמש]{0,2})(${alternatives})(?![\\p{L}\\p{N}])`, 'giu');
-    return String(text).normalize('NFC').replace(pattern, (match, boundary, prefix, token) => {
-      const codes = tokens.get(nameKey(token).normalize('NFC'));
-      return boundary + prefix + (codes && codes.size === 1 ? [...codes][0] : '[שם מוסתר]');
+    const root = { next: new Map() };
+    tokens.forEach((codes, key) => {
+      let node = root;
+      for (const char of key) {
+        if (!node.next.has(char)) node.next.set(char, { next: new Map() });
+        node = node.next.get(char);
+      }
+      node.value = codes.size === 1 ? codes.values().next().value : '[שם מוסתר]';
     });
+    maskIndexes.set(map, { size: map.codeToName.size, root });
+    return root;
+  }
+
+  function maskFreeText(text, map = engine()) {
+    const root = maskIndex(map), input = String(text).normalize('NFC'), word = /[\p{L}\p{N}]/u;
+    let output = '', i = 0;
+    while (i < input.length) {
+      if (i && word.test(input[i - 1])) { output += input[i++]; continue; }
+      let best = null;
+      for (let prefix = 0; prefix <= 2; prefix++) {
+        if (prefix && !'והלבכמש'.includes(input[i + prefix - 1] || '\0')) break;
+        let node = root, pos = i + prefix;
+        while (pos < input.length) {
+          let char = input[pos].toLocaleLowerCase();
+          if (/\s/.test(char)) char = ' ';
+          node = node.next.get(char);
+          if (!node) break;
+          pos++;
+          if (char === ' ') while (pos < input.length && /\s/.test(input[pos])) pos++;
+          if (node.value && (pos === input.length || !word.test(input[pos])) &&
+              (!best || pos > best.end || (pos === best.end && prefix < best.prefix)))
+            best = { end: pos, prefix, value: node.value };
+        }
+      }
+      if (best) { output += input.slice(i, i + best.prefix) + best.value; i = best.end; }
+      else output += input[i++];
+    }
+    return output;
   }
 
   function translateDisplay(text, map = engine()) {
@@ -169,7 +203,7 @@
 
   function clear() {
     sessionMap.clear();
-    cachedVersion = cachedSalt = cachedEngine = undefined;
+    cachedVersion = cachedConfigRev = cachedSalt = cachedEngine = undefined;
   }
   window.addEventListener('sd:cloud-signedout', clear);
   window.addEventListener('sd:cloud-wipe', clear);
