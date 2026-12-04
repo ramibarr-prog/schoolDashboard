@@ -630,6 +630,46 @@ window.CloudSync = {
         check(Config.getRosterEntry().data.some(r => r.tz === T(4)), 'Merge: the hidden student must stay in the stored roster');
       });
 
+      await part('Roster mismatches use groups and current grades, never bagrut', async () => {
+        resetConfig();
+        const app = newApp();
+        world({ roster: [stu(1, 'יא', 'יא1'), stu(2, 'יא', 'יא1')] });
+        check(Config.setRosterOverride(T(1), { grade: 'יא', homeroom: 'יא2', track: 'אתגר' }).ok, 'Placement override created');
+        check(Config.setRosterOverride(T(90), { grade: 'יא', homeroom: 'יא4', name: 'רפאים', manual: true }).ok, 'Manual student created');
+        const overrides = JSON.stringify(Config.getRosterOverrides());
+        const flatBagrut = Parser.normalize('bagrut', [
+          { tz: T(1), grade: 'יב', code: '8283', final: 80 }
+        ], { ...BAGRUT_MAP, grade: 'grade' }).rows;
+        parsed.bagrut = { type: 'bagrut', rows: flatBagrut, warnings: [] };
+        check(await app.importDataset('bagrutData', { name: 'bagrut.xlsx' }), 'Bagrut import succeeded');
+        Store.refresh();
+        same(Config.detectRosterMismatches(), [], 'Bagrut placement produces no mismatch or adoption candidate');
+        check(!RulesView.hrBankModel.call(app).byTz.get(T(1)).pending, 'Bagrut placement produces no bank warning');
+        check(Store.trainees.get(T(1)).gradeKey === 'יא' && Store.trainees.get(T(1)).classKey === 'יא2',
+          'Bagrut does not overwrite the effective roster placement');
+        const grades = Parser.normalize('grades', [
+          { tz: T(1), grade: 'יא', cls: 'יא2', ev: 'מבחן', sc: 80, grp: 'מתמטיקה [1042]' },
+          { tz: T(1), grade: 'יא', cls: 'יא3', ev: 'מבחן נוסף', sc: 85, grp: 'מתמטיקה [1042]' }
+        ], { ...SADIN_MAP, grade: 'grade', classNum: 'cls' }).rows;
+        parsed.sadin = { type: 'grades', rows: grades, warnings: [] };
+        check(await app.importDataset('sadinData', { name: 'sadin.xlsx' }), 'Current grades import succeeded');
+        let mismatch = Config.detectRosterMismatches()[0];
+        check(mismatch && mismatch.sources.length === 1 && mismatch.sources[0].source === 'grades' &&
+          mismatch.adopt && mismatch.adopt.homeroom === 'יא3', 'Later current-grade class mismatch is detected and adoptable');
+        check(RulesView.hrBankModel.call(app).byTz.get(T(1)).pending, 'Current-grade mismatch appears in the bank');
+        parsed.groups = { type: 'groups', rows: groupRows([
+          { tz: T(2), grade: 'יב', cls: 3, gid: '1042' }
+        ]), warnings: [] };
+        check(await app.importDataset('groupsData', { name: 'groups.xlsx' }), 'Groups import succeeded');
+        mismatch = Config.detectRosterMismatches().find(item => item.tz === T(2));
+        check(mismatch && mismatch.sources[0].source === 'groups' && mismatch.adopt.homeroom === 'יב3',
+          'Group grade and class mismatches remain detectable');
+        Store.refresh();
+        check(JSON.stringify(Config.getRosterOverrides()) === overrides && Store.trainees.get(T(90)).classKey === 'יא4' &&
+          Store.trainees.get(T(1)).classKey === 'יא2' && Config.trackFor(T(1), '', 'יא2') === 'אתגר',
+          'Secondary imports preserve placement, track and manual-student overrides');
+      });
+
       await part('QA-7.7 homeroom organization, ghost classes, ghost students and smart roster reconciliation', async () => {
         resetConfig();
         const app = newApp();

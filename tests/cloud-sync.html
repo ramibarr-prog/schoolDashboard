@@ -515,11 +515,13 @@ window.fetch = (url, options) => {
     const bad = clone(state);
     bad.rosterData.data[0].tz = '123';
     bad.groupsData.data.push(null, [], 'invalid', { tz: { unexpected: true } });
+    bad.sadinData = { data: [{ tz: '123', gradeKey: 'יא', classKey: 'יא3' }], fileName: 'grades.xlsx', uploadedAt: 1 };
     bad.studentMeta = { '123': { note: 'Normalized', isException: 'false', reason: {} }, bad: null };
     bad.rosterOverrides = { '123': { tz: '<script>', note: {}, hidden: 'false', homeroom: [], manual: true } };
     bad.ghostClasses = { 'יא5': { classKey: 'יא5', grade: 'יא', dormant: 'no', updatedAt: 'bad' }, invalid: { classKey: 'ז1', grade: 'ז' } };
     const clean = sanitizeState(bad);
     assert(clean.rosterData.data[0].tz === tz && clean.groupsData.data.length === 1, 'Rows not sanitized');
+    assert(clean.sadinData.data[0].tz === tz && clean.sadinData.data[0].classKey === 'יא3', 'Current-grade homeroom did not survive cloud sanitization');
     assert(clean.studentMeta[tz].note === 'Normalized' && !clean.studentMeta[tz].isException && clean.studentMeta[tz].reason === '', 'Metadata types invalid');
     assert(clean.rosterOverrides[tz].tz === tz && !clean.rosterOverrides[tz].hidden && clean.rosterOverrides[tz].manual === true && clean.rosterOverrides[tz].note === '', 'Override types invalid');
     assert(clean.ghostClasses['יא5'] && clean.ghostClasses['יא5'].dormant === false && !clean.ghostClasses.invalid, 'Ghost classes not sanitized');

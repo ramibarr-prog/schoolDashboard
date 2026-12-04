@@ -387,16 +387,26 @@ const Parser = (() => {
     const saved = Config.getMapping(type) || {};
     const map = {}, used = new Set();
     const hs = headers.map(hn);
+    const rosterGradeColumn = type === 'roster' && !hs.includes('שכבה') && hs.includes('כיתה') && hs.includes('מקבילה');
+    const staleRosterClass = rosterGradeColumn && !saved.grade && hn(saved.classNum) === 'כיתה';
     fields.forEach(f => {
+      if (staleRosterClass && f.key === 'classNum') return;
       if (saved[f.key] && headers.includes(saved[f.key]) && !used.has(saved[f.key])) {
         map[f.key] = saved[f.key]; used.add(saved[f.key]);
       }
     });
+    const parallelColumn = type === 'roster' ? headers[hs.indexOf('מקבילה')] : null;
+    if (parallelColumn && !map.classNum && !used.has(parallelColumn)) {
+      map.classNum = parallelColumn; used.add(parallelColumn);
+    }
     const pass = test => fields.forEach(f => {
       if (map[f.key]) return;
       for (let i = 0; i < headers.length; i++) {
         if (used.has(headers[i])) continue;
-        if (f.syn.some(s => test(hs[i], hn(s)))) { map[f.key] = headers[i]; used.add(headers[i]); return; }
+        if (f.syn.some(s => test(hs[i], hn(s))) ||
+            (rosterGradeColumn && f.key === 'grade' && hs[i] === 'כיתה')) {
+          map[f.key] = headers[i]; used.add(headers[i]); return;
+        }
       }
     });
     pass((h, s) => h === s);
@@ -755,7 +765,7 @@ const Parser = (() => {
     const slim = {
       groups: pickFields(['tz', 'firstName', 'lastName', 'studentName', 'gradeKey', 'classKey', 'majorName', 'groupId', 'groupName', 'subject', 'teacher', 'isTeacher', 'teacherName']),
       grades: r => {
-        const o = Object.fromEntries(['tz', 'name', 'gradeKey', 'eventName', 'weight', 'date', 'score', 'groupId', 'subject', 'teacher', 'declaredCount', 'targetClasses'].map(f => [f, r[f]]));
+        const o = Object.fromEntries(['tz', 'name', 'gradeKey', 'classKey', 'eventName', 'weight', 'date', 'score', 'groupId', 'subject', 'teacher', 'declaredCount', 'targetClasses'].map(f => [f, r[f]]));
         /* הערך המקורי נשמר רק כשהציון אינו מספר (עבר / פטור / חסם...), כדי לא להגדיל את נפח האחסון */
         if (r.score == null && r.scoreRaw != null && String(r.scoreRaw).trim() !== '') o.scoreRaw = String(r.scoreRaw).trim();
         return o;

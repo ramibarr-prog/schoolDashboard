@@ -44,7 +44,7 @@ window.fetch = (input, options) => {
   const rosterRow = ['123', 'Test', 'Student', 'י', 'י1'];
   const groupTable = [['ת.ז', 'שם פרטי', 'מספר קבוצה'], ['123', 'Test', '1042']];
   let originalData, originalCache, originalIgnored, storedConfig;
-  const originalMapping = Config.setMapping, originalGroups = Store.groupsOf;
+  const originalMapping = Config.setMapping, originalGetMapping = Config.getMapping, originalGroups = Store.groupsOf;
   try {
     await Config.ready;
     originalData = Config.data; originalCache = Config._cache; originalIgnored = Config._ignoredCache;
@@ -85,7 +85,39 @@ window.fetch = (input, options) => {
     assert(emptyError?.message.includes('"ריק"') && emptyError.message.includes('"רווחים"') && emptyError.message.includes('נתונים'), 'All-empty workbook failure lost its sheet names/reason');
     passed.push('Every skipped roster sheet reports its exact name and reason; all-invalid files retain diagnostics');
 
+    const mashovHeaders = ['מספר', 'ת.ז', 'שם משפחה', 'שם פרטי', 'כיתה', 'מקבילה', 'שם כיתה', 'מין'];
+    const mashovFile = workbook([['Roster', [
+      ['שכבה יא'], [], mashovHeaders, [1, '123', 'משפחה', 'פרטי', 'יא', 3, 'כיתת מדעים', 'נקבה']
+    ]]]);
+    Config.getMapping = type => type === 'roster' ? null : originalGetMapping.call(Config, type);
+    const mashovMap = Parser.autoMap('roster', mashovHeaders);
+    assert(mashovMap.tz === 'ת.ז' && mashovMap.lastName === 'שם משפחה' && mashovMap.firstName === 'שם פרטי' &&
+      mashovMap.grade === 'כיתה' && mashovMap.classNum === 'מקבילה' && mashovMap.className === 'שם כיתה',
+      'Mashov roster columns mapped incorrectly');
+    const withGrade = Parser.autoMap('roster', ['ת.ז', 'שם פרטי', 'שם משפחה', 'כיתה', 'מקבילה', 'שכבה']);
+    assert(withGrade.grade === 'שכבה' && withGrade.classNum === 'מקבילה', 'Explicit grade and parallel columns must take precedence');
+    Config.getMapping = type => type === 'roster' ? { classNum: 'כיתה', tz: 'ת.ז' } : originalGetMapping.call(Config, type);
+    const staleMap = Parser.autoMap('roster', mashovHeaders);
+    assert(staleMap.grade === 'כיתה' && staleMap.classNum === 'מקבילה', 'Old incorrect roster profile was not corrected');
+    Config.getMapping = type => type === 'roster' ? null : originalGetMapping.call(Config, type);
+    const checkMashov = result => assert(result.headerRow === 3 && result.rows.length === 1 &&
+      result.rows[0].tz === tz && result.rows[0].firstName === 'פרטי' && result.rows[0].lastName === 'משפחה' &&
+      result.rows[0].grade === 'יא' && result.rows[0].homeroom === 'יא3' && result.rows[0].className === 'כיתת מדעים',
+      'Mashov roster header or placement parsed incorrectly');
+    checkMashov(await Parser.readRosterFile(mashovFile));
+    Config.setMapping = () => ({ ok: true });
+    const mappedRoster = Parser.readRosterFile(mashovFile, { confirmMapping: true });
+    await waitFor(() => !document.getElementById('mappingModal').classList.contains('hidden'));
+    assert(document.querySelector('[data-map="grade"]').value === 'כיתה' &&
+      document.querySelector('[data-map="classNum"]').value === 'מקבילה', 'Mapping modal chose the wrong roster columns');
+    document.getElementById('mappingConfirm').click();
+    checkMashov(await mappedRoster);
+    Config.setMapping = originalMapping;
+    Config.getMapping = originalGetMapping;
+    passed.push('Mashov roster header, class and display name parse correctly in automatic and confirmed mappings');
+
     let mappingSaves = 0;
+    const mappingBefore = JSON.stringify(Config.mappingProfiles);
     Config.setMapping = function(...args) { mappingSaves++; return originalMapping.apply(this, args); };
     for (const [type, rows] of [
       ['groups', groupTable],
@@ -96,7 +128,7 @@ window.fetch = (input, options) => {
       assert(imported.rows.length === 1 && imported.warnings.some(w => w.includes('"נבחר"') && w.includes('"נתונים נוספים"') && !w.includes('רווחים בלבד')), 'Missing extra-sheet warning: ' + type);
       if (type === 'bagrut') assert(imported.rows[0].code === '8283' && imported.rows[0].questionnaireCode === '8283', 'Flat questionnaire code not normalized');
     }
-    assert(mappingSaves === 0 && !Object.keys(Config.data.mappingProfiles).length, 'Unconfirmed automatic mappings were saved');
+    assert(mappingSaves === 0 && JSON.stringify(Config.mappingProfiles) === mappingBefore, 'Unconfirmed automatic mappings were saved');
     passed.push('All three secondary file types warn about non-empty extra sheets without saving auto-mappings');
 
     const file = workbook([['Groups', groupTable]]);
@@ -122,16 +154,28 @@ window.fetch = (input, options) => {
 
     const flat = Parser.normalize('bagrut', [{ tz: '123', code: '000000', grade: 70 }], { tz: 'tz', questionnaireCode: 'code', finalGrade: 'grade' });
     assert(flat.rows[0].code === '0' && Util.normQuestionnaireCode('008283') === '8283' && Util.normQuestionnaireCode('פנימי') === 'פנימי', 'Questionnaire normalization edge cases failed');
+    const flatGrades = await Parser.parseExcelFile(workbook([['Grades', [
+      ['ת.ז', 'שם', 'שכבה', 'כיתה', 'אירוע', 'ציון', 'קבוצה'],
+      ['123', 'Test', 'י', 'י3', 'מבחן', 80, 'מתמטיקה [1042]']
+    ]]]), 'sadin');
+    const wideGrades = await Parser.parseExcelFile(workbook([['Grades', [
+      ['ת.ז', 'שם', 'שכבה', 'כיתה', 'מתמטיקה י3 מורה [1042]\nמבחן\nמשקל 100'],
+      ['123', 'Test', 'י', 'י4', 80]
+    ]]]), 'sadin');
+    assert(Parser.slimRows('grades', flatGrades.rows)[0].classKey === 'י3' && wideGrades.wide &&
+      Parser.slimRows('grades', wideGrades.rows)[0].classKey === 'י4', 'Flat/wide current grades lost homeroom during storage');
     const wide = await Parser.parseExcelFile(workbook([
       ['Wide', [
         ['ת.ז', 'שם', 'שכבה', 'כיתה', 'ספרות (008283)\nקיץ (2026)\nציון שנתי', 'ספרות (008283)\nקיץ (2026)\nציון בחינה', 'ספרות (008283)\nקיץ (2026)\nציון סופי'],
-        ['123', 'Test', 'י', 'י1', 70, 90, 80]
+        ['123', 'Test', 'יא', 'יא5', 70, 90, 80]
       ]],
       ['עוד נתונים', [['הערה']]]
     ]), 'bagrut');
     assert(wide.wide && wide.rows.length === 1 && wide.rows[0].code === '8283' && wide.rows[0].questionnaireCode === '8283' && wide.warnings.some(w => w.includes('"עוד נתונים"')), 'Wide code normalization or extra-sheet warning failed');
     Config._cache.bagrutData = { data: Parser.slimRows('bagrut', wide.rows) };
     Store.refresh();
+    assert(Store.trainees.get(tz).gradeKey === 'י' && Store.trainees.get(tz).classKey === 'י1' &&
+      Config.detectRosterMismatches().length === 0, 'Wide bagrut changed roster placement or produced a mismatch');
     assert(Store.bagrutBest(tz, ['8283'])?.num === 80 && BagrutEngine.compOrd({ codes: ['008283'] }) === 12 && BagrutEngine.isInternalComp({ codes: ['008283'] }), 'Imported padded codes do not match rules/catalog');
     const rules = Util.clone(Config.rules()), literature = rules.coreSubjects.find(s => s.id === 'literature');
     literature.components[0].codes = ['008283', '8283'];
@@ -173,6 +217,7 @@ window.fetch = (input, options) => {
     console.error(e);
   } finally {
     Config.setMapping = originalMapping;
+    Config.getMapping = originalGetMapping;
     Store.groupsOf = originalGroups;
     if (originalData) {
       Config.data = originalData; Config._cache = originalCache; Config._ignoredCache = originalIgnored;

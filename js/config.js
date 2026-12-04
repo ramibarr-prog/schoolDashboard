@@ -837,27 +837,31 @@ const Config = {
   },
 
   /**
-   * סתירות שיוך: חניכים פעילים שהשכבה / כיתת האם שלהם בקובץ הקבוצות או בקובץ הבגרות
+   * סתירות שיוך: חניכים פעילים שהשכבה / כיתת האם שלהם בקובץ הקבוצות או בציונים השוטפים
    * שונות מהשיוך הפעיל במצבת (אחרי דריסות). דריסה שאימצה את שיוך המשוב פותרת את הסתירה.
    * מוחזר: [{ tz, name, grade, homeroom, rawGrade, rawHomeroom, sources: [{ source, grade, homeroom }], adopt, signature }]
    */
   detectRosterMismatches() {
-    const firstBy = key => {
+    const roster = this.getRosterAll();
+    const rosterById = new Map(roster.map(t => [t.tz, t]));
+    const placementsById = key => {
       const m = new Map();
       this.getRows(key).forEach(r => {
-        if (r.isTeacher || !r.tz || m.has(r.tz) || !Util.GRADE_KEYS.includes(r.gradeKey)) return;
-        m.set(r.tz, { grade: r.gradeKey, homeroom: r.classKey || '' });
+        const t = rosterById.get(r.tz);
+        if (r.isTeacher || !t || t.hidden || m.has(r.tz) || !Util.GRADE_KEYS.includes(r.gradeKey)) return;
+        const placement = { grade: r.gradeKey, homeroom: r.classKey || '' };
+        if (placement.grade !== t.grade || (placement.homeroom && placement.homeroom !== t.homeroom)) m.set(r.tz, placement);
       });
       return m;
     };
-    const sourcesOf = [['groups', firstBy('groupsData')], ['bagrut', firstBy('bagrutData')]];
+    const sourcesOf = [['groups', placementsById('groupsData')], ['grades', placementsById('sadinData')]];
     const out = [];
-    this.getRosterAll().forEach(t => {
+    roster.forEach(t => {
       if (t.hidden) return;
       const srcs = [];
       sourcesOf.forEach(([source, map]) => {
         const s = map.get(t.tz);
-        if (s && (s.grade !== t.grade || (s.homeroom && s.homeroom !== t.homeroom))) srcs.push({ source, ...s });
+        if (s) srcs.push({ source, ...s });
       });
       if (!srcs.length) return;
       const signature = srcs.map(s => `${s.source}:${s.grade}:${s.homeroom}`).join('|');
