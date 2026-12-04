@@ -32,7 +32,6 @@ const BagrutEngine = (() => {
     const pick = (a, b) => (s[a] !== undefined ? s[a] : s[b]);
     return {
       ignoreInternals: !!pick('ignoreInternals', 'ignoreInternal'),
-      plus5: !!pick('plus5', 'boostBorderlinePlus5'),
       useCurrent: !!pick('useCurrent', 'useCurrentGradesAsForecast'),
       fullMode: !!s.fullMode,
       sim100: !!s.sim100

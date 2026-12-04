@@ -598,6 +598,13 @@ window.fetch = (url, options) => {
     Object.assign(Config.data, savedMaps);
     passed.push('Missing snapshot maps preserve local settings while explicit empty maps clear them');
 
+    const savedCohorts = clone(Config.data.cohortProfiles), legacyCohorts = clone(savedCohorts);
+    Object.values(legacyCohorts).forEach(profile => { profile.rules.borderlineBonus = 7; });
+    await CloudSync.applyState({ app: 'schoolDashboard', cohortProfiles: legacyCohorts, gradeCohortMap: Config.data.gradeCohortMap });
+    assert(Config.rulesForGrade('יב').borderlineBonus === 7, 'Legacy simulation bonus prevented cloud restore');
+    Config.applyCohortState(savedCohorts, Config.data.gradeCohortMap);
+    passed.push('Cloud restore accepts legacy simulation bonus settings');
+
     const previousData = JSON.stringify(Config.data), previousRoster = JSON.stringify(Config.getRosterEntry());
     let previousDataset = clone(Config.getDataset('groupsData'));
     let failOnce = true;

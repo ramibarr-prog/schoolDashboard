@@ -130,13 +130,13 @@
       const internalContent = neutral ? (b.isTrack12 ? 'מסלול 12 שנות לימוד' : 'לא ניתן לקבוע ללא נתוני בגרות') : internalTags || '<span>לא אותרו חסמים פנימיים</span>';
       return `<div class="bg-bd"><div class="bg-drawer-body">${header}${metrics}
         <section class="bg-bd-section"><h3>מקצועות</h3><ul class="bg-drawer-subjects">${rows}</ul></section>
-        <section class="bg-bd-section"><h3>חסמים במקצועות פנימיים</h3><div class="bg-bd-tags">${internalContent}</div></section>
+        <section class="bg-bd-section bg-bd-internals"><h3>חסמים – ${esc(Config.INTERNAL_GATE_LABEL)}</h3><div class="bg-bd-tags">${internalContent}</div></section>
         ${subjectRows ? `<details class="bg-drawer-exams"><summary>פירוט שאלונים לטיפול</summary><ul class="bg-bd-subjects">${subjectRows}</ul></details>` : ''}
         ${b.other.length ? `<section class="bg-bd-section"><h3>נוסף לבדיקה</h3><ul>${b.other.map(text => `<li>${esc(text)}</li>`).join('')}</ul></section>` : ''}</div>${open360}</div>`;
     }
     return `<div class="bg-bd">${header}${metrics}
       ${neutral ? `<p class="bg-bd-note">${esc(b.cellSummary)}</p>` : `<section class="bg-bd-section"><h3>בחינות ומקצועות לטיפול</h3><ul class="bg-bd-subjects">${subjectRows || '<li>לא אותרו חסמים במקצועות</li>'}</ul></section>
-      <section class="bg-bd-section"><h3>חסמים במקצועות פנימיים</h3><div class="bg-bd-tags">${internalTags || '<span>לא אותרו חסמים פנימיים</span>'}</div></section>
+      <section class="bg-bd-section bg-bd-internals"><h3>חסמים – ${esc(Config.INTERNAL_GATE_LABEL)}</h3><div class="bg-bd-tags">${internalTags || '<span>לא אותרו חסמים פנימיים</span>'}</div></section>
       ${b.other.length ? `<section class="bg-bd-section"><h3>נוסף לבדיקה</h3><ul>${b.other.map(text => `<li>${esc(text)}</li>`).join('')}</ul></section>` : ''}`}
       ${open360}</div>`;
   };

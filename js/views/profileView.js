@@ -331,7 +331,7 @@
       const external = s.comps.filter(c => !c.internal), internal = s.comps.filter(c => c.internal);
       const partial = s.pending.length || s.unresolved.length;
       const value = partial && s.reportedScore != null ? s.reportedScore : s.adj;
-      const suffix = partial && s.reportedScore != null ? ` (${s.reportedPct}%)` : s.forecast ? ' (תחזית)' : s.source === 'current' ? ' (שוטף)' : s.boosted ? ' (סימולציה)' : '';
+      const suffix = partial && s.reportedScore != null ? ` (${s.reportedPct}%)` : s.forecast ? ' (תחזית)' : s.source === 'current' ? ' (שוטף)' : '';
       const status = breakdown.isTrack12 ? '<span class="badge fresh-slate">מסלול 12 שנות לימוד</span>' :
         s.incomplete && !s.comps.some(c => c.failed || c.blocked) ? '<span class="badge tier-3">נצברו</span>' : this.profileSubjectStatus(s);
       const final = s.exempt ? '<span class="text-amber-700 font-semibold">פטור</span>' : s.incomplete ? `<span class="profile-360-partial">${E(this.subjectDisplayCell(ev, s.id).text)} · נצברו</span>` : value != null ? scoreText(value, `${Util.fmt(value, 1)}${suffix}`, !!s.compApplied) : s.allPass ? 'עבר' : '—';
@@ -537,7 +537,7 @@
             </div>
           </details>
           <details class="p360-sec" data-p360-sec="internals">
-            <summary><div class="p360-sec-head"><strong>מקצועות פנימיים</strong><span class="p360-sec-sub ${internalTone}">${E(internalSummary)}</span></div><span class="p360-chevron" aria-hidden="true">⌄</span></summary>
+            <summary><div class="p360-sec-head"><strong>${E(Config.INTERNAL_GATE_LABEL)}</strong><span class="p360-sec-sub ${internalTone}">${E(internalSummary)}</span></div><span class="p360-chevron" aria-hidden="true">⌄</span></summary>
             <div class="p360-sec-body">
               <ul class="space-y-1.5 text-xs p360-internals">${g3}</ul>
             </div>

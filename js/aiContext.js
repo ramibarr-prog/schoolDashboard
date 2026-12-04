@@ -57,9 +57,9 @@
       const bag = st.bagrut;
       const work = tab === 'bagrut' && bag.drill === 'all' && !bag.targets && !(bag.overviewEntry && st.filters.grade !== 'יב');
       const sim = tab === 'profile' ? st.sim : work
-        ? { fullMode: true, useCurrent: false, ignoreInternals: !!bag.ignoreInternals, plus5: false, sim100: !!bag.sim100 }
-        : { ...st.sim, ...bag.drillSim, ...(bag.drill !== 'all' && st.filters.grade === 'יב' ? { fullMode: true, useCurrent: false, ignoreInternals: !!bag.ignoreInternals, plus5: false } : {}) };
-      lines.push(line([`סימולציה: ${sim.sim100 ? '100 ב-30%' : 'ללא 100 ב-30%'}`, `תעודה סופית: ${!!sim.fullMode}`, `התעלמות מפנימיים: ${!!sim.ignoreInternals}`, `צפי משוטף: ${!!sim.useCurrent}`, `תוספת: ${!!sim.plus5}`]));
+        ? { fullMode: true, useCurrent: false, ignoreInternals: !!bag.ignoreInternals, sim100: !!bag.sim100 }
+        : { ...st.sim, ...bag.drillSim, ...(bag.drill !== 'all' && st.filters.grade === 'יב' ? { fullMode: true, useCurrent: false, ignoreInternals: !!bag.ignoreInternals } : {}) };
+      lines.push(line([`סימולציה: ${sim.sim100 ? '100 ב-30%' : 'ללא 100 ב-30%'}`, `תעודה סופית: ${!!sim.fullMode}`, `התעלמות מפנימיים: ${!!sim.ignoreInternals}`, `צפי משוטף: ${!!sim.useCurrent}`]));
       const tz = tab === 'profile' ? st.profileTz : work ? bag.workTz : bag.drawerTz;
       lines.push(...studentLines(app, tz, choice === 'subjects', sim));
       if (tab === 'profile' && choice === 'subjects' && Store.trainees.has(tz)) {
@@ -108,7 +108,7 @@
     } else if (tab === 'settings') {
       const rules = Config.editRules();
       if (choice === 'summary') {
-        lines.push(line([`סף מעבר ${rules.passGrade}`, `גבולי ${rules.borderlineMin}`, `תוספת ${rules.borderlineBonus}`, `משקל מגן ${Config.magenWeight(null, rules)}`]));
+        lines.push(line([`סף מעבר ${rules.passGrade}`, `גבולי ${rules.borderlineMin}`, `משקל מגן ${Config.magenWeight(null, rules)}`]));
       } else app.calibModel().forEach(r => lines.push(line([`שאלון ${r.code}`, r.group, r.kind, `משקל ${num(r.weight)}`, r.off ? 'מושבת' : 'פעיל'])));
     }
     return bounded(lines);

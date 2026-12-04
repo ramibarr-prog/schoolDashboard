@@ -8,7 +8,7 @@
   const noBagrutData = (signal, sim) =>
     !signal.prereqs.hasBagrut && !(sim.useCurrent && signal.prereqs.hasSadin);
 
-  const finalOptions = { fullMode: true, useCurrent: false, ignoreInternals: false, plus5: false };
+  const finalOptions = { fullMode: true, useCurrent: false, ignoreInternals: false };
   const scienceHint = '<small class="bagrut-internal-hint">(ניתן לקבל פטור אם יש 2 מגמות מדעיות)</small>';
 
   function internalStatus(item, ev, noData) {
@@ -39,8 +39,8 @@
       return `<li><span><strong>${E(item.name)}</strong>${!noData && adaptive && !item.required && !item.done && !item.exempt ? ' <small class="bagrut-internal-hint">(טרם נדרש לשלב בשנה)</small>' : ''}${item.id === 'science' && (item.status === 'נכשל' || item.status === 'חסר') ? ` ${scienceHint}` : ''}</span>
         <span class="bagrut-internal-result"><span>ציון: <bdi>${E(value)}</bdi></span><span class="bagrut-subject-status is-${state}">${E(item.status)}</span></span></li>`;
     }).join('');
-    return `<details class="bagrut-internal-details"><summary><span>מקצועות פנימיים (שער 3)</span> <span class="bagrut-subject-status is-${statusClass}">${E(summary)}</span></summary>
-      ${items.length ? `<ul>${rows}</ul>` : '<p>אין מקצועות פנימיים מוגדרים.</p>'}
+    return `<details class="bagrut-internal-details"><summary><span>${E(Config.INTERNAL_GATE_LABEL)}</span> <span class="bagrut-subject-status is-${statusClass}">${E(summary)}</span></summary>
+      ${items.length ? `<ul>${rows}</ul>` : '<p>לא מוגדרים מקצועות בשער 3.</p>'}
       ${items.some(item => item.ignored) ? '<p>הבדיקה מתעלמת מהיחידות הפנימיות; מוצגים הציונים בפועל.</p>' : ''}
     </details>`;
   }
@@ -302,8 +302,7 @@
         forecastOnly: cell.forecastOnly };
     });
     drawer.innerHTML = `<button type="button" class="bg-drawer-close" data-act="bagrutDrawerClose" aria-label="סגירת פירוט זכאות">✕</button>${UI.renderBagrutBreakdown(breakdown, { showHeader: true, showPin: true, pinned: loadPins().has(tz), showOpen360: true, matrixSubjects })}`;
-    const internalSection = [...drawer.querySelectorAll('.bg-drawer-body > section')]
-      .find(section => section.querySelector('h3').textContent === 'חסמים במקצועות פנימיים');
+    const internalSection = drawer.querySelector('.bg-drawer-body > .bg-bd-internals');
     if (!internalSection) throw new Error('חסר אזור החסמים הפנימיים במגירת הזכאות');
     const science = row.ev.internals.find(item => item.id === 'science');
     if (science && ['חסר', 'נכשל'].includes(internalStatus(science, row.ev, noData))) {
@@ -1476,7 +1475,7 @@
         st.export30Draft = null;
       }
       workControls.innerHTML = `<div class="bagrut-export-control"><button type="button" class="btn btn-ghost btn-sm bagrut-export-trigger" data-act="exportTargets30" aria-haspopup="dialog" aria-controls="bagrut-export-popover" aria-expanded="${!!st.export30Open}"${disabled}>ייצוא ציוני 30% מינימליים <span aria-hidden="true">▾</span></button></div>
-        <label><input type="checkbox" data-chg="bagrutWorkOption" data-key="ignoreInternals" ${st.ignoreInternals ? 'checked' : ''}${disabled}> התעלם ממקצועות פנימיים</label>
+        <label><input type="checkbox" data-chg="bagrutWorkOption" data-key="ignoreInternals" ${st.ignoreInternals ? 'checked' : ''}${disabled}> התעלם משער 3 – מקצועות פנימיים</label>
         ${st.drill === 'all' && !st.targets ? `<label><input type="checkbox" data-chg="bagrutWorkOption" data-key="sim100" ${st.sim100 ? 'checked' : ''}${disabled}> הוסף ציון 100 ב-30%</label>` : ''}`;
       if (st.export30Open) {
         const data = collectExportTargets30(this);
@@ -1550,7 +1549,7 @@
       : modeBtn(true, '🎓 מצב תעודה סופית (סוף י"ב)', 'זמין לשכבת י"ב בלבד — שכבות י\' ו-י"א נשפטות לפי תקינות צבירה', true);
     setHtml('bagrut-whatif',
       `<span class="seg flex flex-col" role="group" aria-label="מצב הערכה">${modeBtn(false, '📅 צפי מותאם לשלב בשנה', st.targets ? targetDisabled : 'נשפט לפי המבחנים שהשכבה כבר עברה; מה שטרם דווח לשכבה אינו חוסר', st.targets)}${finalBtn}</span>` +
-      sw('ignoreInternals', 'התעלם מחוסר יחידות פנימיות (חנ"ג, מעורבות, השכלה כללית ומדעים)') + sw('plus5', 'תוספת +5 לגבוליים 50-54') + sw('useCurrent', 'שלב ציונים שוטפים כתחזית (תצוגה מקדימה)'));
+      sw('ignoreInternals', 'התעלם מחוסר יחידות פנימיות (חנ"ג, מעורבות, השכלה כללית ומדעים)') + sw('useCurrent', 'שלב ציונים שוטפים כתחזית (תצוגה מקדימה)'));
 
     this.renderCohortInfo(rows, fullMode);
     const drillOpts = BagrutAdvisor.drillOptions();

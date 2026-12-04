@@ -35,7 +35,7 @@ const App = {
   state: {
     tab: 'overview',
     filters: { grade: 'all', cls: 'all', track: 'all', q: '' },
-    sim: { ignoreInternals: false, plus5: false, useCurrent: true, fullMode: false },
+    sim: { ignoreInternals: false, useCurrent: true, fullMode: false },
     bagrut: { chip: 'all', sort: 'tier', dir: -1, drill: 'all', mxSort: 'class', mxDir: 1, targetSort: 'subject', targetDir: 1, onlyPending: false, readinessClass: '', readinessFilter: 'all', sim100: false, workSort: { key: null, dir: 'asc' } },
     /* היקף השכבות בלשונית הבגרות כשסינון השכבה הגלובלי הוא "הכל": '12' (ברירת מחדל) / '11' / '10' / 'all' */
     bagrutScope: '12',
@@ -1513,7 +1513,7 @@ const App = {
       'hrClassNickname', 'hrClassReview', 'accomClusterSetting']);
     const editIds = new Set(['excTrack', 'excNote', 'ruleCompEnabled', 'ruleCompPoints', 'ruleCompMin',
       'ruleCompMax', 'ruleCompCount', 'ruleCompExcluded', 'ruleParamPass', 'ruleParamBorderline',
-      'ruleParamBonus', 'ruleParamMagen']);
+      'ruleParamMagen']);
     const originalControls = new WeakMap();
     const isEditControl = el => el && (editIds.has(el.id) || editChanges.has(el.dataset.chg));
     const rememberControl = e => {
@@ -1965,7 +1965,7 @@ const App = {
       this.rememberScreenFilters();
       this.resetOverviewDrillFilters();
       if (this.state.filters.grade === 'all') this.applyBagrutScope(el.dataset.scope);
-      Object.assign(this.state.bagrut, { chip: 'completion', drill: 'all', targets: false, readinessClass: '', readinessFilter: 'all', overviewEntry: true, whatifEntry: el.dataset.simulation === 'true', drillSim: { fullMode: true, ignoreInternals: false, plus5: false, useCurrent: false } });
+      Object.assign(this.state.bagrut, { chip: 'completion', drill: 'all', targets: false, readinessClass: '', readinessFilter: 'all', overviewEntry: true, whatifEntry: el.dataset.simulation === 'true', drillSim: { fullMode: true, ignoreInternals: false, useCurrent: false } });
       this.dirty.add('bagrut');
       this.showTab('bagrut');
       if (el.dataset.simulation === 'true') {
@@ -1994,7 +1994,7 @@ const App = {
       this.rememberScreenFilters();
       this.resetOverviewDrillFilters();
       if (this.state.filters.grade === 'all') this.applyBagrutScope(el.dataset.scope);
-      Object.assign(this.state.bagrut, { drill: el.dataset.sel, chip: 'all', targets: false, onlyPending: true, readinessClass: '', readinessFilter: 'all', mxSort: 'current', mxDir: 1, overviewEntry: true, whatifEntry: false, drillSim: { fullMode: true, ignoreInternals: false, plus5: false, useCurrent: true } });
+      Object.assign(this.state.bagrut, { drill: el.dataset.sel, chip: 'all', targets: false, onlyPending: true, readinessClass: '', readinessFilter: 'all', mxSort: 'current', mxDir: 1, overviewEntry: true, whatifEntry: false, drillSim: { fullMode: true, ignoreInternals: false, useCurrent: true } });
       this.dirty.add('bagrut');
       this.showTab('bagrut');
     },
@@ -2224,7 +2224,7 @@ const App = {
       const st = this.state.bagrut;
       if (st.targets) { el.checked = !!(st.drillSim || this.state.sim)[el.dataset.key]; return; }
       const base = this.state.filters.grade === 'יב'
-        ? { fullMode: true, ignoreInternals: false, plus5: false, useCurrent: false }
+        ? { fullMode: true, ignoreInternals: false, useCurrent: false }
         : this.state.sim;
       st.drillSim = { ...base, ...st.drillSim, [el.dataset.key]: el.checked };
       this.dirty.add('bagrut'); this.renderTab('bagrut');

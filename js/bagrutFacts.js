@@ -10,7 +10,7 @@
    ===================================================================== */
 
 const BagrutFacts = (() => {
-  const DEFAULT_OPTS = { ignoreInternals: false, plus5: false, useCurrent: false, fullMode: false };
+  const DEFAULT_OPTS = { ignoreInternals: false, useCurrent: false, fullMode: false };
 
   /* סף דיווח שכבתי: רכיב ליבה (שער 1) נחשב "נבחן בשכבה" כשלפחות 35% מהאוכלוסייה הרלוונטית כבר קיבלו בו ציון.
      למגמות (שער 2) הסף נמוך יותר (15%) ונמדד מתוך הלומדים את המגמה הספציפית */
@@ -463,7 +463,7 @@ const BagrutFacts = (() => {
     const rank = gradeRank(t.gradeKey);
     return {
       mode, rules, ord: rank, rank, gradeKey: t.gradeKey, useCurrent: opts.useCurrent,
-      plus5: opts.plus5, ignoreInternals: opts.ignoreInternals, hasGroups: Store.loaded.groups || Store.loaded.grades,
+      ignoreInternals: opts.ignoreInternals, hasGroups: Store.loaded.groups || Store.loaded.grades,
       sim100: t.gradeKey === 'יב' && !!opts.fullMode && !!opts.sim100,
       /* fullMode = "מצב תעודה סופית": כל השאלונים נדרשים; אחרת צפי מותאם לשלב בשנה לפי מה שהשכבה כבר נבחנה בו */
       strict: !!opts.fullMode, adaptive: !opts.fullMode

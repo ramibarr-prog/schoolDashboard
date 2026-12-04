@@ -67,7 +67,7 @@
     app.toasts = [];
     app._cloudWriteReady = true;
     app.toast = (text, kind) => app.toasts.push({ text, kind });
-    app.state.sim = { ignoreInternals: false, plus5: false, useCurrent: false, fullMode: false };
+    app.state.sim = { ignoreInternals: false, useCurrent: false, fullMode: false };
 
     await step('real import captures invalid IDs, unmatched students and unmapped questionnaires', async () => {
       const file = workbook('synthetic-bagrut.xlsx', [

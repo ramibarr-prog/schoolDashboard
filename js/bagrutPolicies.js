@@ -120,7 +120,7 @@ const BagrutPolicies = (() => {
       id: subj.id, name: subj.name, units: level, variableUnits: !!subj.variableUnits,
       critical: subj.id === 'hebrew' || !!subj.critical || (rules.compensationExcludedSubjects || []).includes(subj.name),
       comps: [], current: cur, currentWarn: ci.warn, final: null, adj: null, source: 'none', allPass: false,
-      boosted: false, forecast: false, unresolved: [], pending: [], filled: [], enrolled: null, status: 'nodata',
+      forecast: false, unresolved: [], pending: [], filled: [], enrolled: null, status: 'nodata',
       partial: null, incomplete: false, earnedScore: null, missingPct: 0, exempt: false, group: null, learning: false, noShow: false
     };
     const grp = Store.groupsOf(tz).find(g => !g.reinforcement && Util.matchKeywords(g.subject, subj.keywords));
@@ -164,8 +164,7 @@ const BagrutPolicies = (() => {
     res.forecast = ctx.mode === 'full' && (res.source === 'current' || res.comps.some(c => c.magenForecast));
     res.reverse = reverseCalc(res, ctx);
 
-    let v = res.final;
-    if (v != null && ctx.plus5 && Math.round(v) >= rules.borderlineMin && Math.round(v) < rules.passGrade) { v += rules.borderlineBonus; res.boosted = true; }
+    const v = res.final;
     res.adj = v;
     /* ציון סופי מעוגל: 44.5–54.5 קיזוז, 4.5–44.5 ציון נמוך (פיצוי נקודות), ומ-54.5 עובר */
     const rv = v == null ? null : Math.round(v);
@@ -267,7 +266,6 @@ const BagrutPolicies = (() => {
       else B.push({ gate: 1, k: 'comp-over', hard: true, grade: s.adj, unitSubject: s.id, text: `${s.name} ${rnd(s.adj)} – מעבר למכסת הקיזוז` });
     });
     subjects.forEach(s => { if (s.comps.some(c => c.magenForecast)) notes.push(`מגן ב${s.name}: תחזית משוטף`); });
-    subjects.forEach(s => { if (s.boosted && s.status !== 'fail') notes.push(`${s.name}: +${rules.borderlineBonus} בסימולציה`); });
     return subjects;
   }
 
@@ -328,8 +326,7 @@ const BagrutPolicies = (() => {
       } else if (ctx.strict && missing.some(p => p.incomplete)) c.status = 'missing';
       else if (cur != null && (ctx.useCurrent || !full)) { c.grade = cur; c.source = 'current'; c.forecast = full; }
       if (c.grade != null) {
-        let v = c.grade;
-        if (ctx.plus5 && Math.round(v) >= rules.borderlineMin && Math.round(v) < rules.passGrade) v += rules.borderlineBonus;
+        const v = c.grade;
         c.adj = v;
         c.status = Math.round(v) >= rules.passGrade ? 'pass' : 'fail';
       }
@@ -397,8 +394,8 @@ const BagrutPolicies = (() => {
       /* המתג בסימולטור מתעלם מכל יחידות שער 3, ללא תלות בהגדרה פרטנית */
       if (ctx.ignoreInternals) { res.ignored = true; return res; }
       /* יחידה פנימית שמועדה הגיע וחסרה היא חסם קשה (גם במצב המותאם, אלא אם החניך לומד אותה השנה) */
-      if (b && b.block) B.push({ gate: 3, k: 'bagrut-block', hard: true, text: `חסם נכשל במקצועות פנימיים – ${it.name}` });
-      else B.push({ gate: 3, k: 'internal', hard: ctx.strict || !res.inGroup, miss: true, inGroup: res.inGroup, text: `${explicitFail ? 'חסם נכשל' : 'חסם חסר'} במקצועות פנימיים – ${it.name}${res.inGroup ? ' (בלימוד)' : ''}` });
+      if (b && b.block) B.push({ gate: 3, k: 'bagrut-block', hard: true, text: `חסם נכשל – ${Config.INTERNAL_GATE_LABEL} – ${it.name}` });
+      else B.push({ gate: 3, k: 'internal', hard: ctx.strict || !res.inGroup, miss: true, inGroup: res.inGroup, text: `${explicitFail ? 'חסם נכשל' : 'חסם חסר'} – ${Config.INTERNAL_GATE_LABEL} – ${it.name}${res.inGroup ? ' (בלימוד)' : ''}` });
       return res;
     });
   }

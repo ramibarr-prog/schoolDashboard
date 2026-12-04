@@ -82,8 +82,8 @@ window.CloudSync = {
     .map(([code, value]) => (typeof value === 'object' ? { tz, code, ...value } : { tz, code, final: value }));
   const partial = (n, map) => Object.entries(map).map(([code, final]) => ({ tz: T(n), code, final }));
   const ELEVENTH = { '22283': 70, '34221': 70, '8283': 70, '1263': 70, '11283': 70, '16382': 70, '35471': 70 };
-  const FULL = { ignoreInternals: false, plus5: false, useCurrent: false, fullMode: true };
-  const ADAPTIVE = { ignoreInternals: false, plus5: false, useCurrent: false, fullMode: false };
+  const FULL = { ignoreInternals: false, useCurrent: false, fullMode: true };
+  const ADAPTIVE = { ignoreInternals: false, useCurrent: false, fullMode: false };
 
   /* ---------- isolated persistence: nothing touches the browser's real localStorage / IndexedDB ---------- */
   const storage = new Map();
@@ -383,19 +383,36 @@ window.CloudSync = {
       world({ roster: [stu(1, 'יב', 'יב1'), stu(2, 'יא', 'יא1')], bagrut: bagrutRows([...profile(T(1)), ...profile(T(2))]) });
       const app = newApp();
       const doc = new DOMParser().parseFromString(await (await fetch('../index.html')).text(), 'text/html');
-      const scripts = [...doc.querySelectorAll('script[src]')];
-      const versions = scripts.map(s => new URL(s.getAttribute('src'), location.href).searchParams.get('v'));
+      const assets = [...doc.querySelectorAll('script[src], link[href]:not([rel="preconnect"])')];
+      const versions = assets.map(el => new URL(el.getAttribute('src') || el.getAttribute('href'), location.href).searchParams.get('v'));
       check(versions.length > 0 && versions.every(Boolean) && new Set(versions).size === 1,
-        'Every external and application script has the same cache version');
+        'Every external and application asset has the same cache version');
       $id('stage').appendChild(document.importNode(doc.getElementById('rulesDrawer'), true));
       const cohort = Config.getGradeCohortMap()['11'];
       Config.setActiveCohort(cohort);
+      Config.editRules().gates.internal.label = 'מקצועות פנימיים סטטוטוריים';
       check(Config.setRuleParam('passGrade', 70).ok && Config.setRuleParam('magenWeight', 40).ok, 'Grade-11 editor settings saved');
       const edited = Config.editRules(), senior = Config.rulesForGrade('יב');
       edited.pointsCompensation.table['5'] = 123;
       check(Config.setCompensation({ pointsEnabled: false }).ok && Config.editRules().pointsCompensation.table['5'] === 123,
         'Point compensation preserves the edited cohort table');
+      const expectedGrades = JSON.stringify(edited.coreSubjects.map(subject => subject.variableUnits ?
+        Object.values(subject.levels).flat().map(component => component.expectedGrade) :
+        subject.components.map(component => component.expectedGrade)));
+      app.state.rulesTab = 'plan';
       app.renderRulesDrawer();
+      check(!$id('rulesTabs').querySelector('[data-sub="plan"]') &&
+        $id('rulesDrawer').querySelector('[data-rules-pane="plan"]').hidden &&
+        !$id('rulesDrawer').querySelector('[data-rules-pane="core"]').hidden &&
+        !!$id('rulesPlan').querySelector('[data-chg="compGrade"]'),
+        'Exam plan is hidden even for a stale selection while its implementation remains available');
+      same(JSON.stringify(edited.coreSubjects.map(subject => subject.variableUnits ?
+        Object.values(subject.levels).flat().map(component => component.expectedGrade) :
+        subject.components.map(component => component.expectedGrade))), expectedGrades, 'Hiding the plan preserves expected grades');
+      same($id('rulesTabs').querySelector('[data-sub="internal"]').textContent, 'שער 3 – מקצועות פנימיים', 'Gate 3 navigation label');
+      same($id('rulesGates').querySelector('[data-gate="internal"]').parentElement.textContent.trim(),
+        'שער 3 – מקצועות פנימיים', 'Gate 3 checkbox label ignores legacy label');
+      check(!$id('ruleParamBonus'), 'Obsolete simulation bonus setting is absent');
       same([$id('ruleParamPass').value, $id('ruleParamMagen').value, $id('ruleCompPoints').checked], ['70', '40', false],
         'Editor controls read the selected cohort');
       check(Config.rules() === senior && Config.editRules() === edited, 'Calculations stay on the senior rules outside a grade context');
@@ -910,6 +927,8 @@ window.CloudSync = {
           app.state.tab = 'profile';
           app.renderTrainee360Panel();
           const body = $id('profBody'), sheet = body.querySelector('.p360-sheet');
+          same(body.querySelector('[data-p360-sec="internals"] summary strong').textContent,
+            'שער 3 – מקצועות פנימיים', 'Profile gate 3 title');
           const sections = [...body.querySelectorAll('details.p360-sec')];
           const source = $id('profile-more'), subject = body.querySelector('details.profile-360-details');
           sections.forEach(el => { el.open = true; });
@@ -2978,6 +2997,7 @@ window.CloudSync = {
       const science = () => [...panel().querySelectorAll('li')].find(li => li.textContent.includes('מבוא למדעים'));
       const hint = 'ניתן לקבל פטור אם יש 2 מגמות מדעיות';
       choose(T(201));
+      same(panel().querySelector('summary > span').textContent, 'שער 3 – מקצועות פנימיים', 'Worklist gate 3 title');
       check(panel() && !panel().open && panel().querySelector('summary').textContent.includes('עובר (4/4)') &&
         panel().querySelectorAll('li').length === 4 && science().textContent.includes('70') &&
         science().textContent.includes('עובר') && !science().textContent.includes(hint),
@@ -3027,6 +3047,10 @@ window.CloudSync = {
         $id('bagrut-table').querySelector(`tr[data-act="bagrutDrawerOpen"][data-tz="${tz}"]`));
       openJunior(T(211));
       let drawer = $id('bagrut-breakdown-drawer');
+      same(drawer.querySelector('.bagrut-internal-details summary > span').textContent,
+        'שער 3 – מקצועות פנימיים', 'Eligibility drawer gate 3 title');
+      same(drawer.querySelector('.bg-bd-internals h3').textContent, 'חסמים – שער 3 – מקצועות פנימיים',
+        'Eligibility blocker section identifies gate 3');
       check(drawer.querySelector('.bagrut-internal-details summary').textContent.includes('תקין לשלב בשנה'),
         'Junior drawer reports internals according to the stage of the year');
       openJunior(T(212));

@@ -1,6 +1,7 @@
 (function () {
   'use strict';
   const E = UI.esc;
+  const SHOW_EXAM_PLAN = false;
   const $ = id => document.getElementById(id);
   const setHtml = (id, html) => { const el = $(id); if (el) el.innerHTML = html; return el; };
   const setText = (id, text) => { const el = $(id); if (el) el.textContent = text; };
@@ -159,12 +160,11 @@
     setVal('ruleCompExcluded', (r.compensationExcludedSubjects || []).join(', '));
     setVal('ruleParamPass', r.passGrade);
     setVal('ruleParamBorderline', r.borderlineMin);
-    setVal('ruleParamBonus', r.borderlineBonus);
     setVal('ruleParamMagen', Config.magenWeight(null, r));
 
     const gates = r.gates || {};
     setHtml('rulesGates', ['core', 'major', 'internal'].map(g => `
-      <label class="flex items-center gap-2"><input type="checkbox" class="w-4 h-4" data-chg="gateToggle" data-gate="${g}" ${gates[g] && gates[g].enabled === false ? '' : 'checked'}>${E(g === 'internal' ? 'מקצועות פנימיים' : (gates[g] && gates[g].label) || g)}</label>`).join('') +
+      <label class="flex items-center gap-2"><input type="checkbox" class="w-4 h-4" data-chg="gateToggle" data-gate="${g}" ${gates[g] && gates[g].enabled === false ? '' : 'checked'}>${E(g === 'internal' ? Config.INTERNAL_GATE_LABEL : (gates[g] && gates[g].label) || g)}</label>`).join('') +
       `<label class="flex items-center gap-2 text-xs">יח"ל מינימום במגמה<input type="number" min="1" max="5" class="inp w-16" data-chg="gateUnits" value="${(gates.major && gates.major.requiredUnits) || 5}"></label>`);
 
     const attrs = (kind, id, level, i) => `data-kind="${kind}" data-id="${E(id)}" data-level="${E(level)}" data-i="${i}"`;
@@ -262,7 +262,8 @@
         </div>`).join('') : '<p class="text-xs text-slate-400">אין רכיבים לשכבה זו</p>'}</section>`;
     }).join(''));
 
-    const RULE_TABS = [['major', 'שער 2 – מגמות'], ['internal', 'מקצועות פנימיים'], ['params', 'קיזוז ופרמטרים'], ['plan', 'תוכנית היבחנות']];
+    const RULE_TABS = [['major', 'שער 2 – מגמות'], ['internal', Config.INTERNAL_GATE_LABEL], ['params', 'קיזוז ופרמטרים'],
+      ...(SHOW_EXAM_PLAN ? [['plan', 'תוכנית היבחנות']] : [])];
     const tab = this.state.rulesTab === 'core' || RULE_TABS.some(x => x[0] === this.state.rulesTab) ? this.state.rulesTab : 'core';
     const coreButtons = r.coreSubjects.map(s => {
       const lists = s.variableUnits ? Object.values(s.levels || {}) : [s.components || []];
@@ -2106,7 +2107,6 @@
     on('ruleCompExcluded', 'change', e => this.applyRule(Config.setCompensation({ excludedSubjects: e.target.value.split(',') })));
     num('ruleParamPass', v => Config.setRuleParam('passGrade', v));
     num('ruleParamBorderline', v => Config.setRuleParam('borderlineMin', v));
-    num('ruleParamBonus', v => Config.setRuleParam('borderlineBonus', v));
     num('ruleParamMagen', v => Config.setRuleParam('magenWeight', v));
     on('rulesReset', 'click', () => {
       if (!this.confirmAction(`לשחזר את כללי הזכאות והמשקלים של ${this.cohortName(Config.getActiveCohortId())} לברירת המחדל?`)) return;

@@ -1371,19 +1371,18 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
         same([ev.tier, ev.overrideStatus, ev.atRisk, summary.total, summary.counted], [5, 'twelve', false, 1, 0], 'Twelve-year student is not a failed eligibility candidate');
       });
 
-      await run(18, 'plus5 simulation respects both borderline boundaries', async () => {
-        const rules = Config.rulesForGrade('יב');
-        for (const score of [rules.borderlineMin - 0.6, rules.borderlineMin - 0.5, rules.borderlineMin, rules.passGrade - 1, rules.passGrade - 0.5, rules.passGrade]) {
-          golden(18, { '22283': score, '22261': score });
-          const ordinary = final(18, { plus5: false }), boosted = final(18, { plus5: true });
-          const eligibleForBonus = Math.round(score) >= rules.borderlineMin && Math.round(score) < rules.passGrade;
-          const history = subj(boosted, 'history');
-          near(history.adj, score + (eligibleForBonus ? rules.borderlineBonus : 0), `${score}: configured bonus only inside the interval`);
-          same(history.boosted, eligibleForBonus, `${score}: boost marker`);
-          same(subj(ordinary, 'history').boosted, false, 'Ordinary evaluation never applies the bonus');
-          if (eligibleForBonus) same([subj(ordinary, 'history').status, ordinary.tier, history.status, boosted.tier], ['comp', 2, 'pass', 1], 'Bonus changes borderline compensation into a full pass');
-          else same([history.status, boosted.tier], [subj(ordinary, 'history').status, ordinary.tier], 'Outside the interval, classification is unchanged');
-        }
+      await run(18, 'legacy bonus settings load without affecting eligibility', async () => {
+        const legacy = Util.clone(Config.rulesForGrade('יב'));
+        legacy.borderlineBonus = 7;
+        await Config.importJSON(JSON.stringify({ bagrutRules: legacy }));
+        same(Config.rulesForGrade('יב').borderlineBonus, 7, 'Old backup remains readable');
+        const profiles = Util.clone(Config.getCohortProfiles());
+        Config.applyCohortState(profiles, Config.getGradeCohortMap());
+        same(Config.rulesForGrade('יב').borderlineBonus, 7, 'Old cloud cohort remains readable');
+        golden(18, { '22283': 54, '22261': 54, '36361': 54 });
+        const ev = final(18, { plus5: true, boostBorderlinePlus5: true });
+        same([subj(ev, 'history').adj, subj(ev, 'history').status, ev.major.cands.find(c => c.id === 'physics').adj],
+          [54, 'comp', 54], 'Legacy bonus never changes core or major scores');
       });
 
       await run(19, 'failed five-unit primary major blocks gate 2', async () => {

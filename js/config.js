@@ -158,6 +158,8 @@ function defaultCohortProfiles(rules) {
   return Object.fromEntries(COHORT_SEED.map(c => [c.id, { id: c.id, name: c.name, rules: Util.clone(rules) }]));
 }
 
+const INTERNAL_GATE_LABEL = 'שער 3 – מקצועות פנימיים';
+
 function defaultBagrutRules() {
   const q = (name, expectedGrade) => ({ name, expectedGrade });
   const on = list => list.map(c => ({ enabled: true, ...c }));
@@ -173,13 +175,12 @@ function defaultBagrutRules() {
     /* חוזר מנכ"ל: מקצוע אחד בציון 5–44 (לא עברית) מפוצה בשני מקצועות של 3+ יח"ל שסכום ציוניהם עומד בסקאלה לפי סכום היחידות */
     pointsCompensation: { enabled: true, minScore: 5, minUnits: 3, table: { 6: 150, 7: 148, 8: 146, 9: 144, 10: 140 } },
     borderlineMin: 50,
-    borderlineBonus: 5,
     /* חוברת משרד החינוך: מגן 30% כברירת מחדל מחזורית; מתמטיקה ופיזיקה מגדירות משקל לפי שאלון */
     magenWeight: 30,
     gates: {
       core: { enabled: true, label: 'שער 1 – מקצועות ליבה' },
       major: { enabled: true, label: 'שער 2 – מגמה 5 יח"ל', requiredUnits: 5 },
-      internal: { enabled: true, label: 'מקצועות פנימיים סטטוטוריים' }
+      internal: { enabled: true, label: INTERNAL_GATE_LABEL }
     },
     coreSubjects: [
       { id: 'history', name: 'היסטוריה', units: 2, keywords: ['היסטוריה'], enabled: true,
@@ -303,6 +304,7 @@ const KNOWN_VERIFIED_CODES = new Set(Object.keys(defaultBagrutRules().questionna
    מנהל הגדרות ונתונים
    ===================================================================== */
 const Config = {
+  INTERNAL_GATE_LABEL,
   TRACKS: ['רגילה', 'אתגר', 'מב"ר', 'חנ"מ'],
   SPECIAL_ED: 'חנ"מ',
   /* מקור יחיד להכרעה ידנית: label – בחירה בטופס, short – תווית בטבלה, tier – הצפי שנקבע */
