@@ -1021,12 +1021,9 @@
       return result;
     };
     const known = rows.filter(r => !noBagrutData(signalMap.get(r.t.tz), options) && r.ev.tier !== 0 && r.ev.tier !== 5 && this.trackOf(r.t) !== Config.SPECIAL_ED);
-    const forecastOptions = { ...options, fullMode: false, useCurrent: true };
-    const forecast = signalsFor(known, forecastOptions);
     const eligible = ev => (ev.tier === 1 || ev.tier === 2) &&
       (ev.manual || (!offsetInfo(ev).rejected && !offsetInfo(ev).pending));
     const todayCount = known.filter(r => eligible(r.ev)).length;
-    const forecastCount = known.filter(r => [1, 2].includes(forecast.get(r.t.tz).ev.tier)).length;
     const metric = (count, label) => `<span><strong>${known.length ? `${Math.round(count / known.length * 100)}%` : '—'}</strong> ${label}: ${count} מתוך ${known.length}</span>`;
     const globalRows = roster.map(t => ({ t, ev: this.getEval(t.tz) }));
     const overviewIds = st.overviewEntry && !st.sim100 ? new Set(this.filterByChip(globalRows, st.chip).map(r => r.t.tz)) : null;
@@ -1074,8 +1071,8 @@
     if (!selected.some(r => r.t.tz === st.workTz)) st.workTz = active.length ? active[0].t.tz : (lowered.length ? lowered[0].t.tz : '');
     const quick = (id, label) => `<button type="button" class="gstat" data-act="bagrutChip" data-chip="${id}" aria-pressed="${st.chip === id}"><span>${label}</span><span>${rows.filter(r => matches(r, id)).length}</span></button>`;
     setHtml('bagrut-kpis', `<div class="card bagrut-work-summary">
-      <div class="bagrut-work-metrics">${metric(todayCount, st.sim100 ? 'עומדים בתנאי סוף י״ב בסימולציה' : 'עומדים היום בתנאי סוף י״ב')}${metric(forecastCount, 'צפי לסוף השנה')}</div>
-      <p>מתוך חניכי י״ב בסינון עם נתוני בגרות, כולל הכרעות ידניות; ללא חנ״מ ומסלול 12 שנות לימוד. ${st.ignoreInternals ? 'הבדיקה מתעלמת מיחידות פנימיות ואינה קביעה סופית. ' : ''}הצפי מותאם לשלב בשנה ומשלב ציונים שוטפים; רכיבי י״ב שטרם דווחו בהיקף הנדרש בשכבה אינם נחשבים חסרים. הצפי אינו הבטחה לזכאות.</p>
+      <div class="bagrut-work-metrics">${metric(todayCount, st.sim100 ? 'עומדים בתנאי סוף י״ב בסימולציה' : 'עומדים היום בתנאי סוף י״ב')}</div>
+      <p>מתוך חניכי י״ב בסינון עם נתוני בגרות, כולל הכרעות ידניות; ללא חנ״מ ומסלול 12 שנות לימוד.${st.ignoreInternals ? ' הבדיקה מתעלמת מיחידות פנימיות ואינה קביעה סופית.' : ''}</p>
       ${st.overviewEntry ? '<p>הרשימה שומרת על החניכים שנבחרו בחדר הבקרה; מצב כל חניך נבדק כאן לפי סוף י״ב.</p>' : ''}
       ${attention ? `<p>במעקב: ${attention.tzSet.size} חניכים · ${attention.bagrutRisk.length} בסיכון בבגרות · ${attention.multi.length} עם 2+ שליליים/חסרים בשוטף${attention.both ? ` (${attention.both} בשניהם)` : ''}</p>` : ''}
       <div class="bagrut-tabs" role="group" aria-label="סינון רשימת העבודה">${quick('all', 'הכל')}${quick('risk', 'בסיכון')}${quick('eligible', 'עומדים בתנאים')}${quick('pinned', 'במעקב צמוד')}</div></div>`);

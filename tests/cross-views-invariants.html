@@ -2542,8 +2542,9 @@ window.CloudSync = {
       const forecast = senior.filter(tz => qualifies(BagrutEngine.evaluate(tz, { ...FULL, fullMode: false, useCurrent: true }))).length;
       check(forecast > today, 'Fixture distinguishes the current and forecast metrics');
       check(metricText.includes(`עומדים היום בתנאי סוף י״ב: ${today} מתוך 4`) &&
-        metricText.includes(`צפי לסוף השנה: ${forecast} מתוך 4`) && metricText.includes('ציונים שוטפים'),
-        'Today and forecast use separate engine evaluations and state the shared denominator and basis');
+        !metricText.includes('צפי') && !metricText.includes('ציונים שוטפים') &&
+        $id('bagrut-kpis').querySelectorAll('.bagrut-work-metrics > span').length === 1,
+        'Grade-12 worklist shows only the final-eligibility metric and its denominator');
       same(tzsIn($id('bagrut-table')), senior.sort(), 'All and only grade-12 students in the worklist');
       check(!$id('bagrut-table').querySelector('#profile-academic'), 'Worklist detail does not duplicate 360');
       const choose = tz => app.acts.bagrutWorkSelect.call(app, $id('bagrut-table').querySelector(`[data-act="bagrutWorkSelect"][data-tz="${tz}"]`));
@@ -2602,8 +2603,10 @@ window.CloudSync = {
       const adaptiveForecast = count({ ...FULL, fullMode: false, useCurrent: true });
       check(adaptiveForecast > strictForecast, 'Pending grade-12 external exams distinguish adaptive forecast from final mode');
       pendingApp.renderBagrutPanel();
-      check($id('bagrut-kpis').textContent.includes(`צפי לסוף השנה: ${adaptiveForecast} מתוך 2`),
-        'Forecast uses adaptive mode when grade-12 exams have not yet been reported');
+      const pendingText = $id('bagrut-kpis').textContent;
+      check(pendingText.includes(`עומדים היום בתנאי סוף י״ב: ${count(FULL)} מתוך 2`) &&
+        !pendingText.includes('צפי') && !pendingText.includes('ציונים שוטפים'),
+        'Pending grade-12 exams use final eligibility without showing a forecast');
 
       Config.setException(T(31), { isException: true, overrideStatus: 'twelve', reason: 'ועדה פדגוגית <בדיקה>' });
       Config.setException(T(32), { isException: true, overrideStatus: 'eligible', reason: 'אישור עולה חדש' });
