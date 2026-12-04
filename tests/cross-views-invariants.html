@@ -2698,6 +2698,58 @@ window.CloudSync = {
         'The control room still reports unmapped questionnaires');
     });
 
+    await group('Eligibility subject status reflects reported results', async () => {
+      resetConfig();
+      const roster = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => stu(n, 'יב', 'יב1'));
+      const bagrut = bagrutRows([
+        ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => ({ tz: T(n), code: '16471', subject: 'אנגלית', final: 80 })),
+        { tz: T(1), code: '16586', final: 'פסילה' },
+        { tz: T(2), code: '16587', final: 'לא נבחן (נ״ב)' },
+        { tz: T(3), code: '16586', final: 'חסם' },
+        { tz: T(4), code: '16586', final: 40 },
+        { tz: T(5), code: '16586', final: 80 },
+        { tz: T(6), code: '16582', final: 50 },
+        { tz: T(6), code: '16583', final: 80 },
+        { tz: T(6), code: '16586', final: 80 },
+        { tz: T(7), code: '16586', final: 'פסילה', moed: 'חורף' },
+        { tz: T(7), code: '16586', final: 90, moed: 'קיץ' },
+        { tz: T(8), code: '16586', final: 'פסילה <img src=x>' },
+        { tz: T(9), code: '16586', exam: 40 }
+      ]);
+      const groups = groupRows([{ tz: T(5), grade: 'יב', cls: 'יב1', gid: 'פיזיקה 5 יח"ל יב1 דוד בדיקה [7001]' }]);
+      world({ roster, bagrut, groups });
+      const app = newApp({ grade: 'יב' });
+      app.state.tab = 'bagrut';
+      app.renderBagrutPanel();
+      const choose = n => app.acts.bagrutWorkSelect.call(app, $id('bagrut-table').querySelector(`[data-act="bagrutWorkSelect"][data-tz="${T(n)}"]`));
+      const row = subject => $id('bagrut-table').querySelector(`tr[data-subject="${subject}"]`);
+      const component = (subject, code) => [...row(subject).nextElementSibling.querySelectorAll('.bagrut-level-tr[role="row"]')]
+        .find(item => item.querySelector('bdi')?.textContent === code);
+      for (const [n, code, text, status] of [[1, '16586', 'פסילה', 'נכשל'], [2, '16587', 'לא נבחן (נ״ב)', 'חסר'], [3, '16586', 'חסם', 'נכשל']]) {
+        choose(n);
+        const comp = component('english', code), badge = row('english').children[2].querySelector('.bagrut-subject-status');
+        check(comp && comp.lastElementChild.textContent === text && comp.children[3].textContent === '—',
+          `${text}: show the original non-numeric result for the reported questionnaire`);
+        check(badge.textContent === status && badge.classList.contains(status === 'חסר' ? 'is-neutral' : 'is-bad'),
+          `${text}: subject status follows the classified result`);
+      }
+      choose(4);
+      check(row('english').children[2].textContent.trim() === 'נכשל', 'A failing reported score is not labeled missing');
+      choose(5);
+      check(row('english').children[2].textContent.trim() === 'חסר' &&
+        row('history').children[2].querySelector('.is-neutral')?.textContent === 'חסר', 'Unfinished and unreported subjects are neutral');
+      check(row('major:physics')?.children[2].textContent.trim() === 'חסר', 'An enrolled major without results is missing, not failed');
+      choose(6);
+      check(row('english').children[2].textContent.trim() === 'עובר', 'A completed passing weighted result remains passing');
+      choose(7);
+      check(component('english', '16586')?.lastElementChild.textContent === 'דווח', 'A passing retake does not show an older disqualification');
+      choose(8);
+      check(component('english', '16586')?.lastElementChild.textContent === 'פסילה <img src=x>' &&
+        !component('english', '16586').querySelector('img'), 'Reported text is escaped');
+      choose(9);
+      check(row('english').children[2].textContent.trim() === 'נכשל', 'A failing partial exam score is distinguished from missing results');
+    });
+
     await group('Grade-12 focused eligibility worklist', async () => {
       resetConfig();
       const roster = [1, 2, 3, 4].map(n => stu(n, 'יב', 'יב1')).concat(stu(21, 'יא', 'יא1'));
@@ -2737,7 +2789,7 @@ window.CloudSync = {
       let detail = $id('bagrut-table').querySelector('.bagrut-work-detail');
       let historyRow = detail.querySelector('[data-subject="history"]');
       check(historyRow && historyRow.children[3].textContent.trim() === '19' &&
-        historyRow.children[2].textContent.includes('נכשל'),
+        historyRow.children[2].textContent.includes('חסר'),
         'Passing target appears alongside its subject');
       check(detail.querySelector('header p').textContent.includes(`י״ב · ${app._bagrutWorkIds.indexOf(T(2)) + 1} מתוך 4 חניכים`) &&
         detail.querySelector('header .bagrut-subject-status').textContent ===
@@ -2755,7 +2807,7 @@ window.CloudSync = {
       historyRow = history && history.closest('tr');
       check(historyRow && historyRow.children[1].textContent.includes('22261') &&
         historyRow.children[1].textContent.includes('חיצוני: -') && historyRow.children[3].textContent.trim() === '-' &&
-        historyRow.children[2].textContent.includes('נכשל'), 'Missing external questionnaire replaces a numeric target');
+        historyRow.children[2].textContent.includes('חסר'), 'Missing external questionnaire replaces a numeric target');
       const ids = [...app._bagrutWorkIds], pos = ids.indexOf(T(4));
       if (pos > 0) {
         app.acts.bagrutWorkStep.call(app, { dataset: { step: '-1' } });

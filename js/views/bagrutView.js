@@ -1101,6 +1101,19 @@
         if (!attempt) return null;
         return { label: attempt.partial === 'exam' ? 'בחינה' : 'הגשה', value: Util.parseScore(attempt.partial === 'exam' ? attempt.exam : attempt.submission) };
       };
+      const reportedText = comp => {
+        if (comp.simulated || comp.state === 'num' || comp.incompleteAttempt) return null;
+        const kind = comp.failed || comp.blocked ? 'fail' : comp.state === 'pass' || comp.state === 'exempt' ? 'pass' : 'none';
+        const attempt = attempts.find(a => (kind === 'none' ? comp.codes.includes(a.code) : a.code === comp.code) &&
+          !a.partial && a.cls.kind === kind && (!comp.blocked || a.cls.block) &&
+          (kind !== 'pass' || !!a.cls.exempt === (comp.state === 'exempt')) &&
+          [a.shown, a.final, a.exam, a.submission, a.scoreRaw].some(value =>
+            value != null && String(value).trim() && Util.parseScore(value) == null));
+        if (!attempt) return null;
+        const value = [attempt.shown, attempt.final, attempt.exam, attempt.submission, attempt.scoreRaw]
+          .find(item => item != null && String(item).trim() && Util.parseScore(item) == null);
+        return { code: attempt.code, value: String(value).trim() };
+      };
       const b = UI.buildBagrutBreakdown(t, ev, { noData });
       const index = this._bagrutWorkIds.indexOf(t.tz);
       const issues = ev.blockers.filter(x => !x.info);
@@ -1143,9 +1156,13 @@
         const mechanism = offset.applied === s ? (s.compApplied === 'points' ? 'קומפנסציה' : 'קיזוז') : '';
         const statusTip = mechanism === 'קיזוז' ? 'קיזוז לפי טווח הציונים וכללי הזכאות.' :
           mechanism ? 'קומפנסציה מול מקצועות עוברים, לפי כללי הזכאות.' : '';
+        const failed = s.comps.some(c => c.failed || c.blocked ||
+          (c.state === 'num' && (c.reportedNum ?? c.num) < rules.passGrade) ||
+          (c.incompleteAttempt && partialScore(c.code)?.value < rules.passGrade)) ||
+          (s.adj != null && Math.round(s.adj) < rules.passGrade);
         const status = b.noData ? '-' : s.exempt ? 'פטור' : mechanism
           ? `עובר (${mechanism})${simulatedForOffset ? ' (סימולציה)' : ''}` : s.status === 'pass'
-          ? s.comps.some(c => c.simulated) && actual.status !== 'pass' ? 'עובר (סימולציה)' : 'עובר' : 'נכשל';
+          ? s.comps.some(c => c.simulated) && actual.status !== 'pass' ? 'עובר (סימולציה)' : 'עובר' : failed ? 'נכשל' : 'חסר';
         const def = rules.coreSubjects.find(subject => subject.id === s.id);
         const multiLevel = def && def.variableUnits && Object.keys(def.levels || {}).length > 1;
         const foreign = ev.manualReview.foreignCodes.filter(f => f.reason === 'other-level' && f.subjectId === s.id);
@@ -1178,13 +1195,14 @@
             group: 'נקבע לפי קבוצת הלימוד', default: 'ברירת המחדל של המחזור' }[choice.source];
           const option = (value, label) => `<option value="${E(value)}"${choice.source === 'manual' && choice.level === value || !value && choice.source !== 'manual' ? ' selected' : ''}>${E(label)}</option>`;
           const components = s.comps.map(c => {
-            const name = ((rules.questionnaires || {})[c.code] || {}).name || `שאלון ${c.code}`;
+            const reported = reportedText(c), code = reported ? reported.code : c.code;
+            const name = ((rules.questionnaires || {})[code] || {}).name || `שאלון ${code}`;
             const partial = c.incompleteAttempt && partialScore(c.code);
             const score = c.state === 'num' ? Util.fmt(c.reportedNum ?? c.num, 1) : partial ? Util.fmt(partial.value, 1) : '—';
-            const state = c.simulated ? 'סימולציה' : c.incompleteAttempt ? (partial ? `ציון ${partial.label} (ללא סופי)` : 'דיווח חלקי (ללא סופי)') : c.state === 'num' ? 'דווח' : c.state === 'pass' ? 'עבר' :
+            const state = c.simulated ? 'סימולציה' : c.incompleteAttempt ? (partial ? `ציון ${partial.label} (ללא סופי)` : 'דיווח חלקי (ללא סופי)') : reported ? reported.value : c.state === 'num' ? 'דווח' : c.state === 'pass' ? 'עבר' :
               c.state === 'exempt' ? 'פטור' : c.blocked ? 'חסום' : c.failed ? 'נכשל' :
                 attempts.some(a => c.codes.includes(a.code)) ? 'רישום ללא ציון' : 'טרם דווח';
-            return `<div role="row" class="bagrut-level-tr"><span role="cell">${E(name)}</span><span role="cell"><bdi dir="ltr">${E(c.code)}</bdi>${c.codes.length > 1 ? `<br><small>חלופות מוכרות: ${E(c.codes.join(' / '))}</small>` : ''}</span><span role="cell">${E(c.weight)}%</span><span role="cell">${E(score)}</span><span role="cell">${E(state)}</span></div>`;
+            return `<div role="row" class="bagrut-level-tr"><span role="cell">${E(name)}</span><span role="cell"><bdi dir="ltr">${E(code)}</bdi>${c.codes.length > 1 ? `<br><small>חלופות מוכרות: ${E(c.codes.join(' / '))}</small>` : ''}</span><span role="cell">${E(c.weight)}%</span><span role="cell">${E(score)}</span><span role="cell">${E(state)}</span></div>`;
           }).join('');
           const additional = foreign.map(f => {
             const result = Store.bagrutBest(t.tz, [f.code]);
@@ -1212,7 +1230,8 @@
           })) : [{ code: codes[0], codes, state: 'missing' }];
         });
         const requiredUnits = (rules.gates && rules.gates.major && rules.gates.major.requiredUnits) || 5;
-        const status = b.noData ? '-' : c.units < requiredUnits ? `${c.units} יח״ל — לא מגמה מורחבת` : c.exempt ? 'פטור' : c.status === 'pass' ? 'עובר' : 'נכשל';
+        const failed = c.failed || c.blocked || c.status === 'fail' || exams.some(e => e.state === 'num' && e.num < rules.passGrade);
+        const status = b.noData ? '-' : c.units < requiredUnits ? `${c.units} יח״ל — לא מגמה מורחבת` : c.exempt ? 'פטור' : c.status === 'pass' ? 'עובר' : failed ? 'נכשל' : 'חסר';
         const notes = alternatives(exams);
         if (c.blocked) notes.push(`חסם בשאלון ${c.blocked}`);
         if (c.exempt) notes.push('פטור במגמה דורש החלטת רכזת');
