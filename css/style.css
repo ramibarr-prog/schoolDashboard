@@ -2096,6 +2096,8 @@ table.grid tbody tr:hover { background: #F7F4EC; }
 .tracking-unmatched { margin-top:1.5rem; }
 .tracking-unmatched section { background:#f8faf6; margin-top:.6rem; padding:1rem; border-radius:1rem; }
 #trackingPrint { display:none; }
+@page trackingPortrait { size:A4 portrait; margin:8mm; }
+@page trackingLandscape { size:A4 landscape; margin:7mm; }
 @media (max-width:640px) {
   .tracking-scroll { --tracking-light-width:84px; --tracking-name-width:104px; --tracking-notes-width:140px; }
   .tracking-notes-head { flex-direction:column; align-items:flex-start; }
@@ -2104,12 +2106,35 @@ table.grid tbody tr:hover { background: #F7F4EC; }
 }
 @media print {
   body.tracking-printing > * { display:none !important; }
-  body.tracking-printing > #trackingPrint { display:block !important; font:11pt Arial,sans-serif; color:#000; }
-  #trackingPrint table { width:100%; border-collapse:collapse; }
-  #trackingPrint th, #trackingPrint td { border:1px solid #aaa; text-align:right; padding:7px; vertical-align:top; }
-  #trackingPrint tr { break-inside:avoid; }
+  body.tracking-printing > #trackingPrint { display:block !important; box-sizing:border-box; page:trackingPortrait; direction:rtl; font:8pt/1.2 Arial,sans-serif; color:#111; }
+  #trackingPrint.tracking-print-sheet-open { page:trackingLandscape; }
+  #trackingPrint h1 { margin:0 0 2mm; font-size:13pt; }
+  #trackingPrint .tracking-print-meta { margin:0 0 3mm; font-size:7pt; }
+  #trackingPrint table { width:100%; table-layout:fixed; border-collapse:collapse; font-size:7.5pt; }
+  #trackingPrint th, #trackingPrint td { box-sizing:border-box; border:1px solid #999; text-align:right; padding:1.1mm .9mm; vertical-align:middle; overflow-wrap:anywhere; }
+  #trackingPrint th { background:#eaf0eb; font-weight:700; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  #trackingPrint tr { break-inside:avoid; page-break-inside:avoid; }
   #trackingPrint thead { display:table-header-group; }
-  #trackingPrint p { white-space:pre-wrap; margin:0 0 .5rem; }
+  #trackingPrint .tracking-print-col-status { width:11%; }
+  #trackingPrint .tracking-print-col-name { width:24%; }
+  #trackingPrint .tracking-print-col-notes { width:65%; }
+  #trackingPrint.tracking-print-sheet-open .tracking-print-col-status { width:7%; }
+  #trackingPrint.tracking-print-sheet-open .tracking-print-col-name { width:15%; }
+  #trackingPrint.tracking-print-sheet-open .tracking-print-col-notes { width:28%; }
+  #trackingPrint .tracking-print-name small, #trackingPrint .tracking-print-note small { font-size:6.5pt; color:#444; }
+  #trackingPrint .tracking-print-name small { white-space:nowrap; }
+  #trackingPrint .tracking-print-notes { line-height:1.15; }
+  #trackingPrint .tracking-print-note { display:inline; }
+  #trackingPrint .tracking-print-separator { color:#777; }
+  #trackingPrint .tracking-print-status { display:inline-flex; align-items:center; gap:1mm; white-space:nowrap; font-size:7pt; font-weight:700; }
+  #trackingPrint .tracking-print-status-mark { display:inline-block; flex:none; width:2.5mm; height:2.5mm; border:1.2pt solid #666; border-radius:50%; background:#fff; }
+  #trackingPrint .tracking-print-status-red .tracking-print-status-mark { border-color:#c52222; background:#c52222; }
+  #trackingPrint .tracking-print-status-orange .tracking-print-status-mark { border-color:#aa6b08; background:#e69a19; }
+  #trackingPrint .tracking-print-status-green .tracking-print-status-mark { border-color:#28734b; background:#39895b; }
+  #trackingPrint .tracking-print-status-none .tracking-print-status-mark { border-color:#666; background:#fff; }
+  #trackingPrint .tracking-print-empty, #trackingPrint .tracking-print-empty-row { color:#555; }
+  #trackingPrint .tracking-print-empty-row { padding:3mm; text-align:center; font-weight:700; }
+  #trackingPrint .tracking-print-grade { text-align:center; }
 }
 .aia-launch { position: fixed; left: max(1rem, env(safe-area-inset-left)); bottom: max(1rem, env(safe-area-inset-bottom)); z-index: 40; border: 0; border-radius: 999px; padding: .7rem 1.15rem; background: var(--forest); color: white; font-weight: 700; box-shadow: 0 6px 24px #223a3330; cursor: pointer; }
 .aia-popup { position: fixed; left: max(1rem, env(safe-area-inset-left)); bottom: 4.7rem; z-index: 41; width: min(32rem, calc(100vw - 2rem)); max-height: min(75vh, 42rem); overflow: auto; box-sizing: border-box; padding: 1.1rem; border-radius: 1.4rem; background: #fffdf9; box-shadow: 0 16px 55px #223a3338; color: var(--ink); }

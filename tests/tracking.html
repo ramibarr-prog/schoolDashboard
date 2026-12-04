@@ -377,16 +377,66 @@ Object.defineProperty(window, 'indexedDB', { value: undefined });
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     assert(!pop.open, 'Escape did not close compact notes');
     const originalPrint = window.print;
-    let printed = false;
+    const printStudentCount = TrackingView.model(app).students.length;
+    let printed = false, reportRows;
     window.print = () => {
       const report = document.getElementById('trackingPrint');
-      printed = report.querySelectorAll('th').length === 3 && !report.querySelector('input, .tracking-grade') &&
-        report.textContent.includes(trainee.name) && report.textContent.includes('עדכון דרך הטבלה');
+      const expectedColumns = TrackingView.model(app).columns.length;
+      reportRows = report.querySelectorAll('tbody tr').length;
+      printed = report.querySelectorAll('th').length === 3 + expectedColumns &&
+        report.querySelectorAll('.tracking-print-grade').length === printStudentCount * expectedColumns &&
+        !report.querySelector('input, button, .tracking-grade') &&
+        report.textContent.includes(trainee.name) && report.textContent.includes('עדכון דרך הטבלה') &&
+        report.textContent.includes('סדין ציונים: מוצג') &&
+        report.querySelector('.tracking-print-status-green .tracking-print-status-mark');
     };
     TrackingView.print(app);
     window.dispatchEvent(new Event('afterprint'));
     window.print = originalPrint;
-    assert(printed && !document.getElementById('trackingPrint'), 'Clean notes-only print or cleanup failed');
+    assert(printed && reportRows === printStudentCount && !document.getElementById('trackingPrint'),
+      'Filtered sheet print, visual traffic status or cleanup failed');
+    TrackingView.setSheet(app, false);
+    let closedSheetPrint = false;
+    window.print = () => {
+      const report = document.getElementById('trackingPrint');
+      closedSheetPrint = report.querySelectorAll('th').length === 3 &&
+        !report.querySelector('.tracking-print-grade') && report.textContent.includes('סדין ציונים: מוסתר');
+    };
+    TrackingView.print(app);
+    window.dispatchEvent(new Event('afterprint'));
+    window.print = originalPrint;
+    assert(closedSheetPrint, 'Print did not follow the hidden-sheet state');
+    app.state.tracking.status = 'green';
+    app.state.tracking.query = 'נעם';
+    TrackingView.render(app);
+    let filteredPrint = false;
+    window.print = () => {
+      const report = document.getElementById('trackingPrint');
+      const rows = [...report.querySelectorAll('tbody tr')];
+      filteredPrint = rows.length === 1 && rows[0].textContent.includes('נעם בדיקה') &&
+        !report.textContent.includes('תמר בדיקה') && report.textContent.includes('רמזור: ירוק');
+    };
+    TrackingView.print(app);
+    window.dispatchEvent(new Event('afterprint'));
+    window.print = originalPrint;
+    assert(filteredPrint, 'Print did not follow the active traffic and search filters');
+    app.state.tracking.query = 'אין התאמה';
+    TrackingView.render(app);
+    let emptyPrint = false;
+    window.print = () => {
+      const report = document.getElementById('trackingPrint');
+      emptyPrint = report.querySelectorAll('tbody tr').length === 1 &&
+        report.querySelector('.tracking-print-empty-row').textContent.includes('אין חניכים התואמים') &&
+        !report.querySelector('.tracking-print-status');
+    };
+    TrackingView.print(app);
+    window.dispatchEvent(new Event('afterprint'));
+    window.print = originalPrint;
+    assert(emptyPrint, 'Empty filtered print did not show a clear message');
+    app.state.tracking.status = 'all';
+    app.state.tracking.query = '';
+    TrackingView.render(app);
+    TrackingView.setSheet(app, true);
     const search = document.querySelector('[data-tracking-field="query"]');
     search.value = 'נעם'; search.dispatchEvent(new Event('input', { bubbles: true }));
     assert(document.querySelectorAll('.tracking-table tbody tr').length === 1, 'Name filter failed');

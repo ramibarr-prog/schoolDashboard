@@ -274,14 +274,35 @@
       });
     },
     print(app) {
-      const m = this.model(app), f = app.state.filters, old = document.getElementById('trackingPrint');
+      const m = this.model(app), f = app.state.filters, st = app.state.tracking;
+      const sheet = st.sheet && m.subjects.length > 0;
+      const old = document.getElementById('trackingPrint');
       if (old) old.remove();
       const host = document.createElement('div');
       host.id = 'trackingPrint'; host.dir = 'rtl';
-      host.innerHTML = `<h1>מעקב ורמזור — ישיבת צוות</h1><p>${E(new Date().toLocaleDateString('he-IL'))} · שכבה: ${E(f.grade === 'all' ? 'הכל' : Util.gl(f.grade))} · כיתה: ${E(f.cls === 'all' ? 'הכל' : Config.classLabel(f.cls))} · ${E(labels[app.state.tracking.status])} · ${m.students.length} חניכים${app.state.tracking.query ? ` · חיפוש: ${E(app.state.tracking.query)}` : ''}</p>
-        <table><thead><tr><th>רמזור</th><th>חניך וכיתה</th><th>עדכוני צוות</th></tr></thead><tbody>${m.students.map(t =>
-          `<tr><td>${E(labels[Tracking.get(t.tz).status || 'none'])}</td><td>${E(t.name)} · ${E(Config.classLabel(t.classKey))}</td>
-          <td>${Tracking.notes(t.tz).map(n => `<p>${E(n.text)}<br><small>${E(date(n.createdAt))} · ${E(n.author)}</small></p>`).join('')}</td></tr>`).join('')}</tbody></table>`;
+      host.className = sheet ? 'tracking-print-sheet-open' : '';
+      const gradeColumns = sheet ? m.columns.map(col =>
+        `<col class="tracking-print-col-grade" style="width:${(50 / m.columns.length).toFixed(3)}%">`).join('') : '';
+      const rows = m.students.map(t => {
+        const status = Tracking.get(t.tz).status || 'none';
+        const notes = Tracking.notes(t.tz).map(n =>
+          `<span class="tracking-print-note">${E(n.text)} <small>(${E(date(n.createdAt))} · ${E(n.author)})</small></span>`).join('<span class="tracking-print-separator"> · </span>');
+        const row = m.byId.get(t.tz);
+        const grades = sheet ? m.columns.map(col => {
+          const value = col.key === 'avg' ? SadinView.overallCell(row).html
+            : SadinView.subjectCell(row.subjects.get(col.subject), t).replace(/<button\b[^>]*>/g, '').replace(/<\/button>/g, '');
+          return `<td class="tracking-print-grade">${value}</td>`;
+        }).join('') : '';
+        return `<tr><td><span class="tracking-print-status tracking-print-status-${status}"><span class="tracking-print-status-mark" aria-hidden="true"></span>${E(labels[status])}</span></td>
+          <td class="tracking-print-name">${E(t.name)} <small>${E(Config.classLabel(t.classKey))}</small></td>
+          <td class="tracking-print-notes">${notes || '<span class="tracking-print-empty">—</span>'}</td>${grades}</tr>`;
+      }).join('');
+      const colspan = 3 + (sheet ? m.columns.length : 0);
+      host.innerHTML = `<h1>מעקב ורמזור — ישיבת צוות</h1>
+        <p class="tracking-print-meta">${E(new Date().toLocaleDateString('he-IL'))} · שכבה: ${E(f.grade === 'all' ? 'הכל' : Util.gl(f.grade))} · כיתה: ${E(f.cls === 'all' ? 'הכל' : Config.classLabel(f.cls))} · רמזור: ${E(labels[st.status])} · סדין ציונים: ${sheet ? 'מוצג' : 'מוסתר'} · ${m.students.length} חניכים${st.query ? ` · חיפוש: ${E(st.query)}` : ''}</p>
+        <table class="tracking-print-table"><colgroup><col class="tracking-print-col-status"><col class="tracking-print-col-name"><col class="tracking-print-col-notes">${gradeColumns}</colgroup>
+          <thead><tr><th>רמזור</th><th>חניך וכיתה</th><th>עדכוני צוות</th>${sheet ? m.columns.map(col => `<th>${E(col.label)}</th>`).join('') : ''}</tr></thead>
+          <tbody>${rows || `<tr><td class="tracking-print-empty-row" colspan="${colspan}">אין חניכים התואמים לסינון הנוכחי.</td></tr>`}</tbody></table>`;
       document.body.appendChild(host); document.body.classList.add('tracking-printing');
       window.addEventListener('afterprint', () => { document.body.classList.remove('tracking-printing'); host.remove(); }, { once: true });
       window.print();
