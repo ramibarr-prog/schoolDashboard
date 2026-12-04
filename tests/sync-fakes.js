@@ -10,6 +10,7 @@ class FakeServer {
     this.retryAfterMs = 1500;
     this.hooks = {};
     this.maxBytes = 9500000;
+    this.teamKey = '1'.repeat(64);
   }
   async request(body, signal) {
     this.calls.push(structuredClone(body));
@@ -21,12 +22,12 @@ class FakeServer {
       return reply({ ok: false, error: 'busy', retryAfterMs: this.retryAfterMs });
     }
     if (body.action === 'meta') return reply({ ok: true, rev: this.main.rev, updatedAt: this.main.updatedAt,
-      trackingRev: this.tracking.rev, trackingUpdatedAt: this.tracking.updatedAt });
+      trackingRev: this.tracking.rev, trackingUpdatedAt: this.tracking.updatedAt, teamKey: this.teamKey });
     const tracking = body.action === 'pullTracking' || body.action === 'pushTracking';
     const doc = tracking ? this.tracking : this.main;
     const rev = tracking ? 'trackingRev' : 'rev';
     if (body.action === 'pull' || body.action === 'pullTracking')
-      return reply({ ok: true, [rev]: doc.rev, updatedAt: doc.updatedAt, payload: structuredClone(doc.payload) });
+      return reply({ ok: true, [rev]: doc.rev, updatedAt: doc.updatedAt, payload: structuredClone(doc.payload), teamKey: this.teamKey });
     if (body.action === 'push' || body.action === 'pushTracking') {
       const base = tracking ? body.baseTrackingRev : body.baseRev;
       if (base !== doc.rev) return reply({ ok: false, error: 'conflict', conflict: true, [rev]: doc.rev, updatedAt: doc.updatedAt });

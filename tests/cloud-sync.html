@@ -35,10 +35,11 @@ window.fetch = (url, options) => {
   };
   const originalPut = Config._storePut, originalWrite = Config._write;
   const token = 'header.' + btoa(JSON.stringify({ email: 'teacher@example.test', aud: Config.GOOGLE_CLIENT_ID, exp: Math.floor(Date.now() / 1000) + 3600 })) + '.signature';
+  const teamKey = '1'.repeat(64);
   const tz = '000000123';
   let posts = [], remote = { ok: true, rev: 0, updatedAt: 0, payload: null },
     remoteTracking = { ok: true, trackingRev: 0, updatedAt: 0, payload: null },
-    failPull = false, failPush = false, authError = '', holdPull = null, holdPost = null;
+    failPull = false, failPush = false, authError = '', holdPull = null, holdPost = null, oldServer = false;
   const stopTimer = () => CloudSync._clearPushTimers();
   try {
     await Config.ready;
@@ -51,7 +52,7 @@ window.fetch = (url, options) => {
     assert(googleReady === 2, 'Changing client ID while signed out did not refresh GIS');
     CloudSync.saveSettings({ clientId: '' });
     window.removeEventListener('sd:google-ready', onGoogleReady);
-    CloudSync.saveSettings({ url: 'https://cloud-sync.test/exec', passcode: 'test-school-pass' });
+    CloudSync.saveSettings({ url: 'https://cloud-sync.test/exec' });
     CloudSync.acceptGoogleCredential(token);
     assert(!Object.keys(localStorage).some(key => String(localStorage.getItem(key)).includes(token)), 'ID token persisted to localStorage');
     window.fetch = async (url, options = {}) => {
@@ -62,8 +63,8 @@ window.fetch = (url, options) => {
       posts.push(body);
       const reply = result => ({ ok: true, json: async () => ({ proto: 2, serverTime: Date.now(), ...result }) });
       if (authError) return reply({ ok: false, error: authError });
-      if (body.action === 'meta') return reply({ ...remote, trackingRev: remoteTracking.trackingRev, payload: undefined });
-      if (body.action === 'pullTracking') return reply(clone(remoteTracking));
+      if (body.action === 'meta') return reply({ ...remote, trackingRev: remoteTracking.trackingRev, payload: undefined, ...(oldServer ? {} : { teamKey }) });
+      if (body.action === 'pullTracking') return reply({ ...clone(remoteTracking), ...(oldServer ? {} : { teamKey }) });
       if (body.action === 'pushTracking') {
         if (body.baseTrackingRev !== remoteTracking.trackingRev) return reply({ ok: false, conflict: true, trackingRev: remoteTracking.trackingRev });
         remoteTracking = { ok: true, trackingRev: remoteTracking.trackingRev + 1, updatedAt: Date.now(), payload: body.payload };
@@ -73,7 +74,7 @@ window.fetch = (url, options) => {
         if (failPull) throw new Error('Test offline');
         const snapshot = clone(remote);
         if (holdPull) await holdPull;
-        return reply(snapshot);
+        return reply({ ...snapshot, ...(oldServer ? {} : { teamKey }) });
       }
       if (holdPost) await holdPost;
       if (failPush) return reply({ ok: false, error: 'invalid_envelope' });
@@ -86,7 +87,7 @@ window.fetch = (url, options) => {
     window.fetch = async () => ({ ok: true, json: async () => {
       attempts++;
       return attempts === 1 ? { ok: false, error: 'busy', retryAfterMs: 1, proto: 2, serverTime: Date.now() + 600000 } :
-        { ok: true, proto: 2, serverTime: Date.now() + 600000, rev: 0, trackingRev: 0 };
+        { ok: true, proto: 2, serverTime: Date.now() + 600000, rev: 0, trackingRev: 0, teamKey };
     } });
     await CloudSync._post({ action: 'meta' });
     assert(attempts === 2 && Math.abs(CloudSync.skewMs - 600000) < 1000, 'Real transport did not retry busy or calibrate clock');
@@ -95,6 +96,12 @@ window.fetch = (url, options) => {
     assert(CloudSync._samples.length === 3, 'Error response did not update clock samples');
     window.fetch = async () => ({ ok: true, json: async () => ({ ok: true }) });
     await rejects(() => CloudSync._post({ action: 'meta' }), 'לא עודכן');
+    window.fetch = async () => ({ ok: true, json: async () => ({ ok: true, proto: 2, serverTime: Date.now() }) });
+    await rejects(() => CloudSync._post({ action: 'meta' }), 'נדרש עדכון של שרת הענן');
+    await rejects(() => CloudSync._post({ action: 'pull' }), 'נדרש עדכון של שרת הענן');
+    window.fetch = async () => ({ ok: true, json: async () => ({ ok: true, proto: 2, serverTime: Date.now(), teamKey: '2'.repeat(64) }) });
+    await rejects(() => CloudSync._post({ action: 'meta' }), 'מפתח ההצפנה בענן השתנה');
+    assert(CloudSync.passcode() === teamKey, 'Different server key silently replaced the current key');
     window.fetch = (url, options) => new Promise((resolve, reject) => {
       options.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
     });
@@ -306,7 +313,6 @@ window.fetch = (url, options) => {
         assert(!CloudSync._requestController, 'Busy wait remained active after sign-out');
       } finally {
         window.fetch = savedFetch;
-        CloudSync.saveSettings({ passcode: 'test-school-pass' });
         CloudSync.acceptGoogleCredential(token);
       }
       await CloudSync.pullCloudState();
@@ -324,13 +330,10 @@ window.fetch = (url, options) => {
       assert((await CloudSync.open(first)).value === 1 && derivations === 1, 'Decryption did not reuse cached key');
       const originalUrl = CloudSync.url();
       CloudSync.saveSettings({ url: 'https://other-cloud.test/exec' });
-      assert(CloudSync.keyCache.size === 0 && CloudSync.sealSalt === null, 'URL change did not clear keys');
+      assert(!CloudSync.passcode() && CloudSync.keyCache.size === 0 && CloudSync.sealSalt === null, 'URL change did not clear keys');
       CloudSync.saveSettings({ url: originalUrl });
+      await CloudSync._post({ action: 'meta' });
       await CloudSync.seal({ value: 3 });
-      CloudSync.saveSettings({ passcode: 'other-test-pass' });
-      assert(CloudSync.keyCache.size === 0 && CloudSync.sealSalt === null, 'Passcode change did not clear keys');
-      CloudSync.saveSettings({ passcode: 'test-school-pass' });
-      await CloudSync.seal({ value: 4 });
       let releaseKey;
       const held = new Promise(resolve => { releaseKey = resolve; });
       CloudSync._key = async (...args) => { await held; return originalKey.apply(CloudSync, args); };
@@ -339,7 +342,6 @@ window.fetch = (url, options) => {
       releaseKey();
       await rejects(() => pendingKey, 'החיבור השתנה');
       assert(CloudSync.keyCache.size === 0 && CloudSync.sealSalt === null, 'In-flight derivation restored keys after sign-out');
-      CloudSync.saveSettings({ passcode: 'test-school-pass' });
       CloudSync.acceptGoogleCredential(token);
     } finally { CloudSync._key = originalKey; }
     await CloudSync.pullCloudState();
@@ -373,15 +375,17 @@ window.fetch = (url, options) => {
     assert(CloudSync.keyCache.size === 0 && CloudSync.sealSalt === null, 'Sign-out did not clear the key cache');
     authError = '';
     CloudSync.acceptGoogleCredential(token);
-    CloudSync._engine.main.dirty = false;
-    passed.push('Expired server token clears RAM identity and retains unpublished local changes');
+    assert(!CloudSync.passcode() && CloudSync.hasUnpublished(), 'Re-authentication prematurely restored key or discarded edits');
+    await CloudSync.pushCloudState();
+    assert(CloudSync.passcode() === teamKey && !CloudSync.hasUnpublished(), 'Re-authentication did not retrieve key and sync pending edits');
+    passed.push('Expired server token clears identity and key, then re-authentication syncs pending RAM edits');
 
-    sessionStorage.removeItem(CloudSync.PASS_KEY);
-    await rejects(() => CloudSync.seal({}), 'קוד בית-ספר');
+    CloudSync._clearTeamKey();
+    await rejects(() => CloudSync.seal({}), 'מפתח ההצפנה');
     await rejects(() => CloudSync.open({ enc: 'none', data: '{}' }), 'אינם מוצפנים');
     const savedRemote = remote;
     remote = { ...remote, payload: { enc: 'none', data: '{}' } };
-    sessionStorage.setItem(CloudSync.PASS_KEY, 'test-school-pass');
+    await CloudSync._post({ action: 'meta' });
     await rejects(() => CloudSync.pullCloudState({ force: true }), 'אינם מוצפנים');
     remote = savedRemote;
     await rejects(() => CloudSync.open({ enc: 'none', data: '{}' }), 'אינם מוצפנים');
@@ -390,7 +394,7 @@ window.fetch = (url, options) => {
     assert((await CloudSync.open({ enc: 'aes1', salt: CloudSync._b64(salt), iv: CloudSync._b64(iv), data: CloudSync._b64(legacy) })).legacy, 'Legacy aes1 failed');
     const independentKey = await CloudSync._key(CloudSync.passcode(), CloudSync._unb64(remote.payload.salt), 600000);
     await crypto.subtle.decrypt({ name: 'AES-GCM', iv: CloudSync._unb64(remote.payload.iv) }, independentKey, CloudSync._unb64(remote.payload.data));
-    passed.push('Mandatory passcode; plaintext rejection; aes1 compatibility; aes2 uses 600,000 iterations');
+    passed.push('Mandatory team key; plaintext rejection; aes1 compatibility; aes2 uses 600,000 iterations');
     const trackingSample = { app: 'schoolDashboardTracking', v: 1, tracking: {}, work: {} };
     const compressed = await CloudSync.seal(trackingSample, { compress: true });
     if (typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined')
@@ -403,6 +407,24 @@ window.fetch = (url, options) => {
       assert(!plain.z && JSON.stringify(await CloudSync.open(plain)) === JSON.stringify(trackingSample), 'Uncompressed fallback failed');
     } finally { window.CompressionStream = compression; }
     passed.push('Tracking encryption supports gzip and uncompressed fallback');
+    {
+      const source = await (await localFetch('../js/accommodations.js')).text();
+      const host = { dispatchEvent() {} }, identity = {}, rows = [{ id: '123', name: 'Test',
+        accommodation: 'תוספת זמן של 25%', subjects: '', source: '' }];
+      new Function('window', 'Util', 'CloudSync', source)(host, Util, CloudSync);
+      let key = '', calls = 0;
+      const cloud = { identity: () => identity, url: () => 'https://test.invalid/exec',
+        passcode: () => key, _settingsRevision: 1,
+        fetchAccommodations: async () => { calls++; return { configured: true, rows, updatedAt: null }; } };
+      await host.Accommodations.refresh(cloud);
+      assert(!calls, 'Accommodations loaded before the team key was available');
+      key = teamKey;
+      await host.Accommodations.refresh(cloud);
+      assert(calls === 1 && host.Accommodations.forTrainee('123').length === 1, 'Accommodations did not load with team key');
+      host.Accommodations.clear();
+      assert(!host.Accommodations.state.rows.length, 'Accommodations remained after session cleanup');
+      passed.push('Accommodations load with the automatic team key and clear on session cleanup');
+    }
 
     const state = await CloudSync.open(remote.payload);
     const remoteState = clone(state);
@@ -617,8 +639,8 @@ window.fetch = (url, options) => {
       );
       assert(confirmCount === 1 && removedHash === testLocation.pathname + testLocation.search, 'Existing cloud URL did not prompt or strip the hash');
       assert(existing.url() === (allow ? CloudSync.url() : 'https://old-cloud.test/exec') && existing._onboarding === allow, 'Onboarding ignored confirmation');
-      assert(existing.passcode() === (allow ? '' : 'old-pass') && (allow || existing.clientId() === 'old-client'),
-        'Onboarding did not preserve session credentials unless the client changed');
+      assert(!existing.passcode() && !session.has('sd.session.passcode') && (allow || existing.clientId() === 'old-client'),
+        'Onboarding retained a legacy session passcode');
     }
     passed.push('Base64url team onboarding saves settings and immediately strips secrets from hash');
 
@@ -689,33 +711,25 @@ window.fetch = (url, options) => {
       message => { confirmations.push(message); return allowConfirm; }, testStore
     );
     app.renderCloudCard();
-    assert(!document.getElementById('cloudToken') && document.getElementById('cloudPass').type === 'password', 'Legacy token field or unmasked passcode');
-    const passInput = document.getElementById('cloudPass');
-    assert(!passInput.value && !passInput.hasAttribute('value') && !passInput.placeholder.includes(CloudSync.passcode()), 'Saved passcode exposed in settings DOM');
+    assert(!document.getElementById('cloudToken') && !document.getElementById('cloudPass'), 'Obsolete credentials field remains');
     const savedPass = CloudSync.passcode(), savedToast = app.toast, savedAccess = app.syncCloudAccess;
     app.toast = () => {};
     app.syncCloudAccess = async () => {};
     try {
       await app.acts.cloudSave.call(app);
-      assert(CloudSync.passcode() === savedPass, 'Blank save erased passcode');
-      passInput.value = 'new-test-pass';
-      await app.acts.cloudSave.call(app);
-      assert(CloudSync.passcode() === 'new-test-pass' && !passInput.value, 'New passcode not saved or input not cleared');
-      passInput.value = 'pending-test-pass';
+      assert(CloudSync.passcode() === savedPass, 'Saving unchanged settings cleared team key');
       document.getElementById('cloudUrl').value = 'http://invalid.test';
       await app.acts.cloudSave.call(app);
-      assert(passInput.value === 'pending-test-pass' && CloudSync.passcode() === 'new-test-pass', 'Failed save lost entered passcode');
+      assert(CloudSync.passcode() === savedPass, 'Failed settings save changed team key');
       document.getElementById('cloudUrl').value = CloudSync.url();
-      passInput.value = '';
       const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => {} } });
       try { await app.acts.cloudJoinLink.call(app); } finally {
         if (clipboardDescriptor) Object.defineProperty(navigator, 'clipboard', clipboardDescriptor);
         else delete navigator.clipboard;
       }
-      assert(CloudSync.passcode() === 'new-test-pass', 'Blank join-link action erased passcode');
+      assert(CloudSync.passcode() === savedPass, 'Join-link action changed team key');
     } finally {
-      CloudSync.saveSettings({ passcode: savedPass });
       app.toast = savedToast;
       app.syncCloudAccess = savedAccess;
     }
@@ -730,7 +744,7 @@ window.fetch = (url, options) => {
     app.renderCloudCard();
     assert(googleRendered && typeof googleCallback === 'function', 'Official Google button was not initialized');
     googleCallback({ credential: token });
-    CloudSync.saveSettings({ passcode: savedPass });
+    await CloudSync._post({ action: 'meta' });
     app.renderCloudAuth();
     assert(CloudSync.identity().email === 'teacher@example.test' && document.querySelector('[data-act="cloudGoogleSignOut"]'), 'Google identity not shown');
     delete window.google;
@@ -745,7 +759,7 @@ window.fetch = (url, options) => {
     app.toast = message => uiToasts.push(message);
     await app.acts.cloudResolveLocal.call(app);
     assert(!document.getElementById('cloudConflict').hidden && uiToasts.length === 0, 'UI dismissed unresolved conflict or reported success');
-    assert(CloudSync.passcode() === savedPass, 'Blank sync erased passcode');
+    assert(CloudSync.passcode() === savedPass, 'Conflict handling changed team key');
     CloudSync._engine.conflictRev = null;
     CloudSync._failure = null;
     CloudSync._ready = true;
@@ -773,7 +787,7 @@ window.fetch = (url, options) => {
         teamEmails = teamEmails.filter(email => email !== body.email);
         teamAdmins = teamAdmins.filter(email => email !== body.email);
       }
-      if (body.action === 'meta') return reply({ ok: true, isAdmin: true });
+      if (body.action === 'meta') return reply({ ok: true, isAdmin: true, teamKey });
       return reply({ ok: true, emails: teamEmails, admins: teamAdmins });
     };
     try {
@@ -977,7 +991,6 @@ window.fetch = (url, options) => {
     assert(document.getElementById('headerCloudStatus').textContent === 'שומר...', 'Top-bar saving state not exercised');
     CloudSync._saving = false;
     CloudSync.emitStatus();
-    const syncAccess = syncApp.syncCloudAccess.bind(syncApp);
     const logEntries = () => JSON.parse(localStorage.getItem('sd.cloud.log') || '[]');
     const logged = (action, label) => {
       const last = logEntries().at(-1);
@@ -1021,43 +1034,27 @@ window.fetch = (url, options) => {
     synced('view failure after successful sync');
     assert(syncErrors.at(-1).includes('רענון התצוגה נכשל'), 'Rendering error mislabeled as cloud failure');
     syncApp.renderCloudCard = renderCard;
-    CloudSync.saveSettings({ passcode: '' });
     CloudSync.signOutGoogle();
-    assert(document.getElementById('cloudAccessPassForm').hidden, 'Code form shown before Google sign-in');
+    assert(!CloudSync.passcode() && !document.getElementById('cloudAccessPassForm'), 'Sign-out retained key or school code form');
     document.getElementById('headerCloudStatus').click();
     assert(document.activeElement === document.getElementById('signInOverlay'), 'Sign-in dialog focused the read-only fallback');
+    const loginPostStart = posts.length;
+    oldServer = true;
     CloudSync.acceptGoogleCredential(token);
     await authDone;
-    const passForm = document.getElementById('cloudAccessPassForm'), loginPass = document.getElementById('cloudAccessPass');
-    assert(!passForm.hidden && !document.getElementById('cloudAccessDialog').hidden && loginPass.type === 'password',
-      'First sign-in did not offer a masked school code field');
-    assert(document.activeElement === loginPass && !syncApp.canEdit(), 'Missing code did not focus the field or block editing');
-    passForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    assert(!CloudSync.passcode() && document.getElementById('cloudAccessMessage').textContent.includes('יש להזין'),
-      'Empty school code was accepted');
-    assert(!document.getElementById('cloudAccessContinue'), 'Read-only continuation button remains');
+    assert(!syncApp.canEdit() && !CloudSync.passcode() && !document.getElementById('cloudAccessDialog').hidden &&
+      document.getElementById('cloudAccessMessage').textContent.includes('נדרש עדכון של שרת הענן'),
+      'Old server did not display an actionable error in the login screen');
+    oldServer = false;
     await syncApp.syncCloudAccess();
-    document.getElementById('cloudAccessPassToggle').click();
-    assert(loginPass.type === 'text' && document.getElementById('cloudAccessPassToggle').getAttribute('aria-pressed') === 'true',
-      'School code visibility toggle failed');
-    let passSync;
-    syncApp.syncCloudAccess = (...args) => { passSync = syncAccess(...args); return passSync; };
-    const snapshotBeforeWrongPass = clone(remote);
-    loginPass.value = 'wrong-school-pass';
-    passForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    await passSync;
-    assert(!passForm.hidden && !document.getElementById('cloudAccessDialog').hidden && !syncApp.canEdit() &&
-      document.getElementById('cloudAccessMessage').textContent.includes('קוד בית-ספר שגוי') &&
-      !loginPass.value && loginPass.type === 'password' && JSON.stringify(remote) === JSON.stringify(snapshotBeforeWrongPass),
-      'Incorrect code did not show an in-place retry or changed cloud data');
-    loginPass.value = savedPass;
-    passForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    await passSync;
-    syncApp.syncCloudAccess = syncAccess;
-    assert(passForm.hidden && document.getElementById('cloudAccessDialog').hidden && !loginPass.value,
-      'Correct code did not complete sign-in or clear the field');
-    synced('school code sign-in');
-    passed.push('Sign-in screen accepts school code, retries wrong code and preserves encrypted cloud data');
+    assert(CloudSync.passcode() === teamKey && document.getElementById('cloudAccessDialog').hidden,
+      'Google sign-in did not automatically obtain the team key');
+    assert(posts.slice(loginPostStart).some(body => body.action === 'pull' || body.action === 'pullTracking') &&
+      !posts.slice(loginPostStart).some(body => body.action === 'meta'), 'Sign-in added a meta request');
+    assert(![localStorage, sessionStorage].some(storage => Object.keys(storage).some(key => String(storage.getItem(key)).includes(teamKey))),
+      'Team key persisted in browser storage');
+    synced('Google-only sign-in');
+    passed.push('Google sign-in obtains a RAM-only team key without a school code form');
     const realSeal = CloudSync.seal;
     Config.setException(tz, { note: 'Before encryption' }); stopTimer();
     let editedDuringSeal = false;
@@ -1169,23 +1166,23 @@ window.fetch = (url, options) => {
     assert(await CloudSync.importBackup(backupText) === 'full', 'Encrypted backup not detected');
     assert(Config.getException(tz).note === (backupState.studentMeta[tz]?.note || ''), 'Encrypted backup not applied');
     const beforeWrongPass = JSON.stringify(Config.data);
-    sessionStorage.setItem(CloudSync.PASS_KEY, 'wrong-pass');
-    await rejects(() => CloudSync.importBackup(backupText), 'קוד בית-ספר');
+    CloudSync._teamKey = '2'.repeat(64);
+    await rejects(() => CloudSync.importBackup(backupText), 'לפענח');
     assert(JSON.stringify(Config.data) === beforeWrongPass, 'Wrong-pass backup modified local data');
-    sessionStorage.removeItem(CloudSync.PASS_KEY);
-    await rejects(() => CloudSync.importBackup(backupText), 'קוד בית ספר');
-    assert(JSON.stringify(Config.data) === beforeWrongPass, 'Backup without a passcode modified local data');
-    sessionStorage.setItem(CloudSync.PASS_KEY, 'test-school-pass');
+    CloudSync._clearTeamKey();
+    await rejects(() => CloudSync.importBackup(backupText), 'מפתח ההצפנה');
+    assert(JSON.stringify(Config.data) === beforeWrongPass, 'Backup without a team key modified local data');
+    CloudSync._teamKey = teamKey;
     assert(await CloudSync.importBackup(JSON.stringify(backupState)) === 'full', 'Plaintext full backup compatibility lost');
     assert(await CloudSync.importBackup(JSON.stringify(Config.exportObject())) === 'legacy', 'Legacy config compatibility lost');
     const legacyIv = crypto.getRandomValues(new Uint8Array(12));
     const legacyBackup = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: legacyIv }, await CloudSync._key(CloudSync.passcode(), salt, 100000), new TextEncoder().encode(JSON.stringify(backupState)));
     assert(await CloudSync.importBackup(JSON.stringify({ enc: 'aes1', salt: CloudSync._b64(salt), iv: CloudSync._b64(legacyIv), data: CloudSync._b64(legacyBackup) })) === 'full', 'Legacy encrypted backup import failed');
-    sessionStorage.removeItem(CloudSync.PASS_KEY);
+    CloudSync._clearTeamKey();
     URL.createObjectURL = blob => { backupBlob = blob; return 'blob:' + location.origin + '/test-backup'; };
     HTMLAnchorElement.prototype.click = () => {};
-    try { await rejects(() => CloudSync.exportBackup(), 'קוד בית ספר'); } finally { URL.createObjectURL = nativeCreate; HTMLAnchorElement.prototype.click = nativeClick; }
-    sessionStorage.setItem(CloudSync.PASS_KEY, 'test-school-pass');
+    try { await rejects(() => CloudSync.exportBackup(), 'להתחבר'); } finally { URL.createObjectURL = nativeCreate; HTMLAnchorElement.prototype.click = nativeClick; }
+    CloudSync._teamKey = teamKey;
     stopTimer();
     passed.push('Encrypted local backup round trip; wrong-pass safety; aes1/plaintext/config compatibility');
     ui.remove();
@@ -1240,6 +1237,7 @@ window.fetch = (url, options) => {
     await wipeSync._migrationReady;
     wipeSync._legacy = null;
     wipeSync.acceptGoogleCredential(token);
+    wipeSync._teamKey = teamKey;
     wipeSync.keyCache.set('test', {});
     wipeSync.sealSalt = new Uint8Array(16);
     wipeSync._work = { 'teacher@example.test': { pins: { '123': { on: true, at: 1 } }, deferred: {} } };
@@ -1256,7 +1254,7 @@ window.fetch = (url, options) => {
     await new Promise(resolve => setTimeout(resolve, 30));
     assert(aborted && requestCount === 1 && !timerFired && !writesDuringWipe.length, 'Wipe allowed queued/late writes or uploads');
     assert(reloaded && autoSelectDisabled && deleted.join() === 'schoolDashboard' && !wipeSync.identity() && wipeSessionValues.size === 0 && wipeValues.size === 2 && wipeValues.get('unrelated') === 'keep' && wipeValues.get('schoolDashboardOther') === 'keep', 'Wipe missed dashboard storage or removed unrelated data');
-    assert(wipeSync.keyCache.size === 0 && wipeSync.sealSalt === null && !wipeSync._engine &&
+    assert(!wipeSync.passcode() && wipeSync.keyCache.size === 0 && wipeSync.sealSalt === null && !wipeSync._engine &&
       !Object.keys(wipeSync._work).length && !Object.keys(wipeConfig._memory).length &&
       !wipeConfig.data.synthetic, 'Wipe retained sensitive keys or RAM state');
     assert(!wipeConfig._write('sd.config.v2', {}).ok && !(await wipeConfig._storePut('groupsData', { data: [] })).ok, 'A late file import could repopulate storage after wipe');
@@ -1289,7 +1287,7 @@ window.fetch = (url, options) => {
       };
       return f;
     };
-    const server = new Function('DriveApp', 'ContentService', 'MimeType', 'PropertiesService', 'LockService', 'UrlFetchApp', 'console', 'SpreadsheetApp', 'CacheService', serverSource + '\nreturn { doPost, doGet, initCloudFile };')(
+    const server = new Function('DriveApp', 'ContentService', 'MimeType', 'PropertiesService', 'LockService', 'UrlFetchApp', 'console', 'SpreadsheetApp', 'CacheService', 'Utilities', serverSource + '\nreturn { doPost, doGet, initCloudFile };')(
       {
         getFileById: id => { driveCalls++; if (!files.has(id)) throw new Error('sensitive exception'); return files.get(id); },
         createFile: (name, content) => { driveCalls++; const f = file(name, content); const id = f.getId(); f.getId = () => id; files.set(id, f); return f; },
@@ -1312,7 +1310,8 @@ window.fetch = (url, options) => {
         assert(id === 'sheet-id', 'Wrong accommodations sheet');
         return { getSheetByName: name => { assert(name === 'יבוא נתוני משרד החינוך', 'Wrong sheet tab'); return accommodationSheet; } };
       } },
-      { getScriptCache: () => ({ get: key => cache.get(key) || null, put: (key, value) => cache.set(key, value) }) }
+      { getScriptCache: () => ({ get: key => cache.get(key) || null, put: (key, value) => cache.set(key, value) }) },
+      { getUuid: () => crypto.randomUUID() }
     );
     const post = body => server.doPost({ postData: { contents: JSON.stringify(body) } });
     const request = body => post({ idToken: 'server-id-token', ...body });

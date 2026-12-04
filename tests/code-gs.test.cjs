@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const assert = require('assert');
+const crypto = require('crypto');
 
 const codePath = process.argv[2] || path.join(__dirname, '..', 'cloud', 'Code.gs');
 const code = fs.readFileSync(codePath, 'utf8');
@@ -70,6 +71,7 @@ function makeWorld() {
   const ContentService = { MimeType: { JSON: 'application/json' }, createTextOutput(text) { return { text, setMimeType() { return this; } }; } };
   const context = {
     PropertiesService: { getScriptProperties: () => store }, LockService, DriveApp, CacheService, ContentService,
+    Utilities: { getUuid: () => crypto.randomUUID() },
     MimeType: { PLAIN_TEXT: 'text/plain' },
     UrlFetchApp: { fetch(url) {
       count('urlFetch');
@@ -117,6 +119,29 @@ check('Every response carries serverTime and proto 2 (ok, errors, doGet)', () =>
   assert.strictEqual(w.call(A, { action: 'nope' }).error, 'unknown_action');
 });
 
+check('Team key is created once under lock and returned only to authorized users', () => {
+  const w = makeWorld();
+  for (const token of ['bad', 'z@gmail.com|sz', 'a@gmail.com|other']) {
+    const response = w.call(token, { action: 'meta' });
+    assert.ok(!('teamKey' in response) && !w.props().TEAM_CRYPTO_KEY);
+  }
+  w.lockState.heldByOther = true;
+  assert.strictEqual(w.call(A, { action: 'meta' }).error, 'busy');
+  assert.ok(!w.props().TEAM_CRYPTO_KEY);
+  w.lockState.heldByOther = false;
+  const key = w.call(A, { action: 'meta' }).teamKey;
+  assert.match(key, /^[0-9a-f]{64}$/);
+  assert.strictEqual(w.props().TEAM_CRYPTO_KEY, key);
+  for (const token of ['bad', 'z@gmail.com|sz', 'a@gmail.com|other'])
+    assert.ok(!('teamKey' in w.call(token, { action: 'meta' })), 'Unauthorized response exposed team key');
+  for (const action of ['meta', 'pull', 'pullTracking'])
+    assert.strictEqual(w.call(B, { action }).teamKey, key);
+  w.reset();
+  assert.strictEqual(w.context.teamKey_({ getProperty: () => null }, w.store), key);
+  assert.ok(!w.counters.setProperty, 'Double-check under lock replaced the existing key');
+  assert.ok(!w.lockState.held);
+});
+
 check('Old-client protocol shape: pull / push / conflict / meta unchanged', () => {
   const w = makeWorld();
   let r = w.call(A, { action: 'pull' });
@@ -151,6 +176,7 @@ check('rev/updatedAt come from the file content, not Script Properties', () => {
 check('Reads take no lock; writes use tryLock and return busy with retryAfterMs when locked', () => {
   const w = makeWorld();
   w.call(A, { action: 'push', baseRev: 0, payload: env('one') });
+  w.call(A, { action: 'meta' });
   w.reset();
   for (const action of ['meta', 'pull', 'pullTracking', 'getAccommodations']) assert.strictEqual(w.call(B, { action }).ok, true, action);
   assert.ok(!w.counters.tryLock && !w.counters.waitLock, 'read actions locked');
@@ -184,6 +210,7 @@ check('Properties: one batched read per read request, two per write, no per-push
   const w = makeWorld();
   w.call(A, { action: 'push', baseRev: 0, payload: env('one') });
   w.call(A, { action: 'push', baseRev: 1, payload: env('two') });
+  w.call(A, { action: 'meta' });
   w.reset();
   w.call(B, { action: 'meta' });
   assert.deepStrictEqual([w.counters.getProperties, w.counters.getProperty || 0, w.counters.setProperty || 0], [1, 0, 0]);

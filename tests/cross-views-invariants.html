@@ -123,7 +123,7 @@ window.CloudSync = {
       const value = Reflect.get(target, key);
       return typeof value === 'function' ? value.bind(target) : value;
     } });
-    const cloud = { configured: () => true, identity: () => ({ email: 'test@example.test' }), hasUnpublished: () => false, status: { kind: 'ok' }, meta: () => ({ syncedAt: 1, dirty: false, rev: 0 }), url: () => 'https://cloud.test', passcode: () => 'test' };
+    const cloud = { _teamKey: '1'.repeat(64), configured: () => true, identity: () => ({ email: 'test@example.test' }), hasUnpublished: () => false, status: { kind: 'ok' }, meta: () => ({ syncedAt: 1, dirty: false, rev: 0 }), url: () => 'https://cloud.test', passcode() { return this._teamKey; } };
     const instance = new Function('Util', 'Config', 'CloudSync', 'document', 'parseExcelFile', 'confirm', 'Store', appSource + '\nreturn App;')(
       Util, Config, cloud, doc, async (file, type) => parsed[type], () => true, Store
     );

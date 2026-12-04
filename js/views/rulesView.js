@@ -7,12 +7,8 @@
   const setVal = (id, value) => { const el = $(id); if (el) el.value = value; };
   const setChecked = (id, value) => { const el = $(id); if (el) el.checked = !!value; };
   const on = (id, event, fn) => { const el = $(id); if (el) el.addEventListener(event, fn); };
-  const cloudPassPlaceholder = cloud => cloud.passcode() ? 'קוד שמור — השאירו ריק כדי לשמור אותו' : 'הזינו קוד בית-ספר';
   const saveCloudForm = cloud => {
-    const input = $('cloudPass');
-    cloud.saveSettings({ url: $('cloudUrl').value, clientId: $('cloudClientId').value, passcode: input.value || undefined });
-    input.value = '';
-    input.placeholder = cloudPassPlaceholder(cloud);
+    cloud.saveSettings({ url: $('cloudUrl').value, clientId: $('cloudClientId').value });
   };
   const natural = (a, b) => String(a).localeCompare(String(b), 'he', { numeric: true });
   const qualityRecords = signals => {
@@ -1539,7 +1535,7 @@
           <button id="cloudRefreshButton" type="button" class="btn btn-ghost btn-sm" data-act="cloudPull"${cloud.status.kind === 'idle' && !cloud.hasUnpublished() ? '' : ' hidden'}>רענן מהענן</button>
         </div>
         <div id="cloudGoogleAuth"></div>
-        ${cloud._onboarding ? '<p class="text-xs text-amber-700">כדי להצטרף יש להתחבר עם Google ולהזין ולשמור את קוד ההצפנה של בית הספר.</p>' : ''}
+        ${cloud._onboarding ? '<p class="text-xs text-amber-700">כדי להצטרף יש להתחבר עם חשבון Google מורשה של בית הספר.</p>' : ''}
         <details ${!cloud.configured() || cloud._onboarding ? 'open' : ''}>
           <summary class="cursor-pointer font-medium">הגדרות חיבור</summary>
           <div class="grid gap-3 mt-3">
@@ -1547,16 +1543,13 @@
               <input id="cloudUrl" class="inp" dir="ltr" placeholder="https://script.google.com/macros/s/…/exec" value="${E(cloud.url())}"></label>
             <label class="flex flex-col gap-1">Google Client ID
               <input id="cloudClientId" class="inp" dir="ltr" value="${E(cloud.clientId())}"></label>
-            <label class="flex flex-col gap-1" for="cloudPass">קוד בית-ספר (חובה להצפנה בענן)</label>
-            <div class="flex gap-2"><input id="cloudPass" class="inp flex-1" type="password" autocomplete="off" placeholder="${E(cloudPassPlaceholder(cloud))}">
-              <button type="button" class="btn btn-ghost btn-sm" data-toggle-pass aria-controls="cloudPass" aria-pressed="false">הצג</button></div>
             <div><button type="button" class="btn btn-ghost btn-sm" data-act="cloudSave">שמירת הגדרות</button></div>
           </div>
         </details>
       </section>
       <section class="card p-4 space-y-3">
         <h3 class="font-semibold">שיתוף עם הצוות</h3>
-        <p class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800">הקישור מכיל את כתובת השרת בלבד ללא סודות, ומזהה לקוח Google אם הוגדר מזהה שונה מברירת המחדל. להצטרפות נדרשים חשבון Google מורשה ברשימת הצוות וקוד בית-הספר בנפרד.</p>
+        <p class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800">הקישור מכיל את כתובת השרת בלבד ללא סודות, ומזהה לקוח Google אם הוגדר מזהה שונה מברירת המחדל. להצטרפות נדרשת התחברות עם חשבון Google מורשה ברשימת הצוות.</p>
         <button type="button" class="btn btn-ghost btn-sm" data-act="cloudJoinLink">העתקת קישור הצטרפות לצוות</button>
       </section>
       <div id="cloudTeam"></div>`;
@@ -1571,7 +1564,7 @@
     if (!host) return;
     host.innerHTML = this.cloudService().isAdmin() ? `<section class="card p-4 space-y-3">
       <h3 class="font-semibold">ניהול הרשאות צוות</h3>
-      <p class="text-xs text-slate-500">מנהלים יכולים להוסיף ולהסיר משתמשים ולשנות הרשאות מנהל. לאחר ההוספה יש להעביר למשתמש את קוד בית הספר בנפרד. הסרה חוסמת גישה עתידית לענן, אך אינה מוחקת נתונים שכבר נשמרו במכשיר המשתמש.</p>
+      <p class="text-xs text-slate-500">מנהלים יכולים להוסיף ולהסיר משתמשים ולשנות הרשאות מנהל. לאחר ההוספה יש להעביר למשתמשת קישור הצטרפות ולהתחבר עם חשבון Google המורשה. הסרה חוסמת גישה עתידית לענן, אך אינה מוחקת נתונים שכבר נשמרו במכשיר המשתמש.</p>
       <div id="cloudTeamContent"><button type="button" class="btn btn-ghost btn-sm" data-act="cloudTeamLoad">הצגת רשימת הצוות</button></div>
     </section>` : '';
   },
@@ -1874,7 +1867,7 @@
     this.renderCloudCard();
   },
   async cloudWipeLocal() {
-    if (!this.confirmAction('פעולה זו מנתקת את המחשב הזה בלבד ומוחקת ממנו את הנתונים ואת קוד הגישה, כדי שמשתמשים אחרים במחשב המשותף לא יוכלו לראות פרטי תלמידים.\n\nהנתונים של בית הספר בענן לא יימחקו ויישארו שמורים.\n\nשינויים שעדיין לא נשמרו בענן יאבדו, והדף ייטען מחדש. להמשיך?')) return;
+    if (!this.confirmAction('פעולה זו מנתקת את המחשב הזה בלבד ומוחקת ממנו את הנתונים, כדי שמשתמשים אחרים במחשב המשותף לא יוכלו לראות פרטי תלמידים.\n\nהנתונים של בית הספר בענן לא יימחקו ויישארו שמורים.\n\nשינויים שעדיין לא נשמרו בענן יאבדו, והדף ייטען מחדש. להמשיך?')) return;
     try { await this.cloudService().wipeLocalSession(); }
     catch (e) { this.toast(`מחיקת הנתונים המקומיים נכשלה: ${e.message}. הסנכרון נשאר חסום; יש לנסות למחוק שוב.`, 'error'); }
   },
@@ -2126,15 +2119,6 @@
         return `<li><button type="button" class="underline" data-act="openProfile" data-tz="${E(signal.tz)}">${E(trainee ? trainee.name : signal.tz)}</button><ul>${signal.dataQuality.map(flag => `<li>${E(flag.label)}${flag.detail ? `: ${E(flag.detail)}` : ''}</li>`).join('')}</ul></li>`;
       }).join('');
       this.openModal(`<div class="flex items-center justify-between gap-2"><h3 class="text-lg font-semibold">${E(group[0])} · ${group[1].length} רשומות</h3><button type="button" class="btn btn-ghost btn-sm" data-act="closeModal">סגירה</button></div><ul class="text-sm space-y-3 mt-3">${rows}</ul>`, true);
-    });
-    on('cloudBody', 'click', e => {
-      const button = e.target.closest('[data-toggle-pass]');
-      const input = $('cloudPass');
-      if (!button || !input) return;
-      const visible = input.type === 'password';
-      input.type = visible ? 'text' : 'password';
-      button.textContent = visible ? 'הסתר' : 'הצג';
-      button.setAttribute('aria-pressed', String(visible));
     });
     const num = (id, fn) => on(id, 'change', e => (e.target.value === '' ? this.renderRulesDrawer() : this.applyRule(fn(Number(e.target.value)))));
     on('ruleCompEnabled', 'change', e => this.applyRule(Config.setCompensation({ enabled: e.target.checked })));

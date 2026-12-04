@@ -155,16 +155,6 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 .google-button-area:has(.google-button-mount:not(:empty)) + .sign-in-unavailable,
 .google-button-area[hidden] + .sign-in-unavailable { display: none; }
 .sign-in-account { margin: 0 0 12px; color: #5f6368; font-size: 13px; overflow-wrap: anywhere; }
-.sign-in-pass { width: 320px; max-width: 100%; margin: 0 auto; text-align: right; }
-.sign-in-pass[hidden] { display: none; }
-.sign-in-pass label { display: block; color: #1f1f1f; font-size: 14px; font-weight: 600; }
-.sign-in-pass p { margin: 4px 0 8px; color: #5f6368; font-size: 12px; }
-.sign-in-pass-input { display: flex; gap: 8px; }
-.sign-in-pass-input input { box-sizing: border-box; flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid #747775; border-radius: 8px; direction: ltr; }
-.sign-in-pass-input button { padding: 8px; color: #0b57d0; cursor: pointer; }
-.sign-in-pass > button { width: 100%; margin-top: 12px; padding: 10px 24px; border-radius: 24px; background: #0b57d0; color: white; font-weight: 600; cursor: pointer; }
-.sign-in-pass > button:disabled { opacity: .6; cursor: wait; }
-.sign-in-pass button:focus-visible, .sign-in-pass input:focus-visible { outline: 2px solid #0b57d0; outline-offset: 2px; }
 .google-mark-definition { position: absolute; }
 .cloud-status { flex: 0 1 27rem; width: 27rem; min-width: 0; max-width: 100%; padding: .5rem .85rem; border: 0; border-radius: 999px;
   background: #edf5ef; color: #355747; text-align: start; font: inherit; font-size: .875rem; font-weight: 600; font-variant-numeric: tabular-nums; }

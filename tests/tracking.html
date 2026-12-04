@@ -72,7 +72,7 @@ Object.defineProperty(window, 'indexedDB', { value: undefined });
     };
     Config.requireEdit = () => null;
     CloudSync.identity = () => ({ email: 'first@example.test' });
-    sessionStorage.setItem(CloudSync.PASS_KEY, 'synthetic-tracking-pass');
+    CloudSync._teamKey = '1'.repeat(64);
     CloudSync._set('url', 'https://tracking.invalid/exec');
     CloudSync._post = async () => { throw new Error('Unexpected cloud request'); };
     resetTracking();

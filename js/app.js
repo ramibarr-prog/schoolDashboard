@@ -80,7 +80,6 @@ const App = {
   _timer: null,
   _cloudWriteReady: false,
   _migrationPreparing: false,
-  _legacyPassPrefilled: false,
 
   canEdit() {
     const cloud = this.cloudService();
@@ -102,7 +101,6 @@ const App = {
 
   renderCloudAccess() {
     const cloud = this.cloudService(), identity = cloud.identity();
-    if (!identity) this.clearCloudPassInput();
     const startupOffline = !cloud._ready && (cloud._offline || navigator.onLine === false);
     const title = $('cloudAccessTitle');
     if (title) title.textContent = startupOffline ? 'אין חיבור לענן' : 'כניסה ללוח הבקרה הפדגוגי';
@@ -137,24 +135,18 @@ const App = {
     const message = $('cloudAccessMessage');
     if (message) message.textContent = startupOffline ? 'בדקו את החיבור ונסו שוב.' : !identity ? (cloud.status.error || 'יש להתחבר עם Google כדי לערוך ולסנכרן.') :
       cloud.status.kind === 'conflict' ? 'יש לפתור את ההתנגשות בהגדרות הענן לפני עריכה.' :
-      !cloud.url() ? 'יש להגדיר כתובת ענן בהגדרות.' : !cloud.passcode() ? 'יש להזין את קוד בית הספר כדי להמשיך.' :
+      !cloud.url() ? 'יש להגדיר כתובת ענן בהגדרות.' :
       cloud.status.kind === 'error' ? (cloud.status.error || cloud.status.text) :
+      cloud.status.kind === 'fatal' ? (cloud.status.error || cloud.status.text) :
       cloud.status.kind === 'offline' ? 'אין חיבור לענן. אפשר לנסות שוב כשהחיבור יחזור.' :
       cloud.status.kind === 'saving' ? 'מסנכרן את הנתונים...' : 'יש לבדוק עדכניות לפני עריכה.';
-    const passForm = $('cloudAccessPassForm'), account = $('cloudAccessAccount');
-    const needsPass = !startupOffline && !!identity && !!cloud.url() && cloud.status.kind !== 'conflict' &&
-      (!cloud.passcode() || (cloud.status.kind === 'error' && cloud.status.error === CLOUD_DECRYPT_ERROR));
-    if (passForm) passForm.hidden = !needsPass;
-    if (needsPass && cloud._legacy && !this._legacyPassPrefilled) {
-      const oldPass = cloud._legacy.raw['sd.cloud.passcode'];
-      if (oldPass) { $('cloudAccessPass').value = oldPass; this._legacyPassPrefilled = true; }
-    }
+    const account = $('cloudAccessAccount');
     if (account) {
       account.hidden = !identity;
       account.textContent = identity ? `מחובר עם ${identity.email}` : '';
     }
     const retry = $('cloudAccessRetry');
-    if (retry) retry.hidden = needsPass;
+    if (retry) retry.hidden = false;
     const button = $('cloudAccessGoogle'), dialog = $('cloudAccessDialog');
     if (button && dialog && !dialog.hidden) {
       const area = button.closest('.google-button-area');
@@ -169,9 +161,7 @@ const App = {
     if (dialog) {
       dialog.hidden = false;
       this.renderCloudAccess();
-      const passForm = $('cloudAccessPassForm');
-      const focusTarget = passForm && !passForm.hidden ? $('cloudAccessPass') : $('signInOverlay');
-      focusTarget.focus();
+      $('signInOverlay').focus();
     }
   },
   openCloudConflict() {
@@ -185,31 +175,6 @@ const App = {
       dialog.hidden = false;
       dialog.querySelector('[role="dialog"]').focus();
     }
-  },
-
-  clearCloudPassInput() {
-    const input = $('cloudAccessPass'), toggle = $('cloudAccessPassToggle');
-    if (input) { input.value = ''; input.type = 'password'; }
-    if (toggle) { toggle.textContent = 'הצג'; toggle.setAttribute('aria-pressed', 'false'); }
-  },
-
-  async submitCloudPass() {
-    const cloud = this.cloudService(), input = $('cloudAccessPass'), submit = $('cloudAccessPassSubmit');
-    if (!input || !submit || submit.disabled || !cloud.identity() || !cloud.url()) return;
-    if (!input.value) {
-      $('cloudAccessMessage').textContent = 'יש להזין את קוד בית הספר שקיבלתם.';
-      input.focus();
-      return;
-    }
-    submit.disabled = true;
-    try {
-      if (cloud._legacy) cloud.setMigrationPasscode(input.value);
-      else cloud.saveSettings({ passcode: input.value });
-      this.clearCloudPassInput();
-      await this.syncCloudAccess();
-    } catch (e) {
-      $('cloudAccessMessage').textContent = `שמירת הקוד נכשלה: ${e.message}`;
-    } finally { submit.disabled = false; }
   },
 
   completeCloudAccess(result) {
@@ -235,7 +200,7 @@ const App = {
       return;
     }
     this.renderCloudAccess();
-    if (!cloud.identity() || !cloud.url() || !cloud.passcode()) { this.openCloudAccess(); return; }
+    if (!cloud.identity() || !cloud.url()) { this.openCloudAccess(); return; }
     if (cloud._legacy) {
       if (this._migrationPreparing || cloud._migrationRunning) return;
       this._migrationPreparing = true;
@@ -253,12 +218,6 @@ const App = {
         }
       } catch (error) {
         console.error('cloud migration', error);
-        if (error.message === CLOUD_DECRYPT_ERROR) {
-          cloud.setMigrationPasscode('');
-          this.openCloudAccess();
-          $('cloudAccessMessage').textContent = error.message;
-          return;
-        }
         $('cloudAccessDialog').hidden = true;
         this.showMigrationDialog(error);
         return;
@@ -1400,16 +1359,7 @@ const App = {
         this.showMigrationDialog(error);
       });
     });
-    on('cloudAccessPassForm', 'submit', e => { e.preventDefault(); this.submitCloudPass(); });
-    on('cloudAccessPassToggle', 'click', () => {
-      const input = $('cloudAccessPass'), button = $('cloudAccessPassToggle');
-      const visible = input.type === 'password';
-      input.type = visible ? 'text' : 'password';
-      button.textContent = visible ? 'הסתר' : 'הצג';
-      button.setAttribute('aria-pressed', String(visible));
-    });
     on('cloudAccessSettings', 'click', () => {
-      this.clearCloudPassInput();
       $('cloudAccessDialog').hidden = true;
       this.state.settingsView = 'system';
       this.dirty.add('settings');

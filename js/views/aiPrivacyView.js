@@ -5,7 +5,18 @@
   const PROMPT = 'הקובץ המצורף עבר הסוואת פרטים מזהים. בכל תשובה, רשימה או קובץ שתייצר במהלך השיחה הזו, שמור על קודי התלמידים במבנה [[S#########]] בדיוק כפי שהם — בלי לשנות ספרה, אות או סוגריים.';
   const sessionMap = new Map();
   let cachedVersion, cachedSalt, cachedEngine;
+  let generation = 0;
   const state = { workbook: null, fileName: '', sheet: '', rows: [], columns: [], text: '', busy: false, status: null };
+  function clearSession() {
+    generation++;
+    sessionMap.clear();
+    cachedVersion = cachedSalt = cachedEngine = undefined;
+    Object.assign(state, { workbook: null, fileName: '', sheet: '', rows: [], columns: [], text: '', busy: false, status: null });
+    const root = document.getElementById('aiPrivacyRoot');
+    if (root) root.textContent = '';
+  }
+  window.addEventListener('sd:cloud-signedout', clearSession);
+  window.addEventListener('sd:cloud-wipe', clearSession);
   const nameKey = value => Util.norm(value).toLocaleLowerCase();
   const headerKey = value => nameKey(value).replace(/[\s."״'׳_-]/g, '');
   const fullName = row => String(row.name || `${row.firstName || ''} ${row.lastName || ''}`).trim();
@@ -279,9 +290,11 @@
       app.toast('סוג הקובץ אינו מתאים. בחרו קובץ Excel או CSV.', 'error'); return;
     }
     state.busy = true;
+    const started = generation;
     render.call(app);
     try {
       const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+      if (started !== generation) return;
       if (!workbook.SheetNames.length) throw new Error('לא נמצאו גיליונות בקובץ.');
       if (mode === 'mask') {
         state.workbook = workbook;
@@ -293,9 +306,10 @@
         state.status = result.stats;
       }
     } catch (error) {
+      if (started !== generation) return;
       console.error('AI privacy file', error);
       app.toast(`לא ניתן לעבד את הקובץ: ${error.message}`, 'error');
-    } finally { state.busy = false; render.call(app); }
+    } finally { if (started === generation) { state.busy = false; render.call(app); } }
   }
 
   function download(app) {
@@ -328,7 +342,7 @@
     const root = $('aiPrivacyRoot');
     if (!root) return;
     root.innerHTML = `<header class="aip-heading"><h2>🛡️ עבודה בטוחה עם AI</h2><p>מסווים כאן, עובדים עם AI, ומחזירים את השמות כאן. הכל מקומי, ללא שליחה או שמירה של הקבצים.</p></header>
-      ${!Store.hasData() ? '<p class="aip-note">אפשר להתחיל גם בלי מצבת. טעינת המצבת תאפשר קודים קבועים בין קבצים ומחשבים עם אותו קוד בית ספר.</p>' : ''}
+      ${!Store.hasData() ? '<p class="aip-note">אפשר להתחיל גם בלי מצבת. טעינת המצבת והתחברות לענן בית הספר יאפשרו קודים קבועים בין קבצים ומחשבים.</p>' : ''}
       <div class="aip-grid" dir="rtl">
         <article class="aip-card"><h3>הכנה ל-AI</h3>${dropZone('mask', false)}
           ${state.workbook ? `<div class="aip-file-info"><span>${E(state.fileName)}</span>${state.workbook.SheetNames.length > 1 ? `<label>גיליון <select class="inp" data-ai-sheet aria-label="גיליון להסוואה">${state.workbook.SheetNames.map(name => `<option ${name === state.sheet ? 'selected' : ''}>${E(name)}</option>`).join('')}</select></label>` : ''}</div>

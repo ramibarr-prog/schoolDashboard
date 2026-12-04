@@ -59,11 +59,13 @@ Config.getRosterAll = () => roster;
     assert(new Set(collisions.tzToCode.values()).size === 2, 'Hash collision merged two students');
     same([...collisions.tzToCode], [...A.createEngine([...collidingRows].reverse(), 'sd-local-salt').tzToCode], 'Collision resolution depends on roster order');
     assert(A.engine() === map, 'Unchanged maps were not cached');
-    salt = 'synthetic-school';
-    assert(A.engine() !== map && A.engine().tzToCode.get('900000001') !== first, 'Passcode change did not rebuild codes');
+    salt = '1'.repeat(64);
+    assert(A.engine() !== map && A.engine().tzToCode.get('900000001') !== first, 'Team key change did not rebuild codes');
+    same([...A.createEngine(roster, salt).tzToCode], [...A.createEngine([...roster].reverse(), salt).tzToCode],
+      'Team key produced different codes for different users');
     salt = ''; Store.version++;
     assert(A.engine() !== map && A.engine().tzToCode.get('900000001') === first, 'Store refresh changed deterministic codes');
-    passed.push('Deterministic, padded, unique codes; hidden roster; version/passcode invalidation');
+    passed.push('Deterministic, padded, unique codes; hidden roster; version/team-key invalidation');
 
     const rows = [
       ['ת"ז', 'שם פרטי', 'שם משפחה', 'הערות', 'ציון', 'טלפון הורה'],
@@ -238,6 +240,16 @@ Config.getRosterAll = () => roster;
     assert(downloads.length === 4 && document.querySelector('.aip-session summary').textContent.includes('1 חניכים'), 'Empty-roster picker/session flow failed');
     assert(temporaryPreview === XLSX.utils.sheet_to_json(downloads[3].wb.Sheets['מוסווה'], { header: 1 })[1].join(' · '), 'Temporary preview differed from exported data');
     passed.push('15th-row header and complete empty-roster masking flow in read-only');
+    const oldEngine = A.engine();
+    assert(oldEngine.codeToName.has(tempCode), 'Missing temporary session mapping');
+    window.dispatchEvent(new Event('sd:cloud-signedout'));
+    assert(!document.getElementById('aiPrivacyRoot').textContent && A.engine() !== oldEngine &&
+      !A.engine().codeToName.has(tempCode), 'Sign-out retained the cached engine or temporary mapping');
+    A.engine().resolve('', 'נעה בדיקונית');
+    const beforeWipe = A.engine();
+    window.dispatchEvent(new Event('sd:cloud-wipe'));
+    assert(A.engine() !== beforeWipe && !A.engine().codeToName.size, 'Wipe retained the cached mapping');
+    passed.push('Sign-out and local wipe clear cached salt and temporary mappings');
     document.title = 'PASS — AI privacy';
     results.textContent = passed.join('\n');
   } catch (error) {

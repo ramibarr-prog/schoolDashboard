@@ -2,7 +2,7 @@
    storage.js – סנכרון ענן אוטומטי (Google Apps Script), עם הגנות אבטחה
    ומונע דריסות עיוורות באמצעות גרסאות שרת.
    ===================================================================== */
-const CLOUD_DECRYPT_ERROR = 'קוד בית-ספר שגוי או נתונים פגומים';
+const CLOUD_DECRYPT_ERROR = 'לא ניתן לפענח את הנתונים. ייתכן שהם פגומים או שהוצפנו במפתח אחר';
 
 function sanitizeState(s) {
   const obj = v => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -262,7 +262,6 @@ const LOCAL_PREF_KEYS = new Set(['sd.cloud.url', 'sd.cloud.clientId', 'sd.cloud.
 
 const CloudSync = {
   LS: { url: 'sd.cloud.url', clientId: 'sd.cloud.clientId' },
-  PASS_KEY: 'sd.session.passcode',
   _meta: {},
   status: { kind: 'locked', text: '', updatedAt: 0 },
   _suppress: 0,
@@ -305,7 +304,7 @@ const CloudSync = {
   _migrationReady: null,
   _legacy: null,
   _migrationRunning: false,
-  _candidatePasscode: '',
+  _teamKey: '',
   serverNow() { return Date.now() + this.skewMs; },
 
   /* ---------- הגדרות ---------- */
@@ -315,6 +314,10 @@ const CloudSync = {
     this._keyPending.clear();
     this.sealSalt = null;
     this._keyContext = null;
+  },
+  _clearTeamKey() {
+    this._teamKey = '';
+    this._clearKeys();
   },
   _clearPushTimers() {
     clearTimeout(this._timer);
@@ -350,7 +353,7 @@ const CloudSync = {
   },
   _ensureKeyContext(pass) {
     const url = this.url();
-    if (pass !== this.passcode()) throw new Error('קוד בית הספר השתנה במהלך ההצפנה');
+    if (pass !== this.passcode()) throw new Error('מפתח הצוות השתנה במהלך ההצפנה');
     if (!this._keyContext || this._keyContext.pass !== pass || this._keyContext.url !== url) {
       this._clearKeys();
       this._keyContext = { pass, url };
@@ -360,13 +363,7 @@ const CloudSync = {
   _set(k, v) { if (v) localStorage.setItem(this.LS[k], v); else localStorage.removeItem(this.LS[k]); },
   url() { return (this._get('url') || '').trim(); },
   clientId() { return this._get('clientId') || Config.GOOGLE_CLIENT_ID; },
-  passcode() { return this._candidatePasscode || sessionStorage.getItem(this.PASS_KEY) || ''; },
-  setMigrationPasscode(value) {
-    this._candidatePasscode = value;
-    sessionStorage.removeItem(this.PASS_KEY);
-    this._clearKeys();
-    this._settingsRevision++;
-  },
+  passcode() { return this._teamKey; },
   identity() {
     if (this._identity && this._identity.exp * 1000 <= Date.now()) this._expireGoogle();
     return this._identity;
@@ -378,8 +375,8 @@ const CloudSync = {
     window.dispatchEvent(new CustomEvent('sd:cloud-admin'));
   },
   configured() { return !!(this.url() && this.identity()); },
-  saveSettings({ url, clientId, passcode }) {
-    const previousUrl = this.url(), previousPass = this.passcode(), previousClientId = this.clientId();
+  saveSettings({ url, clientId }) {
+    const previousUrl = this.url(), previousClientId = this.clientId();
     if (url && new URL(String(url).trim()).protocol !== 'https:') throw new Error('כתובת הענן חייבת להשתמש ב-HTTPS');
     if (url !== undefined) this._set('url', String(url).trim());
     if (clientId !== undefined) this._set('clientId', String(clientId).trim());
@@ -388,13 +385,8 @@ const CloudSync = {
       this.signOutGoogle();
       if (!wasSignedIn) window.dispatchEvent(new CustomEvent('sd:google-ready'));
     }
-    if (passcode !== undefined) {
-      this._candidatePasscode = '';
-      if (passcode) sessionStorage.setItem(this.PASS_KEY, passcode);
-      else sessionStorage.removeItem(this.PASS_KEY);
-    }
-    if (this.url() !== previousUrl || this.passcode() !== previousPass || this.clientId() !== previousClientId) {
-      this._clearKeys();
+    if (this.url() !== previousUrl || this.clientId() !== previousClientId) {
+      this._clearTeamKey();
       this._setAdmin(false);
       this._clearPushTimers();
       this._clearRetry();
@@ -430,6 +422,7 @@ const CloudSync = {
         !Number.isFinite(Number(claims.exp)) || Number(claims.exp) * 1000 <= Date.now()) {
       throw new Error('פרטי ההתחברות פגי תוקף או אינם תקינים. יש להתחבר מחדש עם Google');
     }
+    this._clearTeamKey();
     this._setAdmin(false);
     this._identity = { token, email: claims.email, exp: Number(claims.exp) };
     this._failure = null;
@@ -462,11 +455,9 @@ const CloudSync = {
     clearTimeout(this._refreshTimer);
     this._clearPushTimers();
     this._clearRetry();
-    this._clearKeys();
+    this._clearTeamKey();
     const googleId = window.google && window.google.accounts && window.google.accounts.id;
     if (!expired) {
-      this._candidatePasscode = '';
-      sessionStorage.removeItem(this.PASS_KEY);
       if (googleId && typeof googleId.disableAutoSelect === 'function') googleId.disableAutoSelect();
     }
     if (!this._identity) return;
@@ -539,11 +530,11 @@ const CloudSync = {
     if (patch) this.status = { ...this.status, ...patch };
     const conflict = this._engine && this._engine.conflictRev !== null;
     const failure = this._failure;
-    const locked = this._wiping || !this.url() || !this.passcode();
+    const locked = this._wiping || !this.url();
     const auth = !this._identity;
     this.status.kind = locked ? 'locked' : auth ? 'auth' : failure?.fatal ? 'fatal' :
       this._offline || navigator.onLine === false ? 'offline' : conflict ? 'conflict' :
-      failure ? 'error' : !this._ready && !this._saving ? 'locked' :
+      failure ? 'error' : !this.passcode() || (!this._ready && !this._saving) ? 'locked' :
       this._saving ? 'saving' : this.hasUnpublished() ? 'pending' : 'idle';
     this.status.error = failure?.message || '';
     this.status.updatedAt = this._lastSavedAt;
@@ -709,7 +700,7 @@ const CloudSync = {
     }
   },
 
-  /* ---------- הצפנה (קוד בית-ספר) - מבוססת AES-GCM בלבד ---------- */
+  /* ---------- הצפנה במפתח הצוות - מבוססת AES-GCM בלבד ---------- */
   _b64(buf) {
     const bytes = new Uint8Array(buf), chunks = [];
     for (let i = 0; i < bytes.length; i += 32768) chunks.push(String.fromCharCode(...bytes.subarray(i, i + 32768)));
@@ -743,12 +734,9 @@ const CloudSync = {
     this._keyPending.set(id, pending);
     return pending;
   },
-  async seal(obj, { requirePasscode = true, compress = false } = {}) {
+  async seal(obj, { compress = false } = {}) {
     const text = JSON.stringify(obj), pass = this.passcode();
-    if (!pass) {
-      if (requirePasscode) throw new Error('יש להגדיר קוד בית-ספר להצפנה לפני העלאה לענן');
-      return { enc: 'none', data: text };
-    }
+    if (!pass) throw new Error('מפתח ההצפנה אינו זמין. יש להתחבר ולסנכרן עם הענן');
     if (!(window.crypto && crypto.subtle)) throw new Error('הדפדפן אינו תומך בהצפנה מאובטחת');
     this._ensureKeyContext(pass);
     const keyEpoch = this._keyEpoch;
@@ -774,10 +762,10 @@ const CloudSync = {
   async open(env) {
     if (!env || typeof env !== 'object') throw new Error('תמונת מצב ריקה בענן');
     if (env.enc === 'none') {
-      throw new Error('הנתונים בענן אינם מוצפנים. יש להשתמש בתמונת מצב מוצפנת ולהזין קוד בית-ספר');
+      throw new Error('הנתונים בענן אינם מוצפנים. יש להשתמש בתמונת מצב מוצפנת');
     }
     const pass = this.passcode();
-    if (!pass) throw new Error('הנתונים בענן מוצפנים – יש להזין קוד בית-ספר בהגדרות הסנכרון');
+    if (!pass) throw new Error('מפתח ההצפנה אינו זמין. יש להתחבר ולסנכרן עם הענן');
     if (env.enc !== 'aes1' && env.enc !== 'aes2') throw new Error('פורמט הצפנה לא מוכר או שאינו נתמך מסיבות אבטחה');
     if (!(window.crypto && crypto.subtle)) throw new Error('הדפדפן אינו תומך בפענוח');
     if (env.z !== undefined && (env.z !== 'gzip' || typeof DecompressionStream === 'undefined'))
@@ -792,12 +780,7 @@ const CloudSync = {
       catch (e) { throw new Error('קובץ הענן הדחוס פגום'); }
     }
     try {
-      const value = JSON.parse(new TextDecoder().decode(pt));
-      if (this._candidatePasscode) {
-        sessionStorage.setItem(this.PASS_KEY, this._candidatePasscode);
-        this._candidatePasscode = '';
-      }
-      return value;
+      return JSON.parse(new TextDecoder().decode(pt));
     }
     catch (e) { throw new Error('נתוני קובץ הענן אינם תקינים'); }
   },
@@ -932,6 +915,19 @@ const CloudSync = {
       }
       if (json.ok && typeof json.isAdmin === 'boolean' && this._identity === identity && this._settingsRevision === settingsRevision)
         this._setAdmin(json.isAdmin);
+      if (json.ok && ['meta', 'pull', 'pullTracking'].includes(body.action)) {
+        if (typeof json.teamKey !== 'string' || !/^[0-9a-f]{64}$/.test(json.teamKey)) {
+          const error = new Error('נדרש עדכון של שרת הענן');
+          error.code = 'protocol';
+          throw error;
+        }
+        if (this._teamKey && this._teamKey !== json.teamKey) {
+          const error = new Error('מפתח ההצפנה בענן השתנה. יש לפנות למנהל המערכת');
+          error.code = 'protocol';
+          throw error;
+        }
+        this._teamKey = json.teamKey;
+      }
       this._networkFailures = 0;
       this._offline = false;
       if (this._failure?.code === 'busy') {
@@ -1047,7 +1043,7 @@ const CloudSync = {
   async exportBackup() {
     await Config.ready;
     if (this._wiping) throw new Error('לא ניתן לייצא בזמן מחיקת ההפעלה המקומית');
-    if (!this.passcode()) throw new Error('יש להזין קוד בית ספר לפני הורדת גיבוי מוצפן');
+    if (!this.passcode()) throw new Error('יש להתחבר ולסנכרן לפני הורדת גיבוי מוצפן');
     const backupObj = { ...this.buildState(), ...(typeof Tracking !== 'undefined' ? { tracking: Tracking.data } : {}), mappingProfiles: Config.mappingProfiles };
     const backup = await this.seal(backupObj);
     if (this._wiping) throw new Error('הייצוא בוטל בזמן מחיקת ההפעלה המקומית');
@@ -1080,11 +1076,9 @@ const CloudSync = {
   importBackup(text) { return this._enqueue(() => this._importBackup(text)); },
   async _importBackup(text) {
     await Config.ready;
-    if (!this.passcode()) throw new Error('יש להזין קוד בית ספר לפני שחזור גיבוי');
     let s;
     try { s = JSON.parse(text); } catch (e) { throw new Error('קובץ JSON לא תקין'); }
     if (s && (s.enc === 'aes2' || s.enc === 'aes1')) {
-      if (!this.passcode()) throw new Error("קובץ הגיבוי מוצפן — יש להזין את קוד בית-הספר למעלה וללחוץ על 'שמירת הגדרות' לפני השחזור.");
       s = await this.open(s);
     }
     const denied = Config.requireEdit(); if (denied) throw new Error(denied.error);
@@ -1111,6 +1105,7 @@ const CloudSync = {
     this._suppress++;
     this._clearPushTimers();
     this._wiping = true;
+    window.dispatchEvent(new CustomEvent('sd:cloud-wipe'));
     Config._sessionClosing = true;
     this.signOutGoogle();
     this._revision++;
@@ -1146,7 +1141,7 @@ const CloudSync = {
     this._work = {};
     this._meta = {};
     this._legacy = null;
-    this._candidatePasscode = '';
+    this._clearTeamKey();
     this._samples = [];
     this.skewMs = 0;
     this._engine = null;
@@ -1349,7 +1344,7 @@ const CloudSync = {
     await this._migrationReady;
     if (!this._legacy) return 'done';
     const identity = this.identity();
-    if (!identity || !this.passcode()) throw new Error('יש להתחבר ולהזין קוד בית ספר לפני המעבר');
+    if (!identity) throw new Error('יש להתחבר לפני המעבר');
     await this._enqueue(() => this._migrationPull());
     const meta = this._legacyJSON('sd.cloud.meta', {});
     if (meta && meta.dirty === true) return 'needs-choice';
@@ -1357,9 +1352,11 @@ const CloudSync = {
   },
   async exportLegacyBackup() {
     await this._migrationReady;
-    if (!this._legacy || !this.passcode()) throw new Error('יש להזין קוד בית ספר לפני הורדת גיבוי');
+    if (!this._legacy || !this.passcode()) throw new Error('יש להתחבר ולסנכרן לפני הורדת גיבוי');
+    const raw = { ...this._legacy.raw };
+    delete raw['sd.cloud.passcode'];
     const backup = await this.seal({ app: 'schoolDashboardLegacyBundle', version: 1,
-      raw: this._legacy.raw, datasets: this._legacy.datasets });
+      raw, datasets: this._legacy.datasets });
     const blob = new Blob([JSON.stringify(backup)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -1374,7 +1371,7 @@ const CloudSync = {
       await this._migrationReady;
       if (!this._legacy) return 'done';
       const bundle = this._legacy, identity = this.identity(), revision = this._settingsRevision;
-      if (!identity || !this.passcode()) throw new Error('יש להתחבר ולהזין קוד בית ספר לפני המעבר');
+      if (!identity) throw new Error('יש להתחבר לפני המעבר');
       const assertCurrent = () => {
         if (this._wiping || this._legacy !== bundle || this.identity() !== identity || this._settingsRevision !== revision)
           throw new Error('החיבור השתנה במהלך המעבר');
@@ -1404,7 +1401,7 @@ const CloudSync = {
           remote.main.rev = pushed.rev;
         }
         const merged = SyncMerge.mergeTrackingDoc(remote.doc, localTracking);
-        const needsTracking = dirty || !!this._candidatePasscode || SyncMerge.canon(merged) !== SyncMerge.canon(remote.doc);
+        const needsTracking = dirty || SyncMerge.canon(merged) !== SyncMerge.canon(remote.doc);
         if (needsTracking) {
           const pushed = await this._post({ action: 'pushTracking', baseTrackingRev: remote.tracking.trackingRev,
             payload: await this.seal(merged, { compress: true }) });
@@ -1464,7 +1461,7 @@ const CloudSync = {
         const result = Config._write(Config.MAPPING_KEY, Config.mappingProfiles);
         if (!result.ok) throw new Error(result.error);
       }
-      if (!sessionStorage.getItem(this.PASS_KEY)) throw new Error('קוד בית הספר לא אומת בסשן הנוכחי');
+      if (!this._teamKey) throw new Error('מפתח ההצפנה אינו זמין להשלמת המעבר');
       for (const key of LEGACY_KEYS) localStorage.removeItem(key);
       localStorage.setItem('sd.migration.v1', JSON.stringify({
         doneAt: Date.now(), rev: completed.main.rev, trackingRev: completed.tracking.trackingRev
@@ -1479,6 +1476,7 @@ const CloudSync = {
     }).finally(() => { this._migrationRunning = false; });
   },
   init() {
+    sessionStorage.removeItem('sd.session.passcode');
     this._migrationReady = this._loadLegacy();
     this._migrationReady.catch(error => console.error('cloud migration', error));
     this._tabRev = this.meta().rev || 0;
@@ -1515,8 +1513,9 @@ const CloudSync = {
     const googleScript = document.getElementById('googleIdentityScript');
     if (googleScript) googleScript.addEventListener('load', () => window.dispatchEvent(new CustomEvent('sd:google-ready')));
     window.addEventListener('storage', event => {
-      if (event.key !== this.LS.url && event.key !== null) return;
-      this._clearKeys();
+      if (event.key !== this.LS.url && event.key !== this.LS.clientId && event.key !== null) return;
+      if (event.key === this.LS.clientId || event.key === null) this.signOutGoogle();
+      this._clearTeamKey();
       this._clearPushTimers();
       this._clearRetry();
       if (this._requestController) this._requestController.abort();

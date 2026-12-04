@@ -7,7 +7,7 @@
  *  3. הגדירו ALLOWED_EMAILS ו-ADMIN_EMAILS ב-Script Properties כרשימות מיילים
  *     מופרדים בפסיק או בשורה חדשה; מנהל חייב להופיע בשתיהן.
  *     בהיעדר ADMIN_EMAILS לא ניתן לנהל את הרשימה. במידת הצורך הגדירו GOOGLE_CLIENT_ID.
- *  4. הגדירו באפליקציה כתובת Web App וקוד בית-ספר, והתחברו עם Google.
+ *  4. הגדירו באפליקציה כתובת Web App והתחברו עם חשבון Google מורשה.
  *  אופציונלי: הגדירו ACCOMMODATIONS_SHEET_ID למזהה גיליון ההתאמות.
  *  הגדירו FILE_ID לקובץ קיים או הריצו initCloudFile פעם אחת מעורך הסקריפטים.
  *  בעדכון פרויקט קיים: Deploy ← Manage deployments ← Edit ← New version ← Deploy.
@@ -42,6 +42,35 @@ var WRITE_ACTIONS = ['push', 'pushTracking'].concat(TEAM_ACTIONS);
 function propsSnapshot_(store) {
   var all = store.getProperties() || {};
   return { getProperty: function (key) { return Object.prototype.hasOwnProperty.call(all, key) ? all[key] : null; } };
+}
+
+function teamKey_(props, store) {
+  var key = props.getProperty('TEAM_CRYPTO_KEY');
+  if (!key) {
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(LOCK_TIMEOUT_MS)) return null;
+    try {
+      key = propsSnapshot_(store).getProperty('TEAM_CRYPTO_KEY');
+      if (!key) {
+        var bits = '';
+        while (bits.length < 256) {
+          // getUuid uses Java's cryptographically strong randomUUID; discard its fixed version/variant bits.
+          var uuid = Utilities.getUuid().replace(/-/g, '').toLowerCase();
+          if (!/^[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}$/.test(uuid))
+            throw new Error('invalid random UUID');
+          var uuidBits = uuid.split('').map(function (digit) {
+            return parseInt(digit, 16).toString(2).padStart(4, '0');
+          }).join('');
+          bits += uuidBits.slice(0, 48) + uuidBits.slice(52, 64) + uuidBits.slice(66);
+        }
+        key = '';
+        for (var i = 0; i < 256; i += 4) key += parseInt(bits.slice(i, i + 4), 2).toString(16);
+        store.setProperty('TEAM_CRYPTO_KEY', key);
+      }
+    } finally { lock.releaseLock(); }
+  }
+  if (!/^[0-9a-f]{64}$/.test(key)) throw new Error('invalid team key');
+  return key;
 }
 
 function findFile_(doc, props, store) {
@@ -417,16 +446,23 @@ function doPost(e) {
       if (!isAdmin) return json_({ ok: false, error: deny_('admin_required').error });
       return json_(exportToSheet_(body, identity.email));
     }
+    if (body.action === 'meta' || body.action === 'pull' || body.action === 'pullTracking') {
+      var teamKey = teamKey_(props, store);
+      if (!teamKey) return json_(busy_());
+    }
     if (body.action === 'meta') {
       var main = docMeta_('main', props, store);
       if (main.error) return json_({ ok: false, error: main.error });
       var tracking = docMeta_('tracking', props, store);
       if (tracking.error) return json_({ ok: false, error: tracking.error });
       return json_({ ok: true, rev: main.rev, updatedAt: main.updatedAt, trackingRev: tracking.rev,
-        trackingUpdatedAt: tracking.updatedAt, isAdmin: isAdmin });
+        trackingUpdatedAt: tracking.updatedAt, isAdmin: isAdmin, teamKey: teamKey });
     }
-    if (body.action === 'pull') return json_(pullDoc_('main', props, store, isAdmin));
-    if (body.action === 'pullTracking') return json_(pullDoc_('tracking', props, store, isAdmin));
+    if (body.action === 'pull' || body.action === 'pullTracking') {
+      var pulled = pullDoc_(body.action === 'pull' ? 'main' : 'tracking', props, store, isAdmin);
+      if (pulled.ok) pulled.teamKey = teamKey;
+      return json_(pulled);
+    }
     if (body.action === 'push') return json_(pushDoc_('main', body, props, store));
     if (body.action === 'pushTracking') return json_(pushDoc_('tracking', body, props, store));
     return json_({ ok: false, error: 'unknown_action' });

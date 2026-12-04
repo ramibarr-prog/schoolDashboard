@@ -211,13 +211,22 @@ window.fetch = () => { throw new Error('Outbound network blocked'); };
           await tabs[i].eval('Config.ready');
           tabs[i].eval('Config.requireEdit = () => null');
           clouds[i]._set('url', 'https://test.invalid/exec');
-          tabs[i].sessionStorage.setItem(clouds[i].PASS_KEY, 'synthetic-tab-pass');
-          clouds[i].identity = () => ({ email: 'a@example.test' });
-          clouds[i]._post = body => server.request(body);
+          clouds[i]._identity = { email: 'a@example.test', token: 'synthetic-token',
+            exp: Math.floor(Date.now() / 1000) + 3600 };
+          tabs[i].fetch = async (url, options) => {
+            assert(url === 'https://test.invalid/exec', 'Unexpected outbound request');
+            const result = await server.request(JSON.parse(options.body), options.signal);
+            return { ok: true, json: async () => result };
+          };
         }
+        clouds[0]._teamKey = server.teamKey;
         server.tracking = { rev: 1, updatedAt: server.now, payload: await clouds[0].seal(emptyDoc()) };
+        clouds[0]._clearTeamKey();
         for (let i = 0; i < 2; i++) {
           await clouds[i].pullCloudState();
+          assert(clouds[i].passcode() === server.teamKey &&
+            !Object.keys(tabs[i].sessionStorage).some(key => tabs[i].sessionStorage.getItem(key) === server.teamKey),
+            'Tab failed to receive the shared team key in memory');
         }
         trackers[0].setStatus('123', 'red');
         assert(!clouds[1]._engine.tracking.dirty, 'Storage event marked second tab dirty');

@@ -6,9 +6,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <title>לוח בקרה פדגוגי – בגרות ושיבוצים</title>
-  <link rel="icon" href="app.ico?v=20261203s" type="image/x-icon">
-  <link rel="apple-touch-icon" href="school_logo.png?v=20261203s">
-  <link id="weakness-styles" rel="stylesheet" href="css/style.css?v=20261203s">
+  <link rel="icon" href="app.ico?v=20261204a" type="image/x-icon">
+  <link rel="apple-touch-icon" href="school_logo.png?v=20261204a">
+  <link id="weakness-styles" rel="stylesheet" href="css/style.css?v=20261204a">
   <script>
     /* סמל גיבוי (נבנה בקוד) כשקובץ school_logo.png חסר, כדי שלא יוצג אייקון תמונה שבור */
     window.brandEmblem = function (color, size) {
@@ -23,8 +23,8 @@
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300;400;500;600;700&family=Gveret+Levin&display=swap&v=20261203s" rel="stylesheet">
-  <script src="https://cdn.tailwindcss.com?v=20261203s"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300;400;500;600;700&family=Gveret+Levin&display=swap&v=20261204a" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com?v=20261204a"></script>
   <script>
     /* פלטת "ירוק מרווה ואחרה": כל סולמות ה-Tailwind שבשימוש בתבניות ממופים לפלטה החמה של חדר הבקרה */
     tailwind.config = { theme: { extend: {
@@ -42,9 +42,9 @@
       }
     } } };
   </script>
-  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js?v=20261203s"></script>
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js?v=20261203s"></script>
-  <script id="googleIdentityScript" src="https://accounts.google.com/gsi/client?v=20261203s" async defer></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js?v=20261204a"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js?v=20261204a"></script>
+  <script id="googleIdentityScript" src="https://accounts.google.com/gsi/client?v=20261204a" async defer></script>
   <style>
     :root {
       --forest: #355747; --sage: #75977D; --sage-soft: #B4CBB6; --sage-tint: #EBF2EC; --cream-bg: #FAF7EF; --card-bg: #FFFFFF; --card-border: #E6ECE6; --track: #ECEFE9;
@@ -649,15 +649,6 @@
         </div>
         <p class="sign-in-unavailable">כפתור Google יופיע כשהשירות יהיה זמין</p>
         <p id="cloudAccessAccount" class="sign-in-account" hidden></p>
-        <form id="cloudAccessPassForm" class="sign-in-pass" hidden>
-          <label for="cloudAccessPass">קוד בית הספר</label>
-          <p>יש להזין את הקוד שקיבלתם ממנהל בית הספר.</p>
-          <div class="sign-in-pass-input">
-            <input id="cloudAccessPass" type="password" autocomplete="off" required aria-describedby="cloudAccessMessage">
-            <button id="cloudAccessPassToggle" type="button" aria-controls="cloudAccessPass" aria-pressed="false">הצג</button>
-          </div>
-          <button id="cloudAccessPassSubmit" type="submit">כניסה וסנכרון</button>
-        </form>
         <div class="sign-in-actions">
           <button id="cloudAccessRetry" type="button">נסה שוב</button>
           <button id="cloudAccessSettings" type="button">הגדרות ענן ופתרון התנגשות</button>
@@ -1032,7 +1023,7 @@
           <div class="space-y-4">
             <section class="card p-4 space-y-3">
               <h3 class="font-semibold">גיבוי ושחזור</h3>
-              <p class="text-xs text-slate-500">הגיבוי כולל את נתוני המערכת. אם הוגדר קוד בית-ספר, הגיבוי מוצפן ודורש את אותו קוד לשחזור.</p>
+              <p class="text-xs text-slate-500">הגיבוי כולל את נתוני המערכת ומוצפן במפתח הצוות. לשחזור נדרשת התחברות לענן בית הספר.</p>
               <div id="configSummary" class="text-xs text-slate-400"></div>
               <div class="flex flex-wrap gap-2">
                 <button type="button" class="btn btn-primary" data-act="backupExport">ייצוא גיבוי מלא (.json)</button>
@@ -1163,30 +1154,30 @@
     })();
   </script>
 
-  <script src="js/config.js?v=20261203s"></script>
-  <script src="js/syncMerge.js?v=20261203s"></script>
-  <script src="js/tracking.js?v=20261203s"></script>
-  <script src="js/storage.js?v=20261203s"></script>
-  <script src="js/accommodations.js?v=20261203s"></script>
-  <script src="js/parser.js?v=20261203s"></script>
-  <script src="js/bagrutFacts.js?v=20261203s"></script>
-  <script src="js/bagrutPolicies.js?v=20261203s"></script>
-  <script src="js/bagrutEngine.js?v=20261203s"></script>
-  <script src="js/bagrutAdvisor.js?v=20261203s"></script>
-  <script src="js/groupAnalyzer.js?v=20261203s"></script>
-  <script src="js/signalEngine.js?v=20261203s"></script>
-  <script src="js/ui.js?v=20261203s"></script>
-  <script src="js/views/overviewView.js?v=20261203s"></script>
-  <script src="js/views/profileView.js?v=20261203s"></script>
-  <script src="js/views/accommodationsView.js?v=20261203s"></script>
-  <script src="js/views/groupsView.js?v=20261203s"></script>
-  <script src="js/views/groupDeskView.js?v=20261203s"></script>
-  <script src="js/views/sadinView.js?v=20261203s"></script>
-  <script src="js/views/trackingView.js?v=20261203s"></script>
-  <script src="js/views/bagrutView.js?v=20261203s"></script>
-  <script src="js/views/rulesView.js?v=20261203s"></script>
-  <script src="js/importQuarantine.js?v=20261203s"></script>
-  <script src="js/views/aiPrivacyView.js?v=20261203s"></script>
-  <script src="js/app.js?v=20261203s"></script>
+  <script src="js/config.js?v=20261204a"></script>
+  <script src="js/syncMerge.js?v=20261204a"></script>
+  <script src="js/tracking.js?v=20261204a"></script>
+  <script src="js/storage.js?v=20261204a"></script>
+  <script src="js/accommodations.js?v=20261204a"></script>
+  <script src="js/parser.js?v=20261204a"></script>
+  <script src="js/bagrutFacts.js?v=20261204a"></script>
+  <script src="js/bagrutPolicies.js?v=20261204a"></script>
+  <script src="js/bagrutEngine.js?v=20261204a"></script>
+  <script src="js/bagrutAdvisor.js?v=20261204a"></script>
+  <script src="js/groupAnalyzer.js?v=20261204a"></script>
+  <script src="js/signalEngine.js?v=20261204a"></script>
+  <script src="js/ui.js?v=20261204a"></script>
+  <script src="js/views/overviewView.js?v=20261204a"></script>
+  <script src="js/views/profileView.js?v=20261204a"></script>
+  <script src="js/views/accommodationsView.js?v=20261204a"></script>
+  <script src="js/views/groupsView.js?v=20261204a"></script>
+  <script src="js/views/groupDeskView.js?v=20261204a"></script>
+  <script src="js/views/sadinView.js?v=20261204a"></script>
+  <script src="js/views/trackingView.js?v=20261204a"></script>
+  <script src="js/views/bagrutView.js?v=20261204a"></script>
+  <script src="js/views/rulesView.js?v=20261204a"></script>
+  <script src="js/importQuarantine.js?v=20261204a"></script>
+  <script src="js/views/aiPrivacyView.js?v=20261204a"></script>
+  <script src="js/app.js?v=20261204a"></script>
 </body>
 </html>
