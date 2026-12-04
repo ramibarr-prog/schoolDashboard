@@ -451,6 +451,49 @@ window.CloudSync = {
       }
     });
 
+    await group('Questionnaire catalog remains accessible when collapsed', async () => {
+      resetConfig();
+      world({ bagrut: bagrutRows([{ tz: T(1), code: '999992', subject: 'בדיקה', final: 80 }]) });
+      const app = newApp();
+      const doc = new DOMParser().parseFromString(await (await fetch('../index.html')).text(), 'text/html');
+      $id('stage').appendChild(document.importNode(doc.getElementById('qCalibCard'), true));
+      $id('stage').appendChild(document.importNode(doc.getElementById('qUnmapped'), true));
+      app.bindRulesEvents();
+      const before = JSON.stringify(Config.editRules());
+      app.renderCalibration();
+      const toggle = $id('qCalibToggle'), body = $id('qCalibBody'), search = $id('qCalibSearch');
+      const total = app.calibModel().length;
+      check(body.hidden && toggle.getAttribute('aria-expanded') === 'false', 'Catalog starts collapsed');
+      check($id('qUnmapped').textContent.includes('999992') && $id('qUnmapped').querySelector('[data-act="calibAssign"]'),
+        'The unmapped-code assignment remains visible outside the collapsed catalog');
+      check(toggle.textContent.includes(`(${total})`), 'Header counts the current questionnaire rows');
+      toggle.click();
+      check(!body.hidden && toggle.getAttribute('aria-expanded') === 'true' && app.state.calibOpen,
+        'Opening the catalog updates visibility and view state');
+      search.value = '11241';
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+      const row = [...$id('qCalib').querySelectorAll('tbody tr')].find(tr => tr.cells[0].textContent === '11241');
+      check(row && row.textContent.includes('11281') && row.querySelector('[data-act="calibEdit"]') &&
+        row.querySelector('[data-act="calibDelete"]') && $id('qCalibCard').querySelector('[data-act="calibAdd"]'),
+        'Searching exposes the substitute and the existing edit, delete, and add actions');
+      let modal = '';
+      app.openModal = html => { modal = html; };
+      if (row) RulesView.calibEdit.call(app, row.querySelector('[data-act="calibEdit"]'));
+      check(modal.includes('data-f="sub"') && modal.includes('11281') && modal.includes('data-f="name"'),
+        'The existing editor remains available for the selected substitute');
+      app.renderCalibration();
+      check(!body.hidden && search.value === '11241' && $id('qCalib').textContent.includes('11241'),
+        'A rerender preserves the open state and search');
+      toggle.click();
+      app.renderCalibration();
+      check(body.hidden && toggle.getAttribute('aria-expanded') === 'false' && !app.state.calibOpen,
+        'Closing remains effective after rerender');
+      same(JSON.stringify(Config.editRules()), before, 'Opening, searching, and closing do not change the rules');
+      check(Config.updateRules(r => { r.coreSubjects[0].components[0].codes.push('999991'); }).ok, 'A new code can be added');
+      app.renderCalibration();
+      check(toggle.textContent.includes(`(${total + 1})`) && body.hidden, 'The collapsed header updates its row count');
+    });
+
     await group('Unverified missed-only averages are not marked as failures', async () => {
       resetConfig();
       const g = 'מתמטיקה יב1 דוד [5101]';

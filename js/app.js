@@ -65,6 +65,7 @@ const App = {
     studentMapTz: null,
     settingsView: 'roster',
     diagnosticsOpen: false,
+    calibOpen: false,
     ovMode: 'organize',
     hrOpenClass: null,
     hrBankFilter: 'pending',

@@ -1682,6 +1682,12 @@
     if (!host) return;
     const rows = this.calibModel();
     this._calibRows = rows;
+    const body = $('qCalibBody'), toggle = $('qCalibToggle'), open = !!this.state.calibOpen;
+    if (body) body.hidden = !open;
+    if (toggle) {
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.textContent = `קטלוג שאלונים (${rows.length}) – חיפוש ועריכה לפי סמל ${open ? '▴' : '▾'}`;
+    }
     const unk = this.unrecognizedCodes(rows);
     this._calibUnk = unk;
     const banner = unk.length ? `<div class="sd-unmapped" role="alert">
@@ -2076,6 +2082,10 @@
     on('qCalibSearch', 'input', e => {
       this.state.calibSearch = e.target.value;
       RulesView.renderCalibrationTable.call(this);
+    });
+    on('qCalibToggle', 'click', () => {
+      this.state.calibOpen = !this.state.calibOpen;
+      this.renderCalibration();
     });
     document.addEventListener('click', e => {
       const target = e.target.closest && e.target.closest('details.sd-kebab');
