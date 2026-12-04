@@ -2630,6 +2630,8 @@ window.CloudSync = {
       world({ roster: [stu(1, 'יב', 'יב1'), stu(2, 'יב', 'יב2')], bagrut: bagrutRows([
         { tz: T(1), code: '16471', subject: 'אנגלית', final: 70 },
         { tz: T(1), code: '16586', subject: 'אנגלית', exam: 80 },
+        { tz: T(1), code: '16582', subject: 'אנגלית', sub: 67 },
+        { tz: T(1), code: '16583', subject: 'אנגלית', exam: 'עבר' },
         { tz: T(1), code: '16486', subject: 'אנגלית', final: 75 },
         { tz: T(2), code: '819387', subject: 'מכטרוניקה', final: 70 }
       ]) });
@@ -2647,7 +2649,10 @@ window.CloudSync = {
       check(details.textContent.includes('מחושב לפי מסלול') && details.textContent.includes('רכיב') &&
         details.textContent.includes('משקל') && details.textContent.includes('שאלונים נוספים של החניך') &&
         (details.textContent.includes('16586') || details.textContent.includes('16486')) &&
-        details.textContent.includes('80') && details.textContent.includes('דיווח חלקי'), 'Details show calculation, additional questionnaire and partial score');
+        details.textContent.includes('ציון בחינה 80 (ללא סופי)') &&
+        details.textContent.includes('ציון הגשה 67 (ללא סופי)'), 'Details show additional partial exam and submission scores');
+      check([...details.querySelectorAll('li')].some(item => item.textContent.includes('16583') &&
+        item.textContent.includes('דיווח חלקי (ללא סופי)')), 'Additional non-numeric partial result is labeled without claiming a score');
       check(details.querySelector('select[data-chg="bagrutSubjectLevel"]') &&
         !$id('bagrut-table').querySelector('tr[data-subject="history"]').nextElementSibling?.querySelector('select[data-chg="bagrutSubjectLevel"]'),
         'Only multi-level subjects offer a level selector');
@@ -2660,6 +2665,14 @@ window.CloudSync = {
       app.chgs.bagrutSubjectLevel.call(app, select);
       await tick();
       details = subjectRow().nextElementSibling;
+      const component = code => [...details.querySelectorAll('.bagrut-level-tr[role="row"]')]
+        .find(row => row.querySelector('bdi')?.textContent === code);
+      check(component('16586')?.textContent.includes('ציון בחינה (ללא סופי)') &&
+        component('16586')?.textContent.includes('80'), 'Calculation identifies the partial exam score');
+      check(component('16582')?.textContent.includes('ציון הגשה (ללא סופי)') &&
+        component('16582')?.textContent.includes('67'), 'Calculation identifies the partial submission score');
+      check(component('16583')?.textContent.includes('דיווח חלקי (ללא סופי)'),
+        'Non-numeric partial result is labeled without claiming a score');
       check(Config.getException(T(1)).subjectLevels.english === '5' && details.textContent.includes('נקבע ידנית') &&
         details.textContent.includes('16486') && details.textContent.includes('לידיעה בלבד'), 'Manual choice persists and presents other levels as information');
       check(chip().getAttribute('aria-label').includes('(0)') && !workRow().textContent.includes('נדרשת החלטת רכזת'), 'Manual choice removes the pending decision');

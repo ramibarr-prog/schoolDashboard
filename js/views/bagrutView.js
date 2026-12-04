@@ -1181,7 +1181,7 @@
             const name = ((rules.questionnaires || {})[c.code] || {}).name || `שאלון ${c.code}`;
             const partial = c.incompleteAttempt && partialScore(c.code);
             const score = c.state === 'num' ? Util.fmt(c.reportedNum ?? c.num, 1) : partial ? Util.fmt(partial.value, 1) : '—';
-            const state = c.simulated ? 'סימולציה' : c.incompleteAttempt ? 'דיווח חלקי' : c.state === 'num' ? 'דווח' : c.state === 'pass' ? 'עבר' :
+            const state = c.simulated ? 'סימולציה' : c.incompleteAttempt ? (partial ? `ציון ${partial.label} (ללא סופי)` : 'דיווח חלקי (ללא סופי)') : c.state === 'num' ? 'דווח' : c.state === 'pass' ? 'עבר' :
               c.state === 'exempt' ? 'פטור' : c.blocked ? 'חסום' : c.failed ? 'נכשל' :
                 attempts.some(a => c.codes.includes(a.code)) ? 'רישום ללא ציון' : 'טרם דווח';
             return `<div role="row" class="bagrut-level-tr"><span role="cell">${E(name)}</span><span role="cell"><bdi dir="ltr">${E(c.code)}</bdi>${c.codes.length > 1 ? `<br><small>חלופות מוכרות: ${E(c.codes.join(' / '))}</small>` : ''}</span><span role="cell">${E(c.weight)}%</span><span role="cell">${E(score)}</span><span role="cell">${E(state)}</span></div>`;
@@ -1191,7 +1191,7 @@
             const partial = partialScore(f.code);
             const value = result && result.kind === 'num' ? `ציון ${Util.fmt(result.num, 1)}` : result && result.exempt ? 'פטור' :
               result && result.kind === 'pass' ? 'עבר' : result && result.kind === 'fail' ? (result.block ? 'חסום' : 'נכשל') :
-                result && result.incomplete ? (partial ? `ציון ${partial.label} ${Util.fmt(partial.value, 1)} (דיווח חלקי)` : 'דיווח חלקי') : 'רישום ללא ציון';
+                result && result.incomplete ? (partial ? `ציון ${partial.label} ${Util.fmt(partial.value, 1)} (ללא סופי)` : 'דיווח חלקי (ללא סופי)') : 'רישום ללא ציון';
             return `<li>${E(((rules.questionnaires || {})[f.code] || {}).name || s.name)} · <bdi dir="ltr">${E(f.code)}</bdi> · ${E(value)} · ${E(f.level)} יח״ל</li>`;
           }).join('');
           calculation = `<div class="bagrut-level-details"><strong>מחושב לפי מסלול ${E(choice.level)} יח״ל — ${E(explanation)}</strong>
