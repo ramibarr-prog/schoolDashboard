@@ -126,9 +126,9 @@ check('AI authorization, unlocked fetch and no secret or prompt logging', () => 
   assert.strictEqual(w.call('b@gmail.com|wrong', { action: 'aiAsk', question, context: '' }).error, 'forbidden');
   assert.strictEqual(w.counters.aiFetch, undefined);
   w.setAiFetch((url, options) => {
-    assert.strictEqual(url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent');
+    assert.strictEqual(url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent');
     const payload = JSON.parse(options.payload);
-    assert.strictEqual(payload.generationConfig.thinkingConfig.thinkingBudget, 0);
+    assert.ok(!('thinkingConfig' in payload.generationConfig));
     return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ candidates: [{ content: { parts: [{ text: 'תשובה' }] } }] }) };
   });
   w.reset();
@@ -138,6 +138,23 @@ check('AI authorization, unlocked fetch and no secret or prompt logging', () => 
   assert.ok(!JSON.stringify(result).includes(secret));
   assert.ok(!JSON.stringify(w.logs).includes(secret) && !JSON.stringify(w.logs).includes(question));
   assert.strictEqual(w.lockState.held, false);
+});
+
+check('AI omits thought parts and rejects thought-only responses', () => {
+  const w = makeWorld(), req = { action: 'aiAsk', question: 'שאלה', context: '' };
+  w.props().GEMINI_API_KEY = 'SECRET_KEY';
+  w.props().GEMINI_MODEL = 'custom-model';
+  let parts = [{ text: 'PRIVATE_THOUGHT', thought: true }, { text: 'תשובה ' }, { text: 'נוספת', thought: false }];
+  w.setAiFetch((url, options) => {
+    assert.strictEqual(url, 'https://generativelanguage.googleapis.com/v1beta/models/custom-model:generateContent');
+    assert.ok(!('thinkingConfig' in JSON.parse(options.payload).generationConfig));
+    return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ candidates: [{ content: { parts } }] }) };
+  });
+  assert.strictEqual(w.call(B, req).answer, 'תשובה נוספת');
+  parts = [{ text: 'PRIVATE_THOUGHT', thought: true }];
+  const result = w.call(B, req);
+  assert.strictEqual(result.error, 'AI_ERROR');
+  assert.ok(!JSON.stringify(result).includes('PRIVATE_THOUGHT') && !JSON.stringify(w.logs).includes('PRIVATE_THOUGHT'));
 });
 
 check('AI limits and clean failures', () => {
