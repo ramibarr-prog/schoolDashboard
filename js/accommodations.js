@@ -15,6 +15,19 @@
     const original = text(value), protectedText = original.replace(/עברית\s*:\s*הבעה\s*,\s*הבנה ולשון/g, 'עברית: הבעה\u0000 הבנה ולשון');
     return protectedText.split(',').map(part => text(part.replace(/\u0000/g, ','))).filter(Boolean);
   };
+  const resolveDefaultAccommodationCluster = subject => {
+    const name = Util.norm(subject);
+    if (/אנטומיה|פסיכולוגיה|פיזיולוגיה של המאמץ|תורת כושר גופני/.test(name)) return 'רבי מלל';
+    if (/חינוך|מפגש בוקר|פרטני|חנג מעשי|גוף ונפש/.test(name)) return '';
+    if (/עברית|לשון|הבנה|הבעה/.test(name)) return 'עברית';
+    if (/אנגלית|שפה זרה|שפות זרות|ערבית|צרפתית|ספרדית|רוסית|גרמנית|איטלקית|פורטוגזית|סינית|יפנית|אמהרית/.test(name)) return 'אנגלית';
+    if (/מתמטיקה/.test(name)) return 'מתמטיקה';
+    if (/(?:^|[^א-ת])(?:פיזיקה|כימיה|מדעי המחשב|יסודות תורת המחשב|אלקטרוניקה ומחשבים|מערכות אלקטרוניות|ניתוח מערכות)(?=$|[^א-ת])/.test(name)) return 'דלי מלל';
+    // TODO: לאמת עתידית מול רכזת הבחינות האם רובוטיקה מדווחת במשה"ח תחת מערכות אלקטרוניות = דלי מלל או כרב-מלל.
+    if (/רובוטיקה/.test(name)) return 'רבי מלל';
+    if (/תנך|מקרא|ספרות|היסטוריה|אזרחות|ביולוגיה|פילוסופיה|גיאוגרפיה|גאוגרפיה|מגדר|כלכלה חברתית|מדעי החברה|סוציולוגיה|מחשבת ישראל|תושבע|אומנות|אמנות|מוזיקה|מוסיקה|הרמוניה|תאוריה|תיאוריה|פיתוח שמיעה|הפקה|סדנה|הרכב|בקרת מכונות|מכטרוניקה/.test(name)) return 'רבי מלל';
+    return '';
+  };
   const categories = ['תוספת זמן (25%)', 'חדר שקט / כיתה מצומצמת', 'הקראת / השמעת שאלון',
     'הקלדה ב-iTest', 'בחינה בע"פ (חנ"מ)', 'בחינה בע"פ (במחשב)', 'שאלון מותאם',
     'הגדלת שאלון', 'דף נוסחאות מורחב', 'התעלמות משגיאות כתיב', 'מילונית לאנגלית',
@@ -43,7 +56,12 @@
     state: { configured: false, rows: [], updatedAt: null, error: '', stale: false, loading: false },
     _generation: 0,
     _pending: null,
-    normalize, idKey, splitSubjects, categories,
+    normalize, idKey, splitSubjects, categories, resolveDefaultAccommodationCluster,
+    resolveAccommodationCluster(subject) {
+      const configured = Config.data.accommodationClusters || {};
+      return Object.prototype.hasOwnProperty.call(configured, subject) ?
+        configured[subject] : resolveDefaultAccommodationCluster(subject);
+    },
     subjectLabel(subject) {
       return /^(?:\d{6,}|\d+(?:\.\d+)?e[+-]?\d+)$/i.test(subject) ? 'שאלונים ייעודיים' : subject;
     },

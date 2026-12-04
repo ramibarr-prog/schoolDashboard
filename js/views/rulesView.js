@@ -144,7 +144,7 @@
     setHtml('accomClusterSettings', schoolSubjects.map(subject => `<label>${E(subject)}
       <select class="inp" data-chg="accomClusterSetting" data-subject="${E(subject)}" aria-label="${E(`אשכול התאמות משה"ח: ${subject}`)}">
       ${[['', 'ללא שיוך'], ...Config.ACCOMMODATION_CLUSTERS.map(cluster => [cluster, cluster])].map(([value, label]) =>
-        `<option value="${E(value)}"${configured[subject] === value ? ' selected' : ''}>${E(label)}</option>`).join('')}</select></label>`).join('') ||
+        `<option value="${E(value)}"${Accommodations.resolveAccommodationCluster(subject) === value ? ' selected' : ''}>${E(label)}</option>`).join('')}</select></label>`).join('') ||
       '<p class="text-sm text-slate-500">יש לטעון שיבוצי משו"ב כדי להציג מקצועות לשיוך.</p>');
     const r = Config.editRules();
     if (!r.coreSubjects.some(s => s.id === this.state.selectedCoreSubjectId))

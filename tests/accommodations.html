@@ -119,9 +119,9 @@ function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numer
     app.state.accomReport.mode = 'report';
     AccommodationsView.render.call(app);
     const select = document.querySelector('[data-chg="accomReportSubject"]');
-    assert(![...select.options].some(option => option.value === 'global' || option.textContent === 'כל המקצועות') &&
-      select.value === 'school:אנגלית' && select.options.length === 7,
-      'Report subject options or first mapped school subject default is incorrect');
+    assert([...select.options].map(option => option.textContent).join('|') === Config.ACCOMMODATION_CLUSTERS.join('|') &&
+      select.value === 'cluster:רבי מלל',
+      'Report must show only the five clusters and default to the first');
     Config.data.accommodationClusters = {};
     app.state.accomReport.subject = '';
     AccommodationsView.render.call(app);
@@ -133,14 +133,9 @@ function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numer
       assert(AccommodationsView.reportModel(app).rows.some(r => r.id === '123' && r.appliesToAllSubjects),
         'All-subject accommodation missing from cluster ' + cluster);
     }
-    for (const subject of ['ספרות', 'אנגלית']) {
-      app.state.accomReport.subject = `school:${subject}`;
-      assert(AccommodationsView.reportModel(app).rows.some(r => r.id === '123' && r.appliesToAllSubjects),
-        'All-subject accommodation missing from school subject ' + subject);
-    }
-    app.state.accomReport.subject = 'school:ספרות';
+    app.state.accomReport.subject = 'cluster:רבי מלל';
     let report = AccommodationsView.reportModel(app);
-    assert(report.people === 2 && report.assignments === 3 && report.categories[12].students.length === 1 &&
+    assert(report.people === 3 && report.assignments === 4 && report.categories[12].students.length === 1 &&
       report.categories[12].students[0].names.size === 2 && report.categories.at(-1).name === 'התאמה חדשה',
       'Report failed subject intersection, deduplication, human grouping or unknown category');
     app.state.filters.grade = 'יא';
@@ -214,6 +209,12 @@ function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numer
       assert(Config.data.accommodationClusters['ספרות'] === 'רבי מלל', 'Cloud restore lost cluster mapping');
       await CloudSync.applyState({ app: 'schoolDashboard' });
       assert(Config.data.accommodationClusters['ספרות'] === 'רבי מלל', 'Legacy cloud state erased cluster mapping');
+      assert(Config.setAccommodationCluster('ספרות', '').ok, 'Explicit unassignment failed to save');
+      const unassigned = CloudSync.buildState();
+      Config.data.accommodationClusters = {};
+      await CloudSync.applyState(unassigned);
+      assert(Object.prototype.hasOwnProperty.call(Config.data.accommodationClusters, 'ספרות') &&
+        Accommodations.resolveAccommodationCluster('ספרות') === '', 'Cloud restore lost explicit unassignment');
       assert(!Config.setAccommodationCluster('ספרות', 'unknown').ok, 'Invalid cluster was accepted');
     } finally {
       Config.data.accommodationClusters = clustersBefore;
@@ -222,10 +223,8 @@ function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numer
     }
     passed.push('Explicit cluster configuration survives sync and legacy snapshots');
 
-    let cache = null, failure = '', finish, stored = 0;
-    Config._storePut = async (key, value) => { stored++; cache = value; return { ok: true }; };
-    Config._storeGet = async () => cache;
-    Config._storeDelete = async () => { cache = null; };
+    let failure = '', finish, storageCalls = 0;
+    Config._storePut = Config._storeGet = Config._storeDelete = async () => { storageCalls++; throw new Error('Unexpected local storage access'); };
     const identity = { email: 'teacher@example.test' };
     const result = { configured: true, updatedAt: '2026-01-02T00:00:00Z', rows };
     const api = Object.assign(Object.create(CloudSync), {
@@ -240,31 +239,25 @@ function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numer
     assert(invalidRejected, 'Invalid unconfigured response was accepted');
     const cloud = Object.assign(Object.create(CloudSync), {
       identity: () => identity, _settingsRevision: 1, url: () => 'https://test.invalid/exec', passcode: () => 'test-secret',
-      fetchAccommodations: async () => { if (failure) { const e = new Error(failure); if (failure === 'forbidden') e.code = failure; throw e; } return result; },
-      seal: CloudSync.seal, open: CloudSync.open
+      fetchAccommodations: async () => { if (failure) { const e = new Error(failure); if (failure === 'forbidden') e.code = failure; throw e; } return result; }
     });
     Accommodations.clear();
     await Accommodations.refresh(cloud);
-    assert(cache && cache.enc === 'aes2' && !JSON.stringify(cache).includes('חינוך מיוחד') && Accommodations.state.rows.length === 5,
-      'Accommodations cache was not encrypted or results were not loaded');
-    Config._storePut = async () => ({ ok: false, error: 'quota' });
+    assert(!storageCalls && Accommodations.state.rows.length === 5,
+      'Accommodations were not loaded in memory only');
+    failure = 'offline';
     await Accommodations.refresh(cloud);
-    assert(Accommodations.state.rows.length === 5 && !Accommodations.state.stale && Accommodations.state.error.includes('quota'),
-      'Cache write failure replaced fresh data or hid the error');
-    Config._storePut = async (key, value) => { stored++; cache = value; return { ok: true }; };
-    Accommodations.clear(); failure = 'offline';
-    await Accommodations.refresh(cloud);
-    assert(Accommodations.state.stale && Accommodations.state.rows.length === 5 && Accommodations.state.error === 'offline',
-      'Offline cache fallback was not marked stale');
+    assert(!storageCalls && !Accommodations.state.rows.length && !Accommodations.state.stale && Accommodations.state.error === 'offline',
+      'Offline failure did not clear memory or report the error');
     failure = 'forbidden';
     await Accommodations.refresh(cloud);
     assert(!Accommodations.state.rows.length && !Accommodations.state.stale, 'Revoked account retained cached accommodations');
     failure = '';
     cloud.fetchAccommodations = () => new Promise(resolve => { finish = resolve; });
-    const pending = Accommodations.refresh(cloud), before = stored;
+    const pending = Accommodations.refresh(cloud);
     Accommodations.clear(); finish(result); await pending;
-    assert(!Accommodations.state.rows.length && stored === before, 'Late response repopulated cleared session');
-    passed.push('Encrypted cache, offline indication, revoked access and late response isolation');
+    assert(!Accommodations.state.rows.length && !storageCalls, 'Late response repopulated cleared session or accessed storage');
+    passed.push('Memory-only loading, offline and revoked access, and late response isolation');
     output.textContent = passed.map(p => 'PASS ' + p).join('\n') + '\nAll tests passed.';
     document.title = 'PASS - Accommodations tests';
   } catch (e) {

@@ -1504,13 +1504,13 @@ const App = {
     });
     const editActions = new Set(['ovSave', 'ovRemove', 'ovClearAll', 'excModalSave', 'excModalClear',
       'ruleRemove', 'compRemove', 'qRemove', 'calibDelete', 'formSubmit', 'deleteRoster',
-      'clearPanel', 'clearSadinGrade', 'quarantineClear', 'bagrutPin',
+      'clearPanel', 'clearSadinGrade', 'quarantineClear', 'bagrutPin', 'accomClustersReset',
       'hrAddClass', 'hrDeleteGhostClass', 'hrAddStudent', 'hrBatchApply', 'hrAssignSelectedToClass',
       'hrHideSelected', 'hrHideStudent', 'hrRestoreStudent']);
     const editChanges = new Set(['backupImport', 'gradeCohort', 'compEnabled', 'compCodes', 'compWeight',
       'compGrade', 'compMagen', 'ruleToggle', 'clauseCodes', 'clauseKeywords', 'internalGrade',
       'clauseGrade', 'gateToggle', 'gateUnits', 'qName', 'qGrade', 'specialEd', 'classMove', 'classTrack',
-      'hrClassNickname', 'hrClassReview']);
+      'hrClassNickname', 'hrClassReview', 'accomClusterSetting']);
     const editIds = new Set(['excTrack', 'excNote', 'ruleCompEnabled', 'ruleCompPoints', 'ruleCompMin',
       'ruleCompMax', 'ruleCompCount', 'ruleCompExcluded', 'ruleParamPass', 'ruleParamBorderline',
       'ruleParamBonus', 'ruleParamMagen']);
@@ -1802,6 +1802,15 @@ const App = {
   afterRulesEdit(...args) { return RulesView.afterRulesEdit.apply(this, args); },
 
   acts: {
+    accomClustersReset(el, event) {
+      event.preventDefault();
+      if (!Object.keys(Config.data.accommodationClusters).length ||
+          !this.confirmAction('לבטל את כל השיוכים הידניים ולחזור לברירות המחדל?')) return;
+      const result = Config.resetAccommodationClusters();
+      if (!result.ok) this.toast(result.error, 'error');
+      this.renderRulesDrawer();
+      this.dirty.add('accommodations');
+    },
     startBatch() { return this.startBatch(); },
     aipColumn(el) { return AiPrivacyView.toggleColumn.call(this, el); },
     aipDownload() { return AiPrivacyView.download.call(this); },

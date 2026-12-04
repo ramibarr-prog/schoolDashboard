@@ -32,32 +32,25 @@
     return `<p class="accom-status">עדכון הגיליון: ${E(date(s.updatedAt))}</p>`;
   };
   const schoolGroups = () => [...Store.groups.values()].filter(g => g.inFile && g.subject);
-  const mappedSubjects = () => Object.entries(Config.data.accommodationClusters)
-    .filter(([name, cluster]) => name && Config.ACCOMMODATION_CLUSTERS.includes(cluster))
-    .sort((a, b) => natural(a[0], b[0]));
   const reportSubject = app => {
-    const state = app.state.accomReport, subjects = mappedSubjects();
+    const state = app.state.accomReport;
     let selection = state.subject || '';
-    if (!subjects.some(([name]) => selection === `school:${name}`) &&
-        !Config.ACCOMMODATION_CLUSTERS.some(cluster => selection === `cluster:${cluster}`)) {
-      selection = subjects.length ? `school:${subjects[0][0]}` : `cluster:${Config.ACCOMMODATION_CLUSTERS[0]}`;
+    if (selection.startsWith('school:')) selection = `cluster:${Accommodations.resolveAccommodationCluster(selection.slice(7))}`;
+    if (!Config.ACCOMMODATION_CLUSTERS.some(cluster => selection === `cluster:${cluster}`)) {
+      selection = `cluster:${Config.ACCOMMODATION_CLUSTERS[0]}`;
       state.subject = selection;
       state.scope = 'all';
     }
-    if (selection.startsWith('school:')) {
-      const name = selection.slice(7), cluster = Config.data.accommodationClusters[name];
-      return cluster ? { name, cluster, school: name } : null;
-    }
+    state.subject = selection;
     if (selection.startsWith('cluster:')) {
       const cluster = selection.slice(8);
-      return Config.ACCOMMODATION_CLUSTERS.includes(cluster) ? { name: cluster, cluster, school: '' } : null;
+      return Config.ACCOMMODATION_CLUSTERS.includes(cluster) ? { name: cluster, cluster } : null;
     }
     return null;
   };
   const reportGroups = subject => {
     if (!subject || !subject.cluster) return [];
-    return schoolGroups().filter(g => subject.school ? g.subject === subject.school :
-      Config.data.accommodationClusters[g.subject] === subject.cluster);
+    return schoolGroups().filter(g => Accommodations.resolveAccommodationCluster(g.subject) === subject.cluster);
   };
   const reportModel = app => {
     const state = app.state.accomReport, subject = reportSubject(app), grade = app.state.filters.grade;
@@ -76,7 +69,7 @@
       if (grade !== 'all' && t.gradeKey !== grade) return false;
       if (scope === 'regular' && Config.isSpecialEdClass(t.classKey)) return false;
       if (selectedClass && t.classKey !== selectedClass) return false;
-      if ((subject.school || selectedGroup) && !enrolled.has(t.tz)) return false;
+      if (selectedGroup && !enrolled.has(t.tz)) return false;
       return true;
     }).sort((a, b) => Util.ord(a.trainee.gradeKey) - Util.ord(b.trainee.gradeKey) ||
       natural(a.trainee.classKey, b.trainee.classKey) || natural(a.trainee.name, b.trainee.name));
@@ -134,14 +127,12 @@
         <button type="button" class="accom-pill" role="tab" data-act="accomMode" data-value="report" aria-selected="${report.mode === 'report'}" aria-pressed="${report.mode === 'report'}">דוח היערכות למבחן</button></div>`;
       if (report.mode === 'report') {
         const model = reportModel(this), grade = this.state.filters.grade;
-        const subjects = mappedSubjects();
         const classes = Store.classes().filter(key => grade === 'all' || Util.parseClass('', key).gradeKey === grade);
         const groupOptions = model.groups.sort((a, b) => natural(a.name || a.subject, b.name || b.subject));
         host.innerHTML = `<div class="accom-page"><header><h2>התאמות בחינה</h2>${status()}</header>${tabs}
           <div class="accom-filters">
             <label>שכבה<select class="inp" data-chg="accomGrade">${options([['all', 'כל השכבות'], ...Util.GRADE_KEYS.map(g => [g, Util.gl(g)])], grade)}</select></label>
-            <label>מקצוע המבחן<select class="inp" data-chg="accomReportSubject">${options([...subjects.map(([name, cluster]) => [`school:${name}`, `${name} (${cluster})`]),
-              ...Config.ACCOMMODATION_CLUSTERS.map(c => [`cluster:${c}`, c])], report.subject)}</select></label>
+            <label>מקצוע המבחן<select class="inp" data-chg="accomReportSubject">${options(Config.ACCOMMODATION_CLUSTERS.map(c => [`cluster:${c}`, c]), report.subject)}</select></label>
             <label>כיתה / קבוצת לימוד<select class="inp" data-chg="accomReportScope">${options([['all', 'הכל'], ['regular', 'שכבה רגילה (ללא חנ"מ)'],
               ...classes.map(c => [`class:${c}`, Config.classLabel(c)]), ...groupOptions.map(g => [`group:${g.groupId}`, [g.name || g.subject, g.teacher].filter(Boolean).join(' · ')])], report.scope)}</select></label>
             <label class="accom-check"><input type="checkbox" data-chg="accomReportHideEmpty"${report.hideEmpty ? ' checked' : ''}> הסתר קטגוריות ריקות</label>
@@ -151,7 +142,6 @@
             <p class="accom-count" role="status">סה"כ נבחנים זכאים: ${model.people} · סה"כ התאמות מוקצות: ${model.assignments}</p>
             <button type="button" class="btn btn-ghost btn-sm accom-report-print-button" data-act="accomPrintReport"${!Accommodations.state.configured || Accommodations.state.loading ? ' disabled' : ''}>הדפסה לרוחב (A4 PDF)</button>
           </div>
-          ${model.subject && model.subject.school && !model.groups.length ? '<p class="accom-status">לא נמצאו קבוצות משוב למקצוע זה. יש לבדוק את השיבוץ ואת שם המקצוע.</p>' : ''}
           ${model.people || !report.hideEmpty ? `<div class="accom-report-wrap">${reportTable(model, report.hideEmpty)}</div>` : '<p class="accom-empty">אין התאמות להצגה בסינון הנוכחי.</p>'}
           ${unmatchedMarkup()}
         </div>`;

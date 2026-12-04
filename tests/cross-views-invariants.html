@@ -3898,6 +3898,70 @@ window.CloudSync = {
       });
     });
 
+    await group('Accommodation clusters: defaults, overrides and report groups', async () => {
+      resetConfig();
+      world({ roster: [stu(1, 'יב', 'יב1'), stu(2, 'יב', 'יב2')] });
+      Store.groups = new Map([
+        ['lit', { groupId: 'lit', name: 'ספרות א', subject: 'ספרות', inFile: true, members: new Set([T(1)]) }],
+        ['history', { groupId: 'history', name: 'היסטוריה א', subject: 'היסטוריה', inFile: true, members: new Set([T(2)]) }],
+        ['bio', { groupId: 'bio', name: 'ביולוגיה א', subject: 'ביולוגיה', inFile: true, members: new Set([T(2)]) }],
+        ['heb', { groupId: 'heb', subject: 'עברית אולפן', inFile: true, members: new Set([T(1)]) }],
+        ['eng', { groupId: 'eng', subject: 'אנגלית', inFile: true, members: new Set([T(1)]) }]
+      ]);
+      Accommodations.state = { configured: true, rows: [1, 2].map(n => Accommodations.normalize({
+        id: T(n), accommodation: 'תוספת זמן של 25%', subjects: 'רבי מלל, דלי מלל', source: ''
+      })), updatedAt: null, error: '', stale: false, loading: false };
+      const app = newApp();
+      $id('stage').insertAdjacentHTML('beforeend', '<div id="accommodationsBody"></div><div id="accomClusterSettings"></div>');
+      try {
+        const defaults = {
+          'עברית': ['עברית', 'עברית אולפן', 'לשון', 'הבנה', 'הבעה'],
+          'אנגלית': ['אנגלית', 'שפה זרה', 'שפות זרות', 'רוסית', 'פורטוגזית', 'צרפתית'],
+          'מתמטיקה': ['מתמטיקה'],
+          'רבי מלל': ['תנ״ך', 'ספרות', 'היסטוריה', 'אזרחות', 'פילוסופיה', 'גאוגרפיה', 'מגדר', 'כלכלה חברתית',
+            'ביולוגיה', 'גיאוגרפיה', 'מדעי החברה', 'סוציולוגיה', 'מחשבת ישראל', 'תושב״ע',
+            'אומנות', 'אומנות יסודות', 'אומנות סדנה', 'סדנה רעיונית', 'אומנות תולדות', 'תולדות האומנות',
+            'מוזיקה', 'מוזיקה הרמוניה', 'מוזיקה תאוריה', 'פיתוח שמיעה', 'מוזיקה הפקה', 'מוזיקה תולדות',
+            'תולדות המוזיקה', 'הרכב י', 'הרכב יא', 'הרכב יב', 'רובוטיקה', 'בקרת מכונות',
+            'חנ״ג אנטומיה', 'פסיכולוגיה', 'פיזיולוגיה של המאמץ', 'תורת כושר גופני'],
+          'דלי מלל': ['פיזיקה', 'כימיה', 'מדעי המחשב', 'יסודות תורת המחשב', 'אלקטרוניקה ומחשבים',
+            'מערכות אלקטרוניות', 'ניתוח מערכות', 'מערכות אלקטרוניות ורובוטיקה'],
+          '': ['חינוך', 'מפגש בוקר', 'פרטני', 'חינוך גופני', 'חנ״ג מעשי', 'גוף ונפש', 'מקצוע לא מוכר', 'ביוכימיה']
+        };
+        Object.entries(defaults).forEach(([cluster, subjects]) => subjects.forEach(subject =>
+          same(Accommodations.resolveDefaultAccommodationCluster(subject), cluster, 'Default cluster for ' + subject)));
+        app.renderRulesDrawer();
+        const setting = subject => [...$id('accomClusterSettings').querySelectorAll('select')].find(el => el.dataset.subject === subject);
+        same(['ספרות', 'ביולוגיה', 'עברית אולפן', 'אנגלית'].map(subject => setting(subject).value),
+          ['רבי מלל', 'רבי מלל', 'עברית', 'אנגלית'], 'Settings display default mappings');
+        app.state.accomReport.mode = 'report';
+        app.renderAccommodations();
+        same([...$id('accommodationsBody').querySelector('[data-chg="accomReportSubject"]').options].map(option => option.textContent),
+          Config.ACCOMMODATION_CLUSTERS, 'Report contains only the five clusters');
+        for (const [group, student] of [['lit', T(1)], ['history', T(2)], ['bio', T(2)]]) {
+          app.state.accomReport.scope = 'group:' + group;
+          app.renderAccommodations();
+          check(!!$id('accommodationsBody').querySelector(`[data-chg="accomReportScope"] option[value="group:${group}"]`), 'Mapped group is selectable');
+          same(AccommodationsView.reportModel(app).rows.map(row => row.trainee.tz), [student], 'Report filters the selected group');
+          same([...$id('accommodationsBody').querySelectorAll('.accom-report-table [data-tz]')].map(el => el.dataset.tz),
+            [student], 'Rendered report shows only the selected group');
+        }
+        app.chgs.accomClusterSetting.call(app, { dataset: { subject: 'ספרות' }, value: 'דלי מלל' });
+        same(setting('ספרות').value, 'דלי מלל', 'Manual mapping wins in settings');
+        app.state.accomReport.subject = 'cluster:דלי מלל'; app.state.accomReport.scope = 'group:lit';
+        same(AccommodationsView.reportModel(app).rows.map(row => row.trainee.tz), [T(1)], 'Manual mapping wins in report');
+        app.chgs.accomClusterSetting.call(app, { dataset: { subject: 'ספרות' }, value: '' });
+        same(Config.normalizeAccommodationClusters(Config.data.accommodationClusters)['ספרות'], '', 'Explicit unassignment survives normalization');
+        same(Accommodations.resolveAccommodationCluster('ספרות'), '', 'Explicit unassignment overrides default');
+        check(!AccommodationsView.reportModel(app).groups.some(group => group.groupId === 'lit'), 'Unassigned group is not offered');
+        app.acts.accomClustersReset.call(app, null, { preventDefault() {} });
+        same(Config.data.accommodationClusters, {}, 'Reset removes manual overrides');
+        same(setting('ספרות').value, 'רבי מלל', 'Reset displays the default mapping');
+      } finally {
+        Accommodations.clear();
+      }
+    });
+
     await group('Accommodation search and 360 share the same panel', async () => {
       resetConfig();
       world({ roster: [stu(1, 'יב', 'יב1'), stu(2, 'יב', 'יב2')] });

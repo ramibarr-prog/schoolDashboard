@@ -1323,16 +1323,24 @@ const Config = {
   normalizeAccommodationClusters(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
     return Object.fromEntries(Object.entries(value).filter(([subject, cluster]) =>
-      subject.trim() && !['__proto__', 'prototype', 'constructor'].includes(subject) && this.ACCOMMODATION_CLUSTERS.includes(cluster)));
+      subject.trim() && !['__proto__', 'prototype', 'constructor'].includes(subject) &&
+      (cluster === '' || this.ACCOMMODATION_CLUSTERS.includes(cluster))));
   },
   setAccommodationCluster(subject, cluster) {
     const denied = this.requireEdit(); if (denied) return denied;
-    if (!subject || ['__proto__', 'prototype', 'constructor'].includes(subject) ||
-        (cluster && !this.ACCOMMODATION_CLUSTERS.includes(cluster))) return { ok: false, error: 'מקצוע או אשכול לא תקין' };
+    if (typeof subject !== 'string' || !subject.trim() || ['__proto__', 'prototype', 'constructor'].includes(subject) ||
+        (cluster !== '' && !this.ACCOMMODATION_CLUSTERS.includes(cluster))) return { ok: false, error: 'מקצוע או אשכול לא תקין' };
     const previous = this.data.accommodationClusters;
     this.data.accommodationClusters = { ...previous };
-    if (cluster) this.data.accommodationClusters[subject] = cluster;
-    else delete this.data.accommodationClusters[subject];
+    this.data.accommodationClusters[subject] = cluster;
+    const result = this.save();
+    if (!result.ok) this.data.accommodationClusters = previous;
+    return result;
+  },
+  resetAccommodationClusters() {
+    const denied = this.requireEdit(); if (denied) return denied;
+    const previous = this.data.accommodationClusters;
+    this.data.accommodationClusters = {};
     const result = this.save();
     if (!result.ok) this.data.accommodationClusters = previous;
     return result;
