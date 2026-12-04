@@ -97,6 +97,24 @@
         'An unrelated bagrut upsert must not erase a retained unmapped questionnaire');
     });
 
+    await step('migrated English questionnaire alternatives are recognized during import', async () => {
+      const profiles = Config.getCohortProfiles(), map = Config.getGradeCohortMap();
+      const legacy = defaultBagrutRules();
+      delete legacy.englishOral16586Migrated;
+      legacy.coreSubjects.find(s => s.id === 'english').levels['5'][3].codes = ['16587'];
+      delete legacy.questionnaires['16586'];
+      try {
+        Config.applyCohortState(null, null, legacy);
+        Config._syncQuestionnaires();
+        const batch = await ImportQuarantine.recordImport('bagrutData', { name: 'english.xlsx' },
+          { rows: [{ tz: T(1), code: '16586' }, { tz: T(3), code: '16381' }], skipped: 0 }, { append: true });
+        assert(!batch.records.some(r => r.reason === reasons.questionnaire), 'Both English codes are mapped in the roster grade profiles');
+      } finally {
+        Config.applyCohortState(profiles, map);
+        Config._syncQuestionnaires();
+      }
+    });
+
     await step('grade-scoped batch replacement and explicit reset', async () => {
       const group = (tz, grade, groupId) => ({ tz, gradeKey: grade, groupId, groupName: '', isTeacher: false });
       await ImportQuarantine.recordImport('groupsData', { name: 'g11.xlsx' }, result([group(T(3), 'יא', '1111')]), { grades: ['יא'] });
@@ -113,16 +131,15 @@
       Store.refresh();
     });
 
-    await step('sadin enrollment checks require groups for the same grade', async () => {
+    await step('sadin enrollment mismatches are not recorded in import quarantine', async () => {
       const rows = [
         { tz: T(1), groupId: '9999', subject: 'היסטוריה', avg: 70 },
         { tz: T(3), groupId: '9999', subject: 'היסטוריה', avg: 70 }
       ];
       const batch = await ImportQuarantine.recordImport('sadinData', { name: 'grades.xlsx' },
         { rows, skipped: 0, ignored: 0 }, { grades: ['יא', 'יב'] });
-      const enrollments = batch.records.filter(r => r.reason === reasons.enrollment);
-      assert(enrollments.length === 1 && enrollments[0].key === T(1) + '|9999',
-        'Only the grade with group data can have an enrollment mismatch');
+      assert(!batch.records.some(r => r.entityType === 'enrollment' || r.reason === 'ציון בסדין ללא שיבוץ לקבוצה'),
+        'Enrollment mismatches belong to placement correction, not the import report');
     });
 
     await step('flat parser omissions remain explicit when raw rows are unavailable', async () => {
@@ -200,6 +217,7 @@
       const host = document.getElementById('quarantineReports');
       assert(host && host.textContent.includes('דוח הסגר קליטה') && host.textContent.includes('דוח עקביות מערכת'), 'Both reports render');
       assert(host.textContent.includes(reasons.questionnaire) && host.textContent.includes('לא נמצאו סתירות'), 'Findings and audit result render');
+      assert(!host.textContent.includes('ציון בסדין ללא שיבוץ לקבוצה'), 'Enrollment mismatch is absent from the quarantine report');
       assert(!host.querySelector('img') && host.textContent.includes('<img src=x onerror=alert(1)>'), 'Untrusted file names are escaped');
       assert(host.querySelector('[data-act="quarantineClear"]') && host.querySelector('[data-act="quarantineAudit"]'), 'Report actions render');
       app.confirmAction = () => true;

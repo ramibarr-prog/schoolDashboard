@@ -163,6 +163,7 @@ function defaultBagrutRules() {
   const on = list => list.map(c => ({ enabled: true, ...c }));
   return {
     version: RULES_VERSION,
+    englishOral16586Migrated: true,
     passGrade: 55,
     compensationMin: 45,
     compensationMax: 54,
@@ -391,6 +392,15 @@ const Config = {
     if (!Object.keys(out).length) {
       Object.assign(out, defaultCohortProfiles(legacyRules && !this.validateRules(legacyRules) ? legacyRules : defaultBagrutRules()));
     }
+    Object.values(out).forEach(({ rules }) => {
+      if (rules.englishOral16586Migrated === true) return;
+      const english = rules.coreSubjects.find(s => s.id === 'english' && s.variableUnits);
+      const components = english && (english.levels || {})['5'] || [];
+      const oral = components.find(c => c.codes.some(code => Util.normQuestionnaireCode(code) === '16587'));
+      if (oral && !components.some(c => c.codes.some(code => Util.normQuestionnaireCode(code) === '16586')))
+        oral.codes.unshift('16586');
+      rules.englishOral16586Migrated = true;
+    });
     const fallback = defaultGradeCohortMap(), ids = Object.keys(out), result = {};
     ['12', '11', '10'].forEach(g => {
       const want = map && typeof map === 'object' ? map[g] : '';

@@ -945,6 +945,75 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
         resetConfig();
       });
 
+      await part('F.3b English codes migrate once across saved and legacy cohorts', async () => {
+        resetConfig();
+        ['י', 'יא', 'יב'].forEach(grade => {
+          const rules = Config.rulesForGrade(grade), english = rules.coreSubjects.find(s => s.id === 'english');
+          const oral = english.levels['5'].find(c => c.codes.includes('16586'));
+          const first = english.levels['3'].find(c => c.codes.includes('16381'));
+          check(oral && oral.weight === 20 && oral.internal === false && rules.questionnaires['16586'], `${grade}: 16586 is a 20% external alternative`);
+          check(first && first.weight === 27 && first.expectedGrade === 'י' && rules.questionnaires['16381'], `${grade}: 16381 is a 27% grade-10 component`);
+        });
+        const legacy = defaultBagrutRules();
+        delete legacy.englishOral16586Migrated;
+        const oral = legacy.coreSubjects.find(s => s.id === 'english').levels['5'][3];
+        oral.codes = ['016587', '16585']; oral.weight = 19; oral.expectedGrade = 'יא'; oral.enabled = false;
+        delete legacy.questionnaires['16586'];
+        const profiles = Object.fromEntries(['10', '11', '12'].map(id => [id, { id, name: id, rules: Util.clone(legacy) }]));
+        Config.applyCohortState(profiles, { 10: '10', 11: '11', 12: '12' });
+        Config._syncQuestionnaires();
+        ['י', 'יא', 'יב'].forEach(grade => {
+          const rules = Config.rulesForGrade(grade), c = rules.coreSubjects.find(s => s.id === 'english').levels['5'][3];
+          same([c.codes, c.weight, c.expectedGrade, c.enabled], [['16586', '16587', '16585'], 19, 'יא', false], `${grade}: migration preserves customized component`);
+          check(!!rules.questionnaires['16586'], `${grade}: catalog is backfilled`);
+        });
+        const migrated = Util.clone(Config.getCohortProfiles());
+        Config.applyCohortState(migrated, { 10: '10', 11: '11', 12: '12' });
+        same(Config.getCohortProfiles(), migrated, 'Migration is idempotent on reload');
+        const edited = migrated['12'].rules.coreSubjects.find(s => s.id === 'english').levels['5'][3];
+        edited.codes = ['16587'];
+        Config.applyCohortState(migrated, { 10: '10', 11: '11', 12: '12' });
+        same(Config.rulesForGrade('יב').coreSubjects.find(s => s.id === 'english').levels['5'][3].codes, ['16587'],
+          'A later deliberate edit is not undone by migration');
+        const customized = Util.clone(legacy);
+        const customLevels = customized.coreSubjects.find(s => s.id === 'english').levels['5'];
+        customLevels[3].codes = ['999123'];
+        const unchanged = Config.normalizeCohorts([{ id: 'custom', rules: customized }], {});
+        same(unchanged.profiles.custom.rules.coreSubjects.find(s => s.id === 'english').levels['5'][3].codes, ['999123'],
+          'A custom component without 16587 is not replaced');
+        const separate = Util.clone(legacy);
+        separate.coreSubjects.find(s => s.id === 'english').levels['5'][0].codes.push('16586');
+        const existing = Config.normalizeCohorts([{ id: 'existing', rules: separate }], {});
+        check(!existing.profiles.existing.rules.coreSubjects.find(s => s.id === 'english').levels['5'][3].codes.includes('16586'),
+          'A 16586 already assigned to another component is not duplicated');
+        Config.applyCohortState(null, null, Util.clone(legacy));
+        Config._syncQuestionnaires();
+        ['י', 'יא', 'יב'].forEach(grade => check(Config.rulesForGrade(grade).coreSubjects.find(s => s.id === 'english')
+          .levels['5'][3].codes.includes('16586'), `${grade}: single-rule legacy backup migrates`));
+        resetConfig();
+        ['י', 'יא', 'יב'].forEach(grade => {
+          const rules = Util.clone(Config.rulesForGrade(grade));
+          delete rules.englishOral16586Migrated;
+          rules.coreSubjects.find(s => s.id === 'english').levels['5'][3].codes = ['16587'];
+          const state = Config.normalizeCohorts([{ id: 'legacy', rules }], { 10: 'legacy', 11: 'legacy', 12: 'legacy' });
+          Config.data.cohortProfiles = state.profiles; Config.data.gradeCohortMap = state.map;
+          Config._syncQuestionnaires();
+          const tz = solo({ '16382': null, '16483': null, '16486': null, '16582': 80, '16583': 80, '16586': 90 }, grade);
+          const ev = evalFull(tz), english = subj(ev, 'english');
+          check(english.units === '5' && english.comps.some(c => c.codes.includes('16586') && c.state === 'num') &&
+            !ev.manualReview.foreignCodes.some(c => c.code === '16586'), `${grade}: migrated oral result is used, not foreign`);
+        });
+        resetConfig();
+        ['י', 'יא', 'יב'].forEach(grade => {
+          const tz = solo({ '16382': 80, '16471': null, '16483': null, '16486': null,
+            '16381': 90, '16383': 80, '16387': 80 }, grade);
+          const ev = evalFull(tz), english = subj(ev, 'english');
+          check(english.units === '3' && english.comps.some(c => c.codes.includes('16381') && c.state === 'num') &&
+            !ev.manualReview.foreignCodes.some(c => c.code === '16381'), `${grade}: 16381 is used in 3-unit English`);
+        });
+        resetConfig();
+      });
+
       await part('F.4 per-questionnaire magen weight: official math and physics weights in parsing, cohort regrade and magenForecast; overrides stay cohort-local', async () => {
         resetConfig();
         same([Config.magenWeight(), Config.magenWeight('35471'), Config.magenWeight('035471'), Config.magenWeight('22261'),

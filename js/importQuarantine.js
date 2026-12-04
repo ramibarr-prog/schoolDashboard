@@ -11,8 +11,7 @@
     duplicate: 'רשומה כפולה אוחדה במצבת',
     outside: 'חניך אינו במצבת',
     subject: 'קבוצה ללא מקצוע ממופה',
-    questionnaire: 'שאלון לא מוכר / דורש בדיקה',
-    enrollment: 'ציון בסדין ללא שיבוץ לקבוצה'
+    questionnaire: 'שאלון לא מוכר / דורש בדיקה'
   });
   let records = [], sequence = 0, batches = 0, latestImport = null;
   const typeNames = { masterRoster: 'מצבת', groupsData: 'קבוצות', sadinData: 'סדין', bagrutData: 'בגרות' };
@@ -111,8 +110,6 @@
       drafts.push({ entityType: 'row', reason: REASONS.duplicate, key: '', label: '', gradeScope: '', raw: null });
 
     const groups = Config.getRows('groupsData');
-    const groupGrades = new Set(groups.filter(r => !r.isTeacher).map(r => rosterGrade(r, roster)).filter(Boolean));
-    const membership = new Set(groups.filter(r => !r.isTeacher && r.tz && r.groupId).map(r => `${r.tz}|${r.groupId}`));
     const subjects = new Map();
     groups.forEach(r => {
       const name = r.groupName || '';
@@ -139,8 +136,6 @@
         add(row, 'questionnaire', REASONS.questionnaire, row.code, row.subject);
       if (fileType === 'sadinData' && !row.groupId)
         add(row, 'group', REASONS.missingGroup, '', row.subject);
-      if (fileType === 'sadinData' && roster.has(row.tz) && groupGrades.has(grade) && row.groupId && !membership.has(`${row.tz}|${row.groupId}`))
-        add(row, 'enrollment', REASONS.enrollment, `${row.tz}|${row.groupId}`, row.subject);
     });
 
     const fileName = file && file.name ? file.name : '';

@@ -888,6 +888,45 @@ window.CloudSync = {
         app.renderTrainee360Panel();
         check($id('profBody').textContent.includes('ללא שיבוץ'), 'Unassigned event is labeled neutrally');
       });
+      await part('Intake quality groups foreign codes by student and excludes placement mismatches', async () => {
+        resetConfig();
+        world({
+          roster: [1, 2].map(n => stu(n, 'יב', 'יב1')),
+          bagrut: bagrutRows([
+            { tz: T(1), code: '819387', subject: 'מכטרוניקה', final: 70, moed: 'חורף' },
+            { tz: T(1), code: '819387', subject: 'מקצוע אחר', final: 80, moed: 'קיץ' },
+            { tz: T(1), code: '999999', subject: 'אנגלית', final: 70 },
+            ...['16381', '16382', '16471', '16483', '16486'].map(code => ({ tz: T(1), code, subject: 'אנגלית', final: 80 })),
+            { tz: T(2), code: '819387', subject: 'מכטרוניקה', final: 70 }
+          ]),
+          groups: groupRows([{ tz: T(1), grade: 'יב', cls: 'יב1', gid: 'פיזיקה יב1 מורה [8104]' }]),
+          sadin: sadinRows([{ tz: T(1), ev: 'מבחן (100)', sc: 50, grp: 'אנגלית יב1 מורה [8101]', dt: '01/10/2026' }])
+        });
+        const app = newApp();
+        const host = document.createElement('div'); host.id = 'qualityDetails'; $id('stage').appendChild(host);
+        const addListener = document.addEventListener;
+        document.addEventListener = () => {};
+        try { RulesView.bindRulesEvents.call(app); } finally { document.addEventListener = addListener; }
+        let modal = '';
+        app.openModal = html => { modal = html; };
+        app.renderQualityCard();
+        const rows = [...host.querySelectorAll('.sd-quality-row')];
+        const first = rows.find(row => row.textContent.includes('819387'));
+        const second = rows.find(row => row.textContent.includes('999999'));
+        const otherLevel = rows.find(row => row.textContent.includes('16381'));
+        check(rows.length === 3 && first && first.textContent.includes('שאלון לא ממופה בתוכנית ההיבחנות: 819387') &&
+          first.textContent.includes('2 חניכים') && second && second.textContent.includes('חניך אחד'),
+          'Each code is shown once and counts distinct students, not attempts or subjects');
+        check(otherLevel && otherLevel.textContent.includes('שאלון המשויך לרמת יח״ל אחרת'),
+          'A mapped questionnaire at another level is not mislabeled as unmapped');
+        check(!host.textContent.includes('ציון בסדין ללא שיבוץ לקבוצה') && !host.textContent.includes('נדרשת בדיקת נתונים'),
+          'Neither placement mismatches nor generic warning labels appear in intake quality');
+        if (first) first.querySelector('button').click();
+        check(modal.includes('819387') && !modal.includes('999999') && !modal.includes('ציון בסדין ללא שיבוץ לקבוצה') &&
+          !modal.includes('נדרשת בדיקת נתונים'), 'Drill-down shows only the selected finding per student');
+        if (otherLevel) otherLevel.querySelector('button').click();
+        check(modal.includes('16381') && modal.includes('לידיעה בלבד'), 'A completed level change stays informational in the drill-down');
+      });
       await part('QA-9.2 sadin: below-threshold and real zero fail and count; an empty cell is neither a zero nor a failure', async () => {
         resetConfig();
         const g = 'אנגלית 4 יח"ל יב1 דוד בדיקה [7001]';
