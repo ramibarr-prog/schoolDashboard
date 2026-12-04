@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<meta charset="utf-8">
+<title>AI assistant tests</title>
+<pre id="results">Running...</pre>
+<button id="outside">outside</button>
+<div id="modal-root"></div><div id="mappingModal" class="hidden"></div>
+<div id="ai-assistant-root"></div>
+<script src="../js/config.js"></script>
+<script src="../js/storage.js"></script>
+<script>
+const roster = [
+  { tz: '900000001', firstName: 'תמר', lastName: 'בדיקתית', name: 'תמר בדיקתית', gradeKey: 'יב' },
+  { tz: '900000002', firstName: 'תמר', lastName: 'ניסיונית', name: 'תמר ניסיונית', gradeKey: 'יב' },
+  { tz: '900000003', firstName: 'אורי', lastName: 'בדיקתית', name: 'אורי בדיקתית', gradeKey: 'יב' }
+];
+const Store = { version: 1, trainees: new Map(roster.map(t => [t.tz, t])), loaded: { groups: true, bagrut: true, grades: true }, hasData: () => true };
+Config.getRosterAll = () => roster;
+Config.getRosterEntry = () => ({ data: roster });
+CloudSync.url = () => 'https://example.test/exec';
+CloudSync._teamKey = '1'.repeat(64);
+CloudSync._identity = { token: 'test-token', exp: Math.floor(Date.now() / 1000) + 3600 };
+const requests = [], copies = [];
+window.fetch = async (url, opts) => {
+  const body = JSON.parse(opts.body); requests.push(body);
+  return { ok: true, json: async () => ({ ok: true, proto: 2, answer: `<img src=x onerror="window.pwned=1"> **${AiPrivacy.engine().tzToCode.get(roster[0].tz)}**` }) };
+};
+const GroupsView = { topAnomalyHotspots: () => ({ items: [] }) };
+</script>
+<script src="../js/aiPrivacy.js"></script>
+<script src="../js/aiContext.js"></script>
+<script src="../js/views/aiAssistantView.js"></script>
+<script>
+(async () => {
+  const result = document.getElementById('results');
+  const assert = (ok, message) => { if (!ok) throw new Error(message); };
+  const wait = async fn => {
+    for (let i = 0; i < 100 && !fn(); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert(fn(), 'timeout');
+  };
+  try {
+    const map = AiPrivacy.engine(), c1 = map.tzToCode.get(roster[0].tz), c3 = map.tzToCode.get(roster[2].tz);
+    const masked = AiPrivacy.maskFreeText('לתמר בדיקתית, בדיקתית תמר, אורי, ותמר, בדיקתית, 900000001');
+    assert(masked === `ל${c1}, ${c1}, ${c3}, ו[שם מוסתר], [שם מוסתר], ${c1}`, `mask: ${masked}`);
+    const overlap = { codeToName: new Map([['S-1', { name: 'אחד' }], ['S-12', { name: 'שנים' }]]) };
+    assert(AiPrivacy.translateDisplay('S-12 S-1 S-123', overlap) === 'שנים אחד S-123', 'overlapping codes');
+    assert(AiPrivacy.translateDisplay(`ל${c1}`) === 'לתמר בדיקתית', 'prefixed bracketed code');
+    const app = {
+      state: { tab: 'groups', filters: { grade: 'יב', cls: 'all' }, anomalyCategoryFilter: 'duplicate', anomalySubject: 'all' },
+      filtered: () => roster,
+      placementAnomaliesModel: () => ({ total: 1, studentsCount: 1, rows: [{ t: { ...roster[0], note: 'PRIVATE_NOTE', tracking: { notes: [{ text: 'PRIVATE_TRACKING' }] } }, category: 'duplicate', subject: 'מתמטיקה', groups: [], reason: 'PRIVATE_REASON' }] }),
+      copyText: async text => { copies.push(text); return true; }, toast() {}
+    };
+    AiAssistantView.init(app);
+    const syncController = new AbortController();
+    CloudSync._requestController = syncController;
+    document.getElementById('outside').focus();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
+    assert(!document.querySelector('.aia-popup').hidden, 'Ctrl+K did not open');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    document.querySelector('.aia-launch').focus();
+    document.querySelector('.aia-launch').click();
+    document.querySelector('[data-choice="rows"]').click();
+    const input = document.getElementById('aia-question');
+    input.value = 'מה עם תמר בדיקתית ו-900000001?';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('.aia-popup form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await wait(() => requests.length === 1 && !document.querySelector('.aia-actions').hidden);
+    assert(CloudSync._requestController === syncController && !syncController.signal.aborted, 'AI disturbed sync controller');
+    const sent = JSON.stringify(requests[0]);
+    ['תמר', 'בדיקתית', '900000001', 'PRIVATE_NOTE', 'PRIVATE_REASON', 'PRIVATE_TRACKING'].forEach(s => assert(!sent.includes(s), `payload leaked ${s}`));
+    assert(sent.includes(c1), 'code missing from payload');
+    assert(!document.querySelector('.aia-answer img') && !window.pwned && document.querySelector('.aia-answer').textContent.includes('תמר בדיקתית'), 'unsafe or untranslated answer');
+    document.querySelector('[data-copy="summary"]').click();
+    await wait(() => copies.length === 1);
+    assert(!copies[0].includes('תמר') && !copies[0].includes('900000001') && copies[0].includes(c1), 'summary leaked identity');
+    document.querySelector('[data-copy="answer"]').click();
+    await wait(() => copies.length === 2);
+    assert(copies[1].includes('תמר בדיקתית'), 'answer copy did not restore names');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    assert(document.querySelector('.aia-popup').hidden && document.activeElement.classList.contains('aia-launch'), 'escape or focus');
+    const modal = document.createElement('div'); modal.setAttribute('role', 'dialog'); document.getElementById('modal-root').appendChild(modal);
+    await wait(() => document.getElementById('ai-assistant-root').classList.contains('aia-obscured'));
+    modal.remove();
+    await wait(() => !document.getElementById('ai-assistant-root').classList.contains('aia-obscured'));
+    const drawer = document.createElement('div'); drawer.className = 'bg-drawer'; document.body.appendChild(drawer);
+    await wait(() => document.getElementById('ai-assistant-root').classList.contains('aia-obscured'));
+    drawer.remove();
+    await wait(() => !document.getElementById('ai-assistant-root').classList.contains('aia-obscured'));
+    document.querySelector('.aia-launch').click();
+    AiPrivacy.engine().resolve('900000099', 'חניך זמני');
+    window.dispatchEvent(new CustomEvent('sd:cloud-signedout'));
+    assert(document.querySelector('.aia-popup').hidden && !input.value && !document.querySelector('.aia-answer').textContent && AiPrivacy.sessionSize() === 0, 'signout did not clear');
+    AiPrivacy.engine().resolve('900000099', 'חניך זמני');
+    window.dispatchEvent(new CustomEvent('sd:cloud-wipe'));
+    assert(AiPrivacy.sessionSize() === 0, 'wipe did not clear mapping');
+    result.textContent = 'PASS: masking, payload, transport, copy, XSS, focus, modal and signout';
+  } catch (error) {
+    result.textContent = 'FAIL: ' + error.stack;
+    console.error(error);
+  }
+})();
+</script>
+</html>

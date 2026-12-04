@@ -559,6 +559,7 @@ const App = {
     this.syncFilters();
     this.renderChrome();
     this.renderTab(name);
+    if (typeof AiAssistantView !== 'undefined') AiAssistantView.choices();
     this.fitTables();
     if (name === 'overview' && changed) this.animateOverviewBars();
   },
@@ -1341,6 +1342,7 @@ const App = {
   bindRulesEvents(...args) { return RulesView.bindRulesEvents.apply(this, args); },
 
   bindEvents() {
+    if (typeof AiAssistantView !== 'undefined') AiAssistantView.init(this);
     if (typeof TrackingView !== 'undefined') TrackingView.bind(this, document);
     on('headerCloudStatus', 'click', () => {
       const cloud = this.cloudService(), kind = cloud.status.kind;

@@ -822,6 +822,46 @@ const CloudSync = {
       if (this._requestController === controller) this._requestController = null;
     }
   },
+  async askAi(payload, { signal } = {}) {
+    if (this._wiping) throw new Error('החיבור אינו זמין בזמן מחיקת הנתונים');
+    const url = this.url(), identity = this.identity(), revision = this._settingsRevision;
+    if (!url || new URL(url).protocol !== 'https:' || !identity) throw new Error('נדרשת התחברות לענן');
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (signal) {
+      if (signal.aborted) abort();
+      else signal.addEventListener('abort', abort, { once: true });
+    }
+    const timer = setTimeout(abort, 35000);
+    try {
+      const response = await fetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'aiAsk', question: payload.question, context: payload.context, idToken: identity.token }),
+        signal: controller.signal
+      });
+      if (!response.ok) throw new Error('לא ניתן לקבל תשובה כרגע');
+      const result = await response.json();
+      if (this._wiping || this.identity() !== identity || this._settingsRevision !== revision)
+        throw new Error('החיבור השתנה במהלך הבקשה');
+      if (!result || result.proto !== 2) throw new Error('שרת הענן לא עודכן');
+      if (!result.ok) {
+        const messages = {
+          AI_NOT_CONFIGURED: 'שירות ה-AI עדיין לא הוגדר',
+          AI_QUOTA: 'מכסת השאלות נוצלה זמנית. נסו שוב מאוחר יותר',
+          AI_BLOCKED: 'לא ניתן להשיב על השאלה הזאת',
+          AI_ERROR: 'לא ניתן לקבל תשובה כרגע',
+          unauthorized: 'נדרשת התחברות מחדש', token_expired: 'נדרשת התחברות מחדש',
+          forbidden: 'החשבון אינו מורשה', auth_unavailable: 'לא ניתן לאמת את החשבון כרגע'
+        };
+        throw new Error(messages[result.error] || 'לא ניתן לקבל תשובה כרגע');
+      }
+      if (typeof result.answer !== 'string' || !result.answer) throw new Error('לא התקבלה תשובה');
+      return result.answer;
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', abort);
+    }
+  },
   async _post(body) {
     if (this._wiping) throw new Error('הסנכרון חסום בזמן מחיקת הנתונים המקומיים');
     const url = this.url();

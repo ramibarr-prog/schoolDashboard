@@ -672,7 +672,77 @@
 
   const severity = rate => rate < 20 ? 0 : rate < 40 ? 1 : rate < 60 ? 2 : 3;
 
+  function weaknessStudents(data, st, rules) {
+    const all = data.edgeStudents;
+    const fails = all.filter(s => s.fails >= (rules.minFails > 0 ? rules.minFails : 1));
+    const missed = all.filter(s => s.missedCount >= (rules.minMissed > 0 ? rules.minMissed : 1));
+    return { all, fails, missed, shown: st.weakStudentFilter === 'fails' ? fails : st.weakStudentFilter === 'missed' ? missed : all };
+  }
+
+  function filteredSheetModel(app, roster, st) {
+    let all = GroupAnalyzer.sadinSheet(roster, st);
+    if (st.view === 'sheet' && (st.subject !== 'all' || st.teacher !== 'all')) {
+      const included = new Set(all.map(r => r.t.tz));
+      GroupAnalyzer.sadinSheet(roster.filter(t => !included.has(t.tz))).forEach(r => {
+        all.push({ ...r, subjects: new Map(), failing: 0, missed: 0 });
+      });
+    }
+    all = all.map(r => {
+      let row = normalizeRow(r, false);
+      if (st.groupId && st.subject !== 'all') row = narrowSubject(row, st.subject, { groupId: st.groupId });
+      Object.entries(st.columnFilters || {}).forEach(([name, filter]) => { row = narrowSubject(row, name, filter); });
+      return row;
+    });
+    const prereqs = prerequisitesByGrade(roster);
+    const missed = r => [...r.subjects.values()].reduce((n, s) => n + confirmedMissed(s, prereqs.get(r.t.gradeKey).hasGroups, r.t.tz), 0);
+    const risks = r => GroupAnalyzer.riskSubjects(r);
+    const borderline = r => [...r.subjects.values()].some(s => SignalEngine.subjectState(s, r.t.gradeKey, prereqs.get(r.t.gradeKey).hasGroups).borderline);
+    const clean = r => prereqs.get(r.t.gradeKey).hasSadin && [...r.subjects.values()].some(s => s.avg != null) &&
+      !r.failing && !r.missed;
+    const filters = [
+      ['all', 'כל החניכים', all.length],
+      ['fail', 'עם נכשל שוטף', all.filter(r => r.failing > 0).length],
+      ['multiple', '2+ מקצועות בסיכון (שלילי/חסר)', all.filter(r => risks(r).length >= 2).length],
+      ['missed', 'אירועים שהוחמצו', all.filter(r => missed(r) > 0).length],
+      ['borderline', 'גבולי', all.filter(borderline).length],
+      ['clean', 'ללא חריגות', all.filter(clean).length]
+    ];
+    const selectedFilter = filters.find(([key]) => key === st.strip);
+    const membership = new Map(), groupsBySubject = new Map();
+    const enrolled = (tz, name, filter = {}) => {
+      if (!groupsBySubject.has(name)) groupsBySubject.set(name, subjectGroups(roster, name));
+      const key = JSON.stringify([name, filter.groupId || '', filter.teacher || '']);
+      if (!membership.has(key)) {
+        const ids = new Set();
+        groupsBySubject.get(name).filter(g => (!filter.groupId || g.groupId === filter.groupId) &&
+          (!filter.teacher || g.teacher === filter.teacher)).forEach(g => g.students.forEach(id => ids.add(id)));
+        membership.set(key, ids);
+      }
+      return membership.get(key).has(tz);
+    };
+    const rows = all.filter(r => {
+      if (st.subject !== 'all' && (st.groupId || st.teacher !== 'all') &&
+        !enrolled(r.t.tz, st.subject, { groupId: st.groupId, teacher: st.teacher === 'all' ? '' : st.teacher })) return false;
+      if (!matchesAverage(r, st.averageFilter)) return false;
+      if (!Object.entries(st.columnFilters || {}).every(([name, filter]) =>
+        (!(filter.teacher || filter.groupId) || enrolled(r.t.tz, name, filter)) &&
+        (!filter.status || filter.status === 'all' || matchesSubjectStatus(r, name, filter.status,
+          filter.status === 'ungraded' && enrolled(r.t.tz, name))))) return false;
+      return st.strip === 'all' || (st.strip === 'fail' && r.failing > 0) ||
+        (st.strip === 'multiple' && risks(r).length >= 2) || (st.strip === 'missed' && missed(r) > 0) ||
+        (st.strip === 'borderline' && borderline(r)) || (st.strip === 'clean' && clean(r));
+    });
+    return { rows, filters, selectedFilter };
+  }
+
   window.SadinView = {
+  filteredSheetModel,
+  weaknessStudents,
+  weaknessActiveRules(st) { return st.weakLens === 'students' && st.weakRiskDraft ? st.weakRiskDraft : weaknessRiskRules(this); },
+  weaknessLensesModel(roster, st) {
+    const rules = SadinView.weaknessActiveRules.call(this, st);
+    return buildWeaknessLensesModel(roster, rules);
+  },
   getHotspotsSummary(roster, filters = this.state.sadin) {
     const model = weaknessModel(roster, filters, weaknessRiskRules(this));
     const ranked = model.ranked.filter(c => c.risk);
@@ -1316,59 +1386,8 @@
       st.strip = 'all';
       return SadinView.renderWeakness.call(this, roster, st);
     }
-    let all = early ? SadinView.earlyWarningRows(roster, st) : GroupAnalyzer.sadinSheet(roster, st);
-    if (!early && st.view === 'sheet' && (st.subject !== 'all' || st.teacher !== 'all')) {
-      const included = new Set(all.map(r => r.t.tz));
-      GroupAnalyzer.sadinSheet(roster.filter(t => !included.has(t.tz))).forEach(r => {
-        all.push({ ...r, subjects: new Map(), failing: 0, missed: 0 });
-      });
-    }
-    if (!early) all = all.map(r => {
-      let row = normalizeRow(r, false);
-      if (st.groupId && st.subject !== 'all') row = narrowSubject(row, st.subject, { groupId: st.groupId });
-      Object.entries(st.columnFilters || {}).forEach(([name, filter]) => { row = narrowSubject(row, name, filter); });
-      return row;
-    });
-    const prereqs = prerequisitesByGrade(roster);
-    const missed = r => [...r.subjects.values()].reduce((n, s) => n + confirmedMissed(s, prereqs.get(r.t.gradeKey).hasGroups, r.t.tz), 0);
-    const risks = r => GroupAnalyzer.riskSubjects(r);
-    const borderline = r => [...r.subjects.values()].some(s => SignalEngine.subjectState(s, r.t.gradeKey, prereqs.get(r.t.gradeKey).hasGroups).borderline);
-    const clean = r => prereqs.get(r.t.gradeKey).hasSadin && [...r.subjects.values()].some(s => s.avg != null) &&
-      !r.failing && !r.missed;
-    const filters = [
-      ['all', early ? 'כל החניכים לטיפול' : 'כל החניכים', all.length],
-      ['fail', 'עם נכשל שוטף', all.filter(r => r.failing > 0).length],
-      ['multiple', '2+ מקצועות בסיכון (שלילי/חסר)', all.filter(r => risks(r).length >= 2).length],
-      ['missed', 'אירועים שהוחמצו', all.filter(r => missed(r) > 0).length],
-      ['borderline', 'גבולי', all.filter(borderline).length],
-      ['clean', 'ללא חריגות', all.filter(clean).length]
-    ];
+    const { rows, filters, selectedFilter } = filteredSheetModel(this, roster, st);
     setHtml('sadinFilterSelect', filters.map(([key, label, count]) => option(key, `${label} (${count})`, st.strip)).join(''));
-    const selectedFilter = filters.find(([key]) => key === st.strip);
-    const membership = new Map(), groupsBySubject = new Map();
-    const enrolled = (tz, name, filter = {}) => {
-      if (!groupsBySubject.has(name)) groupsBySubject.set(name, subjectGroups(roster, name));
-      const key = JSON.stringify([name, filter.groupId || '', filter.teacher || '']);
-      if (!membership.has(key)) {
-        const ids = new Set();
-        groupsBySubject.get(name).filter(g => (!filter.groupId || g.groupId === filter.groupId) &&
-          (!filter.teacher || g.teacher === filter.teacher)).forEach(g => g.students.forEach(id => ids.add(id)));
-        membership.set(key, ids);
-      }
-      return membership.get(key).has(tz);
-    };
-    const rows = all.filter(r => {
-      if (st.subject !== 'all' && (st.groupId || st.teacher !== 'all') &&
-        !enrolled(r.t.tz, st.subject, { groupId: st.groupId, teacher: st.teacher === 'all' ? '' : st.teacher })) return false;
-      if (!matchesAverage(r, st.averageFilter)) return false;
-      if (!Object.entries(st.columnFilters || {}).every(([name, filter]) =>
-        (!(filter.teacher || filter.groupId) || enrolled(r.t.tz, name, filter)) &&
-        (!filter.status || filter.status === 'all' || matchesSubjectStatus(r, name, filter.status,
-          filter.status === 'ungraded' && enrolled(r.t.tz, name))))) return false;
-      return st.strip === 'all' || (st.strip === 'fail' && r.failing > 0) ||
-        (st.strip === 'multiple' && risks(r).length >= 2) || (st.strip === 'missed' && missed(r) > 0) ||
-        (st.strip === 'borderline' && borderline(r)) || (st.strip === 'clean' && clean(r));
-    });
     const summary = this.sadinSummary(rows);
     $('sadinFilterSelect').title = `${selectedFilter ? `${selectedFilter[1]} (${selectedFilter[2]}) · ` : ''}ממוצע כללי בסינון: ${Util.fmt(summary.avg, 1)}`;
     summaryBox.classList.remove('hidden');
@@ -1738,14 +1757,8 @@
   renderWeaknessStudentsLens(data, st, activeRules, incompleteGroups) {
     const subFilter = ['all', 'fails', 'missed'].includes(st.weakStudentFilter) ? st.weakStudentFilter : 'all';
     st.weakStudentFilter = subFilter;
-    const allEdge = data.edgeStudents;
-    const failsList = activeRules.minFails > 0
-      ? allEdge.filter(s => s.fails >= activeRules.minFails)
-      : allEdge.filter(s => s.fails > 0);
-    const missedList = activeRules.minMissed > 0
-      ? allEdge.filter(s => s.missedCount >= activeRules.minMissed)
-      : allEdge.filter(s => s.missedCount > 0);
-    const shown = subFilter === 'fails' ? failsList : subFilter === 'missed' ? missedList : allEdge;
+    const lists = weaknessStudents(data, st, activeRules);
+    const allEdge = lists.all, failsList = lists.fails, missedList = lists.missed, shown = lists.shown;
     const scoreTone = v => v == null ? 'is-muted' : v < 55 ? 'is-high' : v < 70 ? 'is-watch' : 'is-calm';
 
     const selected = shown.find(s => s.t.tz === st.weakStudentTz) || shown[0] || null;

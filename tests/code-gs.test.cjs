@@ -64,6 +64,7 @@ function makeWorld() {
     getRootFolder() { return root; }
   };
   let cache = {};
+  let aiFetch = null;
   const CacheService = { getScriptCache() { return {
     get(k) { count('cacheGet'); return Object.prototype.hasOwnProperty.call(cache, k) ? cache[k] : null; },
     put(k, v) { count('cachePut'); cache[k] = v; }
@@ -73,8 +74,17 @@ function makeWorld() {
     PropertiesService: { getScriptProperties: () => store }, LockService, DriveApp, CacheService, ContentService,
     Utilities: { getUuid: () => crypto.randomUUID() },
     MimeType: { PLAIN_TEXT: 'text/plain' },
-    UrlFetchApp: { fetch(url) {
+    UrlFetchApp: { fetch(url, options) {
       count('urlFetch');
+      if (url.startsWith('https://generativelanguage.googleapis.com/')) {
+        count('aiFetch');
+        assert.ok(!lockState.held, 'Gemini called while lock held');
+        return aiFetch ? aiFetch(url, options) : {
+          getResponseCode: () => 200,
+          getContentText: () => JSON.stringify({ candidates: [{ content: { parts: [{ text: 'תשובה' }] } }] })
+        };
+      }
+      assert.ok(!lockState.held, 'Authentication called while lock held');
       const token = decodeURIComponent(url.split('id_token=')[1]);
       if (token === 'bad') return { getResponseCode: () => 400, getContentText: () => '{}' };
       const [email, sub] = token.split('|');
@@ -100,12 +110,52 @@ function makeWorld() {
   };
   return { context, counters, logs, store, lockState, files, folder, main, root, call, DFile, Folder,
     props: () => props, setProps: p => { props = p; }, cache: () => cache, clearCache: () => { cache = {}; },
+    setAiFetch: fn => { aiFetch = fn; },
     reset: () => { Object.keys(counters).forEach(k => delete counters[k]); logs.length = 0; } };
 }
 
 const A = 'a@gmail.com|sa', B = 'b@gmail.com|sb', C = 'c@gmail.com|sc';
 const passed = [];
 const check = (name, fn) => { fn(); passed.push(name); };
+
+check('AI authorization, unlocked fetch and no secret or prompt logging', () => {
+  const w = makeWorld(), question = 'PRIVATE_QUESTION', secret = 'SECRET_KEY';
+  w.props().GEMINI_API_KEY = secret;
+  assert.strictEqual(w.call('bad', { action: 'aiAsk', question, context: '' }).error, 'unauthorized');
+  assert.strictEqual(w.call('outsider@gmail.com|sx', { action: 'aiAsk', question, context: '' }).error, 'forbidden');
+  assert.strictEqual(w.call('b@gmail.com|wrong', { action: 'aiAsk', question, context: '' }).error, 'forbidden');
+  assert.strictEqual(w.counters.aiFetch, undefined);
+  w.reset();
+  const result = w.call(C, { action: 'aiAsk', question, context: 'PRIVATE_CONTEXT' });
+  assert.strictEqual(result.answer, 'תשובה');
+  assert.strictEqual(w.counters.getProperties, 2);
+  assert.ok(!JSON.stringify(result).includes(secret));
+  assert.ok(!JSON.stringify(w.logs).includes(secret) && !JSON.stringify(w.logs).includes(question));
+  assert.strictEqual(w.lockState.held, false);
+});
+
+check('AI limits and clean failures', () => {
+  const w = makeWorld(), req = { action: 'aiAsk', question: 'שאלה', context: '' };
+  assert.strictEqual(w.call(B, req).error, 'AI_NOT_CONFIGURED');
+  w.props().GEMINI_API_KEY = 'SECRET_KEY';
+  assert.strictEqual(w.call(B, { ...req, question: 'x'.repeat(2001) }).error, 'AI_ERROR');
+  for (let i = 0; i < 10; i++) assert.strictEqual(w.call(B, req).ok, true);
+  assert.strictEqual(w.call(B, req).error, 'AI_QUOTA');
+  assert.strictEqual(w.counters.aiFetch, 10);
+  w.clearCache();
+  w.cache()['sd.ai.window.' + Math.floor(Date.now() / 21600000)] = '100';
+  assert.strictEqual(w.call(B, req).error, 'AI_QUOTA');
+  assert.strictEqual(w.counters.aiFetch, 10);
+  w.clearCache();
+  w.setAiFetch(() => ({ getResponseCode: () => 200, getContentText: () => JSON.stringify({ promptFeedback: { blockReason: 'SAFETY' } }) }));
+  assert.strictEqual(w.call(B, req).error, 'AI_BLOCKED');
+  w.setAiFetch(() => ({ getResponseCode: () => 500, getContentText: () => 'SECRET_KEY' }));
+  assert.strictEqual(w.call(B, req).error, 'AI_ERROR');
+  w.setAiFetch(() => { throw new Error('SECRET_KEY PRIVATE_QUESTION'); });
+  const result = w.call(B, req);
+  assert.strictEqual(result.error, 'AI_ERROR');
+  assert.ok(!JSON.stringify(result).includes('SECRET_KEY') && !JSON.stringify(w.logs).includes('SECRET_KEY'));
+});
 
 check('Every response carries serverTime and proto 2 (ok, errors, doGet)', () => {
   const w = makeWorld();

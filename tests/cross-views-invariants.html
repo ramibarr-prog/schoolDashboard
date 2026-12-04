@@ -13,6 +13,7 @@ window.fetch = (input, options) => {
 window.CloudSync = {
   work: { pins: {}, deferred: {} },
   identity: () => ({ email: 'test@example.test' }),
+  passcode: () => '1'.repeat(64),
   getWork() { return structuredClone(this.work); },
   setWork(field, tz, on) { this.work[field][String(tz)] = { on, at: Date.now() }; },
   markDirty() {},
@@ -38,6 +39,8 @@ window.CloudSync = {
 <script src="../js/views/trackingView.js"></script>
 <script src="../js/views/bagrutView.js"></script>
 <script src="../js/views/rulesView.js"></script>
+<script src="../js/aiPrivacy.js"></script>
+<script src="../js/aiContext.js"></script>
 <script>
 (async () => {
   const results = document.getElementById('results');
@@ -3658,6 +3661,32 @@ window.CloudSync = {
       check(focusPills && focusPills.textContent.includes('0% נכשלים (0/14)') && focusPills.textContent.includes('2 החמצות מאומתות'),
         'Single-group fail rate matches subject (0/14) while preserving 2 confirmed missed events');
       same(errorsOf(app), [], 'No weakness subjects lens errors');
+    });
+    await group('AI context uses scoped models and excludes private text', async () => {
+      resetConfig();
+      const roster = [stu(1, 'יב', 'יב1'), stu(2, 'יב', 'יב1')];
+      const g = 'מתמטיקה יב1 [1042]';
+      world({ roster, bagrut: bagrutRows(profile(T(1))), groups: groupRows(roster.map(r => ({ tz: r.tz, grade: 'יב', cls: 'יב1', gid: g }))),
+        sadin: sadinRows(roster.map(r => ({ tz: r.tz, ev: 'מבחן (100)', sc: 50, grp: g, dt: '01/10/2026' }))) });
+      Config.setRosterOverride(T(1), { note: 'PRIVATE_OVERRIDE' });
+      Config.setException(T(1), { isException: true, reason: 'PRIVATE_REASON', note: 'PRIVATE_EXCEPTION' });
+      Tracking.data[T(1)] = { status: 'red', notes: [{ text: 'PRIVATE_TRACKING' }] };
+      const app = newApp({ grade: 'יב' });
+      app.state.profileTz = T(1);
+      app.state.bagrut.workTz = T(1);
+      for (const tab of ['overview', 'bagrut', 'profile', 'groups', 'sadin', 'settings']) {
+        app.state.tab = tab;
+        if (tab === 'groups') { app.state.anomalyCategoryFilter = 'duplicate'; app.state.anomalySubject = 'all'; }
+        for (const [choice] of AiContext.options(tab)) {
+          const text = AiContext.build(app, choice);
+          check(text.length <= 2500 && text.length > 0, `${tab}/${choice} budget or missing data`);
+          ['חניך1', 'חניך2', T(1), T(2), 'PRIVATE_OVERRIDE', 'PRIVATE_REASON', 'PRIVATE_EXCEPTION', 'PRIVATE_TRACKING'].forEach(value =>
+            check(!text.includes(value), `${tab}/${choice} leaked ${value}`));
+        }
+      }
+      app.state.tab = 'sadin'; app.state.sadin.mode = 'full';
+      const sheet = AiContext.build(app, 'rows');
+      check(sheet.length > 0 && !sheet.includes(T(1)), 'Filtered sheet context is available and masked');
     });
   } catch (e) {
     outcome.push({ title: 'Test harness', failures: [`EXCEPTION ${e && e.stack ? e.stack : e}`] });

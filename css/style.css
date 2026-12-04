@@ -2111,3 +2111,21 @@ table.grid tbody tr:hover { background: #F7F4EC; }
   #trackingPrint thead { display:table-header-group; }
   #trackingPrint p { white-space:pre-wrap; margin:0 0 .5rem; }
 }
+.aia-launch { position: fixed; left: max(1rem, env(safe-area-inset-left)); bottom: max(1rem, env(safe-area-inset-bottom)); z-index: 40; border: 0; border-radius: 999px; padding: .7rem 1.15rem; background: var(--forest); color: white; font-weight: 700; box-shadow: 0 6px 24px #223a3330; cursor: pointer; }
+.aia-popup { position: fixed; left: max(1rem, env(safe-area-inset-left)); bottom: 4.7rem; z-index: 41; width: min(32rem, calc(100vw - 2rem)); max-height: min(75vh, 42rem); overflow: auto; box-sizing: border-box; padding: 1.1rem; border-radius: 1.4rem; background: #fffdf9; box-shadow: 0 16px 55px #223a3338; color: var(--ink); }
+.aia-popup[hidden], .aia-actions[hidden], .aia-obscured { display: none; }
+.aia-popup header { display: flex; justify-content: space-between; align-items: center; }
+.aia-popup h2 { font-size: 1.15rem; font-weight: 700; }
+.aia-close { font-size: 1.1rem; padding: .3rem; }
+.aia-hint { color: var(--muted); font-size: .78rem; margin: .4rem 0 .7rem; }
+.aia-choices, .aia-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin: .6rem 0; }
+.aia-choices button, .aia-actions button { background: #eef4ed; border: 0; border-radius: 999px; padding: .4rem .7rem; font-size: .8rem; }
+.aia-choices button[aria-pressed="true"] { background: var(--forest); color: white; }
+.aia-popup summary { cursor: pointer; color: var(--muted); font-size: .8rem; }
+.aia-preview { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12rem; overflow: auto; font-size: .75rem; background: #f3f6f1; padding: .6rem; }
+.aia-answer { line-height: 1.7; overflow-wrap: anywhere; margin: .7rem 0; }
+.aia-error { color: #a53e2b; font-size: .85rem; }
+.aia-popup form { display: flex; gap: .5rem; align-items: end; margin-top: .6rem; }
+.aia-popup textarea { resize: vertical; flex: 1; min-width: 0; padding: .7rem; border: 0; border-radius: .8rem; background: #f0f4ee; color: var(--ink); }
+.aia-send { border: 0; border-radius: .8rem; padding: .7rem; background: var(--forest); color: white; }
+.aia-send:disabled { opacity: .5; }
