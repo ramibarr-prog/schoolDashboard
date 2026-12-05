@@ -35,6 +35,7 @@ window.CloudSync = {
 <script src="../js/views/profileView.js"></script>
 <script src="../js/views/accommodationsView.js"></script>
 <script src="../js/views/groupsView.js"></script>
+<script src="../js/views/groupDeskView.js"></script>
 <script src="../js/views/sadinView.js"></script>
 <script src="../js/views/trackingView.js"></script>
 <script src="../js/views/bagrutView.js"></script>
@@ -139,8 +140,8 @@ window.CloudSync = {
     return instance;
   };
   const MOUNT = `<div id="mainContent"></div>
-    <div id="bagrut-kpis"></div><select id="bagrutSubjectDrillSelect"></select><div id="bagrut-whatif"></div><div id="bagrut-cohort"></div><div id="bagrut-table"></div>
-    <div id="overview-body"></div><div id="trackingRoot"></div>
+    <div id="bagrut-scope"></div><div id="bagrut-kpis"></div><select id="bagrutSubjectDrillSelect"></select><div id="bagrut-whatif"></div><div id="bagrut-cohort"></div><div id="bagrut-table"></div>
+    <div id="overview-body"></div><div id="trackingRoot"></div><div id="groupDeskRoot"></div>
     <select id="sadinSubjectSelect"></select><select id="sadinTeacherSelect"></select><select id="sadinFilterSelect"></select><div id="sadin-table"></div>
     <div id="groups-head"><div id="groups-mode"></div></div><div id="groups-kpis"></div><div id="groups-student-map" class="hidden"></div><div id="groups-table"></div><div id="groups-strip"></div><div id="groups-master"></div><div id="groups-detail"></div><select id="groupSubjectSelect"></select><select id="groupTeacherSelect"></select>
     <select id="profSelect"></select><div id="profName"></div><div id="profMeta"></div><div id="profBadges"></div><div id="profKpis"></div><div id="profBody"></div>
@@ -236,7 +237,7 @@ window.CloudSync = {
   };
   const checkWeaknessCard = (card, expected, label) => {
     same(parseInt(card.querySelector('.ov-value').textContent, 10), expected.studentsCount, `${label}: overview 60-day 2+ failing students`);
-    check(card.textContent.includes('עם 2+ נכשלים בחודשיים האחרונים'), `${label}: overview 60-day caption`);
+    check(card.textContent.includes('עם 2+ נכשלים') && !card.textContent.includes('בחודשיים האחרונים'), `${label}: overview period caption`);
     const buttons = [...card.closest('.ov-task').querySelectorAll('.ov-hotspot')];
     same(buttons.map(b => b.dataset.subject), expected.topSubjects.map(s => s.subject), `${label}: overview top three failing subjects`);
     buttons.forEach((b, i) => {
@@ -388,6 +389,10 @@ window.CloudSync = {
       const versions = assets.map(el => new URL(el.getAttribute('src') || el.getAttribute('href'), location.href).searchParams.get('v'));
       check(versions.length > 0 && versions.every(Boolean) && new Set(versions).size === 1,
         'Every external and application asset has the same cache version');
+      same(doc.querySelector('[data-view="overrides"]').textContent.trim(), 'כיתות ושיבוצים ידניים', 'Settings tab uses school-friendly wording');
+      check(!/דריס|דורס|לדרוס/.test(doc.getElementById('rosterOverridesCard').textContent) &&
+        ![...doc.getElementById('rosterOverridesCard').querySelectorAll('[aria-label], [title]')].some(el => /דריס|דורס|לדרוס/.test(`${el.getAttribute('aria-label')} ${el.title}`)),
+        'Manual placement controls avoid technical override wording');
       $id('stage').appendChild(document.importNode(doc.getElementById('rulesDrawer'), true));
       const cohort = Config.getGradeCohortMap()['11'];
       Config.setActiveCohort(cohort);
@@ -697,6 +702,11 @@ window.CloudSync = {
         world({ roster: [stu(1, 'יא', 'יא1'), stu(2, 'יא', 'יא1')] });
         check(Config.setRosterOverride(T(1), { grade: 'יא', homeroom: 'יא2', track: 'אתגר' }).ok, 'Placement override created');
         check(Config.setRosterOverride(T(90), { grade: 'יא', homeroom: 'יא4', name: 'רפאים', manual: true }).ok, 'Manual student created');
+        RulesView.renderRosterOverrides.call(app);
+        check($id('ovTable').textContent.includes('בטל שינוי ידני') &&
+          $id('ovExceptionsHint').textContent.includes('שינויים ידניים') &&
+          !/דריס|דורס|לדרוס/.test($id('rosterOverridesCard').textContent),
+          'Rendered manual placement controls use school-friendly terminology');
         const overrides = JSON.stringify(Config.getRosterOverrides());
         const flatBagrut = Parser.normalize('bagrut', [
           { tz: T(1), grade: 'יב', code: '8283', final: 80 }
@@ -1242,6 +1252,10 @@ window.CloudSync = {
           check(!$id('groups-table').classList.contains('hidden') && tzsIn($id('groups-table')).includes(T(109)) && tzsIn($id('groups-table')).includes(T(110)), 'The placement anomalies table stays visible and unfiltered behind the popover');
           check(app.state.selectedSearchTz === null && $id('globalSearch').value === '' && app.state.filters.q === '', 'Opening the map neither locks the student nor changes the global search');
           check(pop().querySelectorAll('.sm-count').length === 3 && pop().textContent.includes('תקינים') && pop().textContent.includes('לבדיקה') && pop().textContent.includes('ללא שיבוץ'), 'The popover shows exactly three counters');
+          check(pop().querySelectorAll('[data-act="studentMapClose"]').length === 1 &&
+            pop().querySelector('header .sm-close[aria-label="סגירת מפת שיבוצים"]') &&
+            pop().querySelector('.sm-foot [data-act="studentMapProfile"]'),
+            'The map has one accessible close button in its header and retains the profile action');
           check(!pop().querySelector('table') && !/ממוצע|סדין|זכאות|בגרות/.test(pop().textContent), 'The popover shows no grades, sadin data, eligibility data or tables');
           const missing = pop().querySelector('.sm-tile-missing');
           check(missing && missing.dataset.subject === histName() && missing.querySelector('.sm-icon').textContent === '−' && missing.querySelector('.sm-tile-sub').textContent === 'אין קבוצה', 'A missing subject is a highlighted tile with a "-" icon and "אין קבוצה"');
@@ -1272,9 +1286,6 @@ window.CloudSync = {
           click(rowEl(T(109)).children[1]);
           click(pop().querySelector('.sm-close'));
           check(!pop(), 'The ✕ button closes the popover');
-          click(rowEl(T(109)).children[1]);
-          click(pop().querySelector('.sm-foot [data-act="studentMapClose"]'));
-          check(!pop(), 'The footer close button closes the popover');
 
           app.state.selectedSearchTz = T(109);
           app.dirty.add('groups');
@@ -1612,9 +1623,14 @@ window.CloudSync = {
         app.renderOverviewPanel();
         const cards = [...$id('overview-body').querySelectorAll('button.ov-card')];
         const model = app.overviewModel();
-        const expectedRisk = app.filterByChip(model.rows, 'notok').map(r => r.t.tz).sort();
+        const expectedAll = model.rows.map(r => r.t.tz).sort();
         app.acts.ovGo.call(app, cards[2]);
-        same(tzsIn($id('bagrut-table')), expectedRisk, 'Eligibility task opens exactly its risk population');
+        same(app.state.bagrut.chip, 'all', 'Eligibility card selects the all filter');
+        same(tzsIn($id('bagrut-table')), expectedAll, 'Eligibility task opens the whole grade');
+        check($id('bagrut-kpis').querySelector('[data-chip="all"][aria-pressed="true"]'), 'All filter is visibly selected');
+        app.renderOverviewPanel();
+        app.acts.ovGo.call(app, $id('overview-body').querySelector('.ov-domain-bagrut .ov-task-action'));
+        same([app.state.bagrut.chip, tzsIn($id('bagrut-table'))], ['all', expectedAll], 'Eligibility action also opens all students');
         const eligSum = BagrutView.eligibilitySummary.call(app, model.rows);
         same(cards[2].querySelector('.ov-value').textContent.trim(), `${eligSum.eligibleCount} מתוך ${eligSum.totalCount}`, 'Eligibility task count matches bagrutWorklist eligible summary');
         same(model.bench.rows.map(r => r.t.tz).sort(), everyone.filter(t => t.gradeKey === 'יב').map(t => t.tz).sort(), 'Benchmark retains the grade-12 population');
@@ -2163,12 +2179,12 @@ window.CloudSync = {
             const grade12Rows = m.rows.filter(r => r.t.gradeKey === 'יב');
             const fallback12 = !bagrutReady && grade === 'all' && homeroom === 'all' && Store.loaded.bagrut && SignalEngine.prerequisitesFor('יב').hasBagrut && grade12Rows.length > 0;
             const bagrutSource = fallback12 ? grade12Rows : m.rows;
-            const risk = app.filterByChip(bagrutSource, 'notok').map(r => r.t.tz).sort();
+            const allBagrut = bagrutSource.map(r => r.t.tz).sort();
             const bagrutElig = BagrutView.eligibilitySummary.call(app, bagrutSource);
             if (bagrutReady || fallback12) same(value(bagrutCard), `${bagrutElig.eligibleCount} מתוך ${bagrutElig.totalCount}`, `${label}: eligibility count matches bagrutView`);
             else check(bagrutCard.textContent.includes('לא ניתן לקבוע'), `${label}: incomplete bagrut shown as unknown`);
             app.acts.ovGo.call(app, bagrutCard);
-            same(tzsIn($id('bagrut-table')), risk, `${label}: eligibility risk destination ID set`);
+            same([app.state.bagrut.chip, tzsIn($id('bagrut-table'))], ['all', allBagrut], `${label}: eligibility all destination ID set`);
             app.renderOverviewPanel();
             const earlyCard = cards()[1];
             const weakness = SadinView.getHotspotsSummary.call(app, list, { ...app.state.sadin, subject: 'all', teacher: 'all' });
@@ -2245,9 +2261,30 @@ window.CloudSync = {
       const cards = [...$id('overview-body').querySelectorAll('button.ov-card')];
       same(cards.map(c => c.dataset.go), ['groups', 'sadin', 'bagrut'], 'Exactly three tasks in priority order');
       checkWeaknessCard(cards[1], OverviewView.recentWeaknessSummary.call(app, app.overviewModel().list), 'Three-task board');
+      check(cards[1].textContent.includes('בתאריכים 09/08/2026–08/10/2026') &&
+        $id('overview-body').querySelector('.ov-opportunity').textContent.includes('בתאריכים 09/08/2026–08/10/2026'),
+        'Weakness card and pulse show the actual 60-day range ending at the last event');
+      app.state.filters.cls = 'יב1';
+      world({ roster: [stu(1, 'יב', 'יב1'), stu(2, 'יב', 'יב2'), stu(3, 'יב', 'יב1')], sadin: sadinRows([
+        { tz: T(1), ev: 'מבחן 1 (50)', sc: 40, grp: english, dt: '09/08/2026' },
+        { tz: T(1), ev: 'מבחן 2 (50)', sc: 40, grp: english, dt: '08/08/2026' },
+        { tz: T(3), ev: 'מבחן 1 (50)', sc: 40, grp: english, dt: '09/08/2026' },
+        { tz: T(3), ev: 'מבחן 2 (50)', sc: 40, grp: english, dt: '10/08/2026' },
+        { tz: T(2), ev: 'מבחן (100)', sc: 80, grp: english, dt: '08/10/2026' }
+      ]) });
+      app.renderOverviewPanel();
+      const bounded = $id('overview-body').querySelector('.ov-card[data-go="sadin"]');
+      const boundedSummary = OverviewView.recentWeaknessSummary.call(app, app.overviewModel().list);
+      check(bounded.textContent.includes('בתאריכים 09/08/2026–08/10/2026') && bounded.querySelector('.ov-value').textContent === '1 חניכים' &&
+        JSON.stringify(boundedSummary.studentTzs) === JSON.stringify([T(3)]),
+        'The file-wide latest event anchors the inclusive window and excludes an older failure');
+      world({ roster, groups, sadin: sadinRows(events) });
+      app.state.filters.cls = 'all';
+      app.renderOverviewPanel();
+      const freshWeakCard = $id('overview-body').querySelector('.ov-card[data-go="sadin"]');
       Object.assign(app.state.sadin, { mode: 'full', subject: 'חינוך', teacher: 'מורה בדיקה', strip: 'fail' });
       Object.assign(app.state.filters, { track: 'אתגר', q: T(4) });
-      app.acts.ovGo.call(app, cards[1]);
+      app.acts.ovGo.call(app, freshWeakCard);
       same([app.state.sadin.mode, app.state.sadin.subject, app.state.sadin.teacher, app.state.sadin.strip], ['early', 'all', 'all', 'all'], 'Navigation resets stale local controls');
       checkWeaknessDestination(app, weakness, 'Three-task board');
       app.state.sadin.weakRiskRules = { minFails: 2, minMissed: 0 };
@@ -2290,6 +2327,80 @@ window.CloudSync = {
       world({ roster, groups });
       app.renderOverviewPanel();
       check($id('overview-body').querySelector('.ov-card[data-go="sadin"]').textContent.includes('לא ניתן לקבוע'), 'Missing sadin displays unknown rather than a numeric count');
+      world({ roster, sadin: sadinRows(events.map(event => ({ ...event, dt: '' }))) });
+      app.renderOverviewPanel();
+      check($id('overview-body').querySelector('.ov-domain-weakness').textContent.includes('באירועים שדווחו') &&
+        $id('overview-body').querySelector('.ov-opportunity').textContent.includes('באירועים שדווחו'),
+        'Undated events use the reported-events wording');
+    });
+
+    await group('Weakness class without reported grades', async () => {
+      resetConfig();
+      const english = 'אנגלית יא1 מיכל בדיקה [9911]';
+      world({ roster: [stu(1, 'יא', 'יא1'), stu(2, 'יא', 'יא2')],
+        sadin: sadinRows([{ tz: T(1), ev: 'מבחן (100)', sc: 80, grp: english, dt: '01/10/2026' }]) });
+      const app = newApp({ grade: 'יא' });
+      app.state.sadin.mode = 'early';
+      app.renderSadinPanel();
+      const ungraded = $id('sadin-table').querySelector('[data-act="weakPickClass"][data-class="יא2"]');
+      check(ungraded && ungraded.textContent.includes('טרם דווחו ציונים') && !ungraded.textContent.includes('יציבה'),
+        'Class without grades is not labeled stable');
+      app.acts.weakPickClass.call(app, ungraded);
+      const detail = $id('sadin-table').querySelector('.weak-detail-pane');
+      check(detail.textContent.includes('טרם דווחו ציונים') && !detail.textContent.includes('כל המקצועות המרכזיים בכיתה יציבים'),
+        'Class detail does not claim unreported subjects are stable');
+    });
+
+    await group('Sidebar screen filters and explicit tracking drill-down', async () => {
+      resetConfig();
+      world({ roster: [stu(1, 'יא', 'יא1'), stu(2, 'יא', 'יא2')] });
+      const first = newApp({ grade: 'יא' });
+      first.state.tab = 'sadin';
+      TrackingView.openFromWeakness(first, { dataset: { class: 'יא2', subject: 'אנגלית' } });
+      TrackingView.clearOrigin(first);
+      first.switchScreenFilters('tracking', true);
+      same([first.state.filters.grade, first.state.filters.cls, first.state.tracking.columnOrder],
+        ['all', 'all', []], 'First direct tracking entry also removes the drill-down subject order');
+      const listeners = [], app = newApp({ grade: 'יא', cls: 'יא1', q: 'חניך1' }, listeners);
+      app.bindRulesEvents = () => {};
+      app.bindSadinColResize = () => {};
+      const windowListeners = [], addWindowListener = window.addEventListener;
+      window.addEventListener = function (...args) { windowListeners.push(args); return addWindowListener.apply(this, args); };
+      try { app.bindEvents(); } finally { window.addEventListener = addWindowListener; }
+      listeners.forEach(({ type, fn, options }) => $id('stage').addEventListener(type, fn, options));
+      $id('stage').insertAdjacentHTML('beforeend', '<button data-tab="overview"></button><button data-tab="tracking"></button><button data-tab="groupDesk"></button><button data-tab="sadin" data-sadin-mode="early"></button>');
+      const tab = selector => $id('stage').querySelector(selector).click();
+      tab('[data-tab="tracking"]');
+      same([app.state.filters.grade, app.state.filters.cls, app.state.filters.q], ['all', 'all', ''], 'First tracking sidebar entry has independent defaults');
+      Object.assign(app.state.filters, { grade: 'יא', cls: 'יא1' });
+      Object.assign(app.state.tracking, { query: 'חניך1', status: 'red', sheet: true });
+      tab('[data-tab="groupDesk"]');
+      same([app.state.filters.grade, app.state.filters.cls], ['all', 'all'], 'First group desk sidebar entry has independent defaults');
+      Object.assign(app.state.filters, { grade: 'יא', cls: 'יא2' });
+      tab('[data-tab="overview"]');
+      same([app.state.filters.grade, app.state.filters.cls, app.state.filters.q], ['יא', 'יא1', 'חניך1'], 'Overview sidebar restores its filters');
+      tab('[data-tab="tracking"]');
+      same([app.state.filters.grade, app.state.filters.cls, app.state.tracking.query, app.state.tracking.status, app.state.tracking.sheet],
+        ['יא', 'יא1', 'חניך1', 'red', true], 'Tracking sidebar restores its own scope and controls');
+      tab('[data-tab="groupDesk"]');
+      same([app.state.filters.grade, app.state.filters.cls], ['יא', 'יא2'], 'Group desk sidebar restores its scope');
+      tab('[data-sadin-mode="early"]');
+      app.state.filters.grade = 'יא';
+      TrackingView.openFromWeakness(app, { dataset: { class: 'יא2', subject: 'אנגלית' } });
+      same([app.state.filters.cls, app.state.tracking.origin, app.state.tracking.query], ['יא2', 'weakness', ''], 'Explicit weakness drill-down carries its target context');
+      tab('[data-tab="tracking"]');
+      same([app.state.filters.cls, app.state.tracking.origin, app.state.tracking.query, app.state.tracking.status, app.state.tracking.sheet],
+        ['יא1', null, 'חניך1', 'red', true], 'Direct tracking sidebar entry discards drill-down and restores saved tracking filters');
+      tab('[data-sadin-mode="early"]');
+      TrackingView.openFromWeakness(app, { dataset: { class: 'יא2', subject: 'אנגלית' } });
+      tab('[data-tab="groupDesk"]');
+      tab('[data-tab="tracking"]');
+      same([app.state.filters.cls, app.state.tracking.query, app.state.tracking.status], ['יא1', 'חניך1', 'red'],
+        'Leaving a tracking drill-down through another sidebar item does not overwrite saved tracking filters');
+      same(errorsOf(app), [], 'Sidebar navigation has no render errors');
+      listeners.forEach(({ type, fn, options }) => $id('stage').removeEventListener(type, fn, options));
+      windowListeners.forEach(args => window.removeEventListener(...args));
+      clearTimeout(app._timer);
     });
 
     await group('Weakness-to-tracking navigation, exact contextual back, shared scoped alerts and retained legacy sheet', async () => {
@@ -2425,9 +2536,24 @@ window.CloudSync = {
       $id('sadin-mode').querySelector('[data-back-weakness="1"]').click();
       same([app.state.sadin.mode, app.state.sadin.weakLens, app.state.sadin.weakSubjectKey],
         ['early', 'subjects', 'אנגלית'], 'Returning from Sadin restores subjects lens and selected subject');
+      $id('stage').insertAdjacentHTML('beforeend', '<input id="globalSearch" type="search">');
+      for (const [q, lock] of [['חניך1', null], ['', T(1)]]) {
+        app.state.filters.q = q;
+        app.state.selectedSearchTz = lock;
+        app.acts.sadinCellSheet.call(app, { dataset: { class: 'all', subject: 'אנגלית', groupId: '9911' } });
+        same([app.state.filters.q, app.state.selectedSearchTz], ['', null], 'Sheet drill-down clears the search context');
+        app.acts.sadinMode.call(app, $id('sadin-mode').querySelector('[data-back-weakness="1"]'));
+        same([app.state.filters.q, app.state.selectedSearchTz, $id('globalSearch').value],
+          [q, lock, lock ? Store.trainees.get(lock).name : q], 'Returning to weakness restores search text or locked student and the input');
+      }
+      app.state.filters.q = ''; app.state.selectedSearchTz = null;
+      app.dirty.add('sadin'); app.renderSadinPanel();
 
       /* בדיקת משקפת 3 (חניכי קצה): גלולת סף חיה, שכבות עיטוף גליות, זרקור אישי והפרדת חניכים ללא ציונים כלל (T(7), T(8)) */
       $id('sadin-mode').querySelector('[data-lens="students"]').click();
+      check($id('sadin-mode').textContent.includes('חניכים למעקב') &&
+        !$id('sadin-mode').textContent.includes('חניכים שקופים') &&
+        !$id('sadin-table').textContent.includes('חניכי קצה'), 'Student lens uses clear school wording');
       const noGradesDetails = $id('sadin-table').querySelector('details.weak-nogrades');
       check(!!noGradesDetails && noGradesDetails.open === false && noGradesDetails.textContent.includes('(2)'),
         'Zero-grade students are separated into a collapsed footer section');
@@ -2555,6 +2681,8 @@ window.CloudSync = {
       same(app.overviewModel().list.map(t => t.tz).sort(), [T(1), T(2), T(3)], 'Overview grade selector filters overview');
       $id('tab-sadin').click();
       same(app.state.filters.grade, 'all', 'Sheet starts with its own scope');
+      check($id('panel-sadin').firstElementChild === $id('sadin-mode') &&
+        $id('sadin-mode').querySelector('.nav-back').textContent.includes('חזרה למוקדי חולשה'), 'Sheet back button precedes its controls');
       check($id('panel-sadin').contains($id('localControls')) && $id('localControls').contains($id('globalSearch')) &&
         $id('localControls').contains($id('sadinSubjectSelect')) && $id('localControls').contains($id('sadinTeacherSelect')) &&
         $id('localControls').contains($id('fClear')) && $id('localControls').contains(stage.querySelector('[data-act="sadinAlerts"]')),
@@ -2745,6 +2873,10 @@ window.CloudSync = {
       app.clearSearch();
       const drill = $id('bagrutSubjectDrillSelect');
       drill.value = 'core:english'; drill.dispatchEvent(new Event('change', { bubbles: true }));
+      const eligibilityBack = $id('localControls').querySelector('[data-act="bagrutDrillBack"]');
+      check(eligibilityBack && eligibilityBack.textContent.includes('חזרה לזכאות לבגרות') &&
+        eligibilityBack.closest('.bagrut-title').firstElementChild === eligibilityBack,
+        'Eligibility drill back appears at the start of its toolbar and names the sidebar destination');
       search.value = 'חניך1'; search.dispatchEvent(new Event('input', { bubbles: true }));
       app.showSuggestions();
       const drillSuggestion = popup.querySelector('[data-act="sgPick"]');
@@ -2753,6 +2885,19 @@ window.CloudSync = {
         'Selection preserves the current subject drill');
       same(tzsIn($id('bagrut-table')), [T(1)], 'Subject drill is filtered to the selected student');
       app.clearSearch();
+      app.acts.bagrutTargets.call(app);
+      const targetsBack = $id('localControls').querySelector('[data-act="bagrutTargets"][aria-pressed="true"]');
+      check(targetsBack && targetsBack.classList.contains('nav-back') &&
+        targetsBack.textContent === '→ חזרה לזכאות לבגרות', 'Targets back button names the eligibility destination');
+      app.acts.bagrutTargets.call(app);
+      app.openProfile(T(1));
+      check($id('panel-profile').firstElementChild === $id('profNav') &&
+        $id('profBack').textContent === '→ חזרה לזכאות לבגרות', 'Profile back appears first and names its eligibility origin');
+      app.returnToOrigin();
+      app.showTab('overview');
+      app.openProfile(T(1));
+      same($id('profBack').textContent, '→ חזרה להיום', 'Profile back names the overview as in the sidebar');
+      app.returnToOrigin();
       same(errorsOf(app), [], 'No panel errors in read-only filtering');
       listeners.forEach(({ type, fn, options }) => stage.removeEventListener(type, fn, options));
       windowListeners.forEach(args => window.removeEventListener(...args));
@@ -3070,6 +3215,7 @@ window.CloudSync = {
       check(workRowOf(T(31)).classList.contains('is-not-eligible'), 'Non-eligible 12-years row receives is-not-eligible class');
       let workDetail = $id('bagrut-table').querySelector('.bagrut-work-detail header');
       same(badgesIn(workDetail), ['12 שנות לימוד'], '12-years badge renders cleanly in detail header');
+      same(workDetail.querySelector(':scope > .bagrut-subject-status').textContent, 'מסלול 12 שנות לימוד', 'Twelve-year track has a distinct header status');
       check(workDetail.querySelector('.bagrut-exc-reason') &&
         workDetail.querySelector('.bagrut-exc-reason').textContent.includes('ועדה פדגוגית <בדיקה>'), 'Exception reason is shown in detail header');
       same(badgesIn(workRowOf(T(32))), ['⚡ זכאי - חריג'], 'Manual eligible override badge renders cleanly in workRows');
@@ -3144,6 +3290,7 @@ window.CloudSync = {
         science().querySelector('.bagrut-subject-status').textContent === 'פטור' &&
         !detail().textContent.includes(hint), 'Science exemption is counted as passing without a hint');
       choose(T(202));
+      same(detail().querySelector('header > .bagrut-subject-status').textContent, 'לא זכאי כרגע', 'Active blockers have an ineligible header');
       app.state.bagrut.ignoreInternals = true;
       app.renderBagrutPanel();
       check(panel().querySelector('summary .bagrut-subject-status').textContent === 'עובר (סימולציה)' &&
@@ -3156,6 +3303,7 @@ window.CloudSync = {
       unknownApp.renderBagrutPanel();
       check(panel() && panel().querySelector('summary').textContent.includes('לא ניתן לקבוע') &&
         !panel().textContent.includes(hint), 'Missing source data is not presented as a failed internal');
+      same(detail().querySelector('header > .bagrut-subject-status').textContent, 'טרם נקלטו נתוני בגרות', 'Missing bagrut data has a distinct header status');
 
       world({ roster: [stu(211, 'יא', 'יא1'), stu(212, 'יא', 'יא1')], bagrut: bagrutRows([
         ...profile(T(211)),
@@ -3172,15 +3320,19 @@ window.CloudSync = {
       let drawer = $id('bagrut-breakdown-drawer');
       same(drawer.querySelector('.bagrut-internal-details summary > span').textContent,
         'שער 3 – מקצועות פנימיים', 'Eligibility drawer gate 3 title');
-      same(drawer.querySelector('.bg-bd-internals h3').textContent, 'חסמים – שער 3 – מקצועות פנימיים',
-        'Eligibility blocker section identifies gate 3');
+      check(!drawer.querySelector('.bg-bd-internals') && drawer.querySelectorAll('.bagrut-internal-details').length === 1,
+        'Eligibility drawer has one unified internal-subject list');
+      same(drawer.querySelectorAll('.bagrut-internal-details li').length, BagrutEngine.evaluate(T(211), ADAPTIVE).internals.length,
+        'Unified internal list shows each subject once');
       check(drawer.querySelector('.bagrut-internal-details summary').textContent.includes('תקין לשלב בשנה'),
         'Junior drawer reports internals according to the stage of the year');
       openJunior(T(212));
       drawer = $id('bagrut-breakdown-drawer');
+      const drawerScience = [...drawer.querySelectorAll('.bagrut-internal-details li')].find(li => li.textContent.includes('מבוא למדעים'));
       check(drawer.querySelector('.bagrut-internal-details summary').textContent.includes('חסר / נכשל') &&
-        drawer.querySelectorAll('.bagrut-internal-hint').length === 2,
-        'Junior drawer shows a due missing science subject and both hints');
+        drawer.querySelectorAll('.bagrut-internal-hint').length === 1 && drawerScience &&
+        drawerScience.textContent.includes('ציון:') && drawerScience.querySelector('.bagrut-subject-status').textContent === 'חסר',
+        'Junior drawer shows the missing science grade, status and one hint');
       BagrutView.bagrutDrawerClose.call(juniorApp);
 
       resetConfig();
@@ -3409,7 +3561,7 @@ window.CloudSync = {
         'Turning simulation off restores actual counts and keeps the target visible');
       choose(T(106));
       const failedTarget = history().children[3].querySelector('.tier-4');
-      check(failedTarget && failedTarget.textContent === 'נכשל' && failedTarget.title.includes('100 ב-30%') &&
+      check(failedTarget && failedTarget.textContent === 'נדרש יותר מ-100 - נכשל' && failedTarget.title.includes('100 ב-30%') &&
         failedTarget.title.includes('קיזוז') && failedTarget.title.includes('קומפנסציה') && !failedTarget.title.includes('פיצוי'),
         'Impossible direct target shows a red badge explaining the possible alternatives');
       check(historyDetails().textContent.includes('79 ב-30%') && historyDetails().textContent.includes('קומפנסציה') && !historyDetails().textContent.includes('פיצוי'),
@@ -3708,7 +3860,7 @@ window.CloudSync = {
         const m = app.overviewModel();
         app.acts.ovGo.call(app, $id('overview-body').querySelector('button.ov-card[data-go="bagrut"]'));
         isReset('ovGo');
-        same(tzsIn($id('bagrut-table')), app.filterByChip(m.rows, 'notok').map(r => r.t.tz).sort(), 'Eligibility destination equals the overview risk population');
+        same([app.state.bagrut.chip, tzsIn($id('bagrut-table'))], ['all', m.rows.map(r => r.t.tz).sort()], 'Eligibility destination equals the overview population');
         narrow();
         app.state.selectedSearchTz = T(5);
         const weakness = SadinView.getHotspotsSummary.call(app, m.list, { ...app.state.sadin, subject: 'all', teacher: 'all' });
@@ -3799,7 +3951,9 @@ window.CloudSync = {
           const actual = app.subjectReadinessModel(app.state.bagrut.drill, app.filtered(), true);
           same([actual.total, actual.avg, actual.offTrack, actual.classes, actual.weakest], [expected.total, expected.avg, expected.offTrack, expected.classes, expected.weakest], 'Exact shared model including class ranking');
           const kpis = $id('bagrut-kpis'), table = $id('bagrut-table');
-          check(!kpis.querySelector('[data-chip="eligible"]') && !!kpis.querySelector('[data-subject-kpis] [data-act="bagrutDrillBack"]'), 'Subject strip replaces general eligibility KPIs');
+          check(!kpis.querySelector('[data-chip="eligible"]') && !!kpis.querySelector('[data-subject-kpis]') &&
+            $id('bagrut-scope').querySelector('[data-act="bagrutDrillBack"]').textContent.includes('חזרה לזכאות לבגרות'),
+            'Subject strip replaces general KPIs and its back button names the destination');
           const summary = kpis.querySelector('[data-readiness-summary]');
           check(!table.querySelector('[data-readiness-summary]') && !table.querySelector('[data-act="bagrutReadinessClass"]'), 'Strip and classes live outside the table scroll');
           same(['total', 'offTrack', 'fail', 'borderline', 'noGrade'].map(k => Number(summary.dataset[k])).concat(summary.dataset.avg === '' ? null : Number(summary.dataset.avg)),
@@ -4083,6 +4237,8 @@ window.CloudSync = {
           ['רבי מלל', 'רבי מלל', 'עברית', 'אנגלית'], 'Settings display default mappings');
         app.state.accomReport.mode = 'report';
         app.renderAccommodations();
+        same($id('accommodationsBody').querySelector('.accom-count').textContent.trim(),
+          `סה"כ נבחנים זכאים: ${AccommodationsView.reportModel(app).people}`, 'Report summary shows only eligible examinees');
         same([...$id('accommodationsBody').querySelector('[data-chg="accomReportSubject"]').options].map(option => option.textContent),
           Config.ACCOMMODATION_CLUSTERS, 'Report contains only the five clusters');
         for (const [group, student] of [['lit', T(1)], ['history', T(2)], ['bio', T(2)]]) {

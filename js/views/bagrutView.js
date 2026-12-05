@@ -329,12 +329,7 @@
     drawer.innerHTML = `<button type="button" class="bg-drawer-close" data-act="bagrutDrawerClose" aria-label="סגירת פירוט זכאות">✕</button>${UI.renderBagrutBreakdown(breakdown, { showHeader: true, showPin: true, pinned: loadPins().has(tz), showOpen360: true, matrixSubjects })}`;
     const internalSection = drawer.querySelector('.bg-drawer-body > .bg-bd-internals');
     if (!internalSection) throw new Error('חסר אזור החסמים הפנימיים במגירת הזכאות');
-    const science = row.ev.internals.find(item => item.id === 'science');
-    if (science && ['חסר', 'נכשל'].includes(internalStatus(science, row.ev, noData))) {
-      const tag = [...internalSection.querySelectorAll('.bg-bd-tag')].find(el => el.textContent === science.name);
-      if (tag) tag.insertAdjacentHTML('afterend', ` ${scienceHint}`);
-    }
-    internalSection.insertAdjacentHTML('afterend', renderInternalDetails(row.ev, noData));
+    internalSection.outerHTML = renderInternalDetails(row.ev, noData);
     table.querySelectorAll('tr[data-act="bagrutDrawerOpen"]').forEach(el => el.classList.toggle('bg-drawer-row-active', el.dataset.tz === tz));
   }
 
@@ -1189,7 +1184,7 @@
         const impossible = target && actual.reverse && actual.reverse.required30 > 100 &&
           actual.unresolved.concat(actual.pending).every(c => c.internal);
         const tooltip = 'גם 100 ב-30% אינו מספיק למעבר ישיר. במקצוע שאינו עברית ואינו מוחרג ניתן לבחון קיזוז או קומפנסציה, בכפוף לכללי הזכאות.';
-        const targetCell = impossible ? `<span class="badge tier-4" title="${E(tooltip)}">נכשל</span>` :
+        const targetCell = impossible ? `<span class="badge tier-4" title="${E(tooltip)}">נדרש יותר מ-100 - נכשל</span>` :
           target && target.directTarget != null ? E(target.directTarget) : '-';
         const mechanism = offset.applied === s ? (s.compApplied === 'points' ? 'קומפנסציה' : 'קיזוז') : '';
         const statusTip = mechanism === 'קיזוז' ? 'קיזוז לפי טווח הציונים וכללי הזכאות.' :
@@ -1319,11 +1314,13 @@
       }
       const position = index < 0 ? active.length + lowered.findIndex(r => r.t.tz === t.tz) + 1 : index + 1;
       const eligibility = eligible(ev);
+      const eligibilityText = b.isTrack12 ? 'מסלול 12 שנות לימוד' : b.noData ? 'טרם נקלטו נתוני בגרות' : eligibility ? 'זכאי' : 'לא זכאי כרגע';
+      const eligibilityClass = b.isTrack12 || b.noData ? 'neutral' : eligibility ? 'pass' : 'bad';
       const isPinned = loadPins().has(t.tz);
       const starButton = `<button type="button" class="bagrut-work-pin${isPinned ? ' is-pinned' : ''}" data-act="bagrutPin" data-tz="${E(t.tz)}" aria-pressed="${isPinned}" aria-label="${isPinned ? 'הסר ממעקב צמוד' : 'סמן למעקב צמוד'}" title="${isPinned ? 'הסר ממעקב צמוד' : 'סמן למעקב צמוד'}">${isPinned ? '★' : '☆'}</button>`;
       detail = `<header><h2>${E(t.name)} · ${E(Config.classLabel(t.classKey))} ${starButton}${BagrutView.renderExceptionBadges.call(this, t, ev, { showReason: true })}</h2>
         <p>י״ב · ${position} מתוך ${selected.length} חניכים${index < 0 ? ' · חניך שהורד למטה' : ''}</p>
-        <span class="bagrut-subject-status is-${eligibility ? 'pass' : 'bad'}">${eligibility ? 'זכאי' : 'לא זכאי כרגע'}${!eligibility && !b.noData && !b.isTrack12 && offset.rejected ? ' - לא זכאי לקיזוז או קומפנסציה' : ''}${st.sim100 ? ' (סימולציה)' : ''}</span>
+        <span class="bagrut-subject-status is-${eligibilityClass}">${eligibilityText}${!eligibility && !b.noData && !b.isTrack12 && offset.rejected ? ' - לא זכאי לקיזוז או קומפנסציה' : ''}${st.sim100 ? ' (סימולציה)' : ''}</span>
         <div class="bagrut-work-actions"><button type="button" class="btn btn-ghost btn-sm" data-act="bagrutWorkStep" data-step="-1" ${index <= 0 ? 'disabled' : ''}>חניך קודם</button>
         <button type="button" class="btn btn-ghost btn-sm" data-act="bagrutWorkStep" data-step="1" ${index < 0 || index === active.length - 1 ? 'disabled' : ''}>חניך הבא</button>
         ${pinButton(t)}<button type="button" class="btn btn-primary btn-sm" data-act="openProfile" data-tz="${E(t.tz)}">פתח כרטיס חניך 360°</button></div></header>
@@ -1406,7 +1403,7 @@
     const cohort = gk => ` • ${E(Config.getCohortNameForGrade(gk))}`;
     const grade = this.state.filters.grade;
     box.innerHTML = `<div class="bagrut-toolbar${this.state.tab === 'bagrut' ? '' : ' hidden'}" data-bagrut-only>
-      <div class="bagrut-title">${this.state.bagrut.targets ? '<button type="button" class="nav-back" data-act="bagrutTargets" aria-pressed="true">→ חזרה לזכאות</button>' : ''}<h1>זכאות לבגרות</h1><span class="bagrut-grade">${grade === 'all' ? 'כל השכבות' : `שכבת ${E(Util.gl(grade))}`}</span></div>
+      <div class="bagrut-title">${this.state.bagrut.targets ? '<button type="button" class="nav-back" data-act="bagrutTargets" aria-pressed="true">→ חזרה לזכאות לבגרות</button>' : this.state.bagrut.drill !== 'all' ? '<button type="button" class="nav-back" data-act="bagrutDrillBack">→ חזרה לזכאות לבגרות</button>' : ''}<h1>זכאות לבגרות</h1><span class="bagrut-grade">${grade === 'all' ? 'כל השכבות' : `שכבת ${E(Util.gl(grade))}`}</span></div>
       <div class="bagrut-controls"><span class="bagrut-subject-slot"></span>
         ${this.state.bagrut.targets ? '' : '<button type="button" class="btn btn-ghost btn-sm bagrut-tool" data-act="bagrutTargets" aria-pressed="false">יעד 30% וייצוא</button>'}
         <span class="bagrut-quality-slot"></span></div></div>
@@ -1581,7 +1578,7 @@
     const hasGrade12 = rows.some(r => r.t.gradeKey === 'יב'), fullMode = !!(hasGrade12 || st.targets) && !!sim.fullMode;
     const TT = BagrutEngine.TIER_TEXT[fullMode ? 'full' : 'adaptive'];
 
-    const targetDisabled = 'לא זמין במצב יעד 30% — לחצו על חזרה לזכאות';
+    const targetDisabled = 'לא זמין במצב יעד 30% — לחצו על חזרה לזכאות לבגרות';
     const sw = (key, label) => `<label class="flex items-center gap-2 cursor-pointer"${st.targets ? ` aria-disabled="true" title="${E(targetDisabled)}"` : ''}><input type="checkbox" class="w-4 h-4" data-chg="sim" data-key="${key}" ${sim[key] ? 'checked' : ''}${st.targets ? ` disabled aria-disabled="true" title="${E(targetDisabled)}"` : ''}>${label}</label>`;
     const modeBtn = (full, label, title, off = false) => `<button type="button" data-act="bagrutMode" data-mode="${full ? 'final' : 'adaptive'}" aria-pressed="${fullMode === full}" title="${E(title)}"${off ? ' disabled aria-disabled="true"' : ''}>${label}</button>`;
     const finalBtn = hasGrade12 || st.targets ? modeBtn(true, '🎓 מצב תעודה סופית (סוף י"ב)', 'בדיקה מחמירה לשכבת י"ב בלבד: כל השאלונים והיחידות הפנימיות נדרשים; שכבות י\' ו-י"א ממשיכות להישפט לפי תקינות צבירה')
@@ -1727,7 +1724,6 @@
   /** פס מוכנות למקצוע הנוכחי: חזרה, ממוצע שוטף, סינון מהיר, מתגים והשוואת כיתות – מחוץ לגלילת הטבלה */
   subjectReadinessKpis(d) {
     const st = this.state.bagrut, r = d.readiness, m = d.m;
-    const back = '<button type="button" class="nav-back" data-act="bagrutDrillBack">→ כל המקצועות</button>';
     const toggle = (attrs, on, label) => `<label class="flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"><input type="checkbox" class="w-4 h-4" ${attrs} ${on ? 'checked' : ''}>${label}</label>`;
     const toggles = `<div class="flex flex-wrap items-center gap-3">
       ${toggle('data-chg="sim" data-key="useCurrent"', (st.drillSim || (this.state.filters.grade === 'יב' ? finalOptions : this.state.sim)).useCurrent, 'שלב ציונים שוטפים')}
@@ -1751,7 +1747,7 @@
         <span class="block">${this.readinessBreakdown(c)} · ממוצע ${this.readinessAverage(c.avg)}</span></button>`).join('')}</div>`;
     }
     return `<div class="card px-4 py-2.5 flex flex-wrap items-center gap-x-5 gap-y-2" data-subject-kpis>
-      ${back}<span class="font-bold text-slate-800">${E((m && m.name) || 'המקצוע אינו פעיל בכללים')}</span>${chipReset}${metrics}${divider}${toggles}${classes}</div>`;
+      <span class="font-bold text-slate-800">${E((m && m.name) || 'המקצוע אינו פעיל בכללים')}</span>${chipReset}${metrics}${divider}${toggles}${classes}</div>`;
   },
 
   /** מטריצת שאלונים למקצוע בודד: ציון לכל שאלון, 🧮 נצבר (משוקלל עד כה) וציון סופי */

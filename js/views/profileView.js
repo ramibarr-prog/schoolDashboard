@@ -697,7 +697,7 @@
     st.navOrigin = {
       tab, tz, orderedTzList: list,
       subView: tab === 'groups' ? st.groupsViewMode : tab === 'sadin' ? st.sadin.view : tab === 'bagrut' ? st.bagrut.drill : '',
-      label: tab === 'sadin' && st.sadin.mode !== 'full' ? 'מוקדי חולשה' : tab === 'sadin' && st.sadin.view === 'flat' ? 'פירוט ציונים' : this.NAV_LABELS[tab] || 'מסך קודם',
+      label: tab === 'sadin' && st.sadin.mode !== 'full' ? 'מוקדי חולשה' : this.NAV_LABELS[tab] || 'מסך קודם',
       scrollTop: main ? main.scrollTop : 0, windowScrollTop: window.scrollY,
       containerScrollTop: scroller ? scroller.scrollTop : 0, masterScrollTop: tab === 'groups' && master ? master.scrollTop : 0
     };
@@ -708,6 +708,7 @@
   openProfile(tz, el) {
     const o = this.state.navOrigin;
     if (this.state.tab !== 'profile') {
+      if (!(this.state.tab === 'tracking' && this.state.tracking.origin)) this.rememberScreenFilters();
       this.state.profileSection = el && el.dataset.section === 'accommodations' ? 'accommodations' : 'overview';
       this.captureNavOrigin(tz, el);
     }

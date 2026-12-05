@@ -245,6 +245,13 @@
     const bagrutTileRows = bagrutFallback12 ? grade12Rows : m.rows;
     const sadinOn = Store.loaded.grades;
     const recentWeak = sadinOn ? OverviewView.recentWeaknessSummary.call(this, m.list) : null;
+    const formatDate = ms => {
+      const d = new Date(ms);
+      return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`;
+    };
+    const weaknessPeriod = recentWeak && recentWeak.maxDateMs != null
+      ? `בתאריכים ${formatDate(recentWeak.maxDateMs - recentWeak.windowDays * 86400000)}–${formatDate(recentWeak.maxDateMs)}`
+      : 'באירועים שדווחו';
 
     // 1. דופק היום (Hero) — מותאם דינמית להיקף הסינון הנבחר בשפה עניינית
     const homeroomCount = new Set(m.list.map(t => t.classKey).filter(Boolean)).size;
@@ -255,13 +262,13 @@
         : `${m.list.length} חניכים ב-${homeroomCount} כיתות אם`;
     const topWeakSubj = recentWeak && recentWeak.topSubjects[0];
     const pulseDetail = recentWeak && recentWeak.studentsCount > 0
-      ? `בחודשיים האחרונים: ${recentWeak.studentsCount} ${recentWeak.studentsCount === 1 ? 'חניך' : 'חניכים'} עם 2+ נכשלים${topWeakSubj ? ` · מקצוע בולט: ${topWeakSubj.subject} (${topWeakSubj.studentsCount} ${topWeakSubj.studentsCount === 1 ? 'חניך' : 'חניכים'})` : ''}`
+      ? `${weaknessPeriod}: ${recentWeak.studentsCount} ${recentWeak.studentsCount === 1 ? 'חניך' : 'חניכים'} עם 2+ נכשלים${topWeakSubj ? ` · מקצוע בולט: ${topWeakSubj.subject} (${topWeakSubj.studentsCount} ${topWeakSubj.studentsCount === 1 ? 'חניך' : 'חניכים'})` : ''}`
       : sadinOn
-        ? 'בחודשיים האחרונים לא אותרו חניכים עם 2+ נכשלים בהיקף זה.'
+        ? `${weaknessPeriod} לא אותרו חניכים עם 2+ נכשלים בהיקף זה.`
         : 'יש לטעון ציונים שוטפים להצגת דופק הכיתות בהיקף זה.';
 
     // 2. אריח זכאות לבגרות (סגירת שנה) — עקבי ב-100% עם מסך זכאות לבגרות + שאלוני ליבה חיצוניים בלבד שטרם הוגשו
-    const bagrutCardAttrs = `data-go="bagrut" data-chip="notok" data-scope="${bagrutFallback12 ? '12' : 'all'}"`;
+    const bagrutCardAttrs = `data-go="bagrut" data-chip="all" data-scope="${bagrutFallback12 ? '12' : 'all'}"`;
     const bagrutLabel = bagrutFallback12 ? 'סגירת שנה · שכבת י״ב' : 'סגירת שנה';
     const bagrutSummary = bagrutTileReady && window.BagrutView && BagrutView.eligibilitySummary
       ? BagrutView.eligibilitySummary.call(this, bagrutTileRows)
@@ -316,7 +323,7 @@
       `<li><button type="button" class="ov-hotspot is-hot" data-act="ovHotspot" data-subject="${E(s.subject)}"><span class="ov-hotspot-name">${E(s.subject)}</span><strong class="ov-hotspot-pill">${s.studentsCount} ${s.studentsCount === 1 ? 'חניך' : 'חניכים'}</strong></button></li>`
     ).join('');
     const weaknessDetail = sadinOn
-      ? 'עם 2+ נכשלים בחודשיים האחרונים'
+      ? `עם 2+ נכשלים ${weaknessPeriod}`
       : 'לא ניתן לקבוע — חסר קובץ ציונים שוטפים לשכבה';
     const weakSubjCount = recentWeak ? recentWeak.subjects.length : 0;
     const weakSubjBadge = `${weakSubjCount} ${weakSubjCount === 1 ? 'מקצוע' : 'מקצועות'}`;
@@ -369,7 +376,7 @@
             `<div class="ov-pond-box"><div class="ov-pond-head"><h4>מוקדי שיבוץ בולטים</h4><span class="ov-pond-count">${groupAnomalyBadge}</span></div><ul class="ov-task-list">${groupAnomalyList || `<li class="ov-empty-pill">${groupsOn ? 'לא נמצאו חריגות שיבוץ בסינון הנוכחי' : 'אין נתוני קבוצות זמינים'}</li>`}</ul></div>`, 'לתיקון שיבוצים')}
           ${card('data-go="sadin" data-strip="all"', 'ov-domain-weakness', 'מבט שכבתי', 'מוקדי חולשה', `${recentWeak ? recentWeak.studentsCount : 0} חניכים`,
             weaknessDetail, sadinOn,
-            `<div class="ov-pond-box"><div class="ov-pond-head"><h4>מקצועות בולטים</h4><span class="ov-pond-count">${weakSubjBadge}</span></div><ul class="ov-task-list">${hotspotList || `<li class="ov-empty-pill">${sadinOn ? 'לא אותרו חניכים עם 2+ נכשלים בחודשיים האחרונים' : 'אין נתוני ציונים שוטפים זמינים'}</li>`}</ul></div>`, 'למבט השכבתי')}
+            `<div class="ov-pond-box"><div class="ov-pond-head"><h4>מקצועות בולטים</h4><span class="ov-pond-count">${weakSubjBadge}</span></div><ul class="ov-task-list">${hotspotList || `<li class="ov-empty-pill">${sadinOn ? `לא אותרו חניכים עם 2+ נכשלים ${weaknessPeriod}` : 'אין נתוני ציונים שוטפים זמינים'}</li>`}</ul></div>`, 'למבט השכבתי')}
           ${card(bagrutCardAttrs, 'ov-domain-bagrut', bagrutLabel, 'זכאות לבגרות', bagrutValue,
             bagrutDetail, bagrutTileReady,
             `<div class="ov-pond-box"><div class="ov-pond-head"><h4>שאלונים שטרם הוגשו</h4><span class="ov-pond-count">${bagrutQuestBadge}</span></div><ul class="ov-task-list">${bagrutQuestList || `<li class="ov-empty-pill">${bagrutPondEmpty}</li>`}</ul></div>`, 'למעקב הזכאות')}

@@ -171,7 +171,7 @@ function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numer
       window.dispatchEvent(new Event('afterprint'));
     };
     AccommodationsView.printReport.call(app); window.print = print;
-    assert(printed.includes('סה"כ נבחנים זכאים: 3') && printed.includes('התאמה חדשה') && !printed.includes('מילונית לאנגלית'),
+    assert(printed.includes('סה"כ נבחנים זכאים: 3') && !printed.includes('סה"כ התאמות מוקצות') && printed.includes('התאמה חדשה') && !printed.includes('מילונית לאנגלית'),
       'Printed report missed counts, unknown category, or included empty categories');
     assert(printHtml.includes('accom-report-categories') && !printHtml.includes('data-act="openProfile"'),
       'Report print is not a clean category table');

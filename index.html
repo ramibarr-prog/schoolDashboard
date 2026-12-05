@@ -6,9 +6,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <title>לוח בקרה פדגוגי – בגרות ושיבוצים</title>
-  <link rel="icon" href="app.ico?v=20261204q" type="image/x-icon">
-  <link rel="apple-touch-icon" href="school_logo.png?v=20261204q">
-  <link id="weakness-styles" rel="stylesheet" href="css/style.css?v=20261204q">
+  <link rel="icon" href="app.ico?v=20261205c" type="image/x-icon">
+  <link rel="apple-touch-icon" href="school_logo.png?v=20261205c">
+  <link id="weakness-styles" rel="stylesheet" href="css/style.css?v=20261205c">
   <script>
     /* סמל גיבוי (נבנה בקוד) כשקובץ school_logo.png חסר, כדי שלא יוצג אייקון תמונה שבור */
     window.brandEmblem = function (color, size) {
@@ -23,8 +23,8 @@
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300;400;500;600;700&family=Gveret+Levin&display=swap&v=20261204q" rel="stylesheet">
-  <script src="https://cdn.tailwindcss.com?v=20261204q"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300;400;500;600;700&family=Gveret+Levin&display=swap&v=20261205c" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com?v=20261205c"></script>
   <script>
     /* פלטת "ירוק מרווה ואחרה": כל סולמות ה-Tailwind שבשימוש בתבניות ממופים לפלטה החמה של חדר הבקרה */
     tailwind.config = { theme: { extend: {
@@ -42,9 +42,9 @@
       }
     } } };
   </script>
-  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js?v=20261204q"></script>
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js?v=20261204q"></script>
-  <script id="googleIdentityScript" src="https://accounts.google.com/gsi/client?v=20261204q" async defer></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js?v=20261205c"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js?v=20261205c"></script>
+  <script id="googleIdentityScript" src="https://accounts.google.com/gsi/client?v=20261205c" async defer></script>
   <style>
     :root {
       --forest: #355747; --sage: #75977D; --sage-soft: #B4CBB6; --sage-tint: #EBF2EC; --cream-bg: #FAF7EF; --card-bg: #FFFFFF; --card-border: #E6ECE6; --track: #ECEFE9;
@@ -403,7 +403,7 @@
     .sg-x { cursor: pointer; font-weight: 800; }
     .sg-x:hover { background: var(--sage-soft); }
     /* ניווט חזרה אחיד ב-RTL והדגשת השורה האחרונה שנצפתה */
-    .nav-back { box-sizing: border-box; display: inline-flex; align-items: center; gap: .38rem; min-height: 2.05rem; padding: .32rem .9rem; border-radius: 10px; background: #E8F0E5; color: #355747; font-size: .84rem; font-weight: 700; line-height: 1.25; border: 1px solid #B4CBB6; cursor: pointer; white-space: nowrap; transition: background .15s, color .15s, border-color .15s; }
+    .nav-back { box-sizing: border-box; display: inline-flex; align-items: center; gap: .38rem; min-height: 2.5rem; padding: .32rem .9rem; border-radius: 10px; background: #E8F0E5; color: #355747; font-size: .84rem; font-weight: 700; line-height: 1.25; border: 1px solid #75977D; cursor: pointer; white-space: nowrap; transition: background .15s, color .15s, border-color .15s; }
     .nav-back:hover { background: var(--forest); color: #fff; border-color: var(--forest); }
     .nav-back:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
     .nav-back.hidden { display: none; }
@@ -784,13 +784,13 @@
       <div id="accommodationsBody"></div>
     </section>
     <section id="panel-profile" class="panel profile-360" role="tabpanel" aria-labelledby="tab-profile" hidden>
+      <div id="profNav">
+        <button type="button" id="profBack" class="nav-back hidden" data-act="profBack" title="חזרה למסך הקודם (Esc)"></button>
+        <span id="profPos" class="profile-360-pos" role="status" aria-live="polite"></span>
+      </div>
       <div class="card profile-360-header">
         <div class="profile-360-header-row">
           <div class="profile-360-identity">
-            <div id="profNav">
-              <button type="button" id="profBack" class="nav-back hidden" data-act="profBack" title="חזרה למסך הקודם (Esc)"></button>
-              <span id="profPos" class="profile-360-pos" role="status" aria-live="polite"></span>
-            </div>
             <div><div id="profName" class="profile-360-name">—</div><div id="profMeta" class="profile-360-meta"></div></div>
           </div>
           <div class="profile-360-actions">
@@ -836,7 +836,7 @@
       </div>
       <div id="settingsTabs" class="settings-seg" role="tablist" aria-label="תתי-לשוניות הגדרות">
         <button type="button" class="seg-tab" role="tab" data-act="settingsView" data-view="roster" aria-selected="true">נתונים וקליטה <span id="setBadgeData" class="seg-badge hidden"></span></button>
-        <button type="button" class="seg-tab" role="tab" data-act="settingsView" data-view="overrides" aria-selected="false">כיתות והתאמות ידניות <span id="setBadgeOverrides" class="seg-badge hidden"></span></button>
+        <button type="button" class="seg-tab" role="tab" data-act="settingsView" data-view="overrides" aria-selected="false">כיתות ושיבוצים ידניים <span id="setBadgeOverrides" class="seg-badge hidden"></span></button>
         <button type="button" class="seg-tab" role="tab" data-act="settingsView" data-view="rules" aria-selected="false">חוקי בגרות <span id="setBadgeRules" class="seg-badge hidden"></span></button>
         <button type="button" class="seg-tab" role="tab" data-act="settingsView" data-view="system" aria-selected="false">ענן וגיבוי</button>
       </div>
@@ -879,7 +879,7 @@
 
       <div data-settings-pane="overrides" class="space-y-4" hidden>
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div id="overridesModeTabs" class="settings-seg" role="tablist" aria-label="תצוגת כיתות והתאמות ידניות">
+          <div id="overridesModeTabs" class="settings-seg" role="tablist" aria-label="תצוגת כיתות ושיבוצים ידניים">
             <button type="button" class="seg-tab" role="tab" data-act="ovMode" data-mode="organize" aria-selected="true">ארגון כיתות אם</button>
             <button type="button" class="seg-tab" role="tab" data-act="ovMode" data-mode="log" aria-selected="false">יומן התאמות <span id="ovLogBadge" class="seg-badge hidden"></span></button>
           </div>
@@ -891,22 +891,22 @@
           <section id="ovTableCard" class="card p-4 space-y-3 xl:col-span-8">
             <div id="ovTableSection" tabindex="-1" class="space-y-3">
               <div class="flex flex-wrap items-center gap-2">
-                <input id="ovTableSearch" class="inp flex-1" placeholder="חיפוש חניך בשם, ת.ז או הערה" aria-label="חיפוש דריסות">
-                <select id="ovTableFilter" class="inp" aria-label="סינון דריסות">
+                <input id="ovTableSearch" class="inp flex-1" placeholder="חיפוש חניך בשם, ת.ז או הערה" aria-label="חיפוש שינויים ידניים">
+                <select id="ovTableFilter" class="inp" aria-label="סינון שינויים ידניים">
                   <option value="all">הכול</option>
                   <option value="placement">שינוי שכבה או כיתה</option>
                   <option value="track">שינוי מסלול</option>
                   <option value="hidden">מוסתרים או עזבו</option>
                   <option value="added">נוספו ידנית</option>
                 </select>
-                <button type="button" class="btn btn-primary" id="ovNewBtn">+ דריסה חדשה</button>
+                <button type="button" class="btn btn-primary" id="ovNewBtn">+ שינוי ידני חדש</button>
                 <details class="sd-kebab">
-                  <summary class="btn btn-ghost btn-sm" aria-label="פעולות דריסות">⋯</summary>
+                  <summary class="btn btn-ghost btn-sm" aria-label="פעולות שינויים ידניים">⋯</summary>
                   <div class="sd-kebab-menu"><button type="button" id="ovClearAll" class="btn btn-danger btn-sm w-full" data-act="ovClearAll"></button></div>
                 </details>
               </div>
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <h3 class="font-semibold">דריסות פעילות <span id="ovCount" class="text-slate-600 font-normal"></span></h3>
+                <h3 class="font-semibold">שינויים ידניים פעילים <span id="ovCount" class="text-slate-600 font-normal"></span></h3>
                 <span class="text-xs text-slate-500">ממוינות לפי תאריך עדכון</span>
               </div>
               <p id="ovExceptionsHint" class="text-xs text-slate-500"></p>
@@ -916,11 +916,11 @@
           </section>
           <aside id="ovSidePanel" class="card p-4 space-y-3 xl:col-span-4">
             <div class="text-xs text-slate-500">חלונית צד</div>
-            <h3 id="ovFormTitle" class="font-semibold">דריסה חדשה</h3>
+            <h3 id="ovFormTitle" class="font-semibold">שינוי ידני חדש</h3>
             <form id="ovForm" class="space-y-3 text-sm" autocomplete="off">
               <div class="relative flex flex-col gap-1" id="ovSearchWrap">
                 <label for="overrideTraineeSearch">חניך (חיפוש לפי שם או ת.ז)</label>
-                <input id="overrideTraineeSearch" class="inp" placeholder="התחילו להקליד שם או ת.ז" aria-label="בחירת חניך לדריסה" aria-controls="ovResults" aria-expanded="false" autocomplete="off">
+                <input id="overrideTraineeSearch" class="inp" placeholder="התחילו להקליד שם או ת.ז" aria-label="בחירת חניך לשינוי ידני" aria-controls="ovResults" aria-expanded="false" autocomplete="off">
                 <div id="ovResults" class="hidden absolute top-full inset-x-0 max-h-60 overflow-y-auto bg-white border border-slate-300 rounded-lg shadow-xl z-50" aria-label="תוצאות חיפוש חניכים"></div>
               </div>
               <div id="ovInfo" class="text-xs text-slate-600" role="status">בחרו חניך כדי לראות את השיוך המקורי בקובץ.</div>
@@ -938,7 +938,7 @@
               <label id="ovNameWrap" class="flex flex-col gap-1 hidden">שם החניך (לחניך שאינו במצבת)
                 <input id="ovName" class="inp" maxlength="80"></label>
               <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" id="ovHidden" class="w-4 h-4">הסתר חניך מהמערכת (עזב / לא פעיל)</label>
-              <div class="flex gap-2"><button type="button" class="btn btn-primary flex-1" data-act="ovSave">שמור דריסה</button><button type="button" class="btn btn-ghost" id="ovClosePanel">סגירה</button></div>
+              <div class="flex gap-2"><button type="button" class="btn btn-primary flex-1" data-act="ovSave">שמור שינוי ידני</button><button type="button" class="btn btn-ghost" id="ovClosePanel">סגירה</button></div>
             </form>
           </aside>
         </div>
@@ -1172,33 +1172,33 @@
     })();
   </script>
 
-  <script src="js/config.js?v=20261204q"></script>
-  <script src="js/syncMerge.js?v=20261204q"></script>
-  <script src="js/tracking.js?v=20261204q"></script>
-  <script src="js/storage.js?v=20261204q"></script>
-  <script src="js/accommodations.js?v=20261204q"></script>
-  <script src="js/parser.js?v=20261204q"></script>
-  <script src="js/bagrutFacts.js?v=20261204q"></script>
-  <script src="js/bagrutPolicies.js?v=20261204q"></script>
-  <script src="js/bagrutEngine.js?v=20261204q"></script>
-  <script src="js/bagrutAdvisor.js?v=20261204q"></script>
-  <script src="js/groupAnalyzer.js?v=20261204q"></script>
-  <script src="js/signalEngine.js?v=20261204q"></script>
-  <script src="js/ui.js?v=20261204q"></script>
-  <script src="js/views/overviewView.js?v=20261204q"></script>
-  <script src="js/views/profileView.js?v=20261204q"></script>
-  <script src="js/views/accommodationsView.js?v=20261204q"></script>
-  <script src="js/views/groupsView.js?v=20261204q"></script>
-  <script src="js/views/groupDeskView.js?v=20261204q"></script>
-  <script src="js/views/sadinView.js?v=20261204q"></script>
-  <script src="js/views/trackingView.js?v=20261204q"></script>
-  <script src="js/views/bagrutView.js?v=20261204q"></script>
-  <script src="js/views/rulesView.js?v=20261204q"></script>
-  <script src="js/importQuarantine.js?v=20261204q"></script>
-  <script src="js/aiPrivacy.js?v=20261204q"></script>
-  <script src="js/views/aiPrivacyView.js?v=20261204q"></script>
-  <script src="js/aiContext.js?v=20261204q"></script>
-  <script src="js/views/aiAssistantView.js?v=20261204q"></script>
-  <script src="js/app.js?v=20261204q"></script>
+  <script src="js/config.js?v=20261205c"></script>
+  <script src="js/syncMerge.js?v=20261205c"></script>
+  <script src="js/tracking.js?v=20261205c"></script>
+  <script src="js/storage.js?v=20261205c"></script>
+  <script src="js/accommodations.js?v=20261205c"></script>
+  <script src="js/parser.js?v=20261205c"></script>
+  <script src="js/bagrutFacts.js?v=20261205c"></script>
+  <script src="js/bagrutPolicies.js?v=20261205c"></script>
+  <script src="js/bagrutEngine.js?v=20261205c"></script>
+  <script src="js/bagrutAdvisor.js?v=20261205c"></script>
+  <script src="js/groupAnalyzer.js?v=20261205c"></script>
+  <script src="js/signalEngine.js?v=20261205c"></script>
+  <script src="js/ui.js?v=20261205c"></script>
+  <script src="js/views/overviewView.js?v=20261205c"></script>
+  <script src="js/views/profileView.js?v=20261205c"></script>
+  <script src="js/views/accommodationsView.js?v=20261205c"></script>
+  <script src="js/views/groupsView.js?v=20261205c"></script>
+  <script src="js/views/groupDeskView.js?v=20261205c"></script>
+  <script src="js/views/sadinView.js?v=20261205c"></script>
+  <script src="js/views/trackingView.js?v=20261205c"></script>
+  <script src="js/views/bagrutView.js?v=20261205c"></script>
+  <script src="js/views/rulesView.js?v=20261205c"></script>
+  <script src="js/importQuarantine.js?v=20261205c"></script>
+  <script src="js/aiPrivacy.js?v=20261205c"></script>
+  <script src="js/views/aiPrivacyView.js?v=20261205c"></script>
+  <script src="js/aiContext.js?v=20261205c"></script>
+  <script src="js/views/aiAssistantView.js?v=20261205c"></script>
+  <script src="js/app.js?v=20261205c"></script>
 </body>
 </html>

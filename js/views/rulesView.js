@@ -321,8 +321,8 @@
     const overrides = Object.keys(Config.getRosterOverrides()).length;
     const ghostCount = Config.activeGhostClasses().length;
     const totalChanges = overrides + ghostCount;
-    badge('setBadgeOverrides', totalChanges, `${overrides} דריסות שיוך${ghostCount ? ` · ${ghostCount} כיתות רפאים` : ''}`);
-    badge('ovLogBadge', overrides, `${overrides} דריסות שיוך פעילות`);
+    badge('setBadgeOverrides', totalChanges, `${overrides} שינויי שיוך ידניים${ghostCount ? ` · ${ghostCount} כיתות רפאים` : ''}`);
+    badge('ovLogBadge', overrides, `${overrides} שינויי שיוך ידניים פעילים`);
     const unmapped = this.unrecognizedCodes().length;
     badge('setBadgeRules', unmapped, `${unmapped} שאלונים שטרם שויכו`);
     RulesView.renderDataStatus.call(this);
@@ -433,7 +433,7 @@
     const deleteRoster = $('deleteRosterBtn');
     if (deleteRoster) deleteRoster.disabled = !Config.getRosterEntry();
 
-    setText('configSummary', `${Object.keys(Config.data.traineeExceptions).length} רשומות חריג/מסלול שמורות · ${Object.keys(Config.getRosterOverrides()).length} דריסות שיוך`);
+    setText('configSummary', `${Object.keys(Config.data.traineeExceptions).length} רשומות חריג/מסלול שמורות · ${Object.keys(Config.getRosterOverrides()).length} שינויי שיוך ידניים`);
     RulesView.renderHomeroomWorkspace.call(this);
     this.renderRosterOverrides();
     this.renderDataTools();
@@ -464,7 +464,7 @@
       ? `${names.length} חניכים מ-"${latest.fileName}" אינם במצבת ולא יוצגו בלוח: ${names.slice(0, 4).join(', ')}${names.length > 4 ? ` +${names.length - 4} נוספים` : ''}`
       : `${unmatched.length} חניכים מקבצי הקבוצות/ציונים אינם במצבת ולא יוצגו בחישובים`;
     host.innerHTML = `<span>${E(message)}</span><div class="sd-outside-actions">
-      <button type="button" class="btn btn-primary btn-sm" data-act="openHomeroomOrganize" data-bank-filter="ghosts">לשיוך ב"כיתות והתאמות ידניות" ←</button>
+      <button type="button" class="btn btn-primary btn-sm" data-act="openHomeroomOrganize" data-bank-filter="ghosts">לשיוך ב"כיתות ושיבוצים ידניים" ←</button>
       ${items.length ? '<button type="button" class="sd-outside-link" data-act="openQuarantine">לפירוט ההסגר</button>' : ''}
     </div>`;
   },
@@ -669,7 +669,7 @@
     const track = $('ovTrack');
     if (track && track.options.length < 2) track.innerHTML += Config.TRACKS.map(t => `<option value="${E(t)}">${E(t)}</option>`).join('');
     const exceptions = Object.keys(Config.data.traineeExceptions).length;
-    setText('ovExceptionsHint', `כאן מנוהלות דריסות שיוך, כיתה, מסלול והסתרת חניכים. חריגי בגרות אישיים נערכים בכרטיס החניך${exceptions ? ` (${exceptions} רשומות חריג)` : ''}.`);
+    setText('ovExceptionsHint', `כאן מנוהלים שינויים ידניים בשיוך, בכיתה, במסלול ובהסתרת חניכים. חריגי בגרות אישיים נערכים בכרטיס החניך${exceptions ? ` (${exceptions} רשומות חריג)` : ''}.`);
     setVal('ovTableSearch', this.state.ovSearch || '');
     setVal('ovTableFilter', this.state.ovFilter || 'all');
     RulesView.setOvPanelOpen.call(this, this.state.ovDrawerOpen !== false);
@@ -694,7 +694,7 @@
     const rawIds = new Set((entry ? entry.data : []).filter(r => !Util.isJunior(r.grade)).map(r => r.tz));
     const ovs = Object.values(Config.getRosterOverrides()).sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
     setText('ovCount', `(${ovs.length})`);
-    setText('ovClearAll', `🧹 בטל את כל הדריסות (${ovs.length})`);
+    setText('ovClearAll', `🧹 בטל את כל השינויים הידניים (${ovs.length})`);
     const clear = $('ovClearAll');
     if (clear) clear.disabled = !ovs.length;
     const q = Util.norm(this.state.ovSearch || '').toLocaleLowerCase();
@@ -721,13 +721,13 @@
       const status = o.hidden ? 'עזב / מוסתר' : track;
       return `<tr><td class="text-right"><button type="button" class="sd-ov-edit" data-ov-edit="${E(o.tz)}"><strong>${E(name)}</strong><span class="block font-mono text-xs" dir="ltr">${E(o.tz)}</span></button></td>
         <td class="text-right">${placement}</td><td class="text-right"><span class="sd-ov-badge ${tone}">${E(status)}</span></td>
-        <td class="text-right">${E(o.note || '—')}</td><td class="text-right"><button type="button" class="btn btn-ghost btn-sm" data-act="ovRemove" data-tz="${E(o.tz)}">בטל דריסה</button></td></tr>`;
+        <td class="text-right">${E(o.note || '—')}</td><td class="text-right"><button type="button" class="btn btn-ghost btn-sm" data-act="ovRemove" data-tz="${E(o.tz)}">בטל שינוי ידני</button></td></tr>`;
     }).join('');
     setHtml('ovTable', `<table class="grid w-full"><thead><tr><th class="text-right">חניך</th><th class="text-right">שיוך מקורי ← שיוך חדש</th><th class="text-right">מסלול</th><th class="text-right">הערה</th><th class="text-right">פעולה</th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="5" class="text-center text-slate-400 py-6">אין דריסות להצגה</td></tr>'}</tbody></table>`);
+      <tbody>${rows || '<tr><td colspan="5" class="text-center text-slate-400 py-6">אין שינויים ידניים להצגה</td></tr>'}</tbody></table>`);
     setHtml('ovTableFooter', `<span>מציג ${shown.length} מתוך ${ovs.length}${q || filter !== 'all' ? ` · ${matches.length} תוצאות תואמות` : ''}</span>
       ${limited ? `<button type="button" class="btn btn-ghost btn-sm" data-ov-show-all>${this.state.ovShowAll ? 'צמצום' : 'הצגת כולן'}</button>` : ''}
-      <span>בטל את כל הדריסות נמצא רק בתפריט ⋯ ומבקש אישור</span>`);
+      <span>ביטול כל השינויים הידניים נמצא רק בתפריט ⋯ ומבקש אישור</span>`);
   },
 
   /** בחירת חניך בטופס: מציג את השיוך המקורי ומטעין דריסה קיימת */
@@ -737,7 +737,7 @@
     const c = (this._ovCands || []).find(x => x.tz === tz);
     this.ovTz = c ? tz : '';
     const o = c && Config.getRosterOverrides()[tz];
-    setText('ovFormTitle', !c ? 'דריסה חדשה' : o ? 'עריכת דריסה' : 'דריסה לחניך נבחר');
+    setText('ovFormTitle', !c ? 'שינוי ידני חדש' : o ? 'עריכת שינוי ידני' : 'שינוי ידני לחניך נבחר');
     const info = $('ovInfo'), nameWrap = $('ovNameWrap');
     ['rounded-lg', 'border', 'border-indigo-300', 'bg-indigo-50', 'text-indigo-900', 'px-3', 'py-2', 'font-semibold'].forEach(cls => info.classList.toggle(cls, !!c));
     if (nameWrap) nameWrap.classList.add('hidden');
@@ -786,7 +786,7 @@
     this.openModal(`
       <div class="flex items-center justify-between gap-2 mb-1"><h3 class="text-lg font-semibold">כיתה <bdi dir="rtl">${E(Config.classFullLabel(classKey))}</bdi> · ${members.length} חניכים</h3>
         <button type="button" class="btn btn-sm bg-slate-100 text-slate-800 hover:bg-indigo-100" data-act="closeModal">סגירה</button></div>
-      <p class="text-xs text-slate-500 mb-3">שינוי כיתה או מסלול נשמר מיד כדריסה (קובץ המצבת אינו משתנה)       וניתן לביטול בטבלת הדריסות.</p>
+      <p class="text-xs text-slate-500 mb-3">שינוי כיתה או מסלול נשמר מיד כשינוי ידני (קובץ המצבת אינו משתנה) וניתן לביטול בטבלת השינויים הידניים.</p>
       <div class="max-h-[60vh] overflow-auto rounded-lg"><table class="grid flat-tbl w-full"><thead><tr><th class="tz-col">ת.ז</th><th>שם חניך</th><th>מסלול</th><th>כיתת אם</th></tr></thead><tbody>${rows}</tbody></table></div>`, true);
     const dialog = document.querySelector('#modal-root [role="dialog"]');
     if (dialog) dialog.classList.add('flat-modal');
@@ -1900,27 +1900,27 @@
       grade: $('ovGrade').value, homeroom: home, track: $('ovTrack').value,
       hidden: $('ovHidden').checked, note: $('ovNote').value, name: $('ovName').value
     });
-    if (res.ok === false) return this.toast(res.error || 'שמירת הדריסה נכשלה', 'error');
+    if (res.ok === false) return this.toast(res.error || 'שמירת השינוי הידני נכשלה', 'error');
     ['overrideTraineeSearch', 'ovGrade', 'ovHomeroom', 'ovOtherHomeroom', 'ovTrack', 'ovNote', 'ovName'].forEach(id => setVal(id, ''));
     $('ovOtherHomeroom').classList.add('hidden');
     setChecked('ovHidden', false);
     this.ovTz = '';
-    this.toast(res.removed ? 'הדריסה זהה לשיוך שבקובץ ולכן לא נשמרה' : 'הדריסה נשמרה והופעלה בכל הפאנלים', res.removed ? 'info' : 'ok');
+    this.toast(res.removed ? 'השינוי הידני זהה לשיוך שבקובץ ולכן לא נשמר' : 'השינוי הידני נשמר והופעל בכל המסכים', res.removed ? 'info' : 'ok');
     this.afterDataChange();
   },
   classRoster(el) { this.openClassRoster(el.dataset.class); },
   ovRemove(el) {
     const res = Config.removeRosterOverride(el.dataset.tz);
-    if (res.ok === false) return this.toast(res.error || 'ביטול הדריסה נכשל', 'error');
-    this.toast('הדריסה בוטלה – חזר השיוך שבקובץ', 'ok');
+    if (res.ok === false) return this.toast(res.error || 'ביטול השינוי הידני נכשל', 'error');
+    this.toast('השינוי הידני בוטל – חזר השיוך שבקובץ', 'ok');
     this.afterDataChange();
   },
   ovClearAll() {
     const count = Object.keys(Config.getRosterOverrides()).length;
-    if (!count || !this.confirmAction(`לבטל את כל ${count} דריסות השיוך הפעילות?`)) return;
+    if (!count || !this.confirmAction(`לבטל את כל ${count} שינויי השיוך הידניים הפעילים?`)) return;
     const res = Config.clearRosterOverrides();
-    if (res.ok === false) return this.toast(res.error || 'ביטול הדריסות נכשל', 'error');
-    this.toast('כל הדריסות בוטלו – חזרו השיוכים שבקובץ', 'ok');
+    if (res.ok === false) return this.toast(res.error || 'ביטול השינויים הידניים נכשל', 'error');
+    this.toast('כל השינויים הידניים בוטלו – חזרו השיוכים שבקובץ', 'ok');
     this.afterDataChange();
   },
   rulesTab(el) { this.state.rulesTab = el.dataset.sub; this.renderRulesDrawer(); },
@@ -2205,7 +2205,7 @@
       }
     });
     on('btnResetConfig', 'click', () => {
-      if (!this.confirmAction('האיפוס ימחק את כל כללי הזכאות, החריגים, הכינויים, פרופילי המיפוי ודריסות שיוך (rosterOverrides). המצבת תישאר. המחיקות יסונכרנו גם לענן אם הוגדר וישפיעו על כל הצוות. להמשיך?')) return;
+      if (!this.confirmAction('האיפוס ימחק את כל כללי הזכאות, החריגים, הכינויים, פרופילי המיפוי ושינויי השיוך הידניים. המצבת תישאר. המחיקות יסונכרנו גם לענן אם הוגדר וישפיעו על כל הצוות. להמשיך?')) return;
       const res = Config.reset({ silent: true });
       if (res && res.ok === false) return this.toast(res.error, 'error');
       this.afterDataChange();

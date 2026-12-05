@@ -1,3 +1,8 @@
+/*
+ * הסדין אינו מסך עצמאי בתפריט הראשי: הוא נפתח כפאנל ממוקדי חולשה,
+ * ורכיביו משולבים במעקב ורמזור. אין למחוק את ה-ID-ים ההיסטוריים
+ * שב-index.html, המשמשים עדיין את בדיקות הרגרסיה.
+ */
 (function () {
   'use strict';
   const E = Util.esc;
@@ -589,7 +594,7 @@
       const concernScore = failRate * 1.4 + (c.gradedStudents ? (c.missedCount / c.gradedStudents) * 18 : 0) + Math.max(0, -(deltaFromCohort || 0)) * 1.2;
       const isCalm = c.failedEvals === 0 && c.missedCount === 0 && (deltaFromCohort == null || deltaFromCohort >= -3);
       let patternText = 'כיתה יציבה — ללא ציונים נכשלים או החמצות מאומתות בנתונים הזמינים.';
-      if (c.gradedStudents === 0) patternText = 'טרם דווחו ציונים שוטפים לחניכי הכיתה.';
+      if (avg == null) patternText = `טרם דווחו ציונים שוטפים לחניכי הכיתה.${c.missedCount ? ` נרשמו ${c.missedCount} החמצות מאומתות.` : ''}`;
       else if (c.failedEvals > 0 && c.missedCount >= c.failedEvals) patternText = `שילוב של ציונים נכשלים (${failPct}% מציוני המקצועות) וצבירת החמצות הערכה (${c.missedCount}).`;
       else if (c.failedEvals > 0) patternText = `מוקד קושי לימודי — ${failPct}% מציוני המקצועות בכיתה נכשלים (${c.studentsWithFail} חניכים עם נכשל)${c.missedCount ? ` · ${c.missedCount} החמצות` : ''}.`;
       else if (c.missedCount > 0) patternText = `מוקד היעדרות מהערכות — ${c.missedCount} החמצות מאומתות ללא ממוצעים נכשלים.`;
@@ -770,6 +775,8 @@
       this.state.filters.grade = prev.grade;
       this.state.filters.cls = prev.cls;
       this.state.filters.track = prev.track;
+      this.state.filters.q = prev.q;
+      this.state.selectedSearchTz = prev.selectedSearchTz;
       Object.assign(this.state.sadin, {
         mode: 'early', strip: 'all', subject: 'all', teacher: 'all', groupId: '', columnFilters: {}, averageFilter: 'all',
         weakLens: prev.weakLens || 'classes',
@@ -965,6 +972,7 @@
   openWeaknessSheet(el) {
     this._weaknessBackState = {
       grade: this.state.filters.grade, cls: this.state.filters.cls, track: this.state.filters.track,
+      q: this.state.filters.q, selectedSearchTz: this.state.selectedSearchTz,
       subject: 'all', teacher: 'all',
       weakLens: this.state.sadin.weakLens || 'classes',
       weakClassKey: this.state.sadin.weakClassKey || '',
@@ -1280,6 +1288,8 @@
     const anchor = $('sadin-summary') || $('sadin-table');
     if (stickyHost && early) {
       if (modeBox.parentElement !== stickyHost) stickyHost.appendChild(modeBox);
+    } else if (panel && $('localControls') && $('localControls').parentElement === panel) {
+      panel.insertBefore(modeBox, $('localControls'));
     } else if (modeBox.parentElement !== anchor.parentElement) {
       anchor.insertAdjacentElement('beforebegin', modeBox);
     }
@@ -1317,7 +1327,7 @@
           <div class="weak-lenses">
             ${lensBtn('classes', 'כיתות אם', 'איזו כיתה נחלשת')}
             ${lensBtn('subjects', 'מקצועות וקבוצות', 'השוואת קבוצות ומורים')}
-            ${lensBtn('students', 'חניכי קצה', 'איתור חניכים שקופים')}
+            ${lensBtn('students', 'חניכים למעקב', 'ציונים נמוכים והחמצות')}
           </div>
         </div>`
       : `<button type="button" class="nav-back" data-act="sadinMode" data-mode="early" data-back-weakness="1">→ חזרה למוקדי חולשה</button>`;
@@ -1460,7 +1470,7 @@
       const tone = classTier(c);
       const pulseBits = [
         `${c.total} חניכים`,
-        c.failPct ? `${c.failPct}% נכשלים` : 'יציבה',
+        c.avg == null ? 'טרם דווחו ציונים' : c.failPct ? `${c.failPct}% נכשלים` : 'יציבה',
         c.missedCount ? `${c.missedCount} החמצות` : ''
       ].filter(Boolean).join(' · ');
       return `<button type="button" class="weak-home-pebble weak-pebble ${tone}${active ? ' is-selected' : ''}" data-act="weakPickClass" data-class="${E(c.key)}" aria-pressed="${String(active)}">
@@ -1538,7 +1548,7 @@
       <p class="weak-home-pattern ${selected.isCalm ? 'is-calm' : 'is-alert'}">${E(selected.patternText)}</p>
       <div class="weak-impact-wrap">
         <h3 class="weak-sec-title">${hurtSubs.length ? 'מקצועות במיקוד' : 'מצב המקצועות בכיתה'}</h3>
-        ${hurtSubs.length ? `<div class="weak-impact-list">${focusStrips}</div>` : '<p class="weak-calm-banner">כל המקצועות המרכזיים בכיתה יציבים וללא נכשלים.</p>'}
+        ${hurtSubs.length ? `<div class="weak-impact-list">${focusStrips}</div>` : selected.avg == null ? '<p class="weak-calm-banner">טרם דווחו ציונים</p>' : '<p class="weak-calm-banner">כל המקצועות המרכזיים בכיתה יציבים וללא נכשלים.</p>'}
         ${okPills}
         ${selected.omittedSubjectsCount ? `<p class="weak-omitted-note">הושמטו ${selected.omittedSubjectsCount} מקצועות בחירה עם נוכחות זעירה בכיתה כדי למנוע רעש.</p>` : ''}
       </div>
@@ -1822,16 +1832,16 @@
         return 'ללא נכשלים או החמצות בשוטף — תמונת מצב תקינה.';
       }
       if (s.fails > 0 && s.missedCount > 0 && s.distinctFailTeachers >= 2) {
-        return `צבירה שקטה אצל ${s.distinctFailTeachers} מורים לצד החמצות — כדאי ליזום שיחה אישית ועיטוף.`;
+        return `צבירת ציונים נמוכים אצל ${s.distinctFailTeachers} מורים לצד החמצות — כדאי ליזום שיחה אישית ועיטוף.`;
       }
       if (s.distinctFailTeachers >= 2) {
-        return `צבירה שקטה אצל ${s.distinctFailTeachers} מורים — כדאי ליזום שיחה אישית ועיטוף.`;
+        return `צבירת ציונים נמוכים אצל ${s.distinctFailTeachers} מורים — כדאי ליזום שיחה אישית ועיטוף.`;
       }
       if (s.fails > 0 && s.missedCount > 0) {
         return 'שילוב של קושי לימודי והחמצות — כדאי לבנות תוכנית ליווי אישית ועוטפת.';
       }
       if (s.fails === 0 && s.missedCount > 0) {
-        return 'צבירת החמצות שקטה — כדאי לברר חסמים, נוכחות והגשה.';
+        return 'צבירת החמצות — כדאי לברר חסמים, נוכחות והגשה.';
       }
       if (s.fails >= 2) {
         return `קושי ב־${s.fails} מקצועות במקביל — כדאי לתאם עיטוף מערכתי מול המחנך.`;
@@ -1905,13 +1915,13 @@
       </div>
       <p class="weak-risk-caption" role="status" aria-live="polite">${E(captionText)}</p>
       <div class="weak-radar-bar">
-        <span class="weak-muted">מאותרים <strong>${allEdge.length}</strong> חניכי קצה${incompleteGroups && activeRules.minMissed > 0 ? ' · החמצות דורשות קובץ קבוצות' : ''}</span>
-        <div class="flex flex-wrap gap-1.5" role="group" aria-label="סינון חניכי קצה">${pills}</div>
+        <span class="weak-muted">מאותרים <strong>${allEdge.length}</strong> חניכים למעקב${incompleteGroups && activeRules.minMissed > 0 ? ' · החמצות דורשות קובץ קבוצות' : ''}</span>
+        <div class="flex flex-wrap gap-1.5" role="group" aria-label="סינון חניכים למעקב">${pills}</div>
       </div>
       ${shown.length
         ? `<div class="weak-care-layout">
             <div class="weak-care-main">
-              <section class="weak-care-field" aria-label="שכבות עיטוף חניכי קצה">${careLayersHtml}</section>
+              <section class="weak-care-field" aria-label="קבוצות חניכים למעקב">${careLayersHtml}</section>
               ${noGradesHtml}
             </div>
             ${spotlightHtml}

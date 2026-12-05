@@ -15,6 +15,7 @@ const setVal = (id, v) => { const el = $(id); if (el) el.value = v; };
 const on = (id, ev, fn) => { const el = $(id); if (el) el.addEventListener(ev, fn); };
 
 const TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'tracking', 'sadin', 'profile', 'settings', 'aiPrivacy', 'accommodations'];
+const SCREEN_FILTER_KEYS = ['overview', 'bagrut', 'groups', 'groupDesk', 'tracking', 'sheet', 'weakness', 'settings', 'aiPrivacy', 'accommodations'];
 /* לשוניות שתוכנן תלוי בסינון הגלובלי ובהערכות הזכאות */
 const FILTERED_TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'tracking', 'sadin', 'profile', 'accommodations'];
 const BAGRUT_CORE = [['hebrew', 'עברית'], ['history', 'היסטוריה'], ['civics', 'אזרחות'], ['tanach', 'תנ"ך'], ['literature', 'ספרות'], ['english', 'אנגלית'], ['math', 'מתמטיקה']];
@@ -530,7 +531,8 @@ const App = {
     this.state.tab = name;
     const controls = $('localControls'), panel = $(`panel-${name}`);
     if (controls && panel) {
-      panel.insertBefore(controls, panel.firstChild);
+      const backBar = name === 'profile' ? $('profNav') : name === 'sadin' && this.state.sadin.mode === 'full' ? $('sadin-mode') : null;
+      panel.insertBefore(controls, backBar && backBar.parentElement === panel ? backBar.nextSibling : panel.firstChild);
       controls.classList.toggle('hidden', !['groups', 'bagrut', 'sadin', 'profile'].includes(name));
     }
     const searchWrap = $('searchWrap');
@@ -769,25 +771,34 @@ const App = {
   rememberScreenFilters() {
     const current = this.screenKey();
     if (!this._screenFilters) this._screenFilters = {};
-    if (['overview', 'groups', 'bagrut', 'sheet', 'weakness'].includes(current)) {
+    if (SCREEN_FILTER_KEYS.includes(current)) {
       this._screenFilters[current] = {
         filters: { ...this.state.filters }, selectedSearchTz: this.state.selectedSearchTz,
         subject: this.state.sadin.subject, teacher: this.state.sadin.teacher, strip: this.state.sadin.strip,
         groupId: this.state.sadin.groupId || '', columnFilters: JSON.parse(JSON.stringify(this.state.sadin.columnFilters || {})),
-        averageFilter: this.state.sadin.averageFilter || 'all'
+        averageFilter: this.state.sadin.averageFilter || 'all',
+        ...(current === 'tracking' ? { tracking: {
+          query: this.state.tracking.query, status: this.state.tracking.status, sort: this.state.tracking.sort,
+          sortDir: this.state.tracking.sortDir, sheet: this.state.tracking.sheet,
+          columnOrder: [...this.state.tracking.columnOrder], focusSubject: this.state.tracking.focusSubject
+        } } : {})
       };
     }
   },
 
-  switchScreenFilters(key) {
-    if (this.screenKey() === key) return;
-    this.rememberScreenFilters();
-    const saved = this._screenFilters[key];
+  switchScreenFilters(key, discardCurrent = false) {
+    if (this.screenKey() === key && !discardCurrent) return;
+    if (!discardCurrent) this.rememberScreenFilters();
+    const saved = this._screenFilters && this._screenFilters[key];
     this.state.filters = saved ? { ...saved.filters } : { grade: key === 'bagrut' ? 'יב' : 'all', cls: 'all', track: 'all', q: '' };
     this.state.selectedSearchTz = saved ? saved.selectedSearchTz : null;
     if (key === 'sheet' || key === 'weakness') {
       Object.assign(this.state.sadin, { subject: saved ? saved.subject : 'all', teacher: saved ? saved.teacher : 'all', strip: saved ? saved.strip : 'all',
         groupId: saved ? saved.groupId || '' : '', columnFilters: saved ? saved.columnFilters || {} : {}, averageFilter: saved ? saved.averageFilter || 'all' : 'all' });
+    }
+    if (key === 'tracking') {
+      Object.assign(this.state.tracking, saved && saved.tracking ? saved.tracking :
+        { query: '', status: 'all', sort: 'class', sortDir: 'asc', sheet: false, columnOrder: [...(this._trackingSavedColumns || [])], focusSubject: '' });
     }
     this.state.bagrutScope = this.scopeOfGrade(this.state.filters.grade);
     this.state.bagrutScopeSet = true;
@@ -882,7 +893,7 @@ const App = {
     if (!o || !(o.grade || o.homeroom || o.track)) return '';
     const current = `${Config.classLabel(r.homeroom)} · שכבה ${Util.gl(r.grade)} · מסלול ${Config.trackFor(r.tz, r.track, r.homeroom)}`;
     const original = r.added ? 'לא במצבת' : `${Config.classLabel(r.rawHomeroom)} · שכבה ${Util.gl(r.rawGrade)} · מסלול ${r.rawTrack}`;
-    return ` <span class="badge badge-exc whitespace-nowrap" title="${E(`שיוך דורס ידנית: ${current} (בקובץ המצבת המקורי: ${original})`)}">🔀 דריסה</span>`;
+    return ` <span class="badge badge-exc whitespace-nowrap" title="${E(`שיוך ששונה ידנית: ${current} (בקובץ המצבת המקורי: ${original})`)}">🔀 שינוי ידני</span>`;
   },
 
   freshBarHtml(key) {
@@ -1069,7 +1080,7 @@ const App = {
     const warnings = this.batchOverlapWarnings(active);
     if (active.filter(item => item.type === 'roster').length > 1)
       warnings.push('יש כמה קובצי מצבת: בהחלפה מלאה, מצבת מאוחרת תחליף מצבת קודמת.');
-    if (warnings.length && !this.confirmAction(`קבצים באצווה עלולים לדרוס נתונים קודמים:\n${warnings.join('\n')}\n\nלהמשיך?`)) return;
+    if (warnings.length && !this.confirmAction(`קבצים באצווה עלולים להחליף נתונים קודמים:\n${warnings.join('\n')}\n\nלהמשיך?`)) return;
     this.busy = true;
     this._batchRunning = true;
     this._batchFinished = false;
@@ -1149,7 +1160,7 @@ const App = {
         <tbody>${diff.grades.map(g => `<tr><td>${E(Util.gl(g.grade))}</td><td>${g.current}</td><td>${g.incoming}</td></tr>`).join('')}</tbody></table>
       <p class="text-sm mb-3">בהחלפה מלאה: ${diff.added} חניכים יתווספו, ${diff.removed} יוסרו, ${diff.changed} יעברו כיתה או שכבה.</p>
       ${diff.missingGrades.length ? `<p class="fresh-red border rounded-lg p-3 font-bold mb-3" role="alert">אזהרה: שכבות ${diff.missingGrades.map(g => E(Util.gl(g))).join(', ')} חסרות לחלוטין בקובץ החדש. החלפה מלאה תמחק את חניכיהן מהמצבת.</p>` : ''}
-      <p class="text-sm mb-3">השינוי יישמר מקומית ויסונכרן לענן אם הוגדר. דריסות שיוך קיימות ימשיכו לחול.</p>
+      <p class="text-sm mb-3">השינוי יישמר מקומית ויסונכרן לענן אם הוגדר. שינויי שיוך ידניים קיימים ימשיכו לחול.</p>
       <div class="flex flex-wrap gap-2">
         ${diff.missingGrades.length ? '<button type="button" class="btn btn-primary" data-act="rosterImportChoice" data-choice="merge">מזג רק את השכבות שבקובץ (שמור שכבות אחרות)</button>' : ''}
         <button type="button" class="btn ${diff.missingGrades.length ? 'btn-danger' : 'btn-primary'}" data-act="rosterImportChoice" data-choice="replace">${diff.missingGrades.length ? 'החלף את כל המצבת' : 'אשר החלפת מצבת'}</button>
@@ -1219,9 +1230,9 @@ const App = {
     if (rec.mergedManual || rec.cleanedOverrides || rec.mergedGhostClasses || rec.convertedManual) {
       const summary = [
         rec.mergedManual ? `${rec.mergedManual} חניכי רפאים התמזגו למצבת` : '',
-        rec.convertedManual ? `${rec.convertedManual} חניכי רפאים נשמרו בדריסת כיתה` : '',
+        rec.convertedManual ? `${rec.convertedManual} חניכי רפאים נשמרו בשינוי כיתה ידני` : '',
         rec.mergedGhostClasses ? `${rec.mergedGhostClasses} כיתות רפאים התמזגו` : '',
-        rec.cleanedOverrides ? `${rec.cleanedOverrides} דריסות תואמות נוקו` : ''
+        rec.cleanedOverrides ? `${rec.cleanedOverrides} שינויים ידניים תואמים נוקו` : ''
       ].filter(Boolean).join(' · ');
       this.rosterReport.reconciliation = summary;
     }
@@ -1453,7 +1464,7 @@ const App = {
   saveProfileField(...args) { return ProfileView.saveProfileField.apply(this, args); },
   renderProfile(...args) { return this.renderTrainee360Panel(...args); },
 
-  NAV_LABELS: { overview: 'חדר בקרה', bagrut: 'צפי זכאות לבגרות', groups: 'שיבוצים לתיקון', groupDesk: 'שולחן קבוצות', tracking: 'מעקב ורמזור', sadin: 'סדין ציונים שוטפים', settings: 'הגדרות ומצבת', accommodations: 'התאמות' },
+  NAV_LABELS: { overview: 'היום', bagrut: 'זכאות לבגרות', groups: 'שיבוצים לתיקון', groupDesk: 'שולחן קבוצות', tracking: 'מעקב ורמזור', sadin: 'סדין ציונים שוטפים', settings: 'הגדרות ואיכות נתונים', aiPrivacy: 'ייבוא נתונים ו-AI', accommodations: 'התאמות' },
 
   /* ==================================================================
      פאנל 5 – הגדרות ומצבת חניכים
@@ -1579,9 +1590,10 @@ const App = {
       const tab = e.target.closest('[data-tab]');
       if (tab) {
         e.stopPropagation();
+        const fromTrackingDrill = this.state.tracking.origin === 'weakness';
         if (typeof TrackingView !== 'undefined') TrackingView.clearOrigin(this);
         const key = this.screenKey(tab.dataset.tab, tab.dataset.sadinMode);
-        if (['overview', 'groups', 'bagrut', 'sheet', 'weakness'].includes(key)) this.switchScreenFilters(key);
+        if (SCREEN_FILTER_KEYS.includes(key)) this.switchScreenFilters(key, fromTrackingDrill);
         if (tab.dataset.sadinMode) return SadinView.sadinMode.call(this, { dataset: { mode: tab.dataset.sadinMode } }, true);
         if (tab.dataset.tab === 'bagrut') {
           Object.assign(this.state.bagrut, { drill: 'all', targets: false, chip: 'all', overviewEntry: false, whatifEntry: false });

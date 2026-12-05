@@ -139,7 +139,7 @@
           </div>
           <p class="accom-report-status">${E(model.statusLine)}</p>
           <div class="accom-report-toolbar">
-            <p class="accom-count" role="status">סה"כ נבחנים זכאים: ${model.people} · סה"כ התאמות מוקצות: ${model.assignments}</p>
+            <p class="accom-count" role="status">סה"כ נבחנים זכאים: ${model.people}</p>
             <button type="button" class="btn btn-ghost btn-sm accom-report-print-button" data-act="accomPrintReport"${!Accommodations.state.configured || Accommodations.state.loading ? ' disabled' : ''}>הדפסה לרוחב (A4 PDF)</button>
           </div>
           ${model.people || !report.hideEmpty ? `<div class="accom-report-wrap">${reportTable(model, report.hideEmpty)}</div>` : '<p class="accom-empty">אין התאמות להצגה בסינון הנוכחי.</p>'}
@@ -230,7 +230,7 @@
     },
     printReport() {
       const model = reportModel(this);
-      showPrint(`<h1>דוח היערכות למבחן</h1>${status()}<p>${E(model.statusLine)}</p><p>סה"כ נבחנים זכאים: ${model.people} · סה"כ התאמות מוקצות: ${model.assignments}</p>
+      showPrint(`<h1>דוח היערכות למבחן</h1>${status()}<p>${E(model.statusLine)}</p><p>סה"כ נבחנים זכאים: ${model.people}</p>
         <p>הודפס: ${E(date(new Date().toISOString()))} · עדכון גיליון: ${E(date(Accommodations.state.updatedAt))}</p>${reportTable(model, true, true)}`, true);
     },
     reportModel

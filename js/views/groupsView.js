@@ -625,7 +625,6 @@
       ${body}
       <footer class="sm-foot">
         <button type="button" class="sm-link" data-act="studentMapProfile" data-tz="${E(t.tz)}">מעבר לכרטיס 360°</button>
-        <button type="button" class="sm-link" data-act="studentMapClose">סגירה</button>
       </footer></div>`;
     box.classList.remove('hidden');
     if (focus) { const pop = box.firstElementChild; if (pop) pop.focus({ preventScroll: true }); }
