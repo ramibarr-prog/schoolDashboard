@@ -228,6 +228,13 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #panel-settings #settingsTabs { display: flex; width: 100%; }
 #settingsTabs .settings-admin-tab { margin-inline-start: auto; color: #64746a; font-weight: 500; }
 #settingsTabs .settings-admin-tab[aria-selected="true"] { color: var(--cream-bg); }
+.settings-subnav { margin-inline-start: .75rem; padding-inline-start: .75rem; border-inline-start: 3px solid var(--sage-soft); }
+.settings-subnav-group, .settings-subtabs { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.settings-subnav-label { color: #64746a; font-size: .8rem; }
+.settings-subtab { padding: .4rem .6rem; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #52685b; font-size: .85rem; cursor: pointer; }
+.settings-subtab:hover { color: var(--forest); }
+.settings-subtab[aria-selected="true"] { border-color: var(--forest); color: var(--forest); font-weight: 700; }
+.settings-subtab:focus-visible { outline: 2px solid #75977D; outline-offset: 2px; }
 .settings-team .google-account { padding: 8px 12px; border-radius: 12px; }
 .settings-team .google-account-avatar { width: 30px; height: 30px; flex-basis: 30px; font-size: 14px; }
 .settings-team .google-account-signout { padding: 5px 10px; }

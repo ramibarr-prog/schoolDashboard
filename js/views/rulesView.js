@@ -316,7 +316,7 @@
     const admin = this.cloudService().isAdmin();
     const adminTab = document.querySelector('#settingsTabs [data-view="system"]');
     if (adminTab) adminTab.hidden = !admin;
-    const view = ['overrides', 'rules'].includes(this.state.settingsView) || (admin && this.state.settingsView === 'system')
+    const view = ['overrides', 'rules', 'team'].includes(this.state.settingsView) || (admin && this.state.settingsView === 'system')
       ? this.state.settingsView : 'overrides';
     this.state.settingsView = view;
     document.querySelectorAll('[data-settings-pane]').forEach(p => { p.hidden = p.dataset.settingsPane !== view; });

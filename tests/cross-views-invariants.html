@@ -389,10 +389,18 @@ window.CloudSync = {
       const pane = document.querySelector('[data-settings-pane="system"]');
       same(app.state.settingsView, 'overrides', 'Default settings view is manual placements');
       check(system.hidden && pane.hidden, 'System tab and pane are hidden before role verification');
-      check(['cloudTeam', 'cloudGoogleAuth'].every(id => $id(id).closest('[data-settings-pane="overrides"]')), 'Team and Google account belong to placements');
+      const team = tabs.querySelector('[data-view="team"]'), teamPane = document.querySelector('[data-settings-pane="team"]');
+      check($id('ribbonStatus').hidden, 'Redundant settings status ribbon is hidden');
+      check($id('overridesModeTabs').closest('[data-settings-pane="overrides"]') &&
+        $id('overridesModeTabs').querySelector('[data-mode="log"]').textContent.trim() === 'יומן שינויים',
+        'Placement views are nested under placements and use the change log label');
+      check(['cloudTeam', 'cloudGoogleAuth'].every(id => $id(id).closest('[data-settings-pane="team"]')), 'Team and Google account belong to sharing');
       check(['dataToolsCard', 'diagnosticsAccordion', 'cloudBody', 'syncLogList', 'backupImportFile', 'btnClearData']
         .every(id => $id(id).closest('[data-settings-pane="system"]')), 'Maintenance tools belong to system management');
       app.renderSettingsNav();
+      app.acts.settingsView.call(app, team);
+      check(!teamPane.hidden && document.querySelector('[data-settings-pane="overrides"]').hidden &&
+        team.getAttribute('aria-selected') === 'true', 'Non-admin can open sharing without showing placement views');
       app.acts.settingsView.call(app, system);
       check(system.hidden && pane.hidden && app.state.settingsView === 'overrides', 'Non-admin cannot navigate to system management');
       app.cloudService().isAdmin = () => true;
