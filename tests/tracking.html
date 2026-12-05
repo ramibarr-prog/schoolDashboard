@@ -217,18 +217,39 @@ Object.defineProperty(window, 'indexedDB', { value: undefined });
     app.state.profileTz = normalizedTz;
     app.renderTrainee360Panel();
     const closedCell = traineeRow().querySelector('.tracking-notes-wide');
-    const historyDetails = closedCell.querySelector('[data-tracking-details^="history:"]');
-    const latestArticle = [...closedCell.children].find(el => el.classList.contains('tracking-note'));
+    const historyDetails = closedCell.querySelector('[data-tracking-details^="row-history:"]');
+    const latestPreview = closedCell.querySelector('.tracking-last-note');
     const closedInput = closedCell.querySelector('[data-tracking-input]');
-    assert(historyDetails && latestArticle && closedInput &&
-      (historyDetails.compareDocumentPosition(latestArticle) & Node.DOCUMENT_POSITION_FOLLOWING) &&
-      (latestArticle.compareDocumentPosition(closedInput) & Node.DOCUMENT_POSITION_FOLLOWING),
-    'Closed-sheet cell must place previous-notes toggle above latest note and input at bottom');
+    assert(historyDetails && latestPreview.textContent === 'שוויון זמן ב' && closedInput &&
+      (historyDetails.compareDocumentPosition(closedInput) & Node.DOCUMENT_POSITION_FOLLOWING),
+    'Closed-sheet row must show the latest note preview, history and inline input');
+    const rowHeight = traineeRow().getBoundingClientRect().height;
+    const originalPreview = latestPreview.textContent, nameButton = traineeRow().querySelector('.tracking-name');
+    const originalName = nameButton.textContent;
+    latestPreview.textContent = 'עדכון ארוך '.repeat(80);
+    nameButton.textContent = 'שם ארוך '.repeat(20);
+    assert(Math.abs(traineeRow().getBoundingClientRect().height - rowHeight) < 1,
+      'Long names or notes expanded a tracking row');
+    latestPreview.textContent = originalPreview;
+    nameButton.textContent = originalName;
     historyDetails.open = true;
+    assert(Math.abs(traineeRow().getBoundingClientRect().height - rowHeight) < 1,
+      'Opening note history expanded a tracking row');
+    TrackingView.positionPopovers();
+    const historyPanel = historyDetails.querySelector('.tracking-pop-body'), historyRect = historyPanel.getBoundingClientRect();
+    assert(historyPanel.contains(document.elementFromPoint(historyRect.left + historyRect.width / 2, historyRect.top + historyRect.height / 2)),
+      'Note history is clipped or covered');
     const closedNotesOrder = [...closedCell.querySelectorAll('.tracking-note p')].map(p => p.textContent);
     const profileNotesOrder = [...document.querySelectorAll('#profBody [data-tracking-profile] .tracking-note p')].map(p => p.textContent);
     same(closedNotesOrder, ['עדכון דרך הטבלה', 'עדכון שני באותה שנייה', 'שוויון זמן א', 'שוויון זמן ב'], 'Chronological note order or tie-breaker failed in closed sheet');
     same(profileNotesOrder, closedNotesOrder, '360 profile note order differs from closed sheet');
+    Tracking.addNote(tz, 'עדכון זמני למחיקה');
+    const temporaryNote = [...traineeRow().querySelectorAll('.tracking-note')].find(article => article.querySelector('p').textContent === 'עדכון זמני למחיקה');
+    const originalConfirm = window.confirm;
+    window.confirm = () => true;
+    temporaryNote.querySelector('.tracking-delete').click();
+    window.confirm = originalConfirm;
+    assert(!Tracking.notes(tz).some(n => n.text === 'עדכון זמני למחיקה'), 'History popup did not delete the selected note');
     const draft = document.querySelector(`[data-tracking-input="${normalizedTz}"]`);
     draft.value = 'טיוטה לא שמורה'; draft.focus();
     Tracking.setStatus('456', 'orange');
@@ -287,6 +308,8 @@ Object.defineProperty(window, 'indexedDB', { value: undefined });
     'Wide grade sheet expanded the page/sidebar instead of scrolling inside its wrapper');
     same([app.state.tracking.sort, app.state.tracking.sortDir], sortBeforeToggle, 'Sheet toggle sorted the notes column');
     assert(document.querySelector('.tracking-sheet-open .tracking-pin-notes details'), 'Sheet did not compact notes');
+    assert(document.querySelector(`#trackingRoot [data-tracking-input="${normalizedTz}"]`).value === 'טיוטת טבלה',
+      'Opening the sheet lost the inline note draft');
     assertTint();
     const expected = SadinView.trackingRows([trainee])[0];
     assert(expected.subjects.size, 'Grade fixture has no subjects');
@@ -369,7 +392,9 @@ Object.defineProperty(window, 'indexedDB', { value: undefined });
     sheetScroll.scrollLeft = 0;
     assert(sheetScroll.tabIndex === 0 && sheetScroll.getAttribute('role') === 'region' &&
       sheetScroll.getAttribute('aria-label'), 'Tracking scroll region is not keyboard accessible');
-    const scrollbarHeight = sheetScroll.offsetHeight - sheetScroll.clientHeight;
+    const scrollStyle = getComputedStyle(sheetScroll);
+    const scrollbarHeight = sheetScroll.offsetHeight - sheetScroll.clientHeight -
+      parseFloat(scrollStyle.borderTopWidth) - parseFloat(scrollStyle.borderBottomWidth);
     if (scrollbarHeight && CSS.supports('selector(::-webkit-scrollbar)') && !CSS.supports('(-moz-appearance:none)')) {
       assert(scrollbarHeight === 15,
         'Horizontal tracking scrollbar is not 15px high');
@@ -436,7 +461,10 @@ Object.defineProperty(window, 'indexedDB', { value: undefined });
     if (mainStyle === null) main.removeAttribute('style'); else main.setAttribute('style', mainStyle);
     window.dispatchEvent(new Event('resize'));
     const pop = traineeRow().querySelector('.tracking-pop');
+    const sheetRowHeight = traineeRow().getBoundingClientRect().height;
     pop.open = true; TrackingView.positionPopovers();
+    assert(Math.abs(traineeRow().getBoundingClientRect().height - sheetRowHeight) < 1,
+      'Opening the sheet note popup expanded a tracking row');
     const popNotesOrder = [...pop.querySelectorAll('.tracking-note p')].map(p => p.textContent);
     same(popNotesOrder, closedNotesOrder, 'Open-sheet popover note order differs from closed sheet and 360 profile');
     const popRect = pop.querySelector('.tracking-pop-body').getBoundingClientRect();

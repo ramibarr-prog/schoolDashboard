@@ -20,14 +20,23 @@
         aria-label="${labels[color]}${record.status === color ? ' — לחיצה לאיפוס' : ''}" aria-pressed="${record.status === color}"></button>`).join('')}</div>
       <span class="tracking-status-print">${E(labels[record.status || 'none'])}</span>`;
   };
+  const notesPopover = (tz, notes, summary, editable, key) => {
+    const last = notes[notes.length - 1];
+    return `<details class="tracking-pop" data-tracking-details="${key}:${E(tz)}">
+      <summary title="${E(last ? `${last.text} · ${last.author} · ${date(last.createdAt)}` : 'הוספת עדכון')}">${summary}</summary>
+      <div class="tracking-pop-body">${history(tz, notes)}${editable ? input(tz) : ''}</div></details>`;
+  };
   const notesCell = (tz, compact) => {
     const notes = Tracking.notes(tz), last = notes[notes.length - 1];
-    if (compact) return `<details class="tracking-pop" data-tracking-details="pop:${E(tz)}">
-      <summary title="${E(last ? `${last.text} · ${last.author} · ${date(last.createdAt)}` : 'הוספת עדכון')}">✎ <span>${notes.length}</span><span class="sr-only">הערות צוות</span></summary>
-      <div class="tracking-pop-body">${history(tz, notes)}${input(tz)}</div></details>`;
+    if (compact) return notesPopover(tz, notes, `✎ <span>${notes.length}</span><span class="sr-only">הערות צוות</span>`, true, 'pop');
     return `${notes.length > 1 ? `<details class="tracking-history" data-tracking-details="history:${E(tz)}"><summary>${notes.length - 1} עדכונים קודמים</summary>${history(tz, notes.slice(0, -1))}</details>` : ''}
       ${last ? note(last, tz) : '<span class="tracking-muted">טרם נוספו עדכונים</span>'}
       ${input(tz)}`;
+  };
+  const rowNotes = tz => {
+    const notes = Tracking.notes(tz), last = notes[notes.length - 1];
+    const summary = `<span aria-hidden="true">✎</span><span class="tracking-last-note">${E(last ? last.text : 'טרם נוספו עדכונים')}</span><span class="tracking-note-count" aria-label="${E(`${notes.length} ${notes.length === 1 ? 'עדכון' : 'עדכונים'}`)}">${notes.length}</span>`;
+    return `<div class="tracking-notes-line">${notesPopover(tz, notes, summary, false, 'row-history')}${input(tz)}</div>`;
   };
   // Keep unsent text and open histories stable when another record changes.
   function preserve(host, render) {
@@ -147,9 +156,9 @@
         const row = m.byId.get(t.tz);
         const status = Tracking.get(t.tz).status, tint = status ? ` tracking-tint tracking-${status}` : '';
         return `<tr><td class="tracking-pin tracking-pin-light${tint}">${traffic(t.tz)}</td>
-          <td class="tracking-pin tracking-pin-name${tint}"><button type="button" class="tracking-name" data-act="openProfile" data-tz="${E(t.tz)}">${E(t.name)}</button>
-            <small>${E(Config.classLabel(t.classKey))}</small>${row?.failing ? `<span class="tracking-fail">${row.failing} נכשלים בשוטף</span>` : ''}</td>
-          <td class="${sheet ? 'tracking-pin tracking-pin-notes' : 'tracking-notes-wide'}">${notesCell(t.tz, sheet)}</td>
+          <td class="tracking-pin tracking-pin-name${tint}"><div class="tracking-person"><button type="button" class="tracking-name" data-act="openProfile" data-tz="${E(t.tz)}" title="${E(t.name)}">${E(t.name)}</button>
+            <small title="${E(Config.classLabel(t.classKey))}">${E(Config.classLabel(t.classKey))}</small>${row?.failing ? `<span class="tracking-fail">${row.failing} נכשלים בשוטף</span>` : ''}</div></td>
+          <td class="${sheet ? 'tracking-pin tracking-pin-notes' : 'tracking-notes-wide'}">${sheet ? notesCell(t.tz, true) : rowNotes(t.tz)}</td>
           ${sheet ? m.columns.map(col => {
             const overall = col.key === 'avg' ? SadinView.overallCell(row) : null;
             return `<td class="tracking-grade${col.subject && col.subject === st.focusSubject ? ' tracking-column-focus' : ''}" data-tracking-cell="${E(col.key)}"${overall ? ` title="${E(overall.title)}"` : ''}>${overall ? overall.html : SadinView.subjectCell(row.subjects.get(col.subject), t)}</td>`;
