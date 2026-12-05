@@ -380,6 +380,30 @@ window.CloudSync = {
       } finally { window.requestAnimationFrame = original; }
     });
 
+    await group('Sidebar branding remains visible in short viewports', async () => {
+      const doc = new DOMParser().parseFromString(await (await fetch('../index.html')).text(), 'text/html');
+      const sidebar = doc.getElementById('sidebar'), head = sidebar.querySelector('.side-head');
+      check(!head.querySelector('h1, p') && !!head.querySelector('.brand-logo[alt]'), 'Sidebar branding contains only an accessible logo');
+      head.querySelector('.brand-logo').setAttribute('src', '../school_logo.png');
+      head.querySelector('.brand-logo').removeAttribute('onerror');
+      const frame = document.createElement('iframe');
+      frame.style.cssText = 'position:absolute;width:320px;height:220px;left:-10000px;top:0';
+      frame.srcdoc = `<style>${doc.querySelector('style').textContent}
+        #sidebar { position: relative; height: 160px; transform: none; }
+        #sidebar .side-head { padding: 24px 16px 16px; }
+      </style>${sidebar.outerHTML}`;
+      const loaded = new Promise(resolve => { frame.onload = resolve; });
+      document.body.appendChild(frame);
+      try {
+        await loaded;
+        const inner = frame.contentDocument, logo = inner.querySelector('.side-head .brand-logo');
+        const bounds = logo.getBoundingClientRect(), container = inner.querySelector('.side-head').getBoundingClientRect();
+        check(logo.complete && logo.naturalWidth > 0 && bounds.width === 48 && bounds.height === 48 &&
+          bounds.top >= container.top && bounds.bottom <= container.bottom &&
+          bounds.left >= container.left && bounds.right <= container.right, 'Logo is not clipped when sidebar content exceeds its height');
+      } finally { frame.remove(); }
+    });
+
     await group('Settings navigation follows the authenticated admin role', async () => {
       const app = newApp();
       const doc = new DOMParser().parseFromString(await (await fetch('../index.html')).text(), 'text/html');
