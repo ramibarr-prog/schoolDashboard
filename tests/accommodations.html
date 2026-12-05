@@ -164,6 +164,9 @@ function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numer
       reportTable.textContent.includes('התאמה חדשה') && !reportTable.textContent.includes('מילונית לאנגלית') &&
       !reportTable.textContent.includes('Sheet Only') && document.querySelector('.accom-unmatched').textContent.includes('Fallback'),
       'Default category table, profile link, or unmatched isolation failed');
+    assert(reportTable.tBodies[0].rows.length === 2 &&
+      [...reportTable.tBodies[0].rows].every((tr, i) => tr.cells[0].textContent === String(i + 1) && tr.cells.length === 4),
+      'Report rows must remain individually numbered with a cell for every category');
     let printHtml = '';
     window.print = () => {
       printHtml = document.getElementById('accomPrint').innerHTML;
@@ -175,6 +178,10 @@ function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numer
       'Printed report missed counts, unknown category, or included empty categories');
     assert(printHtml.includes('accom-report-categories') && !printHtml.includes('data-act="openProfile"'),
       'Report print is not a clean category table');
+    const printedTable = document.createElement('div');
+    printedTable.innerHTML = printHtml;
+    assert(printedTable.querySelectorAll('.accom-report-categories tbody tr').length === reportTable.tBodies[0].rows.length,
+      'Print report must preserve each numbered report row');
     app.state.accomReport.hideEmpty = false;
     AccommodationsView.render.call(app);
     assert(document.querySelector('.accom-report-categories').tHead.rows[0].cells.length === 15,

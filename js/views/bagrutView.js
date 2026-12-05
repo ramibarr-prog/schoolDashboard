@@ -1111,7 +1111,7 @@
       const { summary } = metaOf(r);
       const rowCls = [t.tz === st.workTz ? 'is-selected' : '', eligible(ev) ? '' : 'is-not-eligible'].filter(Boolean).join(' ');
       return `<tr class="${rowCls}" data-act="bagrutWorkSelect" data-tz="${E(t.tz)}"><td><button type="button" class="bagrut-name" data-act="openProfile" data-tz="${E(t.tz)}" title="ת.ז ${E(t.tz)}">${E(t.name)}</button>${BagrutView.renderExceptionBadges.call(this, t, ev)}</td>
-        <td>${E(Config.classLabel(t.classKey))}</td><td>${E(summary)}${r.review.length ? ` <span class="bagrut-review-badge">בדיקת רכזת (${r.review.length})</span>` : ''}</td><td>${pinButton(t)}</td></tr>`;
+        <td>${E(Config.classLabel(t.classKey))}</td><td><span${r.ev.tier !== 0 && summary === 'לא אותרו חסמים' && !r.review.length ? ' class="feel-calm"' : ''}>${E(summary)}</span>${r.review.length ? ` <span class="bagrut-review-badge">בדיקת רכזת (${r.review.length})</span>` : ''}</td><td>${pinButton(t)}</td></tr>`;
     }).join('');
     const selectedRow = selected.find(r => r.t.tz === st.workTz);
     let detail = '<p>אין חניכים להצגה בסינון הנוכחי.</p>';
@@ -2005,7 +2005,7 @@
         <td><div class="bagrut-student"><button type="button" class="bagrut-pin" data-act="bagrutPin" data-tz="${E(t.tz)}" aria-pressed="${pins.has(t.tz)}" aria-label="${pins.has(t.tz) ? 'הסר ממעקב צמוד' : 'הוסף למעקב צמוד'}: ${E(t.name)}" title="${pins.has(t.tz) ? 'הסר ממעקב צמוד' : 'הוסף למעקב צמוד'}">${pins.has(t.tz) ? '★' : '☆'}</button>
         <button type="button" class="bagrut-name" data-act="openProfile" data-tz="${E(t.tz)}" title="ת.ז ${E(t.tz)}">${E(t.name)}</button>${BagrutView.renderExceptionBadges.call(this, t, ev)}</div></td>
         ${showClass ? `<td>${E(Config.classLabel(t.classKey))}</td>` : ''}
-        <td>${status(ev, signal)}</td><td class="bagrut-required bg-drawer-required" tabindex="0" data-breakdown-lines="${E(JSON.stringify(breakdown.tooltipLines))}"><span>${E(breakdown.cellSummary)}</span></td>
+        <td>${status(ev, signal)}</td><td class="bagrut-required bg-drawer-required" tabindex="0" data-breakdown-lines="${E(JSON.stringify(breakdown.tooltipLines))}"><span${ev.tier !== 0 && breakdown.cellSummary === 'לא אותרו חסמים' ? ' class="feel-calm"' : ''}>${E(breakdown.cellSummary)}</span></td>
         ${cells.map(renderCell).join('')}</tr>`;
     };
     const pinnedRows = list.filter(r => pins.has(r.t.tz));

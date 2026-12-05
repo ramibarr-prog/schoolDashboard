@@ -1500,6 +1500,16 @@ window.CloudSync = {
       }
 
       checkPlacementCategories(app, am, 'Sorted placement categories');
+      app.renderAnomalyWorkspace({ ...am, rows: [] });
+      check(table().querySelector('.feel-calm') &&
+        table().querySelector('.feel-calm').textContent.includes('לא נמצאו חריגות שיבוץ'),
+        'Empty anomaly category displays a calm finding-free state');
+      const originalFiltered = app.filtered;
+      app.filtered = () => [];
+      app.renderAnomalyWorkspace({ ...am, rows: [] });
+      check(!table().querySelector('.feel-calm'), 'Empty population is not marked as a positive finding-free result');
+      app.filtered = originalFiltered;
+      app.renderGroupsPanel();
       app.acts.anCat.call(app, $id('groups-kpis').querySelector('[data-cat="duplicate"]'));
       const duplicateRows = am.rows.filter(r => r.category === 'duplicate');
       same(tzsIn(table().querySelector('tbody')), [...new Set(duplicateRows.map(r => r.tz))].sort(), 'Duplicate filter preserves its exact student set');
@@ -1701,6 +1711,8 @@ window.CloudSync = {
           const breakdown = UI.buildBagrutBreakdown(t, ev, { noData, className: Config.classLabel(t.classKey) });
           const required = tr.querySelector('.bg-drawer-required');
           same(required.textContent.trim(), breakdown.cellSummary, `${label}: table summary equals shared breakdown`);
+          same(!!required.querySelector('.feel-calm'), ev.tier !== 0 && breakdown.cellSummary === 'לא אותרו חסמים',
+            `${label}: calm state is limited to known blocker-free results`);
           same(JSON.parse(required.dataset.breakdownLines), breakdown.tooltipLines, `${label}: tooltip equals shared breakdown`);
           same(breakdown.totalUnits, breakdown.noData ? null : ev.totalUnits, `${label}: units match engine`);
           const unitsLabel = breakdown.totalUnits == null ? 'לא ניתן לקבוע יח״ל' : breakdown.enforceUnits

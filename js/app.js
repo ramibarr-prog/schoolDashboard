@@ -144,7 +144,7 @@ const App = {
       cloud.status.kind === 'error' ? (cloud.status.error || cloud.status.text) :
       cloud.status.kind === 'fatal' ? (cloud.status.error || cloud.status.text) :
       cloud.status.kind === 'offline' ? 'אין חיבור לענן. אפשר לנסות שוב כשהחיבור יחזור.' :
-      cloud.status.kind === 'saving' ? 'מסנכרן את הנתונים...' : 'יש לבדוק עדכניות לפני עריכה.';
+      cloud.status.kind === 'saving' ? 'מסנכרן את הנתונים...' : '';
     const account = $('cloudAccessAccount');
     if (account) {
       account.hidden = !identity;

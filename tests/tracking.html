@@ -367,6 +367,45 @@ Object.defineProperty(window, 'indexedDB', { value: undefined });
     assert(pins.every((el, i) => Math.abs(el.getBoundingClientRect().right - positions[i]) < 1),
       `RTL pinned controls moved with grade columns: ${JSON.stringify(positions)} -> ${JSON.stringify(pins.map(el => el.getBoundingClientRect().right))}`);
     sheetScroll.scrollLeft = 0;
+    assert(sheetScroll.tabIndex === 0 && sheetScroll.getAttribute('role') === 'region' &&
+      sheetScroll.getAttribute('aria-label'), 'Tracking scroll region is not keyboard accessible');
+    const scrollbarHeight = sheetScroll.offsetHeight - sheetScroll.clientHeight;
+    if (scrollbarHeight && CSS.supports('selector(::-webkit-scrollbar)') && !CSS.supports('(-moz-appearance:none)')) {
+      assert(scrollbarHeight === 15,
+        'Horizontal tracking scrollbar is not 15px high');
+    }
+    const main = document.getElementById('mainContent'), toolbar = document.querySelector('.tracking-toolbar');
+    const mainStyle = main.getAttribute('style'), tbody = sheetScroll.querySelector('tbody');
+    const clones = Array.from({ length: 30 }, () => tbody.firstElementChild.cloneNode(true));
+    tbody.append(...clones);
+    main.style.height = `${Math.min(390, innerHeight - main.getBoundingClientRect().top)}px`;
+    main.style.overflowY = 'auto';
+    window.dispatchEvent(new Event('resize'));
+    const checkVisibleScroll = () => {
+      const rect = sheetScroll.getBoundingClientRect();
+      assert(rect.bottom <= Math.min(innerHeight, main.getBoundingClientRect().bottom) + 1 &&
+        rect.height >= 80 && sheetScroll.scrollHeight > sheetScroll.clientHeight,
+      'Horizontal scrollbar is outside the available main viewport or table cannot scroll vertically');
+    };
+    checkVisibleScroll();
+    const fittedHeight = parseFloat(document.getElementById('trackingRoot').style.getPropertyValue('--tracking-available-height'));
+    main.style.height = `${parseFloat(main.style.height) - 60}px`;
+    window.dispatchEvent(new Event('resize'));
+    assert(parseFloat(document.getElementById('trackingRoot').style.getPropertyValue('--tracking-available-height')) < fittedHeight,
+      'Tracking height did not respond to resizing');
+    checkVisibleScroll();
+    const header = sheetScroll.querySelector('thead th'), headerTop = header.getBoundingClientRect().top;
+    sheetScroll.scrollTop = 150;
+    assert(Math.abs(header.getBoundingClientRect().top - headerTop) < 1, 'Table header is not sticky while scrolling vertically');
+    const tallControl = document.createElement('div');
+    tallControl.style.height = '600px';
+    toolbar.appendChild(tallControl);
+    checkVisibleScroll();
+    assert(toolbar.scrollHeight > toolbar.clientHeight, 'Tall controls did not yield space for the table');
+    tallControl.remove();
+    clones.forEach(row => row.remove());
+    if (mainStyle === null) main.removeAttribute('style'); else main.setAttribute('style', mainStyle);
+    window.dispatchEvent(new Event('resize'));
     const pop = traineeRow().querySelector('.tracking-pop');
     pop.open = true; TrackingView.positionPopovers();
     const popNotesOrder = [...pop.querySelectorAll('.tracking-note p')].map(p => p.textContent);

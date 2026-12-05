@@ -343,7 +343,7 @@
     setHtml('groups-table', `<div id="an-export"></div>${filteredSummary}
       <table class="grid w-full" data-category="${E(cat)}" aria-label="טבלת חריגי שיבוץ לטיפול"><thead><tr>
         ${th('name', 'שם החניך')}${th('cls', 'כיתת אם')}<th class="text-right">ממצאים ופעולות <span class="text-xs font-normal">· מיון לפי ${sortFinding('subject', 'מקצוע')} / ${sortFinding('kind', 'סוג')} / ${sortFinding('current', 'קבוצה')}</span></th><th class="text-right">מספר חריגות</th><th class="text-right">פעולות</th></tr></thead>
-        <tbody>${body || '<tr><td colspan="5" class="text-center text-[#355747] py-8">לא נמצאו חריגות שיבוץ בסינון הנוכחי</td></tr>'}</tbody></table>${signals}`);
+        <tbody>${body || `<tr><td colspan="5" class="text-center text-[#355747] py-8"><span${this.filtered().length ? ' class="feel-calm"' : ''}>לא נמצאו חריגות שיבוץ בסינון הנוכחי</span></td></tr>`}</tbody></table>${signals}`);
     this._anExAm = am;
     GroupsView.renderAnomalyExport.call(this);
     $('groups-table').querySelectorAll('[data-groups-treated]').forEach(button => button.addEventListener('click', e => {

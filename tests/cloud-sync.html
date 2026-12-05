@@ -1559,6 +1559,15 @@ window.fetch = (url, options) => {
       document.getElementById('signInOverlay').classList.contains('startup-offline') &&
       !accessApp._cloudWriteReady && accessPulls === 0, 'Offline startup did not show a clean retry screen');
     accessCloud._offline = false;
+    accessIdentity = { email: 'teacher@example.test' };
+    accessCloud.status = { kind: 'locked' };
+    accessApp.renderCloudAccess();
+    assert(document.getElementById('cloudAccessMessage').textContent === '', 'Default sign-in message should be empty');
+    accessCloud.status = { kind: 'saving' };
+    accessApp.renderCloudAccess();
+    assert(document.getElementById('cloudAccessMessage').textContent.includes('מסנכרן'), 'Sign-in sync status was hidden');
+    accessIdentity = null;
+    accessCloud.status = { kind: 'auth' };
     await accessApp.syncCloudAccess();
     assert(!document.getElementById('cloudAccessDialog').hidden && !accessApp._cloudWriteReady, 'Signed-out entry must prompt');
     accessCloud.status = { kind: 'error', error: 'ההתחברות נדחתה' };
