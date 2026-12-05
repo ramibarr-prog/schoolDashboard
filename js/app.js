@@ -384,7 +384,6 @@ const App = {
     Store.refresh();
     SignalEngine.invalidate();
     this.bindEvents();
-    this.initDesktopShortcut();
     if (typeof MashovBookmarkletView !== 'undefined') MashovBookmarkletView.init(this);
     this.syncFilters();
     this.showTab(this.state.tab);
@@ -395,50 +394,6 @@ const App = {
   },
 
   icons() { try { if (window.lucide) window.lucide.createIcons(); } catch (e) { /* noop */ } },
-
-  initDesktopShortcut() {
-    const open = $('desktopShortcutOpen');
-    const dialog = $('desktopShortcutDialog');
-    if (!open || !dialog) return;
-    on('desktopShortcutOpen', 'click', () => {
-      dialog.showModal();
-      open.setAttribute('aria-expanded', 'true');
-    });
-    on('desktopShortcutClose', 'click', () => dialog.close());
-    dialog.addEventListener('click', event => {
-      if (event.target === dialog) dialog.close();
-    });
-    dialog.addEventListener('keydown', event => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      event.stopPropagation();
-      dialog.close();
-    });
-    dialog.addEventListener('close', () => {
-      if (dialog.open) return;
-      open.setAttribute('aria-expanded', 'false');
-      open.focus();
-    });
-    on('desktopShortcutDownload', 'click', () => this.downloadDesktopShortcut());
-  },
-
-  downloadDesktopShortcut() {
-    const url = new URL(location.href);
-    if (!['http:', 'https:'].includes(url.protocol)) {
-      this.toast('יש לפתוח את האתר דרך כתובת אינטרנט כדי ליצור קיצור דרך.', 'error');
-      return;
-    }
-    url.search = '';
-    url.hash = '';
-    const blob = new Blob([`[InternetShortcut]\r\nURL=${url.href}\r\n`], { type: 'application/internet-shortcut;charset=utf-8' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = 'דשבורד פדגוגי.url';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-  },
 
   toast(msg, kind = 'info') {
     const root = $('toast-root');
