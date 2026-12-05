@@ -378,6 +378,7 @@ const App = {
     Store.refresh();
     SignalEngine.invalidate();
     this.bindEvents();
+    if (typeof MashovBookmarkletView !== 'undefined') MashovBookmarkletView.init(this);
     this.syncFilters();
     this.showTab(this.state.tab);
     await this.syncCloudAccess();

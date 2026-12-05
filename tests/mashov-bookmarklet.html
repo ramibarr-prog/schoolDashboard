@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<meta charset="utf-8">
+<title>Mashov bookmarklet tests</title>
+<pre id="results">Running...</pre>
+<div id="fixture"></div>
+<script src="../js/views/mashovBookmarkletView.js"></script>
+<script>
+(async () => {
+  const results = document.getElementById('results');
+  const assert = (condition, message) => { if (!condition) throw new Error(message); };
+  const fixture = () => {
+    document.getElementById('fixture').innerHTML = '<a id="mashovBookmarklet" draggable="false" aria-disabled="true">ייצוא</a><button id="mashovBookmarkletCopy" disabled>העתק</button><p id="mashovBookmarkletStatus"></p>';
+    return {
+      link: document.getElementById('mashovBookmarklet'),
+      copy: document.getElementById('mashovBookmarkletCopy'),
+      status: document.getElementById('mashovBookmarkletStatus')
+    };
+  };
+  let copied = '', toast = '', copyOk = true;
+  const app = { toast: message => { toast = message; }, copyText: async text => { copied = text; return copyOk; } };
+  try {
+    let elements = fixture();
+    window.fetch = async () => ({ ok: true, text: async () => '// Paste the original Mashov export script here, replacing this comment.\n' });
+    await MashovBookmarkletView.init(app);
+    assert(!elements.link.hasAttribute('href') && !elements.link.draggable && elements.copy.disabled, 'Placeholder must not produce an installable bookmark');
+    assert(elements.status.textContent.includes('עדיין לא הוגדר'), 'Missing script should be explained');
+
+    elements = fixture();
+    const source = '/* unchanged */\nwindow.testExport = "שלום # %"; // trailing comment';
+    let options;
+    window.fetch = async (path, opts) => { options = opts; return { ok: true, text: async () => source }; };
+    await MashovBookmarkletView.init(app);
+    const url = elements.link.getAttribute('href');
+    assert(url === 'javascript:' + encodeURIComponent(source), 'URL must preserve and encode the entire original source');
+    assert(options.cache === 'no-store', 'Source updates should not be hidden by browser caching');
+    assert(elements.link.draggable && !elements.copy.disabled && !elements.link.hasAttribute('aria-disabled'), 'Install controls should be enabled');
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+    elements.link.dispatchEvent(click);
+    assert(click.defaultPrevented && toast.includes('לגרור'), 'Normal click must show guidance and never execute');
+    elements.copy.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert(copied === url && elements.status.textContent.includes('הועתק'), 'Copy must use exactly the bookmark URL and confirm success');
+    copyOk = false;
+    elements.copy.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert(elements.status.textContent.includes('נכשלה'), 'Copy failure must be visible');
+
+    elements = fixture();
+    window.fetch = async () => ({ ok: false, status: 404 });
+    await MashovBookmarkletView.init(app);
+    assert(elements.copy.disabled && !elements.link.hasAttribute('href') && elements.status.textContent.includes('לא ניתן לטעון'), 'Load failure must leave controls disabled and report the error');
+    document.title = 'PASS — Mashov bookmarklet';
+    results.textContent = 'PASS: placeholder, source preservation, safe click, copy and load failure';
+  } catch (error) {
+    document.title = 'FAIL — Mashov bookmarklet';
+    results.textContent = error.stack || String(error);
+  }
+})();
+</script>
+</html>
