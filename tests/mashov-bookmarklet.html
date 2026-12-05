@@ -2,6 +2,7 @@
 <html lang="he" dir="rtl">
 <meta charset="utf-8">
 <title>Mashov bookmarklet tests</title>
+<link rel="stylesheet" href="../css/style.css">
 <pre id="results">Running...</pre>
 <div id="fixture"></div>
 <script src="../js/views/mashovBookmarkletView.js"></script>
@@ -9,17 +10,37 @@
 (async () => {
   const results = document.getElementById('results');
   const assert = (condition, message) => { if (!condition) throw new Error(message); };
+  const waitFor = async predicate => {
+    const deadline = Date.now() + 3000;
+    while (!predicate()) {
+      assert(Date.now() < deadline, 'Timed out waiting for dialog state');
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+  };
+  let panel;
   const fixture = () => {
-    document.getElementById('fixture').innerHTML = '<a id="mashovBookmarklet" draggable="false" aria-disabled="true">ייצוא</a><button id="mashovBookmarkletCopy" disabled>העתק</button><p id="mashovBookmarkletStatus"></p>';
+    const root = document.getElementById('fixture');
+    root.replaceChildren(panel.cloneNode(true));
+    root.firstElementChild.hidden = false;
+    root.querySelector('#aiPrivacyRoot').innerHTML = '<div class="aip-grid"><article class="aip-card">הכנה ל-AI</article><article class="aip-card">החזרת שמות מה-AI<div class="aip-status"></div></article></div>';
     return {
+      open: document.getElementById('mashovInstallOpen'),
+      dialog: document.getElementById('mashovInstallDialog'),
+      close: document.getElementById('mashovInstallClose'),
       link: document.getElementById('mashovBookmarklet'),
       copy: document.getElementById('mashovBookmarkletCopy'),
-      status: document.getElementById('mashovBookmarkletStatus')
+      status: document.getElementById('mashovBookmarkletStatus'),
+      heading: root.querySelector('.import-heading'),
+      layout: root.querySelector('.import-ai-layout')
     };
   };
   let copied = '', toast = '', copyOk = true;
   const app = { toast: message => { toast = message; }, copyText: async text => { copied = text; return copyOk; } };
   try {
+    const indexResponse = await fetch('../index.html');
+    assert(indexResponse.ok, 'Application page must be available');
+    panel = new DOMParser().parseFromString(await indexResponse.text(), 'text/html').getElementById('panel-aiPrivacy');
+    assert(panel, 'Import panel must exist');
     const response = await fetch('../js/mashovBookmarklet.js', { cache: 'no-store' });
     assert(response.ok, 'Export script must be available');
     const exportSource = await response.text();
@@ -34,6 +55,34 @@
     window.fetch = async () => ({ ok: true, text: async () => exportSource });
     await MashovBookmarkletView.init(app);
     assert(elements.link.draggable && decodeURIComponent(elements.link.getAttribute('href').slice('javascript:'.length)) === exportSource, 'Installed URL must contain the complete export script');
+    assert(!elements.dialog.open && elements.link.closest('dialog') === elements.dialog, 'Installation starts in a closed dialog');
+    const layoutTop = elements.layout.getBoundingClientRect().top;
+    if (elements.heading.getBoundingClientRect().height) {
+      assert(layoutTop - elements.heading.getBoundingClientRect().bottom < 30, 'Import columns must start directly below the heading');
+      if (window.innerWidth >= 1200) {
+        const cards = elements.layout.querySelectorAll('.aip-card');
+        assert(Math.abs(cards[0].getBoundingClientRect().top - cards[1].getBoundingClientRect().top) < 1, 'AI cards must sit side by side on laptops');
+      }
+      const aiStatus = elements.layout.querySelector('.aip-status');
+      assert(getComputedStyle(aiStatus).display === 'none', 'Empty AI status must not take up space');
+      aiStatus.textContent = 'בדיקה';
+      assert(getComputedStyle(aiStatus).display !== 'none', 'Nonempty AI status must remain visible');
+      aiStatus.textContent = '';
+    }
+    elements.open.click();
+    assert(elements.dialog.open && elements.open.getAttribute('aria-expanded') === 'true', 'Installation dialog must open');
+    assert(elements.layout.getBoundingClientRect().top === layoutTop, 'Opening the dialog must not move the import columns');
+    elements.close.click();
+    await waitFor(() => elements.open.getAttribute('aria-expanded') === 'false');
+    assert(!elements.dialog.open && elements.open.getAttribute('aria-expanded') === 'false' && document.activeElement === elements.open, 'Close button must close and restore focus');
+    elements.open.click();
+    elements.dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await waitFor(() => elements.open.getAttribute('aria-expanded') === 'false');
+    assert(!elements.dialog.open && document.activeElement === elements.open, 'Escape must close and restore focus');
+    elements.open.click();
+    elements.dialog.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await waitFor(() => elements.open.getAttribute('aria-expanded') === 'false');
+    assert(!elements.dialog.open && document.activeElement === elements.open, 'Backdrop must close and restore focus');
 
     elements = fixture();
     window.fetch = async () => ({ ok: true, text: async () => '// Paste the original Mashov export script here, replacing this comment.\n' });
@@ -50,6 +99,8 @@
     assert(url === 'javascript:' + encodeURIComponent(source), 'URL must preserve and encode the entire original source');
     assert(options.cache === 'no-store', 'Source updates should not be hidden by browser caching');
     assert(elements.link.draggable && !elements.copy.disabled && !elements.link.hasAttribute('aria-disabled'), 'Install controls should be enabled');
+    elements.open.click();
+    assert(elements.dialog.open && elements.link.closest('dialog') === elements.dialog, 'Drag and copy controls must be inside the open dialog');
     const click = new MouseEvent('click', { bubbles: true, cancelable: true });
     elements.link.dispatchEvent(click);
     assert(click.defaultPrevented && toast.includes('לגרור'), 'Normal click must show guidance and never execute');
@@ -66,7 +117,7 @@
     await MashovBookmarkletView.init(app);
     assert(elements.copy.disabled && !elements.link.hasAttribute('href') && elements.status.textContent.includes('לא ניתן לטעון'), 'Load failure must leave controls disabled and report the error');
     document.title = 'PASS — Mashov bookmarklet';
-    results.textContent = 'PASS: placeholder, source preservation, safe click, copy and load failure';
+    results.textContent = 'PASS: dialog, layout, placeholder, source preservation, safe click, copy and load failure';
   } catch (error) {
     document.title = 'FAIL — Mashov bookmarklet';
     results.textContent = error.stack || String(error);

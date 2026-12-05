@@ -2,10 +2,34 @@
   'use strict';
 
   async function init(app) {
+    const open = document.getElementById('mashovInstallOpen');
+    const dialog = document.getElementById('mashovInstallDialog');
+    const close = document.getElementById('mashovInstallClose');
     const link = document.getElementById('mashovBookmarklet');
     const copy = document.getElementById('mashovBookmarkletCopy');
     const status = document.getElementById('mashovBookmarkletStatus');
-    if (!link || !copy || !status) return;
+    if (!open || !dialog || !close || !link || !copy || !status) return;
+
+    open.addEventListener('click', () => {
+      dialog.showModal();
+      open.setAttribute('aria-expanded', 'true');
+    });
+    close.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('click', event => {
+      if (event.target === dialog) dialog.close();
+    });
+    dialog.addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        dialog.close();
+      }
+    });
+    dialog.addEventListener('close', () => {
+      if (dialog.open) return;
+      open.setAttribute('aria-expanded', 'false');
+      open.focus();
+    });
 
     link.addEventListener('click', event => {
       event.preventDefault();
