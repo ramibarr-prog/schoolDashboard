@@ -6,9 +6,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <title>לוח בקרה פדגוגי – בגרות ושיבוצים</title>
-  <link rel="icon" href="app.ico?v=20261205j" type="image/x-icon">
-  <link rel="apple-touch-icon" href="school_logo.png?v=20261205j">
-  <link id="weakness-styles" rel="stylesheet" href="css/style.css?v=20261205j">
+  <link rel="icon" href="app.ico?v=20261205k" type="image/x-icon">
+  <link rel="apple-touch-icon" href="school_logo.png?v=20261205k">
+  <link id="weakness-styles" rel="stylesheet" href="css/style.css?v=20261205k">
   <script>
     /* סמל גיבוי (נבנה בקוד) כשקובץ school_logo.png חסר, כדי שלא יוצג אייקון תמונה שבור */
     window.brandEmblem = function (color, size) {
@@ -23,8 +23,8 @@
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300;400;500;600;700&family=Gveret+Levin&display=swap&v=20261205j" rel="stylesheet">
-  <script src="https://cdn.tailwindcss.com?v=20261205j"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300;400;500;600;700&family=Gveret+Levin&display=swap&v=20261205k" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com?v=20261205k"></script>
   <script>
     /* פלטת "ירוק מרווה ואחרה": כל סולמות ה-Tailwind שבשימוש בתבניות ממופים לפלטה החמה של חדר הבקרה */
     tailwind.config = { theme: { extend: {
@@ -42,9 +42,9 @@
       }
     } } };
   </script>
-  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js?v=20261205j"></script>
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js?v=20261205j"></script>
-  <script id="googleIdentityScript" src="https://accounts.google.com/gsi/client?v=20261205j" async defer></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js?v=20261205k"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js?v=20261205k"></script>
+  <script id="googleIdentityScript" src="https://accounts.google.com/gsi/client?v=20261205k" async defer></script>
   <style>
     :root {
       --forest: #355747; --sage: #75977D; --sage-soft: #B4CBB6; --sage-tint: #EBF2EC; --cream-bg: #FAF7EF; --card-bg: #FFFFFF; --card-border: #E6ECE6; --track: #ECEFE9;
@@ -534,7 +534,7 @@
       <button class="side-tab hidden" hidden role="tab" id="tab-sadin" data-tab="sadin" data-sadin-mode="full" aria-controls="panel-sadin" aria-selected="false">📋 סדין ציונים שוטפים</button>
       <button class="side-tab" hidden role="tab" id="tab-profile" data-tab="profile" aria-controls="panel-profile" aria-selected="false">👤 כרטיס חניך 360°</button>
       <div class="border-t border-white/10 mt-3 pt-3">
-        <button class="side-tab" role="tab" id="tab-aiPrivacy" data-tab="aiPrivacy" aria-controls="panel-aiPrivacy" aria-selected="false">📥 ייבוא נתונים ו-AI</button>
+        <button class="side-tab" role="tab" id="tab-aiPrivacy" data-tab="aiPrivacy" aria-controls="panel-aiPrivacy" aria-selected="false">📥 יבוא נתונים</button>
         <button class="side-tab" role="tab" id="tab-settings" data-tab="settings" aria-controls="panel-settings" aria-selected="false">⚙️ הגדרות ואיכות נתונים</button>
       </div>
     </nav>
@@ -810,7 +810,7 @@
 
     <section id="panel-aiPrivacy" class="panel" role="tabpanel" aria-labelledby="tab-aiPrivacy" hidden>
       <div class="import-heading">
-        <h2 class="text-xl font-semibold text-[#355747]">ייבוא נתונים ו-AI</h2>
+        <h2 class="text-xl font-semibold text-[#355747]">יבוא נתונים</h2>
         <button type="button" id="mashovInstallOpen" class="mashov-install-open" aria-haspopup="dialog" aria-controls="mashovInstallDialog" aria-expanded="false"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h12v18l-6-4-6 4z"></path></svg> התקנת כפתור ייצוא מהמשוב</button>
       </div>
       <dialog id="mashovInstallDialog" class="mashov-install-dialog" aria-labelledby="mashovInstallTitle">
@@ -828,7 +828,7 @@
           <p id="mashovBookmarkletStatus" class="mashov-install-status" role="status" aria-live="polite">טוענים את כלי הייצוא…</p>
         </div>
       </dialog>
-      <div class="import-ai-layout">
+      <div class="import-ai-layout ai-features-hidden">
         <section class="card p-4 import-card" aria-labelledby="batchTitle">
           <h3 id="batchTitle" class="font-semibold">קליטת קובצי משו"ב</h3>
           <div id="batchFreshness" class="import-freshness" aria-label="עדכון אחרון"></div>
@@ -837,10 +837,11 @@
             <button type="button" class="btn btn-primary" data-upload="batch">בחירת קבצים</button>
             <small>Excel / CSV · הסוג מזוהה אוטומטית</small>
           </div>
-          <p class="text-xs text-slate-500">נתוני הייבוא נשמרים ומסונכרנים לענן בית הספר. הכנת קובץ ל-AI מתבצעת בנפרד.</p>
+          <p class="text-xs text-slate-500">נתוני הייבוא נשמרים ומסונכרנים לענן בית הספר.</p>
           <div id="batchSummary" aria-live="polite"></div>
         </section>
-        <section class="import-ai-card"><div id="aiPrivacyRoot"></div></section>
+        <!-- FEATURE-HIDDEN (v1): חלונית ייצוא וקליטה מה-AI ("עבודה בטוחה עם AI") מוסתרת זמנית מהתצוגה — הקוד נשמר לפיתוח עתידי. -->
+        <section class="import-ai-card feature-hidden-ai" hidden><div id="aiPrivacyRoot"></div></section>
       </div>
     </section>
 
@@ -878,7 +879,7 @@
             <div id="dataTools"></div>
           </div>
           <div id="outsideRosterNotice" class="sd-outside-notice" role="status" hidden></div>
-          <p class="text-xs text-slate-500">טעינת קבצים נמצאת במסך "ייבוא נתונים ו-AI" • בתפריט ⋯ בכל מקור: מיפוי עמודות, הסרת שכבה וניקוי נתונים. כל פעולה הרסנית מבקשת אישור.</p>
+          <p class="text-xs text-slate-500">טעינת קבצים נמצאת במסך "יבוא נתונים" • בתפריט ⋯ בכל מקור: מיפוי עמודות, הסרת שכבה וניקוי נתונים. כל פעולה הרסנית מבקשת אישור.</p>
         </div>
         <section id="diagnosticsAccordion" class="card sd-diag-card xl:col-span-2" aria-label="אבחון ובריאות נתונים">
           <div id="diagnosticsHeader" class="sd-diag-header">
@@ -1113,7 +1114,8 @@
   </div>
 
   <div id="modal-root"></div>
-  <div id="ai-assistant-root" dir="rtl"></div>
+  <!-- FEATURE-HIDDEN (v1): כפתור וחלונית "שאל AI" מוסתרים זמנית מהתצוגה עד להבשלת הפיצ'ר — הקוד נשמר להפעלה עתידית. -->
+  <div id="ai-assistant-root" class="feature-hidden-ai" dir="rtl" hidden></div>
   <div id="toast-root" role="status" aria-live="polite"></div>
 
   <!-- מעטפת ממשק: גרירת קבצים וסגירת חלון המיפוי (טאבים, מגירה ובוחר קבצים מנוהלים ב-app.js) -->
@@ -1190,34 +1192,34 @@
     })();
   </script>
 
-  <script src="js/config.js?v=20261205j"></script>
-  <script src="js/syncMerge.js?v=20261205j"></script>
-  <script src="js/tracking.js?v=20261205j"></script>
-  <script src="js/storage.js?v=20261205j"></script>
-  <script src="js/accommodations.js?v=20261205j"></script>
-  <script src="js/parser.js?v=20261205j"></script>
-  <script src="js/bagrutFacts.js?v=20261205j"></script>
-  <script src="js/bagrutPolicies.js?v=20261205j"></script>
-  <script src="js/bagrutEngine.js?v=20261205j"></script>
-  <script src="js/bagrutAdvisor.js?v=20261205j"></script>
-  <script src="js/groupAnalyzer.js?v=20261205j"></script>
-  <script src="js/signalEngine.js?v=20261205j"></script>
-  <script src="js/ui.js?v=20261205j"></script>
-  <script src="js/views/overviewView.js?v=20261205j"></script>
-  <script src="js/views/profileView.js?v=20261205j"></script>
-  <script src="js/views/accommodationsView.js?v=20261205j"></script>
-  <script src="js/views/groupsView.js?v=20261205j"></script>
-  <script src="js/views/groupDeskView.js?v=20261205j"></script>
-  <script src="js/views/sadinView.js?v=20261205j"></script>
-  <script src="js/views/trackingView.js?v=20261205j"></script>
-  <script src="js/views/bagrutView.js?v=20261205j"></script>
-  <script src="js/views/rulesView.js?v=20261205j"></script>
-  <script src="js/importQuarantine.js?v=20261205j"></script>
-  <script src="js/aiPrivacy.js?v=20261205j"></script>
-  <script src="js/views/aiPrivacyView.js?v=20261205j"></script>
-  <script src="js/views/mashovBookmarkletView.js?v=20261205j"></script>
-  <script src="js/aiContext.js?v=20261205j"></script>
-  <script src="js/views/aiAssistantView.js?v=20261205j"></script>
-  <script src="js/app.js?v=20261205j"></script>
+  <script src="js/config.js?v=20261205k"></script>
+  <script src="js/syncMerge.js?v=20261205k"></script>
+  <script src="js/tracking.js?v=20261205k"></script>
+  <script src="js/storage.js?v=20261205k"></script>
+  <script src="js/accommodations.js?v=20261205k"></script>
+  <script src="js/parser.js?v=20261205k"></script>
+  <script src="js/bagrutFacts.js?v=20261205k"></script>
+  <script src="js/bagrutPolicies.js?v=20261205k"></script>
+  <script src="js/bagrutEngine.js?v=20261205k"></script>
+  <script src="js/bagrutAdvisor.js?v=20261205k"></script>
+  <script src="js/groupAnalyzer.js?v=20261205k"></script>
+  <script src="js/signalEngine.js?v=20261205k"></script>
+  <script src="js/ui.js?v=20261205k"></script>
+  <script src="js/views/overviewView.js?v=20261205k"></script>
+  <script src="js/views/profileView.js?v=20261205k"></script>
+  <script src="js/views/accommodationsView.js?v=20261205k"></script>
+  <script src="js/views/groupsView.js?v=20261205k"></script>
+  <script src="js/views/groupDeskView.js?v=20261205k"></script>
+  <script src="js/views/sadinView.js?v=20261205k"></script>
+  <script src="js/views/trackingView.js?v=20261205k"></script>
+  <script src="js/views/bagrutView.js?v=20261205k"></script>
+  <script src="js/views/rulesView.js?v=20261205k"></script>
+  <script src="js/importQuarantine.js?v=20261205k"></script>
+  <script src="js/aiPrivacy.js?v=20261205k"></script>
+  <script src="js/views/aiPrivacyView.js?v=20261205k"></script>
+  <script src="js/views/mashovBookmarkletView.js?v=20261205k"></script>
+  <script src="js/aiContext.js?v=20261205k"></script>
+  <script src="js/views/aiAssistantView.js?v=20261205k"></script>
+  <script src="js/app.js?v=20261205k"></script>
 </body>
 </html>

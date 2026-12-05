@@ -1465,7 +1465,7 @@ const App = {
   saveProfileField(...args) { return ProfileView.saveProfileField.apply(this, args); },
   renderProfile(...args) { return this.renderTrainee360Panel(...args); },
 
-  NAV_LABELS: { overview: 'היום', bagrut: 'זכאות לבגרות', groups: 'שיבוצים לתיקון', groupDesk: 'שולחן קבוצות', tracking: 'מעקב ורמזור', sadin: 'סדין ציונים שוטפים', settings: 'הגדרות ואיכות נתונים', aiPrivacy: 'ייבוא נתונים ו-AI', accommodations: 'התאמות' },
+  NAV_LABELS: { overview: 'היום', bagrut: 'זכאות לבגרות', groups: 'שיבוצים לתיקון', groupDesk: 'שולחן קבוצות', tracking: 'מעקב ורמזור', sadin: 'סדין ציונים שוטפים', settings: 'הגדרות ואיכות נתונים', aiPrivacy: 'יבוא נתונים', accommodations: 'התאמות' },
 
   /* ==================================================================
      פאנל 5 – הגדרות ומצבת חניכים

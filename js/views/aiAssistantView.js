@@ -174,6 +174,8 @@
     document.addEventListener('pointerdown', event => { if (state.open && !el.contains(event.target)) close(); }, true);
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape' && state.open) { event.preventDefault(); event.stopImmediatePropagation(); close(); return; }
+      // FEATURE-HIDDEN (v1): כפתור וחלונית "שאל AI" מוסתרים זמנית מהתצוגה עד להבשלת הפיצ'ר — הקוד נשמר להפעלה עתידית.
+      if (el.hidden || el.classList.contains('feature-hidden-ai')) return;
       const target = event.target;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' &&
           !/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) && !target.isContentEditable && !blocked()) {

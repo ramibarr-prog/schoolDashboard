@@ -139,6 +139,8 @@
   .import-ai-card .aip-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
 }
 @media (max-width: 959px) { .import-ai-layout { grid-template-columns: minmax(0, 1fr); } }
+/* FEATURE-HIDDEN (v1): חלונית ייצוא וקליטה מה-AI ("עבודה בטוחה עם AI") מוסתרת זמנית מהתצוגה — הקוד נשמר לפיתוח עתידי. */
+.import-ai-layout.ai-features-hidden { grid-template-columns: minmax(0, 780px); justify-content: center; }
 @media (max-width: 959px) { .aip-grid { grid-template-columns: minmax(0, 1fr); } }
 body.sadin-active.sadin-weak-active #localControls { display: none; }
 .sd-sadin-legacy { display: none !important; }
@@ -2225,6 +2227,8 @@ table.grid tbody tr:hover { background: #F7F4EC; }
   #trackingPrint .tracking-print-empty-row { padding:3mm; text-align:center; font-weight:700; }
   #trackingPrint .tracking-print-grade { text-align:center; }
 }
+/* FEATURE-HIDDEN (v1): כפתור וחלונית "שאל AI" מוסתרים זמנית מהתצוגה עד להבשלת הפיצ'ר — הקוד נשמר להפעלה עתידית. */
+.feature-hidden-ai { display: none !important; }
 .aia-launch { position: fixed; left: max(1rem, env(safe-area-inset-left)); bottom: max(1rem, env(safe-area-inset-bottom)); z-index: 40; border: 0; border-radius: 999px; padding: .7rem 1.15rem; background: var(--forest); color: white; font-weight: 700; box-shadow: 0 6px 24px #223a3330; cursor: pointer; }
 .aia-popup { position: fixed; left: max(1rem, env(safe-area-inset-left)); bottom: 4.7rem; z-index: 41; width: min(32rem, calc(100vw - 2rem)); max-height: min(75vh, 42rem); overflow: auto; box-sizing: border-box; padding: 1.1rem; border-radius: 1.4rem; background: #fffdf9; box-shadow: 0 16px 55px #223a3338; color: var(--ink); }
 .aia-popup[hidden], .aia-actions[hidden], .aia-obscured { display: none; }

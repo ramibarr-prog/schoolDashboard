@@ -75,6 +75,14 @@ const GroupsView = { topAnomalyHotspots: () => ({ items: [] }) };
       copyText: async text => { copies.push(text); return true; }, toast() {}
     };
     AiAssistantView.init(app);
+    const assistantRoot = document.getElementById('ai-assistant-root');
+    assistantRoot.hidden = true;
+    assistantRoot.classList.add('feature-hidden-ai');
+    const hiddenShortcut = new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true });
+    document.dispatchEvent(hiddenShortcut);
+    assert(!hiddenShortcut.defaultPrevented && document.querySelector('.aia-popup').hidden, 'Hidden assistant must not intercept Ctrl+K');
+    assistantRoot.hidden = false;
+    assistantRoot.classList.remove('feature-hidden-ai');
     const syncController = new AbortController();
     CloudSync._requestController = syncController;
     document.getElementById('outside').focus();

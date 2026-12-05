@@ -389,6 +389,13 @@ window.CloudSync = {
       const versions = assets.map(el => new URL(el.getAttribute('src') || el.getAttribute('href'), location.href).searchParams.get('v'));
       check(versions.length > 0 && versions.every(Boolean) && new Set(versions).size === 1,
         'Every external and application asset has the same cache version');
+      same(doc.getElementById('tab-aiPrivacy').textContent.trim(), '📥 יבוא נתונים', 'Import navigation label');
+      same(doc.querySelector('#panel-aiPrivacy .import-heading h2').textContent.trim(), 'יבוא נתונים', 'Import screen heading');
+      same(app.NAV_LABELS.aiPrivacy, 'יבוא נתונים', 'Import navigation mapping');
+      check(doc.getElementById('ai-assistant-root').hidden && doc.getElementById('ai-assistant-root').classList.contains('feature-hidden-ai'),
+        'AI assistant is hidden without removing its root');
+      const aiCard = doc.getElementById('aiPrivacyRoot').closest('.import-ai-card');
+      check(aiCard.hidden && aiCard.classList.contains('feature-hidden-ai'), 'AI import/export card is hidden without removing its root');
       same(doc.querySelector('[data-view="overrides"]').textContent.trim(), 'כיתות ושיבוצים ידניים', 'Settings tab uses school-friendly wording');
       check(!/דריס|דורס|לדרוס/.test(doc.getElementById('rosterOverridesCard').textContent) &&
         ![...doc.getElementById('rosterOverridesCard').querySelectorAll('[aria-label], [title]')].some(el => /דריס|דורס|לדרוס/.test(`${el.getAttribute('aria-label')} ${el.title}`)),
