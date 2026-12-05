@@ -41,6 +41,14 @@
     assert(indexResponse.ok, 'Application page must be available');
     panel = new DOMParser().parseFromString(await indexResponse.text(), 'text/html').getElementById('panel-aiPrivacy');
     assert(panel, 'Import panel must exist');
+    const appSource = await (await fetch('../js/app.js')).text();
+    const doc = new Proxy(document, { get(target, key) {
+      if (key === 'readyState') return 'loading';
+      if (key === 'addEventListener') return () => {};
+      const value = Reflect.get(target, key);
+      return typeof value === 'function' ? value.bind(target) : value;
+    } });
+    const shortcutApp = new Function('Util', 'document', appSource + '\nreturn App;')({ esc: String }, doc);
     const response = await fetch('../js/mashovBookmarklet.js', { cache: 'no-store' });
     assert(response.ok, 'Export script must be available');
     const exportSource = await response.text();
@@ -86,6 +94,56 @@
     await waitFor(() => elements.open.getAttribute('aria-expanded') === 'false');
     assert(!elements.dialog.open && document.activeElement === elements.open, 'Backdrop must close and restore focus');
 
+    shortcutApp.initDesktopShortcut();
+    const shortcutOpen = document.getElementById('desktopShortcutOpen');
+    const shortcutDialog = document.getElementById('desktopShortcutDialog');
+    assert(shortcutOpen.previousElementSibling === elements.open, 'Desktop shortcut must be immediately below the bookmarklet button');
+    if (elements.heading.getBoundingClientRect().height && innerWidth === 1366) {
+      const firstRect = elements.open.getBoundingClientRect(), secondRect = shortcutOpen.getBoundingClientRect();
+      assert(Math.abs(secondRect.top - firstRect.bottom - 6) < 1 && firstRect.width === secondRect.width, 'Installation buttons must have equal widths and a 6px vertical gap');
+      assert(elements.heading.getBoundingClientRect().height <= 60, 'Laptop import heading must remain compact');
+    }
+    shortcutOpen.click();
+    assert(shortcutDialog.open && shortcutOpen.getAttribute('aria-expanded') === 'true', 'Desktop shortcut dialog must open');
+    assert(elements.layout.getBoundingClientRect().top === layoutTop, 'Shortcut dialog must not move the import card');
+    shortcutDialog.querySelector('img').click();
+    assert(shortcutDialog.open, 'Clicking dialog content must not close it');
+    for (const closeDialog of [
+      () => document.getElementById('desktopShortcutClose').click(),
+      () => shortcutDialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })),
+      () => shortcutDialog.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    ]) {
+      if (!shortcutDialog.open) shortcutOpen.click();
+      closeDialog();
+      await waitFor(() => shortcutOpen.getAttribute('aria-expanded') === 'false');
+      assert(!shortcutDialog.open && document.activeElement === shortcutOpen, 'Shortcut dismissal must close and restore focus');
+    }
+    const originalCreate = URL.createObjectURL, originalRevoke = URL.revokeObjectURL;
+    const originalClick = HTMLAnchorElement.prototype.click, originalUrl = location.href;
+    let downloadedBlob, downloadedName, revoked;
+    try {
+      URL.createObjectURL = blob => { downloadedBlob = blob; return 'blob:shortcut-test'; };
+      URL.revokeObjectURL = value => { revoked = value; };
+      HTMLAnchorElement.prototype.click = function () { downloadedName = this.download; };
+      history.replaceState(null, '', '?v=old&invite=unnecessary#tracking');
+      document.getElementById('desktopShortcutDownload').click();
+      const body = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(downloadedBlob);
+      });
+      assert(downloadedName === 'דשבורד פדגוגי.url', 'Shortcut download must use the requested Hebrew filename');
+      assert(body === `[InternetShortcut]\r\nURL=${location.origin}${location.pathname}\r\n`, 'Shortcut must contain the current address without query or fragment, using Windows line endings');
+      await new Promise(resolve => setTimeout(resolve, 1100));
+      assert(revoked === 'blob:shortcut-test' && !document.querySelector('a[download]'), 'Shortcut download must release its object URL and temporary link');
+    } finally {
+      URL.createObjectURL = originalCreate;
+      URL.revokeObjectURL = originalRevoke;
+      HTMLAnchorElement.prototype.click = originalClick;
+      history.replaceState(null, '', originalUrl);
+    }
+
     elements = fixture();
     window.fetch = async () => ({ ok: true, text: async () => '// Paste the original Mashov export script here, replacing this comment.\n' });
     await MashovBookmarkletView.init(app);
@@ -119,7 +177,7 @@
     await MashovBookmarkletView.init(app);
     assert(elements.copy.disabled && !elements.link.hasAttribute('href') && elements.status.textContent.includes('לא ניתן לטעון'), 'Load failure must leave controls disabled and report the error');
     document.title = 'PASS — Mashov bookmarklet';
-    results.textContent = 'PASS: dialog, layout, placeholder, source preservation, safe click, copy and load failure';
+    results.textContent = 'PASS: dialogs, compact layout, shortcut download and cleanup, placeholder, source preservation, safe click, copy and load failure';
   } catch (error) {
     document.title = 'FAIL — Mashov bookmarklet';
     results.textContent = error.stack || String(error);
