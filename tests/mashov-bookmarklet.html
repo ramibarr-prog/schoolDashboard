@@ -20,7 +20,22 @@
   let copied = '', toast = '', copyOk = true;
   const app = { toast: message => { toast = message; }, copyText: async text => { copied = text; return copyOk; } };
   try {
+    const response = await fetch('../js/mashovBookmarklet.js', { cache: 'no-store' });
+    assert(response.ok, 'Export script must be available');
+    const exportSource = await response.text();
+    assert(exportSource.includes('window.__mshvBotRunning') && exportSource.includes('ייצוא לאקסל'), 'Original bookmarklet must be decoded JavaScript, including Hebrew labels');
+    const originalAlert = window.alert;
+    let warning = '';
+    window.alert = message => { warning = message; };
+    window.__mshvBotRunning = true;
+    try { new Function(exportSource)(); } finally { delete window.__mshvBotRunning; window.alert = originalAlert; }
+    assert(warning.includes('הייצוא האוטומטי כבר רץ'), 'Export script should execute with decoded Hebrew messages');
     let elements = fixture();
+    window.fetch = async () => ({ ok: true, text: async () => exportSource });
+    await MashovBookmarkletView.init(app);
+    assert(elements.link.draggable && decodeURIComponent(elements.link.getAttribute('href').slice('javascript:'.length)) === exportSource, 'Installed URL must contain the complete export script');
+
+    elements = fixture();
     window.fetch = async () => ({ ok: true, text: async () => '// Paste the original Mashov export script here, replacing this comment.\n' });
     await MashovBookmarkletView.init(app);
     assert(!elements.link.hasAttribute('href') && !elements.link.draggable && elements.copy.disabled, 'Placeholder must not produce an installable bookmark');
