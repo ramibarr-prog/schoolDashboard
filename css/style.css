@@ -224,6 +224,13 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 .startup-offline .sign-in-account, .startup-offline .sign-in-footer,
 .startup-offline #cloudAccessSettings { display: none; }
 .sign-in-actions button { padding: 4px; color: #0b57d0; font-size: 12px; cursor: pointer; }
+.sign-in-actions button[hidden], #settingsTabs .seg-tab[hidden] { display: none; }
+#panel-settings #settingsTabs { display: flex; width: 100%; }
+#settingsTabs .settings-admin-tab { margin-inline-start: auto; color: #64746a; font-weight: 500; }
+#settingsTabs .settings-admin-tab[aria-selected="true"] { color: var(--cream-bg); }
+.settings-team .google-account { padding: 8px 12px; border-radius: 12px; }
+.settings-team .google-account-avatar { width: 30px; height: 30px; flex-basis: 30px; font-size: 14px; }
+.settings-team .google-account-signout { padding: 5px 10px; }
 .sign-in-actions button:hover { text-decoration: underline; }
 .sign-in-footer { display: flex; align-items: center; justify-content: center; gap: 4px; margin: 24px 0 0; color: #747775; font-size: 12px; }
 .google-account { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border: 1px solid #dadce0; border-radius: 16px; background: #f8fafd; }

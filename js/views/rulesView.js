@@ -313,7 +313,11 @@
   },
 
   renderSettingsNav() {
-    const view = ['roster', 'overrides', 'rules', 'system'].includes(this.state.settingsView) ? this.state.settingsView : 'roster';
+    const admin = this.cloudService().isAdmin();
+    const adminTab = document.querySelector('#settingsTabs [data-view="system"]');
+    if (adminTab) adminTab.hidden = !admin;
+    const view = ['overrides', 'rules'].includes(this.state.settingsView) || (admin && this.state.settingsView === 'system')
+      ? this.state.settingsView : 'overrides';
     this.state.settingsView = view;
     document.querySelectorAll('[data-settings-pane]').forEach(p => { p.hidden = p.dataset.settingsPane !== view; });
     document.querySelectorAll('#settingsTabs [data-view]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.view === view)));
@@ -472,7 +476,7 @@
   renderQuarantineReports() {
     let host = $('quarantineReports');
     if (!host) {
-      const pane = document.querySelector('[data-settings-pane="roster"]') || document.querySelector('[data-settings-pane="system"]');
+      const pane = document.querySelector('[data-settings-pane="system"]');
       if (!pane) return;
       host = document.createElement('section');
       host.id = 'quarantineReports';
@@ -594,6 +598,10 @@
     RulesView.renderQuarantineReports.call(this);
   },
   openQuarantine() {
+    if (!this.cloudService().isAdmin()) {
+      this.toast('אבחון נתונים זמין למנהלי מערכת בלבד', 'warn');
+      return;
+    }
     this.state.diagnosticsOpen = true;
     this.state.quarantineFile = '';
     this.state.quarantineReason = '';
@@ -1522,7 +1530,6 @@
         <div class="flex flex-wrap gap-2">
           <button id="cloudRefreshButton" type="button" class="btn btn-ghost btn-sm" data-act="cloudPull"${cloud.status.kind === 'idle' && !cloud.hasUnpublished() ? '' : ' hidden'}>רענן מהענן</button>
         </div>
-        <div id="cloudGoogleAuth"></div>
         ${cloud._onboarding ? '<p class="text-xs text-amber-700">כדי להצטרף יש להתחבר עם חשבון Google מורשה של בית הספר.</p>' : ''}
         <details ${!cloud.configured() || cloud._onboarding ? 'open' : ''}>
           <summary class="cursor-pointer font-medium">הגדרות חיבור</summary>
@@ -1534,13 +1541,7 @@
             <div><button type="button" class="btn btn-ghost btn-sm" data-act="cloudSave">שמירת הגדרות</button></div>
           </div>
         </details>
-      </section>
-      <section class="card p-4 space-y-3">
-        <h3 class="font-semibold">שיתוף עם הצוות</h3>
-        <p class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800">הקישור מכיל את כתובת השרת בלבד ללא סודות, ומזהה לקוח Google אם הוגדר מזהה שונה מברירת המחדל. להצטרפות נדרשת התחברות עם חשבון Google מורשה ברשימת הצוות.</p>
-        <button type="button" class="btn btn-ghost btn-sm" data-act="cloudJoinLink">העתקת קישור הצטרפות לצוות</button>
-      </section>
-      <div id="cloudTeam"></div>`;
+      </section>`;
     this.renderCloudAuth();
     RulesView.renderCloudTeam.call(this);
     renderCloudSummary(cloud);
@@ -1589,7 +1590,7 @@
         <div id="googleSignIn" class="google-button-mount"></div>
       </div></div>
       ${!identity && !(window.google && window.google.accounts && window.google.accounts.id) ? '<p class="text-xs text-slate-500">כפתור Google יופיע כשהשירות יהיה זמין.</p>' : ''}`;
-    const details = container.closest('.card')?.querySelector('details');
+    const details = $('cloudBody')?.querySelector('details');
     if (details && (!cloud.configured() || cloud._onboarding)) details.open = true;
     if (!identity) cloud.renderGoogleButton($('googleSignIn'));
   },

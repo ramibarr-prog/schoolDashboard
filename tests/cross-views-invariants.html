@@ -127,7 +127,7 @@ window.CloudSync = {
       const value = Reflect.get(target, key);
       return typeof value === 'function' ? value.bind(target) : value;
     } });
-    const cloud = { _teamKey: '1'.repeat(64), configured: () => true, identity: () => ({ email: 'test@example.test' }), hasUnpublished: () => false, status: { kind: 'ok' }, meta: () => ({ syncedAt: 1, dirty: false, rev: 0 }), url: () => 'https://cloud.test', passcode() { return this._teamKey; } };
+    const cloud = { _teamKey: '1'.repeat(64), isAdmin: () => false, configured: () => true, identity: () => ({ email: 'test@example.test' }), hasUnpublished: () => false, status: { kind: 'ok' }, meta: () => ({ syncedAt: 1, dirty: false, rev: 0 }), url: () => 'https://cloud.test', passcode() { return this._teamKey; } };
     const instance = new Function('Util', 'Config', 'CloudSync', 'document', 'parseExcelFile', 'confirm', 'Store', appSource + '\nreturn App;')(
       Util, Config, cloud, doc, async (file, type) => parsed[type], () => true, Store
     );
@@ -378,6 +378,31 @@ window.CloudSync = {
         app.fitTables();
         same(calls, 2, 'A later frame can be requested');
       } finally { window.requestAnimationFrame = original; }
+    });
+
+    await group('Settings navigation follows the authenticated admin role', async () => {
+      const app = newApp();
+      const doc = new DOMParser().parseFromString(await (await fetch('../index.html')).text(), 'text/html');
+      $id('stage').innerHTML = '';
+      $id('stage').appendChild(document.importNode(doc.getElementById('panel-settings'), true));
+      const tabs = $id('settingsTabs'), system = tabs.querySelector('[data-view="system"]');
+      const pane = document.querySelector('[data-settings-pane="system"]');
+      same(app.state.settingsView, 'overrides', 'Default settings view is manual placements');
+      check(system.hidden && pane.hidden, 'System tab and pane are hidden before role verification');
+      check(['cloudTeam', 'cloudGoogleAuth'].every(id => $id(id).closest('[data-settings-pane="overrides"]')), 'Team and Google account belong to placements');
+      check(['dataToolsCard', 'diagnosticsAccordion', 'cloudBody', 'syncLogList', 'backupImportFile', 'btnClearData']
+        .every(id => $id(id).closest('[data-settings-pane="system"]')), 'Maintenance tools belong to system management');
+      app.renderSettingsNav();
+      app.acts.settingsView.call(app, system);
+      check(system.hidden && pane.hidden && app.state.settingsView === 'overrides', 'Non-admin cannot navigate to system management');
+      app.cloudService().isAdmin = () => true;
+      app.renderSettingsNav();
+      check(!system.hidden && pane.hidden, 'Verified admin sees system tab without changing the selected view');
+      app.acts.settingsView.call(app, system);
+      check(!pane.hidden && system.getAttribute('aria-selected') === 'true', 'Admin can open system management');
+      app.cloudService().isAdmin = () => false;
+      app.renderSettingsNav();
+      check(system.hidden && pane.hidden && app.state.settingsView === 'overrides', 'Role loss closes and hides system management');
     });
 
     await group('Cohort editor isolation and single rule refresh', async () => {

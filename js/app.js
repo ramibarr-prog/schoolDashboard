@@ -64,7 +64,7 @@ const App = {
     selectedSearchTz: null,
     /* חניך שחלונית "מפת שיבוצים" הצפה פתוחה עבורו במסך שיבוצים לתיקון (null = סגורה) */
     studentMapTz: null,
-    settingsView: 'roster',
+    settingsView: 'overrides',
     diagnosticsOpen: false,
     calibOpen: false,
     ovMode: 'organize',
@@ -140,7 +140,7 @@ const App = {
     const message = $('cloudAccessMessage');
     if (message) message.textContent = startupOffline ? 'בדקו את החיבור ונסו שוב.' : !identity ? (cloud.status.error || 'יש להתחבר עם Google כדי לערוך ולסנכרן.') :
       cloud.status.kind === 'conflict' ? 'יש לפתור את ההתנגשות בהגדרות הענן לפני עריכה.' :
-      !cloud.url() ? 'יש להגדיר כתובת ענן בהגדרות.' :
+      !cloud.url() ? 'יש לפתוח קישור הצטרפות לצוות כדי להגדיר את כתובת הענן.' :
       cloud.status.kind === 'error' ? (cloud.status.error || cloud.status.text) :
       cloud.status.kind === 'fatal' ? (cloud.status.error || cloud.status.text) :
       cloud.status.kind === 'offline' ? 'אין חיבור לענן. אפשר לנסות שוב כשהחיבור יחזור.' :
@@ -152,6 +152,8 @@ const App = {
     }
     const retry = $('cloudAccessRetry');
     if (retry) retry.hidden = false;
+    const settings = $('cloudAccessSettings');
+    if (settings) settings.hidden = !cloud.isAdmin();
     const button = $('cloudAccessGoogle'), dialog = $('cloudAccessDialog');
     if (button && dialog && !dialog.hidden) {
       const area = button.closest('.google-button-area');
@@ -357,7 +359,11 @@ const App = {
       this._cloudWriteReady = false;
       this.syncCloudAccess().catch(error => console.error('cloud settings', error));
     });
-    window.addEventListener('sd:cloud-admin', () => RulesView.renderCloudTeam.call(this));
+    window.addEventListener('sd:cloud-admin', () => {
+      RulesView.renderCloudTeam.call(this);
+      this.renderSettingsNav();
+      this.renderCloudAccess();
+    });
     window.addEventListener('sd:google-ready', () => { this.renderCloudAuth(); this.renderCloudAccess(); });
     window.addEventListener('sd:cloud-auto-error', e => {
       const message = `נשמר מקומית בלבד — ${(e.detail && e.detail.error) || 'הסנכרון לענן נכשל'}`, now = Date.now();
@@ -1555,6 +1561,7 @@ const App = {
       });
     });
     on('cloudAccessSettings', 'click', () => {
+      if (!this.cloudService().isAdmin()) return;
       $('cloudAccessDialog').hidden = true;
       this.state.settingsView = 'system';
       this.dirty.add('settings');
@@ -1644,6 +1651,10 @@ const App = {
         if (tab.dataset.tab === 'bagrut') {
           Object.assign(this.state.bagrut, { drill: 'all', targets: false, chip: 'all', overviewEntry: false, whatifEntry: false });
           this.dirty.add('bagrut');
+        }
+        if (tab.dataset.tab === 'settings') {
+          this.state.settingsView = 'overrides';
+          this.dirty.add('settings');
         }
         this.showTab(tab.dataset.tab);
         return;
@@ -1968,16 +1979,16 @@ const App = {
       if (this._sadinPinned === el) this.hideSadinPop();
       else this.showSadinPop(el, true);
     },
-    goSettings() { this.showTab('settings'); },
+    goSettings() { this.state.settingsView = 'overrides'; this.dirty.add('settings'); this.showTab('settings'); },
     openDataTools() {
-      this.state.settingsView = 'roster';
-      this.dirty.add('settings');
-      this.showTab('settings');
-      const card = $('dataToolsCard');
-      if (card && card.scrollIntoView) card.scrollIntoView({ block: 'start' });
+      this.showTab('aiPrivacy');
     },
     openDataQuality() {
-      this.state.settingsView = 'roster';
+      if (!this.cloudService().isAdmin()) {
+        this.toast('אבחון נתונים זמין למנהלי מערכת בלבד', 'warn');
+        return;
+      }
+      this.state.settingsView = 'system';
       this.state.diagnosticsOpen = true;
       this.dirty.add('settings');
       this.showTab('settings');

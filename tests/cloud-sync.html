@@ -746,7 +746,7 @@ window.fetch = (url, options) => {
       .map(el => new URL(el.getAttribute('src') || el.getAttribute('href'), location.href).searchParams.get('v'));
     assert(assetVersions.every(Boolean) && new Set(assetVersions).size === 1, 'Index assets do not share a cache version');
     const ui = document.createElement('div');
-    ui.innerHTML = '<div id="cloudBody"></div>';
+    ui.innerHTML = '<div id="cloudBody"></div><div id="cloudGoogleAuth"></div><div id="cloudTeam"></div><button data-act="cloudJoinLink"></button>';
     ui.appendChild(indexDocument.getElementById('cloudConflict').cloneNode(true));
     ui.appendChild(indexDocument.getElementById('cloudFatal').cloneNode(true));
     ui.appendChild(indexDocument.getElementById('syncStatus').cloneNode(true));
@@ -944,6 +944,19 @@ window.fetch = (url, options) => {
     CloudSync.acceptGoogleCredential(token);
     await authDone;
     synced('Google sign-in event');
+    {
+      const renderNav = syncApp.renderSettingsNav;
+      let navUpdates = 0;
+      syncApp.renderSettingsNav = () => { navUpdates++; };
+      try {
+        CloudSync._setAdmin(true);
+        assert(navUpdates === 1 && !document.getElementById('cloudAccessSettings').hidden,
+          'Admin grant did not refresh navigation and access settings');
+        CloudSync._setAdmin(false);
+        assert(navUpdates === 2 && document.getElementById('cloudAccessSettings').hidden,
+          'Admin revocation did not refresh navigation and hide access settings');
+      } finally { syncApp.renderSettingsNav = renderNav; }
+    }
     {
       const actualStatus = CloudSync.status;
       const expectations = [
@@ -1196,7 +1209,7 @@ window.fetch = (url, options) => {
     app.bindEvents();
     const beforeReset = JSON.stringify(Config.data);
     document.getElementById('btnResetConfig').click();
-    assert(JSON.stringify(Config.data) === beforeReset && confirmations.at(-1).includes('rosterOverrides') && confirmations.at(-1).includes('לענן'), 'Reset did not warn or respect cancellation');
+    assert(JSON.stringify(Config.data) === beforeReset && confirmations.at(-1).includes('שינויי השיוך הידניים') && confirmations.at(-1).includes('לענן'), 'Reset did not warn or respect cancellation');
     let readBackup = false;
     await app.chgs.backupImport.call(app, { files: [{ text: () => { readBackup = true; return '{}'; } }], value: 'config.json' });
     assert(!readBackup && confirmations.at(-1).includes('config.json') && confirmations.at(-1).includes('לענן'), 'Backup import did not confirm before reading/applying');
@@ -1522,7 +1535,7 @@ window.fetch = (url, options) => {
     let accessIdentity = null, accessDirty = false, accessPulls = 0, accessFailure = false, wipedFromAccess = false;
     const accessCloud = {
       status: { kind: 'auth', text: '' }, _settingsRevision: 0, _ready: false,
-      identity: () => accessIdentity, configured: () => !!accessIdentity,
+      identity: () => accessIdentity, isAdmin: () => false, configured: () => !!accessIdentity,
       url: () => 'https://cloud-sync.test/exec', passcode: () => 'test-school-pass',
       hasUnpublished: () => accessDirty, meta: () => ({ syncedAt: 1 }),
       renderGoogleButton() {}, signOutGoogle() { accessIdentity = null; },
