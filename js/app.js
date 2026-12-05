@@ -1859,6 +1859,13 @@ const App = {
     cloudWipeLocal(...args) { return RulesView.cloudWipeLocal.apply(this, args); },
     calibAdd(...args) { return RulesView.calibAdd.apply(this, args); },
     calibAssign(...args) { return RulesView.calibAssign.apply(this, args); },
+    bagrutAssignQuestionnaire(el) {
+      const t = Store.trainees.get(el.dataset.tz), code = el.dataset.code;
+      const attempt = t && Store.attemptsOf(t.tz).find(a => String(a.code) === code && !BagrutFacts.isNonBagrut(a));
+      if (!attempt || this.calibModel(Config.rulesForGrade(t.gradeKey)).some(row => row.code === code))
+        return this.toast('השאלון אינו זמין לשיוך. יש לרענן את התצוגה.', 'warn');
+      this.openCalibModal(null, { code, name: attempt.subject || '', grade: t.gradeKey });
+    },
     calibEdit(...args) { return RulesView.calibEdit.apply(this, args); },
     calibDelete(...args) { return RulesView.calibDelete.apply(this, args); },
 

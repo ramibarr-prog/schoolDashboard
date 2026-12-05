@@ -277,7 +277,8 @@ window.CloudSync = {
         facts.reduce((n, f) => n + f.missed, 0) >= rules.minMissed;
     }).map(r => r.t.tz).sort();
   };
-  const kpiCounts = () => [...$id('bagrut-kpis').querySelectorAll('button.gstat[data-chip]')].map(b => ({ value: b.dataset.chip, n: Number(b.querySelector('span:last-child').textContent) }));
+  const kpiCount = b => Number(b.querySelector('span:last-child').textContent.replace(/[()]/g, ''));
+  const kpiCounts = () => [...$id('bagrut-kpis').querySelectorAll('button.gstat[data-chip]')].map(b => ({ value: b.dataset.chip, n: kpiCount(b) }));
   const optionCounts = select => [...select.options].map(o => ({ value: o.value, n: Number((/\((\d+)\)\s*$/.exec(o.textContent) || [])[1]) }));
   const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
   const trackOfStudent = t => Config.trackFor(t.tz, t.track, t.classKey);
@@ -1600,7 +1601,7 @@ window.CloudSync = {
         app.state.bagrut.chip = 'all';
         app.renderBagrutPanel();
         [...$id('bagrut-kpis').querySelectorAll('[data-chip]')].forEach(btn => {
-          const n = Number(btn.querySelector('span:last-child').textContent);
+          const n = kpiCount(btn);
           app.state.bagrut.chip = btn.dataset.chip;
           app.renderBagrutPanel();
           check(tzsIn($id('bagrut-table')).length === n, `KPI button ${btn.dataset.chip}: ${n} vs ${tzsIn($id('bagrut-table')).length}`);
@@ -2775,8 +2776,8 @@ window.CloudSync = {
       const workRow = () => $id('bagrut-table').querySelector(`tr[data-act="bagrutWorkSelect"][data-tz="${T(1)}"]`);
       const subjectRow = () => $id('bagrut-table').querySelector('tr[data-subject="english"]');
       let details = subjectRow().nextElementSibling;
-      check(chip() && chip().getAttribute('aria-label').includes('(1)'), 'Live filter counts the level conflict');
-      check(workRow().textContent.includes('נדרשת החלטת רכזת') && subjectRow().textContent.includes('נדרשת החלטת רכזת'),
+      check(chip() && chip().getAttribute('aria-label').includes('(2)'), 'Live filter counts the level conflict and unmapped questionnaire');
+      check(workRow().textContent.includes('בדיקת רכזת') && subjectRow().textContent.includes('נדרשת בדיקת רכזת'),
         'Conflict appears in the student summary and subject cell');
       check(details.textContent.includes('מחושב לפי מסלול') && details.textContent.includes('רכיב') &&
         details.textContent.includes('משקל') && details.textContent.includes('שאלונים נוספים של החניך') &&
@@ -2789,7 +2790,7 @@ window.CloudSync = {
         !$id('bagrut-table').querySelector('tr[data-subject="history"]').nextElementSibling?.querySelector('select[data-chg="bagrutSubjectLevel"]'),
         'Only multi-level subjects offer a level selector');
       app.acts.bagrutChip.call(app, chip());
-      same(tzsIn($id('bagrut-table')), [T(1)], 'Level filter shows only the student needing a decision');
+      same(tzsIn($id('bagrut-table')), [T(1), T(2)], 'Review filter includes both types of pending review');
       app.state.bagrut.chip = 'all';
       app.dirty.add('bagrut'); app.renderTab('bagrut');
       let select = subjectRow().nextElementSibling.querySelector('select');
@@ -2807,13 +2808,13 @@ window.CloudSync = {
         'Non-numeric partial result is labeled without claiming a score');
       check(Config.getException(T(1)).subjectLevels.english === '5' && details.textContent.includes('נקבע ידנית') &&
         details.textContent.includes('16486') && details.textContent.includes('לידיעה בלבד'), 'Manual choice persists and presents other levels as information');
-      check(chip().getAttribute('aria-label').includes('(0)') && !workRow().textContent.includes('נדרשת החלטת רכזת'), 'Manual choice removes the pending decision');
+      check(chip().getAttribute('aria-label').includes('(1)') && !workRow().textContent.includes('בדיקת רכזת'), 'Manual choice removes the level decision while retaining the unmapped questionnaire');
       check(!details.hidden, 'Details remain open after a manual selection');
       select = details.querySelector('select');
       select.value = '';
       app.chgs.bagrutSubjectLevel.call(app, select);
       await tick();
-      check(chip().getAttribute('aria-label').includes('(1)') && !Config.getException(T(1)).subjectLevels?.english,
+      check(chip().getAttribute('aria-label').includes('(2)') && !Config.getException(T(1)).subjectLevels?.english,
         'Returning to automatic restores the pending decision');
       const host = document.createElement('div'); host.id = 'qualityDetails'; $id('stage').appendChild(host);
       check(Config.setException(T(2), { isException: true, overrideStatus: 'eligible' }).ok, 'Save a general eligibility decision');
@@ -2828,6 +2829,85 @@ window.CloudSync = {
       app.renderOverviewPanel();
       check($id('overview-body').querySelector('.ov-dashboard-quality')?.title.includes('שאלונים לא ממופים'),
         'The control room still reports unmapped questionnaires');
+    });
+
+    await group('Unmapped questionnaire review and direct assignment', async () => {
+      resetConfig();
+      check(Config.updateRules(r => {
+        const major = r.majors.find(m => m.id === 'robotics');
+        major.codes = major.codes.filter(code => code !== '819579');
+      }).ok, 'Matching by name does not depend on a matching code prefix');
+      world({ roster: [stu(1, 'יב', 'יב1')], bagrut: bagrutRows([
+        { tz: T(1), code: '805589', subject: 'מכטרוניקה', final: 70 },
+        { tz: T(1), code: '819387', subject: 'בקרת מכונות – פ״ג', final: 90 },
+        { tz: T(1), code: '819387', subject: 'בקרת מכונות – פ״ג', final: 100 }
+      ]) });
+      const app = newApp({ grade: 'יב' });
+      app.state.tab = 'bagrut';
+      app.state.bagrut.workTz = T(1);
+      const before = JSON.stringify(BagrutEngine.evaluate(T(1), FULL));
+      app.renderBagrutPanel();
+      const chip = () => $id('bagrut-kpis').querySelector('[data-chip="levelReview"]');
+      const workRow = () => $id('bagrut-table').querySelector(`tr[data-act="bagrutWorkSelect"][data-tz="${T(1)}"]`);
+      check(chip().textContent.includes('נדרשת בדיקת רכזת') && chip().textContent.includes('(1)'),
+        'Filter counts the student once');
+      check(workRow().querySelector('.bagrut-review-badge')?.textContent === 'בדיקת רכזת (1)',
+        'Repeated attempts for one unmapped code produce one review badge');
+      app.acts.bagrutChip.call(app, chip());
+      same(tzsIn($id('bagrut-table')), [T(1)], 'Review filter includes the student');
+      const detail = $id('bagrut-table').querySelector('.bagrut-work-detail');
+      const callout = detail.querySelector('.bagrut-review-callout');
+      const table = detail.querySelector('.bagrut-work-subjects');
+      check(callout && table && !!(callout.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+        detail.querySelectorAll('.bagrut-review-callout').length === 1,
+        'One review callout appears above the subject table');
+      const action = callout?.querySelector('[data-act="bagrutAssignQuestionnaire"]');
+      check(action?.dataset.code === '819387' && callout.textContent.includes('ציון 100'),
+        'Callout offers the exact questionnaire and best score');
+      const majorRow = table.querySelector('[data-subject="major:robotics"]');
+      check(majorRow?.querySelector('.bagrut-unassigned-context')?.textContent.includes('שאלון 819387 (בקרת מכונות – פ״ג, ציון 100)'),
+        'Matching major shows the unassigned questionnaire and score inline');
+      check(!table.querySelector('[data-subject="history"] .bagrut-unassigned-context'),
+        'Unrelated subjects do not show the questionnaire');
+      same(JSON.stringify(BagrutEngine.evaluate(T(1), FULL)), before, 'Rendering does not change eligibility');
+      const otherCohort = Config.getGradeCohortMap()['11'];
+      const seniorCohort = Config.getGradeCohortMap()['12'];
+      Config.setActiveCohort(otherCohort);
+      app.acts.bagrutAssignQuestionnaire.call(app, action);
+      const modal = $id('modal-root');
+      check(modal.querySelector('[data-f="code"]').value === '819387' &&
+        modal.querySelector('[data-f="name"]').value === 'בקרת מכונות – פ״ג' &&
+        modal.querySelector('[data-f="target"]').value === '',
+        'Direct assignment opens the exact code without silently choosing a subject');
+      app.acts.formSubmit.call(app);
+      check($id('formErr').textContent.includes('יש לבחור'), 'A target is required');
+      modal.querySelector('[data-f="target"]').value = 'major:robotics';
+      app.acts.formSubmit.call(app);
+      await tick(20);
+      check(Config.getCohortProfiles()[seniorCohort].rules.majors.find(m => m.id === 'robotics').codes.includes('819387') &&
+        !Config.getCohortProfiles()[otherCohort].rules.majors.find(m => m.id === 'robotics').codes.includes('819387') &&
+        Config.getActiveCohortId() === otherCohort, 'Assignment updates the student cohort without changing the selected editor cohort');
+      check(chip().textContent.includes('(0)') && !$id('bagrut-table').querySelector('.bagrut-review-callout'),
+        'Eligibility refreshes immediately after assignment');
+      same(errorsOf(app), [], 'No panel errors');
+    });
+
+    await group('Catalog-only questionnaire and code prefix context', async () => {
+      resetConfig();
+      world({ roster: [stu(1, 'יב', 'יב1')], bagrut: bagrutRows([
+        { tz: T(1), code: '819579', subject: 'מכטרוניקה', final: 70 },
+        { tz: T(1), code: '819388', subject: 'פרויקט ללא שם מקצוע', final: 80 }
+      ]) });
+      check(Config.updateRules(r => { r.questionnaires['819388'] = { name: 'פרויקט ללא שם מקצוע', expectedGrade: 'יב' }; }).ok,
+        'Questionnaire is present in the catalog without a subject assignment');
+      const app = newApp({ grade: 'יב' });
+      app.state.bagrut.workTz = T(1);
+      app.renderBagrutPanel();
+      check($id('bagrut-kpis').querySelector('[data-chip="levelReview"]').textContent.includes('(1)'),
+        'Catalog-only questionnaire is included in review');
+      check($id('bagrut-table').querySelector('[data-subject="major:robotics"] .bagrut-unassigned-context')?.textContent.includes('819388'),
+        'A matching questionnaire prefix supplies context even without a matching name');
+      same(errorsOf(app), [], 'No panel errors');
     });
 
     await group('Eligibility subject status reflects reported results', async () => {

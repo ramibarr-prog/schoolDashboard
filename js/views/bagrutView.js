@@ -8,6 +8,31 @@
   const noBagrutData = (signal, sim) =>
     !signal.prereqs.hasBagrut && !(sim.useCurrent && signal.prereqs.hasSadin);
 
+  function reviewItems(app, t, ev, mappedCodes) {
+    const review = ev.manualReview || { foreignCodes: [], reasons: [] };
+    const mapped = mappedCodes || new Set(app.calibModel(Config.rulesForGrade(t.gradeKey)).map(row => row.code));
+    const unassigned = new Map();
+    Store.attemptsOf(t.tz).forEach(attempt => {
+      const code = String(attempt.code || '').trim();
+      if (!code || code === 'פנימי' || mapped.has(code) || BagrutFacts.isNonBagrut(attempt)) return;
+      if (!unassigned.has(code)) unassigned.set(code, { code, name: attempt.subject || '' });
+      else if (!unassigned.get(code).name && attempt.subject) unassigned.get(code).name = attempt.subject;
+    });
+    const items = [...(review.reasons || [])].map(text => ({ text }));
+    unassigned.forEach(item => {
+      const result = Store.bagrutBest(t.tz, [item.code]);
+      item.score = result && result.kind === 'num' ? `ציון ${Util.fmt(result.num, 1)}` :
+        result && result.kind === 'pass' ? 'עבר' : result && result.kind === 'fail' ? 'לא עבר' : 'ללא ציון';
+      item.text = `שאלון ${item.code}${item.name ? ` (${item.name})` : ''} · ${item.score} · טרם שויך למקצוע`;
+      items.push(item);
+    });
+    (review.foreignCodes || []).filter(f => !f.informational && f.code !== 'פנימי' && !unassigned.has(String(f.code))).forEach(f => {
+      const text = BagrutAdvisor.manualReviewLines({ manualReview: { required: true, foreignCodes: [f] } })[0];
+      if (text) items.push({ text });
+    });
+    return items;
+  }
+
   const finalOptions = { fullMode: true, useCurrent: false, ignoreInternals: false };
   const scienceHint = '<small class="bagrut-internal-hint">(ניתן לקבל פטור אם יש 2 מגמות מדעיות)</small>';
 
@@ -992,8 +1017,13 @@
     const options = { ...finalOptions, ignoreInternals: !!st.ignoreInternals };
     const actualSignals = signalsFor(roster.map(t => ({ t })), options);
     const signalMap = st.sim100 ? signalsFor(roster.map(t => ({ t })), { ...options, sim100: true }) : actualSignals;
-    const rows = roster.map(t => ({ t, ev: signalMap.get(t.tz).ev }));
     const rules = Config.rulesForGrade('יב');
+    const mappedRows = this.calibModel(rules);
+    const mappedCodes = new Set(mappedRows.map(row => row.code));
+    const rows = roster.map(t => {
+      const ev = signalMap.get(t.tz).ev;
+      return { t, ev, review: reviewItems(this, t, ev, mappedCodes) };
+    });
     const offsetCache = new WeakMap();
     const offsetInfo = ev => {
       if (offsetCache.has(ev)) return offsetCache.get(ev);
@@ -1070,14 +1100,14 @@
     if (!selected.some(r => r.t.tz === st.workTz)) st.workTz = active.length ? active[0].t.tz : (lowered.length ? lowered[0].t.tz : '');
     const quick = (id, label) => {
       const count = rows.filter(r => matches(r, id)).length;
-      return `<button type="button" class="gstat" data-act="bagrutChip" data-chip="${id}" aria-pressed="${st.chip === id}"${id === 'levelReview' ? ` aria-label="${E(`${label} (${count})`)}"` : ''}><span>${label}</span><span>${count}</span></button>`;
+      return `<button type="button" class="gstat" data-act="bagrutChip" data-chip="${id}" aria-pressed="${st.chip === id}"${id === 'levelReview' ? ` aria-label="${E(`${label} (${count})`)}"` : ''}><span>${label}</span><span>${id === 'levelReview' ? `(${count})` : count}</span></button>`;
     };
     setHtml('bagrut-kpis', `<div class="card bagrut-work-summary">
       <div class="bagrut-work-metrics">${metric(todayCount, st.sim100 ? 'עומדים בתנאי סוף י״ב בסימולציה' : 'עומדים היום בתנאי סוף י״ב')}</div>
       <p>מתוך חניכי י״ב בסינון עם נתוני בגרות, כולל הכרעות ידניות; ללא חנ״מ ומסלול 12 שנות לימוד.${st.ignoreInternals ? ' הבדיקה מתעלמת מיחידות פנימיות ואינה קביעה סופית.' : ''}</p>
       ${st.overviewEntry ? '<p>הרשימה שומרת על החניכים שנבחרו בחדר הבקרה; מצב כל חניך נבדק כאן לפי סוף י״ב.</p>' : ''}
       ${attention ? `<p>במעקב: ${attention.tzSet.size} חניכים · ${attention.bagrutRisk.length} בסיכון בבגרות · ${attention.multi.length} עם 2+ שליליים/חסרים בשוטף${attention.both ? ` (${attention.both} בשניהם)` : ''}</p>` : ''}
-      <div class="bagrut-tabs" role="group" aria-label="סינון רשימת העבודה">${quick('all', 'הכל')}${quick('risk', 'בסיכון')}${quick('eligible', 'עומדים בתנאים')}${quick('pinned', 'במעקב צמוד')}${quick('levelReview', 'נדרשת החלטת רכזת')}</div></div>`);
+      <div class="bagrut-tabs" role="group" aria-label="סינון רשימת העבודה">${quick('all', 'הכל')}${quick('risk', 'בסיכון')}${quick('eligible', 'עומדים בתנאים')}${quick('pinned', 'במעקב צמוד')}${quick('levelReview', 'נדרשת בדיקת רכזת')}</div></div>`);
     const kpis = $('bagrut-kpis');
     if (kpis) kpis.classList.remove('hidden');
     const pinButton = t => `<button type="button" class="btn btn-ghost btn-sm" data-act="bagrutPin" data-defer="true" data-tz="${E(t.tz)}" aria-pressed="${deferred.has(t.tz)}" aria-label="${deferred.has(t.tz) ? 'החזר למעלה' : 'הורד למטה'}: ${E(t.name)}">${deferred.has(t.tz) ? 'החזר למעלה' : 'הורד למטה'}</button>`;
@@ -1085,15 +1115,24 @@
       const { t, ev } = r;
       const { summary } = metaOf(r);
       const rowCls = [t.tz === st.workTz ? 'is-selected' : '', eligible(ev) ? '' : 'is-not-eligible'].filter(Boolean).join(' ');
-      const levelIssues = ev.manualReview.foreignCodes.filter(f => f.reason === 'other-level' && !f.informational);
       return `<tr class="${rowCls}" data-act="bagrutWorkSelect" data-tz="${E(t.tz)}"><td><button type="button" class="bagrut-name" data-act="openProfile" data-tz="${E(t.tz)}" title="ת.ז ${E(t.tz)}">${E(t.name)}</button>${BagrutView.renderExceptionBadges.call(this, t, ev)}</td>
-        <td>${E(Config.classLabel(t.classKey))}</td><td>${E(summary)}${levelIssues.map(f => `<div class="bagrut-level-warning">${E(`קיים גם שאלון ${f.code} (${f.subject} ${f.level} יח״ל) — נדרשת החלטת רכזת`)}</div>`).join('')}</td><td>${pinButton(t)}</td></tr>`;
+        <td>${E(Config.classLabel(t.classKey))}</td><td>${E(summary)}${r.review.length ? ` <span class="bagrut-review-badge">בדיקת רכזת (${r.review.length})</span>` : ''}</td><td>${pinButton(t)}</td></tr>`;
     }).join('');
     const selectedRow = selected.find(r => r.t.tz === st.workTz);
     let detail = '<p>אין חניכים להצגה בסינון הנוכחי.</p>';
     if (selectedRow) {
       const { t, ev } = selectedRow, actualEv = actualSignals.get(t.tz).ev, noData = noBagrutData(signalMap.get(t.tz), options);
       const attempts = Store.attemptsOf(t.tz);
+      const review = selectedRow.review;
+      const codePrefix = code => /^\d{5,6}$/.test(code) ? code.padStart(6, '0').slice(0, 3) : '';
+      const unassignedContext = (def, kind) => {
+        const prefixes = new Set(mappedRows.filter(row => row.loc.t === kind && row.loc.id === def.id)
+          .map(row => codePrefix(row.code)).filter(Boolean));
+        return review.filter(item => item.code &&
+          ((item.name && Util.matchKeywords(item.name, [...(def.keywords || []), def.name])) ||
+            (codePrefix(item.code) && prefixes.has(codePrefix(item.code))))).map(item =>
+          `<div class="bagrut-unassigned-context">${E(`שאלון ${item.code} (${[item.name, item.score].filter(Boolean).join(', ')}) נקלט אך טרם שויך למקצוע`)}</div>`).join('');
+      };
       const partialScore = code => {
         const attempt = attempts.find(a => a.code === code && ['exam', 'magen', 'submission'].includes(a.partial) &&
           Util.parseScore(a.partial === 'exam' ? a.exam : a.submission) != null);
@@ -1165,7 +1204,8 @@
         const def = rules.coreSubjects.find(subject => subject.id === s.id);
         const multiLevel = def && def.variableUnits && Object.keys(def.levels || {}).length > 1;
         const foreign = ev.manualReview.foreignCodes.filter(f => f.reason === 'other-level' && f.subjectId === s.id);
-        const extra = foreign.map(f => `<div class="${f.informational ? 'bagrut-level-info' : 'bagrut-level-warning'}">${E(`קיים גם שאלון ${f.code} (${s.name} ${f.level} יח״ל) — ${f.informational ? 'לידיעה בלבד' : 'נדרשת החלטת רכזת'}`)}</div>`).join('');
+        const extra = foreign.map(f => `<div class="${f.informational ? 'bagrut-level-info' : 'bagrut-level-warning'}">${E(`קיים גם שאלון ${f.code} (${s.name} ${f.level} יח״ל) — ${f.informational ? 'לידיעה בלבד' : 'נדרשת בדיקת רכזת'}`)}</div>`).join('') +
+          (def ? unassignedContext(def, 'core') : '');
         const notes = multiLevel ? [] : alternatives(s.comps);
         blockers.filter(x => x.k !== 'questionnaire' && !['reverse30', 'reverse-pending'].includes(x.k))
           .forEach(x => notes.push(x.text));
@@ -1234,7 +1274,7 @@
         const notes = alternatives(exams);
         if (c.blocked) notes.push(`חסם בשאלון ${c.blocked}`);
         if (c.exempt) notes.push('פטור במגמה דורש החלטת רכזת');
-        return subjectRow(`major:${c.id}`, `${c.name} · מגמה`, exams, '-', status, notes);
+        return subjectRow(`major:${c.id}`, `${c.name} · מגמה`, exams, '-', status, notes, '', unassignedContext(def, 'major'));
       }).join('');
       const other = !b.noData && !b.isTrack12 ? issues.filter(x =>
         x.gate !== 3 &&
@@ -1270,7 +1310,6 @@
         if (simulatedForOffset) offsetExplanation += ' הבדיקה כוללת ציוני 100 מדומים.';
         if (offset.pending) offsetExplanation += ' הדבר מותנה בכך שלא ייווצרו נכשלים נוספים במקצועות שטרם דווחו.';
       }
-      const review = ev.manualReview.required ? this.manualReviewLines(ev) : [];
       let simulation = '';
       if (st.whatifEntry) {
         const options = { ...finalOptions, ...st.drillSim, fullMode: true };
@@ -1289,10 +1328,10 @@
         <button type="button" class="btn btn-ghost btn-sm" data-act="bagrutWorkStep" data-step="1" ${index < 0 || index === active.length - 1 ? 'disabled' : ''}>חניך הבא</button>
         ${pinButton(t)}<button type="button" class="btn btn-primary btn-sm" data-act="openProfile" data-tz="${E(t.tz)}">פתח כרטיס חניך 360°</button></div></header>
         ${ev.manual ? '<p>קיימת הכרעה ידנית; הפרטים מציגים גם את החישוב האוטומטי.</p>' : ''}
+        ${review.length ? `<section class="bagrut-review-callout" aria-label="נדרשת בדיקת רכזת"><h3>נדרשת בדיקת רכזת</h3><ul>${review.map(item => `<li><span>${E(item.text)}</span>${item.code ? `<button type="button" class="btn btn-ghost btn-sm bagrut-review-assign" data-act="bagrutAssignQuestionnaire" data-tz="${E(t.tz)}" data-code="${E(item.code)}">שייך למקצוע</button>` : ''}</li>`).join('')}</ul></section>` : ''}
         <div class="bagrut-work-subject-scroll"><table class="bagrut-work-subjects" data-width-group="subjects" style="width:${subjectColumns.width};min-width:100%"><colgroup>${subjectColumns.cols}</colgroup><thead><tr>${subjectColumns.headers}</tr></thead><tbody>${subjects}${majors}</tbody></table></div>
         ${b.noData || b.isTrack12 ? `<p>${E(b.cellSummary)}</p>` : `${other.length || compensationHint || offsetExplanation ? `<h3>מה עוד חוסם או חסר</h3><ul>${other.map(x => `<li>${E(x.text)}</li>`).join('')}${compensationHint ? `<li>${E(compensationHint)}</li>` : ''}${offsetExplanation ? `<li>${E(offsetExplanation)}</li>` : ''}</ul>` : ''}`}
         ${renderInternalDetails(ev, noData)}
-        ${!b.noData && !b.isTrack12 && review.length ? `<h3>נדרשת בדיקת רכזת</h3><ul>${review.map(x => `<li>${E(x)}</li>`).join('')}</ul>` : ''}
         ${simulation}`;
     }
     const workSplit = loadWorkSplit();
@@ -1399,7 +1438,7 @@
     if (chip === 'pinned') return loadPins().has(r.t.tz);
     if (chip === 'track12') return ev.tier === 5;
     if (chip === 'exception') return ev.manual;
-    if (chip === 'levelReview') return !!(ev.manualReview && ev.manualReview.foreignCodes.some(f => f.reason === 'other-level' && !f.informational));
+    if (chip === 'levelReview') return (r.review || reviewItems(this, r.t, ev)).length > 0;
     if (isUnknown(signal)) return chip === 'tier0';
     if (chip === 'risk') return ev.tier !== 5 && (this.tierBased(ev) ? ev.tier === 4 : ev.paceStatus === 'pace_lag');
     if (chip === 'completion') return ev.tier !== 5 && (this.tierBased(ev) ? ev.tier === 3 : ev.paceStatus === 'pace_warning');
@@ -1662,7 +1701,7 @@
         ${quick('all', 'gstat-ok', 'הכל')}
         ${quick('risk', 'gstat-bad', 'בסיכון')}
         ${quick('completion', 'gstat-amber', 'השלמה או החלטה')}
-        ${quick('levelReview', 'gstat-amber', 'נדרשת החלטת רכזת')}
+        ${quick('levelReview', 'gstat-amber', 'נדרשת בדיקת רכזת')}
         ${juniorGrade ? '' : quick('eligible', 'gstat-ok', 'זכאים')}
         ${quick('pinned', 'gstat-violet', 'במעקב צמוד')}
         ${paceRows.length ? quick('pace:on_track', 'gstat-ok', 'תקין לקצב') + quick('pace:not_started', 'gstat-violet', 'טרם החלו') : ''}

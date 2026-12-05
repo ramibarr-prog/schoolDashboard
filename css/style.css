@@ -367,6 +367,13 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 .bagrut-work-subjects .bagrut-subject-detail-row td { color: var(--muted); background: var(--sage-tint); white-space: normal; line-height: 1.5; }
 .bagrut-level-warning, .bagrut-level-info { margin-top: .35rem; padding: .35rem .5rem; border-radius: .35rem; }
 .bagrut-level-warning { color: #92400e; background: #fef3c7; }
+.bagrut-review-badge { display: inline-block; margin-block-start: .25rem; padding: .2rem .55rem; border-radius: 999px; background: #f9e9bd; color: #754c10; font-weight: 700; }
+.bagrut-review-callout { margin-block-start: .85rem; padding: .7rem .85rem; border-inline-start: 4px solid #d5a348; border-radius: .7rem; background: #fff5d9; color: #66450f; }
+.bagrut-work-detail .bagrut-review-callout h3 { margin: 0; color: #66450f; font-size: .9rem; }
+.bagrut-work-detail .bagrut-review-callout ul { margin: .4rem 0 0; padding: 0; list-style: none; }
+.bagrut-review-callout li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .3rem .75rem; padding-block: .2rem; }
+.bagrut-review-assign { color: #66450f; background: #f9e9bd; }
+.bagrut-unassigned-context { margin-top: .35rem; color: #855a16; font-size: .77rem; }
 .bagrut-level-info { color: #475569; background: #e2e8f0; }
 .bagrut-level-details { display: grid; gap: .45rem; color: #334155; }
 .bagrut-level-details label { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }

@@ -1627,8 +1627,8 @@
   /* ==================================================================
      כיול סמלי שאלונים
      ================================================================== */
-  calibModel() {
-    const r = Config.editRules(), cat = r.questionnaires || {}, rows = [];
+  calibModel(r = Config.editRules()) {
+    const cat = r.questionnaires || {}, rows = [];
     const ordOf = name => { const i = this.CALIB_ORDER.findIndex(n => Util.norm(name).includes(Util.norm(n))); return i < 0 ? 50 : i; };
     const nameOf = code => (cat[code] && cat[code].name) || '';
     const subjects = [...r.coreSubjects].sort((a, b) => ordOf(a.name) - ordOf(b.name));
@@ -1727,7 +1727,10 @@
 
   /** טופס הוספה / עריכה. row = שורה קיימת לעריכה, preset = ערכים התחלתיים להוספה */
   openCalibModal(row, preset = {}) {
-    const r = Config.editRules();
+    const cohortId = preset.grade ? Config.getCohortIdForGrade(preset.grade) : Config.getActiveCohortId();
+    const profile = Config.getCohortProfiles()[cohortId];
+    if (!profile) return this.toast('מחזור הלימודים של החניך אינו זמין.', 'error');
+    const r = profile.rules;
     const targets = [];
     [...r.coreSubjects].forEach(s => {
       if (s.variableUnits) Object.keys(s.levels || {}).sort().forEach(l => targets.push({ v: `core:${s.id}:${l}`, l: `${s.name} ${l} יח'` }));
@@ -1736,17 +1739,24 @@
     r.majors.forEach(m => targets.push({ v: `major:${m.id}`, l: `מגמה: ${m.name}` }));
     r.internals.forEach(i => targets.push({ v: `internal:${i.id}`, l: `יחידה פנימית: ${i.name}` }));
     targets.push({ v: 'immigrant', l: 'שאלון עולים / מותאם' });
-    const subs = this.calibModel().filter(x => x.loc.t === 'core' && !x.sub);
+    const subs = this.calibModel(r).filter(x => x.loc.t === 'core' && !x.sub);
     const cur = row ? { code: row.code, name: row.name, target: row.targetKey, weight: row.weight, internal: row.internal ? '1' : '', sub: row.sub ? `${row.loc.id}|${row.loc.level}|${row.loc.ci}` : '' }
-      : { code: preset.code || '', name: preset.name || '', target: targets[0].v, weight: 100, internal: '', sub: '' };
+      : { code: preset.code || '', name: preset.name || '', target: preset.grade ? '' : targets[0].v, weight: 100, internal: '', sub: '' };
     const sel = (key, opts, val) => `<select class="inp" data-f="${key}">${opts.map(o => `<option value="${E(o.v)}" ${o.v === val ? 'selected' : ''}>${E(o.l)}</option>`).join('')}</select>`;
-    this.formCtx = { onSubmit: values => this.calibSave(values, row) };
+    this.formCtx = { onSubmit: values => {
+      if (!Config.getCohortProfiles()[cohortId] || (preset.grade && Config.getCohortIdForGrade(preset.grade) !== cohortId))
+        return { ok: false, error: 'מחזור השכבה השתנה. יש לסגור את החלון ולפתוח אותו מחדש.' };
+      const previous = Config.getActiveCohortId();
+      Config.setActiveCohort(cohortId);
+      try { return this.calibSave(values, row); } finally { Config.setActiveCohort(previous); }
+    } };
     this.openModal(`
       <h3 class="text-lg font-semibold mb-3">${row ? `עריכת שאלון ${E(row.code)}` : 'הוספת סמל שאלון'}</h3>
+      ${preset.grade ? `<p class="text-sm text-slate-600 mb-3">השיוך יישמר במחזור ${E(profile.name)} (שכבת ${E(Util.gl(preset.grade))}).</p>` : ''}
       <div class="grid gap-3 text-sm">
         <label class="flex flex-col gap-1">סמל שאלון<input class="inp font-mono" data-f="code" value="${E(cur.code)}" ${row ? 'readonly' : ''}></label>
         <label class="flex flex-col gap-1">שם שאלון<input class="inp" data-f="name" value="${E(cur.name)}"></label>
-        <label class="flex flex-col gap-1">מקצוע ורמה${sel('target', targets, cur.target)}</label>
+        <label class="flex flex-col gap-1">מקצוע ורמה${sel('target', preset.grade ? [{ v: '', l: 'בחרו מקצוע ורמה' }, ...targets] : targets, cur.target)}</label>
         <label class="flex flex-col gap-1">תחליף לשאלון (עולים / מותאם) – אם נבחר, גובר על המקצוע שלמעלה${sel('sub', [{ v: '', l: '— שאלון עצמאי (לא תחליף) —' }, ...subs.map(s => ({ v: `${s.loc.id}|${s.loc.level}|${s.loc.ci}`, l: `${s.code} · ${s.group}` }))], cur.sub)}</label>
         <div class="grid grid-cols-2 gap-3">
           <label class="flex flex-col gap-1">משקל (%)<input class="inp" type="number" min="0" max="100" data-f="weight" value="${cur.weight ?? ''}"></label>
@@ -1770,6 +1780,7 @@
     const code = String(v.code || '').trim(), name = String(v.name || '').trim();
     if (!code) return { ok: false, error: 'יש להזין סמל שאלון' };
     if (!/^[\w\u0590-\u05FF-]+$/.test(code)) return { ok: false, error: 'סמל שאלון יכול להכיל אותיות, ספרות ומקף בלבד' };
+    if (!v.target && !v.sub) return { ok: false, error: 'יש לבחור מקצוע ורמה או שאלון חלופי' };
     const weight = Number(v.weight);
     const isCore = v.target.startsWith('core:') || v.sub;
     if (isCore && !(weight >= 0 && weight <= 100)) return { ok: false, error: 'משקל חייב להיות בין 0 ל-100' };
