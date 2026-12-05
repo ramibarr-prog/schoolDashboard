@@ -374,12 +374,28 @@ Object.defineProperty(window, 'indexedDB', { value: undefined });
       assert(scrollbarHeight === 15,
         'Horizontal tracking scrollbar is not 15px high');
     }
-    const main = document.getElementById('mainContent'), toolbar = document.querySelector('.tracking-toolbar');
+    const main = document.getElementById('mainContent'), root = document.getElementById('trackingRoot');
+    assert(document.querySelector('.tracking-filters').parentElement === root &&
+      getComputedStyle(root).overflowY === 'visible', 'Tracking filters are clipped by a new layout wrapper');
     const mainStyle = main.getAttribute('style'), tbody = sheetScroll.querySelector('tbody');
     const clones = Array.from({ length: 30 }, () => tbody.firstElementChild.cloneNode(true));
     tbody.append(...clones);
-    main.style.height = `${Math.min(390, innerHeight - main.getBoundingClientRect().top)}px`;
+    main.style.height = `${Math.min(540, innerHeight - main.getBoundingClientRect().top)}px`;
     main.style.overflowY = 'auto';
+    window.dispatchEvent(new Event('resize'));
+    const availableTableHeight = Math.floor(Math.min(innerHeight, main.getBoundingClientRect().bottom) - sheetScroll.getBoundingClientRect().top - 16);
+    assert(availableTableHeight < 200 || sheetScroll.getBoundingClientRect().height >= availableTableHeight - 2,
+      `Long table does not use available space: ${sheetScroll.getBoundingClientRect().height}px of ${availableTableHeight}px`);
+    if (availableTableHeight >= 240) {
+      const visibleTop = sheetScroll.querySelector('thead').getBoundingClientRect().bottom;
+      const visibleBottom = sheetScroll.getBoundingClientRect().top + sheetScroll.clientHeight;
+      const visibleRows = [...tbody.rows].filter(row => {
+        const rect = row.getBoundingClientRect();
+        return rect.top >= visibleTop - 1 && rect.bottom <= visibleBottom + 1;
+      });
+      assert(visibleRows.length >= 2, 'The sheet hides the trainee rows despite having enough space');
+    }
+    main.style.height = `${Math.min(390, innerHeight - main.getBoundingClientRect().top)}px`;
     window.dispatchEvent(new Event('resize'));
     const checkVisibleScroll = () => {
       const rect = sheetScroll.getBoundingClientRect();
@@ -388,22 +404,35 @@ Object.defineProperty(window, 'indexedDB', { value: undefined });
       'Horizontal scrollbar is outside the available main viewport or table cannot scroll vertically');
     };
     checkVisibleScroll();
-    const fittedHeight = parseFloat(document.getElementById('trackingRoot').style.getPropertyValue('--tracking-available-height'));
-    main.style.height = `${parseFloat(main.style.height) - 60}px`;
+    const fittedHeight = parseFloat(sheetScroll.style.getPropertyValue('--tracking-available-height'));
+    main.style.height = `${parseFloat(main.style.height) - 20}px`;
     window.dispatchEvent(new Event('resize'));
-    assert(parseFloat(document.getElementById('trackingRoot').style.getPropertyValue('--tracking-available-height')) < fittedHeight,
+    assert(parseFloat(sheetScroll.style.getPropertyValue('--tracking-available-height')) < fittedHeight,
       'Tracking height did not respond to resizing');
     checkVisibleScroll();
     const header = sheetScroll.querySelector('thead th'), headerTop = header.getBoundingClientRect().top;
     sheetScroll.scrollTop = 150;
     assert(Math.abs(header.getBoundingClientRect().top - headerTop) < 1, 'Table header is not sticky while scrolling vertically');
+    main.style.height = `${Math.min(540, innerHeight - main.getBoundingClientRect().top)}px`;
     const tallControl = document.createElement('div');
-    tallControl.style.height = '600px';
-    toolbar.appendChild(tallControl);
+    tallControl.style.height = '40px';
+    root.insertBefore(tallControl, sheetScroll);
+    window.dispatchEvent(new Event('resize'));
     checkVisibleScroll();
-    assert(toolbar.scrollHeight > toolbar.clientHeight, 'Tall controls did not yield space for the table');
     tallControl.remove();
     clones.forEach(row => row.remove());
+    main.style.height = '390px';
+    const extraIds = Array.from({ length: 30 }, (_, i) => String(900000000 + i));
+    extraIds.forEach(id => Store.trainees.set(id, { ...trainee, tz: id }));
+    TrackingView.render(app);
+    const longScroll = document.querySelector('.tracking-scroll');
+    longScroll.scrollTop = longScroll.scrollHeight;
+    const bottomScroll = longScroll.scrollTop;
+    TrackingView.render(app);
+    assert(Math.abs(document.querySelector('.tracking-scroll').scrollTop - bottomScroll) < 1,
+      'Re-rendering the sheet lost the vertical scroll position');
+    extraIds.forEach(id => Store.trainees.delete(id));
+    TrackingView.render(app);
     if (mainStyle === null) main.removeAttribute('style'); else main.setAttribute('style', mainStyle);
     window.dispatchEvent(new Event('resize'));
     const pop = traineeRow().querySelector('.tracking-pop');

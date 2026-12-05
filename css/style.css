@@ -2106,11 +2106,8 @@ table.grid tbody tr:hover { background: #F7F4EC; }
 .tracking-green { --tracking-color:#498567; --tracking-pale:#e0f0e5; --tracking-tint:#cce5d2; }
 .tracking-filter.tracking-red, .tracking-filter.tracking-orange, .tracking-filter.tracking-green { background:var(--tracking-pale); color:var(--tracking-color); }
 #mainContent:has(#panel-tracking:not([hidden])), #panel-tracking, #trackingRoot { min-width:0; max-width:100%; }
-#trackingRoot.tracking-sheet-active { display:flex; flex-direction:column; max-height:var(--tracking-available-height, max(80px, calc(100vh - 235px))); }
-.tracking-sheet-active .tracking-toolbar { flex:0 1 auto; min-height:0; overflow-y:auto; }
-.tracking-sheet-active .tracking-scroll { flex:1 1 80px; min-height:80px; }
-.tracking-sheet-active .tracking-footer { flex:0 1 auto; min-height:0; max-height:25%; overflow-y:auto; }
 .tracking-scroll { --tracking-light-width:112px; --tracking-name-width:220px; --tracking-notes-width:250px; --tracking-fixed-width:calc(var(--tracking-light-width) + var(--tracking-name-width) + var(--tracking-notes-width)); overflow-x:auto; overflow-y:auto; width:100%; min-width:0; max-width:100%; max-height:72vh; border-radius:1rem; background:#fff; }
+.tracking-scroll.tracking-sheet-open { max-height:var(--tracking-available-height, max(128px, calc(100vh - 235px))); }
 @supports (-moz-appearance:none) {
   .tracking-scroll { scrollbar-width:auto; scrollbar-color:#475569 #e2e8f0; }
 }
