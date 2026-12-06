@@ -7,6 +7,11 @@
 <script>
 const fakeStore = new FakeFirebaseStore(), sheets = new FakeSheets();
 window.__FIREBASE_ADAPTER__ = fakeStore.adapter();
+window.firebase = { auth: { GoogleAuthProvider: class {
+  constructor() { this.scopes = []; }
+  addScope(scope) { this.scopes.push(scope); }
+  setCustomParameters(params) { this.params = params; }
+} } };
 window.fetch = (url, options) => sheets.fetch(url, options);
 </script>
 <script src="../js/config.js"></script>
@@ -69,7 +74,7 @@ window.fetch = (url, options) => sheets.fetch(url, options);
       assert(sheets.calls[0].url.includes(encodeURIComponent("'יבוא נתוני משרד החינוך'!A:G")), 'Wrong sheet or range');
       const auth = window.__FIREBASE_ADAPTER__.auth;
       assert(auth.providers.length === 1 && auth.providers[0].scopes[0] === 'https://www.googleapis.com/auth/spreadsheets' &&
-        auth.providers[0].params.login_hint === 'admin@example.test', 'Incremental scope or hint missing');
+        auth.providers[0].params.login_hint === 'admin@example.test' && auth.providers[0].params.prompt === 'consent', 'Incremental scope, hint or consent missing');
       await CloudSync.fetchAccommodations();
       assert(auth.providers.length === 1, 'Token was not cached');
       CloudSync._sheetsToken.expires = Date.now() - 1;
@@ -80,6 +85,13 @@ window.fetch = (url, options) => sheets.fetch(url, options);
       assert(auth.providers.length === 3, '401 did not renew token');
       sheets.status = 403;
       await rejects(() => CloudSync.fetchAccommodations(), 'הרשאת גישה');
+      assert(CloudSync._sheetsToken === null, '403 retained the rejected token');
+      const originalFetch = window.fetch;
+      window.fetch = async () => ({ status: 401, ok: false });
+      try {
+        await rejects(() => CloudSync.fetchAccommodations(), 'נכשלה (401)');
+        assert(CloudSync._sheetsToken === null, 'Repeated 401 retained the rejected token');
+      } finally { window.fetch = originalFetch; }
       await CloudSync.setAccommodationsSheetId('');
       await rejects(() => CloudSync.fetchAccommodations(), 'לא הוגדר');
       await CloudSync.setAccommodationsSheetId('sheet_123');
@@ -87,6 +99,20 @@ window.fetch = (url, options) => sheets.fetch(url, options);
       auth.popupError = { code: 'auth/popup-closed-by-user' };
       await rejects(() => CloudSync.fetchAccommodations(), 'נסגר');
       auth.popupError = null;
+    });
+    await run('Consent starts before reading Firestore and forced consent bypasses a cached token', async () => {
+      const auth = window.__FIREBASE_ADAPTER__.auth;
+      const originalGetId = CloudSync.getAccommodationsSheetId;
+      let reads = 0;
+      CloudSync.getAccommodationsSheetId = async () => { reads++; return 'sheet_123'; };
+      try {
+        await CloudSync.requestSheetsAccessToken();
+        const previous = auth.providers.length;
+        const loading = CloudSync.fetchAccommodations({ forceConsent: true });
+        assert(auth.providers.length === previous + 1 && reads === 0, 'Popup did not start synchronously before Firestore');
+        await loading;
+        assert(reads === 1 && auth.providers[previous] !== auth.providers[previous - 1], 'Provider was reused or sheet ID was not read');
+      } finally { CloudSync.getAccommodationsSheetId = originalGetId; }
     });
     await run('Export creates private RTL sheets with text values and formatting', async () => {
       const result = await CloudSync.exportAnomaliesToSheet({ title: 'דוח', headers: ['שם', 'הערה', 'תיקון'],

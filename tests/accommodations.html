@@ -236,6 +236,7 @@ function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numer
     const result = { configured: true, updatedAt: '2026-01-02T00:00:00Z', rows };
     const api = Object.assign(Object.create(CloudSync), {
       _queue: Promise.resolve(), _settingsRevision: 1, identity: () => identity,
+      requestSheetsAccessToken: async () => 'token',
       getAccommodationsSheetId: async () => 'sheet-id',
       _sheetsRequest: async () => ({ values: [['source', marker, 'subject', 'accommodation', marker, 'name', '123']] })
     });
@@ -243,7 +244,7 @@ function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numer
     assert(!JSON.stringify(response).includes(marker), 'Unexpected server fields reached the accommodations model');
     api._sheetsRequest = async () => ({ values: 'invalid' });
     let invalidRejected = false;
-    try { await api.fetchAccommodations(); } catch (e) { invalidRejected = e.message.includes('לא תקינים'); }
+    try { await api.fetchAccommodations(); } catch (e) { invalidRejected = e.message.includes('אינם תקינים'); }
     assert(invalidRejected, 'Invalid unconfigured response was accepted');
     const cloud = Object.assign(Object.create(CloudSync), {
       identity: () => identity, _settingsRevision: 1, url: () => 'https://test.invalid/exec', passcode: () => 'test-secret',
@@ -261,6 +262,47 @@ function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numer
     await Accommodations.refresh(cloud);
     assert(!Accommodations.state.rows.length && !Accommodations.state.stale, 'Revoked account retained cached accommodations');
     failure = '';
+    let receivedOpts;
+    cloud.fetchAccommodations = opts => { receivedOpts = opts; return new Promise(resolve => { finish = resolve; }); };
+    const forced = Accommodations.refresh(cloud, { forceConsent: true });
+    assert(receivedOpts.forceConsent === true && Accommodations.state.loading, 'Retry did not start forced consent with loading state');
+    AccommodationsView.render.call(app);
+    assert(document.querySelector('#accommodationsBody .accom-status').textContent.includes('טוען התאמות'),
+      'Loading indicator was hidden by the previous error');
+    finish(result); await forced;
+    const appSource = await (await fetch('../js/app.js')).text();
+    const previousApp = window.App;
+    const actionApp = new Function('document', appSource + '\nreturn App;')({ readyState: 'loading', addEventListener() {} });
+    const originalCloud = { identity: CloudSync.identity, url: CloudSync.url,
+      fetchAccommodations: CloudSync.fetchAccommodations, revision: CloudSync._settingsRevision };
+    const host = document.getElementById('accommodationsBody');
+    const render = () => AccommodationsView.render.call(app);
+    const click = event => {
+      const el = event.target.closest('[data-act]');
+      if (el && actionApp.acts[el.dataset.act]) actionApp.acts[el.dataset.act].call(actionApp, el, event);
+    };
+    try {
+      CloudSync.identity = cloud.identity; CloudSync.url = cloud.url;
+      CloudSync._settingsRevision = cloud._settingsRevision;
+      CloudSync.fetchAccommodations = opts => { receivedOpts = opts; return new Promise(resolve => { finish = resolve; }); };
+      Accommodations.state.error = 'forbidden';
+      render();
+      window.addEventListener('sd:accommodations', render);
+      host.addEventListener('click', click);
+      host.querySelector('[data-act="accomRefresh"]').click();
+      assert(receivedOpts.forceConsent === true && Accommodations.state.loading &&
+        host.querySelector('.accom-status').textContent.includes('טוען התאמות'),
+        'Retry click did not trigger forced consent and show loading');
+      const retry = Accommodations._pending;
+      finish(result); await retry;
+    } finally {
+      window.removeEventListener('sd:accommodations', render);
+      host.removeEventListener('click', click);
+      CloudSync.identity = originalCloud.identity; CloudSync.url = originalCloud.url;
+      CloudSync.fetchAccommodations = originalCloud.fetchAccommodations;
+      CloudSync._settingsRevision = originalCloud.revision;
+      window.App = previousApp;
+    }
     cloud.fetchAccommodations = () => new Promise(resolve => { finish = resolve; });
     const pending = Accommodations.refresh(cloud);
     Accommodations.clear(); finish(result); await pending;

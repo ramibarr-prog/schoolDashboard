@@ -84,7 +84,7 @@
       this.state = { configured: false, rows: [], updatedAt: null, error: '', stale: false, loading: false };
       this.notify();
     },
-    refresh(cloud = CloudSync) {
+    refresh(cloud = CloudSync, opts = {}) {
       if (this._pending) return this._pending;
       const identity = cloud.identity(), revision = cloud._settingsRevision, generation = this._generation;
       if (!identity || !cloud.url()) {
@@ -97,7 +97,7 @@
       this.notify();
       const operation = (async () => {
         try {
-          const result = await cloud.fetchAccommodations();
+          const result = await cloud.fetchAccommodations(opts);
           if (!same()) return;
           this.state = { configured: result.configured, rows: result.rows.map(normalize).filter(row => row.id),
             updatedAt: result.updatedAt, error: '', stale: false, loading: false };

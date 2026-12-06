@@ -26,8 +26,8 @@
   const date = value => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString('he-IL') : 'לא ידוע';
   const status = () => {
     const s = Accommodations.state;
-    if (s.error) return `<p class="accom-status" role="status">${E(s.error)} <button type="button" class="btn btn-ghost btn-sm" data-act="accomRefresh">נסה שוב</button></p>`;
     if (s.loading) return '<p class="accom-status" role="status">טוען התאמות...</p>';
+    if (s.error) return `<p class="accom-status" role="status">${E(s.error)} <button type="button" class="btn btn-ghost btn-sm" data-act="accomRefresh" data-force-consent="true">נסה שוב</button></p>`;
     if (!s.configured) return '<p class="accom-status">גיליון ההתאמות טרם הוגדר או טרם נטען. <button type="button" class="btn btn-ghost btn-sm" data-act="accomRefresh">טעינת התאמות</button></p>';
     return `<p class="accom-status">עדכון הגיליון: ${E(date(s.updatedAt))} <button type="button" class="btn btn-ghost btn-sm" data-act="accomRefresh">רענון התאמות</button></p>`;
   };

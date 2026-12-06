@@ -1793,7 +1793,7 @@ const App = {
       this.renderAccommodationsResults();
     },
     accomMode(el) { this.state.accomReport.mode = el.dataset.value; this.renderAccommodations(); },
-    accomRefresh() { Accommodations.refresh().catch(e => this.toast(e.message, 'error')); },
+    accomRefresh(el) { Accommodations.refresh(CloudSync, { forceConsent: el.dataset.forceConsent === 'true' }).catch(e => this.toast(e.message, 'error')); },
     accomPrintReport() { AccommodationsView.printReport.call(this); },
     accomPrintProfile(el) { AccommodationsView.printProfile.call(this, el); },
     profileSection(el) { this.state.profileSection = el.dataset.section; this.dirty.add('profile'); this.renderTab('profile'); },

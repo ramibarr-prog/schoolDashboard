@@ -1013,20 +1013,21 @@ const CloudSync = {
     return result;
   },
   async askAi() { throw new Error('שירות ה-AI אינו זמין זמנית עד לפיתוח חלופה.'); },
-  async requestSheetsAccessToken() {
+  async requestSheetsAccessToken(opts = {}) {
     const identity = this.identity(), revision = this._settingsRevision;
     if (!this.configured()) throw new Error('יש להתחבר עם Google כדי להשתמש בגיליונות');
-    if (this._sheetsToken && this._sheetsToken.email === identity.email && this._sheetsToken.expires > Date.now())
+    if (!opts.forceConsent && this._sheetsToken && this._sheetsToken.email === identity.email && this._sheetsToken.expires > Date.now())
       return this._sheetsToken.value;
     if (this._sheetsTokenPending) return this._sheetsTokenPending;
     const operation = (async () => {
-      const provider = this._firebase.createGoogleProvider();
-      provider.addScope('https://www.googleapis.com/auth/spreadsheets');
       const user = this._firebase.auth.currentUser;
-      if (user && user.email) provider.setCustomParameters({ login_hint: user.email });
+      if (!user || !user.email) throw new Error('יש להתחבר עם Google כדי להשתמש בגיליונות');
+      const provider = new firebase.auth.GoogleAuthProvider();
+      provider.addScope('https://www.googleapis.com/auth/spreadsheets');
+      provider.setCustomParameters({ login_hint: user.email, prompt: 'consent' });
       let result;
       try {
-        result = user ? await user.reauthenticateWithPopup(provider) : await this._firebase.auth.signInWithPopup(provider);
+        result = await user.reauthenticateWithPopup(provider);
       } catch (error) {
         if (['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(error.code))
           throw new Error('חלון האישור של Google נסגר. יש לאשר גישה לגיליונות כדי להמשיך.');
@@ -1048,10 +1049,11 @@ const CloudSync = {
     for (let attempt = 0; attempt < 2; attempt++) {
       const token = await this.requestSheetsAccessToken();
       const response = await fetch(url, { ...options, headers: { ...options.headers, Authorization: `Bearer ${token}` } });
+      if ((response.status === 401 || response.status === 403) && this._sheetsToken && this._sheetsToken.value === token)
+        this._sheetsToken = null;
       if (identity !== this.identity() || revision !== this._settingsRevision || this._wiping)
         throw new Error('החיבור השתנה במהלך הבקשה לגיליון');
       if (response.status === 401 && attempt === 0) {
-        if (this._sheetsToken && this._sheetsToken.value === token) this._sheetsToken = null;
         continue;
       }
       if (response.status === 403) throw new Error('אין הרשאת גישה לגיליון Google. יש לוודא שהגיליון משותף עם החשבון המחובר ושהרשאת Sheets אושרה.');
@@ -1079,8 +1081,12 @@ const CloudSync = {
     await this._firebase.db.collection('config').doc('rules').set({ accommodationsSheetId: id }, { merge: true });
     return id;
   },
-  async fetchAccommodations() {
+  async fetchAccommodations(opts = {}) {
+    const identity = this.identity(), revision = this._settingsRevision;
+    await this.requestSheetsAccessToken(opts);
     const id = await this.getAccommodationsSheetId();
+    if (identity !== this.identity() || revision !== this._settingsRevision || this._wiping)
+      throw new Error('החיבור השתנה במהלך הבקשה לגיליון');
     if (!id) throw new Error('גיליון ההתאמות לא הוגדר. יש לפנות למנהל המערכת להגדרת הגיליון.');
     const range = "'יבוא נתוני משרד החינוך'!A:G";
     const result = await this._sheetsRequest(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}/values/${encodeURIComponent(range)}?valueRenderOption=FORMATTED_VALUE`);
