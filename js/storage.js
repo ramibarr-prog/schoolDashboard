@@ -334,11 +334,10 @@ class FirebaseTransport {
     const rosterChanged = !tracking && SyncMerge.canon(this.rosterData) !== SyncMerge.canon(data.rosterData);
     const reconcileRoster = rosterChanged && Array.isArray(data.rosterData?.data);
     const auditDocs = reconcileRoster ? await this.db.collection('homeroomSignoffs').get({ source: 'server' }) : null;
-    const overrideDocs = reconcileRoster ? await this.db.collection('overrides').get({ source: 'server' }) : null;
     const signoffIds = [...new Set([...(auditDocs ? auditDocs.docs.map(doc => doc.id) : []),
-      ...(reconcileRoster ? data.rosterData.data.map(row => row.homeroom) : [])])];
-    const incoming = new Map((reconcileRoster ? data.rosterData.data : []).map(row => [Util.normId(row.tz), row]));
-    const ids = [...new Set([...changed, ...(overrideDocs ? overrideDocs.docs.map(doc => doc.id) : [])])];
+      ...(reconcileRoster ? [...(this.rosterData?.data || []), ...data.rosterData.data].map(row => row.homeroom) : []),
+      ...(reconcileRoster ? Object.keys(payload.ghostClasses || {}) : [])])];
+    const ids = changed;
     const result = await this.db.runTransaction(async tx => {
       const doc = await tx.get(metaRef);
       const current = doc.exists ? doc.data() : { rev: 0, chunkCount: 0 };
@@ -348,28 +347,20 @@ class FirebaseTransport {
       const overrideWrites = [];
       ids.forEach((id, i) => {
         const old = records[i].exists ? records[i].data() : {};
-        let value = { ...(changed.includes(id) ? (nextOverrides[id] || {}) : (old.value || {})) };
-        const row = incoming.get(id);
-        if (row && value.homeroom === row.homeroom) {
-          value.homeroom = '';
-          if (value.grade === row.grade) value.grade = '';
-          if (!value.grade && !value.homeroom && !value.track && !value.hidden && !value.note && !value.manual)
-            value = {};
-        }
-        const leftResolved = reconcileRoster && old.homeroomStatus === 'left_school' && !incoming.has(id);
-        if (!changed.includes(id) && !leftResolved && SyncMerge.canon(value) === SyncMerge.canon(old.value || {})) return;
-        const next = { ...old, value, homeroom: value.homeroom || '',
-          ...(leftResolved ? { homeroomStatus: null } : {}), updatedAt, updatedBy: email,
+        const next = { ...old, value: nextOverrides[id], updatedAt, updatedBy: email,
           updatedByName: displayName || (old.updatedBy === email ? old.updatedByName || '' : '') };
-        overrideWrites.push({ id, next: Object.keys(value).length || next.homeroomStatus ? next : null });
+        overrideWrites.push({ id, next: Object.prototype.hasOwnProperty.call(nextOverrides, id) ? next : null });
       });
       const signoffWrites = [];
       signoffs.forEach((doc, i) => {
-        if (!doc.exists || !Array.isArray(doc.data().pendingStudents)) return;
-        const pendingStudents = HomeroomAudit.pendingOpen(doc.data().pendingStudents, data.rosterData?.data || []);
-        if (pendingStudents.length !== doc.data().pendingStudents.length)
-          signoffWrites.push({ id: signoffIds[i], pendingStudents,
-            updatedByName: displayName || (doc.data().updatedBy === email ? doc.data().updatedByName || '' : '') });
+        if (!doc.exists) return;
+        const old = doc.data(), rows = data.rosterData.data;
+        const pendingStudents = HomeroomAudit.pendingOpen(old.pendingStudents || [], rows);
+        const decisions = HomeroomAudit.decisionsOpen(signoffIds[i], old.decisions || {}, rows);
+        if (SyncMerge.canon(decisions) !== SyncMerge.canon(old.decisions || {}) ||
+            pendingStudents.length !== (old.pendingStudents || []).length)
+          signoffWrites.push({ id: signoffIds[i], pendingStudents, decisions, decisionRev: (old.decisionRev || 0) + 1,
+            updatedByName: displayName || (old.updatedBy === email ? old.updatedByName || '' : '') });
       });
       if (!Number.isSafeInteger(current.chunkCount) || current.chunkCount < 0 || current.chunkCount > 400 ||
           chunks.length + Math.max(0, current.chunkCount - chunks.length) + overrideWrites.length + signoffWrites.length + 2 > 500)
@@ -382,8 +373,8 @@ class FirebaseTransport {
           const ref = this.ref('overrides', id);
           if (next) tx.set(ref, next); else tx.delete(ref);
         });
-        signoffWrites.forEach(({ id, pendingStudents, updatedByName }) => {
-          tx.update(this.ref('homeroomSignoffs', id), { pendingStudents, updatedAt, updatedBy: email, updatedByName });
+        signoffWrites.forEach(({ id, pendingStudents, decisions, decisionRev, updatedByName }) => {
+          tx.update(this.ref('homeroomSignoffs', id), { pendingStudents, decisions, decisionRev, updatedAt, updatedBy: email, updatedByName });
         });
       }
       tx.set(metaRef, { snapshotId, chunkCount: chunks.length, rev: baseRev + 1, updatedAt,
@@ -392,37 +383,6 @@ class FirebaseTransport {
     });
     if (!tracking && !result.conflict) this.rosterData = data.rosterData;
     return result;
-  }
-  async updateHomeroom(studentId, patch, email, displayName = '') {
-    if (!/^[A-Z0-9]+$/.test(studentId) || Util.normId(studentId) !== studentId ||
-        !patch || Object.keys(patch).some(key => !['homeroom', 'homeroomStatus'].includes(key)) ||
-        ('homeroomStatus' in patch && ![null, 'unassigned_inquiry', 'left_school'].includes(patch.homeroomStatus)))
-      throw new Error('שינוי מצבת אינו תקין');
-    const target = 'homeroom' in patch ? Util.parseClass('', patch.homeroom) : null;
-    if (target && (!target.classKey || !Util.GRADE_KEYS.includes(target.gradeKey)))
-      throw new Error('כיתת היעד אינה תקינה');
-    return this.db.runTransaction(async tx => {
-      const metaRef = this.ref('snapshots', 'meta'), ref = this.ref('overrides', studentId);
-      const [metaDoc, doc] = await Promise.all([tx.get(metaRef), tx.get(ref)]);
-      if (!metaDoc.exists) throw new Error('יש לסנכרן מצבת לפני שינוי כיתה');
-      const old = doc.exists ? doc.data() : {}, updatedAt = Date.now();
-      const raw = this.rosterData?.data?.find(row => Util.normId(row.tz) === studentId);
-      const source = old.value?.homeroom || raw?.homeroom;
-      const classIds = [...new Set([source, target?.classKey].filter(Boolean))];
-      const signoffs = await Promise.all(classIds.map(id => tx.get(this.ref('homeroomSignoffs', id))));
-      const value = { ...(old.value || {}) };
-      if (target) Object.assign(value, { tz: studentId, homeroom: target.classKey, grade: target.gradeKey, updatedAt });
-      const next = { ...old, value, ...patch, ...(target ? { homeroom: target.classKey } : {}),
-        updatedAt, updatedBy: email, updatedByName: displayName || (old.updatedBy === email ? old.updatedByName || '' : '') };
-      tx.set(ref, next);
-      tx.update(metaRef, { rev: metaDoc.data().rev + 1, updatedAt });
-      signoffs.forEach((signoff, i) => {
-        if (signoff.exists) tx.update(this.ref('homeroomSignoffs', classIds[i]), {
-          status: 'pending', updatedAt, updatedBy: email,
-          updatedByName: displayName || (signoff.data().updatedBy === email ? signoff.data().updatedByName || '' : '')
-        });
-      });
-    });
   }
   async updateSignoff(homeroomId, payload, email, displayName = '') {
     const parsed = Util.parseClass('', homeroomId);
@@ -434,19 +394,47 @@ class FirebaseTransport {
         String(payload.pendingStudent.note || '').length > 200 ||
         (payload.pendingStudent.tz && !Util.normId(payload.pendingStudent.tz))))
       throw new Error('פרטי החניך החסר אינם תקינים');
+    const decision = payload.decision;
+    if (decision && (Util.normId(decision.studentId) !== decision.studentId ||
+        !/^[A-Z0-9]+$/.test(decision.studentId) ||
+        ![null, 'transfer', 'unassigned_inquiry', 'left_school'].includes(decision.action)))
+      throw new Error('החלטת המחנך אינה תקינה');
+    if (decision?.action === 'transfer') {
+      const target = Util.parseClass('', decision.targetClass);
+      if (target.classKey !== decision.targetClass || target.classKey === homeroomId ||
+          !Util.GRADE_KEYS.includes(target.gradeKey)) throw new Error('כיתת היעד אינה תקינה');
+    }
     return this.db.runTransaction(async tx => {
       const ref = this.ref('homeroomSignoffs', homeroomId);
       const [doc, meta] = await Promise.all([tx.get(ref), tx.get(this.ref('snapshots', 'meta'))]);
       if (!meta.exists) throw new Error('יש לסנכרן מצבת לפני אישור כיתה');
       const old = doc.exists ? doc.data() : {};
       const snapshotId = meta.data().rosterSnapshotId || meta.data().snapshotId;
-      if ((payload.status === 'approved' || payload.pendingStudent) && payload.snapshotId !== snapshotId)
+      if ((payload.status === 'approved' || payload.pendingStudent || decision) && payload.snapshotId !== snapshotId)
         throw new Error('מצבת המשו״ב השתנתה. יש לבדוק את הכיתה מחדש');
       if (payload.expectedRev !== undefined && payload.expectedRev !== meta.data().rev)
         throw new Error('שיוכי המצבת השתנו. יש לבדוק את הכיתה מחדש');
+      if (payload.expectedDecisionRev !== undefined && payload.expectedDecisionRev !== (old.decisionRev || 0))
+        throw new Error('החלטות המחנכים בכיתה השתנו. יש לבדוק את הכיתה מחדש');
+      if (decision?.action && !this.rosterData?.data?.some(row =>
+        Util.normId(row.tz) === decision.studentId && row.homeroom === homeroomId))
+        throw new Error('החניך אינו בכיתה זו במצבת המשו״ב הנוכחית');
       let next = { ...old, ...payload, updatedAt: Date.now(), updatedBy: email,
         updatedByName: displayName || (old.updatedBy === email ? old.updatedByName || '' : '') };
       delete next.expectedRev;
+      delete next.expectedDecisionRev;
+      delete next.decision;
+      if (decision) {
+        next.decisions = { ...(old.decisions || {}) };
+        if (decision.action === null) delete next.decisions[decision.studentId];
+        else next.decisions[decision.studentId] = {
+          action: decision.action, targetClass: decision.action === 'transfer' ? decision.targetClass : '',
+          updatedAt: next.updatedAt, updatedBy: email,
+          updatedByName: displayName || (old.decisions?.[decision.studentId]?.updatedBy === email ?
+            old.decisions[decision.studentId].updatedByName || '' : '')
+        };
+        next.status = 'pending';
+      }
       if (payload.pendingStudent) {
         next.pendingStudents = [...(old.pendingStudents || []), {
           ...payload.pendingStudent, reportedBy: email, addedByName: displayName || payload.pendingStudent.addedByName || ''
@@ -454,6 +442,7 @@ class FirebaseTransport {
         delete next.pendingStudent;
         next.status = 'pending';
       }
+      if (decision || payload.pendingStudent) next.decisionRev = (old.decisionRev || 0) + 1;
       if (payload.status === 'approved') {
         next.approvedBy = email;
         next.approvedAt = Date.now();
@@ -498,6 +487,16 @@ const HomeroomAudit = {
     return pending.filter(student => student.tz ? !ids.has(Util.normId(student.tz)) :
       names.get(this.normalizedName(student)) !== 1);
   },
+  decisionsOpen(classKey, decisions, rows) {
+    const incoming = new Map(rows.map(row => [Util.normId(row.tz), row]));
+    return Object.fromEntries(Object.entries(decisions).filter(([id, decision]) => {
+      const row = incoming.get(id);
+      if (decision.action === 'transfer') return !row || row.homeroom !== decision.targetClass;
+      if (decision.action === 'left_school') return !!row;
+      if (decision.action === 'unassigned_inquiry') return !row || row.homeroom === classKey;
+      throw new Error('החלטת מחנך לא מוכרת באישור הכיתה');
+    }));
+  },
   reportClassLabel(classKey) {
     const name = Config.getHomeroomDisplayName(classKey);
     if (!classKey) return name;
@@ -511,31 +510,30 @@ const HomeroomAudit = {
   reporterName(email, savedName, teamNames) {
     return String(savedName || '').trim() || teamNames[String(email || '').trim().toLowerCase()] || email || '';
   },
-  report(rows, overrides, signoffs, teamNames = {}) {
+  report(rows, signoffs, teamNames = {}) {
     const result = [];
     const names = { ...teamNames };
     const remember = (email, name) => {
       const key = String(email || '').trim().toLowerCase();
       if (key && name && !names[key]) names[key] = name;
     };
-    Object.values(overrides).forEach(doc => remember(doc.updatedBy, doc.updatedByName));
     Object.values(signoffs).forEach(signoff => {
       remember(signoff.updatedBy, signoff.updatedByName);
+      Object.values(signoff.decisions || {}).forEach(decision => remember(decision.updatedBy, decision.updatedByName));
       (signoff.pendingStudents || []).forEach(student =>
         remember(student.reportedBy || student.addedBy, student.addedByName || student.reportedByName));
     });
-    rows.forEach(row => {
-      const doc = overrides[row.tz] || {}, target = doc.value?.homeroom || row.homeroom;
-      const sourceLabel = this.reportClassLabel(row.homeroom);
-      const reporter = this.reporterName(doc.updatedBy, doc.updatedByName, names);
-      if (target !== row.homeroom)
-        result.push(['העברת כיתה', this.name(row), row.tz, sourceLabel, this.reportClassLabel(target), '', reporter]);
-      if (['left_school', 'unassigned_inquiry'].includes(doc.homeroomStatus))
-        result.push([doc.homeroomStatus === 'left_school' ? 'עזב בית ספר' : 'לא אצלי — טעון בירור',
-          this.name(row), row.tz, sourceLabel,
-          doc.homeroomStatus === 'left_school' ? 'עזב בית ספר' : 'לא ידוע — טעון בירור', '', reporter]);
-    });
+    const byId = new Map(rows.map(row => [Util.normId(row.tz), row]));
     Object.entries(signoffs).forEach(([cls, signoff]) => {
+      Object.entries(this.decisionsOpen(cls, signoff.decisions || {}, rows)).forEach(([id, decision]) => {
+        const row = byId.get(id) || { tz: id, name: id, homeroom: cls };
+        const type = decision.action === 'transfer' ? 'העברת כיתה' :
+          decision.action === 'left_school' ? 'עזב בית ספר' : 'לא אצלי — טעון בירור';
+        const actual = decision.action === 'transfer' ? this.reportClassLabel(decision.targetClass) :
+          decision.action === 'left_school' ? 'עזב בית ספר' : 'לא ידוע — טעון בירור';
+        result.push([type, this.name(row), row.tz, this.reportClassLabel(row.homeroom), actual, '',
+          this.reporterName(decision.updatedBy, decision.updatedByName, names)]);
+      });
       this.pendingOpen(signoff.pendingStudents || [], rows).forEach(student =>
         result.push(['חניך חדש', student.name, student.tz || '', 'טרם נקלט במשו״ב', this.reportClassLabel(cls), student.note || '',
           this.reporterName(student.reportedBy || student.addedBy || signoff.updatedBy,
@@ -579,7 +577,7 @@ const CloudSync = {
   _migrationReady: null,
   _sheetsToken: null,
   _sheetsTokenPending: null,
-  homeroomAudit: { signoffs: {}, overrides: {}, snapshotId: '', ready: false, error: '' },
+  homeroomAudit: { signoffs: {}, snapshotId: '', ready: false, error: '' },
   _auditUnsubscribes: [],
   _teamNames: {},
   serverNow() { return Date.now() + this.skewMs; },
@@ -783,6 +781,7 @@ const CloudSync = {
         if (s.studentMeta !== undefined) d.traineeExceptions = s.studentMeta;
         if (s.classNicknames !== undefined) d.classNicknames = s.classNicknames;
         if (s.specialEdClasses !== undefined) d.specialEdClasses = s.specialEdClasses;
+        Config.retireClassNicknames(d);
         if (s.accommodationClusters !== undefined) d.accommodationClusters = s.accommodationClusters;
         if (s.rosterMismatchDismissed !== undefined) d.rosterMismatchDismissed = s.rosterMismatchDismissed;
         Config.applyCohortState(s.cohortProfiles, s.gradeCohortMap, s.customQuestionnaires);
@@ -1391,30 +1390,16 @@ const CloudSync = {
       return this._transport.updateSignoff(homeroomId, payload, identity.email, this.currentUserDisplayName());
     });
   },
-  async updateHomeroomOverride(studentId, patch) {
-    const identity = this.identity();
-    await this._enqueue(async () => {
-      const denied = Config.requireEdit();
-      if (denied) throw new Error(denied.error);
-      if (!this.configured()) throw new Error('יש להתחבר כדי לשנות מצבת');
-      if (identity !== this.identity()) throw new Error('החשבון השתנה במהלך השמירה');
-      if (this._batchActive || this._engine.main.dirty || !this._ready)
-        throw new Error('יש להשלים סנכרון של השינויים המקומיים לפני שינוי מצבת');
-      if (navigator.onLine === false) throw new Error('שינוי מצבת דורש חיבור לרשת');
-      await this._transport.updateHomeroom(Util.normId(studentId), patch, identity.email, this.currentUserDisplayName());
-    });
-    await this.checkCloudMeta();
-  },
   _stopHomeroomAudit() {
     this._auditUnsubscribes.forEach(unsubscribe => unsubscribe());
     this._auditUnsubscribes = [];
-    this.homeroomAudit = { signoffs: {}, overrides: {}, snapshotId: '', ready: false, error: '' };
+    this.homeroomAudit = { signoffs: {}, snapshotId: '', ready: false, error: '' };
     window.dispatchEvent(new CustomEvent('sd:homeroom-audit'));
   },
   _watchHomeroomAudit(generation) {
     const loaded = new Set(), state = this.homeroomAudit;
     const changed = () => {
-      state.ready = loaded.size === 3 && !state.error;
+      state.ready = loaded.size === 2 && !state.error;
       window.dispatchEvent(new CustomEvent('sd:homeroom-audit'));
     };
     const fail = error => {
@@ -1423,7 +1408,7 @@ const CloudSync = {
       changed();
       console.error('Homeroom audit subscription', error);
     };
-    for (const name of ['homeroomSignoffs', 'overrides', 'meta']) {
+    for (const name of ['homeroomSignoffs', 'meta']) {
       const ref = name === 'meta' ? this._firebase.db.collection('snapshots').doc('meta') : this._firebase.db.collection(name);
       this._auditUnsubscribes.push(ref.onSnapshot({ includeMetadataChanges: true }, snapshot => {
         if (generation !== this._authGeneration || snapshot.metadata?.fromCache || snapshot.metadata?.hasPendingWrites) return;
@@ -1435,7 +1420,7 @@ const CloudSync = {
         } else {
           const values = Object.create(null);
           snapshot.forEach(doc => { values[doc.id] = doc.data(); });
-          state[name === 'homeroomSignoffs' ? 'signoffs' : 'overrides'] = values;
+          state.signoffs = values;
         }
         loaded.add(name);
         changed();

@@ -421,6 +421,7 @@ const Config = {
       d.cohortProfiles = cohorts.profiles;
       d.gradeCohortMap = cohorts.map;
     }
+    this.retireClassNicknames(d);
     this.data = d;
     this.mappingProfiles = this._read(this.MAPPING_KEY) || {};
     this._activeCohort = d.gradeCohortMap['12'];
@@ -544,6 +545,7 @@ const Config = {
    * 3. כיתת רפאים: אם במצבת החדשה שובצו אליה חניכים – מתמזגת ללא כפילות; אם נותרה ריקה לחלוטין – מסומנת כרדומה (מוסתרת ממסכי העבודה וזמינה למחיקה נקייה).
    */
   reconcileAfterRosterImport(incomingRows) {
+    // Placement overrides contain canonical IDs; class names always come from the new raw roster.
     const rows = Array.isArray(incomingRows) ? incomingRows : [];
     const byTz = new Map(rows.map(r => [r.tz, r]));
     const nextOv = { ...(this.data.rosterOverrides || {}) };
@@ -1173,7 +1175,7 @@ const Config = {
     return result;
   },
 
-  /* ---------- כינויי כיתות, כיתות רפאים וסימון בדיקה ---------- */
+  /* ---------- כיתות רפאים וסימון בדיקה ---------- */
   _normalizeGhostClasses(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
     const out = {};
@@ -1211,20 +1213,15 @@ const Config = {
     }
     const inRaw = (this.getRosterEntry()?.data || []).some(r => r.homeroom === p.classKey);
     if (inRaw) return { ok: false, error: `הכיתה ${p.classKey} כבר קיימת בקובץ המצבת.` };
-    const prevGhost = this.data.ghostClasses, prevNick = this.data.classNicknames, prevRev = this.data.classReviews;
+    const prevGhost = this.data.ghostClasses, prevRev = this.data.classReviews;
     this.data.ghostClasses = { ...prevGhost, [p.classKey]: { classKey: p.classKey, grade: p.gradeKey, dormant: false, updatedAt: Date.now() } };
-    if (opts.nickname !== undefined) {
-      const nick = String(opts.nickname ?? '').trim();
-      this.data.classNicknames = { ...prevNick };
-      if (nick) this.data.classNicknames[p.classKey] = nick; else delete this.data.classNicknames[p.classKey];
-    }
     if (opts.review !== undefined) {
       this.data.classReviews = { ...prevRev };
       if (opts.review) this.data.classReviews[p.classKey] = true; else delete this.data.classReviews[p.classKey];
     }
     const res = this.save();
     if (res.ok === false) {
-      this.data.ghostClasses = prevGhost; this.data.classNicknames = prevNick; this.data.classReviews = prevRev;
+      this.data.ghostClasses = prevGhost; this.data.classReviews = prevRev;
       return res;
     }
     this._invalidateRoster();
@@ -1236,9 +1233,8 @@ const Config = {
     if (!this.isGhostClass(classKey)) return { ok: false, error: 'ניתן למחוק רק כיתת רפאים שנוצרה ידנית.' };
     const activeCount = this.getRoster().filter(r => r.homeroom === classKey).length;
     if (activeCount > 0) return { ok: false, error: `בכיתה ${classKey} עדיין משובצים ${activeCount} חניכים פעילים. יש להעבירם או להסתירם תחילה.` };
-    const prevGhost = this.data.ghostClasses, prevNick = this.data.classNicknames, prevSpec = this.data.specialEdClasses, prevRev = this.data.classReviews, prevOv = this.data.rosterOverrides;
+    const prevGhost = this.data.ghostClasses, prevSpec = this.data.specialEdClasses, prevRev = this.data.classReviews, prevOv = this.data.rosterOverrides;
     this.data.ghostClasses = { ...prevGhost }; delete this.data.ghostClasses[classKey];
-    this.data.classNicknames = { ...prevNick }; delete this.data.classNicknames[classKey];
     this.data.specialEdClasses = { ...prevSpec }; delete this.data.specialEdClasses[classKey];
     this.data.classReviews = { ...prevRev }; delete this.data.classReviews[classKey];
     /* ניקוי הפניה לכיתה שנמחקה מרשומות מוסתרות בלבד אם נותרו כאלה */
@@ -1250,7 +1246,7 @@ const Config = {
     this._invalidateRoster();
     const res = this.save();
     if (res.ok === false) {
-      this.data.ghostClasses = prevGhost; this.data.classNicknames = prevNick; this.data.specialEdClasses = prevSpec; this.data.classReviews = prevRev; this.data.rosterOverrides = prevOv;
+      this.data.ghostClasses = prevGhost; this.data.specialEdClasses = prevSpec; this.data.classReviews = prevRev; this.data.rosterOverrides = prevOv;
       this._invalidateRoster();
       return res;
     }
@@ -1267,16 +1263,15 @@ const Config = {
     if (res.ok === false) this.data.classReviews = prev;
     return res;
   },
-  nickname(classKey) { return this.data.classNicknames[classKey] || ''; },
-  setNickname(classKey, value) {
-    const denied = this.requireEdit(); if (denied) return denied;
-    const v = String(value ?? '').trim();
-    const previous = this.data.classNicknames;
-    this.data.classNicknames = { ...previous };
-    if (v) this.data.classNicknames[classKey] = v; else delete this.data.classNicknames[classKey];
-    const result = this.save();
-    if (result.ok === false) this.data.classNicknames = previous;
-    return result;
+  retireClassNicknames(data) {
+    // Preserve legacy name-derived special-ed choices once, without retaining a second source of class names.
+    const special = { ...(data.specialEdClasses || {}) };
+    Object.entries(data.classNicknames || {}).forEach(([classKey, name]) => {
+      if (Util.stripQuotes(name).trim() && typeof special[classKey] !== 'boolean')
+        special[classKey] = /חנמ|מרחב/.test(Util.stripQuotes(name));
+    });
+    data.specialEdClasses = special;
+    data.classNicknames = {};
   },
   /** שם כיתה מהמצבת (עמודת "שם כיתה") לפי כיתת אם */
   rosterClassNames() {
@@ -1290,8 +1285,6 @@ const Config = {
   },
   getHomeroomDisplayName(classKey) {
     if (!classKey) return 'ללא כיתה';
-    const nickname = this.nickname(classKey).trim();
-    if (nickname) return nickname;
     const original = String(this.rosterClassNames()[classKey] || '').trim();
     if (original && Util.parseClass('', original).classKey !== classKey) return original;
     const parsed = Util.parseClass('', classKey);
@@ -1300,25 +1293,24 @@ const Config = {
   /** תווית מלאה (רשמי + בית-ספרי) לשימוש בהגדרות, ארגון כיתות אם ודוחות איכות נתונים בלבד */
   classFullLabel(classKey) {
     if (!classKey) return 'ללא כיתה';
-    const n = this.nickname(classKey) || this.rosterClassNames()[classKey];
-    return n ? `${classKey} • ${n}` : classKey;
+    const n = this.getHomeroomDisplayName(classKey);
+    return Util.norm(n) === Util.norm(classKey) ? classKey : `${classKey} • ${n}`;
   },
   /** שם כיתה לתצוגה במסכי העבודה: שם בית-ספרי נקי בלבד (עם שכבה בסוגריים רק בעת כפילות בין שכבות, ו-fallback לשם הרשמי) */
   classLabel(classKey) {
     if (!classKey) return 'ללא כיתה';
-    const n = this.nickname(classKey) || this.rosterClassNames()[classKey];
-    if (!n) return classKey;
+    const n = this.getHomeroomDisplayName(classKey);
+    if (Util.norm(n) === Util.norm(classKey)) return classKey;
     const normName = Util.norm(n);
     const myGrade = Util.parseClass('', classKey).gradeKey;
     const allKeys = new Set([
-      ...Object.keys(this.data.classNicknames || {}),
       ...Object.keys(this.rosterClassNames() || {}),
       ...Object.keys(this.data.ghostClasses || {})
     ]);
     if (typeof Store !== 'undefined' && Store.classes) Store.classes().forEach(k => allKeys.add(k));
     for (const k of allKeys) {
       if (k === classKey) continue;
-      const otherName = this.nickname(k) || this.rosterClassNames()[k];
+      const otherName = this.getHomeroomDisplayName(k);
       if (otherName && Util.norm(otherName) === normName && Util.parseClass('', k).gradeKey !== myGrade) {
         return myGrade ? `${n} (${Util.gl(myGrade)})` : n;
       }
@@ -1353,9 +1345,9 @@ const Config = {
     if (!result.ok) this.data.accommodationClusters = previous;
     return result;
   },
-  /** ברירת מחדל: כינוי או שם כיתה שמכילים "חנמ" / "מרחב" */
+  /** ברירת מחדל: שם כיתה מהמצבת שמכיל "חנמ" / "מרחב" */
   autoSpecialEdClass(classKey) {
-    const text = Util.stripQuotes(this.nickname(classKey) || this.rosterClassNames()[classKey]);
+    const text = Util.stripQuotes(this.rosterClassNames()[classKey]);
     return /חנמ|מרחב/.test(text);
   },
   isSpecialEdClass(classKey) {
@@ -1963,6 +1955,7 @@ const Config = {
     const d = this.data;
     if (obj.classNicknames && typeof obj.classNicknames === 'object') d.classNicknames = obj.classNicknames;
     if (obj.specialEdClasses && typeof obj.specialEdClasses === 'object') d.specialEdClasses = obj.specialEdClasses;
+    this.retireClassNicknames(d);
     if (obj.accommodationClusters !== undefined) d.accommodationClusters = this.normalizeAccommodationClusters(obj.accommodationClusters);
     if (obj.mappingProfiles && typeof obj.mappingProfiles === 'object') {
       const saved = this._write(this.MAPPING_KEY, obj.mappingProfiles);

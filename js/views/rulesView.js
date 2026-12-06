@@ -1147,7 +1147,7 @@
     const isReview = Config.isClassReview(classKey);
     const isSpec = Config.isSpecialEdClass(classKey);
     const rawName = Config.rosterClassNames()[classKey] || '';
-    const nick = Config.nickname(classKey);
+    const extraName = rawName && Util.parseClass('', rawName).classKey !== classKey ? rawName : '';
     const sel = RulesView.hrSelectedSet.call(this);
     const q = Util.norm(this.state.hrPopSearch || '').toLocaleLowerCase();
     const filtered = q ? members.filter(r => Util.norm(`${r.firstName} ${r.lastName} ${r.tz}`).toLocaleLowerCase().includes(q)) : members;
@@ -1156,16 +1156,12 @@
       <div class="sm-head">
         <div class="sm-title">
           <h2>כיתה ${E(Config.classFullLabel(classKey))}</h2>
-          <p>${members.length} חניכים פעילים${isGhost ? ' · כיתת רפאים' : ''}${rawName ? ` · שם במצבת: ${E(rawName)}` : ''}</p>
+          <p>${members.length} חניכים פעילים${isGhost ? ' · כיתת רפאים' : ''}</p>
         </div>
         <button type="button" class="sm-close" data-act="hrCloseClass" aria-label="סגירת חלונית כיתה">✕</button>
       </div>
       <div class="grid gap-2 text-xs bg-[#FAF7EF] p-2.5 rounded-xl border border-[#E6ECE6]">
-        <label class="flex items-center gap-2">
-          <span class="text-slate-600 whitespace-nowrap">דריסת שם כיתה:</span>
-          <input class="inp flex-1 py-1 text-xs" data-chg="hrClassNickname" data-class="${E(classKey)}" value="${E(nick)}" placeholder="${E(rawName || 'למשל: מדעית / מרחב')}">
-        </label>
-        <p class="text-slate-500">שם זה קודם לשם המצבת. ניקוי השדה מחזיר את השם המקורי.</p>
+        <p class="text-slate-600">שם כיתה במצבת משו״ב: ${extraName ? E(extraName) : 'ללא שם נוסף במצבת'}</p>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <label class="inline-flex items-center gap-1.5 cursor-pointer font-medium text-[#355747]">
             <input type="checkbox" data-chg="hrClassReview" data-class="${E(classKey)}" ${isReview ? 'checked' : ''}>סמן לבדיקה
@@ -1215,7 +1211,7 @@
         </div>
         <div class="flex items-center gap-1 shrink-0">
           ${badge}${undo}
-          <button type="button" class="text-xs text-slate-400 hover:text-[#C86432] px-1" data-act="hrHideStudent" data-tz="${E(r.tz)}" title="סמן כעזב / מוסתר">עזב</button>
+          <button type="button" class="text-xs text-slate-400 hover:text-[#C86432] px-1" data-act="hrHideStudent" data-tz="${E(r.tz)}" title="הסתר חניך מהמערכת">הסתר חניך</button>
         </div>
       </li>`;
     }).join('');
@@ -1259,10 +1255,9 @@
   hrAddClass(el) {
     const grade = el.dataset.grade || 'י';
     this.formModal(`הוספת כיתת רפאים · שכבה ${Util.gl(grade)}`, [
-      { key: 'code', label: `מספר או קוד כיתה בשכבה ${Util.gl(grade)}`, placeholder: `למשל 5 או ${grade}5` },
-      { key: 'nickname', label: 'שם / כינוי כיתה (אופציונלי)', placeholder: 'למשל מדעית / מרחב' }
+      { key: 'code', label: `מספר או קוד כיתה בשכבה ${Util.gl(grade)}`, placeholder: `למשל 5 או ${grade}5` }
     ], v => {
-      const res = Config.upsertGhostClass(grade, v.code, { nickname: v.nickname });
+      const res = Config.upsertGhostClass(grade, v.code);
       if (res.ok) {
         this.state.hrOpenClass = res.classKey;
         this.afterDataChange();
@@ -1447,13 +1442,6 @@
     RulesView.renderHomeroomBankTable.call(this);
   },
 
-  hrClassNickname(el) {
-    const res = Config.setNickname(el.dataset.class, el.value);
-    if (res.ok === false) { this.afterClassSettingChange(); return this.toast(res.error || 'שמירת הכינוי נכשלה', 'error'); }
-    this.afterClassSettingChange();
-    return RulesView.publishHomeroomNames.call(this,
-      el.value.trim() ? `עודכן שם הכיתה: ${Config.classFullLabel(el.dataset.class)}` : `הוסרה דריסת השם של ${el.dataset.class}`);
-  },
   async publishHomeroomNames(message) {
     const cloud = this.cloudService();
     this.toast(`${message} — שומר בענן…`, 'info');
@@ -1464,7 +1452,7 @@
       else this.toast(message, 'ok');
     } catch (error) {
       console.error('Homeroom names sync', error);
-      this.toast(`שם הכיתה נשמר מקומית; השמירה בענן נכשלה: ${error.message}`, 'error');
+      this.toast(`הכיתה נשמרה מקומית; השמירה בענן נכשלה: ${error.message}`, 'error');
     }
   },
 
@@ -2203,7 +2191,7 @@
       }
     });
     on('btnResetConfig', 'click', () => {
-      if (!this.confirmAction('האיפוס ימחק את כל כללי הזכאות, החריגים, הכינויים, פרופילי המיפוי ושינויי השיוך הידניים. המצבת תישאר. המחיקות יסונכרנו גם לענן אם הוגדר וישפיעו על כל הצוות. להמשיך?')) return;
+      if (!this.confirmAction('האיפוס ימחק את כל כללי הזכאות, החריגים, פרופילי המיפוי ושינויי השיוך הידניים. המצבת תישאר. המחיקות יסונכרנו גם לענן אם הוגדר וישפיעו על כל הצוות. להמשיך?')) return;
       const res = Config.reset({ silent: true });
       if (res && res.ok === false) return this.toast(res.error, 'error');
       this.afterDataChange();

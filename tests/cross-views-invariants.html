@@ -710,7 +710,7 @@ window.CloudSync = {
         world(fx);
         applySchoolConfig();
         Config.setRosterOverride(T(2), { grade: 'יא', homeroom: 'יא2' });
-        Config.setNickname('יב1', 'כיתה סינתטית');
+        Config.data.classNicknames = { 'יב1': 'כיתה סינתטית' };
         const baseline = JSON.stringify(Config.rulesForGrade('12'));
         const otherCohort = JSON.stringify(Config.rulesForGrade('11'));
         Config.setRuleParam('passGrade', 60);
@@ -805,7 +805,7 @@ window.CloudSync = {
           'Secondary imports preserve placement, track and manual-student overrides');
       });
 
-      await part('Homeroom display names prefer management overrides and refresh from the latest roster', async () => {
+      await part('Homeroom names come only from Mashov while legacy special-ed choices survive', async () => {
         resetConfig();
         world({ roster: [
           { ...stu(1, 'י', 'י1'), className: 'כיתה מדעית' },
@@ -813,16 +813,32 @@ window.CloudSync = {
         ] });
         same(Config.getHomeroomDisplayName('י1'), 'כיתה מדעית', 'Descriptive roster name is displayed');
         same(Config.getHomeroomDisplayName('יא1'), 'י"א1', 'Short roster name uses canonical display');
-        check(Config.setNickname('י1', 'מרחב מדעים').ok, 'Management override saved');
-        same(Config.getHomeroomDisplayName('י1'), 'מרחב מדעים', 'Management name wins over roster name');
-        same(Config.data.classNicknames['י1'], 'מרחב מדעים', 'Name override retains canonical key');
-        check(Config.setNickname('י1', '').ok, 'Management override cleared');
-        same(Config.getHomeroomDisplayName('י1'), 'כיתה מדעית', 'Clearing name restores roster name');
+        Config.data.classNicknames = { 'י1': 'מרחב מדעים', 'יב4': 'מרחב חדש', 'יא3': 'מרחב', 'יא1': 'מדעית' };
+        Config.data.specialEdClasses = { 'יא3': false };
+        same(Config.getHomeroomDisplayName('י1'), 'כיתה מדעית', 'Legacy nickname cannot override Mashov');
+        same(Config.classLabel('י1'), 'כיתה מדעית', 'Global filters cannot read a legacy nickname');
+        same(Config.classFullLabel('י1'), 'י1 • כיתה מדעית', 'Full labels cannot read a legacy nickname');
+        Config.retireClassNicknames(Config.data);
+        same(Config.data.classNicknames, {}, 'Obsolete names retired without changing the config schema');
+        check(Config.isSpecialEdClass('י1') && Config.isSpecialEdClass('יב4') &&
+          !Config.isSpecialEdClass('יא3') && !Config.isSpecialEdClass('יא1'),
+          'Legacy inferred flags or explicit false flag were lost');
+        const app = newApp();
+        app.state.hrOpenClass = 'י1';
+        RulesView.renderHomeroomClassPopover.call(app);
+        const pop = $id('hrClassPopover');
+        check(pop.textContent.includes('שם כיתה במצבת משו״ב: כיתה מדעית') &&
+          !pop.querySelector('[data-chg="hrClassNickname"]'), 'Class name is not read-only Mashov information');
+        check(pop.querySelector('[data-chg="specialEd"]').checked, 'Special-ed checkbox no longer reflects saved marking');
         check(Config.setRoster([{ ...stu(1, 'י', 'י1'), className: 'מדעים וטכנולוגיה' }], 'latest').ok,
           'Latest roster saved');
         same(Config.getHomeroomDisplayName('י1'), 'מדעים וטכנולוגיה', 'Latest roster replaces cached display name');
-        check(Config.upsertGhostClass('יב', '4', { nickname: 'כיתה חדשה' }).ok, 'New named class created');
-        same(Config.getHomeroomDisplayName('יב4'), 'כיתה חדשה', 'New class uses management name');
+        check(Config.isSpecialEdClass('י1'), 'Roster name refresh discarded a preserved special-ed flag');
+        check(Config.setSpecialEdClass('י1', false).ok, 'Preserved special-ed marking can still be disabled');
+        Config.retireClassNicknames(Config.data);
+        check(!Config.isSpecialEdClass('י1'), 'Retired nickname revived a disabled special-ed marking');
+        check(Config.upsertGhostClass('יב', '4').ok, 'New unnamed class created');
+        same(Config.getHomeroomDisplayName('יב4'), 'י"ב4', 'A class absent from Mashov has only its canonical name');
         same(Config.getHomeroomDisplayName('יב5'), 'י"ב5', 'Unknown class falls back to canonical display');
       });
 
@@ -837,21 +853,23 @@ window.CloudSync = {
         });
         /* 1. כיתות רפאים: יצירה, שקיפות ב-Store.classes, חסימת מחיקה כשאינה ריקה ומחיקה נקייה כשהיא ריקה */
         check(GroupAnalyzer.unmatchedIds().some(u => u.tz === T(91)), 'Detected ghost student starts in unmatchedIds');
-        const g1 = Config.upsertGhostClass('יא', '5', { nickname: 'אורגנית' });
+        const g1 = Config.upsertGhostClass('יא', '5');
         const gEmpty = Config.upsertGhostClass('י', '3');
         Store.refresh();
         check(g1.ok && g1.classKey === 'יא5' && gEmpty.ok && gEmpty.classKey === 'י3', 'Ghost classes created');
         check(Store.classes().includes('יא5') && Store.classes().includes('י3'), 'Active ghost classes injected into Store.classes()');
-        same(Config.classLabel('יא5'), 'אורגנית', 'Ghost class school name reflected cleanly in classLabel');
-        same(Config.classFullLabel('יא5'), 'יא5 • אורגנית', 'Settings/full label preserves official + school name');
-        Config.setNickname('י3', 'אורגנית');
-        same(Config.classLabel('יא5'), 'אורגנית (י"א)', 'Duplicate school name across grades disambiguates with grade in parentheses');
-        same(Config.classLabel('י3'), "אורגנית (י')", 'Duplicate school name in other grade disambiguates with grade in parentheses');
-        Config.setNickname('י3', '');
-        same(Config.classLabel('יא5'), 'אורגנית', 'Once unique again, classLabel returns clean school name without grade');
+        same(Config.classLabel('יא5'), 'יא5', 'Ghost class without a Mashov name uses its canonical key');
+        same(Config.classFullLabel('יא5'), 'יא5', 'Settings cannot invent an additional ghost class name');
 
         /* 2. בנק מצטמצם כברירת מחדל (לצד ימין ב-RTL) + שיוך קבוצתי שמצמצם את התור + מתג "כל החניכים" */
         app.renderHomeroomWorkspace();
+        const activeCard = document.createElement('ul');
+        activeCard.innerHTML = RulesView.hrClassPopoverRowsHtml([{ tz: T(1), firstName: 'Active', lastName: 'Student',
+          homeroom: 'יב1', rawHomeroom: 'יב1' }]);
+        check(!activeCard.querySelector('.hr-status'), 'Active student has no departure or movement status badge');
+        same(activeCard.querySelector('[data-act="hrHideStudent"]').textContent, 'הסתר חניך',
+          'Hide action must not appear to label every active student as departed');
+        check(!activeCard.querySelector('[class*="ha-"]'), 'Management student card has no audit classes');
         same($id('homeroomWorkspace').firstElementChild.id, 'hrBankCard', 'Student bank is placed first (right side in RTL)');
         same(app.state.hrBankFilter, 'pending', 'Student bank defaults to shrinking pending queue');
         check($id('hrBankTableWrap').querySelectorAll('tbody tr[data-drag-tz]').length === 1 && $id('hrBankTableWrap').textContent.includes(T(91)), 'Pending queue initially shows only unmatched ghost student T(91)');
@@ -1858,14 +1876,13 @@ window.CloudSync = {
         window.__xss = undefined;
         const P3 = '<script>window.__xss=1<\/script>', P4 = '"><img src=x onerror="window.__xss=1">';
         const hostileTeacher = `'${P4}"`;
-        const roster = [stu(1, 'יב', 'יב1', { firstName: P4, lastName: `${P3}'` }), stu(2, 'יב', 'יב1'), stu(3, 'יב', 'יב1')];
+        const roster = [stu(1, 'יב', 'יב1', { firstName: P4, lastName: `${P3}'`, className: `${P4}'` }), stu(2, 'יב', 'יב1'), stu(3, 'יב', 'יב1')];
         const math = `מתמטיקה 4 יח"ל יב1 ${hostileTeacher} [9001]`, evil = `${P3} יב1 מורה [9002]`;
         world({
           roster, bagrut: bagrutRows([...profile(T(1), { '22283': { final: 50, subject: P4 } }), ...profile(T(2)), ...profile(T(3))]),
           groups: groupRows([{ tz: T(2), grade: 'יב', cls: 'יב1', gid: math }, { tz: T(3), grade: 'יב', cls: 'יב1', gid: math }, { tz: T(2), grade: 'יב', cls: 'יב1', gid: evil }]),
           sadin: sadinRows([{ tz: T(1), ev: `${P3} (10)`, sc: 40, grp: evil, dt: '01/10/2026' }, { tz: T(2), ev: 'מבחן (10)', sc: 80, grp: evil, dt: '01/10/2026' }])
         });
-        Config.setNickname('יב1', `${P4}'`);
         Config.setException(T(1), { isException: true, overrideStatus: 'noteligible', reason: `${P3}${P4}`, note: `${P4}'"` });
         const app = newApp({ grade: 'יב' });
         const name = Store.trainees.get(T(1)).name;

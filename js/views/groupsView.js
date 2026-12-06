@@ -177,12 +177,12 @@
   renderGroupsBody() {
     const auditMode = this.state.groupsViewMode === 'audit';
     const panel = $('panel-groups');
-    if (panel) panel.classList.toggle('is-homeroom-audit', auditMode);
+    if (panel) panel.classList.toggle('ha-active', auditMode);
     const nav = $('groups-subnav');
-    if (nav) nav.innerHTML = `<button type="button" class="btn btn-ghost btn-sm" data-act="groupsMode" data-mode="anomalies" aria-pressed="${!auditMode}">שיבוצים לתיקון</button>
-      <button type="button" class="btn btn-ghost btn-sm" data-act="groupsMode" data-mode="audit" aria-pressed="${auditMode}">אישור כיתות אם</button>`;
+    if (nav) nav.innerHTML = `<button type="button" class="ha-btn ha-btn-secondary" data-act="groupsMode" data-mode="anomalies" aria-pressed="${!auditMode}">שיבוצים לתיקון</button>
+      <button type="button" class="ha-btn ha-btn-secondary" data-act="groupsMode" data-mode="audit" aria-pressed="${auditMode}">אישור כיתות אם</button>`;
     const auditRoot = $('homeroom-audit-root');
-    if (auditRoot) auditRoot.classList.toggle('hidden', !auditMode);
+    if (auditRoot) auditRoot.classList.toggle('ha-hidden', !auditMode);
     document.querySelectorAll('#panel-groups [data-scope-controls="groups"]').forEach(scope =>
       scope.classList.toggle('hidden', auditMode));
     if (auditMode && typeof HomeroomAuditView !== 'undefined') {

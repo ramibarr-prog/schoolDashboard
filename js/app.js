@@ -573,7 +573,7 @@ const App = {
     this.renderSearchChrome();
   },
 
-  /** בונה את רשימות הסינון הגלובלי; כיתת אם מוצגת עם הכינוי (שם הכיתה מהמצבת או כינוי שהוגדר) */
+  /** בונה את רשימות הסינון הגלובלי; שם כיתת האם מגיע מהמצבת בלבד */
   syncFilters() {
     const f = this.state.filters;
     const grades = Store.gradeKeys();
@@ -1456,7 +1456,7 @@ const App = {
     const editChanges = new Set(['backupImport', 'gradeCohort', 'compEnabled', 'compCodes', 'compWeight',
       'compGrade', 'compMagen', 'ruleToggle', 'clauseCodes', 'clauseKeywords', 'internalGrade',
       'clauseGrade', 'gateToggle', 'gateUnits', 'qName', 'qGrade', 'specialEd', 'classMove', 'classTrack',
-      'hrClassNickname', 'hrClassReview', 'accomClusterSetting']);
+      'hrClassReview', 'accomClusterSetting']);
     const editIds = new Set(['excTrack', 'excNote', 'ruleCompEnabled', 'ruleCompPoints', 'ruleCompMin',
       'ruleCompMax', 'ruleCompCount', 'ruleCompExcluded', 'ruleParamPass', 'ruleParamBorderline',
       'ruleParamMagen']);
@@ -1730,7 +1730,7 @@ const App = {
     });
   },
 
-  /** כינוי או הגדרת חנ"מ של כיתה משפיעים על תוויות, מסלולים וחישובי הזכאות */
+  /** הגדרת חנ"מ של כיתה משפיעה על מסלולים וחישובי הזכאות */
   afterClassSettingChange(...args) { return RulesView.afterClassSettingChange.apply(this, args); },
 
   cloudService() { return CloudSync; },
@@ -2198,7 +2198,6 @@ const App = {
     qName(...args) { return RulesView.qName.apply(this, args); },
     qGrade(...args) { return RulesView.qGrade.apply(this, args); },
     specialEd(...args) { return RulesView.specialEd.apply(this, args); },
-    hrClassNickname(...args) { return RulesView.hrClassNickname.apply(this, args); },
     hrClassReview(...args) { return RulesView.hrClassReview.apply(this, args); },
     classMove(...args) { return RulesView.classMove.apply(this, args); },
     classTrack(...args) { return RulesView.classTrack.apply(this, args); },

@@ -23,20 +23,18 @@
         audit.signoffs[cls] = { ...signoff, status: 'pending', pendingStudents: [...saved, ...waiting] };
       } else delete state.pendingAdds[cls];
     });
-    const effective = Config.getRosterAll().filter(row => !row.hidden).map(row => ({
-      ...row, homeroom: audit.overrides[row.tz]?.value?.homeroom || row.homeroom,
-      status: audit.overrides[row.tz]?.homeroomStatus || ''
-    }));
-    const classes = [...new Set([...rows.map(row => row.homeroom), ...effective.map(row => row.homeroom),
+    const classes = [...new Set([...rows.map(row => row.homeroom),
       ...Object.keys(Config.data.ghostClasses || {}).filter(cls => !Config.data.ghostClasses[cls].dormant),
-      ...Object.keys(audit.signoffs).filter(cls => HomeroomAudit.pendingOpen(audit.signoffs[cls].pendingStudents || [], rows).length)])]
+      ...Object.keys(audit.signoffs).filter(cls =>
+        HomeroomAudit.pendingOpen(audit.signoffs[cls].pendingStudents || [], rows).length ||
+        Object.keys(HomeroomAudit.decisionsOpen(cls, audit.signoffs[cls].decisions || {}, rows)).length)])]
       .filter(cls => Util.GRADE_KEYS.includes(Util.parseClass('', cls).gradeKey))
       .sort((a, b) => Util.ord(Util.parseClass('', a).gradeKey) - Util.ord(Util.parseClass('', b).gradeKey) ||
         Number(Util.parseClass('', a).num) - Number(Util.parseClass('', b).num));
     const approved = cls => audit.signoffs[cls]?.status === 'approved' && !!audit.snapshotId &&
       audit.signoffs[cls].snapshotId === audit.snapshotId;
-    return { audit, rows, effective, classes, approved,
-      gaps: HomeroomAudit.report(rows, audit.overrides, audit.signoffs, CloudSync._teamNames) };
+    return { audit, rows, classes, approved,
+      gaps: HomeroomAudit.report(rows, audit.signoffs, CloudSync._teamNames) };
   }
   function canWrite(m) {
     return m.audit.ready && !!m.audit.snapshotId && CloudSync.configured() && CloudSync._ready &&
@@ -44,12 +42,12 @@
       m.audit.rev <= CloudSync._engine.main.rev && navigator.onLine !== false && !state.busy;
   }
   function studentRow(row, m) {
-    return `<tr><td>${E(HomeroomAudit.name(row))}</td><td class="tz-col">${E(row.tz)}</td><td><div class="ha-row-actions">
-      <button type="button" class="chip ha-move-trigger" data-ha-action="move-menu" data-tz="${E(row.tz)}" role="combobox"
+    return `<tr><td>${E(HomeroomAudit.name(row))}</td><td class="ha-tz">${E(row.tz)}</td><td><div class="ha-row-actions">
+      <button type="button" class="ha-btn ha-move-trigger" data-ha-action="move-menu" data-tz="${E(row.tz)}" role="combobox"
         aria-label="עבר לכיתה אחרת — ${E(HomeroomAudit.name(row))}" aria-expanded="false" aria-haspopup="listbox" aria-controls="ha-move-listbox"
         ${canWrite(m) && m.classes.some(cls => cls !== row.homeroom) ? '' : 'disabled'}>עבר לכיתה אחרת <span aria-hidden="true">⌄</span></button>
-      <button type="button" class="btn btn-ghost btn-sm" data-ha-action="inquiry" data-tz="${E(row.tz)}" ${canWrite(m) ? '' : 'disabled'}>לא אצלי</button>
-      <button type="button" class="btn btn-sm ha-left-school" data-ha-action="left" data-tz="${E(row.tz)}" ${canWrite(m) ? '' : 'disabled'}>עזב בית ספר</button>
+      <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="inquiry" data-tz="${E(row.tz)}" ${canWrite(m) ? '' : 'disabled'}>לא אצלי</button>
+      <button type="button" class="ha-btn ha-left-school" data-ha-action="left" data-tz="${E(row.tz)}" ${canWrite(m) ? '' : 'disabled'}>עזב בית ספר</button>
       </div></td></tr>`;
   }
   function closeMoveMenu() {
@@ -65,7 +63,7 @@
     return [...root.querySelectorAll('.ha-move-trigger')].find(trigger => trigger.dataset.tz === tz);
   }
   function showMoveMenu(trigger, active = 0) {
-    const m = model(), row = m.effective.find(student => student.tz === trigger.dataset.tz);
+    const m = model(), row = m.rows.find(student => student.tz === trigger.dataset.tz);
     if (!row || !canWrite(m)) return;
     const options = m.classes.filter(cls => cls !== row.homeroom);
     if (!options.length) return;
@@ -106,7 +104,13 @@
       render(state.app);
       return;
     }
-    return perform(() => CloudSync.updateHomeroomOverride(tz, { homeroom: cls }));
+    return saveDecision(tz, 'transfer', cls);
+  }
+  function saveDecision(studentId, action, targetClass = '') {
+    const m = model(), cls = state.cls;
+    return perform(() => CloudSync.saveHomeroomSignoff(cls, {
+      snapshotId: m.audit.snapshotId, expectedRev: m.audit.rev, decision: { studentId, action, targetClass }
+    }));
   }
   async function perform(operation, needsEdit = true) {
     if (state.busy || (needsEdit && !state.app.requireEdit())) return;
@@ -191,6 +195,7 @@
         const cls = state.cls, snapshotId = m.audit.snapshotId;
         return perform(() => CloudSync.saveHomeroomSignoff(cls, {
           status: 'approved', snapshotId, expectedRev: m.audit.rev,
+          expectedDecisionRev: m.audit.signoffs[cls]?.decisionRev || 0,
           approvedName: CloudSync._firebase.auth.currentUser?.displayName || CloudSync.identity().email
         }));
       }
@@ -200,9 +205,9 @@
           status: 'pending', snapshotId: m.audit.snapshotId, expectedRev: m.audit.rev
         }));
       }
-      const statuses = { inquiry: 'unassigned_inquiry', left: 'left_school', undo: null };
-      if (Object.prototype.hasOwnProperty.call(statuses, action))
-        return perform(() => CloudSync.updateHomeroomOverride(el.dataset.tz, { homeroomStatus: statuses[action] }));
+      const decisions = { inquiry: 'unassigned_inquiry', left: 'left_school', undo: null };
+      if (Object.prototype.hasOwnProperty.call(decisions, action))
+        return saveDecision(el.dataset.tz, decisions[action]);
     });
     root.addEventListener('submit', event => {
       if (event.target.id !== 'ha-pending-form') return;
@@ -249,8 +254,12 @@
     const scroll = classChanged ? 0 : root.querySelector('.ha-class-panel')?.scrollTop || 0;
     const stripScroll = root.querySelector('.ha-class-strip')?.scrollLeft || 0;
     const exceptionsOpen = !classChanged && (root.querySelector('#ha-exceptions')?.open || false);
-    const selected = m.effective.filter(row => row.homeroom === state.cls);
-    const active = selected.filter(row => !row.status), exceptions = selected.filter(row => row.status);
+    const selected = m.rows.filter(row => row.homeroom === state.cls);
+    const decisions = HomeroomAudit.decisionsOpen(state.cls, m.audit.signoffs[state.cls]?.decisions || {}, m.rows);
+    const active = selected.filter(row => !decisions[row.tz]);
+    const exceptions = Object.entries(decisions).map(([id, decision]) => ({
+      ...(m.rows.find(row => row.tz === id) || { tz: id, name: id }), decision
+    }));
     const pending = HomeroomAudit.pendingOpen(m.audit.signoffs[state.cls]?.pendingStudents || [], m.rows);
     const draft = state.drafts[state.cls] || {};
     const focused = root.contains(document.activeElement) ? document.activeElement : null;
@@ -263,7 +272,7 @@
       m.audit.rev <= CloudSync._engine.main.rev && m.gaps.length > 0 && !state.busy;
     root.innerHTML = `<div class="ha-progress"><strong>אושרו <span>${count}</span> מתוך <span>${m.classes.length}</span> כיתות אם</strong>
       <progress max="${m.classes.length || 1}" value="${count}" aria-label="התקדמות אישור כיתות אם"></progress>
-      <button type="button" class="btn btn-ghost btn-sm" data-ha-action="report" aria-pressed="${state.report}">דוח פערים למזכירה (${m.gaps.length})</button></div>
+      <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="report" aria-pressed="${state.report}">דוח פערים למזכירה (${m.gaps.length})</button></div>
       <div class="ha-class-strip" aria-label="כיתות אם">${m.classes.map(cls => {
         const signoff = m.audit.signoffs[cls] || {}, approved = m.approved(cls);
         const text = approved ? `${signoff.approvedName || signoff.approvedBy || ''} · ${new Date(signoff.approvedAt).toLocaleDateString('he-IL')}` :
@@ -276,19 +285,19 @@
       <div class="ha-notice" role="status" aria-live="polite">${E(state.error || m.audit.error ||
         (!CloudSync.configured() ? 'יש להתחבר עם Google כדי לטעון ולאשר מצבת' :
           !m.audit.ready ? 'טוען אישורי כיתות מהענן…' : !canWrite(m) ? state.busy ? 'שומר בענן…' : 'יש להשלים התחברות וסנכרון כדי לערוך ולאשר' : ''))}
-        ${m.audit.error && CloudSync.configured() ? '<button type="button" class="btn btn-ghost btn-sm" data-ha-action="refresh">נסה שוב</button>' : ''}</div>
+        ${m.audit.error && CloudSync.configured() ? '<button type="button" class="ha-btn ha-btn-secondary" data-ha-action="refresh">נסה שוב</button>' : ''}</div>
       <div class="ha-class-panel">${state.report ? `<h3>דוח פערים למזכירה — לעדכון בשחף</h3>
         <p class="ha-muted">פערים פתוחים מול מצבת המשו״ב האחרונה הממתינים לעדכון בשחף.</p>
-        <div class="ha-actions"><button type="button" class="btn btn-ghost btn-sm" data-ha-action="csv" ${canExport ? '' : 'disabled'}>ייצוא CSV</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-ha-action="excel" ${canExport ? '' : 'disabled'}>ייצוא Excel</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-ha-action="sheets" ${canExport ? '' : 'disabled'}>ייצוא ל-Google Sheets</button>
-        ${state.sheetUrl ? `<a class="btn btn-ghost btn-sm" href="${E(state.sheetUrl)}" target="_blank" rel="noopener noreferrer">פתח גיליון</a>` : ''}</div>
+        <div class="ha-actions"><button type="button" class="ha-btn ha-btn-secondary" data-ha-action="csv" ${canExport ? '' : 'disabled'}>ייצוא CSV</button>
+        <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="excel" ${canExport ? '' : 'disabled'}>ייצוא Excel</button>
+        <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="sheets" ${canExport ? '' : 'disabled'}>ייצוא ל-Google Sheets</button>
+        ${state.sheetUrl ? `<a class="ha-btn ha-btn-secondary" href="${E(state.sheetUrl)}" target="_blank" rel="noopener noreferrer">פתח גיליון</a>` : ''}</div>
         <div class="ha-table-wrap"><table><thead><tr>${headers.map(h => `<th>${E(h)}</th>`).join('')}</tr></thead>
         <tbody>${m.gaps.map(row => `<tr>${row.map(value => `<td>${E(value)}</td>`).join('')}</tr>`).join('') ||
           '<tr><td colspan="7">אין פערים פתוחים</td></tr>'}</tbody></table></div>` :
         !state.cls ? '<p>יש לקלוט ולסנכרן מצבת משו״ב כדי להתחיל באישור כיתות.</p>' : `
         <div class="ha-heading"><h3 title="${E(fullLabel(state.cls))}">מצבת ${E(fullLabel(state.cls))}</h3><span>• ${active.length} חניכים פעילים • התקבלה החלטה: ${exceptions.length}</span>
-        <button type="button" class="btn ${m.approved(state.cls) ? 'btn-ghost ha-unapprove' : 'btn-primary'}"
+        <button type="button" class="ha-btn ${m.approved(state.cls) ? 'ha-btn-secondary ha-unapprove' : 'ha-btn-primary'}"
           data-ha-action="${m.approved(state.cls) ? 'unapprove' : 'approve'}" ${disabled}>${m.approved(state.cls) ? 'בטל אישור מצבת' : 'אישור מצבת הכיתה'}</button></div>
         <div class="ha-table-wrap"><table class="ha-roster-table"><thead><tr><th>שם מלא</th><th>ת״ז</th><th>פעולות מחנך</th></tr></thead>
         <tbody>${active.map(row => studentRow(row, m)).join('') || '<tr><td colspan="3">אין חניכים פעילים בכיתה</td></tr>'}</tbody></table></div>
@@ -297,13 +306,14 @@
           <label>שם מלא<input data-ha-field="name" value="${E(draft.name || '')}" maxlength="150" required ${disabled}></label>
           <label>ת״ז (אופציונלית)<input data-ha-field="tz" value="${E(draft.tz || '')}" maxlength="30" ${disabled}></label>
           <label>הערה קצרה<input data-ha-field="note" value="${E(draft.note || '')}" maxlength="200" ${disabled}></label>
-          <button type="submit" class="btn btn-primary btn-sm" ${disabled}>הוסף לכיתה</button>
+          <button type="submit" class="ha-btn ha-btn-primary" ${disabled}>הוסף לכיתה</button>
         </form></section>
         ${pending.length ? `<ul class="ha-pending">${pending.map(student => `<li>${E(student.name)} <span class="ha-status">טרם נקלט במשו״ב</span> ${E(student.note || '')}</li>`).join('')}</ul>` : ''}
         <details id="ha-exceptions" ${exceptionsOpen ? 'open' : ''}><summary>התקבלה החלטה (${exceptions.length})</summary>
-          <ul>${exceptions.map(row => `<li>${E(HomeroomAudit.name(row))} <span class="tz-col">${E(row.tz)}</span>
-          <span class="ha-status">${row.status === 'left_school' ? 'עזב בית ספר' : 'לא אצלי — טעון בירור'}</span>
-          <button type="button" class="btn btn-ghost btn-sm" data-ha-action="undo" data-tz="${E(row.tz)}" ${disabled}>ביטול שינוי</button></li>`).join('')}</ul></details>`}</div>
+          <ul>${exceptions.map(row => `<li>${E(HomeroomAudit.name(row))} <span class="ha-tz">${E(row.tz)}</span>
+          <span class="ha-status">${row.decision.action === 'transfer' ? `עבר לכיתה ${E(fullLabel(row.decision.targetClass, ' — '))}` :
+            row.decision.action === 'left_school' ? 'עזב בית ספר' : 'לא אצלי — טעון בירור'}</span>
+          <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="undo" data-tz="${E(row.tz)}" ${disabled}>ביטול שינוי</button></li>`).join('')}</ul></details>`}</div>
       <div id="ha-move-listbox" class="ha-move-menu" role="listbox" aria-label="כיתת יעד" hidden></div>`;
     root.querySelector('.ha-class-panel').scrollTop = scroll;
     root.querySelector('.ha-class-strip').scrollLeft = stripScroll;
