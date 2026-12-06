@@ -176,6 +176,13 @@
 .aip-session summary { cursor: pointer; }
 .import-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem; margin-bottom: .75rem; }
 .import-heading h2 { margin: 0; }
+.mashov-sync-card { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-bottom: 1rem; padding: 1rem; border: 1px solid #c9dbc9; border-radius: 14px; background: #f0f4ed; }
+.mashov-sync-card h3 { font-weight: 700; color: #355747; }
+.mashov-sync-card p { color: #5f7068; font-size: .85rem; }
+.mashov-sync-card #mashovSyncStatus:not(:empty) { flex-basis: 100%; }
+.mashov-sync-help { flex-basis: 100%; color: #355747; font-size: .8rem; }
+.mashov-sync-help summary { cursor: pointer; font-weight: 600; }
+.mashov-sync-help a { text-decoration: underline; }
 .mashov-install-open { display: inline-flex; align-items: center; gap: .35rem; padding: .4rem .8rem; border: 0; border-radius: 999px; background: #ebf2ec; color: #355747; font-size: .8rem; font-weight: 600; cursor: pointer; }
 .mashov-install-open:hover { background: #dcebdd; }
 .mashov-install-dialog { box-sizing: border-box; position: fixed; inset: 0; width: min(94vw, 36rem); max-height: 90vh; margin: auto; padding: 0; border: 0; border-radius: 20px; background: #fffdf9; color: #355747; box-shadow: 0 16px 48px rgba(31, 47, 39, .2); }

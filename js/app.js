@@ -323,9 +323,9 @@ const App = {
     Store.refresh();
     SignalEngine.invalidate();
     this.bindEvents();
-    if (typeof MashovBookmarkletView !== 'undefined') MashovBookmarkletView.init(this);
     this.syncFilters();
     this.showTab(this.state.tab);
+    if (typeof ImportView !== 'undefined') ImportView.init(this);
     await this.syncCloudAccess();
     if ((Config.rules().version || 0) < RULES_VERSION) {
       this.toast('קטלוג השאלונים והמגמות עודכן לקודי משוב של בית הספר. כדי לקבל אותו: ⚙️ הגדרות ומצבת ← חוקי בגרות ושאלונים ← שחזור ברירות מחדל.', 'info');
@@ -920,7 +920,8 @@ const App = {
       inp = document.createElement('input');
       inp.type = 'file'; inp.id = `file-${key}`; inp.className = 'hidden'; inp.dataset.fileInput = key;
       inp.multiple = key !== 'masterRoster';
-      inp.accept = key === 'masterRoster' ? '.xlsx,.xls,.csv' : '.xlsx,.xls,.csv,.txt';
+      inp.accept = key === 'masterRoster' ? '.xlsx,.xls,.csv' :
+        key === 'batch' ? '.xlsx,.xls,.csv,.txt,.sdpack' : '.xlsx,.xls,.csv,.txt';
       document.body.appendChild(inp);
     }
     inp.click();
@@ -934,7 +935,16 @@ const App = {
    * כך שקובץ של שכבה אחת אינו מוחק את שאר השכבות; הרינדור מחדש מתבצע פעם אחת בסוף.
    */
   async handleFiles(key, files, opts = {}) {
-    if (key === 'batch') return this.prepareBatch(files);
+    if (key === 'batch') {
+      try {
+        const expanded = typeof ImportView !== 'undefined' ? await ImportView.expandFiles(files || []) : files;
+        return await this.prepareBatch(expanded);
+      } catch (error) {
+        console.error('batch preparation', error);
+        this.toast('הכנת הקבצים נכשלה: ' + error.message, 'error');
+        return;
+      }
+    }
     const list = [...(files || [])].filter(Boolean);
     if (!list.length || this.busy) return;
     if (!this.requireEdit()) return;
