@@ -12,13 +12,17 @@
     return Util.norm(name) === Util.norm(short) ? short : `${short}${separator}${name}`;
   };
   const rawRows = () => Config.getRosterEntry()?.data || [];
-  function model() {
-    const audit = { ...CloudSync.homeroomAudit, signoffs: { ...CloudSync.homeroomAudit.signoffs } }, rows = rawRows();
+  function currentSignoffs() {
+    const signoffs = { ...CloudSync.homeroomAudit.signoffs };
     // Keep confirmed writes visible until the signoff listener catches up.
     Object.entries(state.savedSignoffs).forEach(([cls, saved]) => {
-      if ((audit.signoffs[cls]?.decisionRev || 0) < saved.decisionRev) audit.signoffs[cls] = saved;
+      if ((signoffs[cls]?.decisionRev || 0) < saved.decisionRev) signoffs[cls] = saved;
       else delete state.savedSignoffs[cls];
     });
+    return signoffs;
+  }
+  function model() {
+    const audit = { ...CloudSync.homeroomAudit, signoffs: currentSignoffs() }, rows = rawRows();
     const classes = [...new Set([...rows.map(row => row.homeroom),
       ...Object.keys(Config.data.ghostClasses || {}).filter(cls => !Config.data.ghostClasses[cls].dormant),
       ...Object.keys(audit.signoffs).filter(cls =>
@@ -381,5 +385,5 @@
     state.drafts = {}; state.savedSignoffs = {}; state.nextNameClass = ''; state.sheetUrl = ''; state.error = '';
     if (state.app) render(state.app);
   });
-  window.HomeroomAuditView = { render };
+  window.HomeroomAuditView = { render, currentSignoffs };
 })();

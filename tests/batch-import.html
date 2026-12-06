@@ -13,7 +13,9 @@
 <script src="../js/config.js"></script>
 <script src="../js/parser.js"></script>
 <script src="../js/groupAnalyzer.js"></script>
+<script src="../js/signalEngine.js"></script>
 <script src="../js/importQuarantine.js"></script>
+<script src="../js/reconciliation.js"></script>
 <script src="../js/app.js"></script>
 <script>
 App.init = () => {};
@@ -52,6 +54,11 @@ App.init = () => {};
     assert(Config.setRoster([{ tz: '123', firstName: 'פרטי', lastName: 'משפחה', grade: 'יא', homeroom: 'יא2' }], 'old.xlsx').ok,
       'Could not set up previous roster');
     assert(Config.setRosterOverride('123', { grade: 'יא', homeroom: 'יא4' }).ok, 'Could not set up override');
+    Store.refresh();
+    let snapshots = 0, comparisons = 0;
+    const capture = Reconciliation.capture, finish = Reconciliation.finish;
+    Reconciliation.capture = (...args) => { snapshots++; return capture(...args); };
+    Reconciliation.finish = (...args) => { comparisons++; return finish(...args); };
     App.confirmRosterImport = async () => 'replace';
     const roster = file('roster.xlsx', [
       ['שכבה יא'], [], ['מספר', 'ת.ז', 'שם משפחה', 'שם פרטי', 'כיתה', 'מקבילה', 'שם כיתה'],
@@ -76,6 +83,8 @@ App.init = () => {};
       'Roster override was lost during batch import');
     assert(App._batchItems.find(item => item.file === unknown).status === 'דולג', 'Unknown file was not skipped');
     assert(begins === 1 && ends === 1 && refreshes === 1, 'Batch did not finish with one refresh and one sync');
+    assert(snapshots === 1 && comparisons === 1 && Reconciliation.get(App).timestamp,
+      'Batch must compare once across all successfully imported files');
     assert(ImportQuarantine.latestImport().fileType === 'bagrutData', 'Quarantine did not run in batch order');
     passed.push('Real mixed import preserves ordering, mapping, quarantine and one final refresh/sync');
 
@@ -93,6 +102,7 @@ App.init = () => {};
     await App.startBatch();
     assert(App._batchItems.find(item => item.file === groups).status.includes('בוטל') && begins === 2 && ends === 2 && refreshes === 2,
       'Cancelled roster did not stop remaining files and finalize the batch');
+    assert(snapshots === 1 && comparisons === 1, 'Cancelled batch must not replace the previous comparison');
     passed.push('Cancelled roster stops dependent imports and still finalizes');
 
     await App.prepareBatch([groups, roster]);
@@ -110,6 +120,9 @@ App.init = () => {};
       App._batchItems.find(item => item.file === bagrut).status === 'נקלט בהצלחה' &&
       begins === 4 && ends === 4 && refreshes === 4, 'A failed file prevented partial batch finalization');
     passed.push('A failed file is reported while remaining files and final sync continue');
+    const beforeSingle = comparisons;
+    await App.handleFiles('groupsData', [groups]);
+    assert(comparisons === beforeSingle + 1, 'Single-file import must finalize its comparison');
     output.textContent = passed.map(name => 'PASS ' + name).join('\n');
     document.title = 'PASS - Batch import tests';
   } catch (error) {

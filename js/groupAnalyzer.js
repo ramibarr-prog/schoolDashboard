@@ -768,7 +768,7 @@ const GroupAnalyzer = {
         } else if (KIND_LABEL[d.kind]) {
           const other = d.kind === 'sadin-other' ? Store.groups.get(d.other) : null;
           add(t, 'suspect', d.kind === 'sadin-other' ? 'sadin' : d.kind, KIND_LABEL[d.kind], g.cat.label, enrolled(t.tz, g.cat.key),
-            d.kind === 'sadin-other' ? [{ groupId: d.other, teacher: (other && other.teacher) || '' }] : []);
+            d.kind === 'sadin-other' ? [{ groupId: d.other, teacher: (other && other.teacher) || '' }] : [], { sourceGroupId: g.groupId });
         }
       });
     }));

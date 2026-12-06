@@ -949,6 +949,7 @@ const App = {
     if (!list.length || this.busy) return;
     if (!this.requireEdit()) return;
     this.busy = true;
+    this._reconciliationImport = null;
     try {
       if (key === 'masterRoster') {
         if (await this.importRoster(list[0], opts)) this.lastFiles[key] = list[0];
@@ -968,7 +969,39 @@ const App = {
     } catch (err) {
       console.error(err);
       this.toast(err.message || 'שגיאה בקריאת הקובץ', 'error');
-    } finally { this.busy = false; }
+    } finally {
+      this.busy = false;
+      this.finishImportReconciliation();
+    }
+  },
+
+  captureImportReconciliation() {
+    if (this._reconciliationImport?.changed) return;
+    try {
+      this._reconciliationImport = { before: Reconciliation.capture(this), changed: false };
+    } catch (error) {
+      console.error('reconciliation snapshot', error);
+      this.toast('לא ניתן לצלם את הפערים לפני הייבוא: ' + error.message, 'warn');
+      this._reconciliationImport = { before: null, changed: false };
+    }
+  },
+
+  finishImportReconciliation() {
+    const operation = this._reconciliationImport;
+    this._reconciliationImport = null;
+    if (!operation?.changed) return;
+    try {
+      Store.refresh();
+      const result = Reconciliation.finish(operation.before);
+      Reconciliation.save(this, result);
+      if (result?.incomplete) this.toast('חלק מנתוני השיבוץ חסרים; הפערים שלא ניתן לבדוק נשארו פתוחים בסיכום.', 'warn');
+    } catch (error) {
+      console.error('reconciliation diff', error);
+      Reconciliation.save(this, null);
+      this.toast('לא ניתן להשוות פערים לאחר הייבוא: ' + error.message, 'warn');
+    }
+    if ($('import-reconciliation')) Reconciliation.render(this, 'import-reconciliation', true);
+    Reconciliation.render(this, 'groups-reconciliation', false);
   },
 
   async prepareBatch(files) {
@@ -1039,6 +1072,7 @@ const App = {
     if (warnings.length && !this.confirmAction(`קבצים באצווה עלולים להחליף נתונים קודמים:\n${warnings.join('\n')}\n\nלהמשיך?`)) return;
     this.busy = true;
     this._batchRunning = true;
+    this._reconciliationImport = null;
     this._batchFinished = false;
     items.filter(item => !BATCH_KEYS[item.type]).forEach(item => { item.status = 'דולג'; });
     this.renderBatchSummary();
@@ -1089,6 +1123,7 @@ const App = {
       this.busy = false;
       this._batchFinished = true;
       if (begun) this.afterDataChange();
+      this.finishImportReconciliation();
       this.renderBatchSummary();
     }
   },
@@ -1168,8 +1203,10 @@ const App = {
       }
       if (choice === 'merge') { rows = Config.mergeRosterGrades(rows); merged = true; }
     }
+    this.captureImportReconciliation();
     const saved = Config.setRoster(rows, file.name, res.ignoredIds);
     if (!saved.ok) { this.toast(saved.error, 'error'); return false; }
+    this._reconciliationImport.changed = true;
     await Config.scrubDatasets(true);
     /* מעבר מנתוני דמו למצבת אמיתית: מנקים את נתוני הדמו כדי שלא יוצגו כ"לא במצבת" */
     const removedDemo = previous && previous.fileName === 'נתוני דמו';
@@ -1217,8 +1254,10 @@ const App = {
       this.toast(`${file.name}: לא נקלטו שורות תקינות מהקובץ. הנתונים הקיימים לא הוחלפו.`, 'warn');
       return false;
     }
+    this.captureImportReconciliation();
     const saved = await Config.upsertDataset(key, Parser.slimRows(res.type, res.rows), { fileName: file.name });
     if (!saved.ok) { this.toast(saved.error, 'error'); return false; }
+    this._reconciliationImport.changed = true;
     this.toast(`נטענו ${res.rows.length} שורות מ-"${file.name}"`, 'ok');
     if (!this._importWarnings) this._importWarnings = {};
     this._importWarnings[key] = { fileName: file.name, warnings: res.warnings };
@@ -1355,6 +1394,7 @@ const App = {
       return `<span><strong>${E(label)}</strong><br>${E(info.dateTime || 'טרם נטען')}</span>`;
     }).join(''));
     this.renderBatchSummary();
+    if ($('import-reconciliation')) Reconciliation.render(this, 'import-reconciliation', true);
     return AiPrivacyView.render.call(this);
   },
   visibleGroupCount(...args) { return GroupsView.visibleGroupCount.apply(this, args); },
@@ -1770,6 +1810,13 @@ const App = {
   afterRulesEdit(...args) { return RulesView.afterRulesEdit.apply(this, args); },
 
   acts: {
+    dismissReconciliation() {
+      const result = Reconciliation.get(this);
+      if (!result) return;
+      Reconciliation.save(this, { ...result, dismissed: true });
+      Reconciliation.render(this, 'import-reconciliation', true);
+      Reconciliation.render(this, 'groups-reconciliation', false);
+    },
     accomClustersReset(el, event) {
       event.preventDefault();
       if (!Object.keys(Config.data.accommodationClusters).length ||

@@ -297,6 +297,7 @@
   },
 
   renderGroupsBody() {
+    if ($('groups-reconciliation')) Reconciliation.render(this, 'groups-reconciliation', false);
     const auditMode = this.state.groupsViewMode === 'audit';
     if (auditMode) closeDuplicateMenu();
     const panel = $('panel-groups');
