@@ -3,29 +3,57 @@
 if (location.origin === 'https://ramibarr-prog.github.io' &&
     /^\/schoolDashboard\/(?:index\.html)?$/.test(location.pathname)) {
   let session = null;
+  function reportFailure(error, requestId) {
+    console.error('Mashov extension bridge', error);
+    const invalidated = /Extension context invalidated/i.test(error.message || '');
+    window.postMessage({
+      type: 'SD_MASHOV_ERROR', requestId,
+      code: invalidated ? 'EXTENSION_CONTEXT_INVALIDATED' : 'EXTENSION_BRIDGE_ERROR',
+      message: invalidated ? 'התוסף רוענן בהצלחה — יש לרענן את לוח הבקרה כדי להמשיך' : 'החיבור לתוסף נכשל: ' + error.message
+    }, location.origin);
+    if (session) {
+      clearInterval(session.heartbeat);
+      const port = session.port;
+      session = null;
+      try { port.disconnect(); } catch (disconnectError) { console.error('Mashov disconnect', disconnectError); }
+    }
+  }
+  function sendToPort(port, message) {
+    try { port.postMessage(message); }
+    catch (error) { reportFailure(error, session && session.id); }
+  }
   function notify(type, data) {
-    window.postMessage(Object.assign({ type, requestId: session.id }, data), location.origin);
+    window.postMessage(Object.assign({ type, requestId: session.id, version: session.version }, data), location.origin);
   }
   function closeSession() {
     if (!session) return;
     clearInterval(session.heartbeat);
-    const port = session.port;
+    const port = session.port, requestId = session.id;
     session = null;
-    port.disconnect();
+    try { port.disconnect(); }
+    catch (error) { reportFailure(error, requestId); }
   }
   window.addEventListener('message', event => {
     if (event.source !== window || event.origin !== location.origin || !event.data) return;
     const data = event.data;
     if (data.type === 'SD_MASHOV_HELLO') {
-      window.postMessage({ type: 'SD_MASHOV_HELLO_RESULT', requestId: data.requestId, protocol: 2 }, location.origin);
+      try {
+        window.postMessage({
+          type: 'SD_MASHOV_HELLO_RESULT', requestId: data.requestId, protocol: 2,
+          version: chrome.runtime.getManifest().version
+        }, location.origin);
+      } catch (error) { reportFailure(error, data.requestId); }
     } else if (data.type === 'SD_MASHOV_START' && !session) {
-      let port;
-      try { port = chrome.runtime.connect({ name: 'sd-dashboard' }); }
+      let port, version;
+      try {
+        version = chrome.runtime.getManifest().version;
+        port = chrome.runtime.connect({ name: 'sd-dashboard' });
+      }
       catch (error) {
-        window.postMessage({ type: 'SD_MASHOV_ERROR', requestId: data.requestId, message: 'החיבור לתוסף נכשל: ' + error.message }, location.origin);
+        reportFailure(error, data.requestId);
         return;
       }
-      session = { id: data.requestId, port, files: [], heartbeat: setInterval(() => port.postMessage({ type: 'ping' }), 20000) };
+      session = { id: data.requestId, port, version, files: [], heartbeat: setInterval(() => sendToPort(port, { type: 'ping' }), 20000) };
       port.onMessage.addListener(message => {
         if (!session || session.port !== port) return;
         try {
@@ -54,22 +82,31 @@ if (location.origin === 'https://ramibarr-prog.github.io' &&
           }
         } catch (error) {
           console.error('Mashov transfer', error);
-          port.postMessage({ type: 'cancel', message: 'העברת הקבצים נכשלה: ' + error.message });
+          sendToPort(port, { type: 'cancel', message: 'העברת הקבצים נכשלה: ' + error.message });
         }
       });
       port.onDisconnect.addListener(() => {
         if (!session || session.port !== port) return;
-        const error = chrome.runtime.lastError;
+        let error;
+        try {
+          // Reading the manifest also detects a refreshed extension with a stale content script.
+          chrome.runtime.getManifest();
+          error = chrome.runtime.lastError;
+        } catch (runtimeError) { reportFailure(runtimeError, session.id); return; }
+        if (error && /Extension context invalidated/i.test(error.message || '')) {
+          reportFailure(error, session.id);
+          return;
+        }
         notify('SD_MASHOV_ERROR', { message: error ? 'החיבור לתוסף נותק: ' + error.message : 'החיבור לתוסף נותק. נסו שוב.' });
         clearInterval(session.heartbeat);
         session = null;
       });
-      port.postMessage({ type: 'start' });
+      sendToPort(port, { type: 'start' });
     } else if (session && data.requestId === session.id && data.type === 'SD_MASHOV_CANCEL') {
-      session.port.postMessage({ type: 'cancel', message: data.message });
+      sendToPort(session.port, { type: 'cancel', message: data.message });
       closeSession();
     } else if (session && data.requestId === session.id && data.type === 'SD_MASHOV_RECEIVED') {
-      session.port.postMessage({ type: 'received', ok: data.ok, message: data.message });
+      sendToPort(session.port, { type: 'received', ok: data.ok, message: data.message });
     }
   });
 } else if (location.origin === 'https://web.mashov.info') {

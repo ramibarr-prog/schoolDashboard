@@ -190,7 +190,13 @@
 .mashov-sync-help code { display: inline-block; direction: ltr; unicode-bidi: isolate; overflow-wrap: anywhere; }
 .mashov-copy-address { padding: .15rem .5rem; border: 1px solid #b4cbb6; border-radius: 6px; background: #fff; color: #355747; font-size: .75rem; cursor: pointer; }
 .mashov-copy-address:focus-visible { outline: 2px solid #75977d; outline-offset: 2px; }
-.mashov-sync-card .mashov-sync-note { font-size: .8rem; }
+.mashov-extension-notice { padding: .75rem 1rem; border: 1px solid #d8ccb2; border-radius: 8px; background: #faf7ef; color: #65563d; font-size: .85rem; line-height: 1.7; }
+.mashov-extension-notice[hidden] { display: none; }
+.mashov-extension-notice small { display: block; color: #756c5c; }
+.mashov-extension-notice ol { margin: .5rem 0 0; padding-inline-start: 1.5rem; list-style: decimal; }
+.mashov-extension-notice a { text-decoration: underline; }
+.mashov-extension-notice code { display: inline-block; direction: ltr; unicode-bidi: isolate; overflow-wrap: anywhere; }
+.mashov-extension-notice .btn { margin-inline-start: .25rem; }
 .mashov-install-open { display: inline-flex; align-items: center; gap: .35rem; padding: .4rem .8rem; border: 0; border-radius: 999px; background: #ebf2ec; color: #355747; font-size: .8rem; font-weight: 600; cursor: pointer; }
 .mashov-install-open:hover { background: #dcebdd; }
 .mashov-install-dialog { box-sizing: border-box; position: fixed; inset: 0; width: min(94vw, 36rem); max-height: 90vh; margin: auto; padding: 0; border: 0; border-radius: 20px; background: #fffdf9; color: #355747; box-shadow: 0 16px 48px rgba(31, 47, 39, .2); }

@@ -219,11 +219,12 @@ test('bridges chunked files without losing bytes and reports disconnects', async
   const dashboard = makeWindow('https://ramibarr-prog.github.io');
   vm.runInNewContext(bridge, {
     window: dashboard.window, location: { origin: 'https://ramibarr-prog.github.io', pathname: '/schoolDashboard/' },
-    chrome: { runtime: { connect: () => dashboardPort } }, console, setInterval, clearInterval,
+    chrome: { runtime: { connect: () => dashboardPort, getManifest: () => ({ version: '1.1.0' }) } }, console, setInterval, clearInterval,
     Uint8Array, Object, Number, Date, atob
   });
   dashboard.receive({ type: 'SD_MASHOV_HELLO', requestId: 'run' });
   assert.equal(dashboard.messages.at(-1).protocol, 2);
+  assert.equal(dashboard.messages.at(-1).version, '1.1.0');
   dashboard.receive({ type: 'SD_MASHOV_START', requestId: 'run' });
   assert.equal(dashboardPort.sent.at(-1).type, 'start');
   dashboardPort.onMessage.fire({ type: 'progress', message: '2/7' });
@@ -235,6 +236,7 @@ test('bridges chunked files without losing bytes and reports disconnects', async
   dashboardPort.onMessage.fire({ type: 'files-end' });
   const payload = dashboard.messages.at(-1);
   assert.equal(payload.type, 'SD_SYNC_EXTENSION_PAYLOAD');
+  assert.equal(payload.version, '1.1.0');
   assert.equal(payload.files.length, 7);
   assert.deepEqual([...new Uint8Array(payload.files[6].buffer)], [6, 255]);
   dashboard.receive({ type: 'SD_MASHOV_RECEIVED', requestId: 'run', ok: true });
@@ -266,4 +268,35 @@ test('bridges chunked files without losing bytes and reports disconnects', async
   assert.deepEqual([...Buffer.from(mashovPort.sent.find(message => message.type === 'file-chunk').data, 'base64')], [0, 255]);
   mashovPort.disconnect();
   assert.equal(mashov.messages.at(-1).type, 'SD_MASHOV_CANCEL');
+});
+
+test('bridge reports refreshed extension during handshake and heartbeat without uncaught errors', () => {
+  const bridge = fs.readFileSync(path.join(__dirname, '..', 'js', 'mashovExtensionBridge.js'), 'utf8');
+  let handler, heartbeat, invalidated = true;
+  const messages = [], port = makePort('sd-dashboard');
+  const window = {
+    addEventListener(type, fn) { handler = fn; },
+    postMessage(data) { messages.push(data); }
+  };
+  const fail = () => { throw new Error('Extension context invalidated.'); };
+  vm.runInNewContext(bridge, {
+    window, location: { origin: 'https://ramibarr-prog.github.io', pathname: '/schoolDashboard/' },
+    chrome: { runtime: {
+      connect: () => port,
+      getManifest: () => { if (invalidated) fail(); return { version: '1.1.0' }; }
+    } },
+    console: { error() {} }, setInterval: fn => { heartbeat = fn; return 1; }, clearInterval() {},
+    Uint8Array, Object, Number, Date, atob
+  });
+  const receive = data => handler({ source: window, origin: 'https://ramibarr-prog.github.io', data });
+  receive({ type: 'SD_MASHOV_HELLO', requestId: 'probe' });
+  assert.equal(messages.at(-1).code, 'EXTENSION_CONTEXT_INVALIDATED');
+  assert.equal(messages.at(-1).requestId, 'probe');
+  invalidated = false;
+  receive({ type: 'SD_MASHOV_START', requestId: 'sync' });
+  port.postMessage = fail;
+  heartbeat();
+  assert.equal(messages.at(-1).code, 'EXTENSION_CONTEXT_INVALIDATED');
+  assert.equal(messages.at(-1).requestId, 'sync');
+  assert.equal(port.disconnected, true);
 });

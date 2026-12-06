@@ -1,9 +1,48 @@
 (function () {
   'use strict';
 
+  // Bump this and manifest.json only when extension files change, independently of asset ?v= cache versions.
+  const REQUIRED_EXTENSION_VERSION = '1.1.0';
   const mashovOrigin = 'https://web.mashov.info';
   const maxFileBytes = 50 * 1024 * 1024;
   let app = null, pending = null, received = false, starting = false, startTimer, requestId;
+  let probeId, reloadRequired = false;
+
+  function needsExtensionUpdate(version) {
+    if (typeof version !== 'string' || !/^\d+\.\d+\.\d+(?:\.\d+)?$/.test(version)) return true;
+    const installed = version.split('.').map(Number);
+    const required = REQUIRED_EXTENSION_VERSION.split('.').map(Number);
+    for (let i = 0; i < Math.max(installed.length, required.length); i++) {
+      const difference = (installed[i] || 0) - (required[i] || 0);
+      if (difference) return difference < 0;
+    }
+    return false;
+  }
+
+  function showExtensionVersion(version) {
+    const outdated = needsExtensionUpdate(version);
+    const notice = document.getElementById('mashovExtensionUpdate');
+    if (notice) notice.hidden = !outdated || reloadRequired;
+    const versions = document.getElementById('mashovExtensionVersions');
+    if (versions) versions.textContent = typeof version === 'string' && version
+      ? '(מותקנת: ' + version + ' · נדרשת: ' + REQUIRED_EXTENSION_VERSION + ')' : '';
+    return outdated;
+  }
+
+  function showExtensionReload() {
+    reloadRequired = true;
+    finishSync();
+    setSyncStatus('');
+    const update = document.getElementById('mashovExtensionUpdate');
+    if (update) update.hidden = true;
+    document.getElementById('mashovExtensionReload').hidden = false;
+    document.getElementById('mashovSyncStart').disabled = true;
+  }
+
+  function checkExtension() {
+    probeId = 'version-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+    window.postMessage({ type: 'SD_MASHOV_HELLO', requestId: probeId }, location.origin);
+  }
 
   function setSyncStatus(message) {
     document.getElementById('mashovSyncStatus').textContent = message;
@@ -97,6 +136,20 @@
 
   window.addEventListener('message', event => {
     if (event.source === window && event.origin === location.origin && event.data &&
+        ((probeId && event.data.requestId === probeId) || (starting && event.data.requestId === requestId))) {
+      const data = event.data;
+      if (data.type === 'SD_MASHOV_ERROR' &&
+          (data.code === 'EXTENSION_CONTEXT_INVALIDATED' || /Extension context invalidated/i.test(data.message || ''))) {
+        showExtensionReload();
+        return;
+      }
+      if (data.type === 'SD_MASHOV_HELLO_RESULT') {
+        const outdated = showExtensionVersion(data.version);
+        if (data.requestId === probeId) return;
+        if (outdated) { finishSync(''); setSyncStatus(''); return; }
+      }
+    }
+    if (event.source === window && event.origin === location.origin && event.data &&
         starting && event.data.requestId === requestId) {
       const data = event.data;
       if (data.type === 'SD_MASHOV_HELLO_RESULT' && data.protocol === 2) {
@@ -144,7 +197,7 @@
     const load = document.getElementById('mashovSyncLoad');
     if (!start || !load) return;
     start.addEventListener('click', () => {
-      if (starting) return;
+      if (starting || reloadRequired) return;
       starting = true;
       requestId = Date.now() + '-' + Math.random().toString(36).slice(2);
       start.disabled = true;
@@ -153,8 +206,9 @@
       armWatchdog(4000);
     });
     load.addEventListener('click', loadPending);
-    const copyAddress = document.getElementById('mashovCopyExtensions');
-    if (copyAddress) {
+    for (const id of ['mashovCopyExtensions', 'mashovCopyUpdateExtensions']) {
+      const copyAddress = document.getElementById(id);
+      if (!copyAddress) continue;
       let copyTimer;
       copyAddress.addEventListener('click', async () => {
         const ok = await app.copyText('chrome://extensions');
@@ -164,7 +218,12 @@
         else app.toast('ההעתקה נכשלה – אפשר להעתיק את הכתובת ידנית.', 'error');
       });
     }
+    for (const id of ['mashovReloadDashboard', 'mashovReloadNow']) {
+      const button = document.getElementById(id);
+      if (button) button.addEventListener('click', () => location.reload());
+    }
     window.addEventListener('sd:cloud-status', maybeLoadPending);
+    checkExtension();
     showPending();
   }
 
