@@ -3,7 +3,7 @@
 
   if (location.origin !== 'https://web.mashov.info') return;
   if (window.__mshvBotRunning) {
-    alert('הסנכרון האוטומטי כבר רץ ברקע');
+    window.postMessage({ type: 'SD_MASHOV_CONNECTOR', kind: 'error', message: 'הסנכרון האוטומטי כבר רץ ברקע. המתינו לסיומו ונסו שוב.' }, location.origin);
     return;
   }
   window.__mshvBotRunning = true;
@@ -21,10 +21,23 @@
   var btn = document.createElement('button');
   btn.textContent = 'עצור';
   btn.style.cssText = 'background:rgb(220,38,38);color:white;border:none;border-radius:8px;padding:4px 10px;cursor:pointer;font-weight:bold';
-  btn.onclick = function () { stop = true; lbl.textContent = 'עוצר...'; };
+  btn.onclick = function () { stop = true; setStatus('עוצר...'); };
   box.appendChild(title); box.appendChild(lbl); box.appendChild(btn); document.body.appendChild(box);
 
+  function report(kind, message, resultFiles) {
+    window.postMessage({ type: 'SD_MASHOV_CONNECTOR', kind: kind, message: message, files: resultFiles }, location.origin);
+  }
+  function setStatus(message) {
+    lbl.textContent = message;
+    report('progress', message);
+  }
+  function onCancel(event) {
+    if (event.source === window && event.origin === location.origin && event.data &&
+        event.data.type === 'SD_MASHOV_CANCEL') stop = true;
+  }
+  window.addEventListener('message', onCancel);
   function cleanup(msg, isErr) {
+    window.removeEventListener('message', onCancel);
     window.__mshvBotRunning = false;
     lbl.textContent = msg;
     if (isErr) box.style.background = 'rgb(153,27,27)';
@@ -55,11 +68,13 @@
   }
   function waitFor(fn, msg, timeout) {
     timeout = timeout || 30000;
+    report('progress', lbl.textContent);
     var start = Date.now();
     return new Promise(function (resolve, reject) {
       (function tick() {
         if (stop) return reject(new Error('התהליך נעצר ידנית'));
-        var res = fn();
+        var res;
+        try { res = fn(); } catch (error) { return reject(error); }
         if (res) return resolve(res);
         if (Date.now() - start > timeout) return reject(new Error('פג הזמן: ' + msg));
         setTimeout(tick, 250);
@@ -68,15 +83,20 @@
   }
   function clickUntil(triggerFn, checkFn, msg, timeout) {
     timeout = timeout || 30000;
+    report('progress', lbl.textContent);
     var start = Date.now(), lastTry = 0;
     return new Promise(function (resolve, reject) {
       (function tick() {
         if (stop) return reject(new Error('התהליך נעצר ידנית'));
-        var res = checkFn();
+        var res;
+        try { res = checkFn(); } catch (error) { return reject(error); }
         if (res) return resolve(res);
         var now = Date.now();
         if (now - start > timeout) return reject(new Error('פג הזמן: ' + msg));
-        if (now - lastTry > 850) { lastTry = now; var el = triggerFn(); if (el) fireClick(el); }
+        if (now - lastTry > 850) {
+          lastTry = now;
+          try { var el = triggerFn(); if (el) fireClick(el); } catch (error) { return reject(error); }
+        }
         setTimeout(tick, 200);
       })();
     });
@@ -91,11 +111,11 @@
     }, 'הטבלה או כפתור הייצוא לא נטענו', 35000);
   }
   async function exportCurrent(stepText) {
-    lbl.textContent = stepText + ' (ממתין לטעינה...)';
+    setStatus(stepText + ' (ממתין לטעינה...)');
     var b = await waitReady();
     await sleep(1300);
     if (stop) throw new Error('התהליך נעצר ידנית');
-    lbl.textContent = stepText + ' (קולט...)';
+    setStatus(stepText + ' (קולט...)');
     var create = URL.createObjectURL, click = HTMLAnchorElement.prototype.click, dispatch = EventTarget.prototype.dispatchEvent;
     var captured = null, blocked = false, urls = new Set();
     try {
@@ -121,9 +141,24 @@
         if (event.type === 'click' && blockDownload(this)) return true;
         return dispatch.apply(this, arguments);
       };
-      b.click();
-      await waitFor(function () { return captured && blocked; }, 'לכידת קובץ האקסל וחסימת ההורדה', 35000);
-      files.push({ name: names[files.length], buffer: await captured.arrayBuffer() });
+      for (var attempt = 0; attempt < 2; attempt++) {
+        b.click();
+        var started = Date.now();
+        while (!captured || !blocked) {
+          if (stop) throw new Error('התהליך נעצר ידנית');
+          if (Date.now() - started >= 40000) break;
+          await sleep(250);
+        }
+        if (captured && blocked) break;
+        if (captured) throw new Error(stepText + ': קובץ האקסל התקבל אך לא אותרה הורדה שניתן לחסום.');
+        if (attempt === 0) setStatus(stepText + ' (לא התקבל קובץ, מנסה שוב...)');
+        else throw new Error(stepText + ': לא התקבל קובץ אקסל לאחר שני ניסיונות. ייתכן ששרת משו״ב אינו זמין.');
+      }
+      var buffer, readError, readComplete = false;
+      captured.arrayBuffer().then(function (value) { buffer = value; readComplete = true; }, function (error) { readError = error; readComplete = true; });
+      await waitFor(function () { return readComplete; }, stepText + ': קריאת קובץ האקסל', 40000);
+      if (readError) throw readError;
+      files.push({ name: names[files.length], buffer: buffer });
     } finally {
       URL.createObjectURL = create;
       HTMLAnchorElement.prototype.click = click;
@@ -150,7 +185,7 @@
     return null;
   }
   async function switchGrade(grade) {
-    lbl.textContent = 'מחליף לשכבה ' + grade + '...';
+    setStatus('מחליף לשכבה ' + grade + '...');
     var dlg = findConfirmDialog();
     if (!dlg) dlg = await clickUntil(function () { return findEl('button', 'החלפה', document, true); }, findConfirmDialog, 'חלון החלפת שכבה');
     var gOpt = await clickUntil(function () {
@@ -231,14 +266,14 @@
   (async function run() {
     try {
       if (curPath().indexOf('/motherClass/') === -1) {
-        lbl.textContent = 'נכנס ליומן מחנך...';
+        setStatus('נכנס ליומן מחנך...');
         var mc = await waitFor(function () { return findEl('a,button', 'יומן מחנך', document, true) || findEl('a,button', 'יומן מחנך', document, false); }, 'קישור ליומן מחנך');
         fireClick(mc);
         await waitFor(function () { return curPath().indexOf('/motherClass/') !== -1; }, 'מסך יומן מחנך');
         await sleep(600);
       }
       if (curPath().indexOf('/motherClass/selectClass') !== -1) {
-        lbl.textContent = 'בוחר שכבה י (כל השכבה)...';
+        setStatus('בוחר שכבה י (כל השכבה)...');
         var optY = await clickUntil(function () { return document.querySelector('mat-select'); }, function () { return findEl('mat-option', 'י', document, true); }, 'בחירת שכבה י');
         optY.click(); await sleep(350); await selectAllClassInScope(document);
         var go = await waitFor(function () { var b = findEl('button', 'עבור ליומן המחנך', document, true); return (b && !b.disabled && b.getAttribute('aria-disabled') !== 'true') ? b : null; }, 'כפתור עבור ליומן המחנך');
@@ -247,7 +282,7 @@
         await sleep(600);
       }
       if (curPath().indexOf('/grades/gradesSheet') === -1) {
-        lbl.textContent = 'פותח ציונים שוטפים - סדין...';
+        setStatus('פותח ציונים שוטפים - סדין...');
         await openMenuExact('ציונים', 'ציונים שוטפים - סדין');
         await waitFor(function () { return curPath().indexOf('/grades/gradesSheet') !== -1; }, 'מסך סדין');
         await sleep(600);
@@ -256,20 +291,20 @@
       await exportCurrent('1/7: סדין שכבה י');
       await switchGrade('יא'); await exportCurrent('2/7: סדין שכבה יא');
       await switchGrade('יב'); await exportCurrent('3/7: סדין שכבה יב');
-      lbl.textContent = 'עובר לקבוצות לימוד...';
+      setStatus('עובר לקבוצות לימוד...');
       await openMenuExact('מידע כללי', 'קבוצות לימוד');
       await waitFor(function () { return curPath().indexOf('/generalInformation/classGroups') !== -1; }, 'מסך קבוצות לימוד');
       await sleep(600);
       await exportCurrent('4/7: קבוצות שכבה יב');
       await switchGrade('יא'); await exportCurrent('5/7: קבוצות שכבה יא');
       await switchGrade('י'); await exportCurrent('6/7: קבוצות שכבה י');
-      lbl.textContent = 'עובר לרשימות שמיות (מצבת)...';
+      setStatus('עובר לרשימות שמיות (מצבת)...');
       await openMenuExact('כלים בית ספריים', 'רשימות שמיות');
       await waitFor(function () { return curPath().indexOf('/studentsList') !== -1; }, 'מסך רשימות שמיות');
       await sleep(800);
       var grades = ['שכבה י', 'שכבה יא', 'שכבה יב'];
       for (var i = 0; i < grades.length; i++) {
-        lbl.textContent = '7/7: בוחר ' + grades[i] + ' למצבת...';
+        setStatus('7/7: בוחר ' + grades[i] + ' למצבת...');
         var opt = await clickUntil(function () {
           var inp = document.querySelector('input.mat-mdc-chip-input,input[placeholder*="חיפוש רשימה"]');
           if (inp) { inp.dispatchEvent(new Event('focusin', { bubbles: true })); inp.dispatchEvent(new Event('input', { bubbles: true })); }
@@ -280,8 +315,11 @@
       await exportCurrent('7/7: מצבת (י + יא + יב)');
       cleanup('7 הקבצים מוכנים להעברה.', false);
       addResultButtons();
+      report('complete', 'מעביר את שבעת הקבצים ללוח הבקרה...', files);
     } catch (err) {
-      cleanup('נעצר: ' + (err && err.message ? err.message : err), true);
+      var message = 'נעצר: ' + (err && err.message ? err.message : err);
+      cleanup(message, true);
+      report('error', message);
     }
   })();
 })();

@@ -3,7 +3,29 @@
 
   const mashovOrigin = 'https://web.mashov.info';
   const maxFileBytes = 50 * 1024 * 1024;
-  let app = null, pending = null, received = false, starting = false, startTimer;
+  let app = null, pending = null, received = false, starting = false, startTimer, requestId;
+
+  function setSyncStatus(message) {
+    document.getElementById('mashovSyncStatus').textContent = message;
+  }
+
+  function finishSync(message) {
+    clearTimeout(startTimer);
+    starting = false;
+    document.getElementById('mashovSyncStart').disabled = false;
+    if (message) setSyncStatus(message);
+  }
+
+  function armWatchdog(timeout) {
+    clearTimeout(startTimer);
+    startTimer = setTimeout(() => {
+      const message = timeout === 4000
+        ? 'התוסף לא ענה. התקינו או עדכנו אותו ורעננו את הדף.'
+        : 'לא התקבל עדכון ממשו״ב במשך 60 שניות. הסנכרון בוטל; נסו שוב.';
+      window.postMessage({ type: 'SD_MASHOV_CANCEL', requestId, message }, location.origin);
+      finishSync(message);
+    }, timeout);
+  }
 
   function makeFiles(entries) {
     if (!Array.isArray(entries) || entries.length !== 7) throw new Error('חבילת הסנכרון חייבת להכיל 7 קבצים.');
@@ -46,9 +68,8 @@
 
   function showPending() {
     if (!app || !pending) return;
-    const status = document.getElementById('mashovSyncStatus');
     const load = document.getElementById('mashovSyncLoad');
-    status.textContent = 'התקבלו 7 קבצים ישירות ממשו״ב. לאחר ההתחברות לחצו להכנת הקליטה.';
+    setSyncStatus('התקבלו 7 קבצים ישירות ממשו״ב. לאחר ההתחברות לחצו להכנת הקליטה.');
     load.hidden = false;
     app.showTab('aiPrivacy');
     maybeLoadPending();
@@ -70,17 +91,36 @@
     const files = pending;
     pending = null;
     document.getElementById('mashovSyncLoad').hidden = true;
-    document.getElementById('mashovSyncStatus').textContent = 'הקבצים התקבלו ישירות ממשו״ב. יש לבדוק את הסיכום ולהתחיל קליטה.';
+    setSyncStatus('הקבצים התקבלו ישירות ממשו״ב. יש לבדוק את הסיכום ולהתחיל קליטה.');
     await app.handleFiles('batch', files);
   }
 
   window.addEventListener('message', event => {
     if (event.source === window && event.origin === location.origin && event.data &&
-        event.data.type === 'SD_MASHOV_START_RESULT' && starting) {
-      clearTimeout(startTimer);
-      starting = false;
-      document.getElementById('mashovSyncStart').disabled = false;
-      document.getElementById('mashovSyncStatus').textContent = event.data.message;
+        starting && event.data.requestId === requestId) {
+      const data = event.data;
+      if (data.type === 'SD_MASHOV_HELLO_RESULT' && data.protocol === 2) {
+        setSyncStatus('מתחבר ללשונית משו״ב...');
+        armWatchdog(60000);
+        window.postMessage({ type: 'SD_MASHOV_START', requestId }, location.origin);
+      } else if (data.type === 'SD_MASHOV_PROGRESS') {
+        setSyncStatus(data.message);
+        armWatchdog(60000);
+      } else if (data.type === 'SD_MASHOV_ERROR') {
+        finishSync(data.message || 'הסנכרון נכשל. נסו שוב.');
+      } else if (data.type === 'SD_MASHOV_DONE') {
+        finishSync();
+      } else if (data.type === 'SD_SYNC_EXTENSION_PAYLOAD') {
+        try {
+          if (pending) throw new Error('קיימים קבצים ממתינים לקליטה. יש לטפל בהם לפני סנכרון נוסף.');
+          pending = makeFiles(data.files);
+          showPending();
+          window.postMessage({ type: 'SD_MASHOV_RECEIVED', requestId, ok: true }, location.origin);
+        } catch (error) {
+          console.error('Mashov extension payload', error);
+          window.postMessage({ type: 'SD_MASHOV_RECEIVED', requestId, ok: false, message: error.message }, location.origin);
+        }
+      }
       return;
     }
     if (location.hash !== '#mashov-sync' || !window.opener || event.source !== window.opener ||
@@ -106,14 +146,11 @@
     start.addEventListener('click', () => {
       if (starting) return;
       starting = true;
+      requestId = Date.now() + '-' + Math.random().toString(36).slice(2);
       start.disabled = true;
-      document.getElementById('mashovSyncStatus').textContent = 'מפעיל את תוסף Chrome…';
-      window.postMessage({ type: 'SD_MASHOV_START' }, location.origin);
-      startTimer = setTimeout(() => {
-        starting = false;
-        start.disabled = false;
-        document.getElementById('mashovSyncStatus').textContent = 'התוסף לא ענה. התקינו או הפעילו אותו ורעננו את הדף.';
-      }, 4000);
+      setSyncStatus('מפעיל את תוסף Chrome…');
+      window.postMessage({ type: 'SD_MASHOV_HELLO', requestId }, location.origin);
+      armWatchdog(4000);
     });
     load.addEventListener('click', loadPending);
     window.addEventListener('sd:cloud-status', maybeLoadPending);

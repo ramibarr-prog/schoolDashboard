@@ -64,7 +64,46 @@ window.opener = { postMessage: (message, origin) => sentMessages.push({ message,
     await rejected(() => ImportView.expandFiles([packFile({ format: 'sdpack-v1', files: invalid })]), 'Invalid base64 accepted');
     invalid[0].data = 'AQ=='; invalid[0].name = invalid[1].name;
     await rejected(() => ImportView.expandFiles([packFile({ format: 'sdpack-v1', files: invalid })]), 'Duplicate names accepted');
-    output.textContent = 'PASS trusted transfer, delayed authorization, package decoding and validation';
+
+    const posted = [], timers = new Map(), realPost = window.postMessage, realSetTimeout = window.setTimeout, realClearTimeout = window.clearTimeout;
+    let timerId = 0;
+    window.postMessage = message => posted.push(message);
+    window.setTimeout = (fn, delay) => {
+      if (delay === 4000 || delay === 60000) { const id = ++timerId; timers.set(id, { fn, delay }); return id; }
+      return realSetTimeout(fn, delay);
+    };
+    window.clearTimeout = id => { timers.delete(id); realClearTimeout(id); };
+    const local = data => window.dispatchEvent(new MessageEvent('message', { source: window, origin: location.origin, data }));
+    const start = document.getElementById('mashovSyncStart'), status = document.getElementById('mashovSyncStatus');
+    start.click();
+    let id = posted.at(-1).requestId;
+    assert(posted.at(-1).type === 'SD_MASHOV_HELLO' && start.disabled, 'Must check updated extension before starting');
+    local({ type: 'SD_MASHOV_HELLO_RESULT', requestId: id, protocol: 2 });
+    assert(posted.at(-1).type === 'SD_MASHOV_START', 'Extension start not sent after handshake');
+    assert([...timers.values()].some(timer => timer.delay === 60000), '60-second watchdog not armed');
+    local({ type: 'SD_MASHOV_PROGRESS', requestId: id, message: '3/7: סדין' });
+    assert(status.textContent === '3/7: סדין' && start.disabled, 'Progress must remain visible during sync');
+    local({ type: 'SD_MASHOV_ERROR', requestId: id, message: '504' });
+    assert(status.textContent === '504' && !start.disabled && timers.size === 0, 'Error must end the wait');
+    start.click();
+    id = posted.at(-1).requestId;
+    local({ type: 'SD_MASHOV_HELLO_RESULT', requestId: id, protocol: 2 });
+    const watchdog = [...timers.values()].find(timer => timer.delay === 60000);
+    watchdog.fn();
+    assert(!start.disabled && status.textContent.includes('60') && posted.at(-1).type === 'SD_MASHOV_CANCEL',
+      'Watchdog must cancel and allow a retry');
+    start.click();
+    id = posted.at(-1).requestId;
+    local({ type: 'SD_MASHOV_HELLO_RESULT', requestId: id, protocol: 2 });
+    imported = null;
+    local({ type: 'SD_SYNC_EXTENSION_PAYLOAD', requestId: id, files: entries });
+    await Promise.resolve();
+    assert(imported && imported.length === 7 && posted.at(-1).type === 'SD_MASHOV_RECEIVED' && posted.at(-1).ok,
+      'Extension payload must enter the regular batch import and be acknowledged');
+    local({ type: 'SD_MASHOV_DONE', requestId: id });
+    assert(!start.disabled && status.textContent.includes('הקבצים'), 'Completion must retain the received-files status');
+    window.postMessage = realPost; window.setTimeout = realSetTimeout; window.clearTimeout = realClearTimeout;
+    output.textContent = 'PASS trusted transfer, delayed authorization, package validation, progress, errors, watchdog and automatic receipt';
     document.title = 'PASS - Mashov sync tests';
   } catch (error) {
     output.textContent = 'FAIL ' + error.stack;
