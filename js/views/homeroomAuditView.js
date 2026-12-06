@@ -2,7 +2,7 @@
   'use strict';
   const E = Util.esc;
   const headers = ['סוג פער', 'שם מלא', 'ת״ז', 'כיתה במשו״ב', 'כיתה בפועל', 'הערה', 'דווח על ידי'];
-  const state = { cls: '', renderedClass: '', report: false, busy: false, error: '', drafts: {}, pendingAdds: {}, app: null, sheetUrl: '', move: null, nextNameClass: '' };
+  const state = { cls: '', renderedClass: '', truth: false, wasApproved: false, report: false, busy: false, error: '', drafts: {}, pendingAdds: {}, app: null, sheetUrl: '', move: null, nextNameClass: '' };
   const label = cls => {
     const parsed = Util.parseClass('', cls);
     return `${Util.gl(parsed.gradeKey)}${parsed.num}`;
@@ -165,6 +165,12 @@
       }
       if (action === 'class') { state.cls = el.dataset.cls; state.report = false; state.error = ''; return render(state.app); }
       if (action === 'report') { state.report = !state.report; return render(state.app); }
+      if (action === 'truth' || action === 'work') {
+        state.truth = action === 'truth';
+        render(state.app);
+        root.querySelector(`[data-ha-action="${action}"]`)?.focus({ preventScroll: true });
+        return;
+      }
       if (action === 'csv') return downloadCsv(m.gaps);
       if (action === 'excel') {
         try {
@@ -250,6 +256,9 @@
     const m = model(), count = m.classes.filter(m.approved).length;
     if (!m.classes.includes(state.cls)) state.cls = m.classes[0] || '';
     const classChanged = state.renderedClass !== state.cls;
+    const approved = m.approved(state.cls);
+    if (classChanged || (approved && !state.wasApproved)) state.truth = approved;
+    state.wasApproved = approved;
     state.renderedClass = state.cls;
     const scroll = classChanged ? 0 : root.querySelector('.ha-class-panel')?.scrollTop || 0;
     const stripScroll = root.querySelector('.ha-class-strip')?.scrollLeft || 0;
@@ -261,6 +270,13 @@
       ...(m.rows.find(row => row.tz === id) || { tz: id, name: id }), decision
     }));
     const pending = HomeroomAudit.pendingOpen(m.audit.signoffs[state.cls]?.pendingStudents || [], m.rows);
+    const truthRows = [
+      ...active.map(row => ({ name: HomeroomAudit.name(row), tz: row.tz, status: 'מאושר בכיתה', matched: true })),
+      ...exceptions.map(row => ({ name: HomeroomAudit.name(row), tz: row.tz,
+        status: row.decision.action === 'transfer' ? `עבר לכיתה ${fullLabel(row.decision.targetClass, ' — ')}` :
+          row.decision.action === 'left_school' ? 'עזב בית ספר' : 'לא אצלי — טעון בירור', matched: false })),
+      ...pending.map(student => ({ name: student.name, tz: student.tz || '', status: 'חניך חסר', matched: false }))
+    ];
     const draft = state.drafts[state.cls] || {};
     const focused = root.contains(document.activeElement) ? document.activeElement : null;
     const focusField = focused?.dataset.haField;
@@ -296,9 +312,31 @@
         <tbody>${m.gaps.map(row => `<tr>${row.map(value => `<td>${E(value)}</td>`).join('')}</tr>`).join('') ||
           '<tr><td colspan="7">אין פערים פתוחים</td></tr>'}</tbody></table></div>` :
         !state.cls ? '<p>יש לקלוט ולסנכרן מצבת משו״ב כדי להתחיל באישור כיתות.</p>' : `
-        <div class="ha-heading"><h3 title="${E(fullLabel(state.cls))}">מצבת ${E(fullLabel(state.cls))}</h3><span>• ${active.length} חניכים פעילים • התקבלה החלטה: ${exceptions.length}</span>
-        <button type="button" class="ha-btn ${m.approved(state.cls) ? 'ha-btn-secondary ha-unapprove' : 'ha-btn-primary'}"
-          data-ha-action="${m.approved(state.cls) ? 'unapprove' : 'approve'}" ${disabled}>${m.approved(state.cls) ? 'בטל אישור מצבת' : 'אישור מצבת הכיתה'}</button></div>
+        <div class="ha-heading"><h3 title="${E(fullLabel(state.cls))}">מצבת ${E(fullLabel(state.cls))}</h3>
+        <span>${approved ? 'הכיתה מאושרת' : 'הכיתה ממתינה לאישור'}</span></div>
+        <nav class="ha-subnav" aria-label="תצוגת מצבת הכיתה">
+          <button type="button" class="ha-btn" data-ha-action="truth" aria-pressed="${state.truth}">רשימת אמת</button>
+          <button type="button" class="ha-btn" data-ha-action="work" aria-pressed="${!state.truth}">עריכת החלטות / עבודה</button>
+        </nav>
+        ${state.truth ? `<section aria-labelledby="ha-truth-title">
+          <h4 id="ha-truth-title" class="ha-truth-title">רשימת אמת — דיווח המחנך</h4>
+          ${approved ? '' : '<p class="ha-muted">הרשימה טרם אושרה לכיתה זו.</p>'}
+          <div class="ha-truth-summary" aria-label="סיכום רשימת אמת">
+            <span>חניכים בפועל בכיתה <strong>${active.length + pending.length}</strong></span>
+            <span>מאושרים בכיתה <strong>${active.length}</strong></span>
+            <span>חריגים שדווחו <strong>${exceptions.length + pending.length}</strong></span>
+            <span>תואמים למשו״ב <strong>${active.length}</strong></span>
+            <span>ממתינים לעדכון במשו״ב <strong>${exceptions.length + pending.length}</strong></span>
+          </div>
+          <p class="ha-muted">הספירה בפועל כוללת חניכים בכיתה וחניכים חסרים שדווחו; חריגים כוללים גם דיווחים על מי שאינם בכיתה.</p>
+          <div class="ha-table-wrap"><table class="ha-truth-table"><thead><tr><th>שם מלא</th><th>ת״ז</th><th>דיווח המחנך</th><th>מול מצבת משו״ב</th></tr></thead>
+            <tbody>${truthRows.map(row => `<tr><td>${E(row.name)}</td><td class="ha-tz">${E(row.tz || 'לא נמסרה')}</td>
+              <td>${E(row.status)}</td><td><span class="${row.matched ? 'ha-truth-matched' : 'ha-truth-waiting'}">${row.matched ? 'תואם למשו״ב' : 'טרם עודכן במשו״ב'}</span></td></tr>`).join('') ||
+                '<tr><td colspan="4">אין חניכים או דיווחים בכיתה</td></tr>'}</tbody></table></div>
+        </section>` : `
+        <div class="ha-heading"><span>חניכים פעילים: ${active.length} • התקבלה החלטה: ${exceptions.length}</span>
+        <button type="button" class="ha-btn ${approved ? 'ha-btn-secondary ha-unapprove' : 'ha-btn-primary'}"
+          data-ha-action="${approved ? 'unapprove' : 'approve'}" ${disabled}>${approved ? 'בטל אישור מצבת' : 'אישור מצבת הכיתה'}</button></div>
         <div class="ha-table-wrap"><table class="ha-roster-table"><thead><tr><th>שם מלא</th><th>ת״ז</th><th>פעולות מחנך</th></tr></thead>
         <tbody>${active.map(row => studentRow(row, m)).join('') || '<tr><td colspan="3">אין חניכים פעילים בכיתה</td></tr>'}</tbody></table></div>
         <section class="ha-add" aria-labelledby="ha-add-title"><h4 id="ha-add-title">הוסף חניך חסר</h4>
@@ -313,7 +351,7 @@
           <ul>${exceptions.map(row => `<li>${E(HomeroomAudit.name(row))} <span class="ha-tz">${E(row.tz)}</span>
           <span class="ha-status">${row.decision.action === 'transfer' ? `עבר לכיתה ${E(fullLabel(row.decision.targetClass, ' — '))}` :
             row.decision.action === 'left_school' ? 'עזב בית ספר' : 'לא אצלי — טעון בירור'}</span>
-          <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="undo" data-tz="${E(row.tz)}" ${disabled}>ביטול שינוי</button></li>`).join('')}</ul></details>`}</div>
+          <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="undo" data-tz="${E(row.tz)}" ${disabled}>ביטול שינוי</button></li>`).join('')}</ul></details>`}`}</div>
       <div id="ha-move-listbox" class="ha-move-menu" role="listbox" aria-label="כיתת יעד" hidden></div>`;
     root.querySelector('.ha-class-panel').scrollTop = scroll;
     root.querySelector('.ha-class-strip').scrollLeft = stripScroll;

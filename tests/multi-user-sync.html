@@ -304,6 +304,9 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         };
         const app = { state: { tab: 'groups', groupsViewMode: 'audit' }, requireEdit: () => true, toast: () => {} };
         HomeroomAuditView.render(app);
+        assert(root.querySelector('.ha-truth-table') && !root.querySelector('[data-ha-action="unapprove"]'),
+          'Approved class should open in truth view without work actions');
+        root.querySelector('[data-ha-action="work"]').click();
         assert(root.querySelector('[data-ha-action="unapprove"]'), 'Approved roster has no cancellation action');
         root.querySelector('[data-ha-action="unapprove"]').click(); await flush();
         assert(calls[0].cls === 'י1' && calls[0].payload.status === 'pending' &&
@@ -329,6 +332,15 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         }
         assert(root.querySelectorAll('.ha-pending li').length === 2 &&
           calls.slice(1).every(call => call.cls === 'י1'), 'Consecutive additions were lost or saved under display labels');
+        root.querySelector('[data-ha-action="truth"]').click();
+        assert(root.querySelector('.ha-truth-summary').textContent.includes('חניכים בפועל בכיתה 2') &&
+          root.querySelector('.ha-truth-summary').textContent.includes('חריגים שדווחו 3') &&
+          root.querySelectorAll('.ha-truth-table tbody tr').length === 3 &&
+          !root.querySelector('.ha-truth-table button') &&
+          root.querySelector('.ha-truth-table').textContent.includes('עבר לכיתה') &&
+          root.querySelector('.ha-truth-table').textContent.includes('חניך חסר') &&
+          root.querySelector('.ha-truth-table').textContent.includes('טרם עודכן במשו״ב'),
+          'Truth view did not summarize and display open reports correctly');
         root.querySelector('[data-ha-action="report"]').click();
         const screenRows = [...root.querySelectorAll('.ha-table-wrap tbody tr')].map(row =>
           [...row.querySelectorAll('td')].map(cell => cell.textContent));
@@ -349,6 +361,14 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         same(csv, screenRows.map(row => row.map(value => '"' + value.replace(/"/g, '""') + '"').join(',')),
           'CSV report differs from screen');
         root.querySelector('[data-ha-action="report"]').click();
+        assert(root.querySelector('.ha-truth-table'), 'Returning from report lost the selected class view');
+        root.querySelector('[data-ha-action="work"]').click();
+        root.querySelector('[data-ha-action="approve"]').click(); await flush();
+        assert(calls[calls.length - 1].payload.status === 'approved' && root.querySelector('.ha-truth-table'),
+          'Approving the class did not open the truth view');
+        root.querySelector('[data-ha-action="work"]').click();
+        HomeroomAuditView.render(app);
+        assert(root.querySelector('#ha-pending-form'), 'Rerender unexpectedly closed the chosen work view');
         CloudSync.saveHomeroomSignoff = async () => { throw new Error('save failed'); };
         const failedInput = root.querySelector('[data-ha-field="name"]');
         failedInput.value = 'Failed Student'; failedInput.dispatchEvent(new Event('input', { bubbles: true }));
@@ -362,6 +382,57 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         Object.assign(Config, savedConfig);
         window.XLSX = savedXlsx; URL.createObjectURL = createUrl; HTMLAnchorElement.prototype.click = anchorClick;
         root.remove();
+      }
+    });
+    await run('Homeroom truth view distinguishes open reports from current Mashov matches', async () => {
+      const savedCloud = Object.fromEntries(['homeroomAudit', '_ready', '_engine', 'configured'].map(key => [key, CloudSync[key]]));
+      const savedRoster = Config.getRosterEntry;
+      const rows = [
+        { tz: '000000101', firstName: 'Present', homeroom: 'י1' },
+        { tz: '000000102', firstName: 'Transfer', homeroom: 'י1' },
+        { tz: '000000103', firstName: 'Inquiry', homeroom: 'י1' },
+        { tz: '000000104', firstName: 'Left', homeroom: 'י1' },
+        { tz: '000000105', firstName: 'Other', homeroom: 'י2' }
+      ];
+      const root = document.createElement('div'); root.id = 'homeroom-audit-root'; document.body.appendChild(root);
+      try {
+        Config.getRosterEntry = () => ({ data: rows });
+        CloudSync._ready = true; CloudSync._engine = { main: { rev: 1, dirty: false } };
+        CloudSync.configured = () => true;
+        CloudSync.homeroomAudit = { ready: true, rev: 1, snapshotId: 'roster', signoffs: {
+          'י1': { status: 'approved', snapshotId: 'roster', approvedAt: 1, decisions: {
+            '000000102': { action: 'transfer', targetClass: 'י2' },
+            '000000103': { action: 'unassigned_inquiry' },
+            '000000104': { action: 'left_school' }
+          }, pendingStudents: [{ id: 'new', name: 'Missing', tz: '000000106' },
+            { id: 'no-id', name: 'No ID' }] }
+        } };
+        const app = { state: { tab: 'groups', groupsViewMode: 'audit' }, requireEdit: () => true, toast: () => {} };
+        HomeroomAuditView.render(app);
+        root.querySelector('[data-ha-action="truth"]').click();
+        const summary = root.querySelector('.ha-truth-summary').textContent;
+        assert(summary.includes('חניכים בפועל בכיתה 3') && summary.includes('מאושרים בכיתה 1') &&
+          summary.includes('חריגים שדווחו 5') && summary.includes('תואמים למשו״ב 1') &&
+          summary.includes('ממתינים לעדכון במשו״ב 5'), 'Truth summary counts are incorrect');
+        const list = root.querySelector('.ha-truth-table');
+        assert(list.querySelectorAll('tbody tr').length === 6 && !list.querySelector('button') &&
+          ['מאושר בכיתה', 'עבר לכיתה', 'לא אצלי', 'עזב בית ספר', 'חניך חסר', '000000106', 'לא נמסרה']
+            .every(text => list.textContent.includes(text)) &&
+          list.querySelectorAll('.ha-truth-matched').length === 1 &&
+          list.querySelectorAll('.ha-truth-waiting').length === 5, 'Truth rows or indicators are incorrect');
+        rows[1].homeroom = 'י2';
+        rows.push({ tz: '000000106', firstName: 'Missing', homeroom: 'י1' });
+        HomeroomAuditView.render(app);
+        assert(root.querySelectorAll('.ha-truth-waiting').length === 3 &&
+          root.querySelectorAll('.ha-truth-matched').length === 2,
+          'Resolved reports did not reflect the latest raw roster');
+        root.querySelector('[data-ha-action="class"][data-cls="י2"]').click();
+        assert(root.querySelector('#ha-pending-form'), 'Unapproved class should open in work view');
+        root.querySelector('[data-ha-action="truth"]').click();
+        assert(root.querySelector('.ha-class-panel').textContent.includes('טרם אושרה'),
+          'Unapproved truth view is not marked as provisional');
+      } finally {
+        Object.assign(CloudSync, savedCloud); Config.getRosterEntry = savedRoster; root.remove();
       }
     });
     await run('Two teachers approve different homerooms concurrently without overwriting pending lists', async () => {

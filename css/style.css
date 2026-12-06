@@ -41,6 +41,13 @@
 .ha-roster-table th:nth-child(1) { width: 25%; }
 .ha-roster-table th:nth-child(2) { width: 20%; }
 .ha-roster-table th:nth-child(3) { width: 55%; }
+.ha-truth-title { margin-block: .7rem; font-size: 1rem; font-weight: 700; }
+.ha-truth-summary { display: flex; flex-wrap: wrap; gap: .5rem 1rem; padding: .8rem; border: 1px solid #d5dfd4; border-radius: .7rem; background: #f4f7ef; font-size: .82rem; }
+.ha-truth-summary strong { font-variant-numeric: tabular-nums; }
+.ha-truth-table { min-width: 36rem; }
+.ha-truth-table th, .ha-truth-table td { border-bottom: 1px solid #e6ece6; }
+.ha-truth-matched { color: #296342; }
+.ha-truth-waiting { color: #855b25; }
 .ha-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
 .ha-move-trigger { min-height: 2rem; padding: .3rem .75rem; font-size: .8rem; white-space: nowrap; }
 .ha-move-trigger span { color: #75977d; margin-inline-start: .25rem; }
