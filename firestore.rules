@@ -1,0 +1,54 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function verified() {
+      return request.auth != null
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+    function email() {
+      return request.auth.token.email.lower();
+    }
+    function allowed() {
+      return verified()
+        && exists(/databases/$(database)/documents/allowedUsers/$(email()))
+        && get(/databases/$(database)/documents/allowedUsers/$(email())).data.get('active', true) != false;
+    }
+    function admin() {
+      return allowed()
+        && get(/databases/$(database)/documents/allowedUsers/$(email())).data.role == 'admin';
+    }
+    match /allowedUsers/{userEmail} {
+      allow get: if verified() && (userEmail == email() || admin());
+      allow list: if admin();
+      allow create, update: if admin()
+        && userEmail == userEmail.lower()
+        && request.resource.data.role in ['admin', 'teacher']
+        && request.resource.data.get('active', true) is bool
+        && (userEmail != email() || (request.resource.data.role == 'admin'
+          && request.resource.data.get('active', true) == true));
+      allow delete: if admin() && userEmail != email();
+    }
+    match /config/{doc} {
+      allow read, write: if allowed();
+    }
+    match /snapshots/{doc} {
+      allow read, write: if allowed();
+    }
+    match /overrides/{studentId} {
+      allow read, write: if allowed();
+    }
+    match /homeroomSignoffs/{homeroomId} {
+      allow read, write: if allowed();
+    }
+    match /syncLog/{entry} {
+      allow read: if allowed();
+      allow create: if allowed()
+        && request.resource.data.keys().hasOnly(['action', 'status', 'at', 'email'])
+        && request.resource.data.action in ['pull', 'sync', 'import']
+        && request.resource.data.status in ['ok', 'error', 'conflict']
+        && request.resource.data.email == email()
+        && request.resource.data.at == request.time;
+    }
+  }
+}

@@ -87,7 +87,7 @@
     refresh(cloud = CloudSync) {
       if (this._pending) return this._pending;
       const identity = cloud.identity(), revision = cloud._settingsRevision, generation = this._generation;
-      if (!identity || !cloud.url() || !cloud.passcode()) return Promise.resolve();
+      if (!identity || !cloud.url()) return Promise.resolve();
       const same = () => generation === this._generation && identity === cloud.identity() && revision === cloud._settingsRevision;
       this.state.loading = true;
       this.notify();

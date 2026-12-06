@@ -8,9 +8,6 @@
   const setVal = (id, value) => { const el = $(id); if (el) el.value = value; };
   const setChecked = (id, value) => { const el = $(id); if (el) el.checked = !!value; };
   const on = (id, event, fn) => { const el = $(id); if (el) el.addEventListener(event, fn); };
-  const saveCloudForm = cloud => {
-    cloud.saveSettings({ url: $('cloudUrl').value, clientId: $('cloudClientId').value });
-  };
   const natural = (a, b) => String(a).localeCompare(String(b), 'he', { numeric: true });
   const traineeCount = count => count === 1 ? 'חניך אחד' : `${count} חניכים`;
   const qualityRecords = signals => {
@@ -25,40 +22,15 @@
     });
     return records;
   };
-  const cloudLogActions = { pull: 'משיכה מהענן', sync: 'סנכרון לענן', force: 'דחיפה כפויה' };
+  const cloudLogActions = { pull: 'משיכה מהענן', sync: 'סנכרון לענן', force: 'דחיפה כפויה', import: 'שחזור גיבוי' };
   const cloudLogStatuses = { ok: 'הושלם', conflict: 'נשמר מקומית — התנגשות', error: 'נכשל' };
-  const readCloudLog = () => {
-    try {
-      const entries = JSON.parse(localStorage.getItem('sd.cloud.log') || '[]');
-      if (!Array.isArray(entries)) throw new Error('Invalid sync log');
-      return entries.filter(e => e && Object.prototype.hasOwnProperty.call(cloudLogActions, e.action) &&
-        Object.prototype.hasOwnProperty.call(cloudLogStatuses, e.status) &&
-        Number.isFinite(e.at) && Number.isFinite(new Date(e.at).getTime()) &&
-        Number.isSafeInteger(e.rev) && e.rev >= 0)
-        .slice(-8).map(({ at, action, status, rev }) => ({ at, action, status, rev }));
-    } catch (e) {
-      console.warn('קריאת יומן הסנכרון המקומי נכשלה');
-      return [];
-    }
-  };
-  const renderCloudLog = () => {
+  const renderCloudLog = cloud => {
     const host = $('syncLogList');
     if (!host) return;
-    const entries = readCloudLog().reverse();
+    const entries = cloud && cloud._syncLog || [];
     host.innerHTML = entries.length ? `<ul class="space-y-2">${entries.map(entry =>
-      `<li class="flex flex-wrap justify-between gap-2 border-b border-slate-100 pb-2"><span>${E(cloudLogActions[entry.action])} · ${E(cloudLogStatuses[entry.status])}${entry.rev ? ` · rev ${entry.rev}` : ''}</span><time class="text-xs text-slate-500">${E(new Date(entry.at).toLocaleString('he-IL'))}</time></li>`).join('')}</ul>`
-      : '<p class="text-xs text-slate-500">אין פעולות סנכרון ביומן המקומי.</p>';
-  };
-  const recordCloudLog = (cloud, action, status, rev = cloud.meta().rev) => {
-    if (cloud._wiping) return;
-    try {
-      const entries = readCloudLog();
-      entries.push({ at: Date.now(), action, status, rev: Number.isSafeInteger(rev) && rev >= 0 ? rev : 0 });
-      localStorage.setItem('sd.cloud.log', JSON.stringify(entries.slice(-8)));
-    } catch (e) {
-      console.warn('שמירת יומן הסנכרון המקומי נכשלה');
-    }
-    renderCloudLog();
+      `<li class="flex flex-wrap justify-between gap-2 border-b border-slate-100 pb-2"><span>${E(cloudLogActions[entry.action] || entry.action)} · ${E(cloudLogStatuses[entry.status] || entry.status)} · ${E(entry.email || '')}</span><time class="text-xs text-slate-500">${E(new Date(entry.at).toLocaleString('he-IL'))}</time></li>`).join('')}</ul>`
+      : '<p class="text-xs text-slate-500">אין פעולות סנכרון ביומן הענן.</p>';
   };
   const renderCloudSummary = cloud => {
     const badge = $('cloudConnectionStatus'), last = $('cloudLastSync');
@@ -316,7 +288,7 @@
     const admin = this.cloudService().isAdmin();
     const adminTab = document.querySelector('#settingsTabs [data-view="system"]');
     if (adminTab) adminTab.hidden = !admin;
-    const view = ['overrides', 'rules', 'team'].includes(this.state.settingsView) || (admin && this.state.settingsView === 'system')
+    const view = ['overrides', 'rules'].includes(this.state.settingsView) || (admin && this.state.settingsView === 'system')
       ? this.state.settingsView : 'overrides';
     this.state.settingsView = view;
     document.querySelectorAll('[data-settings-pane]').forEach(p => { p.hidden = p.dataset.settingsPane !== view; });
@@ -1492,7 +1464,7 @@
      סנכרון ענן
      ================================================================== */
   renderSync() {
-    renderCloudLog();
+    renderCloudLog(this.cloudService());
     renderCloudSummary(this.cloudService());
     const el = $('syncStatus');
     const s = this.cloudService().status, url = this.cloudService().url();
@@ -1530,22 +1502,14 @@
         <div class="flex flex-wrap gap-2">
           <button id="cloudRefreshButton" type="button" class="btn btn-ghost btn-sm" data-act="cloudPull"${cloud.status.kind === 'idle' && !cloud.hasUnpublished() ? '' : ' hidden'}>רענן מהענן</button>
         </div>
-        ${cloud._onboarding ? '<p class="text-xs text-amber-700">כדי להצטרף יש להתחבר עם חשבון Google מורשה של בית הספר.</p>' : ''}
-        <details ${!cloud.configured() || cloud._onboarding ? 'open' : ''}>
-          <summary class="cursor-pointer font-medium">הגדרות חיבור</summary>
-          <div class="grid gap-3 mt-3">
-            <label class="flex flex-col gap-1">כתובת Web App של Google Apps Script
-              <input id="cloudUrl" class="inp" dir="ltr" placeholder="https://script.google.com/macros/s/…/exec" value="${E(cloud.url())}"></label>
-            <label class="flex flex-col gap-1">Google Client ID
-              <input id="cloudClientId" class="inp" dir="ltr" value="${E(cloud.clientId())}"></label>
-            <div><button type="button" class="btn btn-ghost btn-sm" data-act="cloudSave">שמירת הגדרות</button></div>
-          </div>
-        </details>
       </section>`;
     this.renderCloudAuth();
     RulesView.renderCloudTeam.call(this);
     renderCloudSummary(cloud);
-    renderCloudLog();
+    renderCloudLog(cloud);
+    if (cloud.isAdmin()) cloud.loadSyncLog().then(entries => {
+      if (cloud.isAdmin()) { cloud._syncLog = entries; renderCloudLog(cloud); }
+    }).catch(error => { console.error('sync log', error); setText('syncLogList', `טעינת יומן הסנכרון נכשלה: ${error.message}`); });
   },
 
   renderCloudTeam() {
@@ -1553,7 +1517,7 @@
     if (!host) return;
     host.innerHTML = this.cloudService().isAdmin() ? `<section class="card p-4 space-y-3">
       <h3 class="font-semibold">ניהול הרשאות צוות</h3>
-      <p class="text-xs text-slate-500">מנהלים יכולים להוסיף ולהסיר משתמשים ולשנות הרשאות מנהל. לאחר ההוספה יש להעביר למשתמשת קישור הצטרפות ולהתחבר עם חשבון Google המורשה. הסרה חוסמת גישה עתידית לענן, אך אינה מוחקת נתונים שכבר נשמרו במכשיר המשתמש.</p>
+      <p class="text-xs text-slate-500">מנהלים יכולים להוסיף ולהסיר משתמשים ולשנות הרשאות מנהל. הסרה חוסמת גישה עתידית לענן, אך אינה מוחקת נתונים שכבר נשמרו במכשיר המשתמש.</p>
       <div id="cloudTeamContent"><button type="button" class="btn btn-ghost btn-sm" data-act="cloudTeamLoad">הצגת רשימת הצוות</button></div>
     </section>` : '';
   },
@@ -1589,9 +1553,7 @@
         <div class="google-button-fallback" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#google-mark"></use></svg><span>המשך באמצעות Google</span></div>
         <div id="googleSignIn" class="google-button-mount"></div>
       </div></div>
-      ${!identity && !(window.google && window.google.accounts && window.google.accounts.id) ? '<p class="text-xs text-slate-500">כפתור Google יופיע כשהשירות יהיה זמין.</p>' : ''}`;
-    const details = $('cloudBody')?.querySelector('details');
-    if (details && (!cloud.configured() || cloud._onboarding)) details.open = true;
+      ${!identity && !cloud.url() ? '<p class="text-xs text-slate-500">כפתור Google יופיע כשהשירות יהיה זמין.</p>' : ''}`;
     if (!identity) cloud.renderGoogleButton($('googleSignIn'));
   },
 
@@ -1603,14 +1565,11 @@
       r = await fn();
     } catch (e) {
       console.warn('cloud sync', e);
-      if (action) recordCloudLog(cloud, action, 'error');
       this.renderSync();
       this.renderCloudAccess();
       this.toast(e.message || 'הפעולה נכשלה', 'error');
       return null;
     }
-    if (action) recordCloudLog(cloud, action, !r ? 'error' : r === 'kept-local' ? 'conflict' : 'ok',
-      r && typeof r === 'object' ? r.rev : cloud.meta().rev);
     if (cloudAccess && identity === cloud.identity() && settingsRevision === cloud._settingsRevision) this.completeCloudAccess(r);
     try {
       this.rosterReport = null;
@@ -1834,12 +1793,7 @@
   },
 
   async cloudSave() {
-    try {
-      saveCloudForm(this.cloudService());
-      this.renderSync();
-      this.toast('הגדרות הענן נשמרו', 'ok');
-      await this.syncCloudAccess();
-    } catch (e) { this.toast(`שמירת הגדרות הענן נכשלה: ${e.message}`, 'error'); }
+    await this.syncCloudAccess();
   },
   async cloudPull() {
     if (!this.cloudService().url()) return this.toast('לא הוגדרה כתובת סנכרון ענן', 'warn');
@@ -1858,17 +1812,17 @@
   },
   async cloudJoinLink() {
     try {
-      saveCloudForm(this.cloudService());
       await navigator.clipboard.writeText(this.cloudService().teamJoinLink());
-      this.toast('קישור ההצטרפות הועתק. יש לשתף רק בערוץ פרטי עם הצוות.', 'ok');
+      this.toast('קישור המערכת הועתק.', 'ok');
     } catch (e) { this.toast(`העתקת הקישור נכשלה: ${e.message}`, 'error'); }
   },
   async backupExport() {
     try { await this.cloudService().exportBackup(); }
     catch (e) { this.toast(`ייצוא הגיבוי נכשל: ${e.message}`, 'error'); }
   },
-  cloudGoogleSignOut() {
-    this.cloudService().signOutGoogle();
+  async cloudGoogleSignOut() {
+    try { await this.cloudService().signOutGoogle(); }
+    catch (error) { this.toast(`ההתנתקות נכשלה: ${error.message}`, 'error'); }
     this.renderSync();
     this.renderCloudCard();
   },

@@ -137,10 +137,6 @@ const Util = {
    שערים: 1 – מקצועות ליבה · 2 – מגמה 5 יח"ל · 3 – יחידות פנימיות.
    סמלי השאלונים והמשקלים ניתנים לעריכה במגירת "כללי זכאות ומשקלים".
    ===================================================================== */
-/** כתובת ברירת המחדל של Web App בענן (נדרסת ע"י הגדרות ← סנכרון ענן) */
-const DEFAULT_CLOUD_URL = '';
-const DEFAULT_GOOGLE_CLIENT_ID = '567539420558-c7ciqfeis5vr320bjhsh47o2af0ltntb.apps.googleusercontent.com';
-
 /** גרסת קטלוג ברירות המחדל: שמורה בכללים כדי לזהות קטלוג ישן ולהציע "שחזור ברירות מחדל" */
 const RULES_VERSION = 5;
 
@@ -317,9 +313,6 @@ const Config = {
   DATASET_KEYS: ['groupsData', 'sadinData', 'bagrutData'],
   FRESH_DAYS: 3,
   STALE_DAYS: 10,
-  /* כתובת הענן מוגדרת רק בהגדרות המקומיות, ולא בקוד הציבורי */
-  CLOUD_SYNC_URL: DEFAULT_CLOUD_URL,
-  GOOGLE_CLIENT_ID: DEFAULT_GOOGLE_CLIENT_ID,
   KEYS: {
     config: 'sd.config.v2',
     masterRoster: 'sd.masterRoster.v2',

@@ -2,15 +2,15 @@
 <html lang="he" dir="rtl">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://unpkg.com https://cdn.sheetjs.com https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://accounts.google.com/gsi/; frame-src 'self' https://accounts.google.com/gsi/; img-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://unpkg.com https://cdn.sheetjs.com https://www.gstatic.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://accounts.google.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com; img-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <title>לוח בקרה פדגוגי – בגרות ושיבוצים</title>
-  <link rel="manifest" href="manifest.webmanifest?v=20261205q">
-  <link rel="icon" type="image/x-icon" href="assets/dashboard.ico?v=20261205q">
-  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png?v=20261205q">
-  <link rel="apple-touch-icon" href="assets/icon-192.png?v=20261205q">
-  <link id="weakness-styles" rel="stylesheet" href="css/style.css?v=20261205q">
+  <link rel="manifest" href="manifest.webmanifest?v=20261206a">
+  <link rel="icon" type="image/x-icon" href="assets/dashboard.ico?v=20261206a">
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png?v=20261206a">
+  <link rel="apple-touch-icon" href="assets/icon-192.png?v=20261206a">
+  <link id="weakness-styles" rel="stylesheet" href="css/style.css?v=20261206a">
   <script>
     /* סמל גיבוי (נבנה בקוד) כשקובץ school_logo.png חסר, כדי שלא יוצג אייקון תמונה שבור */
     window.brandEmblem = function (color, size) {
@@ -25,8 +25,8 @@
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300;400;500;600;700&family=Gveret+Levin&display=swap&v=20261205q" rel="stylesheet">
-  <script src="https://cdn.tailwindcss.com?v=20261205q"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300;400;500;600;700&family=Gveret+Levin&display=swap&v=20261206a" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com?v=20261206a"></script>
   <script>
     /* פלטת "ירוק מרווה ואחרה": כל סולמות ה-Tailwind שבשימוש בתבניות ממופים לפלטה החמה של חדר הבקרה */
     tailwind.config = { theme: { extend: {
@@ -44,9 +44,8 @@
       }
     } } };
   </script>
-  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js?v=20261205q"></script>
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js?v=20261205q"></script>
-  <script id="googleIdentityScript" src="https://accounts.google.com/gsi/client?v=20261205q" async defer></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js?v=20261206a"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js?v=20261206a"></script>
   <style>
     :root {
       --forest: #355747; --sage: #75977D; --sage-soft: #B4CBB6; --sage-tint: #EBF2EC; --cream-bg: #FAF7EF; --card-bg: #FFFFFF; --card-border: #E6ECE6; --track: #ECEFE9;
@@ -600,24 +599,14 @@
     <button type="button" class="btn btn-ghost btn-sm" data-act="openDataTools">טעינת נתונים</button>
     <span id="cloudReadOnly" class="cloud-read-only" hidden>מצב צפייה בלבד — אין חיבור לענן</span>
   </div>
-  <div id="cloudMigration" class="cloud-dialog" hidden>
-    <div class="cloud-dialog-card" role="dialog" aria-modal="true" aria-labelledby="cloudMigrationTitle" tabindex="-1">
-      <h2 id="cloudMigrationTitle">במחשב הזה יש שינויים שלא נשמרו בענן</h2>
-      <p id="cloudMigrationMessage" role="status">אפשר להוריד גיבוי מוצפן ולהעלות את הנתונים לענן.</p>
-      <div class="flex flex-wrap gap-2">
-        <button type="button" class="btn btn-primary btn-sm" id="cloudMigrationUpload">העלה ומזג לענן</button>
-        <button type="button" class="btn btn-ghost btn-sm" id="cloudMigrationBackup">הורד גיבוי מוצפן</button>
-      </div>
-    </div>
-  </div>
   <div id="cloudConflict" class="cloud-dialog" hidden>
     <div class="cloud-dialog-card" role="dialog" aria-modal="true" aria-labelledby="cloudConflictTitle" tabindex="-1">
       <h2 id="cloudConflictTitle">משתמשת אחרת עדכנה את הנתונים</h2>
-      <p>בחרו אילו שינויים לשמור. אפשר להוריד גיבוי מוצפן לפני טעינה מהענן.</p>
+      <p>בחרו אילו שינויים לשמור. אפשר להוריד גיבוי לפני טעינה מהענן.</p>
       <div class="flex flex-wrap gap-2">
         <button type="button" class="btn btn-primary btn-sm" data-act="cloudResolveRemote">טען מהענן</button>
         <button type="button" class="btn btn-ghost btn-sm" data-act="cloudResolveLocal">שמור את השינוי שלי</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-act="backupExport">הורדת גיבוי מוצפן</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-act="backupExport">הורדת גיבוי</button>
       </div>
     </div>
   </div>
@@ -626,7 +615,7 @@
       <h2 id="cloudFatalTitle">השמירה נכשלה — נדרשת פעולה</h2>
       <p id="cloudFatalDetails"></p>
       <div class="flex flex-wrap gap-2">
-        <button type="button" class="btn btn-primary btn-sm" data-act="backupExport">הורדת גיבוי מוצפן</button>
+        <button type="button" class="btn btn-primary btn-sm" data-act="backupExport">הורדת גיבוי</button>
         <button type="button" class="btn btn-ghost btn-sm" id="cloudFatalClose">סגירה</button>
       </div>
     </div>
@@ -852,10 +841,10 @@
         <span id="statusLine" class="brand-pill" role="status" aria-live="polite">0 חניכים במצבת</span>
         <span id="staleSourcesPill" class="hidden badge fresh-amber" role="status"></span>
       </div>
+      <div id="cloudGoogleAuth"></div>
       <div id="settingsTabs" class="settings-seg" role="tablist" aria-label="תתי-לשוניות הגדרות">
         <button type="button" id="settingsOverridesTab" class="seg-tab" role="tab" data-act="settingsView" data-view="overrides" aria-controls="settingsOverridesPane" aria-selected="true">כיתות ושיבוצים ידניים <span id="setBadgeOverrides" class="seg-badge hidden"></span></button>
         <button type="button" class="seg-tab" role="tab" data-act="settingsView" data-view="rules" aria-selected="false">חוקי בגרות <span id="setBadgeRules" class="seg-badge hidden"></span></button>
-        <button type="button" class="seg-tab" role="tab" data-act="settingsView" data-view="team" aria-selected="false">שיתוף והרשאות</button>
         <button type="button" class="seg-tab settings-admin-tab" role="tab" data-act="settingsView" data-view="system" aria-selected="false" hidden><span aria-hidden="true">⚿</span> ניהול מערכת <span id="setBadgeData" class="seg-badge hidden"></span></button>
       </div>
 
@@ -927,16 +916,6 @@
             </form>
           </aside>
         </div>
-      </div>
-
-      <div data-settings-pane="team" class="settings-team grid grid-cols-1 xl:grid-cols-2 gap-4" hidden>
-        <section class="card p-4 space-y-3">
-          <h3 class="font-semibold">שיתוף עם הצוות</h3>
-          <p class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800">הקישור מכיל את כתובת השרת בלבד ללא סודות, ומזהה לקוח Google אם הוגדר מזהה שונה מברירת המחדל. להצטרפות נדרשת התחברות עם חשבון Google מורשה ברשימת הצוות.</p>
-          <button type="button" class="btn btn-ghost btn-sm" data-act="cloudJoinLink">העתקת קישור הצטרפות לצוות</button>
-        </section>
-        <div id="cloudTeam"></div>
-        <div id="cloudGoogleAuth" class="xl:col-span-2"></div>
       </div>
 
       <div data-settings-pane="rules" class="space-y-4" hidden>
@@ -1028,6 +1007,12 @@
       </div>
 
       <div data-settings-pane="system" class="grid xl:grid-cols-2 gap-4" hidden>
+        <section class="card p-4 space-y-3">
+          <h3 class="font-semibold">שיתוף עם הצוות</h3>
+          <p class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800">הוסף את המייל ברשימת הצוות למטה ושלח את הקישור — ההתחברות היא באמצעות חשבון Google המורשה.</p>
+          <button type="button" class="btn btn-ghost btn-sm" data-act="cloudJoinLink">העתקת קישור למערכת</button>
+        </section>
+        <div id="cloudTeam"></div>
         <div class="xl:col-span-2 space-y-2">
           <div id="dataToolsCard" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
             <section class="card p-4 sd-source-card">
@@ -1069,7 +1054,7 @@
           <div class="space-y-4">
             <section class="card p-4 space-y-3">
               <h3 class="font-semibold">גיבוי ושחזור</h3>
-              <p class="text-xs text-slate-500">הגיבוי כולל את נתוני המערכת ומוצפן במפתח הצוות. לשחזור נדרשת התחברות לענן בית הספר.</p>
+              <p class="text-xs text-slate-500">הגיבוי כולל נתונים אישיים ואינו מוצפן. יש לשמור אותו במקום מאובטח. לשחזור נדרשת התחברות לענן בית הספר.</p>
               <div id="configSummary" class="text-xs text-slate-400"></div>
               <div class="flex flex-wrap gap-2">
                 <button type="button" class="btn btn-primary" data-act="backupExport">ייצוא גיבוי מלא (.json)</button>
@@ -1202,34 +1187,38 @@
     })();
   </script>
 
-  <script src="js/config.js?v=20261205q"></script>
-  <script src="js/syncMerge.js?v=20261205q"></script>
-  <script src="js/tracking.js?v=20261205q"></script>
-  <script src="js/storage.js?v=20261205q"></script>
-  <script src="js/accommodations.js?v=20261205q"></script>
-  <script src="js/parser.js?v=20261205q"></script>
-  <script src="js/bagrutFacts.js?v=20261205q"></script>
-  <script src="js/bagrutPolicies.js?v=20261205q"></script>
-  <script src="js/bagrutEngine.js?v=20261205q"></script>
-  <script src="js/bagrutAdvisor.js?v=20261205q"></script>
-  <script src="js/groupAnalyzer.js?v=20261205q"></script>
-  <script src="js/signalEngine.js?v=20261205q"></script>
-  <script src="js/ui.js?v=20261205q"></script>
-  <script src="js/views/overviewView.js?v=20261205q"></script>
-  <script src="js/views/profileView.js?v=20261205q"></script>
-  <script src="js/views/accommodationsView.js?v=20261205q"></script>
-  <script src="js/views/groupsView.js?v=20261205q"></script>
-  <script src="js/views/groupDeskView.js?v=20261205q"></script>
-  <script src="js/views/sadinView.js?v=20261205q"></script>
-  <script src="js/views/trackingView.js?v=20261205q"></script>
-  <script src="js/views/bagrutView.js?v=20261205q"></script>
-  <script src="js/views/rulesView.js?v=20261205q"></script>
-  <script src="js/importQuarantine.js?v=20261205q"></script>
-  <script src="js/aiPrivacy.js?v=20261205q"></script>
-  <script src="js/views/aiPrivacyView.js?v=20261205q"></script>
-  <script src="js/views/mashovBookmarkletView.js?v=20261205q"></script>
-  <script src="js/aiContext.js?v=20261205q"></script>
-  <script src="js/views/aiAssistantView.js?v=20261205q"></script>
-  <script src="js/app.js?v=20261205q"></script>
+  <script src="js/config.js?v=20261206a"></script>
+  <script src="js/syncMerge.js?v=20261206a"></script>
+  <script src="js/tracking.js?v=20261206a"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="js/firebaseConfig.js?v=20261206a"></script>
+  <script src="js/storage.js?v=20261206a"></script>
+  <script src="js/accommodations.js?v=20261206a"></script>
+  <script src="js/parser.js?v=20261206a"></script>
+  <script src="js/bagrutFacts.js?v=20261206a"></script>
+  <script src="js/bagrutPolicies.js?v=20261206a"></script>
+  <script src="js/bagrutEngine.js?v=20261206a"></script>
+  <script src="js/bagrutAdvisor.js?v=20261206a"></script>
+  <script src="js/groupAnalyzer.js?v=20261206a"></script>
+  <script src="js/signalEngine.js?v=20261206a"></script>
+  <script src="js/ui.js?v=20261206a"></script>
+  <script src="js/views/overviewView.js?v=20261206a"></script>
+  <script src="js/views/profileView.js?v=20261206a"></script>
+  <script src="js/views/accommodationsView.js?v=20261206a"></script>
+  <script src="js/views/groupsView.js?v=20261206a"></script>
+  <script src="js/views/groupDeskView.js?v=20261206a"></script>
+  <script src="js/views/sadinView.js?v=20261206a"></script>
+  <script src="js/views/trackingView.js?v=20261206a"></script>
+  <script src="js/views/bagrutView.js?v=20261206a"></script>
+  <script src="js/views/rulesView.js?v=20261206a"></script>
+  <script src="js/importQuarantine.js?v=20261206a"></script>
+  <script src="js/aiPrivacy.js?v=20261206a"></script>
+  <script src="js/views/aiPrivacyView.js?v=20261206a"></script>
+  <script src="js/views/mashovBookmarkletView.js?v=20261206a"></script>
+  <script src="js/aiContext.js?v=20261206a"></script>
+  <script src="js/views/aiAssistantView.js?v=20261206a"></script>
+  <script src="js/app.js?v=20261206a"></script>
 </body>
 </html>

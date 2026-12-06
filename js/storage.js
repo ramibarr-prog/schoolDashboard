@@ -1,8 +1,4 @@
-/* =====================================================================
-   storage.js – סנכרון ענן אוטומטי (Google Apps Script), עם הגנות אבטחה
-   ומונע דריסות עיוורות באמצעות גרסאות שרת.
-   ===================================================================== */
-const CLOUD_DECRYPT_ERROR = 'לא ניתן לפענח את הנתונים. ייתכן שהם פגומים או שהוצפנו במפתח אחר';
+/* סנכרון Firebase עם מיזוג מבוסס גרסאות ושמירה מקומית. */
 
 function sanitizeState(s) {
   const obj = v => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -253,17 +249,131 @@ class SyncEngine {
   }
 }
 
-const LEGACY_KEYS = ['sd.config.v2', 'sd.masterRoster.v2', 'sd.groupsData.v2', 'sd.sadinData.v2',
-  'sd.bagrutData.v2', 'sd.tracking.v1', 'sd.ignoredIds.v1', 'sd.rosterClearedByUser.v1',
-  'sd.cloud.meta', 'sd.cloud.passcode', 'sd.accommodations.cache.v1',
-  'schoolDashboard.bagrut.pins.v1', 'sd.bagrut.deferred.v1'];
-const LOCAL_PREF_KEYS = new Set(['sd.cloud.url', 'sd.cloud.clientId', 'sd.cloud.log',
-  'sd.tracking.columns.v1', 'schoolDashboard.groupDesk.v1', 'schoolDashboard.hotspots.riskRules.v2',
-  'schoolDashboard.bagrut.colWidths.v1', 'schoolDashboard.bagrut.workSplit.v1',
-  'sd.prefs.mappingProfiles.v1', 'sd.migration.v1']);
+class FirebaseTransport {
+  constructor(adapter) {
+    this.db = adapter.db;
+    this.overrides = {};
+  }
+  ref(collection, id) { return this.db.collection(collection).doc(id); }
+  async readStream(tracking = false) {
+    const metaRef = this.ref('snapshots', tracking ? 'tracking_meta' : 'meta');
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const metaDoc = await metaRef.get({ source: 'server' });
+      if (!metaDoc.exists) {
+        if (!tracking) this.overrides = {};
+        return { rev: 0, updatedAt: 0, payload: null };
+      }
+      const meta = metaDoc.data();
+      if (!Number.isSafeInteger(meta.rev) || meta.rev < 1 ||
+          !Number.isSafeInteger(meta.chunkCount) || meta.chunkCount < 1 || meta.chunkCount > 400 ||
+          typeof meta.snapshotId !== 'string') throw new Error('תמונת הענן אינה תקינה');
+      const prefix = tracking ? 'tracking_chunk_' : 'chunk_';
+      const [chunks, config, overrides] = await Promise.all([
+        Promise.all(Array.from({ length: meta.chunkCount }, (_, i) =>
+          this.ref('snapshots', prefix + i).get({ source: 'server' }))),
+        tracking ? null : this.ref('config', 'rules').get({ source: 'server' }),
+        tracking ? null : this.db.collection('overrides').get({ source: 'server' })
+      ]);
+      const confirmed = await metaRef.get({ source: 'server' });
+      if (!confirmed.exists || confirmed.data().snapshotId !== meta.snapshotId) continue;
+      if (chunks.some(doc => !doc.exists || doc.data().snapshotId !== meta.snapshotId ||
+          typeof doc.data().data !== 'string') ||
+          (!tracking && (!config.exists || config.data().snapshotId !== meta.snapshotId)))
+        throw new Error('חסרים מקטעים בתמונת הענן. הנתונים המקומיים נשמרו.');
+      const bytes = chunks.map(doc => atob(doc.data().data)).join('');
+      const data = Uint8Array.from(bytes, c => c.charCodeAt(0));
+      let payload;
+      try { payload = JSON.parse(new TextDecoder().decode(data)); }
+      catch (error) { throw new Error('תמונת הענן אינה תקינה'); }
+      if (!tracking) {
+        let settings;
+        try { settings = JSON.parse(config.data().state); }
+        catch (error) { throw new Error('הגדרות הענן אינן תקינות'); }
+        const values = Object.create(null);
+        overrides.forEach(doc => {
+          const value = doc.data().value;
+          if (!value || typeof value !== 'object' || Array.isArray(value) || !/^[A-Z0-9]+$/.test(doc.id))
+            throw new Error('רשומת שיבוץ ידני בענן אינה תקינה');
+          values[doc.id] = value;
+        });
+        this.overrides = values;
+        payload = { ...settings, ...payload, rosterOverrides: values };
+      }
+      return { rev: meta.rev, updatedAt: meta.updatedAt, payload };
+    }
+    throw new Error('הנתונים בענן משתנים ללא הרף. יש לנסות שוב.');
+  }
+  async writeStream(payload, baseRev, email, tracking = false) {
+    const metaRef = this.ref('snapshots', tracking ? 'tracking_meta' : 'meta');
+    const prefix = tracking ? 'tracking_chunk_' : 'chunk_';
+    const snapshotId = this.db.collection('snapshots').doc().id;
+    let data = payload, settings, nextOverrides;
+    if (!tracking) {
+      const { rosterData, groupsData, sadinData, bagrutData, rosterOverrides, ...rest } = payload;
+      data = { rosterData, groupsData, sadinData, bagrutData };
+      settings = JSON.stringify(rest);
+      nextOverrides = rosterOverrides || {};
+      if (new TextEncoder().encode(settings).length > 800000)
+        throw new Error('הגדרות הענן גדולות מדי לשמירה');
+    }
+    const bytes = new TextEncoder().encode(JSON.stringify(data));
+    if (bytes.length > 7000000) throw new Error('הנתונים גדולים מדי לשמירה אטומית בענן');
+    const chunks = [];
+    for (let i = 0; i < bytes.length; i += 500000) {
+      const part = bytes.subarray(i, i + 500000);
+      let binary = '';
+      for (let j = 0; j < part.length; j += 16384) binary += String.fromCharCode(...part.subarray(j, j + 16384));
+      chunks.push(btoa(binary));
+    }
+    if (!chunks.length) chunks.push('');
+    const changed = tracking ? [] : [...new Set([...Object.keys(this.overrides), ...Object.keys(nextOverrides)])]
+      .filter(id => SyncMerge.canon(this.overrides[id]) !== SyncMerge.canon(nextOverrides[id]));
+    const updatedAt = Date.now();
+    return this.db.runTransaction(async tx => {
+      const doc = await tx.get(metaRef);
+      const current = doc.exists ? doc.data() : { rev: 0, chunkCount: 0 };
+      if (current.rev !== baseRev) return { conflict: true };
+      if (!Number.isSafeInteger(current.chunkCount) || current.chunkCount < 0 || current.chunkCount > 400 ||
+          chunks.length + Math.max(0, current.chunkCount - chunks.length) + changed.length + 2 > 500)
+        throw new Error('יותר מדי שינויים לשמירה אחת. הנתונים נשמרו מקומית.');
+      chunks.forEach((value, i) => tx.set(this.ref('snapshots', prefix + i), { snapshotId, data: value }));
+      for (let i = chunks.length; i < current.chunkCount; i++) tx.delete(this.ref('snapshots', prefix + i));
+      if (!tracking) {
+        tx.set(this.ref('config', 'rules'), { snapshotId, state: settings }, { merge: true });
+        changed.forEach(id => {
+          const ref = this.ref('overrides', id);
+          if (Object.prototype.hasOwnProperty.call(nextOverrides, id))
+            tx.set(ref, { value: nextOverrides[id], updatedAt, updatedBy: email });
+          else tx.delete(ref);
+        });
+      }
+      tx.set(metaRef, { snapshotId, chunkCount: chunks.length, rev: baseRev + 1, updatedAt });
+      return { rev: baseRev + 1, updatedAt };
+    });
+  }
+  async request(body, email) {
+    if (body.action === 'meta') {
+      const [main, tracking] = await Promise.all([
+        this.ref('snapshots', 'meta').get({ source: 'server' }),
+        this.ref('snapshots', 'tracking_meta').get({ source: 'server' })
+      ]);
+      return { rev: main.exists ? main.data().rev : 0, trackingRev: tracking.exists ? tracking.data().rev : 0 };
+    }
+    if (body.action === 'pull' || body.action === 'pullTracking') {
+      const tracking = body.action === 'pullTracking';
+      const result = await this.readStream(tracking);
+      return tracking ? { ...result, trackingRev: result.rev } : result;
+    }
+    if (body.action === 'push' || body.action === 'pushTracking') {
+      const tracking = body.action === 'pushTracking';
+      const result = await this.writeStream(body.payload, tracking ? body.baseTrackingRev : body.baseRev, email, tracking);
+      return tracking && !result.conflict ? { ...result, trackingRev: result.rev } : result;
+    }
+    throw new Error('פעולת הענן אינה נתמכת');
+  }
+}
 
 const CloudSync = {
-  LS: { url: 'sd.cloud.url', clientId: 'sd.cloud.clientId' },
   _meta: {},
   status: { kind: 'locked', text: '', updatedAt: 0 },
   _suppress: 0,
@@ -279,9 +389,6 @@ const CloudSync = {
   _queue: Promise.resolve(),
   _identity: null,
   _isAdmin: false,
-  _authTimer: null,
-  _refreshTimer: null,
-  _onboarding: false,
   _engine: null,
   _work: {},
   _samples: [],
@@ -291,35 +398,19 @@ const CloudSync = {
   _operationSettings: null,
   _failure: null,
   _offline: navigator.onLine === false,
-  _networkFailures: 0,
   _retryAttempt: 0,
   _retryTimer: null,
   _retryAt: 0,
   _saving: false,
   _pushing: false,
   _lastSavedAt: 0,
-  keyCache: new Map(),
-  _keyPending: new Map(),
-  sealSalt: null,
-  _keyEpoch: 0,
-  _keyContext: null,
   _migrationReady: null,
-  _legacy: null,
-  _migrationRunning: false,
-  _teamKey: '',
   serverNow() { return Date.now() + this.skewMs; },
 
-  /* ---------- הגדרות ---------- */
-  _clearKeys() {
-    this._keyEpoch++;
-    this.keyCache.clear();
-    this._keyPending.clear();
-    this.sealSalt = null;
-    this._keyContext = null;
-  },
-  _clearTeamKey() {
-    this._teamKey = '';
-    this._clearKeys();
+  _setAdmin(value) {
+    if (this._isAdmin === value) return;
+    this._isAdmin = value;
+    window.dispatchEvent(new CustomEvent('sd:cloud-admin'));
   },
   _clearPushTimers() {
     clearTimeout(this._timer);
@@ -347,139 +438,10 @@ const CloudSync = {
   },
   _recordFailure(error) {
     if (this._wiping) return;
-    const fatal = ['forbidden', 'invalid_envelope', 'payload_too_large', 'file_id_missing',
-      'multiple_files', 'unknown_action', 'protocol'].includes(error.code);
+    const fatal = ['permission-denied', 'unauthenticated'].includes(error.code);
     this._failure = { message: error.message, code: error.code || '', fatal };
-    if (['busy', 'server', 'internal_error', 'timeout', 'network'].includes(error.code)) this._scheduleRetry();
+    if (['unavailable', 'deadline-exceeded', 'resource-exhausted'].includes(error.code)) this._scheduleRetry();
     this.emitStatus();
-  },
-  _ensureKeyContext(pass) {
-    const url = this.url();
-    if (pass !== this.passcode()) throw new Error('מפתח הצוות השתנה במהלך ההצפנה');
-    if (!this._keyContext || this._keyContext.pass !== pass || this._keyContext.url !== url) {
-      this._clearKeys();
-      this._keyContext = { pass, url };
-    }
-  },
-  _get(k) { try { return localStorage.getItem(this.LS[k]) || ''; } catch (e) { return ''; } },
-  _set(k, v) { if (v) localStorage.setItem(this.LS[k], v); else localStorage.removeItem(this.LS[k]); },
-  url() { return (this._get('url') || '').trim(); },
-  clientId() { return this._get('clientId') || Config.GOOGLE_CLIENT_ID; },
-  passcode() { return this._teamKey; },
-  identity() {
-    if (this._identity && this._identity.exp * 1000 <= Date.now()) this._expireGoogle();
-    return this._identity;
-  },
-  isAdmin() { return !!this.identity() && this._isAdmin; },
-  _setAdmin(value) {
-    if (this._isAdmin === value) return;
-    this._isAdmin = value;
-    window.dispatchEvent(new CustomEvent('sd:cloud-admin'));
-  },
-  configured() { return !!(this.url() && this.identity()); },
-  saveSettings({ url, clientId }) {
-    const previousUrl = this.url(), previousClientId = this.clientId();
-    if (url && new URL(String(url).trim()).protocol !== 'https:') throw new Error('כתובת הענן חייבת להשתמש ב-HTTPS');
-    if (url !== undefined) this._set('url', String(url).trim());
-    if (clientId !== undefined) this._set('clientId', String(clientId).trim());
-    if (this.clientId() !== previousClientId) {
-      const wasSignedIn = !!this._identity;
-      this.signOutGoogle();
-      if (!wasSignedIn) window.dispatchEvent(new CustomEvent('sd:google-ready'));
-    }
-    if (this.url() !== previousUrl || this.clientId() !== previousClientId) {
-      this._clearTeamKey();
-      this._setAdmin(false);
-      this._clearPushTimers();
-      this._clearRetry();
-      if (this._requestController) this._requestController.abort();
-      this._failure = null;
-      this._retryAttempt = 0;
-      this._lastSavedAt = 0;
-      this._revision++;
-      this._settingsRevision++;
-      this._ready = false;
-      this._tabRev = 0;
-      if (this._engine) {
-        this._engine.main.base = null;
-        this._engine.main.rev = 0;
-        this._engine.tracking.rev = 0;
-        this._engine.legacyTracking = null;
-      }
-      this._samples = [];
-      this.skewMs = 0;
-      this._setMeta({ syncedAt: 0, rev: 0 });
-      this.emitStatus({ kind: 'none', text: '', updatedAt: 0 });
-    }
-  },
-  acceptGoogleCredential(token) {
-    if (this._wiping) throw new Error('לא ניתן להתחבר בזמן מחיקת הנתונים המקומיים');
-    let claims;
-    try {
-      const parts = token.split('.');
-      if (parts.length !== 3) throw new Error('invalid token');
-      claims = JSON.parse(new TextDecoder().decode(this._unb64(parts[1].replace(/-/g, '+').replace(/_/g, '/'))));
-    } catch (e) { throw new Error('לא התקבלו פרטי התחברות תקינים מ-Google'); }
-    if (!claims || typeof claims.email !== 'string' || !claims.email || claims.aud !== this.clientId() ||
-        !Number.isFinite(Number(claims.exp)) || Number(claims.exp) * 1000 <= Date.now()) {
-      throw new Error('פרטי ההתחברות פגי תוקף או אינם תקינים. יש להתחבר מחדש עם Google');
-    }
-    this._clearTeamKey();
-    this._setAdmin(false);
-    this._identity = { token, email: claims.email, exp: Number(claims.exp) };
-    this._failure = null;
-    this._revision++;
-    this._settingsRevision++;
-    this._ready = false;
-    clearTimeout(this._authTimer);
-    clearTimeout(this._refreshTimer);
-    this._authTimer = setTimeout(() => this._expireGoogle(), Math.min(2147483647, Math.max(0, claims.exp * 1000 - Date.now())));
-    const identity = this._identity;
-    this._refreshTimer = setTimeout(() => {
-      const id = window.google && window.google.accounts && window.google.accounts.id;
-      if (!id || typeof id.prompt !== 'function') { this._expireGoogle(); return; }
-      try {
-        id.prompt(notification => {
-          if (this._identity === identity && (notification.isNotDisplayed() || notification.isSkippedMoment() || notification.isDismissedMoment()))
-            this._expireGoogle();
-        });
-      } catch (error) {
-        console.error('google credential refresh', error);
-        if (this._identity === identity) this._expireGoogle();
-      }
-    }, Math.max(0, claims.exp * 1000 - Date.now() - 300000));
-    this.emitStatus({ kind: this.status.kind === 'conflict' ? 'conflict' : 'none', text: this.status.kind === 'conflict' ? this.status.text : '' });
-    window.dispatchEvent(new CustomEvent('sd:cloud-auth'));
-  },
-  _expireGoogle() { this.signOutGoogle({ expired: true }); },
-  signOutGoogle({ expired = false } = {}) {
-    clearTimeout(this._authTimer);
-    clearTimeout(this._refreshTimer);
-    this._clearPushTimers();
-    this._clearRetry();
-    this._clearTeamKey();
-    const googleId = window.google && window.google.accounts && window.google.accounts.id;
-    if (!expired) {
-      if (googleId && typeof googleId.disableAutoSelect === 'function') googleId.disableAutoSelect();
-    }
-    if (!this._identity) return;
-    this._identity = null;
-    this._setAdmin(false);
-    this._revision++;
-    this._settingsRevision++;
-    this._ready = false;
-    if (this._requestController) this._requestController.abort();
-    window.dispatchEvent(new CustomEvent('sd:cloud-signedout'));
-    if (this.status.kind !== 'conflict') this.emitStatus({ kind: 'error', text: 'נדרשת התחברות מחדש עם Google. הנתונים נשמרו מקומית.', error: '' });
-  },
-  renderGoogleButton(element) {
-    const id = window.google && window.google.accounts && window.google.accounts.id;
-    if (!element || !id) return;
-    id.initialize({ client_id: this.clientId(), callback: response => {
-      try { this.acceptGoogleCredential(response.credential); }
-      catch (e) { this.emitStatus({ kind: 'error', text: e.message, error: e.message }); }
-    } });
-    id.renderButton(element, { theme: 'outline', size: 'large', shape: 'pill', text: 'continue_with', locale: 'he', width: 320 });
   },
   meta() {
     const m = this._meta;
@@ -505,7 +467,9 @@ const CloudSync = {
     this._batchActive = false;
     if (!this.hasUnpublished()) return 'current';
     if (!this.configured() || this._wiping || this._failure?.fatal) return 'deferred';
-    return this.pushCloudState({ auto: true });
+    const result = await this.pushCloudState({ auto: true });
+    await this.recordSyncLog('import', result === 'kept-local' ? 'conflict' : 'ok');
+    return result;
   },
 
   markDirty({ tracking = false } = {}) {
@@ -543,21 +507,6 @@ const CloudSync = {
     this._queue = operation.catch(e => console.error('cloud sync', e));
     return operation;
   },
-  emitStatus(patch) {
-    if (patch) this.status = { ...this.status, ...patch };
-    const conflict = this._engine && this._engine.conflictRev !== null;
-    const failure = this._failure;
-    const locked = this._wiping || !this.url();
-    const auth = !this._identity;
-    this.status.kind = locked ? 'locked' : auth ? 'auth' : failure?.fatal ? 'fatal' :
-      this._offline || navigator.onLine === false ? 'offline' : conflict ? 'conflict' :
-      failure ? 'error' : !this.passcode() || (!this._ready && !this._saving) ? 'locked' :
-      this._saving ? 'saving' : this.hasUnpublished() ? 'pending' : 'idle';
-    this.status.error = failure?.message || '';
-    this.status.updatedAt = this._lastSavedAt;
-    this.status.retryAt = this._retryAt;
-    window.dispatchEvent(new CustomEvent('sd:cloud-status', { detail: this.status }));
-  },
   _conflict(remote) {
     this._clearPushTimers();
     this.emitStatus({ text: 'משתמשת אחרת עדכנה את הנתונים' });
@@ -569,7 +518,6 @@ const CloudSync = {
     if (this._failure?.fatal) return;
     return this._enqueue(async () => {
       await this._migrationReady;
-      if (this._legacy) return;
       try {
         const remote = await this._post({ action: 'meta' });
         if (!this._ready || remote.rev > this._engine.main.rev || remote.trackingRev > this._engine.tracking.rev) {
@@ -587,13 +535,6 @@ const CloudSync = {
       }
     });
   },
-  teamJoinLink() {
-    if (!this.url()) throw new Error('יש להגדיר כתובת ענן לפני שיתוף');
-    const json = JSON.stringify({ url: this.url(), ...(this.clientId() !== Config.GOOGLE_CLIENT_ID ? { clientId: this.clientId() } : {}) });
-    const hash = this._b64(new TextEncoder().encode(json)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    return `${location.origin}${location.pathname}${location.search}#cloud=${hash}`;
-  },
-
   /* ---------- בניית מצב מלא וטעינתו ---------- */
   buildState() {
     const ds = k => Config.getDataset(k);
@@ -718,351 +659,6 @@ const CloudSync = {
     }
   },
 
-  /* ---------- הצפנה במפתח הצוות - מבוססת AES-GCM בלבד ---------- */
-  _b64(buf) {
-    const bytes = new Uint8Array(buf), chunks = [];
-    for (let i = 0; i < bytes.length; i += 32768) chunks.push(String.fromCharCode(...bytes.subarray(i, i + 32768)));
-    return btoa(chunks.join(''));
-  },
-  _unb64(str) {
-    const binary = atob(str), bytes = new Uint8Array(binary.length);
-    for (let start = 0; start < binary.length; start += 32768) {
-      const end = Math.min(start + 32768, binary.length);
-      for (let i = start; i < end; i++) bytes[i] = binary.charCodeAt(i);
-    }
-    return bytes;
-  },
-  async _key(pass, salt, iterations = 600000) {
-    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
-    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-  },
-  async _cachedKey(pass, salt, iterations = 600000) {
-    this._ensureKeyContext(pass);
-    const id = `${iterations}:${this._b64(salt)}`, epoch = this._keyEpoch;
-    if (this.keyCache.has(id)) return this.keyCache.get(id);
-    if (this._keyPending.has(id)) return this._keyPending.get(id);
-    const pending = this._key(pass, salt, iterations).then(key => {
-      if (epoch !== this._keyEpoch || pass !== this.passcode() || this._keyContext.url !== this.url())
-        throw new Error('החיבור השתנה במהלך ההצפנה');
-      this.keyCache.set(id, key);
-      return key;
-    }).finally(() => {
-      if (this._keyPending.get(id) === pending) this._keyPending.delete(id);
-    });
-    this._keyPending.set(id, pending);
-    return pending;
-  },
-  async seal(obj, { compress = false } = {}) {
-    const text = JSON.stringify(obj), pass = this.passcode();
-    if (!pass) throw new Error('מפתח ההצפנה אינו זמין. יש להתחבר ולסנכרן עם הענן');
-    if (!(window.crypto && crypto.subtle)) throw new Error('הדפדפן אינו תומך בהצפנה מאובטחת');
-    this._ensureKeyContext(pass);
-    const keyEpoch = this._keyEpoch;
-    let bytes = new TextEncoder().encode(text), z;
-    if (compress && typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined') {
-      try {
-        bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
-        z = 'gzip';
-      } catch (e) { console.warn('tracking compression unavailable', e); bytes = new TextEncoder().encode(text); }
-    }
-    if (keyEpoch !== this._keyEpoch) throw new Error('החיבור השתנה במהלך ההצפנה');
-    this._ensureKeyContext(pass);
-    const salt = this.sealSalt || (this.sealSalt = crypto.getRandomValues(new Uint8Array(16)));
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await this._cachedKey(pass, salt), bytes);
-    const envelope = { enc: 'aes2', salt: this._b64(salt), iv: this._b64(iv), data: this._b64(ct), ...(z ? { z } : {}) };
-    if (new TextEncoder().encode(JSON.stringify(envelope)).length > 7000000) {
-      console.warn('cloud payload exceeds 7 MB');
-      window.dispatchEvent(new CustomEvent('sd:cloud-size-warning'));
-    }
-    return envelope;
-  },
-  async open(env) {
-    if (!env || typeof env !== 'object') throw new Error('תמונת מצב ריקה בענן');
-    if (env.enc === 'none') {
-      throw new Error('הנתונים בענן אינם מוצפנים. יש להשתמש בתמונת מצב מוצפנת');
-    }
-    const pass = this.passcode();
-    if (!pass) throw new Error('מפתח ההצפנה אינו זמין. יש להתחבר ולסנכרן עם הענן');
-    if (env.enc !== 'aes1' && env.enc !== 'aes2') throw new Error('פורמט הצפנה לא מוכר או שאינו נתמך מסיבות אבטחה');
-    if (!(window.crypto && crypto.subtle)) throw new Error('הדפדפן אינו תומך בפענוח');
-    if (env.z !== undefined && (env.z !== 'gzip' || typeof DecompressionStream === 'undefined'))
-      throw new Error('דחיסת קובץ הענן אינה נתמכת בדפדפן זה');
-    const key = await this._cachedKey(pass, this._unb64(env.salt), env.enc === 'aes1' ? 100000 : 600000);
-    let pt;
-    try {
-      pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: this._unb64(env.iv) }, key, this._unb64(env.data));
-    } catch (e) { throw new Error(CLOUD_DECRYPT_ERROR); }
-    if (env.z === 'gzip') {
-      try { pt = await new Response(new Blob([pt]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }
-      catch (e) { throw new Error('קובץ הענן הדחוס פגום'); }
-    }
-    try {
-      return JSON.parse(new TextDecoder().decode(pt));
-    }
-    catch (e) { throw new Error('נתוני קובץ הענן אינם תקינים'); }
-  },
-
-  /** שגיאת רשת / ביטול בקשה → הודעה ברורה בעברית; שגיאות אחרות (כבר בעברית או לא קשורות לרשת) עוברות כמות שהן */
-  _networkError(e) {
-    const text = String((e && e.message) || '');
-    if (e && e.name === 'AbortError') {
-      const error = new Error('החיבור לענן פג (זמן תגובה ארוך מדי). הנתונים נשמרו מקומית.');
-      error.code = 'timeout';
-      return error;
-    }
-    if (navigator.onLine === false || (e && e.name === 'TypeError') || /Failed to fetch|Load failed|NetworkError|Network request failed/i.test(text)) {
-      const error = new Error('אין חיבור לרשת או ששרת הענן אינו זמין. הנתונים נשמרו מקומית; אפשר לנסות לסנכרן שוב.');
-      error.code = 'network';
-      this._networkFailures++;
-      if (!this._offline && (navigator.onLine === false || this._networkFailures >= 2)) {
-        this._offline = true;
-        this.emitStatus();
-      }
-      return error;
-    }
-    return e;
-  },
-
-  /* ---------- תקשורת ---------- */
-  async _busyWait(delay) {
-    const controller = new AbortController();
-    this._requestController = controller;
-    try {
-      await new Promise((resolve, reject) => {
-        const timer = setTimeout(resolve, delay);
-        controller.signal.addEventListener('abort', () => {
-          clearTimeout(timer);
-          reject(new Error('החיבור השתנה במהלך הסנכרון'));
-        }, { once: true });
-      });
-    } finally {
-      if (this._requestController === controller) this._requestController = null;
-    }
-  },
-  async askAi(payload, { signal } = {}) {
-    if (this._wiping) throw new Error('החיבור אינו זמין בזמן מחיקת הנתונים');
-    const url = this.url(), identity = this.identity(), revision = this._settingsRevision;
-    if (!url || new URL(url).protocol !== 'https:' || !identity) throw new Error('נדרשת התחברות לענן');
-    const controller = new AbortController();
-    let timedOut = false;
-    const failures = new WeakSet();
-    const failure = (message, reason) => {
-      const error = Object.assign(new Error(message), { reason });
-      failures.add(error);
-      return error;
-    };
-    const abort = () => controller.abort();
-    if (signal) {
-      if (signal.aborted) abort();
-      else signal.addEventListener('abort', abort, { once: true });
-    }
-    const timer = setTimeout(() => { timedOut = true; abort(); }, 35000);
-    try {
-      const response = await fetch(url, {
-        method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action: 'aiAsk', question: payload.question, context: payload.context, idToken: identity.token }),
-        signal: controller.signal
-      });
-      if (!response.ok) throw failure('לא ניתן לקבל תשובה כרגע', `http_${Number(response.status) || 0}`);
-      let result;
-      try { result = await response.json(); }
-      catch (error) {
-        if (controller.signal.aborted) throw error;
-        throw failure('שרת הענן החזיר תשובה לא תקינה', 'protocol');
-      }
-      if (this._wiping || this.identity() !== identity || this._settingsRevision !== revision)
-        throw failure('החיבור השתנה במהלך הבקשה', 'session_changed');
-      if (!result || result.proto !== 2) throw failure('שרת הענן לא עודכן', 'protocol');
-      if (!result.ok) {
-        const messages = {
-          AI_NOT_CONFIGURED: 'שירות ה-AI עדיין לא הוגדר',
-          AI_QUOTA: 'מכסת השאלות נוצלה זמנית. נסו שוב מאוחר יותר',
-          AI_BLOCKED: 'לא ניתן להשיב על השאלה הזאת',
-          AI_ERROR: 'לא ניתן לקבל תשובה כרגע',
-          unauthorized: 'נדרשת התחברות מחדש', token_expired: 'נדרשת התחברות מחדש',
-          forbidden: 'החשבון אינו מורשה', auth_unavailable: 'לא ניתן לאמת את החשבון כרגע'
-        };
-        const status = Number(result.httpStatus);
-        const reasons = ['not_configured', 'gemini_failure', 'server'];
-        const reason = Number.isInteger(status) && status >= 100 && status <= 599 ? `http_${status}` :
-          reasons.includes(result.reason) ? result.reason :
-          Object.prototype.hasOwnProperty.call(messages, result.error) ? result.error : 'server';
-        throw failure(messages[result.error] || 'לא ניתן לקבל תשובה כרגע', reason);
-      }
-      if (typeof result.answer !== 'string' || !result.answer) throw failure('לא התקבלה תשובה', 'protocol');
-      return result.answer;
-    } catch (error) {
-      const known = error && typeof error === 'object' && failures.has(error);
-      const reason = controller.signal.aborted ? (timedOut ? 'timeout' : 'abort') : known ? error.reason : 'network';
-      console.warn('AI request failed:', reason);
-      if (controller.signal.aborted) throw failure(timedOut ? 'הזמן להמתנה הסתיים.' : 'הבקשה בוטלה.', reason);
-      if (known) throw error;
-      throw failure('לא ניתן להתחבר לשירות כרגע', reason);
-    } finally {
-      clearTimeout(timer);
-      if (signal) signal.removeEventListener('abort', abort);
-    }
-  },
-  async _post(body) {
-    if (this._wiping) throw new Error('הסנכרון חסום בזמן מחיקת הנתונים המקומיים');
-    const url = this.url();
-    if (!url) throw new Error('לא הוגדרה כתובת סנכרון ענן');
-    if (new URL(url).protocol !== 'https:') throw new Error('כתובת הענן חייבת להשתמש ב-HTTPS');
-    const identity = this.identity();
-    const settingsRevision = this._settingsRevision;
-    if (!identity) throw new Error('נדרשת התחברות מחדש עם Google. הנתונים נשמרו מקומית.');
-    const delays = [0, 2000, 5000, 15000, 30000];
-    for (let attempt = 0; attempt < delays.length; attempt++) {
-      if (this._wiping || this.identity() !== identity || settingsRevision !== this._settingsRevision)
-        throw new Error('החיבור השתנה במהלך הסנכרון');
-      const controller = new AbortController();
-      this._requestController = controller;
-      const started = Date.now();
-      const timeout = setTimeout(() => controller.abort(), 30000);
-      let json;
-      try {
-      let res;
-      try {
-        res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...body, idToken: identity.token }), signal: controller.signal });
-        this._networkFailures = 0;
-        if (!res.ok) {
-          const error = new Error(`שגיאת שרת ${res.status}`);
-          error.code = res.status >= 500 ? 'server' : 'http';
-          throw error;
-        }
-        json = await res.json();
-      } catch (e) { throw this._networkError(e); }
-      } finally {
-        clearTimeout(timeout);
-        if (this._requestController === controller) this._requestController = null;
-      }
-      const received = Date.now();
-      if (!json || json.proto !== 2) {
-        const error = new Error('שרת הענן לא עודכן לגרסה הנדרשת');
-        error.code = 'protocol';
-        throw error;
-      }
-      if (typeof json.serverTime !== 'number' || !Number.isFinite(json.serverTime)) throw new Error('זמן השרת אינו תקין');
-      this._samples.push(json.serverTime + (received - started) / 2 - received);
-      if (this._samples.length > 5) this._samples.shift();
-      const sorted = [...this._samples].sort((a, b) => a - b);
-      const middle = Math.floor(sorted.length / 2);
-      this.skewMs = sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
-      if (this._identity !== identity || this._settingsRevision !== settingsRevision)
-        throw new Error('החיבור השתנה במהלך הסנכרון');
-      if (json.error === 'busy') {
-        if (attempt === delays.length - 1) {
-          const error = new Error('שרת הענן עסוק. השינויים נשמרו מקומית; יש לנסות שוב.');
-          error.code = 'busy';
-          throw error;
-        }
-        const retryAfter = Number(json.retryAfterMs);
-        if (!Number.isFinite(retryAfter) || retryAfter < 0) throw new Error('זמן ההמתנה מהשרת אינו תקין');
-        if (attempt >= 2) {
-          this._failure = { message: 'שרת הענן עסוק', code: 'busy', fatal: false };
-          this.emitStatus();
-        }
-        await this._busyWait(Math.max(retryAfter, Math.round(delays[attempt + 1] * (0.8 + Math.random() * 0.4))));
-        continue;
-      }
-      if (!json.ok && !json.conflict) {
-        if (json.error === 'unauthorized' || json.error === 'token_expired') {
-          if (this._identity === identity) this._expireGoogle();
-          throw new Error('ההתחברות פגה או נדחתה. יש להתחבר מחדש עם Google; הנתונים נשמרו מקומית.');
-        }
-        const messages = {
-          forbidden: 'חשבון Google אינו מורשה לגשת לנתוני בית הספר',
-          auth_unavailable: 'לא ניתן לאמת את חשבון Google כרגע',
-          file_id_missing: 'לא הוגדר קובץ ענן. יש לפנות למנהל המערכת',
-          multiple_files: 'נמצאו כמה קובצי ענן. יש לפנות למנהל המערכת',
-          invalid_envelope: 'מעטפת ההצפנה אינה תקינה',
-          payload_too_large: 'קובץ הענן גדול מדי לשמירה',
-          internal_error: 'שגיאה פנימית בשרת הענן',
-          admin_required: 'ייצוא ל-Google Sheets זמין למנהלי המערכת בלבד',
-          invalid_export: 'נתוני הייצוא אינם תקינים או גדולים מדי',
-          accommodations_sheet_missing: 'לא נמצאה לשונית יבוא נתוני משרד החינוך בגיליון ההתאמות',
-          accommodations_unavailable: 'לא ניתן לקרוא את גיליון ההתאמות. יש לבדוק הרשאות וגישה לגיליון',
-          invalid_email: 'כתובת דוא״ל אינה תקינה',
-          invalid_role: 'תפקיד המשתמש אינו תקין',
-          user_not_found: 'המשתמש אינו ברשימת המורשים; יש לרענן את הרשימה',
-          self_removal: 'לא ניתן להסיר את החשבון המחובר',
-          self_demotion: 'לא ניתן להסיר את הרשאת המנהל של החשבון המחובר',
-          last_allowed_email: 'לא ניתן להסיר את המשתמש המורשה האחרון'
-        };
-        if (json.error === 'forbidden' && this._identity === identity && this._settingsRevision === settingsRevision) this._setAdmin(false);
-        const error = new Error(messages[json.error] || 'שרת הענן דחה את הבקשה');
-        error.code = json.error;
-        throw error;
-      }
-      if (json.ok && typeof json.isAdmin === 'boolean' && this._identity === identity && this._settingsRevision === settingsRevision)
-        this._setAdmin(json.isAdmin);
-      if (json.ok && ['meta', 'pull', 'pullTracking'].includes(body.action)) {
-        if (typeof json.teamKey !== 'string' || !/^[0-9a-f]{64}$/.test(json.teamKey)) {
-          const error = new Error('נדרש עדכון של שרת הענן');
-          error.code = 'protocol';
-          throw error;
-        }
-        if (this._teamKey && this._teamKey !== json.teamKey) {
-          const error = new Error('מפתח ההצפנה בענן השתנה. יש לפנות למנהל המערכת');
-          error.code = 'protocol';
-          throw error;
-        }
-        this._teamKey = json.teamKey;
-      }
-      this._networkFailures = 0;
-      this._offline = false;
-      if (this._failure?.code === 'busy') {
-        this._failure = null;
-        this.emitStatus();
-      }
-      return json;
-    }
-  },
-
-  fetchAccommodations() {
-    const identity = this.identity(), settingsRevision = this._settingsRevision;
-    return this._enqueue(async () => {
-      if (!identity || identity !== this.identity() || settingsRevision !== this._settingsRevision)
-        throw new Error('החיבור השתנה. יש להתחבר מחדש');
-      const result = await this._post({ action: 'getAccommodations' });
-      if (identity !== this.identity() || settingsRevision !== this._settingsRevision)
-        throw new Error('החיבור השתנה בזמן טעינת ההתאמות');
-      if (typeof result.configured !== 'boolean' || !Array.isArray(result.rows) ||
-          !(result.updatedAt === null || typeof result.updatedAt === 'string') ||
-          (!result.configured && (result.rows.length || result.updatedAt !== null)) ||
-          result.rows.some(row => !row || typeof row !== 'object' ||
-            ['id', 'name', 'accommodation', 'subjects', 'source'].some(key => typeof row[key] !== 'string')))
-        throw new Error('שרת הענן החזיר נתוני התאמות לא תקינים');
-      return {
-        configured: result.configured, updatedAt: result.updatedAt,
-        rows: result.rows.map(({ id, name, accommodation, subjects, source }) => ({ id, name, accommodation, subjects, source }))
-      };
-    });
-  },
-
-  teamRequest(body) {
-    const identity = this.identity(), settingsRevision = this._settingsRevision;
-    return this._enqueue(async () => {
-      if (!identity || identity !== this.identity() || settingsRevision !== this._settingsRevision)
-        throw new Error('החיבור השתנה. יש להתחבר מחדש ולנסות שוב');
-      const result = await this._post(body);
-      if (identity !== this.identity() || settingsRevision !== this._settingsRevision)
-        throw new Error('החיבור השתנה במהלך הפעולה. יש לרענן את הרשימה');
-      if (!Array.isArray(result.emails) || !Array.isArray(result.admins) ||
-          !result.emails.every(email => typeof email === 'string') || !result.admins.every(email => typeof email === 'string'))
-        throw new Error('שרת הענן החזיר רשימת צוות לא תקינה');
-      return result;
-    });
-  },
-
-  /** יוצר בענן גיליון Google Sheets פרטי משורות "שיבוצים לתיקון"; מחזיר { url, title } או זורק שגיאה בעברית */
-  async exportAnomaliesToSheet(payload) {
-    const r = await this._post({ ...payload, action: 'exportToSheet' });
-    if (!r.url) throw new Error('שרת הענן לא החזיר קישור לגיליון');
-    return { url: r.url, title: r.title || payload.title };
-  },
-
   pushCloudState(opts = {}) {
     if (this._batchActive) {
       if (opts.auto) return Promise.resolve('deferred');
@@ -1084,7 +680,6 @@ const CloudSync = {
   _pullCloudState() { return this._syncCloud(); },
   async _syncCloud({ push = false, choice } = {}) {
     await this._migrationReady;
-    if (this._legacy) throw new Error('יש להשלים את מעבר הנתונים המקומיים לפני הסנכרון.');
     this._clearPushTimers();
     this._clearRetry();
     const settings = this._settingsRevision;
@@ -1114,52 +709,27 @@ const CloudSync = {
       this._pushing = false;
       this.emitStatus();
       this._schedulePush();
+      try { await this.recordSyncLog(push ? 'sync' : 'pull', result === 'kept-local' ? 'conflict' : 'ok'); }
+      catch (error) {
+        console.error('Firebase sync log', error);
+        window.dispatchEvent(new CustomEvent('sd:cloud-auto-error', { detail: { error: `רישום יומן הסנכרון נכשל: ${error.message}` } }));
+      }
       return result === 'pending' ? 'current' : result;
     } catch (e) {
       this._saving = false;
       this._pushing = false;
       if (settings === this._settingsRevision) this._recordFailure(e);
       if (!this._wiping) this._persistDirty();
+      if (this.configured()) {
+        try { await this.recordSyncLog(push ? 'sync' : 'pull', 'error'); }
+        catch (logError) { console.error('Firebase sync log', logError); }
+      }
       throw e;
     } finally {
       this._operationSettings = null;
     }
   },
 
-  /* ---------- גיבוי לקובץ ---------- */
-  async exportBackup() {
-    await Config.ready;
-    if (this._wiping) throw new Error('לא ניתן לייצא בזמן מחיקת ההפעלה המקומית');
-    if (!this.passcode()) throw new Error('יש להתחבר ולסנכרן לפני הורדת גיבוי מוצפן');
-    const backupObj = { ...this.buildState(), ...(typeof Tracking !== 'undefined' ? { tracking: Tracking.data } : {}), mappingProfiles: Config.mappingProfiles };
-    const backup = await this.seal(backupObj);
-    if (this._wiping) throw new Error('הייצוא בוטל בזמן מחיקת ההפעלה המקומית');
-    const blob = new Blob([JSON.stringify(backup)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `school-dashboard-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  },
-  async _keepaliveTracking() {
-    if (this._wiping || !this.configured() || !this.passcode() || this._engine.main.dirty ||
-        !this._engine.tracking.dirty) return;
-    const identity = this.identity(), settings = this._settingsRevision;
-    const gen = this._engine.tracking.gen, rev = this._engine.tracking.rev;
-    const snapshot = this._engine.snapshot({ app: 'schoolDashboardTracking', v: 1, tracking: Tracking.data, work: this._work });
-    const payload = await this.seal(snapshot, { compress: true });
-    if (this._wiping || identity !== this.identity() || settings !== this._settingsRevision ||
-        gen !== this._engine.tracking.gen || rev !== this._engine.tracking.rev || this._engine.main.dirty) return;
-    const body = JSON.stringify({ action: 'pushTracking', baseTrackingRev: rev, payload, idToken: identity.token });
-    if (new TextEncoder().encode(body).length >= 60000) return;
-    const response = await fetch(this.url(), {
-      method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body, keepalive: true
-    });
-    if (!response.ok) throw new Error(`שליחת מעקב ביציאה נכשלה (${response.status})`);
-    const result = await response.json();
-    if (!result || result.proto !== 2 || (!result.ok && !result.conflict))
-      throw new Error('שליחת המעקב ביציאה לא אושרה');
-  },
   importBackup(text) {
     if (this._batchActive) return Promise.reject(new Error('לא ניתן לשחזר גיבוי בזמן קליטת אצווה'));
     return this._enqueue(() => this._importBackup(text));
@@ -1168,9 +738,8 @@ const CloudSync = {
     await Config.ready;
     let s;
     try { s = JSON.parse(text); } catch (e) { throw new Error('קובץ JSON לא תקין'); }
-    if (s && (s.enc === 'aes2' || s.enc === 'aes1')) {
-      s = await this.open(s);
-    }
+    if (s && (s.enc === 'aes2' || s.enc === 'aes1'))
+      throw new Error('גיבוי מוצפן ישן אינו נתמך. יש לבחור גיבוי JSON רגיל.');
     const denied = Config.requireEdit(); if (denied) throw new Error(denied.error);
     if (this._wiping) throw new Error('השחזור בוטל בזמן מחיקת ההפעלה המקומית');
     const LEGACY_KEYS = ['masterRoster', 'bagrutRules', 'cohortProfiles', 'classNicknames', 'specialEdClasses', 'rosterOverrides', 'traineeExceptions', 'mappingProfiles'];
@@ -1178,16 +747,19 @@ const CloudSync = {
     if (s && typeof s === 'object' && !Array.isArray(s) && !isFull && LEGACY_KEYS.some(k => k in s)) {
       await Config.importJSON(JSON.stringify(s), { silent: true });
       this.markDirty();
+      await this.recordSyncLog('import', 'ok');
       return 'legacy';
     }
     if (await this.applyState(s, { userEdit: true }) === 'kept-local') throw new Error('בוצעו שינויים בזמן השחזור. הנתונים המקומיים נשמרו; יש לנסות שוב.');
     this.markDirty();
+    if (s.tracking !== undefined) this.markDirty({ tracking: true });
     if (s.mappingProfiles && typeof s.mappingProfiles === 'object' && !Array.isArray(s.mappingProfiles)) {
       const denied = Config.requireEdit(); if (denied) throw new Error(denied.error);
       const saved = Config._write(Config.MAPPING_KEY, s.mappingProfiles);
       if (!saved.ok) throw new Error(saved.error);
       Config.mappingProfiles = s.mappingProfiles;
     }
+    await this.recordSyncLog('import', 'ok');
     return 'full';
   },
 
@@ -1197,7 +769,7 @@ const CloudSync = {
     this._wiping = true;
     window.dispatchEvent(new CustomEvent('sd:cloud-wipe'));
     Config._sessionClosing = true;
-    this.signOutGoogle();
+    await this.signOutGoogle();
     this._revision++;
     this._settingsRevision++;
     this._tabRev = 0;
@@ -1230,8 +802,6 @@ const CloudSync = {
     Tracking.data = {};
     this._work = {};
     this._meta = {};
-    this._legacy = null;
-    this._clearTeamKey();
     this._samples = [];
     this.skewMs = 0;
     this._engine = null;
@@ -1316,344 +886,271 @@ const CloudSync = {
     engine.tracking.dirty = initialMeta.trackingOnly;
     return engine;
   },
-  async _readLegacyDatabase() {
-    if (typeof indexedDB === 'undefined') return { exists: false, datasets: {} };
-    return new Promise((resolve, reject) => {
-      const request = indexedDB.open('schoolDashboard');
-      let created = false, settled = false;
-      const fail = error => { if (!settled) { settled = true; reject(error); } };
-      request.onupgradeneeded = () => { created = true; request.transaction.abort(); };
-      request.onblocked = () => fail(new Error('סגרו לשוניות אחרות ונסו שוב'));
-      request.onerror = () => {
-        if (created) { if (!settled) { settled = true; resolve({ exists: false, datasets: {} }); } }
-        else fail(new Error('קריאת מסד הנתונים המקומי נכשלה'));
-      };
-      request.onsuccess = () => {
-        const db = request.result;
-        if (settled) { db.close(); return; }
-        if (!db.objectStoreNames.contains('datasets')) {
-          db.close(); settled = true; resolve({ exists: true, datasets: {} }); return;
-        }
-        const datasets = Object.create(null), tx = db.transaction('datasets', 'readonly'), store = tx.objectStore('datasets');
-        const cursor = store.openCursor();
-        cursor.onsuccess = () => {
-          const item = cursor.result;
-          if (item) { datasets[item.key] = item.value; item.continue(); }
-        };
-        tx.oncomplete = () => { db.close(); if (!settled) { settled = true; resolve({ exists: true, datasets }); } };
-        tx.onerror = tx.onabort = () => { db.close(); fail(new Error('קריאת קובצי הנתונים המקומיים נכשלה')); };
-      };
-    });
+  identity() { return this._identity; },
+  isAdmin() { return !!this._identity && this._isAdmin; },
+  configured() { return !!(this._firebase && this._identity); },
+  url() { return this._firebase ? 'firebase' : ''; },
+  passcode() { return ''; },
+  async seal(value) { return value; },
+  async open(value) { return value; },
+  teamJoinLink() { return location.origin + location.pathname; },
+
+  emitStatus() {
+    const conflict = this._engine && this._engine.conflictRev !== null;
+    const failure = this._failure;
+    this.status = {
+      kind: this._wiping || !this._firebase ? 'locked' : !this._identity ? 'auth' :
+        this._offline || navigator.onLine === false ? 'offline' : failure?.fatal ? 'fatal' :
+        conflict ? 'conflict' : failure ? 'error' : this._saving ? 'saving' :
+        !this._ready ? 'locked' : this.hasUnpublished() ? 'pending' : 'idle',
+      text: failure?.message || '', error: failure?.message || this._authError || '',
+      updatedAt: this._lastSavedAt, retryAt: this._retryAt
+    };
+    window.dispatchEvent(new CustomEvent('sd:cloud-status', { detail: this.status }));
   },
-  _cleanLocalPreferences() {
-    for (let i = localStorage.length - 1; i >= 0; i--) {
-      const key = localStorage.key(i);
-      if (key && (key.startsWith('sd.') || key.startsWith('schoolDashboard.')) && !LOCAL_PREF_KEYS.has(key))
-        localStorage.removeItem(key);
+
+  async signInGoogle() {
+    if (!this._firebase || this._wiping) throw new Error('שירות ההתחברות אינו זמין');
+    const provider = this._firebase.createGoogleProvider();
+    try { await this._firebase.auth.signInWithPopup(provider); }
+    catch (error) {
+      if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment'].includes(error.code))
+        return this._firebase.auth.signInWithRedirect(provider);
+      throw error;
     }
   },
-  async _loadLegacy() {
-    const raw = {};
-    const database = await this._readLegacyDatabase();
-    for (const key of LEGACY_KEYS) {
-      const value = localStorage.getItem(key);
-      if (value !== null) raw[key] = value;
+  async _acceptFirebaseUser(user) {
+    const generation = ++this._authGeneration;
+    if (this._authUnsubscribe) { this._authUnsubscribe(); this._authUnsubscribe = null; }
+    this._identity = null;
+    this._setAdmin(false);
+    this._ready = false;
+    this._settingsRevision++;
+    this._revision++;
+    if (!user || this._wiping) {
+      this.emitStatus();
+      window.dispatchEvent(new CustomEvent('sd:cloud-signedout'));
+      return;
     }
-    if (Object.keys(raw).length || database.exists) {
-      this._legacy = { raw, datasets: database.datasets, database: database.exists, conflictRev: null };
-    } else {
-      this._cleanLocalPreferences();
-    }
-  },
-  _legacyJSON(key, fallback) {
-    const raw = this._legacy.raw[key];
-    if (raw === undefined) return fallback;
-    try { return JSON.parse(raw); }
-    catch (error) { throw new Error(`לא ניתן לקרוא נתונים מקומיים ישנים (${key})`); }
-  },
-  _legacyMain() {
-    const bundle = this._legacy, config = this._legacyJSON('sd.config.v2', Config.defaults());
-    if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('ההגדרות המקומיות הישנות אינן תקינות');
-    const profiles = Array.isArray(config.cohortProfiles) ? config.cohortProfiles : Object.values(config.cohortProfiles || {});
-    if (profiles.some(profile => !profile || !profile.id || !profile.rules || Config.validateRules(profile.rules)) ||
-        (config.bagrutRules && Config.validateRules(config.bagrutRules)))
-      throw new Error('כללי הזכאות המקומיים אינם תקינים');
-    const cohorts = Config.normalizeCohorts(config.cohortProfiles, config.gradeCohortMap, config.bagrutRules);
-    let roster = this._legacyJSON('sd.masterRoster.v2', null);
-    const ignored = this._legacyJSON('sd.ignoredIds.v1', []);
-    if (!Array.isArray(ignored)) throw new Error('רשימת ההתעלמות המקומית אינה תקינה');
-    if (!roster && ignored.length) roster = { data: [], ignoredIds: [], fileName: '', uploadedAt: 0 };
-    if (roster && roster.ignoredIds !== undefined && !Array.isArray(roster.ignoredIds))
-      throw new Error('רשימת ההתעלמות במצבת המקומית אינה תקינה');
-    if (roster && Array.isArray(roster.data)) roster.ignoredIds = [...new Set([...(roster.ignoredIds || []), ...ignored])];
-    const datasets = {};
-    for (const key of Config.DATASET_KEYS) {
-      datasets[key] = Object.prototype.hasOwnProperty.call(bundle.datasets, key)
-        ? bundle.datasets[key] : this._legacyJSON(Config.KEYS[key], null);
-    }
-    return sanitizeState({
-      app: 'schoolDashboard', version: 1, schema: 2, rosterData: roster, ...datasets,
-      rosterOverrides: config.rosterOverrides || {}, ghostClasses: config.ghostClasses || {},
-      classReviews: config.classReviews || {}, studentMeta: config.traineeExceptions || {},
-      cohortProfiles: cohorts.profiles, gradeCohortMap: cohorts.map,
-      customQuestionnaires: cohorts.profiles[cohorts.map['12']].rules,
-      classNicknames: config.classNicknames || {}, specialEdClasses: config.specialEdClasses || {},
-      accommodationClusters: config.accommodationClusters || {}, rosterMismatchDismissed: config.rosterMismatchDismissed || {}
-    });
-  },
-  _legacyTracking(email) {
-    const tracking = this._legacyJSON('sd.tracking.v1', {});
-    const user = { pins: {}, deferred: {} };
-    for (const [field, key] of [['pins', 'schoolDashboard.bagrut.pins.v1'], ['deferred', 'sd.bagrut.deferred.v1']]) {
-      const ids = this._legacyJSON(key, []);
-      if (!Array.isArray(ids)) throw new Error('רשימת העבודה המקומית אינה תקינה');
-      for (const value of ids) {
-        const id = Tracking.idKey(value);
-        if (!id) throw new Error('מזהה ברשימת העבודה המקומית אינו תקין');
-        user[field][id] = { on: true, at: 0 };
+    const email = String(user.email || '').trim().toLowerCase();
+    try {
+      if (!email || user.emailVerified !== true) throw new Error('נדרש חשבון Google עם כתובת מייל מאומתת');
+      const doc = await this._firebase.db.collection('allowedUsers').doc(email).get({ source: 'server' });
+      if (generation !== this._authGeneration || this._wiping) return;
+      if (!doc.exists || doc.data().active === false) {
+        this._authError = 'כתובת המייל עדיין אינה מורשית. יש לפנות למנהל המערכת.';
+        await this._firebase.auth.signOut();
+        this.emitStatus();
+        return;
       }
+      this._identity = { email, uid: user.uid };
+      this._authError = '';
+      this._failure = null;
+      this._setAdmin(doc.data().role === 'admin');
+      this._authUnsubscribe = this._firebase.db.collection('allowedUsers').doc(email).onSnapshot(snapshot => {
+        if (generation !== this._authGeneration || this._wiping) return;
+        if (snapshot.metadata && snapshot.metadata.fromCache) return;
+        if (!snapshot.exists || snapshot.data().active === false) {
+          this._authError = 'כתובת המייל עדיין אינה מורשית. יש לפנות למנהל המערכת.';
+          this.signOutGoogle().catch(error => console.error('Firebase sign out', error));
+        } else this._setAdmin(snapshot.data().role === 'admin');
+      }, error => {
+        this._recordFailure(error);
+      });
+      this.emitStatus();
+      window.dispatchEvent(new CustomEvent('sd:cloud-auth'));
+    } catch (error) {
+      if (generation !== this._authGeneration) return;
+      this._authError = error.message || 'לא ניתן לבדוק הרשאה לחשבון';
+      console.error('Firebase authentication', error);
+      try { await this._firebase.auth.signOut(); }
+      catch (signOutError) { console.error('Firebase sign out', signOutError); }
+      this.emitStatus();
     }
-    return SyncMerge.normalizeTrackingDoc({ app: 'schoolDashboardTracking', v: 1, tracking, work: { [email]: user } });
   },
-  async _migrationPull() {
-    const main = await this._post({ action: 'pull' });
-    const tracking = await this._post({ action: 'pullTracking' });
-    if (!Number.isSafeInteger(main.rev) || main.rev < 0 ||
-        !Number.isSafeInteger(tracking.trackingRev) || tracking.trackingRev < 0)
-      throw new Error('גרסת הענן אינה תקינה');
-    if (!main.payload && main.rev !== 0 || !tracking.payload && tracking.trackingRev !== 0)
-      throw new Error('קובץ ענן חסר');
-    const state = main.payload ? sanitizeState(await this.open(main.payload)) : null;
-    const doc = tracking.payload ? SyncMerge.normalizeTrackingDoc(await this.open(tracking.payload)) :
-      { app: 'schoolDashboardTracking', v: 1, tracking: {}, work: {} };
-    if (!tracking.payload && state?.tracking) doc.tracking = Tracking.mergeTracking(doc.tracking, state.tracking);
-    if (state) delete state.tracking;
-    return { main, tracking, state, doc };
+  async signOutGoogle() {
+    this._authGeneration++;
+    if (this._authUnsubscribe) { this._authUnsubscribe(); this._authUnsubscribe = null; }
+    this._clearPushTimers();
+    this._clearRetry();
+    this._identity = null;
+    this._setAdmin(false);
+    this._ready = false;
+    this._revision++;
+    this._settingsRevision++;
+    this.emitStatus();
+    window.dispatchEvent(new CustomEvent('sd:cloud-signedout'));
+    if (this._firebase) await this._firebase.auth.signOut();
   },
-  async prepareMigration() {
-    await this._migrationReady;
-    if (!this._legacy) return 'done';
-    const identity = this.identity();
-    if (!identity) throw new Error('יש להתחבר לפני המעבר');
-    await this._enqueue(() => this._migrationPull());
-    const meta = this._legacyJSON('sd.cloud.meta', {});
-    if (meta && meta.dirty === true) return 'needs-choice';
-    return this.migrateLegacy();
+  renderGoogleButton(element) {
+    if (!element || !this._firebase) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-ghost';
+    button.style.width = '100%';
+    button.textContent = 'המשך באמצעות Google';
+    button.addEventListener('click', () => {
+      this.signInGoogle().catch(error => {
+        this._authError = error.message || 'ההתחברות עם Google נכשלה';
+        this.emitStatus();
+      });
+    });
+    element.replaceChildren(button);
   },
-  async exportLegacyBackup() {
-    await this._migrationReady;
-    if (!this._legacy || !this.passcode()) throw new Error('יש להתחבר ולסנכרן לפני הורדת גיבוי');
-    const raw = { ...this._legacy.raw };
-    delete raw['sd.cloud.passcode'];
-    const backup = await this.seal({ app: 'schoolDashboardLegacyBundle', version: 1,
-      raw, datasets: this._legacy.datasets });
+  async _post(body) {
+    const identity = this.identity(), revision = this._settingsRevision;
+    if (this._wiping || !identity || !this._transport) throw new Error('נדרשת התחברות עם Google');
+    const result = await this._transport.request(body, identity.email);
+    if (this._wiping || identity !== this.identity() || revision !== this._settingsRevision)
+      throw new Error('החיבור השתנה במהלך הסנכרון');
+    this._offline = false;
+    return result;
+  },
+  async askAi() { throw new Error('שירות ה-AI אינו זמין זמנית עד לפיתוח חלופה.'); },
+  async fetchAccommodations() { throw new Error('טעינת התאמות מ-Google Sheets אינה זמינה זמנית עד לפיתוח חלופה.'); },
+  async exportAnomaliesToSheet() { throw new Error('ייצוא ל-Google Sheets אינו זמין זמנית עד לפיתוח חלופה.'); },
+
+  async teamRequest(body) {
+    if (!this.isAdmin()) throw new Error('ניהול הצוות זמין למנהלים בלבד');
+    const collection = this._firebase.db.collection('allowedUsers'), self = this.identity().email;
+    const normalize = value => {
+      const email = String(value || '').trim().toLowerCase();
+      if (!/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(email)) throw new Error('כתובת דוא״ל אינה תקינה');
+      return email;
+    };
+    if (body.action === 'addAllowedEmails') {
+      const emails = [...new Set(String(body.emails || '').split(/[,\n;]+/).map(x => x.trim()).filter(Boolean).map(normalize))];
+      if (!emails.length) throw new Error('יש להזין כתובת דוא״ל');
+      for (const email of emails) {
+        await this._firebase.db.runTransaction(async tx => {
+          const ref = collection.doc(email), current = await tx.get(ref);
+          if (!current.exists) tx.set(ref, { role: 'teacher', active: true });
+          else if (current.data().active === false) tx.update(ref, { active: true });
+        });
+      }
+    } else if (body.action === 'removeAllowedEmail') {
+      const email = normalize(body.email);
+      if (email === self) throw new Error('לא ניתן להסיר את החשבון המחובר');
+      await collection.doc(email).delete();
+    } else if (body.action === 'setAdmin') {
+      const email = normalize(body.email);
+      if (email === self && !body.isAdmin) throw new Error('לא ניתן להסיר את הרשאת המנהל של החשבון המחובר');
+      await collection.doc(email).update({ role: body.isAdmin ? 'admin' : 'teacher' });
+    } else if (body.action !== 'listAllowedEmails') throw new Error('פעולת צוות אינה נתמכת');
+    const snapshot = await collection.get({ source: 'server' }), emails = [], admins = [];
+    snapshot.forEach(doc => {
+      if (doc.data().active === false) return;
+      emails.push(doc.id);
+      if (doc.data().role === 'admin') admins.push(doc.id);
+    });
+    return { emails: emails.sort(), admins: admins.sort() };
+  },
+  async loadHomeroomSignoffs() {
+    if (!this.configured()) throw new Error('יש להתחבר כדי לטעון אישורי כיתות');
+    const snapshot = await this._firebase.db.collection('homeroomSignoffs').get({ source: 'server' });
+    const result = {};
+    snapshot.forEach(doc => { result[doc.id] = doc.data(); });
+    return result;
+  },
+  async saveHomeroomSignoff(homeroomId, payload) {
+    if (!this.configured()) throw new Error('יש להתחבר כדי לשמור אישור כיתה');
+    if (typeof homeroomId !== 'string' || !homeroomId || homeroomId.includes('/') ||
+        !payload || typeof payload !== 'object' || Array.isArray(payload))
+      throw new Error('פרטי אישור הכיתה אינם תקינים');
+    await this._firebase.db.collection('homeroomSignoffs').doc(homeroomId)
+      .set({ ...payload, updatedAt: Date.now(), updatedBy: this.identity().email });
+  },
+  async recordSyncLog(action, status) {
+    if (!this.configured()) throw new Error('יש להתחבר כדי לרשום ביומן הסנכרון');
+    const started = Date.now();
+    const ref = await this._firebase.db.collection('syncLog').add({
+      action, status, at: this._firebase.serverTimestamp(), email: this.identity().email
+    });
+    const saved = await ref.get({ source: 'server' });
+    const at = saved.exists && saved.data().at;
+    if (!at || typeof at.toMillis !== 'function') throw new Error('שעת השרת ביומן הסנכרון אינה תקינה');
+    this.skewMs = at.toMillis() - (started + Date.now()) / 2;
+  },
+  async loadSyncLog() {
+    if (!this.configured()) throw new Error('יש להתחבר כדי לקרוא את יומן הסנכרון');
+    const snapshot = await this._firebase.db.collection('syncLog').orderBy('at', 'desc').limit(20).get({ source: 'server' });
+    return snapshot.docs.map(doc => {
+      const entry = doc.data();
+      if (!entry.at || typeof entry.at.toMillis !== 'function') throw new Error('שעת הרישום ביומן אינה תקינה');
+      return { ...entry, at: entry.at.toMillis() };
+    });
+  },
+  async exportBackup() {
+    await Config.ready;
+    if (this._wiping) throw new Error('לא ניתן לייצא בזמן מחיקת ההפעלה המקומית');
+    const backup = { ...this.buildState(), tracking: Tracking.data, mappingProfiles: Config.mappingProfiles };
     const blob = new Blob([JSON.stringify(backup)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `school-dashboard-local-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `school-dashboard-backup-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   },
-  migrateLegacy(choice) {
-    if (this._migrationRunning) return Promise.reject(new Error('המעבר כבר מתבצע'));
-    this._migrationRunning = true;
-    return this._enqueue(async () => {
-      await this._migrationReady;
-      if (!this._legacy) return 'done';
-      const bundle = this._legacy, identity = this.identity(), revision = this._settingsRevision;
-      if (!identity) throw new Error('יש להתחבר לפני המעבר');
-      const assertCurrent = () => {
-        if (this._wiping || this._legacy !== bundle || this.identity() !== identity || this._settingsRevision !== revision)
-          throw new Error('החיבור השתנה במהלך המעבר');
-      };
-      const meta = this._legacyJSON('sd.cloud.meta', {}), dirty = !!meta && meta.dirty === true;
-      const localMain = dirty && meta.trackingOnly !== true ? this._legacyMain() : null;
-      const localTracking = this._legacyTracking(identity.email.toLowerCase());
-      let completed = null;
-      for (let attempt = 0; attempt < 5; attempt++) {
-        const remote = await this._migrationPull();
-        assertCurrent();
-        let main = remote.state;
-        if (dirty) {
-          const ours = localMain || main || this._legacyMain();
-          const differs = !main || SyncMerge.changedUnits(main, ours).length > 0;
-          if (differs && remote.main.rev !== (Number.isSafeInteger(meta.rev) ? meta.rev : 0) &&
-              (!choice || bundle.conflictRev !== remote.main.rev)) {
-            bundle.conflictRev = remote.main.rev;
-            return 'conflict';
-          }
-          main = choice === 'remote' && remote.state ? remote.state : ours;
-          const pushed = await this._post({ action: 'push', baseRev: remote.main.rev, payload: await this.seal(main) });
-          assertCurrent();
-          if (pushed.conflict) { choice = undefined; continue; }
-          if (!Number.isSafeInteger(pushed.rev) || pushed.rev <= remote.main.rev)
-            throw new Error('שמירת הקובץ הראשי לא אושרה');
-          remote.main.rev = pushed.rev;
-        }
-        const merged = SyncMerge.mergeTrackingDoc(remote.doc, localTracking);
-        const needsTracking = dirty || SyncMerge.canon(merged) !== SyncMerge.canon(remote.doc);
-        if (needsTracking) {
-          const pushed = await this._post({ action: 'pushTracking', baseTrackingRev: remote.tracking.trackingRev,
-            payload: await this.seal(merged, { compress: true }) });
-          assertCurrent();
-          if (pushed.conflict) { choice = undefined; continue; }
-          if (!Number.isSafeInteger(pushed.trackingRev) || pushed.trackingRev <= remote.tracking.trackingRev)
-            throw new Error('שמירת המעקב לא אושרה');
-          remote.tracking.trackingRev = pushed.trackingRev;
-        }
-        const verified = await this._migrationPull();
-        assertCurrent();
-        if (verified.main.rev < remote.main.rev || verified.tracking.trackingRev < remote.tracking.trackingRev ||
-            (dirty && (!verified.state || SyncMerge.canon(verified.state) !== SyncMerge.canon(main))) ||
-            SyncMerge.canon(SyncMerge.mergeTrackingDoc(verified.doc, merged)) !== SyncMerge.canon(verified.doc))
-          throw new Error('אימות הנתונים בענן נכשל');
-        completed = verified;
-        break;
-      }
-      if (!completed) throw new Error('הנתונים בענן השתנו שוב ושוב במהלך המעבר');
-      const config = this._legacyJSON('sd.config.v2', {});
-      if (config?.mappingProfiles && typeof config.mappingProfiles === 'object' && !Array.isArray(config.mappingProfiles)) {
-        const profiles = { ...config.mappingProfiles, ...Config.mappingProfiles };
-        const result = Config._write(Config.MAPPING_KEY, profiles);
-        if (!result.ok) throw new Error(result.error);
-        Config.mappingProfiles = profiles;
-      }
-      assertCurrent();
-      for (const key of LEGACY_KEYS) {
-        if (localStorage.getItem(key) !== (bundle.raw[key] ?? null))
-          throw new Error('הנתונים המקומיים השתנו במהלך המעבר. יש לרענן ולנסות שוב.');
-      }
-      if (bundle.database) {
-        const current = await this._readLegacyDatabase();
-        assertCurrent();
-        if (!current.exists || SyncMerge.canon(current.datasets) !== SyncMerge.canon(bundle.datasets))
-          throw new Error('קובצי הנתונים המקומיים השתנו במהלך המעבר. יש לרענן ולנסות שוב.');
-      }
-      if (bundle.database && typeof indexedDB !== 'undefined') {
-        await new Promise((resolve, reject) => {
-          let settled = false;
-          const request = indexedDB.deleteDatabase('schoolDashboard');
-          const fail = () => {
-            if (!settled) {
-              settled = true;
-              reject(new Error('סגרו לשוניות פתוחות אחרות של המערכת ונסו שוב'));
-            }
-          };
-          request.onblocked = fail;
-          request.onerror = fail;
-          request.onsuccess = () => {
-            bundle.database = false;
-            if (!settled) { settled = true; resolve(); }
-          };
-        });
-      }
-      if (config?.mappingProfiles && typeof config.mappingProfiles === 'object' && !Array.isArray(config.mappingProfiles)) {
-        const result = Config._write(Config.MAPPING_KEY, Config.mappingProfiles);
-        if (!result.ok) throw new Error(result.error);
-      }
-      if (!this._teamKey) throw new Error('מפתח ההצפנה אינו זמין להשלמת המעבר');
-      for (const key of LEGACY_KEYS) localStorage.removeItem(key);
-      localStorage.setItem('sd.migration.v1', JSON.stringify({
-        doneAt: Date.now(), rev: completed.main.rev, trackingRev: completed.tracking.trackingRev
-      }));
-      this._cleanLocalPreferences();
-      this._legacy = null;
-      this._engine.main.base = null;
-      this._engine.main.rev = 0;
-      this._engine.tracking.rev = 0;
-      this._ready = false;
-      return 'done';
-    }).finally(() => { this._migrationRunning = false; });
-  },
   init() {
-    sessionStorage.removeItem('sd.session.passcode');
-    this._migrationReady = this._loadLegacy();
-    this._migrationReady.catch(error => console.error('cloud migration', error));
-    this._tabRev = this.meta().rev || 0;
+    this._authGeneration = 0;
+    this._migrationReady = Promise.resolve();
     this._engine = this._createEngine();
     if (typeof BroadcastChannel !== 'undefined') {
-      this._channel = new BroadcastChannel('school-dashboard-cloud-v2');
+      this._channel = new BroadcastChannel('school-dashboard-firebase');
       this._channel.onmessage = event => {
         const data = event.data;
         if (!data || !this.configured() ||
             !(data.rev > this._engine.main.rev || data.trackingRev > this._engine.tracking.rev)) return;
         clearTimeout(this._metaTimer);
         this._metaTimer = setTimeout(() => {
-          this._metaTimer = null;
-          this.checkCloudMeta().catch(error => console.error('cloud broadcast', error));
+          this.checkCloudMeta().catch(error => console.error('Firebase broadcast', error));
         }, 1000);
       };
     }
-    if (location.hash.startsWith('#cloud=')) {
-      const hash = location.hash.slice(7);
-      history.replaceState(null, '', location.pathname + location.search);
-      try {
-        const settings = JSON.parse(new TextDecoder().decode(this._unb64(hash.replace(/-/g, '+').replace(/_/g, '/'))));
-        if (!settings || typeof settings.url !== 'string' || !settings.url ||
-            (settings.clientId !== undefined && typeof settings.clientId !== 'string')) throw new Error('פרטי הצטרפות חסרים');
-        if (!this.url() || window.confirm('כבר מוגדרת כתובת ענן במחשב זה. להחליף את הגדרות החיבור באמצעות קישור ההצטרפות?')) {
-          this.saveSettings({ url: settings.url, clientId: settings.clientId || '' });
-          this._onboarding = true;
-        }
-      } catch (e) {
-        console.error('cloud onboarding', e);
-        this.emitStatus({ kind: 'error', text: 'קישור ההצטרפות לענן אינו תקין', error: e.message });
-      }
+    try {
+      this._firebase = window.__FIREBASE_ADAPTER__ || (() => {
+        if (!window.firebase || !window.FIREBASE_CONFIG) throw new Error('טעינת Firebase נכשלה');
+        const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(window.FIREBASE_CONFIG);
+        return { auth: app.auth(), db: app.firestore(), createGoogleProvider: () => new firebase.auth.GoogleAuthProvider(),
+          serverTimestamp: () => firebase.firestore.FieldValue.serverTimestamp() };
+      })();
+      this._transport = new FirebaseTransport(this._firebase);
+      this._firebase.auth.onAuthStateChanged(user => {
+        this._acceptFirebaseUser(user).catch(error => console.error('Firebase auth state', error));
+      }, error => {
+        this._authError = error.message || 'אימות Google נכשל';
+        this.emitStatus();
+      });
+      this._firebase.auth.getRedirectResult().catch(error => {
+        this._authError = error.message || 'ההתחברות עם Google נכשלה';
+        this.emitStatus();
+      });
+    } catch (error) {
+      this._firebase = null;
+      this._authError = error.message;
+      console.error('Firebase initialization', error);
     }
-    const googleScript = document.getElementById('googleIdentityScript');
-    if (googleScript) googleScript.addEventListener('load', () => window.dispatchEvent(new CustomEvent('sd:google-ready')));
-    window.addEventListener('storage', event => {
-      if (event.key !== this.LS.url && event.key !== this.LS.clientId && event.key !== null) return;
-      if (event.key === this.LS.clientId || event.key === null) this.signOutGoogle();
-      this._clearTeamKey();
-      this._clearPushTimers();
-      this._clearRetry();
-      if (this._requestController) this._requestController.abort();
-      this._revision++;
-      this._settingsRevision++;
-      this._ready = false;
-      this._failure = null;
-      this._retryAttempt = 0;
-      this._lastSavedAt = 0;
-      this._engine.main.base = null;
-      this._engine.main.rev = 0;
-      this._engine.tracking.rev = 0;
-      this._engine.legacyTracking = null;
-      this._samples = [];
-      this.skewMs = 0;
-      this.emitStatus();
-      window.dispatchEvent(new CustomEvent('sd:cloud-settings'));
-    });
-    ['config-changed', 'dataset-changed', 'roster-changed', 'rules-changed', 'exceptions-changed'].forEach(n => window.addEventListener(`sd:${n}`, e => {
-      if (n !== 'config-changed' || !e.detail || !e.detail.localOnly) this.markDirty();
-    }));
+    ['config-changed', 'dataset-changed', 'roster-changed', 'rules-changed', 'exceptions-changed'].forEach(name =>
+      window.addEventListener(`sd:${name}`, event => {
+        if (name !== 'config-changed' || !event.detail || !event.detail.localOnly) this.markDirty();
+      }));
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && this.configured()) this.checkCloudMeta().catch(e => console.error('cloud meta', e));
-      else if (document.visibilityState === 'hidden' && this.hasUnpublished() && this.configured())
-        this.pushCloudState({ auto: true }).catch(e => console.error('cloud background push', e));
+      if (document.visibilityState === 'visible' && this.configured())
+        this.checkCloudMeta().catch(error => console.error('Firebase refresh', error));
     });
-    window.addEventListener('offline', () => {
-      this._offline = true;
-      this.emitStatus();
-    });
-    window.addEventListener('online', () => {
-      if (this.configured()) this._retryNow();
-      else { this._offline = false; this.emitStatus(); }
-    });
-    setInterval(() => {
-      if (this._offline && this.configured() && !this._wiping) this._retryNow();
-    }, 30000);
+    window.addEventListener('offline', () => { this._offline = true; this.emitStatus(); });
+    window.addEventListener('online', () => { this._offline = false; this.emitStatus(); this._retryNow(); });
     setInterval(() => {
       if (document.visibilityState === 'visible' && this.configured() && !this._wiping)
-        this.checkCloudMeta().catch(e => console.error('cloud polling', e));
+        this.checkCloudMeta().catch(error => console.error('Firebase polling', error));
     }, 60000);
-    window.addEventListener('beforeunload', e => {
+    window.addEventListener('beforeunload', event => {
       const draft = [...document.querySelectorAll('[data-tracking-input]')].some(input => input.value.trim());
-      if (!this._wiping && (this.hasUnpublished() || this._pushing || draft)) { e.preventDefault(); e.returnValue = ''; }
+      if (!this._wiping && (this.hasUnpublished() || this._pushing || draft)) {
+        event.preventDefault(); event.returnValue = '';
+      }
     });
-    window.addEventListener('pagehide', () => {
-      this._keepaliveTracking().catch(error => console.warn('cloud pagehide', error));
-    });
+    this.emitStatus();
   }
 };
 CloudSync.init();
