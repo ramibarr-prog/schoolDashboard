@@ -2,18 +2,27 @@
   'use strict';
   const E = Util.esc;
   const headers = ['סוג פער', 'שם מלא', 'ת״ז', 'כיתה במשו״ב', 'כיתה בפועל', 'הערה', 'דווח על ידי'];
-  const state = { cls: '', renderedClass: '', report: false, busy: false, error: '', drafts: {}, app: null, sheetUrl: '' };
+  const state = { cls: '', renderedClass: '', report: false, busy: false, error: '', drafts: {}, pendingAdds: {}, app: null, sheetUrl: '', move: null, nextNameClass: '' };
   const label = cls => {
     const parsed = Util.parseClass('', cls);
     return `${Util.gl(parsed.gradeKey)}${parsed.num}`;
   };
-  const fullLabel = cls => {
+  const fullLabel = (cls, separator = ' • ') => {
     const short = label(cls), name = Config.getHomeroomDisplayName(cls);
-    return Util.norm(name) === Util.norm(short) ? short : `${short} • ${name}`;
+    return Util.norm(name) === Util.norm(short) ? short : `${short}${separator}${name}`;
   };
   const rawRows = () => Config.getRosterEntry()?.data || [];
   function model() {
-    const audit = CloudSync.homeroomAudit, rows = rawRows();
+    const audit = { ...CloudSync.homeroomAudit, signoffs: { ...CloudSync.homeroomAudit.signoffs } }, rows = rawRows();
+    Object.entries(state.pendingAdds).forEach(([cls, students]) => {
+      const signoff = audit.signoffs[cls] || {};
+      const saved = signoff.pendingStudents || [], ids = new Set(saved.map(student => student.id));
+      const waiting = HomeroomAudit.pendingOpen(students, rows).filter(student => !ids.has(student.id));
+      if (waiting.length) {
+        state.pendingAdds[cls] = waiting;
+        audit.signoffs[cls] = { ...signoff, status: 'pending', pendingStudents: [...saved, ...waiting] };
+      } else delete state.pendingAdds[cls];
+    });
     const effective = Config.getRosterAll().filter(row => !row.hidden).map(row => ({
       ...row, homeroom: audit.overrides[row.tz]?.value?.homeroom || row.homeroom,
       status: audit.overrides[row.tz]?.homeroomStatus || ''
@@ -35,13 +44,69 @@
       m.audit.rev <= CloudSync._engine.main.rev && navigator.onLine !== false && !state.busy;
   }
   function studentRow(row, m) {
-    return `<tr><td>${E(HomeroomAudit.name(row))}</td><td class="tz-col">${E(row.tz)}</td><td>
-      <select data-ha-change="move" data-tz="${E(row.tz)}" aria-label="עבר לכיתה אחרת — ${E(HomeroomAudit.name(row))}" ${canWrite(m) ? '' : 'disabled'}>
-        <option value="">עבר לכיתה אחרת</option>${m.classes.filter(cls => cls !== row.homeroom)
-          .map(cls => `<option value="${E(cls)}">${E(fullLabel(cls))}</option>`).join('')}</select>
-      <button type="button" class="btn btn-ghost btn-sm" data-ha-action="inquiry" data-tz="${E(row.tz)}" ${canWrite(m) ? '' : 'disabled'}>לא אצלי — טעון בירור</button>
-      <button type="button" class="btn btn-ghost btn-sm" data-ha-action="left" data-tz="${E(row.tz)}" ${canWrite(m) ? '' : 'disabled'}>עזב בית ספר</button>
-      </td></tr>`;
+    return `<tr><td>${E(HomeroomAudit.name(row))}</td><td class="tz-col">${E(row.tz)}</td><td><div class="ha-row-actions">
+      <button type="button" class="chip ha-move-trigger" data-ha-action="move-menu" data-tz="${E(row.tz)}" role="combobox"
+        aria-label="עבר לכיתה אחרת — ${E(HomeroomAudit.name(row))}" aria-expanded="false" aria-haspopup="listbox" aria-controls="ha-move-listbox"
+        ${canWrite(m) && m.classes.some(cls => cls !== row.homeroom) ? '' : 'disabled'}>עבר לכיתה אחרת <span aria-hidden="true">⌄</span></button>
+      <button type="button" class="btn btn-ghost btn-sm" data-ha-action="inquiry" data-tz="${E(row.tz)}" ${canWrite(m) ? '' : 'disabled'}>לא אצלי</button>
+      <button type="button" class="btn btn-sm ha-left-school" data-ha-action="left" data-tz="${E(row.tz)}" ${canWrite(m) ? '' : 'disabled'}>עזב בית ספר</button>
+      </div></td></tr>`;
+  }
+  function closeMoveMenu() {
+    const root = document.getElementById('homeroom-audit-root');
+    root?.querySelector('#ha-move-listbox')?.setAttribute('hidden', '');
+    root?.querySelectorAll('.ha-move-trigger').forEach(trigger => {
+      trigger.setAttribute('aria-expanded', 'false');
+      trigger.removeAttribute('aria-activedescendant');
+    });
+    state.move = null;
+  }
+  function moveTrigger(root, tz) {
+    return [...root.querySelectorAll('.ha-move-trigger')].find(trigger => trigger.dataset.tz === tz);
+  }
+  function showMoveMenu(trigger, active = 0) {
+    const m = model(), row = m.effective.find(student => student.tz === trigger.dataset.tz);
+    if (!row || !canWrite(m)) return;
+    const options = m.classes.filter(cls => cls !== row.homeroom);
+    if (!options.length) return;
+    closeMoveMenu();
+    state.move = { tz: row.tz, options, active: active < 0 ? options.length - 1 : active };
+    const menu = document.getElementById('ha-move-listbox');
+    menu.innerHTML = options.map((cls, i) => `<div id="ha-move-option-${i}" role="option" aria-selected="${i === state.move.active}"
+      data-ha-action="move-target" data-tz="${E(row.tz)}" data-class="${E(cls)}" title="${E(fullLabel(cls, ' — '))}">${E(fullLabel(cls, ' — '))}</div>`).join('');
+    menu.hidden = false;
+    const rect = trigger.getBoundingClientRect(), width = Math.min(340, window.innerWidth - 24);
+    const below = window.innerHeight - rect.bottom - 12, above = rect.top - 12;
+    const useBelow = below >= Math.min(240, options.length * 42) || below >= above;
+    const height = Math.min(280, Math.max(60, useBelow ? below : above));
+    menu.style.width = `${width}px`;
+    menu.style.maxHeight = `${height}px`;
+    menu.style.left = `${Math.max(12, Math.min(rect.right - width, window.innerWidth - width - 12))}px`;
+    menu.style.top = useBelow ? `${rect.bottom + 6}px` : 'auto';
+    menu.style.bottom = useBelow ? 'auto' : `${window.innerHeight - rect.top + 6}px`;
+    trigger.setAttribute('aria-expanded', 'true');
+    trigger.focus({ preventScroll: true });
+    setMoveActive(state.move.active);
+  }
+  function setMoveActive(index) {
+    if (!state.move) return;
+    state.move.active = (index + state.move.options.length) % state.move.options.length;
+    const root = document.getElementById('homeroom-audit-root');
+    root.querySelectorAll('#ha-move-listbox [role="option"]').forEach((option, i) =>
+      option.setAttribute('aria-selected', String(i === state.move.active)));
+    const id = `ha-move-option-${state.move.active}`;
+    moveTrigger(root, state.move.tz)?.setAttribute('aria-activedescendant', id);
+    document.getElementById(id).scrollIntoView({ block: 'nearest' });
+  }
+  function selectMove(tz, cls) {
+    const allowed = state.move?.tz === tz && state.move.options.includes(cls) && canWrite(model());
+    closeMoveMenu();
+    if (!allowed) {
+      state.error = 'יש לבדוק את כיתת היעד ואת חיבור הענן מחדש';
+      render(state.app);
+      return;
+    }
+    return perform(() => CloudSync.updateHomeroomOverride(tz, { homeroom: cls }));
   }
   async function perform(operation, needsEdit = true) {
     if (state.busy || (needsEdit && !state.app.requireEdit())) return;
@@ -71,16 +136,29 @@
         state.drafts[state.cls][field] = event.target.value;
       }
     });
-    root.addEventListener('change', event => {
-      const el = event.target;
-      if (el.dataset.haChange !== 'move' || !el.value) return;
-      const target = el.value;
-      perform(() => CloudSync.updateHomeroomOverride(el.dataset.tz, { homeroom: target }));
+    root.addEventListener('keydown', event => {
+      const trigger = event.target.closest('.ha-move-trigger');
+      if (!trigger || trigger.disabled) return;
+      const open = state.move?.tz === trigger.dataset.tz;
+      if (event.key === 'Tab') { closeMoveMenu(); return; }
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', ' ', 'Escape'].includes(event.key)) return;
+      event.preventDefault();
+      if (event.key === 'Escape') return closeMoveMenu();
+      if (!open) return showMoveMenu(trigger, event.key === 'ArrowUp' || event.key === 'End' ? -1 : 0);
+      if (event.key === 'Enter' || event.key === ' ')
+        return selectMove(state.move.tz, state.move.options[state.move.active]);
+      setMoveActive(event.key === 'Home' ? 0 : event.key === 'End' ? state.move.options.length - 1 :
+        state.move.active + (event.key === 'ArrowUp' ? -1 : 1));
     });
     root.addEventListener('click', event => {
       const el = event.target.closest('[data-ha-action]');
       if (!el || el.disabled) return;
       const action = el.dataset.haAction, m = model();
+      if (action === 'move-target') return selectMove(el.dataset.tz, el.dataset.class);
+      if (action === 'move-menu') {
+        if (state.move?.tz === el.dataset.tz) return closeMoveMenu();
+        return showMoveMenu(el);
+      }
       if (action === 'class') { state.cls = el.dataset.cls; state.report = false; state.error = ''; return render(state.app); }
       if (action === 'report') { state.report = !state.report; return render(state.app); }
       if (action === 'csv') return downloadCsv(m.gaps);
@@ -116,6 +194,12 @@
           approvedName: CloudSync._firebase.auth.currentUser?.displayName || CloudSync.identity().email
         }));
       }
+      if (action === 'unapprove') {
+        const cls = state.cls;
+        return perform(() => CloudSync.saveHomeroomSignoff(cls, {
+          status: 'pending', snapshotId: m.audit.snapshotId, expectedRev: m.audit.rev
+        }));
+      }
       const statuses = { inquiry: 'unassigned_inquiry', left: 'left_school', undo: null };
       if (Object.prototype.hasOwnProperty.call(statuses, action))
         return perform(() => CloudSync.updateHomeroomOverride(el.dataset.tz, { homeroomStatus: statuses[action] }));
@@ -132,13 +216,26 @@
         return render(state.app);
       }
       perform(async () => {
-        await CloudSync.saveHomeroomSignoff(cls, { snapshotId, expectedRev, pendingStudent: {
+        const student = {
           id: Util.uid('pending'), name, tz, note: String(draft.note || '').trim(),
           reportedBy: CloudSync.identity().email, reportedAt: Date.now()
-        } });
+        };
+        await CloudSync.saveHomeroomSignoff(cls, { snapshotId, expectedRev, pendingStudent: student });
+        state.pendingAdds[cls] = [...(state.pendingAdds[cls] || []), student];
         delete state.drafts[cls];
+        state.nextNameClass = cls;
       });
     });
+    document.addEventListener('pointerdown', event => {
+      if (state.move && !event.target.closest('.ha-move-trigger, #ha-move-listbox')) closeMoveMenu();
+    });
+    document.addEventListener('focusin', event => {
+      if (state.move && !event.target.closest('.ha-move-trigger, #ha-move-listbox')) closeMoveMenu();
+    });
+    document.addEventListener('scroll', event => {
+      if (state.move && !(event.target.closest && event.target.closest('#ha-move-listbox'))) closeMoveMenu();
+    }, true);
+    window.addEventListener('resize', closeMoveMenu);
   }
   function render(app) {
     state.app = app;
@@ -152,14 +249,15 @@
     const scroll = classChanged ? 0 : root.querySelector('.ha-class-panel')?.scrollTop || 0;
     const stripScroll = root.querySelector('.ha-class-strip')?.scrollLeft || 0;
     const exceptionsOpen = !classChanged && (root.querySelector('#ha-exceptions')?.open || false);
-    const pendingOpen = !classChanged && (root.querySelector('#ha-add')?.open || false);
     const selected = m.effective.filter(row => row.homeroom === state.cls);
     const active = selected.filter(row => !row.status), exceptions = selected.filter(row => row.status);
     const pending = HomeroomAudit.pendingOpen(m.audit.signoffs[state.cls]?.pendingStudents || [], m.rows);
     const draft = state.drafts[state.cls] || {};
     const focused = root.contains(document.activeElement) ? document.activeElement : null;
     const focusField = focused?.dataset.haField;
+    const focusMoveTz = focused?.classList.contains('ha-move-trigger') ? focused.dataset.tz : '';
     const selection = focusField ? [focused.selectionStart, focused.selectionEnd] : null;
+    closeMoveMenu();
     const disabled = canWrite(m) ? '' : 'disabled';
     const canExport = m.audit.ready && CloudSync._ready && !CloudSync._engine.main.dirty &&
       m.audit.rev <= CloudSync._engine.main.rev && m.gaps.length > 0 && !state.busy;
@@ -190,26 +288,40 @@
           '<tr><td colspan="7">אין פערים פתוחים</td></tr>'}</tbody></table></div>` :
         !state.cls ? '<p>יש לקלוט ולסנכרן מצבת משו״ב כדי להתחיל באישור כיתות.</p>' : `
         <div class="ha-heading"><h3 title="${E(fullLabel(state.cls))}">מצבת ${E(fullLabel(state.cls))}</h3><span>• ${active.length} חניכים פעילים • התקבלה החלטה: ${exceptions.length}</span>
-        <button type="button" class="btn btn-primary" data-ha-action="approve" ${disabled}>אישור מצבת הכיתה</button></div>
+        <button type="button" class="btn ${m.approved(state.cls) ? 'btn-ghost ha-unapprove' : 'btn-primary'}"
+          data-ha-action="${m.approved(state.cls) ? 'unapprove' : 'approve'}" ${disabled}>${m.approved(state.cls) ? 'בטל אישור מצבת' : 'אישור מצבת הכיתה'}</button></div>
         <div class="ha-table-wrap"><table class="ha-roster-table"><thead><tr><th>שם מלא</th><th>ת״ז</th><th>פעולות מחנך</th></tr></thead>
         <tbody>${active.map(row => studentRow(row, m)).join('') || '<tr><td colspan="3">אין חניכים פעילים בכיתה</td></tr>'}</tbody></table></div>
-        <details id="ha-add" ${pendingOpen ? 'open' : ''}><summary>+ הוסף חניך חסר (טרם נקלט במשו״ב)</summary>
+        <section class="ha-add" aria-labelledby="ha-add-title"><h4 id="ha-add-title">הוסף חניך חסר</h4>
         <form id="ha-pending-form" class="ha-form">
           <label>שם מלא<input data-ha-field="name" value="${E(draft.name || '')}" maxlength="150" required ${disabled}></label>
           <label>ת״ז (אופציונלית)<input data-ha-field="tz" value="${E(draft.tz || '')}" maxlength="30" ${disabled}></label>
-          <label>הערה<input data-ha-field="note" value="${E(draft.note || '')}" maxlength="200" ${disabled}></label>
-          <button type="submit" class="btn btn-primary btn-sm" ${disabled}>שמירת חניך חסר</button>
-        </form></details>
+          <label>הערה קצרה<input data-ha-field="note" value="${E(draft.note || '')}" maxlength="200" ${disabled}></label>
+          <button type="submit" class="btn btn-primary btn-sm" ${disabled}>הוסף לכיתה</button>
+        </form></section>
         ${pending.length ? `<ul class="ha-pending">${pending.map(student => `<li>${E(student.name)} <span class="ha-status">טרם נקלט במשו״ב</span> ${E(student.note || '')}</li>`).join('')}</ul>` : ''}
         <details id="ha-exceptions" ${exceptionsOpen ? 'open' : ''}><summary>התקבלה החלטה (${exceptions.length})</summary>
           <ul>${exceptions.map(row => `<li>${E(HomeroomAudit.name(row))} <span class="tz-col">${E(row.tz)}</span>
           <span class="ha-status">${row.status === 'left_school' ? 'עזב בית ספר' : 'לא אצלי — טעון בירור'}</span>
-          <button type="button" class="btn btn-ghost btn-sm" data-ha-action="undo" data-tz="${E(row.tz)}" ${disabled}>ביטול שינוי</button></li>`).join('')}</ul></details>`}</div>`;
+          <button type="button" class="btn btn-ghost btn-sm" data-ha-action="undo" data-tz="${E(row.tz)}" ${disabled}>ביטול שינוי</button></li>`).join('')}</ul></details>`}</div>
+      <div id="ha-move-listbox" class="ha-move-menu" role="listbox" aria-label="כיתת יעד" hidden></div>`;
     root.querySelector('.ha-class-panel').scrollTop = scroll;
     root.querySelector('.ha-class-strip').scrollLeft = stripScroll;
-    if (focusField && !state.busy) {
+    if (state.nextNameClass && !state.busy) {
+      const cls = state.nextNameClass;
+      if (cls === state.cls && app.state.tab === 'groups' && !state.report) {
+        const field = root.querySelector('[data-ha-field="name"]');
+        if (field && !field.disabled) {
+          state.nextNameClass = '';
+          field.focus({ preventScroll: true });
+        }
+      } else state.nextNameClass = '';
+    } else if (focusField && !state.busy) {
       const field = root.querySelector(`[data-ha-field="${focusField}"]`);
       if (field && !field.disabled) { field.focus({ preventScroll: true }); field.setSelectionRange(...selection); }
+    } else if (focusMoveTz && !state.busy) {
+      const trigger = moveTrigger(root, focusMoveTz);
+      if (trigger && !trigger.disabled) trigger.focus({ preventScroll: true });
     }
   }
   window.addEventListener('sd:homeroom-audit', () => { if (state.app) render(state.app); });
@@ -217,7 +329,8 @@
   window.addEventListener('sd:config-changed', () => { if (state.app) render(state.app); });
   window.addEventListener('sd:roster-changed', () => { if (state.app) render(state.app); });
   window.addEventListener('sd:cloud-signedout', () => {
-    state.drafts = {}; state.sheetUrl = ''; state.error = '';
+    closeMoveMenu();
+    state.drafts = {}; state.pendingAdds = {}; state.nextNameClass = ''; state.sheetUrl = ''; state.error = '';
     if (state.app) render(state.app);
   });
   window.HomeroomAuditView = { render };

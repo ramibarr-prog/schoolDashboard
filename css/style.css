@@ -1,11 +1,17 @@
-.ha-root { display: grid; gap: .7rem; color: #355747; }
+.ha-root { --accent: var(--forest, #355747); display: grid; gap: .7rem; color: #355747; }
 .ha-root.hidden { display: none; }
+#panel-groups.is-homeroom-audit [data-scope-controls],
+#panel-groups.is-homeroom-audit [data-groups-only],
+#panel-groups.is-homeroom-audit #gctl-explorer { display: none; }
 .ha-subnav, .ha-actions, .ha-heading, .ha-progress { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
 .ha-subnav { padding-block: .5rem; }
 .ha-subnav [aria-pressed="true"] { background: #dce9dc; color: #355747; }
 .ha-progress { padding: .9rem; border-radius: 1rem; background: #f2f5ed; }
 .ha-progress span, .ha-heading span { font-variant-numeric: tabular-nums; }
-.ha-progress progress { flex: 1; min-width: 8rem; height: .6rem; accent-color: #83ad8b; }
+.ha-progress progress { flex: 1; min-width: 8rem; height: .6rem; appearance: none; border: 0; border-radius: 999px; overflow: hidden; background: #ecefe9; color: var(--accent); accent-color: var(--accent); }
+.ha-progress progress::-webkit-progress-bar { background: #ecefe9; }
+.ha-progress progress::-webkit-progress-value { background: var(--accent); }
+.ha-progress progress::-moz-progress-bar { background: var(--accent); }
 .ha-class-strip { display: flex; flex-wrap: nowrap; gap: .5rem; overflow-x: auto; padding: .25rem; }
 .ha-class { flex: 0 0 12rem; min-width: 0; display: grid; grid-template-rows: auto 1.2em auto; gap: .2rem; min-height: 5.5rem; padding: .6rem .8rem; border: 0; border-radius: 1rem; text-align: right; color: #355747; }
 .ha-class strong, .ha-class-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -27,12 +33,27 @@
 .ha-roster-table th:nth-child(1) { width: 25%; }
 .ha-roster-table th:nth-child(2) { width: 20%; }
 .ha-roster-table th:nth-child(3) { width: 55%; }
-.ha-table-wrap select { max-width: 100%; font-size: .8rem; }
+.ha-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.ha-move-trigger { min-height: 2rem; padding: .3rem .75rem; font-size: .8rem; white-space: nowrap; }
+.ha-move-trigger span { color: #75977d; margin-inline-start: .25rem; }
+.ha-move-trigger[aria-expanded="true"] { background: #f3f7f2; border-color: #75977d; }
+.ha-move-trigger:disabled { opacity: .55; cursor: not-allowed; }
+.ha-move-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ha-move-menu { position: fixed; z-index: 90; overflow-y: auto; overscroll-behavior: contain; padding: .35rem; border: 1px solid #e6ece6; border-radius: 1rem; background: #fff; color: #355747; box-shadow: 0 8px 28px rgba(53, 87, 71, .14); font-size: .82rem; text-align: right; }
+.ha-move-menu[hidden] { display: none; }
+.ha-move-menu [role="option"] { padding: .65rem .75rem; border-radius: .7rem; cursor: pointer; overflow-wrap: anywhere; }
+.ha-move-menu [role="option"]:hover, .ha-move-menu [aria-selected="true"] { background: #ebf2ec; }
+.ha-left-school { color: #8b1e24; background: #fdecec; border: 1px solid #f5c2c7; }
+.ha-left-school:hover:not(:disabled) { background: #fbdfe2; border-color: #efafb6; }
+.ha-root .ha-unapprove { background: transparent; border-color: #d3dfd4; }
 .ha-class-panel summary { cursor: pointer; padding-block: .7rem; font-size: .85rem; }
 .ha-class-panel li { padding-block: .5rem; }
 .ha-status { display: inline-block; padding: .2rem .5rem; border-radius: 999px; background: #f1eee5; font-size: .75rem; }
 .ha-form { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; padding-block: .7rem; }
-.ha-form label { display: grid; gap: .3rem; font-size: .8rem; }
+.ha-add { margin-top: .9rem; padding: .8rem; border-radius: .9rem; background: #f4f7ef; }
+.ha-add h4 { font-size: .9rem; font-weight: 600; }
+.ha-form label { display: grid; flex: 1 1 9rem; min-width: 0; gap: .3rem; font-size: .8rem; }
+.ha-form input { min-width: 0; width: 100%; padding: .45rem .65rem; border: 1px solid #d5dfd4; border-radius: .7rem; background: #fff; }
 .ha-muted, .ha-pending { font-size: .8rem; color: #68796f; }
 .accom-page { display: grid; gap: 1rem; color: #355747; }
 .accom-page h2 { font-size: 1.4rem; font-weight: 700; }

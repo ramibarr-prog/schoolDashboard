@@ -24,6 +24,7 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
 <script src="../js/syncMerge.js"></script>
 <script src="../js/tracking.js"></script>
 <script src="../js/storage.js"></script>
+<script src="../js/views/homeroomAuditView.js"></script>
 <script>
 (async () => {
   const output = document.getElementById('results'), passed = [];
@@ -217,6 +218,12 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         Number.isFinite(signoff.approvedAt) && signoff.snapshotId === snapshotId && signoff.pendingStudents.length === 1,
         'Approval replaced pending students or omitted approval metadata');
       assert(observed.some(docs => docs.some(doc => doc.status === 'approved')), 'Other teacher did not receive approval');
+      await b.updateSignoff('י1', { status: 'pending', snapshotId }, 'teacher@example.test');
+      await Promise.resolve();
+      assert(store.docs.get('homeroomSignoffs/י1').status === 'pending' &&
+        store.docs.get('homeroomSignoffs/י1').pendingStudents.length === 1 &&
+        observed.some(docs => docs.some(doc => doc.status === 'pending')),
+        'Cancellation lost pending students or did not update listeners');
       unsubscribe();
       const remote = await a.readStream();
       await a.writeStream({ ...remote.payload, classNicknames: { 'י1': 'Class' } }, remote.rev, 'admin@example.test');
@@ -227,6 +234,71 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
       try { await b.updateSignoff('י1', { status: 'approved', snapshotId }, 'teacher@example.test'); }
       catch (error) { stale = error; }
       assert(stale && store.docs.get('snapshots/meta').rosterSnapshotId !== snapshotId, 'Stale approval was accepted');
+    });
+    await run('Homeroom audit supports cancellation, canonical combo targets and continuous inline entry', async () => {
+      const savedCloud = Object.fromEntries(['homeroomAudit', '_ready', '_engine', 'configured', 'identity',
+        'saveHomeroomSignoff', 'updateHomeroomOverride'].map(key => [key, CloudSync[key]]));
+      const savedConfig = { getRosterEntry: Config.getRosterEntry, getRosterAll: Config.getRosterAll };
+      const rows = [
+        { tz: '000000123', firstName: 'One', grade: 'י', homeroom: 'י1', className: '' },
+        { tz: '000000456', firstName: 'Two', grade: 'י', homeroom: 'י2', className: 'מרחב י' }
+      ];
+      const root = document.createElement('div'); root.id = 'homeroom-audit-root'; document.body.appendChild(root);
+      const calls = [], moves = [];
+      const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+      try {
+        Config.getRosterEntry = () => ({ data: rows });
+        Config.getRosterAll = () => rows;
+        CloudSync._ready = true;
+        CloudSync._engine = { main: { rev: 1, dirty: false } };
+        CloudSync.configured = () => true;
+        CloudSync.identity = () => ({ email: 'teacher@example.test' });
+        CloudSync.homeroomAudit = { ready: true, rev: 1, snapshotId: 'roster', overrides: {}, signoffs: {
+          'י1': { status: 'approved', snapshotId: 'roster', approvedBy: 'teacher@example.test', approvedAt: 1, pendingStudents: [] }
+        } };
+        CloudSync.saveHomeroomSignoff = async (cls, payload) => {
+          calls.push({ cls, payload });
+          const old = CloudSync.homeroomAudit.signoffs[cls] || {};
+          CloudSync.homeroomAudit.signoffs[cls] = { ...old, ...payload,
+            ...(payload.pendingStudent ? { status: 'pending',
+              pendingStudents: [...(old.pendingStudents || []), payload.pendingStudent] } : {}) };
+        };
+        CloudSync.updateHomeroomOverride = async (tz, patch) => { moves.push({ tz, patch }); };
+        const app = { state: { tab: 'groups', groupsViewMode: 'audit' }, requireEdit: () => true, toast: () => {} };
+        HomeroomAuditView.render(app);
+        assert(root.querySelector('[data-ha-action="unapprove"]'), 'Approved roster has no cancellation action');
+        root.querySelector('[data-ha-action="unapprove"]').click(); await flush();
+        assert(calls[0].cls === 'י1' && calls[0].payload.status === 'pending' &&
+          root.querySelector('[data-ha-action="approve"]'), 'Cancel did not restore approval action');
+        assert(!root.querySelector('select') && !root.querySelector('#ha-add'), 'Native select or closed add accordion remains');
+        root.querySelector('.ha-move-trigger').click();
+        const option = root.querySelector('#ha-move-listbox [data-class="י2"]');
+        assert(option && option.textContent.includes('מרחב י'), 'Combo omits full class name');
+        option.click(); await flush();
+        assert(moves[0].tz === '000000123' && moves[0].patch.homeroom === 'י2', 'Combo did not write canonical target');
+        for (const name of ['Missing One', 'Missing Two']) {
+          const input = root.querySelector('[data-ha-field="name"]');
+          input.value = name; input.dispatchEvent(new Event('input', { bubbles: true }));
+          root.querySelector('#ha-pending-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+          await flush();
+          assert(root.querySelector('[data-ha-field="name"]').value === '' &&
+            document.activeElement === root.querySelector('[data-ha-field="name"]'), 'Inline entry did not reset and refocus');
+        }
+        assert(root.querySelectorAll('.ha-pending li').length === 2 &&
+          calls.slice(1).every(call => call.cls === 'י1'), 'Consecutive additions were lost or saved under display labels');
+        CloudSync.saveHomeroomSignoff = async () => { throw new Error('save failed'); };
+        const failedInput = root.querySelector('[data-ha-field="name"]');
+        failedInput.value = 'Failed Student'; failedInput.dispatchEvent(new Event('input', { bubbles: true }));
+        root.querySelector('#ha-pending-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await flush();
+        assert(root.querySelector('[data-ha-field="name"]').value === 'Failed Student' &&
+          root.querySelectorAll('.ha-pending li').length === 2 && root.querySelector('.ha-notice').textContent.includes('save failed'),
+          'Failed addition cleared the draft, added an unsaved student or hid the error');
+      } finally {
+        Object.assign(CloudSync, savedCloud);
+        Object.assign(Config, savedConfig);
+        root.remove();
+      }
     });
     await run('Two teachers approve different homerooms concurrently without overwriting pending lists', async () => {
       const store = new FakeFirebaseStore(), a = new FirebaseTransport(store.adapter()),
