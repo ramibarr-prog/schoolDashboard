@@ -394,6 +394,10 @@ class FirebaseTransport {
         String(payload.pendingStudent.note || '').length > 200 ||
         (payload.pendingStudent.tz && !Util.normId(payload.pendingStudent.tz))))
       throw new Error('פרטי החניך החסר אינם תקינים');
+    const removePendingId = payload.removePendingStudentId;
+    if (removePendingId !== undefined && (typeof removePendingId !== 'string' ||
+        !removePendingId.trim() || removePendingId.trim() !== removePendingId || removePendingId.length > 150))
+      throw new Error('מזהה החניך החסר אינו תקין');
     const decision = payload.decision;
     if (decision && (Util.normId(decision.studentId) !== decision.studentId ||
         !/^[A-Z0-9]+$/.test(decision.studentId) ||
@@ -410,7 +414,7 @@ class FirebaseTransport {
       if (!meta.exists) throw new Error('יש לסנכרן מצבת לפני אישור כיתה');
       const old = doc.exists ? doc.data() : {};
       const snapshotId = meta.data().rosterSnapshotId || meta.data().snapshotId;
-      if ((payload.status === 'approved' || payload.pendingStudent || decision) && payload.snapshotId !== snapshotId)
+      if ((payload.status === 'approved' || payload.pendingStudent || removePendingId !== undefined || decision) && payload.snapshotId !== snapshotId)
         throw new Error('מצבת המשו״ב השתנתה. יש לבדוק את הכיתה מחדש');
       if (payload.expectedRev !== undefined && payload.expectedRev !== meta.data().rev)
         throw new Error('שיוכי המצבת השתנו. יש לבדוק את הכיתה מחדש');
@@ -424,6 +428,7 @@ class FirebaseTransport {
       delete next.expectedRev;
       delete next.expectedDecisionRev;
       delete next.decision;
+      delete next.removePendingStudentId;
       if (decision) {
         next.decisions = { ...(old.decisions || {}) };
         if (decision.action === null) delete next.decisions[decision.studentId];
@@ -442,12 +447,19 @@ class FirebaseTransport {
         delete next.pendingStudent;
         next.status = 'pending';
       }
-      if (decision || payload.pendingStudent) next.decisionRev = (old.decisionRev || 0) + 1;
+      if (removePendingId !== undefined) {
+        if (!(old.pendingStudents || []).some(student => student.id === removePendingId))
+          throw new Error('החניך החסר כבר הוסר או שהדיווח השתנה. יש לרענן את הכיתה.');
+        next.pendingStudents = (next.pendingStudents || []).filter(student => student.id !== removePendingId);
+        next.status = 'pending';
+      }
+      if (decision || payload.pendingStudent || removePendingId !== undefined) next.decisionRev = (old.decisionRev || 0) + 1;
       if (payload.status === 'approved') {
         next.approvedBy = email;
         next.approvedAt = Date.now();
       }
       tx.set(ref, next);
+      return next;
     });
   }
   async request(body, email, displayName = '') {

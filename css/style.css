@@ -10,7 +10,6 @@
 .ha-btn-primary { background: #355747; color: #fff; border-color: #355747; }
 .ha-btn-primary:hover:not(:disabled) { background: #294737; }
 .ha-btn-secondary { background: transparent; }
-.ha-tz { direction: ltr; unicode-bidi: isolate; font-variant-numeric: tabular-nums; font-family: monospace; }
 .ha-subnav, .ha-actions, .ha-heading, .ha-progress { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
 .ha-subnav { padding-block: .5rem; }
 .ha-subnav [aria-pressed="true"] { background: #dce9dc; color: #355747; }
@@ -38,12 +37,9 @@
 .ha-table-wrap { overflow-x: auto; margin-block: .7rem; }
 .ha-table-wrap table { width: 100%; table-layout: fixed; font-size: .82rem; }
 .ha-table-wrap th, .ha-table-wrap td { padding: .6rem; text-align: right; overflow-wrap: anywhere; }
-.ha-roster-table th:nth-child(1) { width: 25%; }
-.ha-roster-table th:nth-child(2) { width: 20%; }
-.ha-roster-table th:nth-child(3) { width: 55%; }
+.ha-roster-table th:nth-child(1) { width: 35%; }
+.ha-roster-table th:nth-child(2) { width: 65%; }
 .ha-truth-title { margin-block: .7rem; font-size: 1rem; font-weight: 700; }
-.ha-truth-summary { display: flex; flex-wrap: wrap; gap: .5rem 1rem; padding: .8rem; border: 1px solid #d5dfd4; border-radius: .7rem; background: #f4f7ef; font-size: .82rem; }
-.ha-truth-summary strong { font-variant-numeric: tabular-nums; }
 .ha-truth-table { min-width: 36rem; }
 .ha-truth-table th, .ha-truth-table td { border-bottom: 1px solid #e6ece6; }
 .ha-truth-matched { color: #296342; }

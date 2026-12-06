@@ -237,6 +237,36 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
       catch (error) { stale = error; }
       assert(stale && store.docs.get('snapshots/meta').rosterSnapshotId !== snapshotId, 'Stale approval was accepted');
     });
+    await run('Removing a missing student preserves concurrent additions, decisions and management overrides', async () => {
+      const store = new FakeFirebaseStore(), a = new FirebaseTransport(store.adapter()),
+        b = new FirebaseTransport(store.adapter('teacher@example.test'));
+      await a.writeStream({ app: 'schoolDashboard', rosterData: { data: [
+        { tz: '000000123', firstName: 'Present', grade: 'י', homeroom: 'י1' }
+      ], uploadedAt: 1 }, rosterOverrides: { '000000123': { homeroom: 'י2' } } }, 0, 'admin@example.test');
+      const snapshotId = store.docs.get('snapshots/meta').rosterSnapshotId;
+      for (const id of ['a', 'b']) await a.updateSignoff('י1', {
+        snapshotId, pendingStudent: { id, name: id }
+      }, 'admin@example.test');
+      await a.updateSignoff('י1', { snapshotId, decision: {
+        studentId: '000000123', action: 'unassigned_inquiry'
+      } }, 'admin@example.test');
+      await a.updateSignoff('י1', { snapshotId, status: 'approved' }, 'admin@example.test');
+      const before = clone(store.docs.get('homeroomSignoffs/י1'));
+      const meta = clone(store.docs.get('snapshots/meta'));
+      const overrides = clone([...store.docs].filter(([path]) => path.startsWith('overrides/')));
+      const [removed] = await Promise.all([
+        a.updateSignoff('י1', { snapshotId, removePendingStudentId: 'a' }, 'admin@example.test'),
+        b.updateSignoff('י1', { snapshotId, pendingStudent: { id: 'c', name: 'c' } }, 'teacher@example.test')
+      ]);
+      const after = store.docs.get('homeroomSignoffs/י1');
+      same(after.pendingStudents.map(student => student.id).sort(), ['b', 'c'], 'Removal lost another pending student');
+      same(after.decisions, before.decisions, 'Removal changed another student decision');
+      assert(after.status === 'pending' && after.decisionRev === before.decisionRev + 2 &&
+        removed.decisionRev === before.decisionRev + 1 && !('removePendingStudentId' in after),
+        'Removal did not invalidate approval, return its revision or clean up the command field');
+      same(store.docs.get('snapshots/meta'), meta, 'Audit removal changed the roster snapshot');
+      same([...store.docs].filter(([path]) => path.startsWith('overrides/')), overrides, 'Audit removal changed management overrides');
+    });
     await run('Secretary report resolves class names, decision outcomes and original reporter names', async () => {
       const previous = Config.data.classNicknames;
       const previousRoster = Config.getRosterEntry;
@@ -281,6 +311,7 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
       ];
       const root = document.createElement('div'); root.id = 'homeroom-audit-root'; document.body.appendChild(root);
       const calls = [];
+      let deferRemoval = false, delayedSignoff;
       const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
       try {
         Config.getRosterEntry = () => ({ data: rows });
@@ -295,12 +326,22 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         CloudSync.saveHomeroomSignoff = async (cls, payload) => {
           calls.push({ cls, payload });
           const old = CloudSync.homeroomAudit.signoffs[cls] || {};
-          CloudSync.homeroomAudit.signoffs[cls] = { ...old, ...payload,
-            ...(payload.decision ? { status: 'pending', decisions: {
-              ...(old.decisions || {}), [payload.decision.studentId]: payload.decision
-            } } : {}),
+          const decisions = { ...(old.decisions || {}) };
+          if (payload.decision) {
+            if (payload.decision.action === null) delete decisions[payload.decision.studentId];
+            else decisions[payload.decision.studentId] = payload.decision;
+          }
+          const next = { ...old, ...payload,
+            ...(payload.decision ? { status: 'pending', decisions } : {}),
             ...(payload.pendingStudent ? { status: 'pending',
-              pendingStudents: [...(old.pendingStudents || []), payload.pendingStudent] } : {}) };
+              pendingStudents: [...(old.pendingStudents || []), payload.pendingStudent] } : {}),
+            ...(payload.removePendingStudentId ? { status: 'pending',
+              pendingStudents: (old.pendingStudents || []).filter(student => student.id !== payload.removePendingStudentId) } : {}),
+            decisionRev: (old.decisionRev || 0) +
+              (payload.decision || payload.pendingStudent || payload.removePendingStudentId ? 1 : 0) };
+          if (deferRemoval && payload.removePendingStudentId) delayedSignoff = next;
+          else CloudSync.homeroomAudit.signoffs[cls] = next;
+          return next;
         };
         const app = { state: { tab: 'groups', groupsViewMode: 'audit' }, requireEdit: () => true, toast: () => {} };
         HomeroomAuditView.render(app);
@@ -331,10 +372,14 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
             document.activeElement === root.querySelector('[data-ha-field="name"]'), 'Inline entry did not reset and refocus');
         }
         assert(root.querySelectorAll('.ha-pending li').length === 2 &&
+          root.querySelectorAll('#ha-exceptions .ha-pending li').length === 2 &&
+          root.querySelector('#ha-exceptions summary').textContent === 'התקבלה החלטה (3)' &&
+          root.querySelector('.ha-class-panel').textContent.includes('התקבלה החלטה: 3') &&
+          root.querySelectorAll('.ha-roster-table thead th').length === 2 && !root.querySelector('.ha-tz') &&
           calls.slice(1).every(call => call.cls === 'י1'), 'Consecutive additions were lost or saved under display labels');
         root.querySelector('[data-ha-action="truth"]').click();
-        assert(root.querySelector('.ha-truth-summary').textContent.includes('חניכים בפועל בכיתה 2') &&
-          root.querySelector('.ha-truth-summary').textContent.includes('חריגים שדווחו 3') &&
+        assert(!root.querySelector('.ha-truth-summary') &&
+          root.querySelectorAll('.ha-truth-table thead th').length === 3 && !root.querySelector('.ha-tz') &&
           root.querySelectorAll('.ha-truth-table tbody tr').length === 3 &&
           !root.querySelector('.ha-truth-table button') &&
           root.querySelector('.ha-truth-table').textContent.includes('עבר לכיתה') &&
@@ -344,6 +389,8 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         root.querySelector('[data-ha-action="report"]').click();
         const screenRows = [...root.querySelectorAll('.ha-table-wrap tbody tr')].map(row =>
           [...row.querySelectorAll('td')].map(cell => cell.textContent));
+        assert(screenRows.length === 3 && screenRows.every(row => row.length === 7) &&
+          root.querySelector('thead').textContent.includes('ת״ז'), 'Secretary report lost its ID column or pending students');
         let sheetRows, excelRows, csvBlob;
         CloudSync.exportHomeroomAuditToSheet = async (headers, rows) => {
           sheetRows = clone(rows); return 'https://docs.google.com/spreadsheets/d/test/edit';
@@ -363,6 +410,29 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         root.querySelector('[data-ha-action="report"]').click();
         assert(root.querySelector('.ha-truth-table'), 'Returning from report lost the selected class view');
         root.querySelector('[data-ha-action="work"]').click();
+        deferRemoval = true;
+        root.querySelector('.ha-pending [data-ha-action="undo-pending"]').click(); await flush();
+        assert(calls[calls.length - 1].payload.removePendingStudentId &&
+          root.querySelectorAll('.ha-pending li').length === 1 &&
+          root.querySelector('#ha-exceptions summary').textContent === 'התקבלה החלטה (2)' &&
+          CloudSync.homeroomAudit.signoffs['י1'].pendingStudents.length === 2,
+          'Confirmed removal waited for the listener or did not update the decision count');
+        root.querySelector('[data-ha-action="report"]').click();
+        assert(root.querySelectorAll('tbody tr').length === 2 && !root.querySelector('tbody').textContent.includes('Missing One'),
+          'Cancelled pending student remained in the secretary report');
+        CloudSync.homeroomAudit.signoffs['י1'] = delayedSignoff;
+        deferRemoval = false;
+        root.querySelector('[data-ha-action="report"]').click();
+        root.querySelector('#ha-exceptions [data-ha-action="undo"]').click(); await flush();
+        assert(root.querySelector('#ha-exceptions summary').textContent === 'התקבלה החלטה (1)' &&
+          root.querySelectorAll('.ha-roster-table tbody [data-ha-action="inquiry"]').length === 1,
+          'Undo did not restore the raw-roster student or update the decision count');
+        root.querySelector('[data-ha-action="truth"]').click();
+        assert(root.querySelectorAll('.ha-truth-table tbody tr').length === 2 &&
+          root.querySelectorAll('.ha-truth-matched').length === 1 &&
+          !root.querySelector('.ha-truth-table').textContent.includes('Missing One'),
+          'Truth view did not reflect both kinds of cancellation');
+        root.querySelector('[data-ha-action="work"]').click();
         root.querySelector('[data-ha-action="approve"]').click(); await flush();
         assert(calls[calls.length - 1].payload.status === 'approved' && root.querySelector('.ha-truth-table'),
           'Approving the class did not open the truth view');
@@ -375,7 +445,7 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         root.querySelector('#ha-pending-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
         await flush();
         assert(root.querySelector('[data-ha-field="name"]').value === 'Failed Student' &&
-          root.querySelectorAll('.ha-pending li').length === 2 && root.querySelector('.ha-notice').textContent.includes('save failed'),
+          root.querySelectorAll('.ha-pending li').length === 1 && root.querySelector('.ha-notice').textContent.includes('save failed'),
           'Failed addition cleared the draft, added an unsaved student or hid the error');
       } finally {
         Object.assign(CloudSync, savedCloud);
@@ -410,14 +480,14 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         const app = { state: { tab: 'groups', groupsViewMode: 'audit' }, requireEdit: () => true, toast: () => {} };
         HomeroomAuditView.render(app);
         root.querySelector('[data-ha-action="truth"]').click();
-        const summary = root.querySelector('.ha-truth-summary').textContent;
-        assert(summary.includes('חניכים בפועל בכיתה 3') && summary.includes('מאושרים בכיתה 1') &&
-          summary.includes('חריגים שדווחו 5') && summary.includes('תואמים למשו״ב 1') &&
-          summary.includes('ממתינים לעדכון במשו״ב 5'), 'Truth summary counts are incorrect');
+        assert(!root.querySelector('.ha-truth-summary') &&
+          !root.querySelector('.ha-class-panel').textContent.includes('הספירה בפועל'),
+          'Truth view still contains the removed count strip or explanation');
         const list = root.querySelector('.ha-truth-table');
         assert(list.querySelectorAll('tbody tr').length === 6 && !list.querySelector('button') &&
-          ['מאושר בכיתה', 'עבר לכיתה', 'לא אצלי', 'עזב בית ספר', 'חניך חסר', '000000106', 'לא נמסרה']
+          ['מאושר בכיתה', 'עבר לכיתה', 'לא אצלי', 'עזב בית ספר', 'חניך חסר']
             .every(text => list.textContent.includes(text)) &&
+          !/000000\d+|לא נמסרה|ת״ז/.test(list.textContent) &&
           list.querySelectorAll('.ha-truth-matched').length === 1 &&
           list.querySelectorAll('.ha-truth-waiting').length === 5, 'Truth rows or indicators are incorrect');
         rows[1].homeroom = 'י2';
