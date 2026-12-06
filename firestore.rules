@@ -29,8 +29,16 @@ service cloud.firestore {
           && request.resource.data.get('active', true) == true));
       allow delete: if admin() && userEmail != email();
     }
+    match /config/rules {
+      allow read: if allowed();
+      allow create: if allowed()
+        && (!request.resource.data.keys().hasAny(['accommodationsSheetId']) || admin());
+      allow update: if allowed()
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['accommodationsSheetId']) || admin());
+      allow delete: if admin();
+    }
     match /config/{doc} {
-      allow read, write: if allowed();
+      allow read, write: if doc != 'rules' && allowed();
     }
     match /snapshots/{doc} {
       allow read, write: if allowed();

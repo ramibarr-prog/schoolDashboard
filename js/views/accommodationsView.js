@@ -28,8 +28,8 @@
     const s = Accommodations.state;
     if (s.error) return `<p class="accom-status" role="status">${E(s.error)} <button type="button" class="btn btn-ghost btn-sm" data-act="accomRefresh">נסה שוב</button></p>`;
     if (s.loading) return '<p class="accom-status" role="status">טוען התאמות...</p>';
-    if (!s.configured) return '<p class="accom-status">גיליון ההתאמות טרם הוגדר או טרם נטען.</p>';
-    return `<p class="accom-status">עדכון הגיליון: ${E(date(s.updatedAt))}</p>`;
+    if (!s.configured) return '<p class="accom-status">גיליון ההתאמות טרם הוגדר או טרם נטען. <button type="button" class="btn btn-ghost btn-sm" data-act="accomRefresh">טעינת התאמות</button></p>';
+    return `<p class="accom-status">עדכון הגיליון: ${E(date(s.updatedAt))} <button type="button" class="btn btn-ghost btn-sm" data-act="accomRefresh">רענון התאמות</button></p>`;
   };
   const schoolGroups = () => [...Store.groups.values()].filter(g => g.inFile && g.subject);
   const reportSubject = app => {

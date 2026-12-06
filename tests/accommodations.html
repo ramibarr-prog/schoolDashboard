@@ -236,11 +236,12 @@ function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numer
     const result = { configured: true, updatedAt: '2026-01-02T00:00:00Z', rows };
     const api = Object.assign(Object.create(CloudSync), {
       _queue: Promise.resolve(), _settingsRevision: 1, identity: () => identity,
-      _post: async () => ({ ...result, rows: [{ ...rows[0], clinical: marker }] })
+      getAccommodationsSheetId: async () => 'sheet-id',
+      _sheetsRequest: async () => ({ values: [['source', marker, 'subject', 'accommodation', marker, 'name', '123']] })
     });
     const response = await api.fetchAccommodations();
     assert(!JSON.stringify(response).includes(marker), 'Unexpected server fields reached the accommodations model');
-    api._post = async () => ({ configured: false, updatedAt: null, rows: [rows[0]] });
+    api._sheetsRequest = async () => ({ values: 'invalid' });
     let invalidRejected = false;
     try { await api.fetchAccommodations(); } catch (e) { invalidRejected = e.message.includes('לא תקינים'); }
     assert(invalidRejected, 'Invalid unconfigured response was accepted');

@@ -13,13 +13,17 @@ Object.defineProperty(window, 'localStorage', { value: {
   get length() { return testStorage.size; }
 } });
 Object.defineProperty(window, 'indexedDB', { value: undefined });
-window.fetch = () => { throw new Error('Outbound network blocked'); };
+</script>
+<script src="sync-fakes.js"></script>
+<script>
+window.__FIREBASE_ADAPTER__ = new FakeFirebaseStore().adapter();
+const fakeSheets = new FakeSheets();
+window.fetch = (url, options) => fakeSheets.fetch(url, options);
 </script>
 <script src="../js/config.js"></script>
 <script src="../js/syncMerge.js"></script>
 <script src="../js/tracking.js"></script>
 <script src="../js/storage.js"></script>
-<script src="sync-fakes.js"></script>
 <script>
 (async () => {
   const output = document.getElementById('results'), passed = [];
@@ -173,78 +177,26 @@ window.fetch = () => { throw new Error('Outbound network blocked'); };
       same(a.state.tracking, b.state.tracking, 'Second tab did not update');
       tx.close(); rx.close();
     });
-    await run('CloudSync tabs share storage without marking the receiving tab dirty', async () => {
-      const server = new FakeServer(Date.now()), values = new Map(), frames = [], channel = 'tab-fixture-' + crypto.randomUUID();
-      window.tabFixtureStorage = child => ({
-        get length() { return values.size; }, key: i => [...values.keys()][i] ?? null,
-        getItem: key => values.has(key) ? values.get(key) : null,
-        removeItem: key => values.delete(key),
-        setItem: (key, value) => {
-          value = String(value); const previous = values.get(key);
-          values.set(String(key), value);
-          if (previous !== value) for (const frame of frames) {
-            const other = frame.contentWindow;
-            if (other !== child) other.dispatchEvent(new other.StorageEvent('storage', { key: String(key), newValue: value }));
-          }
-        }
-      });
-      window.tabFixtureChannel = channel;
-      try {
-        const source = `<!doctype html><meta charset="utf-8"><script>
-          Object.defineProperty(window, 'localStorage', { value: parent.tabFixtureStorage(window) });
-          Object.defineProperty(window, 'indexedDB', { value: undefined });
-          const NativeChannel = BroadcastChannel;
-          window.BroadcastChannel = class extends NativeChannel { constructor() { super(parent.tabFixtureChannel); } };
-        <\/script><script src="../js/config.js"><\/script><script src="../js/syncMerge.js"><\/script>
-        <script src="../js/tracking.js"><\/script><script src="../js/storage.js"><\/script>`;
-        for (let i = 0; i < 2; i++) {
-          const frame = document.createElement('iframe'); frame.hidden = true;
-          const loaded = new Promise((resolve, reject) => {
-            frame.onload = resolve; frame.onerror = () => reject(new Error('Tab fixture failed'));
-          });
-          frame.srcdoc = source; frames.push(frame); document.body.appendChild(frame); await loaded;
-        }
-        const tabs = frames.map(frame => frame.contentWindow);
-        const clouds = tabs.map(tab => tab.eval('CloudSync'));
-        const trackers = tabs.map(tab => tab.eval('Tracking'));
-        for (let i = 0; i < 2; i++) {
-          await tabs[i].eval('Config.ready');
-          tabs[i].eval('Config.requireEdit = () => null');
-          clouds[i]._set('url', 'https://test.invalid/exec');
-          clouds[i]._identity = { email: 'a@example.test', token: 'synthetic-token',
-            exp: Math.floor(Date.now() / 1000) + 3600 };
-          tabs[i].fetch = async (url, options) => {
-            assert(url === 'https://test.invalid/exec', 'Unexpected outbound request');
-            const result = await server.request(JSON.parse(options.body), options.signal);
-            return { ok: true, json: async () => result };
-          };
-        }
-        clouds[0]._teamKey = server.teamKey;
-        server.tracking = { rev: 1, updatedAt: server.now, payload: await clouds[0].seal(emptyDoc()) };
-        clouds[0]._clearTeamKey();
-        for (let i = 0; i < 2; i++) {
-          await clouds[i].pullCloudState();
-          assert(clouds[i].passcode() === server.teamKey &&
-            !Object.keys(tabs[i].sessionStorage).some(key => tabs[i].sessionStorage.getItem(key) === server.teamKey),
-            'Tab failed to receive the shared team key in memory');
-        }
-        trackers[0].setStatus('123', 'red');
-        assert(!clouds[1]._engine.tracking.dirty, 'Storage event marked second tab dirty');
-        await clouds[0].pushCloudState();
-        const deadline = Date.now() + 5000;
-        while (clouds[1]._engine.tracking.rev !== server.tracking.rev) {
-          assert(Date.now() < deadline, 'Second CloudSync tab did not pull broadcast revision');
-          await new Promise(resolve => setTimeout(resolve, 10));
-        }
-        assert(trackers[1].get('123').status === 'red' && !clouds[1]._engine.tracking.dirty &&
-          server.calls.filter(call => call.action === 'pushTracking').length === 1,
-        'Second CloudSync tab did not converge or pushed twice');
-        for (const cloud of clouds) { clearTimeout(cloud._timer); cloud._channel.close(); }
-      } finally {
-        frames.forEach(frame => frame.remove());
-        delete window.tabFixtureStorage;
-        delete window.tabFixtureChannel;
-      }
+    await run('Firebase snapshots split and concurrent overrides survive revision conflicts', async () => {
+      const store = new FakeFirebaseStore(), a = new FirebaseTransport(store.adapter('admin@example.test')),
+        b = new FirebaseTransport(store.adapter('teacher@example.test'));
+      const base = { app: 'schoolDashboard', rosterData: { data: [], fileName: 'x'.repeat(600000), uploadedAt: 1 },
+        groupsData: null, sadinData: null, bagrutData: null, rosterOverrides: {}, classNicknames: {} };
+      await a.writeStream(base, 0, 'admin@example.test');
+      assert(store.docs.get('snapshots/meta').chunkCount > 1, 'Snapshot was not split');
+      await a.readStream(); await b.readStream();
+      const left = clone(base), right = clone(base);
+      left.rosterOverrides['123'] = { tz: '123', name: 'A' };
+      right.rosterOverrides['456'] = { tz: '456', name: 'B' };
+      const [first, second] = await Promise.all([a.writeStream(left, 1, 'admin@example.test'),
+        b.writeStream(right, 1, 'teacher@example.test')]);
+      assert(first.rev === 2 && second.conflict, 'Concurrent write did not detect conflict');
+      const remote = await b.readStream();
+      right.rosterOverrides = { ...remote.payload.rosterOverrides, ...right.rosterOverrides };
+      await b.writeStream(right, remote.rev, 'teacher@example.test');
+      const final = await a.readStream();
+      assert(final.payload.rosterOverrides['123'].name === 'A' && final.payload.rosterOverrides['456'].name === 'B',
+        'Concurrent overrides were lost');
     });
     await run('Busy retries honor retryAfterMs; timeout aborts and later requests work', async () => {
       const server = new FakeServer(), delays = [];

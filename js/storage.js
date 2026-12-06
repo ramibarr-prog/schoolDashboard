@@ -405,6 +405,8 @@ const CloudSync = {
   _pushing: false,
   _lastSavedAt: 0,
   _migrationReady: null,
+  _sheetsToken: null,
+  _sheetsTokenPending: null,
   serverNow() { return Date.now() + this.skewMs; },
 
   _setAdmin(value) {
@@ -921,6 +923,8 @@ const CloudSync = {
   },
   async _acceptFirebaseUser(user) {
     const generation = ++this._authGeneration;
+    this._sheetsToken = null;
+    this._sheetsTokenPending = null;
     if (this._authUnsubscribe) { this._authUnsubscribe(); this._authUnsubscribe = null; }
     this._identity = null;
     this._setAdmin(false);
@@ -970,6 +974,8 @@ const CloudSync = {
   },
   async signOutGoogle() {
     this._authGeneration++;
+    this._sheetsToken = null;
+    this._sheetsTokenPending = null;
     if (this._authUnsubscribe) { this._authUnsubscribe(); this._authUnsubscribe = null; }
     this._clearPushTimers();
     this._clearRetry();
@@ -1007,8 +1013,129 @@ const CloudSync = {
     return result;
   },
   async askAi() { throw new Error('שירות ה-AI אינו זמין זמנית עד לפיתוח חלופה.'); },
-  async fetchAccommodations() { throw new Error('טעינת התאמות מ-Google Sheets אינה זמינה זמנית עד לפיתוח חלופה.'); },
-  async exportAnomaliesToSheet() { throw new Error('ייצוא ל-Google Sheets אינו זמין זמנית עד לפיתוח חלופה.'); },
+  async requestSheetsAccessToken() {
+    const identity = this.identity(), revision = this._settingsRevision;
+    if (!this.configured()) throw new Error('יש להתחבר עם Google כדי להשתמש בגיליונות');
+    if (this._sheetsToken && this._sheetsToken.email === identity.email && this._sheetsToken.expires > Date.now())
+      return this._sheetsToken.value;
+    if (this._sheetsTokenPending) return this._sheetsTokenPending;
+    const operation = (async () => {
+      const provider = this._firebase.createGoogleProvider();
+      provider.addScope('https://www.googleapis.com/auth/spreadsheets');
+      const user = this._firebase.auth.currentUser;
+      if (user && user.email) provider.setCustomParameters({ login_hint: user.email });
+      let result;
+      try {
+        result = user ? await user.reauthenticateWithPopup(provider) : await this._firebase.auth.signInWithPopup(provider);
+      } catch (error) {
+        if (['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(error.code))
+          throw new Error('חלון האישור של Google נסגר. יש לאשר גישה לגיליונות כדי להמשיך.');
+        throw error;
+      }
+      if (identity !== this.identity() || revision !== this._settingsRevision || this._wiping)
+        throw new Error('החיבור השתנה במהלך אישור הגישה לגיליונות');
+      const token = result && result.credential && result.credential.accessToken;
+      if (!token) throw new Error('לא התקבל אישור גישה ל-Google Sheets');
+      this._sheetsToken = { value: token, email: identity.email, expires: Date.now() + 50 * 60 * 1000 };
+      return token;
+    })();
+    this._sheetsTokenPending = operation;
+    try { return await operation; }
+    finally { if (this._sheetsTokenPending === operation) this._sheetsTokenPending = null; }
+  },
+  async _sheetsRequest(url, options = {}) {
+    const identity = this.identity(), revision = this._settingsRevision;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const token = await this.requestSheetsAccessToken();
+      const response = await fetch(url, { ...options, headers: { ...options.headers, Authorization: `Bearer ${token}` } });
+      if (identity !== this.identity() || revision !== this._settingsRevision || this._wiping)
+        throw new Error('החיבור השתנה במהלך הבקשה לגיליון');
+      if (response.status === 401 && attempt === 0) {
+        if (this._sheetsToken && this._sheetsToken.value === token) this._sheetsToken = null;
+        continue;
+      }
+      if (response.status === 403) throw new Error('אין הרשאת גישה לגיליון Google. יש לוודא שהגיליון משותף עם החשבון המחובר ושהרשאת Sheets אושרה.');
+      if (!response.ok) throw new Error(`הבקשה ל-Google Sheets נכשלה (${response.status})`);
+      return response.json();
+    }
+    throw new Error('אישור הגישה ל-Google Sheets פג. יש לנסות שוב.');
+  },
+  async getAccommodationsSheetId() {
+    if (!this.configured()) throw new Error('יש להתחבר כדי לקרוא את הגדרת גיליון ההתאמות');
+    const doc = await this._firebase.db.collection('config').doc('rules').get({ source: 'server' });
+    return doc.exists ? doc.data().accommodationsSheetId || '' : '';
+  },
+  async setAccommodationsSheetId(value) {
+    if (!this.isAdmin()) throw new Error('הגדרת גיליון ההתאמות זמינה למנהלים בלבד');
+    let id = String(value || '').trim();
+    if (/^https?:/i.test(id)) {
+      let url;
+      try { url = new URL(id); } catch (error) { throw new Error('כתובת הגיליון אינה תקינה'); }
+      const match = url.hostname === 'docs.google.com' && /^\/spreadsheets\/d\/([a-zA-Z0-9_-]+)(?:\/|$)/.exec(url.pathname);
+      if (!match || url.protocol !== 'https:') throw new Error('יש להזין קישור תקין ל-Google Sheets');
+      id = match[1];
+    }
+    if (id && !/^[a-zA-Z0-9_-]+$/.test(id)) throw new Error('מזהה הגיליון אינו תקין');
+    await this._firebase.db.collection('config').doc('rules').set({ accommodationsSheetId: id }, { merge: true });
+    return id;
+  },
+  async fetchAccommodations() {
+    const id = await this.getAccommodationsSheetId();
+    if (!id) throw new Error('גיליון ההתאמות לא הוגדר. יש לפנות למנהל המערכת להגדרת הגיליון.');
+    const range = "'יבוא נתוני משרד החינוך'!A:G";
+    const result = await this._sheetsRequest(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}/values/${encodeURIComponent(range)}?valueRenderOption=FORMATTED_VALUE`);
+    if (!Array.isArray(result.values) && result.values !== undefined) throw new Error('נתוני גיליון ההתאמות אינם תקינים');
+    const rows = (result.values || []).filter(row => Array.isArray(row) && /\d/.test(row[6] || '')).map(row => ({
+      id: row[6] || '', name: row[5] || '', accommodation: row[3] || '', subjects: row[2] || '', source: row[0] || ''
+    }));
+    return { configured: true, rows, updatedAt: null };
+  },
+  async exportAnomaliesToSheet(body) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('נתוני הייצוא אינם תקינים');
+    const text = (value, max) => String(value == null ? '' : value).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').slice(0, max);
+    const table = (value, width) => Array.isArray(value) && value.length <= 5000 &&
+      value.every(row => Array.isArray(row) && (!width || row.length === width)) ?
+      value.map(row => row.map(cell => text(cell, 2000))) : null;
+    const headers = table([body.headers], 0), width = headers && headers[0].length;
+    const rows = width >= 2 && width <= 12 ? table(body.rows, width) : null;
+    const reference = table(body.groupReference || [], 3);
+    const title = text(body.title, 150).trim(), prompt = text(body.aiPrompt, 8000);
+    if (!rows || !rows.length || !reference || !title || !prompt) throw new Error('נתוני הייצוא אינם תקינים');
+    const headerColor = { red: 238 / 255, green: 242 / 255, blue: 239 / 255 };
+    const lastColor = { red: 253 / 255, green: 243 / 255, blue: 215 / 255 };
+    const sheet = (sheetId, name, values, frozen, main) => ({
+      properties: { sheetId, title: name, rightToLeft: true,
+        gridProperties: { frozenRowCount: frozen ? 1 : 0, rowCount: Math.max(1000, values.length), columnCount: 26 } },
+      data: [{ rowData: values.map((row, i) => ({ values: row.map((value, j) => {
+        const format = { numberFormat: { type: 'TEXT' } };
+        if (frozen && i === 0) { format.textFormat = { bold: true }; format.backgroundColor = headerColor; }
+        if (main && j === width - 1) format.backgroundColor = lastColor;
+        if ((main && j === width - 2) || !frozen) format.wrapStrategy = 'WRAP';
+        if (!frozen) format.verticalAlignment = 'TOP';
+        return { userEnteredValue: { stringValue: value }, userEnteredFormat: format };
+      }) })) }]
+    });
+    const sheets = [sheet(0, 'חריגות_לטיפול', headers.concat(rows), true, true),
+      sheet(1, 'הנחיה_ל_AI', [[prompt]], false, false)];
+    if (reference.length) sheets.push(sheet(2, 'מפתח_קבוצות', [['מספר קבוצה', 'מקצוע', 'שם קבוצה']].concat(reference), true, false));
+    const options = data => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+    const created = await this._sheetsRequest('https://sheets.googleapis.com/v4/spreadsheets', options({ properties: { title }, sheets }));
+    if (!created.spreadsheetId || !/^https:\/\/docs\.google\.com\/spreadsheets\/d\//.test(created.spreadsheetUrl || ''))
+      throw new Error('תשובת יצירת הגיליון אינה תקינה');
+    const dimensions = (sheetId, startIndex, endIndex) => ({ sheetId, dimension: 'COLUMNS', startIndex, endIndex });
+    const requests = [
+      { autoResizeDimensions: { dimensions: dimensions(0, 0, width) } },
+      { updateDimensionProperties: { range: dimensions(0, width - 2, width - 1), properties: { pixelSize: 380 }, fields: 'pixelSize' } },
+      { updateDimensionProperties: { range: dimensions(1, 0, 1), properties: { pixelSize: 700 }, fields: 'pixelSize' } }
+    ];
+    if (reference.length) requests.push({ autoResizeDimensions: { dimensions: dimensions(2, 0, 3) } });
+    try {
+      await this._sheetsRequest(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(created.spreadsheetId)}:batchUpdate`, options({ requests }));
+    } catch (error) {
+      throw new Error(`הגיליון נוצר אך עיצוב העמודות נכשל: ${error.message}. קישור: ${created.spreadsheetUrl}`);
+    }
+    return { url: created.spreadsheetUrl, spreadsheetUrl: created.spreadsheetUrl, title };
+  },
 
   async teamRequest(body) {
     if (!this.isAdmin()) throw new Error('ניהול הצוות זמין למנהלים בלבד');

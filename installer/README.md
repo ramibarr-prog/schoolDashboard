@@ -10,10 +10,10 @@ dotnet publish installer\AtgareiHaatidShortcut.csproj -c Release
 
 הקובץ `installer\bin\Release\net10.0-windows\win-x64\publish\AtgareiHaatidShortcut.exe` מוכן לאריזה ב-ZIP.
 
-ברירת המחדל היא כתובת האתר. כדי להשתמש בקישור הצטרפות, אפשר לשנות את `DEFAULT_JOIN_URL` ב-`Program.cs` לפני הפרסום, או להעביר אותו בזמן ההרצה:
+ברירת המחדל היא הכתובת הנקייה `https://ramibarr-prog.github.io/schoolDashboard/`, ללא קישור הצטרפות או תלות ב-Apps Script. אפשר להעביר כתובת אחרת בזמן ההרצה:
 
 ```powershell
-.\AtgareiHaatidShortcut.exe --url="https://example.com/join#example"
+.\AtgareiHaatidShortcut.exe --url="https://example.com/"
 ```
 
-קישור ההצטרפות נשמר במלואו בקיצור הדרך; יש לשתף את הקיצור והמתקין בהתאם לרגישות הקישור.
+הכתובת שנבחרה נשמרת במלואה בקיצור הדרך.

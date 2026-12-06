@@ -475,12 +475,15 @@
     if (ex.busy || !this._anExAm) return;
     const model = this.anomalyExportModel(this._anExAm);
     if (!model.count || !this.cloudService().configured()) return;
+    const tab = window.open('', '_blank');
+    if (tab) tab.opener = null;
     ex.busy = true; ex.result = null; ex.error = '';
     GroupsView.renderAnomalyExport.call(this);
     try {
       ex.result = await this.cloudService().exportAnomaliesToSheet(model.payload);
-      window.open(ex.result.url, '_blank', 'noopener');
+      if (tab && !tab.closed) tab.location.href = ex.result.url;
     } catch (e) {
+      if (tab && !tab.closed) tab.close();
       ex.error = `לא הצלחנו ליצור את הגיליון: ${(e && e.message) || 'שגיאה לא צפויה'}`;
     } finally {
       ex.busy = false;

@@ -12,7 +12,128 @@ class FakeServer {
     this.maxBytes = 9500000;
     this.teamKey = '1'.repeat(64);
   }
-  async request(body, signal) {
+}
+
+  class FakeFirebaseStore {
+    constructor() {
+      this.docs = new Map([
+        ['allowedUsers/admin@example.test', { role: 'admin', active: true }],
+        ['allowedUsers/teacher@example.test', { role: 'teacher', active: true }]
+      ]);
+      this.queue = Promise.resolve();
+      this.nextId = 0;
+    }
+    adapter(email = 'admin@example.test') {
+      const store = this;
+      const auth = {
+        currentUser: { email, uid: email, emailVerified: true,
+          reauthenticateWithPopup: async provider => {
+            auth.providers.push(provider);
+            if (auth.popupError) throw auth.popupError;
+            return { credential: { accessToken: 'token-' + auth.providers.length } };
+          } },
+        providers: [],
+        onAuthStateChanged(callback) { Promise.resolve().then(() => callback(auth.currentUser)); },
+        getRedirectResult: async () => ({}),
+        signInWithPopup: async provider => auth.currentUser.reauthenticateWithPopup(provider),
+        signInWithRedirect: async () => {},
+        signOut: async () => { auth.currentUser = null; }
+      };
+      const deny = () => { const error = new Error('permission-denied'); error.code = 'permission-denied'; throw error; };
+      const role = () => {
+        const user = auth.currentUser;
+        const entry = user && user.emailVerified && store.docs.get('allowedUsers/' + user.email.toLowerCase());
+        return entry && entry.active !== false ? entry.role : null;
+      };
+      const checkRead = (path, list = false) => {
+        const user = auth.currentUser, own = user && user.emailVerified && path === 'allowedUsers/' + user.email.toLowerCase();
+        if (path.startsWith('allowedUsers') ? !(own && !list) && role() !== 'admin' : !role()) deny();
+      };
+      const checkWrite = (path, next, old) => {
+        const currentRole = role();
+        if (!currentRole) deny();
+        if (path.startsWith('allowedUsers/')) {
+          if (currentRole !== 'admin') deny();
+          if (path === 'allowedUsers/' + auth.currentUser.email.toLowerCase() &&
+              (!next || next.role !== 'admin' || next.active === false)) deny();
+        }
+        if (path === 'config/rules' && currentRole !== 'admin' &&
+            (next ? next.accommodationsSheetId : undefined) !== (old ? old.accommodationsSheetId : undefined)) deny();
+      };
+      const snapshot = (path, data) => ({ id: path.split('/').pop(), exists: data !== undefined,
+        metadata: { fromCache: false }, data: () => {
+          if (data === undefined) return undefined;
+          const result = structuredClone(data);
+          if (path.startsWith('syncLog/') && result.at) result.at = { toMillis: () => result.atMillis };
+          return result;
+        } });
+      const doc = path => ({
+        id: path.split('/').pop(), path,
+        async get() { checkRead(path); return snapshot(path, store.docs.get(path)); },
+        onSnapshot(callback) { Promise.resolve().then(() => callback(snapshot(path, store.docs.get(path)))); return () => {}; },
+        async set(value, options) { write(path, value, options && options.merge); },
+        async update(value) { if (!store.docs.has(path)) throw new Error('not-found'); write(path, value, true); },
+        async delete() { write(path, undefined, false); }
+      });
+      const write = (path, value, merge) => {
+        const old = store.docs.get(path);
+        const next = value === undefined ? undefined : merge ? { ...old, ...value } : value;
+        checkWrite(path, next, old);
+        if (next === undefined) store.docs.delete(path);
+        else store.docs.set(path, structuredClone(path.startsWith('syncLog/') ? { ...next, atMillis: Date.now() } : next));
+      };
+      const collection = name => ({
+        doc: id => doc(name + '/' + (id || 'auto' + (++store.nextId))),
+        async add(value) {
+          const ref = doc(name + '/auto' + (++store.nextId));
+          await ref.set(value);
+          return ref;
+        },
+        orderBy() { return { limit: () => ({ get: () => collection(name).get() }) }; },
+        async get() {
+          checkRead(name, true);
+          const docs = [...store.docs].filter(([path]) => path.startsWith(name + '/')).map(([path, value]) => snapshot(path, value));
+          return { docs, forEach: fn => docs.forEach(fn) };
+        }
+      });
+      const db = {
+        collection,
+        runTransaction(fn) {
+          const operation = store.queue.then(async () => {
+            const writes = [];
+            const tx = { get: ref => ref.get(), set: (ref, value, options) => writes.push([ref.path, value, options && options.merge]),
+              update: (ref, value) => writes.push([ref.path, value, true]), delete: ref => writes.push([ref.path, undefined, false]) };
+            const result = await fn(tx);
+            for (const [path, value, merge] of writes) write(path, value, merge);
+            return result;
+          });
+          store.queue = operation.catch(() => {});
+          return operation;
+        }
+      };
+      return { auth, db, createGoogleProvider: () => ({
+        scopes: [], addScope(scope) { this.scopes.push(scope); },
+        setCustomParameters(params) { this.params = params; }
+      }), serverTimestamp: () => true };
+    }
+  }
+
+  class FakeSheets {
+    constructor() { this.calls = []; this.status = 200; this.values = []; }
+    async fetch(url, options = {}) {
+      if (!url.startsWith('https://sheets.googleapis.com/v4/spreadsheets')) throw new Error('Unexpected network request');
+      this.calls.push({ url, options });
+      const status = this.status;
+      this.status = 200;
+      if (status !== 200) return { ok: false, status, json: async () => ({}) };
+      if (url.includes('/values/')) return { ok: true, status, json: async () => ({ values: this.values }) };
+      if (url.endsWith(':batchUpdate')) return { ok: true, status, json: async () => ({}) };
+      return { ok: true, status, json: async () => ({
+        spreadsheetId: 'created-id', spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/created-id/edit'
+      }) };
+    }
+  }
+FakeServer.prototype.request = async function (body, signal) {
     this.calls.push(structuredClone(body));
     if (this.hooks[body.action]) await this.hooks[body.action](body, signal);
     if (signal && signal.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -41,12 +162,11 @@ class FakeServer {
       return reply({ ok: true, [rev]: doc.rev, updatedAt: doc.updatedAt });
     }
     return reply({ ok: false, error: 'unknown_action' });
-  }
-  hold(action) {
+  };
+FakeServer.prototype.hold = function (action) {
     let release, entered;
     const waiting = new Promise(resolve => { release = resolve; });
     const started = new Promise(resolve => { entered = resolve; });
     this.hooks[action] = async () => { delete this.hooks[action]; entered(); await waiting; };
     return { started, release };
-  }
-}
+  };

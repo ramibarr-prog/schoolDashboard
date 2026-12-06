@@ -265,10 +265,6 @@ const App = {
           this._accommodationsRevision = cloud._settingsRevision;
           Accommodations.clear();
         }
-        if (cloud.status.kind === 'idle' && this._accommodationsStatus !== cloud.status) {
-          this._accommodationsStatus = cloud.status;
-          Accommodations.refresh(cloud).catch(e => console.error('accommodations refresh', e));
-        }
       }
       if (['idle', 'pending'].includes(this.cloudService().status.kind)) this.completeCloudAccess('current');
       this.renderSync(); this.renderCloudAccess();
@@ -1788,6 +1784,7 @@ const App = {
     cloudTeamAdd(...args) { return RulesView.cloudTeamAdd.apply(this, args); },
     cloudTeamRemove(...args) { return RulesView.cloudTeamRemove.apply(this, args); },
     cloudTeamRole(...args) { return RulesView.cloudTeamRole.apply(this, args); },
+    cloudAccommodationsSave(...args) { return RulesView.cloudAccommodationsSave.apply(this, args); },
     accomSearchPick(el) { AccommodationsView.selectTrainee.call(this, el.dataset.tz); },
     accomSearchClear() {
       Object.assign(this.state.accommodations, { query: '', selectedTz: '', active: -1, open: false });
