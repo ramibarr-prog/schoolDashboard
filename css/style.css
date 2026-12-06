@@ -549,6 +549,21 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #panel-groups .ga-title span { color: var(--muted); font-size: .75rem; }
 #panel-groups .ga-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-inline-start: auto; }
 #panel-groups .ga-subject { max-width: 13rem; }
+#panel-groups .ga-duplicate-trigger { display: inline-flex; align-items: center; gap: .55rem; max-width: 100%; min-height: 2rem; padding: .35rem .8rem; border: 1px solid var(--sage-soft); border-radius: 999px; background: #fff; color: var(--forest); font-size: .8rem; cursor: pointer; }
+#panel-groups .ga-duplicate-trigger span { color: var(--sage); }
+#panel-groups .ga-duplicate-trigger:hover:not(:disabled) { background: var(--sage-tint); }
+#panel-groups .ga-duplicate-trigger:disabled { opacity: .55; cursor: not-allowed; }
+.ga-duplicate-menu { position: fixed; z-index: 90; display: flex; flex-direction: column; padding: .5rem; border: 1px solid var(--sage-soft); border-radius: 1rem; background: #fffdf9; color: var(--forest); box-shadow: 0 8px 28px rgba(53, 87, 71, .14); font-size: .82rem; text-align: right; direction: rtl; }
+.ga-duplicate-menu[hidden] { display: none; }
+.ga-duplicate-menu .ga-duplicate-actions { display: flex; flex-shrink: 0; gap: .6rem; padding: .3rem .5rem .55rem; }
+.ga-duplicate-menu .ga-duplicate-actions button { background: transparent; color: var(--forest); text-decoration: underline; cursor: pointer; }
+.ga-duplicate-menu .ga-duplicate-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.ga-duplicate-menu .ga-duplicate-option { display: flex; align-items: center; gap: .6rem; padding: .6rem .5rem; border-radius: .7rem; cursor: pointer; }
+.ga-duplicate-menu .ga-duplicate-option:hover { background: var(--sage-tint); }
+.ga-duplicate-menu .ga-duplicate-option input { flex-shrink: 0; accent-color: var(--forest); }
+.ga-duplicate-menu .ga-duplicate-option span { min-width: 0; overflow-wrap: anywhere; }
+.ga-duplicate-menu .ga-duplicate-option small { color: var(--muted); font-variant-numeric: tabular-nums; }
+#panel-groups .ga-duplicate-trigger:focus-visible, .ga-duplicate-menu .ga-duplicate-actions button:focus-visible, .ga-duplicate-menu .ga-duplicate-option input:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
 #panel-groups .ga-explorer { border-style: dashed; }
 #panel-groups .ga-routine { box-sizing: border-box; min-height: 2.05rem; padding: .28rem .65rem; border: 1px dashed var(--sage-soft); border-radius: .55rem; background: var(--card-bg); color: var(--forest); line-height: 1.25; }
 #panel-groups .ga-routine[aria-pressed="true"] { border-color: var(--sage); background: var(--sage-tint); color: var(--forest); }

@@ -4418,6 +4418,110 @@ window.CloudSync = {
       }
     });
 
+    await group('Duplicate-only subject checkboxes persist exclusions and constrain counts and Sheets export', async () => {
+      resetConfig();
+      const key = 'schoolDashboard.duplicateSubjectExclusions.v1';
+      const descriptor = Object.getOwnPropertyDescriptor(window, 'localStorage');
+      const preferences = new Map();
+      let failWrites = false;
+      Object.defineProperty(window, 'localStorage', { configurable: true, value: {
+        getItem: name => preferences.get(name) ?? null,
+        setItem(name, value) {
+          if (failWrites) throw new Error('Synthetic storage failure');
+          preferences.set(name, String(value));
+        }
+      } });
+      try {
+        const roster = [stu(1, 'י', 'י1'), stu(2, 'י', 'י1'), stu(3, 'י', 'י2'), stu(4, 'יא', 'יא1')];
+        const pairs = [[1, 'מתמטיקה', 1100], [2, 'מתמטיקה', 1100], [1, 'אנגלית', 1200],
+          [3, 'אנגלית', 1200], [4, 'אזרחות', 1300], [1, 'חינוך', 1400]];
+        const groups = groupRows(pairs.flatMap(([n, subject, id]) => [1, 2].map(offset => ({
+          tz: T(n), grade: roster[n - 1].grade, cls: roster[n - 1].homeroom,
+          gid: `${subject} ${roster[n - 1].grade}1 [${id + offset}]`
+        }))));
+        world({ roster, groups });
+        const setup = app => {
+          app.state.tab = 'groups';
+          app.state.anomalyCategoryFilter = 'duplicate';
+          app.state.anomalyExport.cat = 'duplicate';
+          app.renderGroupsPanel();
+        };
+        const input = subject => [...$id('ga-duplicate-menu').querySelectorAll('[data-dup-subject]')]
+          .find(el => el.dataset.dupSubject === subject);
+        const select = (subject, checked) => {
+          const el = input(subject);
+          el.checked = checked;
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        };
+        let app = newApp({ grade: 'י' });
+        setup(app);
+        check([...$id('ga-duplicate-menu').querySelectorAll('input')].every(el => el.checked), 'All contextual subjects default checked');
+        check(!$id('groups-mode').querySelector('[data-chg="anSubject"]'), 'Duplicate category replaces only its subject select');
+        same(tzsIn($id('groups-table')), [T(1), T(2), T(3)], 'Default table contains all three duplicate students');
+        $id('ga-duplicate-filter').querySelector('button').click();
+        select('מתמטיקה', false);
+        same(tzsIn($id('groups-table')), [T(1), T(3)], 'Unchecked math disappears while English remains');
+        same($id('groups-table').querySelector('.ga-table-summary').textContent, '2 חניכים · 2 חריגות', 'Summary uses selected findings and unique students');
+        const card = $id('groups-kpis').querySelector('[data-cat="duplicate"]');
+        same(card.querySelector('.n').textContent, '2', 'Duplicate card uses selected students');
+        check(card.querySelector('.s').textContent.includes('2 חריגות'), 'Duplicate card uses selected finding count');
+        check(input('מתמטיקה').closest('label').textContent.includes('(2 חריגים)'), 'Excluded subjects retain their contextual counts in the menu');
+        same(app.anomalyExportModel(app._anExAm).payload.rows.map(row => row[2]), ['אנגלית', 'אנגלית'], 'Sheets export cannot reintroduce unchecked math');
+        check($id('ga-duplicate-menu').parentElement === document.body &&
+          !$id('ga-duplicate-menu').hidden, 'Floating menu stays open outside the sticky header after selection');
+        document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+        check($id('ga-duplicate-menu').hidden, 'Outside click closes the menu');
+
+        app = newApp({ grade: 'י' });
+        setup(app);
+        check(!input('מתמטיקה').checked && input('אנגלית').checked, 'Fresh app restores saved exclusions');
+        $id('ga-duplicate-filter').querySelector('button').click();
+        $id('ga-duplicate-menu').querySelector('[data-dup-action="none"]').click();
+        same(tzsIn($id('groups-table')), [], 'Clear all empties the table');
+        same(app.anomalyExportModel(app._anExAm).count, 0, 'Clear all empties duplicate export');
+        check($id('ga-duplicate-filter').textContent.includes('לא נבחרו מקצועות'), 'Clear all has an explicit empty label');
+        $id('ga-duplicate-menu').querySelector('[data-dup-action="all"]').click();
+        same(tzsIn($id('groups-table')), [T(1), T(2), T(3)], 'Select all restores all duplicates');
+        select('מתמטיקה', false);
+        failWrites = true;
+        select('מתמטיקה', true);
+        failWrites = false;
+        check(!input('מתמטיקה').checked && app.toasts.some(t => t.kind === 'error'), 'Failed persistence keeps the previous selection and reports an error');
+        same(JSON.parse(preferences.get(key)), ['מתמטיקה'], 'Only exclusions are persisted');
+
+        for (const cat of ['missing', 'missing_major', 'suspect']) {
+          app.state.anomalyCategoryFilter = cat;
+          app.state.anomalySubject = 'all';
+          app.renderGroupsPanel();
+          check($id('groups-mode').querySelector('[data-chg="anSubject"]'), `${cat} retains the existing single select`);
+          const rows = app._anExAm.rows.filter(r => r.category === cat);
+          same(tzsIn($id('groups-table')), [...new Set(rows.map(r => r.tz))].sort(), `${cat} ignores duplicate exclusions`);
+          if (cat !== 'suspect') {
+            app.state.anomalyExport.cat = cat;
+            same(app.anomalyExportModel(app._anExAm).count, new Set(rows.map(r => `${r.tz}|${r.subject}`)).size, `${cat} export ignores duplicate exclusions`);
+          }
+        }
+        app.state.anomalyCategoryFilter = 'duplicate';
+        app.state.filters.cls = 'י1';
+        app.state.showRoutineDuplicates = true;
+        app.renderGroupsPanel();
+        check(input('חינוך').checked, 'Newly shown routine subjects default checked');
+        same($id('groups-table').querySelector('.ga-table-summary').textContent, '1 חניכים · 2 חריגות', 'Class scope and routine toggle compose with exclusions');
+        app.state.filters.q = 'חניך2';
+        app.renderGroupsPanel();
+        same(tzsIn($id('groups-table')), [], 'Search composes with duplicate exclusions');
+        app.state.filters = { grade: 'יא', cls: 'all', track: 'all', q: '' };
+        app.renderGroupsPanel();
+        check(input('אזרחות').checked, 'Subjects newly encountered in another grade default checked');
+        same(tzsIn($id('groups-table')), [T(4)], 'Grade scope retains only its selected duplicates');
+        same(errorsOf(app), [], 'No duplicate filter render errors');
+      } finally {
+        document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+        $id('ga-duplicate-menu')?.remove();
+        Object.defineProperty(window, 'localStorage', descriptor);
+      }
+    });
+
     await group('Weakness subjects lens excludes onlyMissedZeros identically at subject and group levels', async () => {
       resetConfig();
       const g = 'אזרחות י1 רמי [9]';

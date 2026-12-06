@@ -4,6 +4,128 @@
   const $ = id => document.getElementById(id);
   const setHtml = (id, html) => { const el = $(id); if (el) el.innerHTML = html; return el; };
   const treatedByApp = new WeakMap();
+  const duplicateSubjectsByApp = new WeakMap();
+  const DUPLICATE_SUBJECTS_KEY = 'schoolDashboard.duplicateSubjectExclusions.v1';
+  let duplicateMenuApp = null;
+
+  function duplicateSubjects(app) {
+    if (!duplicateSubjectsByApp.has(app)) {
+      let excluded = [];
+      try {
+        const saved = window.localStorage.getItem(DUPLICATE_SUBJECTS_KEY);
+        if (saved !== null) {
+          excluded = JSON.parse(saved);
+          if (!Array.isArray(excluded) || excluded.some(subject => typeof subject !== 'string'))
+            throw new Error('מבנה העדפות המקצועות אינו תקין');
+        }
+      } catch (error) {
+        console.error('Duplicate subject preferences load', error);
+        app.toast?.(`העדפות סינון הכפילויות לא נטענו; מוצגים כל המקצועות: ${error.message}`, 'warn');
+        excluded = [];
+      }
+      duplicateSubjectsByApp.set(app, { excluded: new Set(excluded), open: false, scroll: 0 });
+    }
+    return duplicateSubjectsByApp.get(app);
+  }
+
+  function closeDuplicateMenu(restoreFocus = false) {
+    if (!duplicateMenuApp) return;
+    duplicateSubjects(duplicateMenuApp).open = false;
+    duplicateMenuApp = null;
+    const root = $('ga-duplicate-filter'), button = root?.querySelector('.ga-duplicate-trigger');
+    $('ga-duplicate-menu')?.setAttribute('hidden', '');
+    button?.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) button?.focus({ preventScroll: true });
+  }
+
+  function positionDuplicateMenu(root) {
+    const button = root.querySelector('.ga-duplicate-trigger'), menu = $('ga-duplicate-menu');
+    const rect = button.getBoundingClientRect(), width = Math.min(340, window.innerWidth - 24);
+    const below = window.innerHeight - rect.bottom - 12, above = rect.top - 12;
+    const useBelow = below >= 220 || below >= above;
+    menu.style.width = `${width}px`;
+    menu.style.maxHeight = `${Math.max(80, Math.min(420, useBelow ? below : above))}px`;
+    menu.style.left = `${Math.max(12, Math.min(rect.right - width, window.innerWidth - width - 12))}px`;
+    menu.style.top = useBelow ? `${rect.bottom + 6}px` : 'auto';
+    menu.style.bottom = useBelow ? 'auto' : `${window.innerHeight - rect.top + 6}px`;
+  }
+
+  function saveDuplicateSubjects(app, excluded, focusSubject) {
+    const st = duplicateSubjects(app), list = $('ga-duplicate-menu')?.querySelector('.ga-duplicate-list');
+    if (list) st.scroll = list.scrollTop;
+    let saved = false;
+    try {
+      window.localStorage.setItem(DUPLICATE_SUBJECTS_KEY, JSON.stringify([...excluded]));
+      saved = true;
+    } catch (error) {
+      console.error('Duplicate subject preferences save', error);
+      app.toast(`שמירת סינון הכפילויות נכשלה: ${error.message}`, 'error');
+    }
+    if (saved) {
+      st.excluded = excluded;
+      if (app.state.anomalyExport.cat === 'duplicate') {
+        app.state.anomalyExport.result = null;
+        app.state.anomalyExport.error = '';
+      }
+    }
+    app.dirty.add('groups');
+    app.renderTab('groups');
+    const next = $('ga-duplicate-menu');
+    if (focusSubject !== undefined)
+      [...(next?.querySelectorAll('[data-dup-subject]') || [])].find(input => input.dataset.dupSubject === focusSubject)?.focus({ preventScroll: true });
+  }
+
+  function bindDuplicateMenu(app, subjects) {
+    const root = $('ga-duplicate-filter'), st = duplicateSubjects(app);
+    const button = root.querySelector('.ga-duplicate-trigger'), menu = root.querySelector('.ga-duplicate-menu');
+    // The sticky header's backdrop-filter creates a containing block for fixed descendants.
+    document.body.appendChild(menu);
+    if (st.open) {
+      duplicateMenuApp = app;
+      positionDuplicateMenu(root);
+      menu.querySelector('.ga-duplicate-list').scrollTop = st.scroll;
+    }
+    button.addEventListener('click', () => {
+      if (st.open) return closeDuplicateMenu();
+      st.open = true; duplicateMenuApp = app;
+      menu.hidden = false; button.setAttribute('aria-expanded', 'true');
+      positionDuplicateMenu(root);
+      menu.querySelector('button').focus({ preventScroll: true });
+    });
+    menu.addEventListener('change', event => {
+      const subject = event.target.dataset.dupSubject;
+      if (subject === undefined) return;
+      const excluded = new Set(st.excluded);
+      if (event.target.checked) excluded.delete(subject); else excluded.add(subject);
+      saveDuplicateSubjects(app, excluded, subject);
+    });
+    menu.querySelectorAll('[data-dup-action]').forEach(action => action.addEventListener('click', () => {
+      const excluded = new Set(st.excluded);
+      subjects.forEach(subject => {
+        if (action.dataset.dupAction === 'all') excluded.delete(subject); else excluded.add(subject);
+      });
+      const value = action.dataset.dupAction;
+      saveDuplicateSubjects(app, excluded);
+      $('ga-duplicate-menu')?.querySelector(`[data-dup-action="${value}"]`)?.focus({ preventScroll: true });
+    }));
+  }
+
+  function insideDuplicateMenu(target) {
+    return $('ga-duplicate-filter')?.contains(target) || $('ga-duplicate-menu')?.contains(target);
+  }
+  document.addEventListener('pointerdown', event => {
+    if (duplicateMenuApp && !insideDuplicateMenu(event.target)) closeDuplicateMenu();
+  });
+  document.addEventListener('focusin', event => {
+    if (duplicateMenuApp && !insideDuplicateMenu(event.target)) closeDuplicateMenu();
+  });
+  document.addEventListener('keydown', event => {
+    if (duplicateMenuApp && event.key === 'Escape') { event.preventDefault(); closeDuplicateMenu(true); }
+  });
+  document.addEventListener('scroll', event => {
+    if (duplicateMenuApp && !insideDuplicateMenu(event.target)) closeDuplicateMenu();
+  }, true);
+  window.addEventListener('resize', () => closeDuplicateMenu());
 
   const ANOMALY_EXPORT_TYPES = [['duplicate', 'כפילויות'], ['missing', 'חסר מקצוע ליבה'], ['missing_major', 'חסר מגמה']];
   const ANOMALY_EXPORT_HEADERS = ['שם מלא', 'כיתה', 'מקצוע', 'מצב קיים', 'איזה קבוצה נכונה (רשום מספר קבוצה)'];
@@ -176,6 +298,7 @@
 
   renderGroupsBody() {
     const auditMode = this.state.groupsViewMode === 'audit';
+    if (auditMode) closeDuplicateMenu();
     const panel = $('panel-groups');
     if (panel) panel.classList.toggle('ha-active', auditMode);
     const nav = $('groups-subnav');
@@ -204,11 +327,13 @@
     const show = (id, on) => { const el = $(id); if (el) el.classList.toggle('hidden', !on); };
     const hideAll = () => ['groups-explorer', 'groups-table', 'groups-kpis', 'groups-strip', 'gctl-explorer', 'groups-mode', 'groups-head'].forEach(id => show(id, false));
     const message = (text, signals = '') => {
+      closeDuplicateMenu();
       this._explorerView = []; this._boardMissing = [];
       hideAll(); show('groups-table', true); show('groups-mode', true); show('groups-head', true);
       setHtml('groups-table', `<div class="p-8 text-center text-slate-500">${text}</div>${signals}`);
     };
     if (!Store.hasData()) {
+      closeDuplicateMenu();
       this._explorerView = []; this._boardMissing = [];
       this.noRoster(['groups-kpis', 'groups-master', 'groups-detail', 'groups-mode'], 'groups-table');
       hideAll(); show('groups-table', true);
@@ -262,11 +387,17 @@
     if (!['missing', 'missing_major', 'duplicate', 'suspect'].includes(state.anomalyCategoryFilter))
       state.anomalyCategoryFilter = 'missing';
     const cat = state.anomalyCategoryFilter;
-    const forCategory = c => rows.filter(r => r.category === c);
+    const duplicate = duplicateSubjects(this);
+    if (duplicateMenuApp && duplicateMenuApp !== this) closeDuplicateMenu();
+    const previousMenu = $('ga-duplicate-menu');
+    if (previousMenu) duplicate.scroll = previousMenu.querySelector('.ga-duplicate-list').scrollTop;
+    previousMenu?.remove();
+    if (cat !== 'duplicate') closeDuplicateMenu();
+    const forCategory = c => rows.filter(r => r.category === c && (c !== 'duplicate' || !duplicate.excluded.has(r.subject)));
     const studentCount = items => new Set(items.map(r => r.tz)).size;
-    const categoryRows = forCategory(cat);
+    const categoryRows = rows.filter(r => r.category === cat);
     const subjects = [...new Set(categoryRows.map(r => r.subject))].sort(natural);
-    if (state.anomalySubject !== 'all' && !subjects.includes(state.anomalySubject)) state.anomalySubject = 'all';
+    if (cat !== 'duplicate' && state.anomalySubject !== 'all' && !subjects.includes(state.anomalySubject)) state.anomalySubject = 'all';
     const subject = state.anomalySubject;
     if (!treatedByApp.has(this)) treatedByApp.set(this, new Map());
     const categories = treatedByApp.get(this);
@@ -293,7 +424,8 @@
       card('suspect', 'an-peach', 'חשד לשיבוץ שגוי') +
       `<p class="ga-category-note">${E(explanations[cat])}</p>`);
 
-    const filteredRows = categoryRows.filter(r => subject === 'all' || r.subject === subject);
+    const filteredRows = categoryRows.filter(r => cat === 'duplicate' ? !duplicate.excluded.has(r.subject) :
+      subject === 'all' || r.subject === subject);
     const { anomSort: sortCol, anomDir: sortDir } = state.groups;
     const shown = this.sortAnomalyRows(filteredRows, sortCol, sortDir);
     const byTrainee = new Map();
@@ -302,10 +434,22 @@
       byTrainee.get(r.tz).push(r);
     });
     const help = 'כל כרטיס סופר חניכים ייחודיים בקטגוריה; חניך יכול להופיע בכמה קטגוריות, ולכן סכומן עשוי לעלות על סך החניכים. סימון כטופל הוא זמני ולכל קטגוריה בנפרד.';
-    setHtml('groups-mode-extra', `<select class="inp ga-subject" data-chg="anSubject" aria-label="סינון לפי מקצוע"><option value="all">כל המקצועות</option>${subjects.map(s => `<option value="${E(s)}" ${s === subject ? 'selected' : ''}>${E(s)} (${categoryRows.filter(r => r.subject === s).length} חריגות)</option>`).join('')}</select>
+    const pickedCount = subjects.filter(s => !duplicate.excluded.has(s)).length;
+    const duplicateLabel = !pickedCount ? 'לא נבחרו מקצועות' : pickedCount === subjects.length ?
+      `כל המקצועות (${subjects.length})` : `נבחרו ${pickedCount} מתוך ${subjects.length} מקצועות`;
+    if (!subjects.length && cat === 'duplicate') closeDuplicateMenu();
+    const subjectFilter = cat === 'duplicate' ? `<div id="ga-duplicate-filter" class="ga-duplicate-filter">
+      <button type="button" class="ga-duplicate-trigger" aria-haspopup="dialog" aria-expanded="${duplicate.open}" aria-controls="ga-duplicate-menu" ${subjects.length ? '' : 'disabled'}>${duplicateLabel}<span aria-hidden="true">⌄</span></button>
+      <div id="ga-duplicate-menu" class="ga-duplicate-menu" role="dialog" aria-label="סינון מקצועות בכפילות קבוצה במקצוע" ${duplicate.open ? '' : 'hidden'}>
+        <div class="ga-duplicate-actions"><button type="button" data-dup-action="all">בחר הכל</button><button type="button" data-dup-action="none">נקה הכל</button></div>
+        <div class="ga-duplicate-list">${subjects.map(s => `<label class="ga-duplicate-option"><input type="checkbox" data-dup-subject="${E(s)}" ${duplicate.excluded.has(s) ? '' : 'checked'}><span>${E(s)} <small>(${categoryRows.filter(r => r.subject === s).length} חריגים)</small></span></label>`).join('')}</div>
+      </div></div>` :
+      `<select class="inp ga-subject" data-chg="anSubject" aria-label="סינון לפי מקצוע"><option value="all">כל המקצועות</option>${subjects.map(s => `<option value="${E(s)}" ${s === subject ? 'selected' : ''}>${E(s)} (${categoryRows.filter(r => r.subject === s).length} חריגות)</option>`).join('')}</select>`;
+    setHtml('groups-mode-extra', `${subjectFilter}
       ${GroupsView.studentMapButton.call(this)}
       <button type="button" class="routine-toggle ga-routine" data-act="toggleRoutine" aria-pressed="${state.showRoutineDuplicates}" title="כפילות רישום במקצועות שגרתיים היא בדרך כלל תקינה">הצג גם חינוך / מגדר / מפגש בוקר (${am.hiddenRoutineCount} חריגות)</button>
       <button type="button" class="ga-help" title="${E(help)}" aria-label="${E(help)}">i</button>`);
+    if (cat === 'duplicate') bindDuplicateMenu(this, subjects);
 
     const groupTxt = g => `<span dir="ltr" class="font-semibold">[${E(g.groupId)}]</span> ${E(g.teacher || 'ללא מורה')}`;
     const currentText = r => {
@@ -402,7 +546,8 @@
   /** מודל הייצוא ל-Google Sheets: שורות החריגה שנבחרו (סוג חריגה אחד + מקצועות) ומפתח הקבוצות הפעילות בשכבה */
   anomalyExportModel(am) {
     const ex = this.state.anomalyExport;
-    const catRows = am.rows.filter(r => r.category === ex.cat);
+    const excluded = ex.cat === 'duplicate' ? duplicateSubjects(this).excluded : new Set();
+    const catRows = am.rows.filter(r => r.category === ex.cat && !excluded.has(r.subject));
     const subjects = [...new Set(catRows.map(r => r.subject))].sort(natural);
     const picked = subjects.filter(s => !ex.excluded.includes(s));
     const groupName = g => { const full = Store.groups.get(g.groupId); return (full && full.name) || g.subject || ''; };
