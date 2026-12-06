@@ -257,6 +257,7 @@ const App = {
 
   async initCore() {
     try { await Config.ready; } catch (e) { console.warn('config storage', e); }
+    if (typeof Accommodations !== 'undefined') Accommodations.restore(this.cloudService());
     this.renderSync();
     window.addEventListener('sd:cloud-status', () => {
       const cloud = this.cloudService();
@@ -264,6 +265,7 @@ const App = {
         if (this._accommodationsRevision !== cloud._settingsRevision) {
           this._accommodationsRevision = cloud._settingsRevision;
           Accommodations.clear();
+          if (Accommodations.restore(cloud)) Accommodations.notify();
         }
       }
       if (['idle', 'pending'].includes(this.cloudService().status.kind)) this.completeCloudAccess('current');
@@ -273,6 +275,10 @@ const App = {
       this.dirty.add('accommodations'); this.dirty.add('profile');
       if (this.state.tab === 'accommodations' || this.state.tab === 'profile') this.renderTab(this.state.tab);
     });
+    window.addEventListener('sd:accommodations-sheet', () => {
+      if (typeof Accommodations !== 'undefined') Accommodations.settingsChanged(this.cloudService());
+    });
+    window.addEventListener('sd:sheets-warning', event => this.toast(event.detail.message, 'warn'));
     window.addEventListener('sd:cloud-rebased', () => {
       if (this._batchRunning) return;
       TrackingView.preserve($('mainContent'), () => this.afterDataChange());
@@ -1793,7 +1799,7 @@ const App = {
       this.renderAccommodationsResults();
     },
     accomMode(el) { this.state.accomReport.mode = el.dataset.value; this.renderAccommodations(); },
-    accomRefresh(el) { Accommodations.refresh(CloudSync, { forceConsent: el.dataset.forceConsent === 'true' }).catch(e => this.toast(e.message, 'error')); },
+    accomRefresh() { Accommodations.refresh(this.cloudService()).catch(e => this.toast(e.message, 'error')); },
     accomPrintReport() { AccommodationsView.printReport.call(this); },
     accomPrintProfile(el) { AccommodationsView.printProfile.call(this, el); },
     profileSection(el) { this.state.profileSection = el.dataset.section; this.dirty.add('profile'); this.renderTab('profile'); },

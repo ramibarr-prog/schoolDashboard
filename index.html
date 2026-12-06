@@ -2,15 +2,15 @@
 <html lang="he" dir="rtl">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://unpkg.com https://cdn.sheetjs.com https://www.gstatic.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://accounts.google.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com; img-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://unpkg.com https://cdn.sheetjs.com https://www.gstatic.com https://apis.google.com https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://accounts.google.com https://docs.google.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com; img-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <title>לוח בקרה פדגוגי – בגרות ושיבוצים</title>
-  <link rel="manifest" href="manifest.webmanifest?v=20261206l">
-  <link rel="icon" type="image/x-icon" href="assets/dashboard.ico?v=20261206l">
-  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png?v=20261206l">
-  <link rel="apple-touch-icon" href="assets/icon-192.png?v=20261206l">
-  <link id="weakness-styles" rel="stylesheet" href="css/style.css?v=20261206l">
+  <link rel="manifest" href="manifest.webmanifest?v=20261206m">
+  <link rel="icon" type="image/x-icon" href="assets/dashboard.ico?v=20261206m">
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png?v=20261206m">
+  <link rel="apple-touch-icon" href="assets/icon-192.png?v=20261206m">
+  <link id="weakness-styles" rel="stylesheet" href="css/style.css?v=20261206m">
   <script>
     /* סמל גיבוי (נבנה בקוד) כשקובץ school_logo.png חסר, כדי שלא יוצג אייקון תמונה שבור */
     window.brandEmblem = function (color, size) {
@@ -46,6 +46,7 @@
   </script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js?v=20261206f"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js?v=20261206f"></script>
+  <script id="googleIdentityScript" src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
     :root {
       --forest: #355747; --sage: #75977D; --sage-soft: #B4CBB6; --sage-tint: #EBF2EC; --cream-bg: #FAF7EF; --card-bg: #FFFFFF; --card-border: #E6ECE6; --track: #ECEFE9;
@@ -481,7 +482,7 @@
 
   <!-- מסך פתיחה ממותג: מוסתר ע"י App.init (מינימום 850ms, מקסימום 1600ms) -->
   <div id="appSplash" role="status" aria-live="polite" aria-label="טוען את לוח הבקרה">
-    <img src="school_logo.png?v=20261206l" alt="תיכון אתגרי העתיד" class="w-24 h-24 mb-4" style="filter: url(#recolor-forest); animation: splashPulse 1.6s ease-in-out infinite;" onerror="this.onerror=null;this.replaceWith(brandEmblem('#355747',96))">
+    <img src="school_logo.png?v=20261206m" alt="תיכון אתגרי העתיד" class="w-24 h-24 mb-4" style="filter: url(#recolor-forest); animation: splashPulse 1.6s ease-in-out infinite;" onerror="this.onerror=null;this.replaceWith(brandEmblem('#355747',96))">
     <div class="splash-title">תיכון אתגרי העתיד</div>
     <div class="splash-sub">לוח בקרה פדגוגי – בגרות ושיבוצים</div>
     <div class="splash-track"><div class="splash-fill"></div></div>
@@ -518,7 +519,7 @@
         <path d="M0 0H250V6C200 20 150 -2 105 8S35 18 0 4Z" fill="#F3A16F" opacity=".55"/>
       </svg>
       <div class="side-brand">
-        <img src="school_logo.png?v=20261206l" alt="תיכון אתגרי העתיד" width="48" height="48" class="brand-logo" style="filter:url(#recolor-cream)" onerror="this.onerror=null;this.replaceWith(brandEmblem('#FAF7EF',48))">
+        <img src="school_logo.png?v=20261206m" alt="תיכון אתגרי העתיד" width="48" height="48" class="brand-logo" style="filter:url(#recolor-cream)" onerror="this.onerror=null;this.replaceWith(brandEmblem('#FAF7EF',48))">
       </div>
     </div>
     <nav id="tabs" class="p-3 flex flex-col gap-1" role="tablist" aria-orientation="vertical" aria-label="תצוגות ראשיות">
@@ -585,7 +586,7 @@
       <g transform="translate(66 94) rotate(-44) scale(.75)"><path d="M0 0C-20 -30 -16 -70 5 -98C28 -68 26 -30 0 0Z" fill="#5F8C69"/></g>
     </svg>
     <div class="brand-inner flex items-center gap-4">
-      <img src="school_logo.png?v=20261206l" alt="תיכון אתגרי העתיד" width="64" height="64" class="brand-logo" style="width:64px;height:64px;filter:url(#recolor-forest)" onerror="this.onerror=null;this.replaceWith(brandEmblem('#355747',64))">
+      <img src="school_logo.png?v=20261206m" alt="תיכון אתגרי העתיד" width="64" height="64" class="brand-logo" style="width:64px;height:64px;filter:url(#recolor-forest)" onerror="this.onerror=null;this.replaceWith(brandEmblem('#355747',64))">
       <div>
         <div class="brand-name">תיכון אתגרי העתיד</div>
         <div class="brand-slogan">מקום שטוב לגדול בו</div>
@@ -1189,39 +1190,39 @@
     })();
   </script>
 
-  <script src="js/config.js?v=20261206l"></script>
-  <script src="js/syncMerge.js?v=20261206l"></script>
-  <script src="js/tracking.js?v=20261206l"></script>
+  <script src="js/config.js?v=20261206m"></script>
+  <script src="js/syncMerge.js?v=20261206m"></script>
+  <script src="js/tracking.js?v=20261206m"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-  <script src="js/firebaseConfig.js?v=20261206l"></script>
-  <script src="js/storage.js?v=20261206l"></script>
-  <script src="js/accommodations.js?v=20261206l"></script>
-  <script src="js/parser.js?v=20261206l"></script>
-  <script src="js/bagrutFacts.js?v=20261206l"></script>
-  <script src="js/bagrutPolicies.js?v=20261206l"></script>
-  <script src="js/bagrutEngine.js?v=20261206l"></script>
-  <script src="js/bagrutAdvisor.js?v=20261206l"></script>
-  <script src="js/groupAnalyzer.js?v=20261206l"></script>
-  <script src="js/signalEngine.js?v=20261206l"></script>
-  <script src="js/ui.js?v=20261206l"></script>
-  <script src="js/views/overviewView.js?v=20261206l"></script>
-  <script src="js/views/profileView.js?v=20261206l"></script>
-  <script src="js/views/accommodationsView.js?v=20261206l"></script>
-  <script src="js/views/groupsView.js?v=20261206l"></script>
-  <script src="js/views/homeroomAuditView.js?v=20261206l"></script>
-  <script src="js/views/groupDeskView.js?v=20261206l"></script>
-  <script src="js/views/sadinView.js?v=20261206l"></script>
-  <script src="js/views/trackingView.js?v=20261206l"></script>
-  <script src="js/views/bagrutView.js?v=20261206l"></script>
-  <script src="js/views/rulesView.js?v=20261206l"></script>
-  <script src="js/importQuarantine.js?v=20261206l"></script>
-  <script src="js/aiPrivacy.js?v=20261206l"></script>
-  <script src="js/views/aiPrivacyView.js?v=20261206l"></script>
-  <script src="js/views/mashovBookmarkletView.js?v=20261206l"></script>
-  <script src="js/aiContext.js?v=20261206l"></script>
-  <script src="js/views/aiAssistantView.js?v=20261206l"></script>
-  <script src="js/app.js?v=20261206l"></script>
+  <script src="js/firebaseConfig.js?v=20261206m"></script>
+  <script src="js/storage.js?v=20261206m"></script>
+  <script src="js/accommodations.js?v=20261206m"></script>
+  <script src="js/parser.js?v=20261206m"></script>
+  <script src="js/bagrutFacts.js?v=20261206m"></script>
+  <script src="js/bagrutPolicies.js?v=20261206m"></script>
+  <script src="js/bagrutEngine.js?v=20261206m"></script>
+  <script src="js/bagrutAdvisor.js?v=20261206m"></script>
+  <script src="js/groupAnalyzer.js?v=20261206m"></script>
+  <script src="js/signalEngine.js?v=20261206m"></script>
+  <script src="js/ui.js?v=20261206m"></script>
+  <script src="js/views/overviewView.js?v=20261206m"></script>
+  <script src="js/views/profileView.js?v=20261206m"></script>
+  <script src="js/views/accommodationsView.js?v=20261206m"></script>
+  <script src="js/views/groupsView.js?v=20261206m"></script>
+  <script src="js/views/homeroomAuditView.js?v=20261206m"></script>
+  <script src="js/views/groupDeskView.js?v=20261206m"></script>
+  <script src="js/views/sadinView.js?v=20261206m"></script>
+  <script src="js/views/trackingView.js?v=20261206m"></script>
+  <script src="js/views/bagrutView.js?v=20261206m"></script>
+  <script src="js/views/rulesView.js?v=20261206m"></script>
+  <script src="js/importQuarantine.js?v=20261206m"></script>
+  <script src="js/aiPrivacy.js?v=20261206m"></script>
+  <script src="js/views/aiPrivacyView.js?v=20261206m"></script>
+  <script src="js/views/mashovBookmarkletView.js?v=20261206m"></script>
+  <script src="js/aiContext.js?v=20261206m"></script>
+  <script src="js/views/aiAssistantView.js?v=20261206m"></script>
+  <script src="js/app.js?v=20261206m"></script>
 </body>
 </html>

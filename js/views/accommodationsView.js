@@ -23,13 +23,17 @@
     window.addEventListener('afterprint', cleanup, { once: true });
     window.print();
   };
-  const date = value => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString('he-IL') : 'לא ידוע';
+  const date = value => {
+    const timestamp = typeof value === 'number' ? value : Date.parse(value);
+    return value && Number.isFinite(timestamp) ? new Date(timestamp).toLocaleString('he-IL') : 'לא ידוע';
+  };
   const status = () => {
     const s = Accommodations.state;
-    if (s.loading) return '<p class="accom-status" role="status">טוען התאמות...</p>';
-    if (s.error) return `<p class="accom-status" role="status">${E(s.error)} <button type="button" class="btn btn-ghost btn-sm" data-act="accomRefresh" data-force-consent="true">נסה שוב</button></p>`;
+    const synced = s.configured ? `עודכן לאחרונה: ${E(date(s.lastSyncedAt || s.updatedAt))}${s.stale ? ' · נתונים שמורים במכשיר' : ''}` : '';
+    if (s.loading) return `<p class="accom-status" role="status">טוען התאמות... ${synced}</p>`;
+    if (s.error) return `<p class="accom-status" role="status">${synced}${synced ? ' · ' : ''}${E(s.error)} <button type="button" class="btn btn-ghost btn-sm" data-act="accomRefresh">נסה שוב</button></p>`;
     if (!s.configured) return '<p class="accom-status">גיליון ההתאמות טרם הוגדר או טרם נטען. <button type="button" class="btn btn-ghost btn-sm" data-act="accomRefresh">טעינת התאמות</button></p>';
-    return `<p class="accom-status">עדכון הגיליון: ${E(date(s.updatedAt))} <button type="button" class="btn btn-ghost btn-sm" data-act="accomRefresh">רענון התאמות</button></p>`;
+    return `<p class="accom-status">${synced} <button type="button" class="btn btn-ghost btn-sm" data-act="accomRefresh">רענון התאמות</button></p>`;
   };
   const schoolGroups = () => [...Store.groups.values()].filter(g => g.inFile && g.subject);
   const reportSubject = app => {
@@ -118,6 +122,7 @@
     render() {
       const host = $('accommodationsBody');
       if (!host) return;
+      Accommodations.restore(this.cloudService ? this.cloudService() : CloudSync);
       const focused = host.contains(document.activeElement) ? document.activeElement : null;
       const searchSelection = focused && focused.id === 'accomSearch' ? [focused.selectionStart, focused.selectionEnd] : null;
       const focusAct = focused && focused.dataset.act, focusValue = focused && focused.dataset.value, focusChange = focused && focused.dataset.chg;
@@ -226,12 +231,12 @@
       const trainee = Store.trainees.get(el.dataset.tz);
       if (!trainee) return;
       const rows = Accommodations.forTrainee(trainee.tz).map(row => ({ ...row, trainee }));
-      showPrint(`<h1>כרטיס התאמות · ${E(trainee.name)}</h1><p>${E(Config.classLabel(trainee.classKey))} · עדכון גיליון: ${E(date(Accommodations.state.updatedAt))}</p>${printTable(rows)}`);
+      showPrint(`<h1>כרטיס התאמות · ${E(trainee.name)}</h1><p>${E(Config.classLabel(trainee.classKey))} · עודכן לאחרונה: ${E(date(Accommodations.state.lastSyncedAt || Accommodations.state.updatedAt))}</p>${printTable(rows)}`);
     },
     printReport() {
       const model = reportModel(this);
       showPrint(`<h1>דוח היערכות למבחן</h1>${status()}<p>${E(model.statusLine)}</p><p>סה"כ נבחנים זכאים: ${model.people}</p>
-        <p>הודפס: ${E(date(new Date().toISOString()))} · עדכון גיליון: ${E(date(Accommodations.state.updatedAt))}</p>${reportTable(model, true, true)}`, true);
+        <p>הודפס: ${E(date(new Date().toISOString()))} · עודכן לאחרונה: ${E(date(Accommodations.state.lastSyncedAt || Accommodations.state.updatedAt))}</p>${reportTable(model, true, true)}`, true);
     },
     reportModel
   };

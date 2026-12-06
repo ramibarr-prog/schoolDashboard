@@ -313,6 +313,7 @@ const Config = {
   DATASET_KEYS: ['groupsData', 'sadinData', 'bagrutData'],
   FRESH_DAYS: 3,
   STALE_DAYS: 10,
+  GOOGLE_CLIENT_ID: '567539420558-c7ciqfeis5vr320bjhsh47o2af0ltntb.apps.googleusercontent.com',
   KEYS: {
     config: 'sd.config.v2',
     masterRoster: 'sd.masterRoster.v2',
@@ -320,6 +321,7 @@ const Config = {
     sadinData: 'sd.sadinData.v2',
     bagrutData: 'sd.bagrutData.v2',
     accommodationsCache: 'sd.accommodations.cache.v1',
+    accommodationsSheet: 'sd.accommodations.sheet.v1',
     rosterCleared: 'sd.rosterClearedByUser.v1',
     ignoredIds: 'sd.ignoredIds.v1'
   },

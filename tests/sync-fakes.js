@@ -59,7 +59,7 @@ class FakeServer {
               (!next || next.role !== 'admin' || next.active === false)) deny();
         }
         if (path === 'config/rules' && currentRole !== 'admin' &&
-            (next ? next.accommodationsSheetId : undefined) !== (old ? old.accommodationsSheetId : undefined)) deny();
+            ['accommodationsSheetId', 'accommodationsSheetName'].some(key => next?.[key] !== old?.[key])) deny();
       };
       const snapshot = (path, data) => ({ id: path.split('/').pop(), exists: data !== undefined,
         metadata: { fromCache: false }, data: () => {
@@ -146,8 +146,16 @@ class FakeServer {
   }
 
   class FakeSheets {
-    constructor() { this.calls = []; this.status = 200; this.values = []; }
+    constructor() { this.calls = []; this.status = 200; this.publicStatus = 200; this.values = []; }
     async fetch(url, options = {}) {
+      if (url.startsWith('https://docs.google.com/spreadsheets/d/') && url.includes('/gviz/tq?')) {
+        this.calls.push({ url, options });
+        const status = this.publicStatus;
+        return { ok: status === 200, status, text: async () => '/*O_o*/\ngoogle.visualization.Query.setResponse(' +
+          JSON.stringify({ status: 'ok', table: { rows: this.values.map(row => ({
+            c: row.map(value => value == null ? null : { v: value, f: String(value) })
+          })) } }) + ');' };
+      }
       if (!url.startsWith('https://sheets.googleapis.com/v4/spreadsheets')) throw new Error('Unexpected network request');
       this.calls.push({ url, options });
       const status = this.status;

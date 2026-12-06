@@ -32,9 +32,9 @@ service cloud.firestore {
     match /config/rules {
       allow read: if allowed();
       allow create: if allowed()
-        && (!request.resource.data.keys().hasAny(['accommodationsSheetId']) || admin());
+        && (!request.resource.data.keys().hasAny(['accommodationsSheetId', 'accommodationsSheetName']) || admin());
       allow update: if allowed()
-        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['accommodationsSheetId']) || admin());
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['accommodationsSheetId', 'accommodationsSheetName']) || admin());
       allow delete: if admin();
     }
     match /config/{doc} {
