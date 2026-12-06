@@ -148,11 +148,22 @@
       starting = true;
       requestId = Date.now() + '-' + Math.random().toString(36).slice(2);
       start.disabled = true;
-      setSyncStatus('מפעיל את תוסף Chrome…');
+      setSyncStatus('מפעיל את תוסף כרום…');
       window.postMessage({ type: 'SD_MASHOV_HELLO', requestId }, location.origin);
       armWatchdog(4000);
     });
     load.addEventListener('click', loadPending);
+    const copyAddress = document.getElementById('mashovCopyExtensions');
+    if (copyAddress) {
+      let copyTimer;
+      copyAddress.addEventListener('click', async () => {
+        const ok = await app.copyText('chrome://extensions');
+        clearTimeout(copyTimer);
+        copyAddress.textContent = ok ? 'הועתק' : 'העתק';
+        if (ok) copyTimer = setTimeout(() => { copyAddress.textContent = 'העתק'; }, 1000);
+        else app.toast('ההעתקה נכשלה – אפשר להעתיק את הכתובת ידנית.', 'error');
+      });
+    }
     window.addEventListener('sd:cloud-status', maybeLoadPending);
     showPending();
   }

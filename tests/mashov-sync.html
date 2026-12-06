@@ -5,6 +5,7 @@
 <pre id="results">Running...</pre>
 <button id="mashovSyncStart"></button>
 <button id="mashovSyncLoad" hidden></button>
+<button id="mashovCopyExtensions">העתק</button>
 <div id="mashovSyncStatus"></div>
 <script>
 location.hash = 'mashov-sync';
@@ -24,11 +25,12 @@ window.opener = { postMessage: (message, origin) => sentMessages.push({ message,
   try {
     assert(sentMessages[0].message.type === 'SD_SYNC_READY' && sentMessages[0].origin === 'https://web.mashov.info',
       'READY must target the exact Mashov origin');
-    let imported = null, editable = false, tabs = 0;
+    let imported = null, editable = false, tabs = 0, copiedText, copyOk = true, copyError;
     const app = {
       busy: false, canEdit: () => editable, requireEdit: () => editable,
       showTab: tab => { assert(tab === 'aiPrivacy', 'wrong tab'); tabs++; },
       handleFiles: async (key, files) => { assert(key === 'batch', 'wrong import path'); imported = files; },
+      copyText: async text => { copiedText = text; return copyOk; },
       toast: message => { throw new Error(message); }
     };
     const entries = Array.from({ length: 7 }, (_, i) => ({ name: `file${i}.xlsx`, buffer: new Uint8Array([i + 1]).buffer }));
@@ -41,6 +43,24 @@ window.opener = { postMessage: (message, origin) => sentMessages.push({ message,
     send('https://web.mashov.info', window.opener, entries);
     assert(sentMessages.length === 2 && sentMessages[1].message.type === 'SD_SYNC_RECEIVED', 'Valid payload not acknowledged');
     ImportView.init(app);
+    const copy = document.getElementById('mashovCopyExtensions');
+    const realCopyTimeout = window.setTimeout, realCopyClear = window.clearTimeout;
+    let resetCopy, copyDelay;
+    window.setTimeout = (fn, delay) => { resetCopy = fn; copyDelay = delay; return 123; };
+    window.clearTimeout = () => {};
+    copy.click();
+    await Promise.resolve();
+    assert(copiedText === 'chrome://extensions' && copy.textContent === 'הועתק' && copyDelay === 1000,
+      'Copy must put the extensions address on the clipboard and confirm for one second');
+    resetCopy();
+    assert(copy.textContent === 'העתק', 'Copy confirmation must reset');
+    copyOk = false;
+    app.toast = (message, type) => { copyError = { message, type }; };
+    copy.click();
+    await Promise.resolve();
+    assert(copy.textContent === 'העתק' && copyError && copyError.type === 'error', 'Copy failure must be reported');
+    window.setTimeout = realCopyTimeout; window.clearTimeout = realCopyClear;
+    app.toast = message => { throw new Error(message); };
     assert(tabs === 1 && !document.getElementById('mashovSyncLoad').hidden, 'Received files must survive before app initialization');
     document.getElementById('mashovSyncLoad').click();
     assert(imported === null, 'Import must wait for edit access');
