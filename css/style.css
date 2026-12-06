@@ -40,6 +40,8 @@
 .ha-roster-table th:nth-child(1) { width: 35%; }
 .ha-roster-table th:nth-child(2) { width: 65%; }
 .ha-truth-title { margin-block: .7rem; font-size: 1rem; font-weight: 700; }
+.ha-export-success { margin-block: .6rem; padding: .6rem .8rem; border-radius: .6rem; background: #eaf3e9; font-size: .82rem; }
+.ha-export-success a { color: #295f3d; text-decoration: underline; font-weight: 600; }
 .ha-truth-table { min-width: 36rem; }
 .ha-truth-table th, .ha-truth-table td { border-bottom: 1px solid #e6ece6; }
 .ha-truth-matched { color: #296342; }

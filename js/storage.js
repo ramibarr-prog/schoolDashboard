@@ -509,6 +509,36 @@ const HomeroomAudit = {
       throw new Error('החלטת מחנך לא מוכרת באישור הכיתה');
     }));
   },
+  trueRoster(rows, signoffs, snapshotId) {
+    const groups = new Map(Util.GRADE_KEYS.map(grade => [grade, []]));
+    const decisions = new Map();
+    Object.entries(signoffs).forEach(([cls, signoff]) => {
+      Object.entries(this.decisionsOpen(cls, signoff.decisions || {}, rows)).forEach(([id, decision]) =>
+        decisions.set(`${cls}\0${id}`, decision));
+    });
+    const add = (cls, name) => {
+      const grade = Util.parseClass('', cls).gradeKey;
+      if (!groups.has(grade)) throw new Error('כיתת חניך ברשימת האמת אינה תקינה');
+      const approved = signoffs[cls]?.status === 'approved' && !!snapshotId &&
+        signoffs[cls].snapshotId === snapshotId;
+      groups.get(grade).push([this.reportClassLabel(cls), name, approved ? 'אושר' : 'טרם אושר']);
+    };
+    rows.forEach(row => {
+      if (!Util.GRADE_KEYS.includes(Util.parseClass('', row.homeroom).gradeKey)) return;
+      const decision = decisions.get(`${row.homeroom}\0${Util.normId(row.tz)}`);
+      if (decision && decision.action !== 'transfer') return;
+      add(decision ? decision.targetClass : row.homeroom, this.name(row));
+    });
+    Object.entries(signoffs).forEach(([cls, signoff]) => {
+      if (!Util.GRADE_KEYS.includes(Util.parseClass('', cls).gradeKey)) return;
+      this.pendingOpen(signoff.pendingStudents || [], rows).forEach(student => add(cls, student.name));
+    });
+    return [...groups].map(([grade, entries]) => ({
+      title: `שכבה ${grade}`,
+      rows: entries.sort((a, b) => a[0].localeCompare(b[0], 'he', { numeric: true }) ||
+        a[1].localeCompare(b[1], 'he'))
+    })).filter(group => group.rows.length);
+  },
   reportClassLabel(classKey) {
     const name = Config.getHomeroomDisplayName(classKey);
     if (!classKey) return name;
@@ -1282,9 +1312,13 @@ const CloudSync = {
             else if (response.error) reject(new Error(response.error_description || response.error));
             else resolve(response);
           },
-          error_callback: error => reject(new Error(error.type === 'popup_closed' ?
-            'חלון האישור של Google נסגר. יש לאשר גישה לגיליונות כדי להמשיך.' :
-            `פתיחת אישור Google Sheets נכשלה (${error.type || 'unknown'})`))
+          error_callback: error => {
+            const failure = new Error(error.type === 'popup_closed' ?
+              'חלון האישור של Google נסגר. יש לאשר גישה לגיליונות כדי להמשיך.' :
+              `פתיחת אישור Google Sheets נכשלה (${error.type || 'unknown'})`);
+            if (error.type === 'popup_closed') failure.code = 'popup_closed';
+            reject(failure);
+          }
         });
         client.requestAccessToken({ hint: identity.email, prompt: '' });
       });
@@ -1489,6 +1523,45 @@ const CloudSync = {
       throw new Error(`הגיליון נוצר אך עיצוב העמודות נכשל: ${error.message}. קישור: ${created.spreadsheetUrl}`);
     }
     return { url: created.spreadsheetUrl, spreadsheetUrl: created.spreadsheetUrl, title };
+  },
+  async exportTrueRosterToSheet(groups) {
+    const names = Util.GRADE_KEYS.map(grade => `שכבה ${grade}`);
+    if (!Array.isArray(groups) || !groups.length || groups.some(group =>
+      !group || !names.includes(group.title) || !Array.isArray(group.rows) || !group.rows.length ||
+      group.rows.some(row => !Array.isArray(row) || row.length !== 3 || row.some(cell => typeof cell !== 'string'))) ||
+      new Set(groups.map(group => group.title)).size !== groups.length)
+      throw new Error('נתוני רשימת האמת לייצוא אינם תקינים');
+    const date = new Date();
+    const title = `רשימת אמת תיכון — ${String(date.getDate()).padStart(2, '0')}.${String(date.getMonth() + 1).padStart(2, '0')}.${date.getFullYear()}`;
+    const headerColor = { red: 238 / 255, green: 242 / 255, blue: 239 / 255 };
+    const zebraColor = { red: 248 / 255, green: 250 / 255, blue: 248 / 255 };
+    const sheets = groups.map((group, sheetId) => ({
+      properties: { sheetId, title: group.title, rightToLeft: true,
+        gridProperties: { frozenRowCount: 1, rowCount: Math.max(1000, group.rows.length + 1), columnCount: 3 } },
+      basicFilter: { range: { sheetId, startRowIndex: 0, endRowIndex: group.rows.length + 1,
+        startColumnIndex: 0, endColumnIndex: 3 } },
+      data: [{ rowData: [['כיתה', 'שם החניך', 'סטטוס אישור'], ...group.rows].map((row, i) => ({
+        values: row.map(value => ({
+          userEnteredValue: { stringValue: value },
+          userEnteredFormat: { numberFormat: { type: 'TEXT' },
+            ...(i === 0 ? { textFormat: { bold: true }, backgroundColor: headerColor } :
+              i % 2 === 0 ? { backgroundColor: zebraColor } : {}) }
+        }))
+      })) }]
+    }));
+    const options = data => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+    const created = await this._sheetsRequest('https://sheets.googleapis.com/v4/spreadsheets', options({ properties: { title }, sheets }));
+    if (!created.spreadsheetId || !/^https:\/\/docs\.google\.com\/spreadsheets\/d\//.test(created.spreadsheetUrl || ''))
+      throw new Error('תשובת יצירת הגיליון אינה תקינה');
+    const requests = sheets.map(sheet => ({ autoResizeDimensions: { dimensions: {
+      sheetId: sheet.properties.sheetId, dimension: 'COLUMNS', startIndex: 0, endIndex: 3
+    } } }));
+    try {
+      await this._sheetsRequest(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(created.spreadsheetId)}:batchUpdate`, options({ requests }));
+    } catch (error) {
+      throw new Error(`הגיליון נוצר אך עיצוב העמודות נכשל: ${error.message}. קישור: ${created.spreadsheetUrl}`);
+    }
+    return created.spreadsheetUrl;
   },
 
   async teamRequest(body) {

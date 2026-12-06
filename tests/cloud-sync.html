@@ -191,6 +191,24 @@ window.fetch = (url, options) => sheets.fetch(url, options);
       assert(sheets.calls.some(call => call.url.endsWith(':batchUpdate')), 'Column sizing missing');
       await rejects(() => CloudSync.exportAnomaliesToSheet({ headers: ['x'], rows: [], title: 'x', aiPrompt: 'x' }), 'אינם תקינים');
     });
+    await run('True roster export shares Sheets authorization and identifies popup cancellation', async () => {
+      const groups = [{ title: 'שכבה י', rows: [["י'1", 'חניך', 'אושר']] }];
+      CloudSync._forgetSheetsToken();
+      const before = gis.calls.length;
+      await CloudSync.exportTrueRosterToSheet(groups);
+      assert(gis.calls.length === before + 1 && gis.requests[before].hint === 'admin@example.test' &&
+        gis.requests[before].prompt === '' && sessionStorage.getItem(CloudSync._sheetsTokenKey),
+        'True roster export did not use the shared OAuth token');
+      CloudSync._sheetsToken = null;
+      await CloudSync.exportTrueRosterToSheet(groups);
+      assert(gis.calls.length === before + 1, 'True roster export did not restore the session token');
+      CloudSync._forgetSheetsToken();
+      gis.error = { type: 'popup_closed' };
+      let error;
+      try { await CloudSync.exportTrueRosterToSheet(groups); } catch (e) { error = e; }
+      finally { gis.error = null; }
+      assert(error?.code === 'popup_closed' && error.message.includes('נסגר'), 'Popup cancellation was not identifiable');
+    });
     await run('Signing out removes session Sheets authorization', async () => {
       await CloudSync.signOutGoogle();
       assert(!CloudSync._sheetsToken && !sessionStorage.getItem(CloudSync._sheetsTokenKey), 'Signed-out token remained reusable');

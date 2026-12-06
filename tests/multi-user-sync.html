@@ -300,9 +300,71 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         assert(legacy[6] === 'reporter@example.test', 'Legacy pending student was incorrectly attributed to the class approver');
       } finally { Config.data.classNicknames = previous; Config.getRosterEntry = previousRoster; }
     });
+    await run('True roster export builds sorted grade tabs and Sheets payload', async () => {
+      const savedRoster = Config.getRosterEntry, savedRequest = CloudSync._sheetsRequest;
+      const rows = [
+        { tz: '000000001', name: 'תמר', homeroom: 'י2' },
+        { tz: '000000002', name: 'זיו', homeroom: 'י1' },
+        { tz: '000000003', name: 'אבי', homeroom: 'י1' },
+        { tz: '000000004', name: 'נגרע', homeroom: 'י1' },
+        { tz: '000000005', name: 'עבר', homeroom: 'י1' },
+        { tz: '000000006', name: 'בירור', homeroom: 'י1' },
+        { tz: '000000007', name: 'יא תלמיד', homeroom: 'יא1' },
+        { tz: '000000008', name: 'יב תלמיד', homeroom: 'יב1' }
+      ];
+      const signoffs = {
+        'י1': { status: 'approved', snapshotId: 'snapshot', decisions: {
+          '000000004': { action: 'left_school' },
+          '000000005': { action: 'transfer', targetClass: 'יא1' },
+          '000000006': { action: 'unassigned_inquiry' }
+        } },
+        'י2': { status: 'approved', snapshotId: 'old', pendingStudents: [
+          { name: 'אסף חסר', tz: '000000099' }, { name: 'תמר', tz: '000000001' }
+        ] },
+        'יא1': { status: 'approved', snapshotId: 'snapshot' }
+      };
+      const calls = [];
+      try {
+        Config.getRosterEntry = () => ({ data: rows });
+        const groups = HomeroomAudit.trueRoster(rows, signoffs, 'snapshot');
+        same(groups.map(group => group.title), ['שכבה י', 'שכבה יא', 'שכבה יב'], 'Wrong grades');
+        same(groups[0].rows, [
+          ["י'1", 'אבי', 'אושר'], ["י'1", 'זיו', 'אושר'],
+          ["י'2", 'אסף חסר', 'טרם אושר'], ["י'2", 'תמר', 'טרם אושר']
+        ], 'Incorrect sorted roster or approval status');
+        same(groups[1].rows, [['י"א1', 'יא תלמיד', 'אושר'], ['י"א1', 'עבר', 'אושר']],
+          'Transferred student not placed in approved destination');
+        CloudSync._sheetsRequest = async (url, options) => {
+          calls.push({ url, body: JSON.parse(options.body) });
+          return url.endsWith(':batchUpdate') ? {} :
+            { spreadsheetId: 'test', spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/test/edit' };
+        };
+        assert(await CloudSync.exportTrueRosterToSheet(groups) === 'https://docs.google.com/spreadsheets/d/test/edit', 'Missing URL');
+        const payload = calls[0].body;
+        assert(/^רשימת אמת תיכון — \d{2}\.\d{2}\.\d{4}$/.test(payload.properties.title), 'Wrong title');
+        payload.sheets.forEach((sheet, i) => {
+          const props = sheet.properties, range = sheet.basicFilter.range, table = sheet.data[0].rowData;
+          assert(props.title === groups[i].title && props.rightToLeft && props.gridProperties.frozenRowCount === 1 &&
+            range.sheetId === props.sheetId && range.startRowIndex === 0 && range.endRowIndex === table.length &&
+            range.startColumnIndex === 0 && range.endColumnIndex === 3, 'Wrong sheet properties or filter');
+          same(table.map(row => row.values.map(cell => cell.userEnteredValue.stringValue)),
+            [['כיתה', 'שם החניך', 'סטטוס אישור'], ...groups[i].rows], 'Incorrect exported values');
+          assert(table[0].values[0].userEnteredFormat.textFormat.bold &&
+            table[0].values[0].userEnteredFormat.backgroundColor &&
+            (table.length < 3 || table[2].values[0].userEnteredFormat.backgroundColor),
+            'Missing header or zebra formatting');
+        });
+        assert(calls[1].body.requests.length === 3 && calls[1].body.requests.every((request, i) =>
+          request.autoResizeDimensions.dimensions.sheetId === i &&
+          request.autoResizeDimensions.dimensions.endIndex === 3), 'Missing column resizing');
+        assert(!JSON.stringify(payload).includes('000000'), 'Export leaked student IDs');
+        same(HomeroomAudit.trueRoster(rows.filter(row => row.homeroom === 'יב1'), {}, 'snapshot').map(group => group.title),
+          ['שכבה יב'], 'Empty grades should not have tabs');
+      } finally { Config.getRosterEntry = savedRoster; CloudSync._sheetsRequest = savedRequest; }
+    });
     await run('Homeroom audit supports cancellation, canonical combo targets and continuous inline entry', async () => {
       const savedCloud = Object.fromEntries(['homeroomAudit', '_ready', '_engine', 'configured', 'identity',
-        'saveHomeroomSignoff', 'exportHomeroomAuditToSheet'].map(key => [key, CloudSync[key]]));
+        'saveHomeroomSignoff', 'exportHomeroomAuditToSheet', 'exportTrueRosterToSheet'].map(key => [key, CloudSync[key]]));
       const savedConfig = { getRosterEntry: Config.getRosterEntry, getRosterAll: Config.getRosterAll };
       const savedXlsx = window.XLSX, createUrl = URL.createObjectURL, anchorClick = HTMLAnchorElement.prototype.click;
       const rows = [
@@ -347,8 +409,22 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         HomeroomAuditView.render(app);
         assert(root.querySelector('.ha-truth-table') && !root.querySelector('[data-ha-action="unapprove"]'),
           'Approved class should open in truth view without work actions');
+        let finishExport, exports = 0;
+        CloudSync.exportTrueRosterToSheet = () => { exports++; return new Promise(resolve => { finishExport = resolve; }); };
+        root.querySelector('[data-ha-action="truth-sheets"]').click();
+        const busyButton = root.querySelector('[data-ha-action="truth-sheets"]');
+        assert(busyButton.disabled && busyButton.textContent.includes('מכין גיליון'), 'Export did not show loading state');
+        busyButton.click(); assert(exports === 1, 'Export allowed a duplicate click');
+        finishExport('https://docs.google.com/spreadsheets/d/test/edit'); await flush();
+        assert(root.querySelector('.ha-export-success a')?.href === 'https://docs.google.com/spreadsheets/d/test/edit',
+          'Export success link missing');
+        CloudSync.exportTrueRosterToSheet = async () => { const error = new Error('closed'); error.code = 'popup_closed'; throw error; };
+        root.querySelector('[data-ha-action="truth-sheets"]').click(); await flush();
+        assert(!root.querySelector('.ha-export-success') && !root.querySelector('.ha-notice').textContent.includes('closed'),
+          'Cancelled authorization was not quiet');
         root.querySelector('[data-ha-action="work"]').click();
-        assert(root.querySelector('[data-ha-action="unapprove"]'), 'Approved roster has no cancellation action');
+        assert(root.querySelector('[data-ha-action="unapprove"]') && !root.querySelector('[data-ha-action="truth-sheets"]'),
+          'Approved roster has no cancellation action or export appeared in work view');
         root.querySelector('[data-ha-action="unapprove"]').click(); await flush();
         assert(calls[0].cls === 'י1' && calls[0].payload.status === 'pending' &&
           root.querySelector('[data-ha-action="approve"]'), 'Cancel did not restore approval action');
