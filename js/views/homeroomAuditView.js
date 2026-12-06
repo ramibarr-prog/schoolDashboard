@@ -36,7 +36,7 @@
     const approved = cls => audit.signoffs[cls]?.status === 'approved' && !!audit.snapshotId &&
       audit.signoffs[cls].snapshotId === audit.snapshotId;
     return { audit, rows, effective, classes, approved,
-      gaps: HomeroomAudit.report(rows, audit.overrides, audit.signoffs) };
+      gaps: HomeroomAudit.report(rows, audit.overrides, audit.signoffs, CloudSync._teamNames) };
   }
   function canWrite(m) {
     return m.audit.ready && !!m.audit.snapshotId && CloudSync.configured() && CloudSync._ready &&
@@ -218,7 +218,7 @@
       perform(async () => {
         const student = {
           id: Util.uid('pending'), name, tz, note: String(draft.note || '').trim(),
-          reportedBy: CloudSync.identity().email, reportedAt: Date.now()
+          reportedBy: CloudSync.identity().email, addedByName: CloudSync.currentUserDisplayName(), reportedAt: Date.now()
         };
         await CloudSync.saveHomeroomSignoff(cls, { snapshotId, expectedRev, pendingStudent: student });
         state.pendingAdds[cls] = [...(state.pendingAdds[cls] || []), student];
@@ -278,7 +278,7 @@
           !m.audit.ready ? 'טוען אישורי כיתות מהענן…' : !canWrite(m) ? state.busy ? 'שומר בענן…' : 'יש להשלים התחברות וסנכרון כדי לערוך ולאשר' : ''))}
         ${m.audit.error && CloudSync.configured() ? '<button type="button" class="btn btn-ghost btn-sm" data-ha-action="refresh">נסה שוב</button>' : ''}</div>
       <div class="ha-class-panel">${state.report ? `<h3>דוח פערים למזכירה — לעדכון בשחף</h3>
-        <p class="ha-muted">פערים פתוחים מול מצבת המשו״ב האחרונה בלבד. זיהוי לפי שם ללא ת״ז נעשה רק בהתאמה יחידה.</p>
+        <p class="ha-muted">פערים פתוחים מול מצבת המשו״ב האחרונה הממתינים לעדכון בשחף.</p>
         <div class="ha-actions"><button type="button" class="btn btn-ghost btn-sm" data-ha-action="csv" ${canExport ? '' : 'disabled'}>ייצוא CSV</button>
         <button type="button" class="btn btn-ghost btn-sm" data-ha-action="excel" ${canExport ? '' : 'disabled'}>ייצוא Excel</button>
         <button type="button" class="btn btn-ghost btn-sm" data-ha-action="sheets" ${canExport ? '' : 'disabled'}>ייצוא ל-Google Sheets</button>

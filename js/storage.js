@@ -305,7 +305,7 @@ class FirebaseTransport {
     }
     throw new Error('הנתונים בענן משתנים ללא הרף. יש לנסות שוב.');
   }
-  async writeStream(payload, baseRev, email, tracking = false) {
+  async writeStream(payload, baseRev, email, tracking = false, displayName = '') {
     const metaRef = this.ref('snapshots', tracking ? 'tracking_meta' : 'meta');
     const prefix = tracking ? 'tracking_chunk_' : 'chunk_';
     const snapshotId = this.db.collection('snapshots').doc().id;
@@ -359,7 +359,8 @@ class FirebaseTransport {
         const leftResolved = reconcileRoster && old.homeroomStatus === 'left_school' && !incoming.has(id);
         if (!changed.includes(id) && !leftResolved && SyncMerge.canon(value) === SyncMerge.canon(old.value || {})) return;
         const next = { ...old, value, homeroom: value.homeroom || '',
-          ...(leftResolved ? { homeroomStatus: null } : {}), updatedAt, updatedBy: email };
+          ...(leftResolved ? { homeroomStatus: null } : {}), updatedAt, updatedBy: email,
+          updatedByName: displayName || (old.updatedBy === email ? old.updatedByName || '' : '') };
         overrideWrites.push({ id, next: Object.keys(value).length || next.homeroomStatus ? next : null });
       });
       const signoffWrites = [];
@@ -367,7 +368,8 @@ class FirebaseTransport {
         if (!doc.exists || !Array.isArray(doc.data().pendingStudents)) return;
         const pendingStudents = HomeroomAudit.pendingOpen(doc.data().pendingStudents, data.rosterData?.data || []);
         if (pendingStudents.length !== doc.data().pendingStudents.length)
-          signoffWrites.push({ id: signoffIds[i], pendingStudents });
+          signoffWrites.push({ id: signoffIds[i], pendingStudents,
+            updatedByName: displayName || (doc.data().updatedBy === email ? doc.data().updatedByName || '' : '') });
       });
       if (!Number.isSafeInteger(current.chunkCount) || current.chunkCount < 0 || current.chunkCount > 400 ||
           chunks.length + Math.max(0, current.chunkCount - chunks.length) + overrideWrites.length + signoffWrites.length + 2 > 500)
@@ -380,8 +382,8 @@ class FirebaseTransport {
           const ref = this.ref('overrides', id);
           if (next) tx.set(ref, next); else tx.delete(ref);
         });
-        signoffWrites.forEach(({ id, pendingStudents }) => {
-          tx.update(this.ref('homeroomSignoffs', id), { pendingStudents, updatedAt, updatedBy: email });
+        signoffWrites.forEach(({ id, pendingStudents, updatedByName }) => {
+          tx.update(this.ref('homeroomSignoffs', id), { pendingStudents, updatedAt, updatedBy: email, updatedByName });
         });
       }
       tx.set(metaRef, { snapshotId, chunkCount: chunks.length, rev: baseRev + 1, updatedAt,
@@ -391,7 +393,7 @@ class FirebaseTransport {
     if (!tracking && !result.conflict) this.rosterData = data.rosterData;
     return result;
   }
-  async updateHomeroom(studentId, patch, email) {
+  async updateHomeroom(studentId, patch, email, displayName = '') {
     if (!/^[A-Z0-9]+$/.test(studentId) || Util.normId(studentId) !== studentId ||
         !patch || Object.keys(patch).some(key => !['homeroom', 'homeroomStatus'].includes(key)) ||
         ('homeroomStatus' in patch && ![null, 'unassigned_inquiry', 'left_school'].includes(patch.homeroomStatus)))
@@ -411,15 +413,18 @@ class FirebaseTransport {
       const value = { ...(old.value || {}) };
       if (target) Object.assign(value, { tz: studentId, homeroom: target.classKey, grade: target.gradeKey, updatedAt });
       const next = { ...old, value, ...patch, ...(target ? { homeroom: target.classKey } : {}),
-        updatedAt, updatedBy: email };
+        updatedAt, updatedBy: email, updatedByName: displayName || (old.updatedBy === email ? old.updatedByName || '' : '') };
       tx.set(ref, next);
       tx.update(metaRef, { rev: metaDoc.data().rev + 1, updatedAt });
       signoffs.forEach((signoff, i) => {
-        if (signoff.exists) tx.update(this.ref('homeroomSignoffs', classIds[i]), { status: 'pending', updatedAt, updatedBy: email });
+        if (signoff.exists) tx.update(this.ref('homeroomSignoffs', classIds[i]), {
+          status: 'pending', updatedAt, updatedBy: email,
+          updatedByName: displayName || (signoff.data().updatedBy === email ? signoff.data().updatedByName || '' : '')
+        });
       });
     });
   }
-  async updateSignoff(homeroomId, payload, email) {
+  async updateSignoff(homeroomId, payload, email, displayName = '') {
     const parsed = Util.parseClass('', homeroomId);
     if (parsed.classKey !== homeroomId || !Util.GRADE_KEYS.includes(parsed.gradeKey) ||
         !payload || typeof payload !== 'object' || Array.isArray(payload))
@@ -439,10 +444,13 @@ class FirebaseTransport {
         throw new Error('מצבת המשו״ב השתנתה. יש לבדוק את הכיתה מחדש');
       if (payload.expectedRev !== undefined && payload.expectedRev !== meta.data().rev)
         throw new Error('שיוכי המצבת השתנו. יש לבדוק את הכיתה מחדש');
-      let next = { ...old, ...payload, updatedAt: Date.now(), updatedBy: email };
+      let next = { ...old, ...payload, updatedAt: Date.now(), updatedBy: email,
+        updatedByName: displayName || (old.updatedBy === email ? old.updatedByName || '' : '') };
       delete next.expectedRev;
       if (payload.pendingStudent) {
-        next.pendingStudents = [...(old.pendingStudents || []), payload.pendingStudent];
+        next.pendingStudents = [...(old.pendingStudents || []), {
+          ...payload.pendingStudent, reportedBy: email, addedByName: displayName || payload.pendingStudent.addedByName || ''
+        }];
         delete next.pendingStudent;
         next.status = 'pending';
       }
@@ -453,7 +461,7 @@ class FirebaseTransport {
       tx.set(ref, next);
     });
   }
-  async request(body, email) {
+  async request(body, email, displayName = '') {
     if (body.action === 'meta') {
       const [main, tracking] = await Promise.all([
         this.ref('snapshots', 'meta').get({ source: 'server' }),
@@ -468,7 +476,7 @@ class FirebaseTransport {
     }
     if (body.action === 'push' || body.action === 'pushTracking') {
       const tracking = body.action === 'pushTracking';
-      const result = await this.writeStream(body.payload, tracking ? body.baseTrackingRev : body.baseRev, email, tracking);
+      const result = await this.writeStream(body.payload, tracking ? body.baseTrackingRev : body.baseRev, email, tracking, displayName);
       return tracking && !result.conflict ? { ...result, trackingRev: result.rev } : result;
     }
     throw new Error('פעולת הענן אינה נתמכת');
@@ -490,19 +498,48 @@ const HomeroomAudit = {
     return pending.filter(student => student.tz ? !ids.has(Util.normId(student.tz)) :
       names.get(this.normalizedName(student)) !== 1);
   },
-  report(rows, overrides, signoffs) {
+  reportClassLabel(classKey) {
+    const name = Config.getHomeroomDisplayName(classKey);
+    if (!classKey) return name;
+    const parsed = Util.parseClass('', classKey);
+    const short = parsed.classKey ? `${Util.gl(parsed.gradeKey)}${parsed.num}` : classKey;
+    const normalized = Util.norm(name), prefix = Util.norm(short);
+    if (normalized === prefix) return short;
+    if ([' ', '—', '–', '-'].some(separator => normalized.startsWith(prefix + separator))) return name;
+    return `${short} — ${name}`;
+  },
+  reporterName(email, savedName, teamNames) {
+    return String(savedName || '').trim() || teamNames[String(email || '').trim().toLowerCase()] || email || '';
+  },
+  report(rows, overrides, signoffs, teamNames = {}) {
     const result = [];
+    const names = { ...teamNames };
+    const remember = (email, name) => {
+      const key = String(email || '').trim().toLowerCase();
+      if (key && name && !names[key]) names[key] = name;
+    };
+    Object.values(overrides).forEach(doc => remember(doc.updatedBy, doc.updatedByName));
+    Object.values(signoffs).forEach(signoff => {
+      remember(signoff.updatedBy, signoff.updatedByName);
+      (signoff.pendingStudents || []).forEach(student =>
+        remember(student.reportedBy || student.addedBy, student.addedByName || student.reportedByName));
+    });
     rows.forEach(row => {
       const doc = overrides[row.tz] || {}, target = doc.value?.homeroom || row.homeroom;
+      const sourceLabel = this.reportClassLabel(row.homeroom);
+      const reporter = this.reporterName(doc.updatedBy, doc.updatedByName, names);
       if (target !== row.homeroom)
-        result.push(['העברת כיתה', this.name(row), row.tz, row.homeroom, target, '', doc.updatedBy || '']);
-      if (doc.homeroomStatus)
+        result.push(['העברת כיתה', this.name(row), row.tz, sourceLabel, this.reportClassLabel(target), '', reporter]);
+      if (['left_school', 'unassigned_inquiry'].includes(doc.homeroomStatus))
         result.push([doc.homeroomStatus === 'left_school' ? 'עזב בית ספר' : 'לא אצלי — טעון בירור',
-          this.name(row), row.tz, row.homeroom, target, '', doc.updatedBy || '']);
+          this.name(row), row.tz, sourceLabel,
+          doc.homeroomStatus === 'left_school' ? 'עזב בית ספר' : 'לא ידוע — טעון בירור', '', reporter]);
     });
     Object.entries(signoffs).forEach(([cls, signoff]) => {
       this.pendingOpen(signoff.pendingStudents || [], rows).forEach(student =>
-        result.push(['חניך חדש', student.name, student.tz || '', '', cls, student.note || '', student.reportedBy || signoff.updatedBy || '']));
+        result.push(['חניך חדש', student.name, student.tz || '', 'טרם נקלט במשו״ב', this.reportClassLabel(cls), student.note || '',
+          this.reporterName(student.reportedBy || student.addedBy || signoff.updatedBy,
+            student.addedByName || student.reportedByName, names)]));
     });
     return result;
   }
@@ -544,7 +581,11 @@ const CloudSync = {
   _sheetsTokenPending: null,
   homeroomAudit: { signoffs: {}, overrides: {}, snapshotId: '', ready: false, error: '' },
   _auditUnsubscribes: [],
+  _teamNames: {},
   serverNow() { return Date.now() + this.skewMs; },
+  currentUserDisplayName() {
+    return String(this._firebase?.auth.currentUser?.displayName || this._teamNames[this.identity()?.email] || '').trim();
+  },
 
   _setAdmin(value) {
     if (this._isAdmin === value) return;
@@ -1069,6 +1110,7 @@ const CloudSync = {
     this._sheetsTokenPending = null;
     if (this._authUnsubscribe) { this._authUnsubscribe(); this._authUnsubscribe = null; }
     this._stopHomeroomAudit();
+    this._teamNames = {};
     this._identity = null;
     this._setAdmin(false);
     this._ready = false;
@@ -1091,6 +1133,7 @@ const CloudSync = {
         return;
       }
       this._identity = { email, uid: user.uid };
+      this._teamNames[email] = String(user.displayName || doc.data().displayName || doc.data().name || '').trim();
       this._watchHomeroomAudit(generation);
       this._authError = '';
       this._failure = null;
@@ -1122,6 +1165,7 @@ const CloudSync = {
     this._sheetsTokenPending = null;
     if (this._authUnsubscribe) { this._authUnsubscribe(); this._authUnsubscribe = null; }
     this._stopHomeroomAudit();
+    this._teamNames = {};
     this._clearPushTimers();
     this._clearRetry();
     this._identity = null;
@@ -1151,7 +1195,7 @@ const CloudSync = {
   async _post(body) {
     const identity = this.identity(), revision = this._settingsRevision;
     if (this._wiping || !identity || !this._transport) throw new Error('נדרשת התחברות עם Google');
-    const result = await this._transport.request(body, identity.email);
+    const result = await this._transport.request(body, identity.email, this.currentUserDisplayName());
     if (this._wiping || identity !== this.identity() || revision !== this._settingsRevision)
       throw new Error('החיבור השתנה במהלך הסנכרון');
     this._offline = false;
@@ -1320,7 +1364,10 @@ const CloudSync = {
       if (doc.data().active === false) return;
       emails.push(doc.id);
       if (doc.data().role === 'admin') admins.push(doc.id);
+      const name = String(doc.data().displayName || doc.data().name || '').trim();
+      if (name) this._teamNames[doc.id.toLowerCase()] = name;
     });
+    window.dispatchEvent(new CustomEvent('sd:homeroom-audit'));
     return { emails: emails.sort(), admins: admins.sort() };
   },
   async loadHomeroomSignoffs() {
@@ -1341,7 +1388,7 @@ const CloudSync = {
       if (this._batchActive || this._engine.main.dirty || !this._ready || !this.homeroomAudit.ready ||
           this.homeroomAudit.rev > this._engine.main.rev || navigator.onLine === false)
         throw new Error('יש להשלים סנכרון לפני אישור מצבת');
-      return this._transport.updateSignoff(homeroomId, payload, identity.email);
+      return this._transport.updateSignoff(homeroomId, payload, identity.email, this.currentUserDisplayName());
     });
   },
   async updateHomeroomOverride(studentId, patch) {
@@ -1354,7 +1401,7 @@ const CloudSync = {
       if (this._batchActive || this._engine.main.dirty || !this._ready)
         throw new Error('יש להשלים סנכרון של השינויים המקומיים לפני שינוי מצבת');
       if (navigator.onLine === false) throw new Error('שינוי מצבת דורש חיבור לרשת');
-      await this._transport.updateHomeroom(Util.normId(studentId), patch, this.identity().email);
+      await this._transport.updateHomeroom(Util.normId(studentId), patch, identity.email, this.currentUserDisplayName());
     });
     await this.checkCloudMeta();
   },

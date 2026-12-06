@@ -210,13 +210,15 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
       const observed = [];
       const unsubscribe = bAdapter.db.collection('homeroomSignoffs').onSnapshot(snapshot =>
         observed.push(snapshot.docs.map(doc => doc.data())));
-      await a.updateSignoff('י1', { snapshotId, pendingStudent: { id: 'p', name: 'Missing Student', tz: '', note: 'new' } }, 'admin@example.test');
-      await b.updateSignoff('י1', { status: 'approved', snapshotId }, 'teacher@example.test');
+      await a.updateSignoff('י1', { snapshotId, pendingStudent: { id: 'p', name: 'Missing Student', tz: '', note: 'new' } }, 'admin@example.test', 'מורה א');
+      await b.updateSignoff('י1', { status: 'approved', snapshotId }, 'teacher@example.test', 'מורה ב');
       await Promise.resolve();
       const signoff = store.docs.get('homeroomSignoffs/י1');
       assert(signoff.status === 'approved' && signoff.approvedBy === 'teacher@example.test' &&
         Number.isFinite(signoff.approvedAt) && signoff.snapshotId === snapshotId && signoff.pendingStudents.length === 1,
         'Approval replaced pending students or omitted approval metadata');
+      assert(signoff.updatedByName === 'מורה ב' && signoff.pendingStudents[0].addedByName === 'מורה א' &&
+        signoff.pendingStudents[0].reportedBy === 'admin@example.test', 'Approval replaced the pending student reporter identity');
       assert(observed.some(docs => docs.some(doc => doc.status === 'approved')), 'Other teacher did not receive approval');
       await b.updateSignoff('י1', { status: 'pending', snapshotId }, 'teacher@example.test');
       await Promise.resolve();
@@ -235,10 +237,41 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
       catch (error) { stale = error; }
       assert(stale && store.docs.get('snapshots/meta').rosterSnapshotId !== snapshotId, 'Stale approval was accepted');
     });
+    await run('Secretary report resolves class names, decision outcomes and original reporter names', async () => {
+      const previous = Config.data.classNicknames;
+      Config.data.classNicknames = { 'י1': 'קואלה', 'י3': 'זיקית' };
+      try {
+        const rows = [
+          { tz: '000000001', name: 'Transfer', homeroom: 'י1' },
+          { tz: '000000002', name: 'Inquiry', homeroom: 'י1' },
+          { tz: '000000003', name: 'Departure', homeroom: 'י1' }
+        ];
+        const overrides = {
+          '000000001': { value: { homeroom: 'י3' }, updatedBy: 'one@example.test', updatedByName: 'מורה אחת' },
+          '000000002': { homeroomStatus: 'unassigned_inquiry', updatedBy: 'TWO@example.test' },
+          '000000003': { homeroomStatus: 'left_school', updatedBy: 'unknown@example.test' }
+        };
+        const signoffs = { 'י3': { updatedBy: 'approver@example.test', updatedByName: 'המאשרת',
+          pendingStudents: [{ name: 'New', reportedBy: 'reporter@example.test', addedByName: 'המדווחת', note: 'note' }] } };
+        same(HomeroomAudit.report(rows, overrides, signoffs, { 'two@example.test': 'מורה שתיים' }), [
+          ['העברת כיתה', 'Transfer', '000000001', "י'1 — קואלה", "י'3 — זיקית", '', 'מורה אחת'],
+          ['לא אצלי — טעון בירור', 'Inquiry', '000000002', "י'1 — קואלה", 'לא ידוע — טעון בירור', '', 'מורה שתיים'],
+          ['עזב בית ספר', 'Departure', '000000003', "י'1 — קואלה", 'עזב בית ספר', '', 'unknown@example.test'],
+          ['חניך חדש', 'New', '', 'טרם נקלט במשו״ב', "י'3 — זיקית", 'note', 'המדווחת']
+        ], 'Secretary report has incorrect class/status/reporter columns');
+        Config.data.classNicknames['י1'] = "י'1 — קואלה";
+        assert(HomeroomAudit.report(rows, overrides, signoffs)[0][3] === "י'1 — קואלה",
+          'Report duplicated the class code already included in its full display name');
+        delete signoffs['י3'].pendingStudents[0].addedByName;
+        const legacy = HomeroomAudit.report(rows, overrides, signoffs).find(row => row[0] === 'חניך חדש');
+        assert(legacy[6] === 'reporter@example.test', 'Legacy pending student was incorrectly attributed to the class approver');
+      } finally { Config.data.classNicknames = previous; }
+    });
     await run('Homeroom audit supports cancellation, canonical combo targets and continuous inline entry', async () => {
       const savedCloud = Object.fromEntries(['homeroomAudit', '_ready', '_engine', 'configured', 'identity',
-        'saveHomeroomSignoff', 'updateHomeroomOverride'].map(key => [key, CloudSync[key]]));
+        'saveHomeroomSignoff', 'updateHomeroomOverride', 'exportHomeroomAuditToSheet'].map(key => [key, CloudSync[key]]));
       const savedConfig = { getRosterEntry: Config.getRosterEntry, getRosterAll: Config.getRosterAll };
+      const savedXlsx = window.XLSX, createUrl = URL.createObjectURL, anchorClick = HTMLAnchorElement.prototype.click;
       const rows = [
         { tz: '000000123', firstName: 'One', grade: 'י', homeroom: 'י1', className: '' },
         { tz: '000000456', firstName: 'Two', grade: 'י', homeroom: 'י2', className: 'מרחב י' }
@@ -286,6 +319,26 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         }
         assert(root.querySelectorAll('.ha-pending li').length === 2 &&
           calls.slice(1).every(call => call.cls === 'י1'), 'Consecutive additions were lost or saved under display labels');
+        root.querySelector('[data-ha-action="report"]').click();
+        const screenRows = [...root.querySelectorAll('.ha-table-wrap tbody tr')].map(row =>
+          [...row.querySelectorAll('td')].map(cell => cell.textContent));
+        let sheetRows, excelRows, csvBlob;
+        CloudSync.exportHomeroomAuditToSheet = async (headers, rows) => {
+          sheetRows = clone(rows); return 'https://docs.google.com/spreadsheets/d/test/edit';
+        };
+        window.XLSX = { utils: { book_new: () => ({}), aoa_to_sheet: rows => { excelRows = clone(rows.slice(1)); return {}; },
+          book_append_sheet: () => {} }, writeFile: () => {} };
+        URL.createObjectURL = blob => { csvBlob = blob; return createUrl.call(URL, blob); };
+        HTMLAnchorElement.prototype.click = function () {};
+        root.querySelector('[data-ha-action="sheets"]').click(); await flush();
+        root.querySelector('[data-ha-action="excel"]').click();
+        root.querySelector('[data-ha-action="csv"]').click();
+        same(sheetRows, screenRows, 'Google Sheets report differs from screen');
+        same(excelRows, screenRows, 'Excel report differs from screen');
+        const csv = (await csvBlob.text()).replace(/^\uFEFF/, '').split('\r\n').slice(1);
+        same(csv, screenRows.map(row => row.map(value => '"' + value.replace(/"/g, '""') + '"').join(',')),
+          'CSV report differs from screen');
+        root.querySelector('[data-ha-action="report"]').click();
         CloudSync.saveHomeroomSignoff = async () => { throw new Error('save failed'); };
         const failedInput = root.querySelector('[data-ha-field="name"]');
         failedInput.value = 'Failed Student'; failedInput.dispatchEvent(new Event('input', { bubbles: true }));
@@ -297,6 +350,7 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
       } finally {
         Object.assign(CloudSync, savedCloud);
         Object.assign(Config, savedConfig);
+        window.XLSX = savedXlsx; URL.createObjectURL = createUrl; HTMLAnchorElement.prototype.click = anchorClick;
         root.remove();
       }
     });
@@ -326,8 +380,10 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
       ], uploadedAt: 1 }, rosterOverrides: { '000000123': { tz: '000000123', note: 'keep', track: 'רגילה' } } };
       await a.writeStream(base, 0, 'admin@example.test');
       await a.readStream(); await b.readStream();
-      await a.updateHomeroom('000000123', { homeroom: 'יא2' }, 'admin@example.test');
+      await a.updateHomeroom('000000123', { homeroom: 'יא2' }, 'admin@example.test', 'מורה א');
+      assert(store.docs.get('overrides/000000123').updatedByName === 'מורה א', 'Direct override omitted reporter display name');
       await b.updateHomeroom('000000123', { homeroomStatus: 'unassigned_inquiry' }, 'teacher@example.test');
+      assert(store.docs.get('overrides/000000123').updatedByName === '', 'Override kept the previous teacher name after the reporter changed');
       let staleApproval;
       try {
         await a.updateSignoff('י1', { status: 'approved',
