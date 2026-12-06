@@ -1271,8 +1271,12 @@ const Config = {
   setNickname(classKey, value) {
     const denied = this.requireEdit(); if (denied) return denied;
     const v = String(value ?? '').trim();
+    const previous = this.data.classNicknames;
+    this.data.classNicknames = { ...previous };
     if (v) this.data.classNicknames[classKey] = v; else delete this.data.classNicknames[classKey];
-    return this.save();
+    const result = this.save();
+    if (result.ok === false) this.data.classNicknames = previous;
+    return result;
   },
   /** שם כיתה מהמצבת (עמודת "שם כיתה") לפי כיתת אם */
   rosterClassNames() {
@@ -1283,6 +1287,15 @@ const Config = {
     (rows || []).forEach(r => { if (r.className && !out[r.homeroom]) out[r.homeroom] = r.className; });
     this._classNames = { src: rows, map: out };
     return out;
+  },
+  getHomeroomDisplayName(classKey) {
+    if (!classKey) return 'ללא כיתה';
+    const nickname = this.nickname(classKey).trim();
+    if (nickname) return nickname;
+    const original = String(this.rosterClassNames()[classKey] || '').trim();
+    if (original && Util.parseClass('', original).classKey !== classKey) return original;
+    const parsed = Util.parseClass('', classKey);
+    return parsed.classKey ? `${Util.gl(parsed.gradeKey)}${parsed.num}` : classKey;
   },
   /** תווית מלאה (רשמי + בית-ספרי) לשימוש בהגדרות, ארגון כיתות אם ודוחות איכות נתונים בלבד */
   classFullLabel(classKey) {

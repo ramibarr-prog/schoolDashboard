@@ -7,7 +7,9 @@
 .ha-progress span, .ha-heading span { font-variant-numeric: tabular-nums; }
 .ha-progress progress { flex: 1; min-width: 8rem; height: .6rem; accent-color: #83ad8b; }
 .ha-class-strip { display: flex; flex-wrap: nowrap; gap: .5rem; overflow-x: auto; padding: .25rem; }
-.ha-class { flex: 0 0 12rem; display: grid; gap: .2rem; min-height: 4.1rem; padding: .6rem .8rem; border: 0; border-radius: 1rem; text-align: right; color: #355747; }
+.ha-class { flex: 0 0 12rem; min-width: 0; display: grid; grid-template-rows: auto 1.2em auto; gap: .2rem; min-height: 5.5rem; padding: .6rem .8rem; border: 0; border-radius: 1rem; text-align: right; color: #355747; }
+.ha-class strong, .ha-class-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ha-class-name { font-size: .8rem; }
 .ha-class small { font-size: .7rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ha-approved { background: #e0efdf; }
 .ha-waiting { background: #f7eddb; }
@@ -17,6 +19,7 @@
 .ha-class-panel { height: clamp(24rem, 57vh, 48rem); overflow: auto; scrollbar-gutter: stable; padding: 1rem; border-radius: 1rem; background: #fffdf9; box-shadow: 0 6px 24px #3557470b; }
 .ha-heading { margin-bottom: .8rem; }
 .ha-heading h3, .ha-class-panel h3 { font-size: 1.1rem; font-weight: 700; }
+.ha-heading h3 { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ha-heading .btn { margin-inline-start: auto; }
 .ha-table-wrap { overflow-x: auto; margin-block: .7rem; }
 .ha-table-wrap table { width: 100%; table-layout: fixed; font-size: .82rem; }

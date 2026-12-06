@@ -809,6 +809,11 @@ const CloudSync = {
       return this._syncCloud({ push: true, choice: opts.force ? 'local' : undefined });
     });
   },
+  syncHomeroomNames() {
+    if (!this.configured() || this._batchActive || this._offline || navigator.onLine === false || this._failure?.fatal)
+      return Promise.resolve('deferred');
+    return this.pushCloudState({ auto: true });
+  },
   pullCloudState(opts = {}) {
     if (this._batchActive) return Promise.reject(new Error('לא ניתן לטעון מהענן בזמן קליטת אצווה'));
     return this._enqueue(async () => {

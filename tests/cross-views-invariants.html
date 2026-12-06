@@ -805,6 +805,27 @@ window.CloudSync = {
           'Secondary imports preserve placement, track and manual-student overrides');
       });
 
+      await part('Homeroom display names prefer management overrides and refresh from the latest roster', async () => {
+        resetConfig();
+        world({ roster: [
+          { ...stu(1, 'י', 'י1'), className: 'כיתה מדעית' },
+          { ...stu(2, 'יא', 'יא1'), className: 'י"א1' }
+        ] });
+        same(Config.getHomeroomDisplayName('י1'), 'כיתה מדעית', 'Descriptive roster name is displayed');
+        same(Config.getHomeroomDisplayName('יא1'), 'י"א1', 'Short roster name uses canonical display');
+        check(Config.setNickname('י1', 'מרחב מדעים').ok, 'Management override saved');
+        same(Config.getHomeroomDisplayName('י1'), 'מרחב מדעים', 'Management name wins over roster name');
+        same(Config.data.classNicknames['י1'], 'מרחב מדעים', 'Name override retains canonical key');
+        check(Config.setNickname('י1', '').ok, 'Management override cleared');
+        same(Config.getHomeroomDisplayName('י1'), 'כיתה מדעית', 'Clearing name restores roster name');
+        check(Config.setRoster([{ ...stu(1, 'י', 'י1'), className: 'מדעים וטכנולוגיה' }], 'latest').ok,
+          'Latest roster saved');
+        same(Config.getHomeroomDisplayName('י1'), 'מדעים וטכנולוגיה', 'Latest roster replaces cached display name');
+        check(Config.upsertGhostClass('יב', '4', { nickname: 'כיתה חדשה' }).ok, 'New named class created');
+        same(Config.getHomeroomDisplayName('יב4'), 'כיתה חדשה', 'New class uses management name');
+        same(Config.getHomeroomDisplayName('יב5'), 'י"ב5', 'Unknown class falls back to canonical display');
+      });
+
       await part('QA-7.7 homeroom organization, ghost classes, ghost students and smart roster reconciliation', async () => {
         resetConfig();
         const app = newApp();

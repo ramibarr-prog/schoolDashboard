@@ -7,6 +7,10 @@
     const parsed = Util.parseClass('', cls);
     return `${Util.gl(parsed.gradeKey)}${parsed.num}`;
   };
+  const fullLabel = cls => {
+    const short = label(cls), name = Config.getHomeroomDisplayName(cls);
+    return Util.norm(name) === Util.norm(short) ? short : `${short} • ${name}`;
+  };
   const rawRows = () => Config.getRosterEntry()?.data || [];
   function model() {
     const audit = CloudSync.homeroomAudit, rows = rawRows();
@@ -34,7 +38,7 @@
     return `<tr><td>${E(HomeroomAudit.name(row))}</td><td class="tz-col">${E(row.tz)}</td><td>
       <select data-ha-change="move" data-tz="${E(row.tz)}" aria-label="עבר לכיתה אחרת — ${E(HomeroomAudit.name(row))}" ${canWrite(m) ? '' : 'disabled'}>
         <option value="">עבר לכיתה אחרת</option>${m.classes.filter(cls => cls !== row.homeroom)
-          .map(cls => `<option value="${E(cls)}">${E(label(cls))}</option>`).join('')}</select>
+          .map(cls => `<option value="${E(cls)}">${E(fullLabel(cls))}</option>`).join('')}</select>
       <button type="button" class="btn btn-ghost btn-sm" data-ha-action="inquiry" data-tz="${E(row.tz)}" ${canWrite(m) ? '' : 'disabled'}>לא אצלי — טעון בירור</button>
       <button type="button" class="btn btn-ghost btn-sm" data-ha-action="left" data-tz="${E(row.tz)}" ${canWrite(m) ? '' : 'disabled'}>עזב בית ספר</button>
       </td></tr>`;
@@ -166,8 +170,10 @@
         const signoff = m.audit.signoffs[cls] || {}, approved = m.approved(cls);
         const text = approved ? `${signoff.approvedName || signoff.approvedBy || ''} · ${new Date(signoff.approvedAt).toLocaleDateString('he-IL')}` :
           signoff.status === 'approved' ? 'התעדכן משו״ב מאז האישור' : 'ממתין לאישור';
-        return `<button type="button" class="ha-class ${approved ? 'ha-approved' : 'ha-waiting'}" data-ha-action="class" data-cls="${E(cls)}" aria-pressed="${cls === state.cls}">
-          <strong>${E(label(cls))}</strong><small>${E(text)}</small></button>`;
+        const displayName = Config.getHomeroomDisplayName(cls);
+        const descriptive = Util.norm(displayName) !== Util.norm(label(cls));
+        return `<button type="button" class="ha-class ${approved ? 'ha-approved' : 'ha-waiting'}" data-ha-action="class" data-cls="${E(cls)}" aria-pressed="${cls === state.cls}" title="${E(`${fullLabel(cls)} — ${text}`)}">
+          <strong>${E(label(cls))}</strong><span class="ha-class-name">${descriptive ? E(displayName) : '&nbsp;'}</span><small>${E(text)}</small></button>`;
       }).join('')}</div>
       <div class="ha-notice" role="status" aria-live="polite">${E(state.error || m.audit.error ||
         (!CloudSync.configured() ? 'יש להתחבר עם Google כדי לטעון ולאשר מצבת' :
@@ -183,7 +189,7 @@
         <tbody>${m.gaps.map(row => `<tr>${row.map(value => `<td>${E(value)}</td>`).join('')}</tr>`).join('') ||
           '<tr><td colspan="7">אין פערים פתוחים</td></tr>'}</tbody></table></div>` :
         !state.cls ? '<p>יש לקלוט ולסנכרן מצבת משו״ב כדי להתחיל באישור כיתות.</p>' : `
-        <div class="ha-heading"><h3>מצבת ${E(label(state.cls))}</h3><span>${active.length} חניכים פעילים · ${exceptions.length} חריגים</span>
+        <div class="ha-heading"><h3 title="${E(fullLabel(state.cls))}">מצבת ${E(fullLabel(state.cls))}</h3><span>• ${active.length} חניכים פעילים • התקבלה החלטה: ${exceptions.length}</span>
         <button type="button" class="btn btn-primary" data-ha-action="approve" ${disabled}>אישור מצבת הכיתה</button></div>
         <div class="ha-table-wrap"><table class="ha-roster-table"><thead><tr><th>שם מלא</th><th>ת״ז</th><th>פעולות מחנך</th></tr></thead>
         <tbody>${active.map(row => studentRow(row, m)).join('') || '<tr><td colspan="3">אין חניכים פעילים בכיתה</td></tr>'}</tbody></table></div>
@@ -195,7 +201,7 @@
           <button type="submit" class="btn btn-primary btn-sm" ${disabled}>שמירת חניך חסר</button>
         </form></details>
         ${pending.length ? `<ul class="ha-pending">${pending.map(student => `<li>${E(student.name)} <span class="ha-status">טרם נקלט במשו״ב</span> ${E(student.note || '')}</li>`).join('')}</ul>` : ''}
-        <details id="ha-exceptions" ${exceptionsOpen ? 'open' : ''}><summary>חריגי מצבת (${exceptions.length})</summary>
+        <details id="ha-exceptions" ${exceptionsOpen ? 'open' : ''}><summary>התקבלה החלטה (${exceptions.length})</summary>
           <ul>${exceptions.map(row => `<li>${E(HomeroomAudit.name(row))} <span class="tz-col">${E(row.tz)}</span>
           <span class="ha-status">${row.status === 'left_school' ? 'עזב בית ספר' : 'לא אצלי — טעון בירור'}</span>
           <button type="button" class="btn btn-ghost btn-sm" data-ha-action="undo" data-tz="${E(row.tz)}" ${disabled}>ביטול שינוי</button></li>`).join('')}</ul></details>`}</div>`;
@@ -208,6 +214,8 @@
   }
   window.addEventListener('sd:homeroom-audit', () => { if (state.app) render(state.app); });
   window.addEventListener('sd:cloud-status', () => { if (state.app) render(state.app); });
+  window.addEventListener('sd:config-changed', () => { if (state.app) render(state.app); });
+  window.addEventListener('sd:roster-changed', () => { if (state.app) render(state.app); });
   window.addEventListener('sd:cloud-signedout', () => {
     state.drafts = {}; state.sheetUrl = ''; state.error = '';
     if (state.app) render(state.app);

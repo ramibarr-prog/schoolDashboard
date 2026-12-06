@@ -986,7 +986,6 @@
     const extraGrades = [...new Set(allClasses.map(c => Util.parseClass('', c).gradeKey).filter(g => g && !Util.GRADE_KEYS.includes(g)))];
     const gradeOrder = [...Util.GRADE_KEYS, ...extraGrades];
     const poolTone = g => ({ 'י': 'hr-pool-10', 'יא': 'hr-pool-11', 'יב': 'hr-pool-12' }[g] || 'hr-pool-other');
-    const rawClassNames = Config.rosterClassNames();
 
     lanesHost.innerHTML = gradeOrder.map(grade => {
       const classes = allClasses.filter(c => Util.parseClass('', c).gradeKey === grade);
@@ -997,7 +996,8 @@
         const isDormant = Config.isDormantGhostClass(c);
         const isReview = Config.isClassReview(c) || (mismatchesByClass.get(c) || 0) > 0;
         const isSpec = Config.isSpecialEdClass(c);
-        const nick = rawClassNames[c] || Config.nickname(c);
+        const displayName = Config.getHomeroomDisplayName(c);
+        const nick = Util.norm(displayName) === Util.norm(c) ? '' : displayName;
         const selected = this.state.hrOpenClass === c;
         const flashed = this._hrFlashClass === c;
         const statusHtml = isGhost
@@ -1162,9 +1162,10 @@
       </div>
       <div class="grid gap-2 text-xs bg-[#FAF7EF] p-2.5 rounded-xl border border-[#E6ECE6]">
         <label class="flex items-center gap-2">
-          <span class="text-slate-600 whitespace-nowrap">כינוי / שם:</span>
+          <span class="text-slate-600 whitespace-nowrap">דריסת שם כיתה:</span>
           <input class="inp flex-1 py-1 text-xs" data-chg="hrClassNickname" data-class="${E(classKey)}" value="${E(nick)}" placeholder="${E(rawName || 'למשל: מדעית / מרחב')}">
         </label>
+        <p class="text-slate-500">שם זה קודם לשם המצבת. ניקוי השדה מחזיר את השם המקורי.</p>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <label class="inline-flex items-center gap-1.5 cursor-pointer font-medium text-[#355747]">
             <input type="checkbox" data-chg="hrClassReview" data-class="${E(classKey)}" ${isReview ? 'checked' : ''}>סמן לבדיקה
@@ -1265,7 +1266,7 @@
       if (res.ok) {
         this.state.hrOpenClass = res.classKey;
         this.afterDataChange();
-        this.toast(`נוצרה כיתת רפאים ${Config.classFullLabel(res.classKey)}`, 'ok');
+        RulesView.publishHomeroomNames.call(this, `נוצרה כיתת רפאים ${Config.classFullLabel(res.classKey)}`);
       }
       return res;
     }, 'יצירת כיתה');
@@ -1450,7 +1451,21 @@
     const res = Config.setNickname(el.dataset.class, el.value);
     if (res.ok === false) { this.afterClassSettingChange(); return this.toast(res.error || 'שמירת הכינוי נכשלה', 'error'); }
     this.afterClassSettingChange();
-    this.toast(el.value.trim() ? `עודכן שם הכיתה: ${Config.classFullLabel(el.dataset.class)}` : `הוסר הכינוי של ${el.dataset.class}`, 'ok');
+    return RulesView.publishHomeroomNames.call(this,
+      el.value.trim() ? `עודכן שם הכיתה: ${Config.classFullLabel(el.dataset.class)}` : `הוסרה דריסת השם של ${el.dataset.class}`);
+  },
+  async publishHomeroomNames(message) {
+    const cloud = this.cloudService();
+    this.toast(`${message} — שומר בענן…`, 'info');
+    try {
+      const result = await cloud.syncHomeroomNames();
+      if (result === 'deferred' || result === 'kept-local' || cloud.hasUnpublished())
+        this.toast(`${message} — נשמר מקומית וממתין לסנכרון`, 'warn');
+      else this.toast(message, 'ok');
+    } catch (error) {
+      console.error('Homeroom names sync', error);
+      this.toast(`שם הכיתה נשמר מקומית; השמירה בענן נכשלה: ${error.message}`, 'error');
+    }
   },
 
   hrClassReview(el) {
