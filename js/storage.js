@@ -253,6 +253,7 @@ class FirebaseTransport {
   constructor(adapter) {
     this.db = adapter.db;
     this.overrides = {};
+    this.rosterData = undefined;
   }
   ref(collection, id) { return this.db.collection(collection).doc(id); }
   async readStream(tracking = false) {
@@ -275,7 +276,7 @@ class FirebaseTransport {
         tracking ? null : this.db.collection('overrides').get({ source: 'server' })
       ]);
       const confirmed = await metaRef.get({ source: 'server' });
-      if (!confirmed.exists || confirmed.data().snapshotId !== meta.snapshotId) continue;
+      if (!confirmed.exists || confirmed.data().snapshotId !== meta.snapshotId || confirmed.data().rev !== meta.rev) continue;
       if (chunks.some(doc => !doc.exists || doc.data().snapshotId !== meta.snapshotId ||
           typeof doc.data().data !== 'string') ||
           (!tracking && (!config.exists || config.data().snapshotId !== meta.snapshotId)))
@@ -294,9 +295,10 @@ class FirebaseTransport {
           const value = doc.data().value;
           if (!value || typeof value !== 'object' || Array.isArray(value) || !/^[A-Z0-9]+$/.test(doc.id))
             throw new Error('רשומת שיבוץ ידני בענן אינה תקינה');
-          values[doc.id] = value;
+          if (Object.keys(value).length) values[doc.id] = value;
         });
         this.overrides = values;
+        this.rosterData = payload.rosterData;
         payload = { ...settings, ...payload, rosterOverrides: values };
       }
       return { rev: meta.rev, updatedAt: meta.updatedAt, payload };
@@ -329,26 +331,126 @@ class FirebaseTransport {
     const changed = tracking ? [] : [...new Set([...Object.keys(this.overrides), ...Object.keys(nextOverrides)])]
       .filter(id => SyncMerge.canon(this.overrides[id]) !== SyncMerge.canon(nextOverrides[id]));
     const updatedAt = Date.now();
-    return this.db.runTransaction(async tx => {
+    const rosterChanged = !tracking && SyncMerge.canon(this.rosterData) !== SyncMerge.canon(data.rosterData);
+    const reconcileRoster = rosterChanged && Array.isArray(data.rosterData?.data);
+    const auditDocs = reconcileRoster ? await this.db.collection('homeroomSignoffs').get({ source: 'server' }) : null;
+    const overrideDocs = reconcileRoster ? await this.db.collection('overrides').get({ source: 'server' }) : null;
+    const signoffIds = [...new Set([...(auditDocs ? auditDocs.docs.map(doc => doc.id) : []),
+      ...(reconcileRoster ? data.rosterData.data.map(row => row.homeroom) : [])])];
+    const incoming = new Map((reconcileRoster ? data.rosterData.data : []).map(row => [Util.normId(row.tz), row]));
+    const ids = [...new Set([...changed, ...(overrideDocs ? overrideDocs.docs.map(doc => doc.id) : [])])];
+    const result = await this.db.runTransaction(async tx => {
       const doc = await tx.get(metaRef);
       const current = doc.exists ? doc.data() : { rev: 0, chunkCount: 0 };
       if (current.rev !== baseRev) return { conflict: true };
+      const records = await Promise.all(ids.map(id => tx.get(this.ref('overrides', id))));
+      const signoffs = await Promise.all(signoffIds.map(id => tx.get(this.ref('homeroomSignoffs', id))));
+      const overrideWrites = [];
+      ids.forEach((id, i) => {
+        const old = records[i].exists ? records[i].data() : {};
+        let value = { ...(changed.includes(id) ? (nextOverrides[id] || {}) : (old.value || {})) };
+        const row = incoming.get(id);
+        if (row && value.homeroom === row.homeroom) {
+          value.homeroom = '';
+          if (value.grade === row.grade) value.grade = '';
+          if (!value.grade && !value.homeroom && !value.track && !value.hidden && !value.note && !value.manual)
+            value = {};
+        }
+        const leftResolved = reconcileRoster && old.homeroomStatus === 'left_school' && !incoming.has(id);
+        if (!changed.includes(id) && !leftResolved && SyncMerge.canon(value) === SyncMerge.canon(old.value || {})) return;
+        const next = { ...old, value, homeroom: value.homeroom || '',
+          ...(leftResolved ? { homeroomStatus: null } : {}), updatedAt, updatedBy: email };
+        overrideWrites.push({ id, next: Object.keys(value).length || next.homeroomStatus ? next : null });
+      });
+      const signoffWrites = [];
+      signoffs.forEach((doc, i) => {
+        if (!doc.exists || !Array.isArray(doc.data().pendingStudents)) return;
+        const pendingStudents = HomeroomAudit.pendingOpen(doc.data().pendingStudents, data.rosterData?.data || []);
+        if (pendingStudents.length !== doc.data().pendingStudents.length)
+          signoffWrites.push({ id: signoffIds[i], pendingStudents });
+      });
       if (!Number.isSafeInteger(current.chunkCount) || current.chunkCount < 0 || current.chunkCount > 400 ||
-          chunks.length + Math.max(0, current.chunkCount - chunks.length) + changed.length + 2 > 500)
+          chunks.length + Math.max(0, current.chunkCount - chunks.length) + overrideWrites.length + signoffWrites.length + 2 > 500)
         throw new Error('יותר מדי שינויים לשמירה אחת. הנתונים נשמרו מקומית.');
       chunks.forEach((value, i) => tx.set(this.ref('snapshots', prefix + i), { snapshotId, data: value }));
       for (let i = chunks.length; i < current.chunkCount; i++) tx.delete(this.ref('snapshots', prefix + i));
       if (!tracking) {
         tx.set(this.ref('config', 'rules'), { snapshotId, state: settings }, { merge: true });
-        changed.forEach(id => {
+        overrideWrites.forEach(({ id, next }) => {
           const ref = this.ref('overrides', id);
-          if (Object.prototype.hasOwnProperty.call(nextOverrides, id))
-            tx.set(ref, { value: nextOverrides[id], updatedAt, updatedBy: email });
-          else tx.delete(ref);
+          if (next) tx.set(ref, next); else tx.delete(ref);
+        });
+        signoffWrites.forEach(({ id, pendingStudents }) => {
+          tx.update(this.ref('homeroomSignoffs', id), { pendingStudents, updatedAt, updatedBy: email });
         });
       }
-      tx.set(metaRef, { snapshotId, chunkCount: chunks.length, rev: baseRev + 1, updatedAt });
+      tx.set(metaRef, { snapshotId, chunkCount: chunks.length, rev: baseRev + 1, updatedAt,
+        ...(!tracking ? { rosterSnapshotId: rosterChanged ? snapshotId : (current.rosterSnapshotId || current.snapshotId || snapshotId) } : {}) });
       return { rev: baseRev + 1, updatedAt };
+    });
+    if (!tracking && !result.conflict) this.rosterData = data.rosterData;
+    return result;
+  }
+  async updateHomeroom(studentId, patch, email) {
+    if (!/^[A-Z0-9]+$/.test(studentId) || Util.normId(studentId) !== studentId ||
+        !patch || Object.keys(patch).some(key => !['homeroom', 'homeroomStatus'].includes(key)) ||
+        ('homeroomStatus' in patch && ![null, 'unassigned_inquiry', 'left_school'].includes(patch.homeroomStatus)))
+      throw new Error('שינוי מצבת אינו תקין');
+    const target = 'homeroom' in patch ? Util.parseClass('', patch.homeroom) : null;
+    if (target && (!target.classKey || !Util.GRADE_KEYS.includes(target.gradeKey)))
+      throw new Error('כיתת היעד אינה תקינה');
+    return this.db.runTransaction(async tx => {
+      const metaRef = this.ref('snapshots', 'meta'), ref = this.ref('overrides', studentId);
+      const [metaDoc, doc] = await Promise.all([tx.get(metaRef), tx.get(ref)]);
+      if (!metaDoc.exists) throw new Error('יש לסנכרן מצבת לפני שינוי כיתה');
+      const old = doc.exists ? doc.data() : {}, updatedAt = Date.now();
+      const raw = this.rosterData?.data?.find(row => Util.normId(row.tz) === studentId);
+      const source = old.value?.homeroom || raw?.homeroom;
+      const classIds = [...new Set([source, target?.classKey].filter(Boolean))];
+      const signoffs = await Promise.all(classIds.map(id => tx.get(this.ref('homeroomSignoffs', id))));
+      const value = { ...(old.value || {}) };
+      if (target) Object.assign(value, { tz: studentId, homeroom: target.classKey, grade: target.gradeKey, updatedAt });
+      const next = { ...old, value, ...patch, ...(target ? { homeroom: target.classKey } : {}),
+        updatedAt, updatedBy: email };
+      tx.set(ref, next);
+      tx.update(metaRef, { rev: metaDoc.data().rev + 1, updatedAt });
+      signoffs.forEach((signoff, i) => {
+        if (signoff.exists) tx.update(this.ref('homeroomSignoffs', classIds[i]), { status: 'pending', updatedAt, updatedBy: email });
+      });
+    });
+  }
+  async updateSignoff(homeroomId, payload, email) {
+    const parsed = Util.parseClass('', homeroomId);
+    if (parsed.classKey !== homeroomId || !Util.GRADE_KEYS.includes(parsed.gradeKey) ||
+        !payload || typeof payload !== 'object' || Array.isArray(payload))
+      throw new Error('פרטי אישור הכיתה אינם תקינים');
+    if (payload.pendingStudent && (typeof payload.pendingStudent.name !== 'string' ||
+        !payload.pendingStudent.name.trim() || payload.pendingStudent.name.length > 150 ||
+        String(payload.pendingStudent.note || '').length > 200 ||
+        (payload.pendingStudent.tz && !Util.normId(payload.pendingStudent.tz))))
+      throw new Error('פרטי החניך החסר אינם תקינים');
+    return this.db.runTransaction(async tx => {
+      const ref = this.ref('homeroomSignoffs', homeroomId);
+      const [doc, meta] = await Promise.all([tx.get(ref), tx.get(this.ref('snapshots', 'meta'))]);
+      if (!meta.exists) throw new Error('יש לסנכרן מצבת לפני אישור כיתה');
+      const old = doc.exists ? doc.data() : {};
+      const snapshotId = meta.data().rosterSnapshotId || meta.data().snapshotId;
+      if ((payload.status === 'approved' || payload.pendingStudent) && payload.snapshotId !== snapshotId)
+        throw new Error('מצבת המשו״ב השתנתה. יש לבדוק את הכיתה מחדש');
+      if (payload.expectedRev !== undefined && payload.expectedRev !== meta.data().rev)
+        throw new Error('שיוכי המצבת השתנו. יש לבדוק את הכיתה מחדש');
+      let next = { ...old, ...payload, updatedAt: Date.now(), updatedBy: email };
+      delete next.expectedRev;
+      if (payload.pendingStudent) {
+        next.pendingStudents = [...(old.pendingStudents || []), payload.pendingStudent];
+        delete next.pendingStudent;
+        next.status = 'pending';
+      }
+      if (payload.status === 'approved') {
+        next.approvedBy = email;
+        next.approvedAt = Date.now();
+      }
+      tx.set(ref, next);
     });
   }
   async request(body, email) {
@@ -372,6 +474,39 @@ class FirebaseTransport {
     throw new Error('פעולת הענן אינה נתמכת');
   }
 }
+
+const HomeroomAudit = {
+  name(row) { return row.name || [row.firstName, row.lastName].filter(Boolean).join(' '); },
+  normalizedName(row) {
+    return Util.norm(this.name(row)).replace(/[\u0591-\u05C7]/g, '').toLowerCase();
+  },
+  pendingOpen(pending, rows) {
+    const ids = new Set(rows.map(row => Util.normId(row.tz)));
+    const names = new Map();
+    rows.forEach(row => {
+      const name = this.normalizedName(row);
+      if (name) names.set(name, (names.get(name) || 0) + 1);
+    });
+    return pending.filter(student => student.tz ? !ids.has(Util.normId(student.tz)) :
+      names.get(this.normalizedName(student)) !== 1);
+  },
+  report(rows, overrides, signoffs) {
+    const result = [];
+    rows.forEach(row => {
+      const doc = overrides[row.tz] || {}, target = doc.value?.homeroom || row.homeroom;
+      if (target !== row.homeroom)
+        result.push(['העברת כיתה', this.name(row), row.tz, row.homeroom, target, '', doc.updatedBy || '']);
+      if (doc.homeroomStatus)
+        result.push([doc.homeroomStatus === 'left_school' ? 'עזב בית ספר' : 'לא אצלי — טעון בירור',
+          this.name(row), row.tz, row.homeroom, target, '', doc.updatedBy || '']);
+    });
+    Object.entries(signoffs).forEach(([cls, signoff]) => {
+      this.pendingOpen(signoff.pendingStudents || [], rows).forEach(student =>
+        result.push(['חניך חדש', student.name, student.tz || '', '', cls, student.note || '', student.reportedBy || signoff.updatedBy || '']));
+    });
+    return result;
+  }
+};
 
 const CloudSync = {
   _meta: {},
@@ -407,6 +542,8 @@ const CloudSync = {
   _migrationReady: null,
   _sheetsToken: null,
   _sheetsTokenPending: null,
+  homeroomAudit: { signoffs: {}, overrides: {}, snapshotId: '', ready: false, error: '' },
+  _auditUnsubscribes: [],
   serverNow() { return Date.now() + this.skewMs; },
 
   _setAdmin(value) {
@@ -926,6 +1063,7 @@ const CloudSync = {
     this._sheetsToken = null;
     this._sheetsTokenPending = null;
     if (this._authUnsubscribe) { this._authUnsubscribe(); this._authUnsubscribe = null; }
+    this._stopHomeroomAudit();
     this._identity = null;
     this._setAdmin(false);
     this._ready = false;
@@ -948,6 +1086,7 @@ const CloudSync = {
         return;
       }
       this._identity = { email, uid: user.uid };
+      this._watchHomeroomAudit(generation);
       this._authError = '';
       this._failure = null;
       this._setAdmin(doc.data().role === 'admin');
@@ -977,6 +1116,7 @@ const CloudSync = {
     this._sheetsToken = null;
     this._sheetsTokenPending = null;
     if (this._authUnsubscribe) { this._authUnsubscribe(); this._authUnsubscribe = null; }
+    this._stopHomeroomAudit();
     this._clearPushTimers();
     this._clearRetry();
     this._identity = null;
@@ -1187,11 +1327,87 @@ const CloudSync = {
   },
   async saveHomeroomSignoff(homeroomId, payload) {
     if (!this.configured()) throw new Error('יש להתחבר כדי לשמור אישור כיתה');
-    if (typeof homeroomId !== 'string' || !homeroomId || homeroomId.includes('/') ||
-        !payload || typeof payload !== 'object' || Array.isArray(payload))
-      throw new Error('פרטי אישור הכיתה אינם תקינים');
-    await this._firebase.db.collection('homeroomSignoffs').doc(homeroomId)
-      .set({ ...payload, updatedAt: Date.now(), updatedBy: this.identity().email });
+    const identity = this.identity();
+    return this._enqueue(() => {
+      const denied = Config.requireEdit();
+      if (denied) throw new Error(denied.error);
+      if (!this.configured()) throw new Error('יש להתחבר כדי לשמור אישור כיתה');
+      if (identity !== this.identity()) throw new Error('החשבון השתנה במהלך השמירה');
+      if (this._batchActive || this._engine.main.dirty || !this._ready || !this.homeroomAudit.ready ||
+          this.homeroomAudit.rev > this._engine.main.rev || navigator.onLine === false)
+        throw new Error('יש להשלים סנכרון לפני אישור מצבת');
+      return this._transport.updateSignoff(homeroomId, payload, identity.email);
+    });
+  },
+  async updateHomeroomOverride(studentId, patch) {
+    const identity = this.identity();
+    await this._enqueue(async () => {
+      const denied = Config.requireEdit();
+      if (denied) throw new Error(denied.error);
+      if (!this.configured()) throw new Error('יש להתחבר כדי לשנות מצבת');
+      if (identity !== this.identity()) throw new Error('החשבון השתנה במהלך השמירה');
+      if (this._batchActive || this._engine.main.dirty || !this._ready)
+        throw new Error('יש להשלים סנכרון של השינויים המקומיים לפני שינוי מצבת');
+      if (navigator.onLine === false) throw new Error('שינוי מצבת דורש חיבור לרשת');
+      await this._transport.updateHomeroom(Util.normId(studentId), patch, this.identity().email);
+    });
+    await this.checkCloudMeta();
+  },
+  _stopHomeroomAudit() {
+    this._auditUnsubscribes.forEach(unsubscribe => unsubscribe());
+    this._auditUnsubscribes = [];
+    this.homeroomAudit = { signoffs: {}, overrides: {}, snapshotId: '', ready: false, error: '' };
+    window.dispatchEvent(new CustomEvent('sd:homeroom-audit'));
+  },
+  _watchHomeroomAudit(generation) {
+    const loaded = new Set(), state = this.homeroomAudit;
+    const changed = () => {
+      state.ready = loaded.size === 3 && !state.error;
+      window.dispatchEvent(new CustomEvent('sd:homeroom-audit'));
+    };
+    const fail = error => {
+      if (generation !== this._authGeneration) return;
+      state.error = error.message || 'טעינת אישורי הכיתות נכשלה';
+      changed();
+      console.error('Homeroom audit subscription', error);
+    };
+    for (const name of ['homeroomSignoffs', 'overrides', 'meta']) {
+      const ref = name === 'meta' ? this._firebase.db.collection('snapshots').doc('meta') : this._firebase.db.collection(name);
+      this._auditUnsubscribes.push(ref.onSnapshot({ includeMetadataChanges: true }, snapshot => {
+        if (generation !== this._authGeneration || snapshot.metadata?.fromCache || snapshot.metadata?.hasPendingWrites) return;
+        if (name === 'meta') {
+          state.snapshotId = snapshot.exists ? snapshot.data().rosterSnapshotId || snapshot.data().snapshotId : '';
+          state.rev = snapshot.exists ? snapshot.data().rev : 0;
+          if (this._ready && state.rev > this._engine.main.rev)
+            this.checkCloudMeta().catch(error => this._recordFailure(error));
+        } else {
+          const values = Object.create(null);
+          snapshot.forEach(doc => { values[doc.id] = doc.data(); });
+          state[name === 'homeroomSignoffs' ? 'signoffs' : 'overrides'] = values;
+        }
+        loaded.add(name);
+        changed();
+      }, fail));
+    }
+  },
+  async exportHomeroomAuditToSheet(headers, rows) {
+    if (!rows.length || rows.length > 5000 || rows.some(row => row.length !== headers.length))
+      throw new Error('אין פערים לייצוא או שמבנה הדוח אינו תקין');
+    const title = `פערי מצבת למזכירה ${new Date().toISOString().slice(0, 10)}`;
+    const created = await this._sheetsRequest('https://sheets.googleapis.com/v4/spreadsheets', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ properties: { title }, sheets: [{
+        properties: { title: 'פערי_מצבת', rightToLeft: true, gridProperties: {
+          frozenRowCount: 1, rowCount: Math.max(100, rows.length + 1), columnCount: headers.length } },
+        data: [{ rowData: [headers, ...rows].map((row, i) => ({ values: row.map(value => ({
+          userEnteredValue: { stringValue: String(value ?? '') },
+          userEnteredFormat: { numberFormat: { type: 'TEXT' }, textFormat: { bold: i === 0 }, wrapStrategy: 'WRAP' }
+        })) })) }]
+      }] })
+    });
+    if (!created.spreadsheetId || !/^https:\/\/docs\.google\.com\/spreadsheets\/d\//.test(created.spreadsheetUrl || ''))
+      throw new Error('תשובת יצירת הגיליון אינה תקינה');
+    return created.spreadsheetUrl;
   },
   async recordSyncLog(action, status) {
     if (!this.configured()) throw new Error('יש להתחבר כדי לרשום ביומן הסנכרון');

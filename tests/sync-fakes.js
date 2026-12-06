@@ -22,6 +22,7 @@ class FakeServer {
       ]);
       this.queue = Promise.resolve();
       this.nextId = 0;
+      this.listeners = new Map();
     }
     adapter(email = 'admin@example.test') {
       const store = this;
@@ -70,7 +71,10 @@ class FakeServer {
       const doc = path => ({
         id: path.split('/').pop(), path,
         async get() { checkRead(path); return snapshot(path, store.docs.get(path)); },
-        onSnapshot(callback) { Promise.resolve().then(() => callback(snapshot(path, store.docs.get(path)))); return () => {}; },
+        onSnapshot(options, callback, onError) {
+          if (typeof options === 'function') { onError = callback; callback = options; }
+          return listen(path, () => { checkRead(path); callback(snapshot(path, store.docs.get(path))); }, onError);
+        },
         async set(value, options) { write(path, value, options && options.merge); },
         async update(value) { if (!store.docs.has(path)) throw new Error('not-found'); write(path, value, true); },
         async delete() { write(path, undefined, false); }
@@ -81,6 +85,20 @@ class FakeServer {
         checkWrite(path, next, old);
         if (next === undefined) store.docs.delete(path);
         else store.docs.set(path, structuredClone(path.startsWith('syncLog/') ? { ...next, atMillis: Date.now() } : next));
+        for (const key of [path, path.split('/')[0]])
+          for (const listener of store.listeners.get(key) || []) Promise.resolve().then(listener);
+      };
+      const listen = (key, callback, onError) => {
+        if (!store.listeners.has(key)) store.listeners.set(key, new Set());
+        const listeners = store.listeners.get(key);
+        const listener = () => {
+          if (!listeners.has(listener)) return;
+          try { callback(); }
+          catch (error) { if (onError) onError(error); else throw error; }
+        };
+        listeners.add(listener);
+        Promise.resolve().then(listener);
+        return () => listeners.delete(listener);
       };
       const collection = name => ({
         doc: id => doc(name + '/' + (id || 'auto' + (++store.nextId))),
@@ -90,6 +108,15 @@ class FakeServer {
           return ref;
         },
         orderBy() { return { limit: () => ({ get: () => collection(name).get() }) }; },
+        onSnapshot(options, callback, onError) {
+          if (typeof options === 'function') { onError = callback; callback = options; }
+          return listen(name, () => {
+            checkRead(name, true);
+            const docs = [...store.docs].filter(([path]) => path.startsWith(name + '/'))
+              .map(([path, value]) => snapshot(path, value));
+            callback({ docs, metadata: { fromCache: false }, forEach: fn => docs.forEach(fn) });
+          }, onError);
+        },
         async get() {
           checkRead(name, true);
           const docs = [...store.docs].filter(([path]) => path.startsWith(name + '/')).map(([path, value]) => snapshot(path, value));

@@ -1,0 +1,216 @@
+(function () {
+  'use strict';
+  const E = Util.esc;
+  const headers = ['סוג פער', 'שם מלא', 'ת״ז', 'כיתה במשו״ב', 'כיתה בפועל', 'הערה', 'דווח על ידי'];
+  const state = { cls: '', renderedClass: '', report: false, busy: false, error: '', drafts: {}, app: null, sheetUrl: '' };
+  const label = cls => {
+    const parsed = Util.parseClass('', cls);
+    return `${Util.gl(parsed.gradeKey)}${parsed.num}`;
+  };
+  const rawRows = () => Config.getRosterEntry()?.data || [];
+  function model() {
+    const audit = CloudSync.homeroomAudit, rows = rawRows();
+    const effective = Config.getRosterAll().filter(row => !row.hidden).map(row => ({
+      ...row, homeroom: audit.overrides[row.tz]?.value?.homeroom || row.homeroom,
+      status: audit.overrides[row.tz]?.homeroomStatus || ''
+    }));
+    const classes = [...new Set([...rows.map(row => row.homeroom), ...effective.map(row => row.homeroom),
+      ...Object.keys(Config.data.ghostClasses || {}).filter(cls => !Config.data.ghostClasses[cls].dormant),
+      ...Object.keys(audit.signoffs).filter(cls => HomeroomAudit.pendingOpen(audit.signoffs[cls].pendingStudents || [], rows).length)])]
+      .filter(cls => Util.GRADE_KEYS.includes(Util.parseClass('', cls).gradeKey))
+      .sort((a, b) => Util.ord(Util.parseClass('', a).gradeKey) - Util.ord(Util.parseClass('', b).gradeKey) ||
+        Number(Util.parseClass('', a).num) - Number(Util.parseClass('', b).num));
+    const approved = cls => audit.signoffs[cls]?.status === 'approved' && !!audit.snapshotId &&
+      audit.signoffs[cls].snapshotId === audit.snapshotId;
+    return { audit, rows, effective, classes, approved,
+      gaps: HomeroomAudit.report(rows, audit.overrides, audit.signoffs) };
+  }
+  function canWrite(m) {
+    return m.audit.ready && !!m.audit.snapshotId && CloudSync.configured() && CloudSync._ready &&
+      !CloudSync._engine.main.dirty && !CloudSync._batchActive &&
+      m.audit.rev <= CloudSync._engine.main.rev && navigator.onLine !== false && !state.busy;
+  }
+  function studentRow(row, m) {
+    return `<tr><td>${E(HomeroomAudit.name(row))}</td><td class="tz-col">${E(row.tz)}</td><td>
+      <select data-ha-change="move" data-tz="${E(row.tz)}" aria-label="עבר לכיתה אחרת — ${E(HomeroomAudit.name(row))}" ${canWrite(m) ? '' : 'disabled'}>
+        <option value="">עבר לכיתה אחרת</option>${m.classes.filter(cls => cls !== row.homeroom)
+          .map(cls => `<option value="${E(cls)}">${E(label(cls))}</option>`).join('')}</select>
+      <button type="button" class="btn btn-ghost btn-sm" data-ha-action="inquiry" data-tz="${E(row.tz)}" ${canWrite(m) ? '' : 'disabled'}>לא אצלי — טעון בירור</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-ha-action="left" data-tz="${E(row.tz)}" ${canWrite(m) ? '' : 'disabled'}>עזב בית ספר</button>
+      </td></tr>`;
+  }
+  async function perform(operation, needsEdit = true) {
+    if (state.busy || (needsEdit && !state.app.requireEdit())) return;
+    state.busy = true; state.error = '';
+    render(state.app);
+    try { await operation(); }
+    catch (error) {
+      console.error('Homeroom audit action', error);
+      state.error = error.message || 'שמירת השינוי נכשלה';
+      state.app.toast(state.error, 'error');
+    } finally { state.busy = false; render(state.app); }
+  }
+  function downloadCsv(rows) {
+    const cell = value => `"${String(value ?? '').replace(/^\s*([=+\-@])/, "'$1").replace(/"/g, '""')}"`;
+    const blob = new Blob(['\uFEFF', [headers, ...rows].map(row => row.map(cell).join(',')).join('\r\n')],
+      { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob), link = document.createElement('a');
+    link.href = url; link.download = `פערי-מצבת-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  function bind(root) {
+    root.addEventListener('input', event => {
+      const field = event.target.dataset.haField;
+      if (field) {
+        if (!state.drafts[state.cls]) state.drafts[state.cls] = {};
+        state.drafts[state.cls][field] = event.target.value;
+      }
+    });
+    root.addEventListener('change', event => {
+      const el = event.target;
+      if (el.dataset.haChange !== 'move' || !el.value) return;
+      const target = el.value;
+      perform(() => CloudSync.updateHomeroomOverride(el.dataset.tz, { homeroom: target }));
+    });
+    root.addEventListener('click', event => {
+      const el = event.target.closest('[data-ha-action]');
+      if (!el || el.disabled) return;
+      const action = el.dataset.haAction, m = model();
+      if (action === 'class') { state.cls = el.dataset.cls; state.report = false; state.error = ''; return render(state.app); }
+      if (action === 'report') { state.report = !state.report; return render(state.app); }
+      if (action === 'csv') return downloadCsv(m.gaps);
+      if (action === 'excel') {
+        try {
+          if (!window.XLSX) throw new Error('ספריית ייצוא Excel אינה זמינה');
+          const workbook = XLSX.utils.book_new();
+          XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([headers, ...m.gaps]), 'פערי מצבת');
+          XLSX.writeFile(workbook, `פערי-מצבת-${new Date().toISOString().slice(0, 10)}.xlsx`);
+        } catch (error) {
+          state.error = error.message;
+          state.app.toast(state.error, 'error');
+          render(state.app);
+        }
+        return;
+      }
+      if (action === 'refresh') {
+        CloudSync._stopHomeroomAudit();
+        CloudSync._watchHomeroomAudit(CloudSync._authGeneration);
+        return;
+      }
+      if (action === 'sheets') return perform(async () => {
+        state.sheetUrl = await CloudSync.exportHomeroomAuditToSheet(headers, m.gaps);
+      }, false);
+      if (!canWrite(m)) {
+        state.error = 'יש להשלים התחברות וסנכרון לפני שינוי מצבת';
+        return render(state.app);
+      }
+      if (action === 'approve') {
+        const cls = state.cls, snapshotId = m.audit.snapshotId;
+        return perform(() => CloudSync.saveHomeroomSignoff(cls, {
+          status: 'approved', snapshotId, expectedRev: m.audit.rev,
+          approvedName: CloudSync._firebase.auth.currentUser?.displayName || CloudSync.identity().email
+        }));
+      }
+      const statuses = { inquiry: 'unassigned_inquiry', left: 'left_school', undo: null };
+      if (Object.prototype.hasOwnProperty.call(statuses, action))
+        return perform(() => CloudSync.updateHomeroomOverride(el.dataset.tz, { homeroomStatus: statuses[action] }));
+    });
+    root.addEventListener('submit', event => {
+      if (event.target.id !== 'ha-pending-form') return;
+      event.preventDefault();
+      if (!canWrite(model())) return;
+      const cls = state.cls, draft = state.drafts[cls] || {}, name = String(draft.name || '').trim();
+      const snapshotId = CloudSync.homeroomAudit.snapshotId, expectedRev = CloudSync.homeroomAudit.rev;
+      const tz = Util.normId(draft.tz || '');
+      if (!name || (draft.tz && !tz)) {
+        state.error = !name ? 'יש להזין שם מלא' : 'ת״ז אינה תקינה';
+        return render(state.app);
+      }
+      perform(async () => {
+        await CloudSync.saveHomeroomSignoff(cls, { snapshotId, expectedRev, pendingStudent: {
+          id: Util.uid('pending'), name, tz, note: String(draft.note || '').trim(),
+          reportedBy: CloudSync.identity().email, reportedAt: Date.now()
+        } });
+        delete state.drafts[cls];
+      });
+    });
+  }
+  function render(app) {
+    state.app = app;
+    const root = document.getElementById('homeroom-audit-root');
+    if (!root || app.state.groupsViewMode !== 'audit') return;
+    if (!root.dataset.bound) { bind(root); root.dataset.bound = 'true'; }
+    const m = model(), count = m.classes.filter(m.approved).length;
+    if (!m.classes.includes(state.cls)) state.cls = m.classes[0] || '';
+    const classChanged = state.renderedClass !== state.cls;
+    state.renderedClass = state.cls;
+    const scroll = classChanged ? 0 : root.querySelector('.ha-class-panel')?.scrollTop || 0;
+    const stripScroll = root.querySelector('.ha-class-strip')?.scrollLeft || 0;
+    const exceptionsOpen = !classChanged && (root.querySelector('#ha-exceptions')?.open || false);
+    const pendingOpen = !classChanged && (root.querySelector('#ha-add')?.open || false);
+    const selected = m.effective.filter(row => row.homeroom === state.cls);
+    const active = selected.filter(row => !row.status), exceptions = selected.filter(row => row.status);
+    const pending = HomeroomAudit.pendingOpen(m.audit.signoffs[state.cls]?.pendingStudents || [], m.rows);
+    const draft = state.drafts[state.cls] || {};
+    const focused = root.contains(document.activeElement) ? document.activeElement : null;
+    const focusField = focused?.dataset.haField;
+    const selection = focusField ? [focused.selectionStart, focused.selectionEnd] : null;
+    const disabled = canWrite(m) ? '' : 'disabled';
+    const canExport = m.audit.ready && CloudSync._ready && !CloudSync._engine.main.dirty &&
+      m.audit.rev <= CloudSync._engine.main.rev && m.gaps.length > 0 && !state.busy;
+    root.innerHTML = `<div class="ha-progress"><strong>אושרו <span>${count}</span> מתוך <span>${m.classes.length}</span> כיתות אם</strong>
+      <progress max="${m.classes.length || 1}" value="${count}" aria-label="התקדמות אישור כיתות אם"></progress>
+      <button type="button" class="btn btn-ghost btn-sm" data-ha-action="report" aria-pressed="${state.report}">דוח פערים למזכירה (${m.gaps.length})</button></div>
+      <div class="ha-class-strip" aria-label="כיתות אם">${m.classes.map(cls => {
+        const signoff = m.audit.signoffs[cls] || {}, approved = m.approved(cls);
+        const text = approved ? `${signoff.approvedName || signoff.approvedBy || ''} · ${new Date(signoff.approvedAt).toLocaleDateString('he-IL')}` :
+          signoff.status === 'approved' ? 'התעדכן משו״ב מאז האישור' : 'ממתין לאישור';
+        return `<button type="button" class="ha-class ${approved ? 'ha-approved' : 'ha-waiting'}" data-ha-action="class" data-cls="${E(cls)}" aria-pressed="${cls === state.cls}">
+          <strong>${E(label(cls))}</strong><small>${E(text)}</small></button>`;
+      }).join('')}</div>
+      <div class="ha-notice" role="status" aria-live="polite">${E(state.error || m.audit.error ||
+        (!CloudSync.configured() ? 'יש להתחבר עם Google כדי לטעון ולאשר מצבת' :
+          !m.audit.ready ? 'טוען אישורי כיתות מהענן…' : !canWrite(m) ? state.busy ? 'שומר בענן…' : 'יש להשלים התחברות וסנכרון כדי לערוך ולאשר' : ''))}
+        ${m.audit.error && CloudSync.configured() ? '<button type="button" class="btn btn-ghost btn-sm" data-ha-action="refresh">נסה שוב</button>' : ''}</div>
+      <div class="ha-class-panel">${state.report ? `<h3>דוח פערים למזכירה — לעדכון בשחף</h3>
+        <p class="ha-muted">פערים פתוחים מול מצבת המשו״ב האחרונה בלבד. זיהוי לפי שם ללא ת״ז נעשה רק בהתאמה יחידה.</p>
+        <div class="ha-actions"><button type="button" class="btn btn-ghost btn-sm" data-ha-action="csv" ${canExport ? '' : 'disabled'}>ייצוא CSV</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-ha-action="excel" ${canExport ? '' : 'disabled'}>ייצוא Excel</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-ha-action="sheets" ${canExport ? '' : 'disabled'}>ייצוא ל-Google Sheets</button>
+        ${state.sheetUrl ? `<a class="btn btn-ghost btn-sm" href="${E(state.sheetUrl)}" target="_blank" rel="noopener noreferrer">פתח גיליון</a>` : ''}</div>
+        <div class="ha-table-wrap"><table><thead><tr>${headers.map(h => `<th>${E(h)}</th>`).join('')}</tr></thead>
+        <tbody>${m.gaps.map(row => `<tr>${row.map(value => `<td>${E(value)}</td>`).join('')}</tr>`).join('') ||
+          '<tr><td colspan="7">אין פערים פתוחים</td></tr>'}</tbody></table></div>` :
+        !state.cls ? '<p>יש לקלוט ולסנכרן מצבת משו״ב כדי להתחיל באישור כיתות.</p>' : `
+        <div class="ha-heading"><h3>מצבת ${E(label(state.cls))}</h3><span>${active.length} חניכים פעילים · ${exceptions.length} חריגים</span>
+        <button type="button" class="btn btn-primary" data-ha-action="approve" ${disabled}>אישור מצבת הכיתה</button></div>
+        <div class="ha-table-wrap"><table class="ha-roster-table"><thead><tr><th>שם מלא</th><th>ת״ז</th><th>פעולות מחנך</th></tr></thead>
+        <tbody>${active.map(row => studentRow(row, m)).join('') || '<tr><td colspan="3">אין חניכים פעילים בכיתה</td></tr>'}</tbody></table></div>
+        <details id="ha-add" ${pendingOpen ? 'open' : ''}><summary>+ הוסף חניך חסר (טרם נקלט במשו״ב)</summary>
+        <form id="ha-pending-form" class="ha-form">
+          <label>שם מלא<input data-ha-field="name" value="${E(draft.name || '')}" maxlength="150" required ${disabled}></label>
+          <label>ת״ז (אופציונלית)<input data-ha-field="tz" value="${E(draft.tz || '')}" maxlength="30" ${disabled}></label>
+          <label>הערה<input data-ha-field="note" value="${E(draft.note || '')}" maxlength="200" ${disabled}></label>
+          <button type="submit" class="btn btn-primary btn-sm" ${disabled}>שמירת חניך חסר</button>
+        </form></details>
+        ${pending.length ? `<ul class="ha-pending">${pending.map(student => `<li>${E(student.name)} <span class="ha-status">טרם נקלט במשו״ב</span> ${E(student.note || '')}</li>`).join('')}</ul>` : ''}
+        <details id="ha-exceptions" ${exceptionsOpen ? 'open' : ''}><summary>חריגי מצבת (${exceptions.length})</summary>
+          <ul>${exceptions.map(row => `<li>${E(HomeroomAudit.name(row))} <span class="tz-col">${E(row.tz)}</span>
+          <span class="ha-status">${row.status === 'left_school' ? 'עזב בית ספר' : 'לא אצלי — טעון בירור'}</span>
+          <button type="button" class="btn btn-ghost btn-sm" data-ha-action="undo" data-tz="${E(row.tz)}" ${disabled}>ביטול שינוי</button></li>`).join('')}</ul></details>`}</div>`;
+    root.querySelector('.ha-class-panel').scrollTop = scroll;
+    root.querySelector('.ha-class-strip').scrollLeft = stripScroll;
+    if (focusField && !state.busy) {
+      const field = root.querySelector(`[data-ha-field="${focusField}"]`);
+      if (field && !field.disabled) { field.focus({ preventScroll: true }); field.setSelectionRange(...selection); }
+    }
+  }
+  window.addEventListener('sd:homeroom-audit', () => { if (state.app) render(state.app); });
+  window.addEventListener('sd:cloud-status', () => { if (state.app) render(state.app); });
+  window.addEventListener('sd:cloud-signedout', () => {
+    state.drafts = {}; state.sheetUrl = ''; state.error = '';
+    if (state.app) render(state.app);
+  });
+  window.HomeroomAuditView = { render };
+})();

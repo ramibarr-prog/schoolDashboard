@@ -198,6 +198,116 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
       assert(final.payload.rosterOverrides['123'].name === 'A' && final.payload.rosterOverrides['456'].name === 'B',
         'Concurrent overrides were lost');
     });
+    await run('Homeroom approval preserves pending students and reaches both teacher listeners', async () => {
+      const store = new FakeFirebaseStore(), a = new FirebaseTransport(store.adapter()),
+        bAdapter = store.adapter('teacher@example.test'), b = new FirebaseTransport(bAdapter);
+      const base = { app: 'schoolDashboard', rosterData: { data: [
+        { tz: '000000123', firstName: 'One', lastName: 'Student', grade: 'י', homeroom: 'י1' }
+      ], uploadedAt: 1 }, rosterOverrides: {} };
+      await a.writeStream(base, 0, 'admin@example.test');
+      const snapshotId = store.docs.get('snapshots/meta').rosterSnapshotId;
+      const observed = [];
+      const unsubscribe = bAdapter.db.collection('homeroomSignoffs').onSnapshot(snapshot =>
+        observed.push(snapshot.docs.map(doc => doc.data())));
+      await a.updateSignoff('י1', { snapshotId, pendingStudent: { id: 'p', name: 'Missing Student', tz: '', note: 'new' } }, 'admin@example.test');
+      await b.updateSignoff('י1', { status: 'approved', snapshotId }, 'teacher@example.test');
+      await Promise.resolve();
+      const signoff = store.docs.get('homeroomSignoffs/י1');
+      assert(signoff.status === 'approved' && signoff.approvedBy === 'teacher@example.test' &&
+        Number.isFinite(signoff.approvedAt) && signoff.snapshotId === snapshotId && signoff.pendingStudents.length === 1,
+        'Approval replaced pending students or omitted approval metadata');
+      assert(observed.some(docs => docs.some(doc => doc.status === 'approved')), 'Other teacher did not receive approval');
+      unsubscribe();
+      const remote = await a.readStream();
+      await a.writeStream({ ...remote.payload, classNicknames: { 'י1': 'Class' } }, remote.rev, 'admin@example.test');
+      assert(store.docs.get('snapshots/meta').rosterSnapshotId === snapshotId, 'Settings invalidated approval');
+      const current = await a.readStream();
+      await a.writeStream({ ...current.payload, rosterData: { ...base.rosterData, uploadedAt: 2 } }, current.rev, 'admin@example.test');
+      let stale;
+      try { await b.updateSignoff('י1', { status: 'approved', snapshotId }, 'teacher@example.test'); }
+      catch (error) { stale = error; }
+      assert(stale && store.docs.get('snapshots/meta').rosterSnapshotId !== snapshotId, 'Stale approval was accepted');
+    });
+    await run('Two teachers approve different homerooms concurrently without overwriting pending lists', async () => {
+      const store = new FakeFirebaseStore(), a = new FirebaseTransport(store.adapter()),
+        b = new FirebaseTransport(store.adapter('teacher@example.test'));
+      await a.writeStream({ app: 'schoolDashboard', rosterData: { data: [], uploadedAt: 1 }, rosterOverrides: {} }, 0, 'admin@example.test');
+      const snapshotId = store.docs.get('snapshots/meta').rosterSnapshotId;
+      await Promise.all([
+        a.updateSignoff('י1', { snapshotId, pendingStudent: { id: 'a', name: 'A' } }, 'admin@example.test'),
+        b.updateSignoff('יא2', { snapshotId, pendingStudent: { id: 'b', name: 'B' } }, 'teacher@example.test')
+      ]);
+      await Promise.all([
+        a.updateSignoff('י1', { status: 'approved', snapshotId }, 'admin@example.test'),
+        b.updateSignoff('יא2', { status: 'approved', snapshotId }, 'teacher@example.test')
+      ]);
+      assert(store.docs.get('homeroomSignoffs/י1').pendingStudents[0].id === 'a' &&
+        store.docs.get('homeroomSignoffs/יא2').pendingStudents[0].id === 'b' &&
+        store.docs.get('homeroomSignoffs/י1').status === 'approved' &&
+        store.docs.get('homeroomSignoffs/יא2').approvedBy === 'teacher@example.test', 'Concurrent class writes were lost');
+    });
+    await run('Direct homeroom changes retain normal overrides and invalidate stale main writes', async () => {
+      const store = new FakeFirebaseStore(), a = new FirebaseTransport(store.adapter()),
+        b = new FirebaseTransport(store.adapter('teacher@example.test'));
+      const base = { app: 'schoolDashboard', rosterData: { data: [
+        { tz: '000000123', grade: 'י', homeroom: 'י1', firstName: 'One' }
+      ], uploadedAt: 1 }, rosterOverrides: { '000000123': { tz: '000000123', note: 'keep', track: 'רגילה' } } };
+      await a.writeStream(base, 0, 'admin@example.test');
+      await a.readStream(); await b.readStream();
+      await a.updateHomeroom('000000123', { homeroom: 'יא2' }, 'admin@example.test');
+      await b.updateHomeroom('000000123', { homeroomStatus: 'unassigned_inquiry' }, 'teacher@example.test');
+      let staleApproval;
+      try {
+        await a.updateSignoff('י1', { status: 'approved',
+          snapshotId: store.docs.get('snapshots/meta').rosterSnapshotId, expectedRev: 1 }, 'admin@example.test');
+      } catch (error) { staleApproval = error; }
+      assert(staleApproval, 'Approval accepted class changes made after the teacher read the roster');
+      assert((await b.writeStream(base, 1, 'teacher@example.test')).conflict, 'Old main write silently replaced direct changes');
+      const remote = await a.readStream(), doc = store.docs.get('overrides/000000123');
+      assert(remote.payload.rosterOverrides['000000123'].homeroom === 'יא2' && doc.value.note === 'keep' &&
+        doc.homeroomStatus === 'unassigned_inquiry', 'Direct changes lost unrelated override fields');
+      await a.updateHomeroom('000000123', { homeroomStatus: null }, 'admin@example.test');
+      assert(store.docs.get('overrides/000000123').value.homeroom === 'יא2' &&
+        store.docs.get('overrides/000000123').homeroomStatus === null, 'Undo discarded class transfer');
+    });
+    await run('New Mashov import atomically closes matching transfers, departures and enrolled pending students', async () => {
+      const store = new FakeFirebaseStore(), transport = new FirebaseTransport(store.adapter());
+      const original = { app: 'schoolDashboard', rosterData: { data: [
+        { tz: '000000123', firstName: 'One', grade: 'י', homeroom: 'י1' },
+        { tz: '000000456', firstName: 'Left', grade: 'י', homeroom: 'י1' },
+        { tz: '000000789', firstName: 'Inquiry', grade: 'י', homeroom: 'י1' }
+      ], uploadedAt: 1 }, rosterOverrides: {} };
+      await transport.writeStream(original, 0, 'admin@example.test'); await transport.readStream();
+      await transport.updateHomeroom('000000123', { homeroom: 'י2' }, 'admin@example.test');
+      await transport.updateHomeroom('000000456', { homeroomStatus: 'left_school' }, 'admin@example.test');
+      await transport.updateHomeroom('000000789', { homeroomStatus: 'unassigned_inquiry' }, 'admin@example.test');
+      const snapshotId = store.docs.get('snapshots/meta').rosterSnapshotId;
+      for (const student of [
+        { id: 'id', name: 'Different name', tz: '999' }, { id: 'name', name: ' New   Name ' },
+        { id: 'open', name: 'Still Missing' }, { id: 'ambiguous', name: 'Same Name' }
+      ]) await transport.updateSignoff('י1', { snapshotId, pendingStudent: student }, 'admin@example.test');
+      const remote = await transport.readStream();
+      const next = { ...remote.payload, rosterData: { uploadedAt: 2, data: [
+        { tz: '000000123', firstName: 'One', grade: 'י', homeroom: 'י2' },
+        { tz: '000000789', firstName: 'Inquiry', grade: 'י', homeroom: 'י1' },
+        { tz: '000000999', firstName: 'ID Student', grade: 'י', homeroom: 'י1' },
+        { tz: '000000321', firstName: 'New', lastName: 'Name', grade: 'י', homeroom: 'י1' },
+        { tz: '000000322', firstName: 'Same', lastName: 'Name', grade: 'י', homeroom: 'י1' },
+        { tz: '000000323', firstName: 'Same', lastName: 'Name', grade: 'י', homeroom: 'י1' }
+      ] } };
+      await transport.writeStream(next, remote.rev, 'admin@example.test');
+      assert(!store.docs.has('overrides/000000123') && !store.docs.has('overrides/000000456'),
+        'Resolved transfer or departure remained');
+      assert(store.docs.get('overrides/000000789').homeroomStatus === 'unassigned_inquiry', 'Unresolved inquiry was removed');
+      const pending = store.docs.get('homeroomSignoffs/י1').pendingStudents;
+      same(pending.map(student => student.id), ['open', 'ambiguous'], 'Pending cleanup lost unmatched or ambiguous names');
+      const final = await transport.readStream();
+      const overrides = Object.fromEntries([...store.docs].filter(([path]) => path.startsWith('overrides/'))
+        .map(([path, value]) => [path.split('/')[1], value]));
+      const gaps = HomeroomAudit.report(final.payload.rosterData.data, overrides, { 'י1': { pendingStudents: pending } });
+      assert(gaps.length === 3 && gaps.filter(row => row[0] === 'חניך חדש').length === 2,
+        'Report included closed gaps or omitted open gaps');
+    });
     await run('Busy retries honor retryAfterMs; timeout aborts and later requests work', async () => {
       const server = new FakeServer(), delays = [];
       const timers = { setTimeout: (fn, ms) => { delays.push(ms); return setTimeout(fn, ms === 30000 ? 20 : 0); },

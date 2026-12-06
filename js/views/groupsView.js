@@ -100,7 +100,7 @@
   },
 
   groupsMode(el) {
-    this.state.groupsViewMode = el.dataset.mode === 'explorer' ? 'explorer' : 'anomalies';
+    this.state.groupsViewMode = el.dataset.mode === 'audit' ? 'audit' : el.dataset.mode === 'explorer' ? 'explorer' : 'anomalies';
     this.dirty.add('groups');
     this.renderTab('groups');
   },
@@ -175,6 +175,21 @@
   },
 
   renderGroupsBody() {
+    const auditMode = this.state.groupsViewMode === 'audit';
+    const nav = $('groups-subnav');
+    if (nav) nav.innerHTML = `<button type="button" class="btn btn-ghost btn-sm" data-act="groupsMode" data-mode="anomalies" aria-pressed="${!auditMode}">שיבוצים לתיקון</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-act="groupsMode" data-mode="audit" aria-pressed="${auditMode}">אישור כיתות אם</button>`;
+    const auditRoot = $('homeroom-audit-root');
+    if (auditRoot) auditRoot.classList.toggle('hidden', !auditMode);
+    const scope = document.querySelector('#panel-groups .screen-scope');
+    if (scope) scope.classList.toggle('hidden', auditMode);
+    if (auditMode && typeof HomeroomAuditView !== 'undefined') {
+      ['groups-head', 'groups-explorer', 'groups-table', 'groups-strip', 'groups-student-map', 'stale-groupsData']
+        .forEach(id => { const el = $(id); if (el) el.classList.add('hidden'); });
+      document.body.classList.remove('group-explorer');
+      HomeroomAuditView.render(this);
+      return;
+    }
     if ($('panel-groups') && !$('weakness-styles')) {
       const link = document.createElement('link');
       link.id = 'weakness-styles'; link.rel = 'stylesheet'; link.href = 'css/style.css';
