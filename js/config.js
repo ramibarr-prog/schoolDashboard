@@ -369,7 +369,7 @@ const Config = {
       version: 2, classNicknames: {}, specialEdClasses: {}, accommodationClusters: {},
       cohortProfiles: defaultCohortProfiles(defaultBagrutRules()), gradeCohortMap: defaultGradeCohortMap(),
       traineeExceptions: {}, rosterOverrides: {}, rosterMismatchDismissed: {},
-      ghostClasses: {}, classReviews: {}
+      ghostClasses: {}, classReviews: {}, reconciliationDiff: null
     };
   },
 
@@ -419,6 +419,7 @@ const Config = {
       d.ghostClasses = this._normalizeGhostClasses(stored.ghostClasses);
       d.classReviews = stored.classReviews && typeof stored.classReviews === 'object'
         ? Object.fromEntries(Object.entries(stored.classReviews).filter(([k, v]) => k && typeof v === 'boolean')) : {};
+      d.reconciliationDiff = stored.reconciliationDiff ?? null;
       const cohorts = this.normalizeCohorts(stored.cohortProfiles, stored.gradeCohortMap, stored.bagrutRules);
       d.cohortProfiles = cohorts.profiles;
       d.gradeCohortMap = cohorts.map;
@@ -447,7 +448,9 @@ const Config = {
 
   reset(opts = {}) {
     const denied = this.requireEdit(); if (denied) return denied;
+    const reconciliationDiff = this.data.reconciliationDiff;
     this.data = this.defaults();
+    this.data.reconciliationDiff = reconciliationDiff;
     this._activeCohort = this.data.gradeCohortMap['12'];
     this._invalidateRoster();
     this._syncQuestionnaires();

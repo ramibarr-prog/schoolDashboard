@@ -949,10 +949,14 @@ const App = {
     if (!list.length || this.busy) return;
     if (!this.requireEdit()) return;
     this.busy = true;
+    this._batchRunning = true;
     this._reconciliationImport = null;
+    let begun = false;
     try {
+      await this.cloudService().beginBatch();
+      begun = true;
       if (key === 'masterRoster') {
-        if (await this.importRoster(list[0], opts)) this.lastFiles[key] = list[0];
+        if (await this.importRoster(list[0], { ...opts, deferRefresh: true })) this.lastFiles[key] = list[0];
       } else if (DATASETS[key]) {
         let imported = 0;
         for (const file of list) {
@@ -963,15 +967,25 @@ const App = {
             this.toast(`${file.name}: ${err.message || 'שגיאה בקריאת הקובץ'}`, 'error');
           }
         }
-        if (imported) this.afterDataChange();
         if (list.length > 1 && imported !== list.length) this.toast(`יובאו ${imported} מתוך ${list.length} קבצים`, 'warn');
       }
     } catch (err) {
       console.error(err);
       this.toast(err.message || 'שגיאה בקריאת הקובץ', 'error');
     } finally {
+      if (begun) {
+        this.finishImportReconciliation();
+        try {
+          const result = await this.cloudService().endBatch();
+          if (result === 'deferred') this.toast('הנתונים נשמרו מקומית וממתינים לסנכרון הענן.', 'warn');
+        } catch (error) {
+          console.error('import sync', error);
+          this.toast(`הנתונים נשמרו מקומית; הסנכרון לענן נכשל: ${error.message}`, 'error');
+        }
+      }
+      this._batchRunning = false;
       this.busy = false;
-      this.finishImportReconciliation();
+      if (begun) this.afterDataChange();
     }
   },
 
@@ -997,8 +1011,12 @@ const App = {
       if (result?.incomplete) this.toast('חלק מנתוני השיבוץ חסרים; הפערים שלא ניתן לבדוק נשארו פתוחים בסיכום.', 'warn');
     } catch (error) {
       console.error('reconciliation diff', error);
-      Reconciliation.save(this, null);
       this.toast('לא ניתן להשוות פערים לאחר הייבוא: ' + error.message, 'warn');
+      try { Reconciliation.save(this, null); }
+      catch (saveError) {
+        console.error('reconciliation clear', saveError);
+        this.toast('לא ניתן לשמור את סיכום סגירת הפערים: ' + saveError.message, 'warn');
+      }
     }
     if ($('import-reconciliation')) Reconciliation.render(this, 'import-reconciliation', true);
     Reconciliation.render(this, 'groups-reconciliation', false);
@@ -1110,6 +1128,7 @@ const App = {
       this.toast(`קליטת האצווה נכשלה: ${error.message}`, 'error');
     } finally {
       if (begun) {
+        this.finishImportReconciliation();
         try {
           const result = await this.cloudService().endBatch();
           if (result === 'deferred') this.toast('הנתונים נשמרו מקומית וממתינים לסנכרון הענן.', 'warn');
@@ -1123,7 +1142,6 @@ const App = {
       this.busy = false;
       this._batchFinished = true;
       if (begun) this.afterDataChange();
-      this.finishImportReconciliation();
       this.renderBatchSummary();
     }
   },
@@ -1811,9 +1829,7 @@ const App = {
 
   acts: {
     dismissReconciliation() {
-      const result = Reconciliation.get(this);
-      if (!result) return;
-      Reconciliation.save(this, { ...result, dismissed: true });
+      Reconciliation.dismiss(this);
       Reconciliation.render(this, 'import-reconciliation', true);
       Reconciliation.render(this, 'groups-reconciliation', false);
     },

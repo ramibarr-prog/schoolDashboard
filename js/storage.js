@@ -14,6 +14,24 @@ function sanitizeState(s) {
     return v === null || ['string', 'boolean'].includes(typeof v) || (typeof v === 'number' && Number.isFinite(v)) ? v : null;
   };
   const result = clean(s);
+  if (s.reconciliationDiff == null) result.reconciliationDiff = null;
+  else {
+    const diff = s.reconciliationDiff;
+    const validItems = items => Array.isArray(items) && items.every(item => obj(item) &&
+      typeof item.id === 'string' && typeof item.label === 'string' &&
+      (item.grade === undefined || typeof item.grade === 'string'));
+    if (!obj(diff) || !Number.isSafeInteger(diff.timestamp) || diff.timestamp <= 0 ||
+        !validItems(diff.resolved) || !validItems(diff.remaining) ||
+        (diff.incomplete !== undefined && typeof diff.incomplete !== 'boolean'))
+      throw new Error('סיכום סגירת הפערים אינו תקין');
+    const items = list => list.map(item => ({
+      id: item.id, label: item.label, ...(item.grade === undefined ? {} : { grade: item.grade })
+    }));
+    result.reconciliationDiff = {
+      resolved: items(diff.resolved), remaining: items(diff.remaining),
+      timestamp: diff.timestamp, incomplete: diff.incomplete === true
+    };
+  }
   const bools = new Set(['isTeacher', 'derived', 'hidden', 'isException']);
   const numbers = new Set(['score', 'weight', 'declaredCount', 'updatedAt']);
   for (const key of ['rosterData', ...Config.DATASET_KEYS]) {
@@ -774,6 +792,7 @@ const CloudSync = {
       classNicknames: Config.data.classNicknames, specialEdClasses: Config.data.specialEdClasses,
       accommodationClusters: Config.data.accommodationClusters,
       rosterMismatchDismissed: Config.data.rosterMismatchDismissed,
+      reconciliationDiff: Config.data.reconciliationDiff ?? null,
       fileTimestamps: Object.fromEntries(['masterRoster', ...Config.DATASET_KEYS].map(k => {
         const e = k === 'masterRoster' ? Config.getRosterEntry() : ds(k);
         return [k, e ? { uploadedAt: e.uploadedAt || 0, fileName: e.fileName || '' } : null];
@@ -829,6 +848,7 @@ const CloudSync = {
         Config.retireClassNicknames(d);
         if (s.accommodationClusters !== undefined) d.accommodationClusters = s.accommodationClusters;
         if (s.rosterMismatchDismissed !== undefined) d.rosterMismatchDismissed = s.rosterMismatchDismissed;
+        d.reconciliationDiff = s.reconciliationDiff;
         Config.applyCohortState(s.cohortProfiles, s.gradeCohortMap, s.customQuestionnaires);
         Config._syncQuestionnaires();
         const saved = Config._write(Config.KEYS.config, Config.data);

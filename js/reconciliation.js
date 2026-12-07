@@ -1,7 +1,8 @@
 (function () {
   'use strict';
-  const key = 'schoolDashboard.reconciliation.v1';
-  let latest = null;
+  const legacyKey = 'schoolDashboard.reconciliation.v1';
+  const dismissedKey = 'schoolDashboard.reconciliation.dismissedTimestamp.v1';
+  let dismissedTimestamp = null;
   let storageFailed = false;
 
   function diff(before, after) {
@@ -97,42 +98,71 @@
       ...(placementAvailable ? placementGaps(before.showRoutine) : []),
       ...unverified
     ];
-    return { ...diff(before.gaps, unique(after)), timestamp: Date.now(), dismissed: false, incomplete: unverified.length > 0 };
+    const previous = Config.data.reconciliationDiff?.timestamp || 0;
+    return { ...diff(before.gaps, unique(after)), timestamp: Math.max(Date.now(), previous + 1), incomplete: unverified.length > 0 };
   }
 
-  function get(app) {
-    if (storageFailed) return latest;
+  function loadDismissed(app) {
+    if (storageFailed) return;
     try {
-      const raw = localStorage.getItem(key);
-      latest = raw ? JSON.parse(raw) : null;
-      if (latest && (!Array.isArray(latest.resolved) || !Array.isArray(latest.remaining))) throw new Error('מבנה הסיכום אינו תקין');
+      const raw = localStorage.getItem(dismissedKey);
+      if (raw !== null) {
+        const value = JSON.parse(raw);
+        if (!Number.isSafeInteger(value) || value <= 0) throw new Error('סימון הסגירה אינו תקין');
+        dismissedTimestamp = value;
+      } else dismissedTimestamp = null;
+      const legacy = localStorage.getItem(legacyKey);
+      if (legacy !== null) {
+        const old = JSON.parse(legacy);
+        if (dismissedTimestamp === null && old?.dismissed === true && Number.isSafeInteger(old.timestamp) && old.timestamp > 0) {
+          dismissedTimestamp = old.timestamp;
+          localStorage.setItem(dismissedKey, JSON.stringify(dismissedTimestamp));
+        }
+        localStorage.removeItem(legacyKey);
+      }
     } catch (error) {
-      console.error('reconciliation load', error);
-      app.toast('לא ניתן לטעון את סיכום סגירת הפערים: ' + error.message, 'warn');
       storageFailed = true;
-      latest = null;
+      console.error('reconciliation dismissal load', error);
+      app.toast('לא ניתן לטעון את סימון סגירת הסיכום במכשיר: ' + error.message, 'warn');
     }
-    return latest;
+  }
+
+  function get() {
+    return Config.data.reconciliationDiff ?? null;
   }
 
   function save(app, value) {
-    latest = value;
+    const previous = Config.data.reconciliationDiff;
+    Config.data.reconciliationDiff = value;
+    const result = Config._write(Config.KEYS.config, Config.data);
+    if (!result.ok) {
+      Config.data.reconciliationDiff = previous;
+      throw new Error(result.error);
+    }
+    Config.emit('config-changed');
+  }
+
+  function dismiss(app) {
+    const result = get();
+    if (!result) return;
+    loadDismissed(app);
+    dismissedTimestamp = result.timestamp;
     try {
-      if (value) localStorage.setItem(key, JSON.stringify(value));
-      else localStorage.removeItem(key);
+      localStorage.setItem(dismissedKey, JSON.stringify(dismissedTimestamp));
       storageFailed = false;
     } catch (error) {
       storageFailed = true;
-      console.error('reconciliation save', error);
-      app.toast('סיכום סגירת הפערים לא נשמר במכשיר: ' + error.message, 'warn');
+      console.error('reconciliation dismissal save', error);
+      app.toast('סימון סגירת הסיכום לא נשמר במכשיר: ' + error.message, 'warn');
     }
   }
 
   function render(app, target, summary) {
     const root = document.getElementById(target);
     if (!root) return;
-    const result = get(app);
-    if (!result || result.dismissed || (!result.resolved.length && (!summary || !result.remaining.length))) {
+    loadDismissed(app);
+    const result = get();
+    if (!result || dismissedTimestamp === result.timestamp || (!result.resolved.length && (!summary || !result.remaining.length))) {
       root.innerHTML = '';
       return;
     }
@@ -148,5 +178,5 @@
       <details><summary>הצג מה תוקן</summary><ul>${result.resolved.map(item => `<li>${Util.esc(item.label)}</li>`).join('')}</ul></details></div>`;
   }
 
-  window.Reconciliation = { diff, capture, finish, get, save, render };
+  window.Reconciliation = { diff, capture, finish, get, save, dismiss, render };
 })();

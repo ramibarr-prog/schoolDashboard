@@ -48,8 +48,14 @@ App.init = () => {};
     let begins = 0, ends = 0, refreshes = 0;
     App.cloudService = () => ({
       beginBatch: async () => { begins++; },
-      endBatch: async () => { ends++; }
+      endBatch: async () => {
+        ends++;
+        if (ends === 1) assert(comparisons === 1 && Reconciliation.get(App) &&
+          Config.getRows('bagrutData').length === 1, 'Batch synchronized before its complete diff');
+        if (ends === 5) assert(comparisons === 4, 'Single import synchronized before its diff');
+      }
     });
+    const afterDataChange = App.afterDataChange;
     App.afterDataChange = () => { refreshes++; Store.refresh(); };
     assert(Config.setRoster([{ tz: '123', firstName: 'פרטי', lastName: 'משפחה', grade: 'יא', homeroom: 'יא2' }], 'old.xlsx').ok,
       'Could not set up previous roster');
@@ -123,6 +129,21 @@ App.init = () => {};
     const beforeSingle = comparisons;
     await App.handleFiles('groupsData', [groups]);
     assert(comparisons === beforeSingle + 1, 'Single-file import must finalize its comparison');
+    document.body.insertAdjacentHTML('beforeend', '<div id="import-reconciliation"></div><div id="groups-reconciliation"></div>');
+    window.TrackingView = { preserve: (_, fn) => fn() };
+    App.afterDataChange = afterDataChange;
+    App.renderSync = App.bindEvents = App.syncFilters = App.showTab = App.renderChrome = App.icons = App.fitTables = () => {};
+    App.syncCloudAccess = async () => {};
+    App.renderGroupsPanel = () => Reconciliation.render(App, 'groups-reconciliation', false);
+    App.renderAiPrivacyPanel = () => Reconciliation.render(App, 'import-reconciliation', true);
+    await App.initCore();
+    for (const [tab, target, timestamp] of [['groups', 'groups-reconciliation', 101], ['aiPrivacy', 'import-reconciliation', 102]]) {
+      App.state.tab = tab;
+      Config.data.reconciliationDiff = { resolved: [{ id: tab, label: tab }], remaining: [], timestamp, incomplete: false };
+      window.dispatchEvent(new CustomEvent('sd:cloud-rebased'));
+      assert(document.getElementById(target).textContent.includes(tab), 'Cloud rebase did not refresh ' + tab);
+    }
+    passed.push('Cloud rebase refreshes the active groups and import summaries');
     output.textContent = passed.map(name => 'PASS ' + name).join('\n');
     document.title = 'PASS - Batch import tests';
   } catch (error) {

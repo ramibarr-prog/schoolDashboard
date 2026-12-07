@@ -24,6 +24,7 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
 <script src="../js/syncMerge.js"></script>
 <script src="../js/tracking.js"></script>
 <script src="../js/storage.js"></script>
+<script src="../js/reconciliation.js"></script>
 <script src="../js/views/homeroomAuditView.js"></script>
 <script>
 (async () => {
@@ -59,6 +60,59 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
   const run = async (label, fn) => { await fn(); passed.push(label); };
   try {
     await Config.ready;
+    await run('Reconciliation follows Firestore state and dismissal stays local to its timestamp', async () => {
+      const store = new FakeFirebaseStore(), a = new FirebaseTransport(store.adapter()),
+        b = new FirebaseTransport(store.adapter('teacher@example.test'));
+      const old = { resolved: [{ id: 'old', label: 'Old' }], remaining: [], timestamp: 100, incomplete: false };
+      const next = { resolved: [{ id: 'new', label: 'New' }], remaining: [], timestamp: 200, incomplete: false };
+      const root = document.createElement('div');
+      root.id = 'reconciliation-test';
+      document.body.appendChild(root);
+      const app = { toast: message => { throw new Error(message); } };
+      try {
+        Reconciliation.save(app, old);
+        same(CloudSync.buildState().reconciliationDiff, old, 'buildState omitted the diff');
+        Reconciliation.dismiss(app);
+        Reconciliation.render(app, root.id, true);
+        assert(!root.innerHTML, 'Dismissal did not hide the old diff');
+        const outgoing = { ...CloudSync.buildState(), reconciliationDiff: { ...next, dismissed: true } };
+        await a.writeStream(outgoing, 0, 'admin@example.test');
+        const remote = await b.readStream();
+        await CloudSync.applyState(remote.payload);
+        same(CloudSync.buildState().reconciliationDiff, next, 'applyState did not replace or sanitize the old diff');
+        Reconciliation.render(app, root.id, true);
+        assert(root.textContent.includes('New'), 'New cloud diff remained dismissed or old diff remained visible');
+        Reconciliation.dismiss(app);
+        Reconciliation.render(app, root.id, true);
+        assert(!root.innerHTML, 'New diff was not dismissed locally');
+        assert(!('dismissed' in CloudSync.buildState().reconciliationDiff), 'Dismissal leaked into shared state');
+        await CloudSync.applyState({ app: 'schoolDashboard' });
+        assert(CloudSync.buildState().reconciliationDiff === null, 'Legacy state retained a stale diff');
+        Reconciliation.render(app, root.id, true);
+        assert(!root.innerHTML, 'Legacy cloud state displayed a stale diff');
+        assert(SyncMerge.changedUnits({ app: 'schoolDashboard' }, { app: 'schoolDashboard', reconciliationDiff: null }).length === 0,
+          'Missing legacy diff must equal null');
+      } finally {
+        root.remove();
+      }
+    });
+    await run('Diff-only changes propagate through main sync and legacy snapshots clear stale summaries', async () => {
+      const server = new FakeServer(), a = client(server), b = client(server);
+      const old = { resolved: [{ id: 'old', label: 'Old' }], remaining: [], timestamp: 100, incomplete: false };
+      const next = { resolved: [{ id: 'new', label: 'New' }], remaining: [], timestamp: 200, incomplete: false };
+      await seed(server, { ...a.state.main, reconciliationDiff: old }, null);
+      await a.engine.syncMain(); await b.engine.syncMain();
+      a.state.main.reconciliationDiff = next;
+      a.engine.markDirty('main');
+      await a.engine.syncMain({ push: true });
+      await b.engine.syncMain();
+      same(b.state.main.reconciliationDiff, next, 'Diff-only change did not reach another client');
+      delete a.state.main.reconciliationDiff;
+      a.engine.markDirty('main');
+      await a.engine.syncMain({ push: true });
+      await b.engine.syncMain();
+      assert(!b.state.main.reconciliationDiff, 'Legacy or empty state did not clear the old diff');
+    });
     await run('Three clients converge in all six push orders; tombstones erase text', async () => {
       for (const order of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
         const server = new FakeServer(), doc = emptyDoc();

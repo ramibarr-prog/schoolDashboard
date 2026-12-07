@@ -104,13 +104,14 @@ const SyncMerge = (() => {
   }
   const maps = ['rosterOverrides', 'studentMeta', 'rosterMismatchDismissed', 'classNicknames',
     'specialEdClasses', 'classReviews', 'ghostClasses', 'accommodationClusters', 'cohortProfiles', 'gradeCohortMap'];
-  const files = ['rosterData', 'groupsData', 'sadinData', 'bagrutData'];
+  const files = ['rosterData', 'groupsData', 'sadinData', 'bagrutData', 'reconciliationDiff'];
   const units = (a, b) => [
     ...maps.flatMap(field => [...new Set([...Object.keys(a[field] || {}), ...Object.keys(b[field] || {})])]
       .filter(safe).sort().map(key => ({ field, key }))),
     ...files.map(field => ({ field }))
   ];
-  const get = (state, unit) => unit.key === undefined ? state[unit.field] : (state[unit.field] || {})[unit.key];
+  const get = (state, unit) => unit.field === 'reconciliationDiff' ? (state.reconciliationDiff ?? null) :
+    unit.key === undefined ? state[unit.field] : (state[unit.field] || {})[unit.key];
   const changedUnits = (base, state) => units(base, state).filter(unit => canon(get(base, unit)) !== canon(get(state, unit)));
   function mergeMain(base, local, remote, choice) {
     const merged = canonical(remote), X = [];

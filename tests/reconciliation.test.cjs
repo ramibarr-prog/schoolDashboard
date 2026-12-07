@@ -7,19 +7,21 @@ const vm = require('vm');
 const storage = fs.readFileSync(path.join(__dirname, '..', 'js', 'storage.js'), 'utf8');
 const audit = storage.slice(storage.indexOf('const HomeroomAudit = {'), storage.indexOf('\nconst CloudSync = {'));
 const source = fs.readFileSync(path.join(__dirname, '..', 'js', 'reconciliation.js'), 'utf8');
-let saved = null;
+const saved = new Map();
 const elements = { summary: { innerHTML: '' }, groups: { innerHTML: '' } };
 const context = {
   console, window: {},
   Util: { normId: String, norm: s => String(s || '').trim(), parseClass: (_, cls) => ({ classKey: cls, gradeKey: '', num: '' }), gl: () => '', esc: s => String(s) },
-  Config: { getRosterEntry: () => context.roster, getHomeroomDisplayName: cls => cls },
+  Config: { data: { reconciliationDiff: null }, KEYS: { config: 'config' }, _write: () => ({ ok: true }), emit: () => {},
+    getRosterEntry: () => context.roster, getHomeroomDisplayName: cls => cls },
   Store: { loaded: { groups: true, grades: false }, trainees: new Map(), prerequisiteSets: { groups: new Set(['A']), sadin: new Set() },
     currentOf: () => [{ enrollmentStatus: 'unassigned', groupId: '42', subject: 'Science' }] },
   SignalEngine: { prerequisitesFor: () => ({ hasGroups: true, hasSadin: true }) },
   GroupAnalyzer: { placementAnomalies: () => ({ rows: context.placements }) },
   CloudSync: { homeroomAudit: { ready: true, signoffs: {} } },
   document: { getElementById: id => elements[id] },
-  localStorage: { getItem: () => saved, setItem: (_, value) => { saved = value; }, removeItem: () => { saved = null; } }
+  localStorage: { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value),
+    removeItem: key => saved.delete(key) }
 };
 vm.createContext(context);
 vm.runInContext(audit + '\n' + source, context);
@@ -42,7 +44,7 @@ const result = reconciliation.finish(before);
 assert.strictEqual(result.resolved.length, 3);
 assert.strictEqual(result.remaining.length, 1, 'ambiguous pending name remains open');
 assert.ok(result.remaining[0].label.includes('Duplicate'));
-assert.strictEqual(result.dismissed, false);
+assert.ok(!('dismissed' in result));
 assert.ok(result.timestamp > 0);
 
 context.Store.loaded.groups = false;
@@ -55,21 +57,30 @@ assert.strictEqual(reconciliation.finish(before).remaining.length, 2, 'missing g
 assert.strictEqual(reconciliation.diff(null, []), null, 'first import has no comparison');
 context.roster = null;
 assert.strictEqual(reconciliation.capture(app), null);
+saved.set('schoolDashboard.reconciliation.v1', JSON.stringify({ ...result, timestamp: result.timestamp - 1, dismissed: true }));
+reconciliation.render(app, 'summary', true);
+assert.strictEqual(elements.summary.innerHTML, '', 'legacy diff must not be used as current state');
+assert.strictEqual(saved.has('schoolDashboard.reconciliation.v1'), false, 'legacy diff should be removed');
 reconciliation.save(app, result);
 reconciliation.render(app, 'summary', true);
 assert.ok(elements.summary.innerHTML.includes('הצג מה תוקן'));
 reconciliation.render(app, 'groups', false);
 assert.ok(elements.groups.innerHTML.includes('נותרו 1 פתוחים'));
-reconciliation.save(app, { ...result, dismissed: true });
+reconciliation.dismiss(app);
+assert.deepStrictEqual([...saved.keys()], ['schoolDashboard.reconciliation.dismissedTimestamp.v1']);
+assert.strictEqual(JSON.parse([...saved.values()][0]), result.timestamp);
 reconciliation.render(app, 'groups', false);
 assert.strictEqual(elements.groups.innerHTML, '');
-reconciliation.save(app, { ...result, resolved: [], dismissed: false });
+reconciliation.save(app, { ...result, timestamp: result.timestamp + 1 });
+reconciliation.render(app, 'groups', false);
+assert.ok(elements.groups.innerHTML.includes('נותרו 1 פתוחים'), 'new timestamp must show again');
+reconciliation.save(app, { ...result, resolved: [], timestamp: result.timestamp + 2 });
 reconciliation.render(app, 'summary', true);
 assert.ok(elements.summary.innerHTML.includes('עדיין ממתינים'));
 reconciliation.render(app, 'groups', false);
 assert.strictEqual(elements.groups.innerHTML, '');
-saved = null;
-assert.strictEqual(reconciliation.get(app), null, 'local data removal clears the displayed summary');
+reconciliation.save(app, null);
+assert.strictEqual(reconciliation.get(app), null, 'clearing shared data clears the displayed summary');
 context.roster = { data: [person] };
 context.Store.trainees.set('1', person);
 context.Store.loaded.grades = true;
