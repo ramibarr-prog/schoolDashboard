@@ -1008,7 +1008,6 @@ const App = {
       Store.refresh();
       const result = Reconciliation.finish(operation.before);
       Reconciliation.save(this, result);
-      if (result?.incomplete) this.toast('חלק מנתוני השיבוץ חסרים; הפערים שלא ניתן לבדוק נשארו פתוחים בסיכום.', 'warn');
     } catch (error) {
       console.error('reconciliation diff', error);
       this.toast('לא ניתן להשוות פערים לאחר הייבוא: ' + error.message, 'warn');

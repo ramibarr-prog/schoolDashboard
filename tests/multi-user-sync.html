@@ -63,8 +63,12 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
     await run('Reconciliation follows Firestore state and dismissal stays local to its timestamp', async () => {
       const store = new FakeFirebaseStore(), a = new FirebaseTransport(store.adapter()),
         b = new FirebaseTransport(store.adapter('teacher@example.test'));
-      const old = { resolved: [{ id: 'old', label: 'Old' }], remaining: [], timestamp: 100, incomplete: false };
-      const next = { resolved: [{ id: 'new', label: 'New' }], remaining: [], timestamp: 200, incomplete: false };
+      const old = { resolved: [{ id: JSON.stringify(['homeroom', 'left_school', '1', 'י1', '']), label: 'Old' }], remaining: [], timestamp: 100, incomplete: false };
+      const next = { resolved: [{ id: JSON.stringify(['homeroom', 'left_school', '2', 'י1', '']), label: 'New' },
+        { id: JSON.stringify(['placement', 'dup', '2', 'Math', '', '']), label: 'Duplicate group' }],
+        remaining: Array.from({ length: 627 }, (_, i) =>
+          ({ id: JSON.stringify(['placement', 'core', String(i), 'Math', '', '']), label: 'Placement' })),
+        timestamp: 200, incomplete: false };
       const root = document.createElement('div');
       root.id = 'reconciliation-test';
       document.body.appendChild(root);
@@ -82,6 +86,8 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         same(CloudSync.buildState().reconciliationDiff, next, 'applyState did not replace or sanitize the old diff');
         Reconciliation.render(app, root.id, true);
         assert(root.textContent.includes('New'), 'New cloud diff remained dismissed or old diff remained visible');
+        assert(root.textContent.includes('כל הפערים נסגרו') && !root.textContent.includes('627') &&
+          !root.textContent.includes('Duplicate group'), 'Legacy Firestore placement gaps appeared in the summary');
         Reconciliation.dismiss(app);
         Reconciliation.render(app, root.id, true);
         assert(!root.innerHTML, 'New diff was not dismissed locally');
@@ -932,7 +938,8 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         { tz: '000000124', firstName: 'Unresolved transfer', grade: 'י', homeroom: 'י1' },
         { tz: '000000456', firstName: 'Left', grade: 'י', homeroom: 'י1' },
         { tz: '000000789', firstName: 'Inquiry', grade: 'י', homeroom: 'י1' },
-        { tz: '000000790', firstName: 'Resolved inquiry', grade: 'י', homeroom: 'י1' }
+        { tz: '000000790', firstName: 'Resolved inquiry', grade: 'י', homeroom: 'י1' },
+        { tz: '000000791', firstName: 'Removed inquiry', grade: 'י', homeroom: 'י1' }
       ], uploadedAt: 1 }, rosterOverrides: {
         '000000123': { tz: '000000123', homeroom: 'י2', grade: 'י', note: 'management' }
       } };
@@ -944,7 +951,8 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         { studentId: '000000124', action: 'transfer', targetClass: 'י2' },
         { studentId: '000000456', action: 'left_school' },
         { studentId: '000000789', action: 'unassigned_inquiry' },
-        { studentId: '000000790', action: 'unassigned_inquiry' }
+        { studentId: '000000790', action: 'unassigned_inquiry' },
+        { studentId: '000000791', action: 'unassigned_inquiry' }
       ]) await transport.updateSignoff('י1', { snapshotId, decision }, 'admin@example.test');
       for (const student of [
         { id: 'id', name: 'Different name', tz: '999' }, { id: 'name', name: ' New   Name ' },
@@ -963,7 +971,8 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
       ] } };
       await transport.writeStream(next, remote.rev, 'admin@example.test');
       const signoff = store.docs.get('homeroomSignoffs/י1');
-      assert(!signoff.decisions['000000123'] && !signoff.decisions['000000456'] && !signoff.decisions['000000790'],
+      assert(!signoff.decisions['000000123'] && !signoff.decisions['000000456'] &&
+        !signoff.decisions['000000790'] && !signoff.decisions['000000791'],
         'Resolved transfer, departure or inquiry decision remained');
       assert(signoff.decisions['000000789'].action === 'unassigned_inquiry' &&
         signoff.decisions['000000124'].action === 'transfer', 'Unresolved decision was removed');

@@ -5,6 +5,7 @@ const path = require('path');
 const vm = require('vm');
 
 const storage = fs.readFileSync(path.join(__dirname, '..', 'js', 'storage.js'), 'utf8');
+const sanitize = storage.slice(storage.indexOf('function sanitizeState'), storage.indexOf('\nclass SyncEngine'));
 const audit = storage.slice(storage.indexOf('const HomeroomAudit = {'), storage.indexOf('\nconst CloudSync = {'));
 const source = fs.readFileSync(path.join(__dirname, '..', 'js', 'reconciliation.js'), 'utf8');
 const saved = new Map();
@@ -12,82 +13,109 @@ const elements = { summary: { innerHTML: '' }, groups: { innerHTML: '' } };
 const context = {
   console, window: {},
   Util: { normId: String, norm: s => String(s || '').trim(), parseClass: (_, cls) => ({ classKey: cls, gradeKey: '', num: '' }), gl: () => '', esc: s => String(s) },
-  Config: { data: { reconciliationDiff: null }, KEYS: { config: 'config' }, _write: () => ({ ok: true }), emit: () => {},
-    getRosterEntry: () => context.roster, getHomeroomDisplayName: cls => cls },
-  Store: { loaded: { groups: true, grades: false }, trainees: new Map(), prerequisiteSets: { groups: new Set(['A']), sadin: new Set() },
-    currentOf: () => [{ enrollmentStatus: 'unassigned', groupId: '42', subject: 'Science' }] },
-  SignalEngine: { prerequisitesFor: () => ({ hasGroups: true, hasSadin: true }) },
-  GroupAnalyzer: { placementAnomalies: () => ({ rows: context.placements }) },
+  Config: { data: { reconciliationDiff: null }, DATASET_KEYS: [], KEYS: { config: 'config' }, _write: () => ({ ok: true }), emit: () => {},
+    getRosterEntry: () => context.roster, getHomeroomDisplayName: cls => ({ A: 'קואלה', B: 'מרחב רינה', C: 'זיקית' }[cls] || cls) },
+  GroupAnalyzer: { placementAnomalies: () => { throw new Error('placement must not be read'); } },
+  SignalEngine: { prerequisitesFor: () => { throw new Error('signals must not be read'); } },
+  Store: { loaded: { groups: true, grades: true }, trainees: new Map(), currentOf: () => { throw new Error('grades must not be read'); } },
   CloudSync: { homeroomAudit: { ready: true, signoffs: {} } },
   document: { getElementById: id => elements[id] },
   localStorage: { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value),
     removeItem: key => saved.delete(key) }
 };
 vm.createContext(context);
-vm.runInContext(audit + '\n' + source, context);
+vm.runInContext(sanitize + '\n' + audit + '\n' + source + '\nwindow.audit = HomeroomAudit; window.sanitizeState = sanitizeState;', context);
 const reconciliation = context.window.Reconciliation;
-const app = { state: { showRoutineDuplicates: false }, toast: () => {} };
-const person = { tz: '1', name: 'Student', homeroom: 'A', gradeKey: 'A' };
-context.roster = { data: [person] };
-context.CloudSync.homeroomAudit.signoffs = {
-  A: { decisions: { '1': { action: 'transfer', targetClass: 'B' } },
-    pendingStudents: [{ tz: '2', name: 'New' }, { name: 'Duplicate' }] }
+const homeroom = context.window.audit;
+const app = { state: { showRoutineDuplicates: true }, toast: () => {} };
+const person = (tz, name, homeroom) => ({ tz, name, homeroom });
+const rows = [
+  person('1', 'נועם כהן', 'A'), person('2', 'רוני לוי', 'A'),
+  person('3', 'דנה שרון', 'A'), person('4', 'שחר אור', 'A'),
+  person('5', 'פתוח עדיין', 'A'), person('8', 'היה ונעלם', 'A')
+];
+const signoffs = {
+  A: { decisions: {
+    '1': { action: 'transfer', targetClass: 'B' },
+    '2': { action: 'left_school' },
+    '3': { action: 'unassigned_inquiry' },
+    '4': { action: 'unassigned_inquiry' },
+    '5': { action: 'transfer', targetClass: 'B' }
+  }, pendingStudents: [{ tz: '6', name: 'חדש אחד' }, { name: 'חדש שני' },
+    { name: 'שם כפול' }, { tz: '8', name: 'היה ונעלם' }] }
 };
-context.placements = [{ kind: 'dup', kindLabel: 'Duplicate', tz: '1', t: person, subject: 'Math', sadinGroups: [] }];
+context.roster = { data: rows };
+context.CloudSync.homeroomAudit.signoffs = signoffs;
 const before = reconciliation.capture(app);
-assert.strictEqual(before.gaps.length, 4);
-context.roster = { data: [{ ...person, homeroom: 'B' }, { tz: '2', name: 'New', homeroom: 'A' },
-  { tz: '3', name: 'Duplicate', homeroom: 'A' }, { tz: '4', name: 'Duplicate', homeroom: 'A' }] };
+assert.strictEqual(before.gaps.length, homeroom.report(rows, signoffs).length);
+assert.strictEqual(before.gaps.length, 8);
+const newRows = [
+  person('1', 'נועם כהן', 'B'), person('4', 'שחר אור', 'C'),
+  person('5', 'פתוח עדיין', 'A'), person('6', 'חדש אחד', 'B'),
+  person('7', 'חדש שני', 'C'), person('9', 'שם כפול', 'A'), person('10', 'שם כפול', 'A')
+];
+context.roster = { data: newRows };
 context.CloudSync.homeroomAudit.signoffs = {};
-context.placements = [];
 const result = reconciliation.finish(before);
-assert.strictEqual(result.resolved.length, 3);
-assert.strictEqual(result.remaining.length, 1, 'ambiguous pending name remains open');
-assert.ok(result.remaining[0].label.includes('Duplicate'));
-assert.ok(!('dismissed' in result));
-assert.ok(result.timestamp > 0);
-
-context.Store.loaded.groups = false;
-const unavailable = reconciliation.finish(before);
-assert.strictEqual(unavailable.resolved.length, 2, 'missing source must not look resolved');
-assert.strictEqual(unavailable.remaining.length, 2);
-context.Store.loaded.groups = true;
-context.Store.prerequisiteSets.groups.clear();
-assert.strictEqual(reconciliation.finish(before).remaining.length, 2, 'missing grade coverage must not look resolved');
-assert.strictEqual(reconciliation.diff(null, []), null, 'first import has no comparison');
+assert.strictEqual(result.resolved.length, 6);
+assert.strictEqual(result.remaining.length, homeroom.report(newRows, signoffs).length);
+assert.strictEqual(result.remaining.length, 3, 'includes a newly opened gap and ambiguous name');
+for (const label of [
+  'נועם כהן · עבר מ־קואלה ל־מרחב רינה', 'רוני לוי · עזב בית ספר',
+  'דנה שרון · הוסר מהמצבת', 'שחר אור · עבר מ־קואלה ל־זיקית',
+  'חדש אחד · נקלט ב־מרחב רינה', 'חדש שני · נקלט ב־זיקית'
+]) assert.ok(result.resolved.some(item => item.label === label), label);
+assert.ok(result.remaining.some(item => item.label.includes('היה ונעלם')), 'newly opened gap appears in remaining');
+assert.ok(result.remaining.some(item => item.label.includes('שם כפול')), 'ambiguous name remains open');
+assert.strictEqual(Object.keys(homeroom.decisionsOpen('A', { '3': { action: 'unassigned_inquiry' } }, newRows)).length, 0,
+  'removed inquiry is closed for the secretary report and cloud cleanup');
+assert.strictEqual(reconciliation.diff(null, []), null);
+const duplicate = { id: JSON.stringify(['pending', ['name', 'duplicate'], 'A']), label: 'duplicate' };
+const multiset = reconciliation.diff([duplicate, duplicate], [duplicate]);
+assert.strictEqual(multiset.resolved.length, 1, 'duplicate reports are counted individually');
+assert.strictEqual(multiset.remaining.length, 1);
 context.roster = null;
 assert.strictEqual(reconciliation.capture(app), null);
-saved.set('schoolDashboard.reconciliation.v1', JSON.stringify({ ...result, timestamp: result.timestamp - 1, dismissed: true }));
+context.roster = { data: newRows };
+
+const placement = i => ({ id: JSON.stringify(['placement', ['dup', 'core', 'major'][i % 3], String(i), 'Math', '', '']), label: 'placement ' + i });
+const old = {
+  resolved: [placement(0), { id: JSON.stringify(['homeroom', 'transfer', '1', 'A', 'B']), label: 'העברת כיתה · נועם כהן · קואלה ← רינה' }],
+  remaining: [...Array.from({ length: 627 }, (_, i) => placement(i)), result.remaining[0],
+    { id: 'invalid', label: 'invalid' }, { id: JSON.stringify(['unknown', '1']), label: 'unknown' }],
+  timestamp: result.timestamp + 1, incomplete: true, dismissed: true
+};
+const remote = context.window.sanitizeState({ app: 'schoolDashboard', reconciliationDiff: old });
+context.Config.data.reconciliationDiff = remote.reconciliationDiff;
+assert.strictEqual(reconciliation.get().resolved.length, 1);
+assert.strictEqual(reconciliation.get().remaining.length, 1);
 reconciliation.render(app, 'summary', true);
-assert.strictEqual(elements.summary.innerHTML, '', 'legacy diff must not be used as current state');
-assert.strictEqual(saved.has('schoolDashboard.reconciliation.v1'), false, 'legacy diff should be removed');
-reconciliation.save(app, result);
-reconciliation.render(app, 'summary', true);
-assert.ok(elements.summary.innerHTML.includes('הצג מה תוקן'));
+assert.ok(elements.summary.innerHTML.includes('עדכון מצבת אחד מהעדכון הקודם כבר תוקן במשו״ב ונסגר'));
+assert.ok(elements.summary.innerHTML.includes('נותר 1 פתוח'));
+assert.ok(elements.summary.innerHTML.includes('נועם כהן · עבר מ־קואלה ל־מרחב רינה'));
+assert.ok(!elements.summary.innerHTML.includes('627') && !elements.summary.innerHTML.includes('placement'));
 reconciliation.render(app, 'groups', false);
-assert.ok(elements.groups.innerHTML.includes('נותרו 1 פתוחים'));
+assert.ok(elements.groups.innerHTML.includes('הצג מה תוקן'));
 reconciliation.dismiss(app);
-assert.deepStrictEqual([...saved.keys()], ['schoolDashboard.reconciliation.dismissedTimestamp.v1']);
-assert.strictEqual(JSON.parse([...saved.values()][0]), result.timestamp);
 reconciliation.render(app, 'groups', false);
 assert.strictEqual(elements.groups.innerHTML, '');
-reconciliation.save(app, { ...result, timestamp: result.timestamp + 1 });
+
+reconciliation.save(app, { ...result, timestamp: old.timestamp + 1 });
 reconciliation.render(app, 'groups', false);
-assert.ok(elements.groups.innerHTML.includes('נותרו 1 פתוחים'), 'new timestamp must show again');
-reconciliation.save(app, { ...result, resolved: [], timestamp: result.timestamp + 2 });
+assert.ok(elements.groups.innerHTML.includes('6 עדכוני מצבת') && elements.groups.innerHTML.includes('נותרו 3 פתוחים'));
+reconciliation.save(app, { ...result, resolved: [result.resolved[0]], remaining: [], timestamp: old.timestamp + 2 });
+reconciliation.render(app, 'groups', false);
+assert.ok(elements.groups.innerHTML.includes('כל הפערים נסגרו'));
+reconciliation.save(app, { ...result, resolved: [placement(0)], remaining: [placement(1)], timestamp: old.timestamp + 3 });
 reconciliation.render(app, 'summary', true);
-assert.ok(elements.summary.innerHTML.includes('עדיין ממתינים'));
 reconciliation.render(app, 'groups', false);
+assert.strictEqual(elements.summary.innerHTML, '', 'placement-only old diff must be hidden in import');
+assert.strictEqual(elements.groups.innerHTML, '', 'placement-only old diff must be hidden in groups');
+reconciliation.save(app, { ...result, resolved: [], remaining: [result.remaining[0], placement(0)], timestamp: old.timestamp + 4 });
+reconciliation.render(app, 'summary', true);
+reconciliation.render(app, 'groups', false);
+assert.ok(elements.summary.innerHTML.includes('פער מצבת אחד עדיין ממתין'));
 assert.strictEqual(elements.groups.innerHTML, '');
 reconciliation.save(app, null);
-assert.strictEqual(reconciliation.get(app), null, 'clearing shared data clears the displayed summary');
-context.roster = { data: [person] };
-context.Store.trainees.set('1', person);
-context.Store.loaded.grades = true;
-context.Store.prerequisiteSets.groups.add('A');
-context.Store.prerequisiteSets.sadin.add('A');
-const withUnassigned = reconciliation.capture(app);
-assert.ok(withUnassigned.gaps.some(item => item.label.includes('Science [42]')), 'unassigned current grades are included');
-context.Store.currentOf = () => [];
-assert.ok(reconciliation.finish(withUnassigned).resolved.some(item => item.label.includes('Science [42]')));
-console.log('PASS reconciliation diff, audit cleanup, ambiguous names, missing data and first import');
+assert.strictEqual(reconciliation.get(), null);
+console.log('PASS reconciliation: roster gaps, report counts, names, old cloud payload and display');

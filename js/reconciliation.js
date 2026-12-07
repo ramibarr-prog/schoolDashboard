@@ -5,13 +5,35 @@
   let dismissedTimestamp = null;
   let storageFailed = false;
 
+  function rosterId(item) {
+    if (!item || typeof item.id !== 'string') return null;
+    let parts;
+    try { parts = JSON.parse(item.id); } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      return null;
+    }
+    if (!Array.isArray(parts)) return null;
+    if (parts[0] === 'homeroom' && parts.length === 5 &&
+        ['transfer', 'left_school', 'unassigned_inquiry'].includes(parts[1]) &&
+        parts.slice(2).every(part => typeof part === 'string')) return parts;
+    if (parts[0] === 'pending' && parts.length === 3 && Array.isArray(parts[1]) &&
+        parts[1].length === 2 && ['id', 'name'].includes(parts[1][0]) &&
+        typeof parts[1][1] === 'string' && typeof parts[2] === 'string') return parts;
+    return null;
+  }
+
   function diff(before, after) {
     if (!before) return null;
-    const remainingKeys = new Set(after.map(item => item.id));
-    return {
-      resolved: before.filter(item => !remainingKeys.has(item.id)),
-      remaining: before.filter(item => remainingKeys.has(item.id))
-    };
+    const remaining = after.filter(rosterId);
+    const counts = new Map();
+    remaining.forEach(item => counts.set(item.id, (counts.get(item.id) || 0) + 1));
+    const resolved = before.filter(rosterId).filter(item => {
+      const count = counts.get(item.id) || 0;
+      if (!count) return true;
+      counts.set(item.id, count - 1);
+      return false;
+    });
+    return { resolved, remaining };
   }
 
   function homeroomGaps(rows, signoffs) {
@@ -20,52 +42,26 @@
     Object.entries(signoffs).forEach(([cls, signoff]) => {
       Object.entries(HomeroomAudit.decisionsOpen(cls, signoff.decisions || {}, rows)).forEach(([id, decision]) => {
         const row = byId.get(id);
-        const type = { transfer: 'העברת כיתה', left_school: 'עזב בית ספר', unassigned_inquiry: 'לא אצלי — טעון בירור' }[decision.action];
+        const name = row ? HomeroomAudit.name(row) : id;
+        const origin = Config.getHomeroomDisplayName(cls);
+        const description = decision.action === 'transfer'
+          ? `עבר מ־${origin} ל־${Config.getHomeroomDisplayName(decision.targetClass)}`
+          : decision.action === 'left_school' ? 'עזב בית ספר' : `לא אצלי ב־${origin}`;
         gaps.push({
           id: JSON.stringify(['homeroom', decision.action, id, cls, decision.targetClass || '']),
-          label: `${type} · ${row ? HomeroomAudit.name(row) : id} · ${HomeroomAudit.reportClassLabel(cls)}${decision.targetClass ? ` ← ${HomeroomAudit.reportClassLabel(decision.targetClass)}` : ''}`
+          label: `${name} · ${description}`, name, origin
         });
       });
       HomeroomAudit.pendingOpen(signoff.pendingStudents || [], rows).forEach(student => {
         const identity = student.tz ? ['id', Util.normId(student.tz)] : ['name', HomeroomAudit.normalizedName(student)];
         gaps.push({
           id: JSON.stringify(['pending', identity, cls]),
-          label: `חניך חדש · ${student.name} · ${HomeroomAudit.reportClassLabel(cls)}`
+          label: `${HomeroomAudit.name(student)} · נקלט ב־${Config.getHomeroomDisplayName(cls)}`,
+          name: HomeroomAudit.name(student)
         });
       });
     });
     return gaps;
-  }
-
-  function placementGaps(showRoutine) {
-    if (!Store.loaded.groups && !Store.loaded.grades) return [];
-    const rows = GroupAnalyzer.placementAnomalies([...Store.trainees.values()]).rows;
-    const gaps = rows.filter(row => showRoutine || !row.isRoutineDuplicate).map(row => {
-      const groups = row.sourceGroupId ? [row.sourceGroupId] : (row.groups || []).map(group => group.groupId);
-      return {
-        id: JSON.stringify(['placement', row.kind, row.tz, row.subject, row.sourceGroupId || '', row.kind === 'sadin' ? row.sadinGroups.map(g => g.groupId).sort() : '']),
-        label: `${row.kindLabel} · ${row.t.name} · ${row.subject}${row.t.classKey ? ` · ${row.t.classKey}` : ''}${groups.length ? ` · קבוצה ${groups.join(', ')}` : ''}`,
-        grade: row.t.gradeKey
-      };
-    });
-    if (Store.loaded.groups && Store.loaded.grades) {
-      Store.trainees.forEach(t => {
-        const prerequisites = SignalEngine.prerequisitesFor(t.gradeKey);
-        if (!prerequisites.hasGroups || !prerequisites.hasSadin) return;
-        Store.currentOf(t.tz).filter(entry => entry.enrollmentStatus === 'unassigned').forEach(entry => {
-          gaps.push({
-            id: JSON.stringify(['placement', 'sadin-not-enrolled', t.tz, entry.groupId]),
-            label: `ציון ללא שיבוץ · ${t.name} · ${entry.subject || ''} [${entry.groupId}]`,
-            grade: t.gradeKey
-          });
-        });
-      });
-    }
-    return gaps;
-  }
-
-  function unique(items) {
-    return [...new Map(items.map(item => [item.id, item])).values()];
   }
 
   function capture(app) {
@@ -77,29 +73,43 @@
       ? JSON.parse(JSON.stringify(typeof HomeroomAuditView !== 'undefined' ? HomeroomAuditView.currentSignoffs() : audit.signoffs))
       : null;
     if (!signoffs && audit) app.toast('לא ניתן להשוות פערי כיתות אם: אישורי הכיתות טרם נטענו או אינם מעודכנים.', 'warn');
-    const showRoutine = !!app.state.showRoutineDuplicates;
     return {
-      signoffs, showRoutine,
-      loaded: { groups: Store.loaded.groups, grades: Store.loaded.grades },
-      coverage: { groups: [...Store.prerequisiteSets.groups], grades: [...Store.prerequisiteSets.sadin] },
-      gaps: unique([...(signoffs ? homeroomGaps(Config.getRosterEntry().data, signoffs) : []), ...placementGaps(showRoutine)])
+      signoffs,
+      gaps: signoffs ? homeroomGaps(Config.getRosterEntry().data, signoffs) : []
     };
+  }
+
+  function resolvedLabel(item, rows) {
+    const parts = rosterId(item);
+    if (parts[0] === 'homeroom' && parts[1] === 'transfer')
+      return `${item.name} · עבר מ־${item.origin} ל־${Config.getHomeroomDisplayName(parts[4])}`;
+    if (parts[0] === 'homeroom' && parts[1] === 'unassigned_inquiry') {
+      const row = rows.find(row => Util.normId(row.tz) === parts[2]);
+      return row
+        ? `${item.name} · עבר מ־${item.origin} ל־${Config.getHomeroomDisplayName(row.homeroom)}`
+        : `${item.name} · הוסר מהמצבת`;
+    }
+    if (parts[0] === 'pending') {
+      const [kind, value] = parts[1];
+      const row = rows.find(row => kind === 'id' ? Util.normId(row.tz) === value : HomeroomAudit.normalizedName(row) === value);
+      return `${item.name} · נקלט ב־${Config.getHomeroomDisplayName(row ? row.homeroom : parts[2])}`;
+    }
+    return item.label;
   }
 
   function finish(before) {
     if (!before) return null;
-    const placementAvailable = (!before.loaded.groups || Store.loaded.groups) &&
-      (!before.loaded.grades || Store.loaded.grades);
-    const unverified = before.gaps.filter(item => JSON.parse(item.id)[0] === 'placement' && (!placementAvailable ||
-      (before.coverage.groups.includes(item.grade) && !Store.prerequisiteSets.groups.has(item.grade)) ||
-      (before.coverage.grades.includes(item.grade) && !Store.prerequisiteSets.sadin.has(item.grade))));
-    const after = [
-      ...(before.signoffs ? homeroomGaps(Config.getRosterEntry()?.data || [], before.signoffs) : []),
-      ...(placementAvailable ? placementGaps(before.showRoutine) : []),
-      ...unverified
-    ];
+    const roster = Config.getRosterEntry();
+    if (!roster) throw new Error('מצבת החניכים אינה זמינה להשוואה');
+    const rows = roster.data;
+    const after = before.signoffs ? homeroomGaps(rows, before.signoffs) : [];
+    const comparison = diff(before.gaps, after);
     const previous = Config.data.reconciliationDiff?.timestamp || 0;
-    return { ...diff(before.gaps, unique(after)), timestamp: Math.max(Date.now(), previous + 1), incomplete: unverified.length > 0 };
+    return {
+      resolved: comparison.resolved.map(item => ({ id: item.id, label: resolvedLabel(item, rows) })),
+      remaining: comparison.remaining.map(item => ({ id: item.id, label: item.label })),
+      timestamp: Math.max(Date.now(), previous + 1), incomplete: false
+    };
   }
 
   function loadDismissed(app) {
@@ -128,7 +138,21 @@
   }
 
   function get() {
-    return Config.data.reconciliationDiff ?? null;
+    const result = Config.data.reconciliationDiff;
+    if (!result) return null;
+    const rows = Config.getRosterEntry()?.data || [];
+    const resolved = result.resolved.filter(rosterId).map(item => {
+      const parts = rosterId(item), fields = item.label.split(' · ');
+      if (!['העברת כיתה', 'עזב בית ספר', 'לא אצלי — טעון בירור', 'חניך חדש'].includes(fields[0]) || !fields[1]) return item;
+      const name = fields[1];
+      if (parts[0] === 'pending') return { ...item, label: resolvedLabel({ ...item, name }, rows) };
+      const origin = Config.getHomeroomDisplayName(parts[3]);
+      if (parts[1] === 'transfer')
+        return { ...item, label: `${name} · עבר מ־${origin} ל־${Config.getHomeroomDisplayName(parts[4])}` };
+      if (parts[1] === 'left_school') return { ...item, label: `${name} · עזב בית ספר` };
+      return { ...item, label: resolvedLabel({ ...item, name, origin }, rows) };
+    });
+    return { ...result, resolved, remaining: result.remaining.filter(rosterId) };
   }
 
   function save(app, value) {
@@ -168,11 +192,13 @@
     }
     const n = result.resolved.length, m = result.remaining.length;
     if (!n) {
-      root.innerHTML = `<p class="reconcile-quiet">כל ${m} הפערים מהעדכון הקודם עדיין ממתינים לעדכון במשו״ב</p>`;
+      root.innerHTML = `<p class="reconcile-quiet">${m === 1 ? 'פער מצבת אחד עדיין ממתין' : `${m} פערי מצבת עדיין ממתינים`} לעדכון במשו״ב</p>`;
       return;
     }
-    const text = m ? `✓ ${n} פערים מהעדכון הקודם כבר תוקנו במשו״ב ונסגרו · נותרו ${m} פתוחים` :
-      `✓ כל ${n} הפערים מהעדכון הקודם תוקנו במשו״ב ונסגרו`;
+    const updates = n === 1 ? 'עדכון מצבת אחד' : `${n} עדכוני מצבת`;
+    const open = m === 0 ? 'כל הפערים נסגרו' : m === 1 ? 'נותר 1 פתוח' : `נותרו ${m} פתוחים`;
+    const fixed = n === 1 ? 'כבר תוקן במשו״ב ונסגר' : 'כבר תוקנו במשו״ב ונסגרו';
+    const text = `✓ ${updates} מהעדכון הקודם ${fixed} · ${open}`;
     root.innerHTML = `<div class="reconcile-banner" role="status"><div class="reconcile-heading"><strong>${text}</strong>
       <button type="button" class="reconcile-dismiss" data-act="dismissReconciliation" aria-label="סגירת סיכום הפערים">×</button></div>
       <details><summary>הצג מה תוקן</summary><ul>${result.resolved.map(item => `<li>${Util.esc(item.label)}</li>`).join('')}</ul></details></div>`;

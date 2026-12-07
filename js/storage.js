@@ -533,7 +533,7 @@ const HomeroomAudit = {
       const row = incoming.get(id);
       if (decision.action === 'transfer') return !row || row.homeroom !== decision.targetClass;
       if (decision.action === 'left_school') return !!row;
-      if (decision.action === 'unassigned_inquiry') return !row || row.homeroom === classKey;
+      if (decision.action === 'unassigned_inquiry') return !!row && row.homeroom === classKey;
       throw new Error('החלטת מחנך לא מוכרת באישור הכיתה');
     }));
   },

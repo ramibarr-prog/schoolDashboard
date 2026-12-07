@@ -139,7 +139,7 @@ App.init = () => {};
     await App.initCore();
     for (const [tab, target, timestamp] of [['groups', 'groups-reconciliation', 101], ['aiPrivacy', 'import-reconciliation', 102]]) {
       App.state.tab = tab;
-      Config.data.reconciliationDiff = { resolved: [{ id: tab, label: tab }], remaining: [], timestamp, incomplete: false };
+      Config.data.reconciliationDiff = { resolved: [{ id: JSON.stringify(['homeroom', 'left_school', tab, 'י1', '']), label: tab }], remaining: [], timestamp, incomplete: false };
       window.dispatchEvent(new CustomEvent('sd:cloud-rebased'));
       assert(document.getElementById(target).textContent.includes(tab), 'Cloud rebase did not refresh ' + tab);
     }
