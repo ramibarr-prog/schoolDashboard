@@ -1620,7 +1620,6 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 .hr-pebble.is-selected { border-color: var(--forest); box-shadow: 0 0 0 2px rgba(53, 87, 71, .2), 0 8px 18px -6px rgba(53, 87, 71, .25); background: #fff; }
 .hr-pebble.is-ghost { border-style: dashed; border-color: #7A9482; background: rgba(255, 255, 255, .82); }
 .hr-pebble.is-dormant { opacity: .78; }
-.hr-pebble.is-review { border-color: #D89B3C; }
 .hr-pebble.is-dragover, .hr-hide-zone.is-dragover {
   border-color: var(--forest) !important; border-style: solid !important;
   background: #F4FAF5 !important; box-shadow: 0 0 0 3px rgba(117, 151, 125, .32) !important;

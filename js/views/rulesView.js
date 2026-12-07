@@ -387,8 +387,6 @@
     this.renderFreshnessBar('roster');
     const roster = Config.getRoster();
     const activeGhosts = Config.activeGhostClasses();
-    const unmatchedCount = Store.hasData() || Config.getRosterEntry() ? GroupAnalyzer.unmatchedIds().length : 0;
-    const mismatchCount = Store.hasData() || Config.getRosterEntry() ? Config.detectRosterMismatches().length : 0;
     let html;
     if (!roster.length && !activeGhosts.length) {
       html = `<div class="text-slate-500">טרם נטענה מצבת. אפשר לטעון קובץ אקסל או לבנות כיתות רפאים מראש.</div>
@@ -396,14 +394,11 @@
     } else {
       const classes = Config.allHomeroomClasses();
       const rep = this.rosterReport;
-      const organizeLabel = unmatchedCount
-        ? `ארגון כיתות אם · ${unmatchedCount} חניכי רפאים לבדיקה`
-        : mismatchCount ? `ארגון כיתות אם · ${mismatchCount} סתירות שיוך` : 'ארגון כיתות אם';
       html = `<div class="font-medium mb-1">${roster.length} חניכים פעילים · ${classes.length} כיתות אם${activeGhosts.length ? ` (${activeGhosts.length} רפאים)` : ''}</div>
         ${rep ? `<div class="text-xs text-slate-500">נקלטו ${rep.sheets.length} גיליונות${rep.skipped ? ` · ${rep.skipped} שורות דולגו` : ''}${rep.duplicates ? ` · ${rep.duplicates} כפילויות אוחדו` : ''}${rep.ignored ? ` · ${rep.ignored} חניכי ז'-ט' לא נקלטו` : ''}</div>
           ${rep.reconciliation ? `<div class="text-xs text-slate-500">${E(rep.reconciliation)}</div>` : ''}
           ${rep.warnings.map(w => `<div class="text-xs text-amber-700 mt-1">${E(w)}</div>`).join('')}` : ''}
-        <div class="mt-2"><button type="button" class="btn btn-ghost btn-sm" data-act="openHomeroomOrganize" data-bank-filter="${unmatchedCount ? 'ghosts' : 'all'}">${E(organizeLabel)}</button></div>`;
+        <div class="mt-2"><button type="button" class="btn btn-ghost btn-sm" data-act="openHomeroomOrganize">ארגון כיתות אם</button></div>`;
     }
     setHtml('rosterSummary', html);
     const deleteRoster = $('deleteRosterBtn');
@@ -440,7 +435,7 @@
       ? `${names.length} חניכים מ-"${latest.fileName}" אינם במצבת ולא יוצגו בלוח: ${names.slice(0, 4).join(', ')}${names.length > 4 ? ` +${names.length - 4} נוספים` : ''}`
       : `${unmatched.length} חניכים מקבצי הקבוצות/ציונים אינם במצבת ולא יוצגו בחישובים`;
     host.innerHTML = `<span>${E(message)}</span><div class="sd-outside-actions">
-      <button type="button" class="btn btn-primary btn-sm" data-act="openHomeroomOrganize" data-bank-filter="ghosts">לשיוך ב"כיתות ושיבוצים ידניים" ←</button>
+      <button type="button" class="btn btn-primary btn-sm" data-act="openHomeroomOrganize">להוספה ידנית ב"כיתות ושיבוצים ידניים" ←</button>
       ${items.length ? '<button type="button" class="sd-outside-link" data-act="openQuarantine">לפירוט ההסגר</button>' : ''}
     </div>`;
   },
@@ -836,20 +831,11 @@
     if (target && target.scrollIntoView) target.scrollIntoView({ block: 'start' });
   },
 
-  /** בונה תמונת מצב אחידה לבנק החניכים: מצבת מלאה (כולל מוסתרים וידניים) + חניכי רפאים שאותרו בקובצי המשנה */
+  /** מצבת אפקטיבית ומוסתרים לניהול שיוכים ידניים */
   hrBankModel() {
     const rosterAll = Config.getRosterAll();
     const known = new Set();
-    const mismatchByTz = new Map(Config.detectRosterMismatches().map(m => [m.tz, m]));
     const pulled = RulesView.hrPulledSet.call(this);
-    const gradeHintByTz = new Map();
-    ['groupsData', 'sadinData', 'bagrutData'].forEach(key => {
-      Config.getRows(key).forEach(r => {
-        if (r.isTeacher || !r.tz || gradeHintByTz.has(r.tz)) return;
-        const g = Util.normGrade(r.gradeKey || r.grade || '');
-        if (Util.GRADE_KEYS.includes(g)) gradeHintByTz.set(r.tz, g);
-      });
-    });
     const rows = [];
     const classDisplayName = classKey => Config.getHomeroomDisplayName(classKey || '');
     rosterAll.forEach(r => {
@@ -860,35 +846,13 @@
       const kind = r.hidden ? 'hidden' : isManual ? 'manual' : isMoved ? 'overridden' : 'regular';
       const grade = r.hidden ? (r.grade || r.rawGrade || '') : r.grade;
       const homeroom = r.hidden ? (r.homeroom || r.rawHomeroom || '') : r.homeroom;
-      const mismatch = !r.hidden ? mismatchByTz.get(r.tz) : null;
-      const hasMismatch = !!mismatch;
       const isPulled = !r.hidden && pulled.has(r.tz);
-      const pending = !r.hidden && (hasMismatch || isPulled);
       const manualPlacement = !r.hidden && !!(r.override && (r.override.homeroom || r.override.grade));
-      let rosterText = classDisplayName(homeroom || r.rawHomeroom) || '—', rosterTone = '', rosterDetails = null, rosterTitle = '';
+      let rosterText = classDisplayName(homeroom || r.rawHomeroom) || '—', rosterTone = '', rosterTitle = '';
       if (r.hidden) {
         rosterText = `מוסתר${r.rawHomeroom ? ` (${classDisplayName(r.rawHomeroom)})` : ''}`;
         rosterTitle = r.rawHomeroom || '';
         rosterTone = 'is-hidden';
-      } else if (hasMismatch) {
-        const sourceNames = { groups: 'בקבוצות', grades: 'בציונים' };
-        const sourceText = mismatch.sources.map(source => {
-          const label = sourceNames[source.source] || source.source;
-          const className = classDisplayName(source.homeroom) || 'ללא כיתה';
-          const gradeSuffix = source.grade && source.grade !== mismatch.grade ? ` (שכבה ${Util.gl(source.grade)})` : '';
-          return `${label}: ${className}${gradeSuffix}`;
-        }).join(' · ');
-        const rosterClass = mismatch.homeroom || mismatch.rawHomeroom;
-        const rosterClassName = classDisplayName(rosterClass);
-        const rawSuffix = mismatch.rawHomeroom && mismatch.rawHomeroom !== rosterClass
-          ? ` (במקור: ${classDisplayName(mismatch.rawHomeroom)})` : '';
-        rosterDetails = {
-          primary: sourceText,
-          secondary: `במצבת: ${rosterClassName}${rawSuffix}`,
-          title: `${mismatch.sources.map(source => `${source.source}: ${source.homeroom || 'ללא כיתה'}`).join(' · ')} · מצבת: ${rosterClass || 'ללא כיתה'}`
-        };
-        rosterText = `${sourceText} · ${rosterDetails.secondary}`;
-        rosterTone = 'is-ghost';
       } else if (manualPlacement) {
         rosterTitle = r.homeroom || r.rawHomeroom || '';
         rosterTone = 'is-moved';
@@ -896,55 +860,44 @@
         rosterTitle = homeroom || r.rawHomeroom || '';
       }
       rows.push({
-        tz: r.tz, name, grade, homeroom, rawHomeroom: r.rawHomeroom || '', kind, pending,
-        rosterText, rosterTone, rosterDetails, rosterTitle, manualPlacement, sources: [], rec: r
+        tz: r.tz, name, grade, homeroom, rawHomeroom: r.rawHomeroom || '', kind, isPulled,
+        rosterText, rosterTone, rosterTitle, manualPlacement, rec: r
       });
     });
-    const unmatched = GroupAnalyzer.unmatchedIds();
-    unmatched.forEach(u => {
-      if (known.has(u.tz)) return;
-      known.add(u.tz);
-      rows.push({
-        tz: u.tz, name: u.name || u.tz, grade: gradeHintByTz.get(u.tz) || '', homeroom: '', rawHomeroom: '',
-        kind: 'unmatched', pending: true, rosterText: 'לא במצבת', rosterTone: 'is-ghost', sources: u.sources || [], rec: null
-      });
-    });
+    const activeIds = new Set(rows.filter(r => r.kind !== 'hidden').map(r => r.tz));
+    [...pulled].forEach(tz => { if (!activeIds.has(tz)) pulled.delete(tz); });
     Object.values(Config.getRosterOverrides()).forEach(o => {
-      if (known.has(o.tz)) return;
+      if (known.has(o.tz) || !o.hidden) return;
       known.add(o.tz);
       rows.push({
-        tz: o.tz, name: o.name || o.tz, grade: o.grade || gradeHintByTz.get(o.tz) || '', homeroom: o.homeroom || '', rawHomeroom: '',
-        kind: o.hidden ? 'hidden' : 'manual', pending: false, rosterText: o.hidden ? 'מוסתר' : (o.homeroom || 'ידני'),
-        rosterTone: o.hidden ? 'is-hidden' : 'is-ghost', sources: [], rec: null
+        tz: o.tz, name: o.name || o.tz, grade: o.grade || '', homeroom: o.homeroom || '', rawHomeroom: '',
+        kind: 'hidden', isPulled: false, rosterText: 'מוסתר', rosterTone: 'is-hidden', rec: null
       });
     });
     const counts = {
-      pending: rows.filter(r => r.pending).length,
+      staging: rows.filter(r => r.isPulled).length,
       all: rows.filter(r => r.kind !== 'hidden').length,
-      ghosts: rows.filter(r => r.kind === 'unmatched' || r.kind === 'manual').length,
-      unmatched: unmatched.length,
-      overridden: rows.filter(r => r.kind === 'overridden' || r.kind === 'manual').length,
+      overridden: rows.filter(r => r.manualPlacement).length,
       hidden: rows.filter(r => r.kind === 'hidden').length
     };
     return { rows, counts, byTz: new Map(rows.map(r => [r.tz, r])) };
   },
 
   hrFilteredBankRows(model) {
-    const filter = ['pending', 'all', 'ghosts', 'overridden', 'hidden'].includes(this.state.hrBankFilter) ? this.state.hrBankFilter : 'pending';
+    const filter = ['staging', 'all', 'overridden', 'hidden'].includes(this.state.hrBankFilter) ? this.state.hrBankFilter : 'staging';
     this.state.hrBankFilter = filter;
     const q = Util.norm(this.state.hrBankSearch || '').toLocaleLowerCase();
     const list = model.rows.filter(r => {
-      if (filter === 'pending' && !r.pending) return false;
+      if (filter === 'staging' && (r.kind === 'hidden' || (!q && !r.isPulled))) return false;
       if (filter === 'all' && r.kind === 'hidden') return false;
-      if (filter === 'ghosts' && r.kind !== 'unmatched' && r.kind !== 'manual') return false;
-      if (filter === 'overridden' && r.kind !== 'overridden' && r.kind !== 'manual') return false;
+      if (filter === 'overridden' && !r.manualPlacement) return false;
       if (filter === 'hidden' && r.kind !== 'hidden') return false;
       if (!q) return true;
       return [r.name, r.tz, r.homeroom, r.rawHomeroom, r.rosterText].some(v => Util.norm(v).toLocaleLowerCase().includes(q));
     });
     const sort = this.state.hrBankSort || { col: 'name', dir: 1 };
     const dir = sort.dir === -1 ? -1 : 1;
-    const kindRank = { unmatched: 0, manual: 1, overridden: 2, regular: 3, hidden: 4 };
+    const kindRank = { manual: 1, overridden: 2, regular: 3, hidden: 4 };
     list.sort((a, b) => {
       if (sort.col === 'grade') {
         const oa = a.grade ? Util.ord(a.grade) : 99, ob = b.grade ? Util.ord(b.grade) : 99;
@@ -953,7 +906,6 @@
       if (sort.col === 'roster') {
         return dir * ((kindRank[a.kind] - kindRank[b.kind]) || natural(a.rosterText, b.rosterText) || natural(a.name, b.name));
       }
-      if ((filter === 'ghosts' || filter === 'pending') && a.kind !== b.kind) return (a.kind === 'unmatched' ? -1 : b.kind === 'unmatched' ? 1 : 0);
       return dir * (natural(a.name, b.name) || a.tz.localeCompare(b.tz));
     });
     return list;
@@ -1006,10 +958,6 @@
       if (!byClass.has(r.homeroom)) byClass.set(r.homeroom, []);
       byClass.get(r.homeroom).push(r);
     });
-    const mismatchesByClass = new Map();
-    Config.detectRosterMismatches().forEach(m => {
-      if (m.homeroom) mismatchesByClass.set(m.homeroom, (mismatchesByClass.get(m.homeroom) || 0) + 1);
-    });
     const allClasses = Config.allHomeroomClasses({ includeDormant: true });
     /* סדר שכבות אנכי קבוע: י' למעלה (טורקיז-אקליפטוס), י"א באמצע (דבש-חול חמים), י"ב למטה (ירוק מרווה) */
     const extraGrades = [...new Set(allClasses.map(c => Util.parseClass('', c).gradeKey).filter(g => g && !Util.GRADE_KEYS.includes(g)))];
@@ -1023,19 +971,17 @@
         const members = byClass.get(c) || [];
         const isGhost = Config.isGhostClass(c);
         const isDormant = Config.isDormantGhostClass(c);
-        const isReview = Config.isClassReview(c) || (mismatchesByClass.get(c) || 0) > 0;
         const isSpec = Config.isSpecialEdClass(c);
         const displayName = Config.getHomeroomDisplayName(c);
         const nick = Util.norm(displayName) === Util.norm(c) ? '' : displayName;
         const selected = this.state.hrOpenClass === c;
         const flashed = this._hrFlashClass === c;
         const statusHtml = isGhost
-          ? `<span class="hr-status is-ghost">${isDormant ? 'כיתת רפאים · ריקה' : 'כיתת רפאים'}</span>${isReview ? '<span class="hr-status is-warn">לתיקון</span>' : ''}`
-          : isReview ? '<span class="hr-status is-warn">לתיקון</span>' : '<span class="hr-status is-ok">תקין</span>';
+          ? `<span class="hr-status is-ghost">${isDormant ? 'כיתת רפאים · ריקה' : 'כיתת רפאים'}</span>` : '';
         const delBtn = isGhost && members.length === 0
           ? `<button type="button" class="hr-pebble-del" data-act="hrDeleteGhostClass" data-class="${E(c)}" title="מחיקת כיתת רפאים ריקה" aria-label="${E(`מחיקת כיתת רפאים ${c}`)}">✕</button>`
           : '';
-        return `<div class="hr-pebble${isGhost ? ' is-ghost' : ''}${isDormant ? ' is-dormant' : ''}${isReview ? ' is-review' : ''}${selected ? ' is-selected' : ''}${flashed ? ' is-just-updated' : ''}"
+        return `<div class="hr-pebble${isGhost ? ' is-ghost' : ''}${isDormant ? ' is-dormant' : ''}${selected ? ' is-selected' : ''}${flashed ? ' is-just-updated' : ''}"
           role="button" tabindex="0" data-act="hrOpenClass" data-class="${E(c)}" data-drop-class="${E(c)}" aria-expanded="${String(selected)}">
           <div class="hr-pebble-top">
             <div>
@@ -1067,19 +1013,18 @@
   renderHomeroomBankControls(model = this._hrBankCache || RulesView.hrBankModel.call(this)) {
     const modeHost = $('hrBankModeToggle'), pillsHost = $('hrBankPills'), batchBar = $('hrBatchBar'), hideZone = $('hrHideZone');
     if (!pillsHost) return;
-    const filter = this.state.hrBankFilter || 'pending';
+    const filter = this.state.hrBankFilter || 'staging';
     if (modeHost) {
       modeHost.innerHTML = `
-        <button type="button" data-act="hrBankFilter" data-filter="pending" aria-pressed="${String(filter === 'pending')}">לטיפול (${model.counts.pending})</button>
-        <button type="button" data-act="hrBankFilter" data-filter="all" aria-pressed="${String(filter === 'all')}">כל החניכים (${model.counts.all})</button>`;
+        <button type="button" data-act="hrBankFilter" data-filter="staging" aria-pressed="${String(filter === 'staging')}">בנק זמני (${model.counts.staging})</button>`;
     }
     const pills = [
-      ['ghosts', `לא במצבת (${model.counts.ghosts})`, model.counts.unmatched > 0],
-      ['overridden', `התאמות (${model.counts.overridden})`, false],
-      ['hidden', `מוסתרים (${model.counts.hidden})`, false]
+      ['overridden', `דריסות פעילות (${model.counts.overridden})`],
+      ['all', `כל החניכים (${model.counts.all})`],
+      ['hidden', `מוסתרים (${model.counts.hidden})`]
     ];
-    pillsHost.innerHTML = pills.map(([key, label, alert]) =>
-      `<button type="button" class="hr-pill${alert ? ' has-alert' : ''}" data-act="hrBankFilter" data-filter="${E(key)}" aria-pressed="${String(filter === key)}">${E(label)}</button>`
+    pillsHost.innerHTML = pills.map(([key, label]) =>
+      `<button type="button" class="hr-pill" data-act="hrBankFilter" data-filter="${E(key)}" aria-pressed="${String(filter === key)}">${E(label)}</button>`
     ).join('');
 
     const sel = RulesView.hrSelectedSet.call(this);
@@ -1132,23 +1077,20 @@
     const allChecked = shown.length > 0 && shown.every(r => sel.has(r.tz));
     const rowsHtml = shown.map(r => {
       const checked = sel.has(r.tz);
-      const subParts = [r.tz];
-      if (r.sources && r.sources.length) subParts.push(r.sources.join(', '));
       const restoreBtn = r.kind === 'hidden'
         ? ` <button type="button" class="underline text-xs text-[#355747] mr-1" data-act="hrRestoreStudent" data-tz="${E(r.tz)}">שחזר</button>`
-        : '';
-      const rosterTag = r.rosterDetails
-        ? `<span class="hr-roster-tag ${E(r.rosterTone)}" title="${E(r.rosterDetails.title)}"><strong class="block">${E(r.rosterDetails.primary)}</strong><small class="block text-slate-500 font-normal">${E(r.rosterDetails.secondary)}</small></span>`
-        : `<span class="hr-roster-tag ${E(r.rosterTone)}"${r.rosterTitle ? ` title="${E(r.rosterTitle)}"` : ''}>${E(r.rosterText)}${r.manualPlacement ? '<small class="block text-slate-500 font-normal">שויך ידנית</small>' : ''}</span>`;
+        : r.manualPlacement && this.state.hrBankFilter === 'overridden'
+          ? ` <button type="button" class="underline text-xs text-[#355747] mr-1" data-act="${r.rec && r.rec.added ? 'ovRemove' : 'hrResetPlacement'}" data-tz="${E(r.tz)}">${r.rec && r.rec.added ? 'הסרת חניך ידני' : 'החזרה לשיוך המקורי'}</button>` : '';
+      const rosterTag = `<span class="hr-roster-tag ${E(r.rosterTone)}"${r.rosterTitle ? ` title="${E(r.rosterTitle)}"` : ''}>${E(r.rosterText)}${r.manualPlacement ? '<small class="block text-slate-500 font-normal">שויך ידנית</small>' : ''}</span>`;
       return `<tr draggable="true" data-drag-tz="${E(r.tz)}" class="${checked ? 'is-checked' : ''}">
         <td class="hr-chk-col"><input type="checkbox" data-hr-check="${E(r.tz)}" ${checked ? 'checked' : ''} aria-label="${E(`בחירת ${r.name}`)}"></td>
-        <td><span class="hr-stu-name">${E(r.name)}</span><span class="hr-stu-sub" dir="ltr">${E(subParts.join(' · '))}</span></td>
+        <td><span class="hr-stu-name">${E(r.name)}</span><span class="hr-stu-sub" dir="ltr">${E(r.tz)}</span></td>
         <td>${E(r.grade ? Util.gl(r.grade) : '—')}</td>
         <td>${rosterTag}${restoreBtn}</td>
       </tr>`;
     }).join('');
-    const emptyMsg = this.state.hrBankFilter === 'pending' && !(this.state.hrBankSearch || '').trim()
-      ? '<tr><td colspan="4" class="text-center text-slate-500 py-6"><div>אין חניכים הממתינים לטיפול · כל החניכים משובצים</div><button type="button" class="underline text-xs text-[#355747] mt-1.5" data-act="hrBankFilter" data-filter="all">הצגת כל החניכים</button></td></tr>'
+    const emptyMsg = this.state.hrBankFilter === 'staging' && !(this.state.hrBankSearch || '').trim()
+      ? '<tr><td colspan="4" class="text-center text-slate-500 py-6">הבנק ריק — גררו לכאן חניכים מכיתה לצורך העברה זמנית, או חפשו שם כדי להעביר ישירות</td></tr>'
       : '<tr><td colspan="4" class="text-center text-slate-400 py-6">אין חניכים להצגה בסינון זה</td></tr>';
     wrap.innerHTML = `<table class="hr-bank-tbl">
       <thead><tr>
@@ -1176,7 +1118,6 @@
     const members = Config.getRoster().filter(r => r.homeroom === classKey)
       .sort((a, b) => natural(`${a.firstName} ${a.lastName}`.trim(), `${b.firstName} ${b.lastName}`.trim()));
     const isGhost = Config.isGhostClass(classKey);
-    const isReview = Config.isClassReview(classKey);
     const isSpec = Config.isSpecialEdClass(classKey);
     const rawName = Config.rosterClassNames()[classKey] || '';
     const extraName = rawName && Util.parseClass('', rawName).classKey !== classKey ? rawName : '';
@@ -1196,9 +1137,6 @@
         <p class="text-slate-600">שם כיתה במצבת משו״ב: ${extraName ? E(extraName) : 'ללא שם נוסף במצבת'}</p>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <label class="inline-flex items-center gap-1.5 cursor-pointer font-medium text-[#355747]">
-            <input type="checkbox" data-chg="hrClassReview" data-class="${E(classKey)}" ${isReview ? 'checked' : ''}>סמן לבדיקה
-          </label>
-          <label class="inline-flex items-center gap-1.5 cursor-pointer font-medium text-[#355747]">
             <input type="checkbox" data-chg="specialEd" data-class="${E(classKey)}" ${isSpec ? 'checked' : ''}>כיתת חנ"מ
           </label>
           ${isGhost && members.length === 0 ? `<button type="button" class="btn btn-danger btn-sm" data-act="hrDeleteGhostClass" data-class="${E(classKey)}">מחק כיתה ריקה</button>` : ''}
@@ -1206,7 +1144,7 @@
         ${sel.size ? `<button type="button" class="btn btn-primary btn-sm w-full justify-center" data-act="hrAssignSelectedToClass" data-class="${E(classKey)}">+ שבץ ${sel.size} נבחרים לכיתה זו</button>` : ''}
       </div>
       ${members.length > 6 ? `<input id="hrPopSearch" class="inp w-full py-1 text-xs" value="${E(this.state.hrPopSearch || '')}" placeholder="סינון חניכים בכיתה..." aria-label="סינון חניכים בכיתה">` : ''}
-      <div class="text-[11px] text-slate-500">גררו חניך החוצה אל כיתה אחרת או אל אזור "עזב / מוסתר"</div>
+      <div class="text-[11px] text-slate-500">גררו חניך אל כיתה אחרת, אל הבנק הזמני או אל אזור "עזב / מוסתר"</div>
       <ul id="hrPopList" class="hr-pop-list">${RulesView.hrClassPopoverRowsHtml.call(this, filtered)}</ul>`;
 
     pop.classList.remove('hidden');
@@ -1345,7 +1283,7 @@
     return [...new Set(tzs.map(tz => Util.normId(tz)).filter(Boolean))].map(tz => {
       const info = model.byTz.get(tz);
       const existingOv = Config.getRosterOverrides()[tz];
-      const isGhost = !info || info.kind === 'unmatched' || info.kind === 'manual' || (info.rec && info.rec.added);
+      const isGhost = !info || info.kind === 'manual' || (info.rec && info.rec.added);
       if (hide) {
         const patch = { hidden: true };
         if (isGhost) {
@@ -1423,6 +1361,13 @@
   hrHideStudent(el) {
     if (!el.dataset.tz) return;
     RulesView.hrApplyBatchAssign.call(this, [el.dataset.tz], '__hide__');
+  },
+
+  hrResetPlacement(el) {
+    const res = Config.setRosterOverride(el.dataset.tz, { grade: '', homeroom: '' });
+    if (res.ok === false) return this.toast(res.error || 'ביטול השיוך הידני נכשל', 'error');
+    this.afterDataChange();
+    this.toast('החניך חזר לשיוך המקורי', 'ok');
   },
 
   hrRestoreStudent(el) {
@@ -2325,9 +2270,13 @@
       if (target.dataset.dropBank) {
         const pulled = RulesView.hrPulledSet.call(this);
         tzs.forEach(tz => { const id = Util.normId(tz); if (id) pulled.add(id); });
-        this.state.hrBankFilter = 'pending';
+        this.state.hrBankFilter = 'staging';
+        this.state.hrBankSearch = '';
+        this.state.hrBankShowAll = false;
+        const search = $('hrBankSearch');
+        if (search) search.value = '';
         RulesView.renderHomeroomWorkspace.call(this);
-        this.toast(`${tzs.length} חניכים נשלפו לבנק לטיפול`, 'info');
+        this.toast(`${tzs.length} חניכים הועברו לבנק הזמני`, 'info');
         return;
       }
       const dest = target.dataset.dropHide ? '__hide__' : target.dataset.dropClass;

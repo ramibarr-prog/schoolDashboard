@@ -69,7 +69,7 @@ const App = {
     calibOpen: false,
     ovMode: 'organize',
     hrOpenClass: null,
-    hrBankFilter: 'pending',
+    hrBankFilter: 'staging',
     hrBankSearch: '',
     hrBankSort: { col: 'name', dir: 1 },
     hrBankShowAll: false,
@@ -2059,6 +2059,7 @@ const App = {
     hrHideStudent(...args) { return RulesView.hrHideStudent.apply(this, args); },
     hrRestoreStudent(...args) { return RulesView.hrRestoreStudent.apply(this, args); },
     hrBankFilter(...args) { return RulesView.hrBankFilter.apply(this, args); },
+    hrResetPlacement(...args) { return RulesView.hrResetPlacement.apply(this, args); },
     hrCancelPull(...args) { return RulesView.hrCancelPull.apply(this, args); },
     hrBankSort(...args) { return RulesView.hrBankSort.apply(this, args); },
     hrToggleBankAll(...args) { return RulesView.hrToggleBankAll.apply(this, args); },
@@ -2111,11 +2112,11 @@ const App = {
       this.openModal(`
         <div class="flex items-center justify-between gap-2 mb-2"><h3 class="text-lg font-semibold">לא נמצאו במצבת (${rc.unknown.length})</h3>
           <div class="flex items-center gap-2">
-            <button type="button" class="btn btn-primary btn-sm" data-act="openHomeroomOrganize" data-bank-filter="ghosts">שייך בארגון כיתות אם</button>
+            <button type="button" class="btn btn-primary btn-sm" data-act="openHomeroomOrganize">הוספה ידנית בארגון כיתות אם</button>
             <button type="button" class="btn btn-ghost btn-sm" data-act="closeModal">סגירה</button>
           </div>
         </div>
-        <p class="text-sm text-slate-500 mb-3">ת.ז אלה מופיעות ב"${E(DATASETS[el.dataset.key].title)}" אך אינן במצבת העליונה, ולכן הוחרגו מכל המדדים. ניתן לשייך אותן לכיתת אם או להסתירן בארגון כיתות אם.</p>
+        <p class="text-sm text-slate-500 mb-3">ת.ז אלה מופיעות ב"${E(DATASETS[el.dataset.key].title)}" אך אינן במצבת העליונה, ולכן הוחרגו מכל המדדים. ניתן להוסיף אותן ידנית בארגון כיתות אם.</p>
         <div class="flex flex-wrap gap-1 text-xs max-h-72 overflow-auto">${rc.unknown.slice(0, 500).map(tz => `<span class="badge fresh-slate border">${E(tz)}</span>`).join('')}</div>`);
     },
     showMissing(el) {

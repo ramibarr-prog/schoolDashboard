@@ -249,7 +249,8 @@
       assert(host.textContent.includes('חניך אינו במצבת: 2 חניכים (3 שורות)') && host.textContent.includes('שם חניך') &&
         host.textContent.includes('אנגלית') && host.textContent.includes('מתמטיקה'), 'Grouped report contains names, details and human counts');
       assert(notice.textContent.includes('אחרון.xlsx') && notice.textContent.includes('חניך אחר') &&
-        notice.querySelector('[data-bank-filter="ghosts"]'), 'Persistent notice identifies the latest unresolved import');
+        notice.querySelector('[data-act="openHomeroomOrganize"]') &&
+        notice.textContent.includes('הוספה ידנית'), 'Persistent notice identifies the latest unresolved import and offers manual addition');
       const fileButton = [...host.querySelectorAll('[data-filter-kind="file"]')].find(b => b.textContent.includes('ראשון.xlsx'));
       app.acts.quarantineFilter.call(app, fileButton);
       assert(host.textContent.includes('שם חניך') && !host.querySelector('tbody').textContent.includes('חניך אחר'), 'File filter isolates rows');

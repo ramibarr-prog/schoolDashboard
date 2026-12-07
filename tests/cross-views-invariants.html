@@ -780,7 +780,6 @@ window.CloudSync = {
         check(await app.importDataset('bagrutData', { name: 'bagrut.xlsx' }), 'Bagrut import succeeded');
         Store.refresh();
         same(Config.detectRosterMismatches(), [], 'Bagrut placement produces no mismatch or adoption candidate');
-        check(!RulesView.hrBankModel.call(app).byTz.get(T(1)).pending, 'Bagrut placement produces no bank warning');
         check(Store.trainees.get(T(1)).gradeKey === 'יא' && Store.trainees.get(T(1)).classKey === 'יא2',
           'Bagrut does not overwrite the effective roster placement');
         const grades = Parser.normalize('grades', [
@@ -792,7 +791,6 @@ window.CloudSync = {
         let mismatch = Config.detectRosterMismatches()[0];
         check(mismatch && mismatch.sources.length === 1 && mismatch.sources[0].source === 'grades' &&
           mismatch.adopt && mismatch.adopt.homeroom === 'יא3', 'Later current-grade class mismatch is detected and adoptable');
-        check(RulesView.hrBankModel.call(app).byTz.get(T(1)).pending, 'Current-grade mismatch appears in the bank');
         parsed.groups = { type: 'groups', rows: groupRows([
           { tz: T(2), grade: 'יב', cls: 3, gid: '1042' }
         ]), warnings: [] };
@@ -806,7 +804,7 @@ window.CloudSync = {
           'Secondary imports preserve placement, track and manual-student overrides');
       });
 
-      await part('Bank mismatch labels and assignment acknowledgments follow current source signatures', async () => {
+      await part('Temporary bank stays independent of mismatches and supports transfers and overrides', async () => {
         resetConfig();
         const app = newApp();
         const roster = [
@@ -814,89 +812,118 @@ window.CloudSync = {
           { ...stu(2, 'יא', 'יא1'), className: 'קואלה' },
           { ...stu(3, 'יא', 'יא2'), className: 'זיקית' }
         ];
-        const groupRowsFor = (firstClass, secondClass) => groupRows([
-          { tz: T(1), grade: 'יא', cls: firstClass, gid: '1001', teacher: false },
-          { tz: T(2), grade: 'יא', cls: secondClass, gid: '1002', teacher: false }
-        ]);
-        world({ roster, groups: groupRowsFor(2, 2) });
+        world({ roster, groups: groupRows([
+          { tz: T(1), grade: 'יא', cls: 2, gid: '1001', teacher: false },
+          { tz: T(2), grade: 'יא', cls: 2, gid: '1002', teacher: false }
+        ]) });
+        check(Config.detectRosterMismatches().length === 2, 'Mismatch engine still detects both conflicts');
+        check(Config.setClassReview('יא1', true).ok, 'Manual class review flag is set');
         app.renderHomeroomWorkspace();
         const table = $id('hrBankTableWrap');
         const rowFor = tz => [...table.querySelectorAll('tbody tr[data-drag-tz]')].find(row => row.dataset.dragTz === tz);
-        const firstConflict = rowFor(T(1));
-        check(table.querySelector('th[data-col="roster"]').textContent.includes('מצב שיוך'), 'Bank column explains that it shows placement state');
-        check(firstConflict && firstConflict.querySelector('.hr-roster-tag strong').textContent === 'בקבוצות: זיקית' &&
-          firstConflict.querySelector('.hr-roster-tag small').textContent.includes('במצבת: קואלה') &&
-          !firstConflict.querySelector('.hr-roster-tag').textContent.includes('סתירה · יא1'),
-          'Mismatch row names the conflicting source and both classes in Mashov names');
-
-        check(RulesView.hrApplyBatchAssign.call(app, [T(1)], 'יא2'), 'Assignment to the conflicting source class succeeds');
-        check(!RulesView.hrBankModel.call(app).byTz.get(T(1)).pending, 'Assigning to the source class resolves the mismatch');
-        app.state.hrBankFilter = 'all';
-        app.renderHomeroomWorkspace();
-        const assignedRow = rowFor(T(1));
-        check(assignedRow && assignedRow.querySelector('.hr-roster-tag').textContent.includes('זיקית') &&
-          assignedRow.querySelector('.hr-roster-tag').textContent.includes('שויך ידנית'),
-          'A resolved manually assigned row uses the class name and a subtle manual marker');
-
-        const beforeRawAssignment = Config.detectRosterMismatches().find(m => m.tz === T(2));
-        check(!!beforeRawAssignment, 'The second trainee still has a source mismatch');
-        check(Config.setClassReview('יא1', true).ok, 'Manual class review flag is set');
-        const addDocumentListener = document.addEventListener;
-        let dropHandler = null;
-        document.addEventListener = (type, listener) => { if (type === 'drop') dropHandler = listener; };
-        try { RulesView.bindRulesEvents.call(app); } finally { document.addEventListener = addDocumentListener; }
-        const dropTarget = document.createElement('div');
-        dropTarget.dataset.dropClass = 'יא1';
-        app._hrDragTzs = [T(2)];
-        app._hrDragFromBank = true;
-        check(!!dropHandler, 'The class-drop handler is registered');
-        if (dropHandler) dropHandler({ target: dropTarget, preventDefault() {}, dataTransfer: null });
-        check(app._hrDragTzs === null && !app._hrDragFromBank,
-          'The drop handler consumes the assignment even when the target matches the roster class');
-        const acknowledgedModel = RulesView.hrBankModel.call(app);
-        check(!acknowledgedModel.byTz.get(T(2)).pending && acknowledgedModel.counts.pending === 0 &&
-          Config.data.rosterMismatchDismissed[T(2)] === beforeRawAssignment.signature,
-          'Same-as-roster assignment acknowledges the current mismatch signature and leaves the pending queue');
-        app.state.hrBankFilter = 'pending';
-        app.renderHomeroomWorkspace();
+        same(app.state.hrBankFilter, 'staging', 'Temporary bank is the default even with mismatches');
+        check(!rowFor(T(1)) && !rowFor(T(2)) && table.textContent.includes('הבנק ריק'),
+          'Conflicts do not populate the empty temporary bank');
+        same([...$id('hrBankCard').querySelectorAll('[data-act="hrBankFilter"]')].map(b => b.dataset.filter),
+          ['staging', 'overridden', 'all', 'hidden'], 'Only the four workspace tabs are shown');
+        check($id('hrBankModeToggle').textContent.includes('בנק זמני (0)') &&
+          !!$id('hrBankCard').dataset.dropBank, 'Empty bank is a drop zone with a zero counter');
         let classCard = document.querySelector('#hrLanesHost .hr-pebble[data-class="יא1"]');
-        check(classCard && classCard.textContent.includes('לתיקון') && Config.isClassReview('יא1'),
-          'Acknowledging a mismatch does not erase the independent manual class-review flag');
-        check(Config.setClassReview('יא1', false).ok, 'Manual class review flag is cleared');
-        app.renderHomeroomWorkspace();
-        classCard = document.querySelector('#hrLanesHost .hr-pebble[data-class="יא1"]');
-        check(classCard && classCard.textContent.includes('תקין'), 'The class becomes clean once no mismatch or manual review remains');
+        check(classCard && !classCard.classList.contains('is-review') &&
+          !/לתיקון|תקין/.test(classCard.textContent) && Config.isClassReview('יא1'),
+          'Class card ignores conflicts and review flags without deleting them');
 
-        parsed.groups = { type: 'groups', rows: groupRowsFor(2, 3), warnings: [] };
+        const addDocumentListener = document.addEventListener;
+        const handlers = {};
+        document.addEventListener = (type, listener) => { handlers[type] = listener; };
+        try { RulesView.bindRulesEvents.call(app); } finally { document.addEventListener = addDocumentListener; }
+        const drag = (source, target) => {
+          handlers.dragstart({ target: source, dataTransfer: null });
+          let allowed = false;
+          handlers.dragover({ target, preventDefault() { allowed = true; }, dataTransfer: null });
+          check(allowed && target.closest('[data-drop-class], [data-drop-hide], [data-drop-bank]').classList.contains('is-dragover'),
+            'Drag destination accepts and highlights the drop');
+          handlers.drop({ target, preventDefault() {}, dataTransfer: null });
+        };
+        app.acts.hrOpenClass.call(app, classCard);
+        const classRow = $id('hrClassPopover').querySelector(`[data-drag-tz="${T(1)}"]`);
+        check(!!classRow, 'Class popover exposes draggable roster members');
+        drag(classRow, table.querySelector('td'));
+        check(rowFor(T(1)) && $id('hrBankModeToggle').textContent.includes('בנק זמני (1)') &&
+          Config.getRoster().find(r => r.tz === T(1)).homeroom === 'יא1',
+          'Dropping into the bank stages the student without changing its placement');
+        drag(rowFor(T(1)), document.querySelector('#hrLanesHost .hr-pebble[data-class="יא2"]'));
+        app.renderHomeroomWorkspace();
+        check(!rowFor(T(1)) && $id('hrBankModeToggle').textContent.includes('בנק זמני (0)') &&
+          Config.getRoster().find(r => r.tz === T(1)).homeroom === 'יא2',
+          'Dropping onto a class saves the placement and removes the staged student');
+        const search = $id('hrBankSearch');
+        search.value = 'חניך2';
+        handlers.input({ target: search });
+        check(rowFor(T(2)) && !rowFor(T(1)) && rowFor(T(2)).textContent.includes('קואלה') &&
+          !/סתירה|בקבוצות|בציונים/.test(rowFor(T(2)).textContent),
+          'Search by name finds roster students without source comparisons');
+        search.value = T(3);
+        handlers.input({ target: search });
+        check(rowFor(T(3)) && !rowFor(T(2)), 'Search by ID finds a student in another class');
+        drag(rowFor(T(3)), document.querySelector('#hrLanesHost .hr-pebble[data-class="יא1"]'));
+        check(Config.getRoster().find(r => r.tz === T(3)).homeroom === 'יא1', 'A search result can be dragged directly to a class');
+        check(Config.removeRosterOverride(T(3)).ok, 'Restore the search result for subsequent transfers');
+        app.renderHomeroomWorkspace();
+        search.value = '';
+        handlers.input({ target: search });
+        check(!rowFor(T(3)) && table.textContent.includes('הבנק ריק'), 'Clearing search restores the empty bank');
+
+        check(Config.setRosterOverride(T(1), { track: 'אתגר' }).ok, 'Independent track override saved');
+        check(Config.setRosterOverride(T(3), { track: 'אתגר' }).ok, 'Track-only override saved');
+        app.renderHomeroomWorkspace();
+        app.acts.hrBankFilter.call(app, { dataset: { filter: 'overridden' } });
+        const movedRow = rowFor(T(1));
+        check(movedRow && movedRow.textContent.includes('זיקית') &&
+          $id('hrBankPills').textContent.includes('דריסות פעילות (1)'), 'Active class override is listed using the Mashov class name');
+        const undo = movedRow && movedRow.querySelector('[data-act="hrResetPlacement"]');
+        check(undo && undo.textContent.includes('החזרה לשיוך המקורי'), 'Override has an explicit restore action');
+        if (undo) app.acts.hrResetPlacement.call(app, undo);
+        app.renderHomeroomWorkspace();
+        check(!rowFor(T(1)) && Config.getRoster().find(r => r.tz === T(1)).homeroom === 'יא1' &&
+          Config.getRosterOverrides()[T(1)].track === 'אתגר', 'Restoring the original class preserves the independent track override');
+        check(!rowFor(T(3)), 'Track-only overrides are not listed as class overrides');
+        check(Config.data.rosterMismatchDismissed[T(1)], 'Explicit return to the roster class acknowledges the current mismatch');
+        check(Config.removeRosterOverride(T(1)).ok &&
+          Config.detectRosterMismatches().some(m => m.tz === T(1)),
+          'Removing the remaining override clears the acknowledgment and restores mismatch detection');
+        const mismatch = Config.detectRosterMismatches().find(m => m.tz === T(2));
+        check(Config.setRosterOverride(T(2), { grade: 'יא', homeroom: 'יא1' }).ok &&
+          Config.data.rosterMismatchDismissed[T(2)] === mismatch.signature,
+          'Explicit same-as-roster assignment acknowledges the current mismatch signature');
+        parsed.groups = { type: 'groups', rows: groupRows([
+          { tz: T(2), grade: 'יא', cls: 3, gid: '1002', teacher: false }
+        ]), warnings: [] };
         check(await app.importDataset('groupsData', { name: 'changed-groups.xlsx' }), 'Changed group placement imports');
-        Store.refresh();
+        check(Config.detectRosterMismatches().some(m => m.tz === T(2)),
+          'A changed source signature resurfaces in the mismatch engine');
+        app.acts.hrBankFilter.call(app, { dataset: { filter: 'staging' } });
+        app.acts.hrCloseClass.call(app);
+        app.acts.hrOpenClass.call(app, document.querySelector('#hrLanesHost .hr-pebble[data-class="יא2"]'));
+        drag($id('hrClassPopover').querySelector(`[data-drag-tz="${T(3)}"]`),
+          document.querySelector('#hrLanesHost .hr-pebble[data-class="יא1"]'));
         app.renderHomeroomWorkspace();
-        check(RulesView.hrBankModel.call(app).byTz.get(T(2)).pending,
-          'A changed source signature resurfaces in the pending queue');
-        check(RulesView.hrApplyBatchAssign.call(app, [T(2)], 'יא4'), 'Manual placement against the changed source succeeds');
-        check(!RulesView.hrBankModel.call(app).byTz.get(T(2)).pending,
-          'Manual placement acknowledges the latest source signature');
-        check(Config.removeRosterOverride(T(2)).ok, 'Removing the manual placement succeeds');
-        Store.refresh();
+        check(Config.getRoster().find(r => r.tz === T(3)).homeroom === 'יא1', 'Direct class-to-class drag still assigns the student');
+        app.acts.hrCloseClass.call(app);
+        app.acts.hrOpenClass.call(app, document.querySelector('#hrLanesHost .hr-pebble[data-class="יא1"]'));
+        drag($id('hrClassPopover').querySelector(`[data-drag-tz="${T(3)}"]`), $id('hrBankCard'));
+        drag(rowFor(T(3)), document.querySelector('#hrLanesHost .hr-pebble[data-class="יא1"]'));
         app.renderHomeroomWorkspace();
-        check(!Object.prototype.hasOwnProperty.call(Config.data.rosterMismatchDismissed, T(2)) &&
-          RulesView.hrBankModel.call(app).byTz.get(T(2)).pending,
-          'Removing an override clears its dismissal and restores the outstanding mismatch');
-        let reopenedClass = document.querySelector('#hrLanesHost .hr-pebble[data-class="יא1"]');
-        check(reopenedClass && reopenedClass.textContent.includes('לתיקון'),
-          'An unresolved mismatch re-adds the class repair status');
-        const directMismatch = Config.detectRosterMismatches().find(m => m.tz === T(2));
-        check(Config.setRosterOverride(T(2), { grade: 'יא', homeroom: 'יא1' }).ok,
-          'Single-student assignment to its existing roster class succeeds');
-        check(!RulesView.hrBankModel.call(app).byTz.get(T(2)).pending &&
-          Config.data.rosterMismatchDismissed[T(2)] === directMismatch.signature,
-          'Single-student assignment also acknowledges a remaining source mismatch');
-        check(Config.removeRosterOverride(T(2)).ok, 'Removing the single-student placement succeeds');
+        check(!rowFor(T(3)) && Config.getRoster().find(r => r.tz === T(3)).homeroom === 'יא1',
+          'A staged student can return to the same class');
+        app.acts.hrCloseClass.call(app);
+        app.acts.hrOpenClass.call(app, document.querySelector('#hrLanesHost .hr-pebble[data-class="יא1"]'));
+        drag($id('hrClassPopover').querySelector(`[data-drag-tz="${T(3)}"]`), $id('hrHideZone'));
         app.renderHomeroomWorkspace();
-        reopenedClass = document.querySelector('#hrLanesHost .hr-pebble[data-class="יא1"]');
-        check(RulesView.hrBankModel.call(app).byTz.get(T(2)).pending &&
-          reopenedClass && reopenedClass.textContent.includes('לתיקון'),
-          'Removing the single-student placement restores the mismatch and class repair status');
+        app.acts.hrBankFilter.call(app, { dataset: { filter: 'hidden' } });
+        check(rowFor(T(3)) && rowFor(T(3)).querySelector('[data-act="hrRestoreStudent"]'), 'Hidden students remain accessible and restorable');
+        app.acts.hrRestoreStudent.call(app, rowFor(T(3)).querySelector('[data-act="hrRestoreStudent"]'));
+        check(!Config.getRosterAll().find(r => r.tz === T(3)).hidden, 'Restoring a hidden student preserves its class');
       });
 
       await part('Homeroom names come only from Mashov while legacy special-ed choices survive', async () => {
@@ -955,7 +982,7 @@ window.CloudSync = {
         same(Config.classLabel('יא5'), 'יא5', 'Ghost class without a Mashov name uses its canonical key');
         same(Config.classFullLabel('יא5'), 'יא5', 'Settings cannot invent an additional ghost class name');
 
-        /* 2. בנק מצטמצם כברירת מחדל (לצד ימין ב-RTL) + שיוך קבוצתי שמצמצם את התור + מתג "כל החניכים" */
+        /* 2. בנק זמני לצד ימין ב-RTL, הוספת חניך ידנית ומתג "כל החניכים" */
         app.renderHomeroomWorkspace();
         const activeCard = document.createElement('ul');
         activeCard.innerHTML = RulesView.hrClassPopoverRowsHtml([{ tz: T(1), firstName: 'Active', lastName: 'Student',
@@ -965,13 +992,14 @@ window.CloudSync = {
           'Hide action must not appear to label every active student as departed');
         check(!activeCard.querySelector('[class*="ha-"]'), 'Management student card has no audit classes');
         same($id('homeroomWorkspace').firstElementChild.id, 'hrBankCard', 'Student bank is placed first (right side in RTL)');
-        same(app.state.hrBankFilter, 'pending', 'Student bank defaults to shrinking pending queue');
-        check($id('hrBankTableWrap').querySelectorAll('tbody tr[data-drag-tz]').length === 1 && $id('hrBankTableWrap').textContent.includes(T(91)), 'Pending queue initially shows only unmatched ghost student T(91)');
-        check(RulesView.hrApplyBatchAssign.call(app, [T(91), T(2)], 'יא5'), 'Batch assignment to ghost class succeeds');
+        same(app.state.hrBankFilter, 'staging', 'Student bank defaults to temporary staging');
+        check($id('hrBankTableWrap').querySelectorAll('tbody tr[data-drag-tz]').length === 0, 'Unmatched students do not populate the temporary bank');
+        check(Config.setRosterOverride(T(91), { grade: 'יא', homeroom: 'יא5', name: 'חניך רפאים', manual: true }).ok, 'Manual student added to ghost class');
+        check(RulesView.hrApplyBatchAssign.call(app, [T(2)], 'יא5'), 'Assignment to ghost class succeeds');
         check(Config.setRosterOverride(T(92), { grade: 'יא', homeroom: 'יא5', name: 'חניך רפאים שני', manual: true }).ok, 'Manual ghost student added');
         app.afterDataChange();
         app.renderHomeroomWorkspace();
-        check($id('hrBankTableWrap').querySelectorAll('tbody tr[data-drag-tz]').length === 0, 'Pending queue shrinks to 0 once ghost student is assigned');
+        check($id('hrBankTableWrap').querySelectorAll('tbody tr[data-drag-tz]').length === 0, 'Temporary bank remains empty after manual assignments');
         app.acts.hrBankFilter.call(app, { dataset: { filter: 'all' } });
         check($id('hrBankTableWrap').querySelectorAll('tbody tr[data-drag-tz]').length === 5, 'All-students toggle shows all active assigned students for bulk selection/reassignment');
         check(Store.trainees.get(T(91)).manual === true && Store.trainees.get(T(91)).classKey === 'יא5', 'Ghost student is active and flagged manual');
