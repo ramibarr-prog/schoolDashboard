@@ -554,6 +554,7 @@ const Config = {
     const rows = Array.isArray(incomingRows) ? incomingRows : [];
     const byTz = new Map(rows.map(r => [r.tz, r]));
     const nextOv = { ...(this.data.rosterOverrides || {}) };
+    const clearedPlacements = new Set();
     let ovChanged = false, cleanedOverrides = 0, mergedManual = 0, convertedManual = 0;
 
     Object.entries(nextOv).forEach(([tz, o]) => {
@@ -565,6 +566,7 @@ const Config = {
         const nextTrack = o.track && o.track !== this.defaultTrack(rawRow.track, effHomeroom) ? o.track : '';
         const note = String(o.note || '').trim().slice(0, 200);
         if (sameClass) {
+          clearedPlacements.add(tz);
           if (!nextTrack && !o.hidden && !note) delete nextOv[tz];
           else nextOv[tz] = { tz, grade: '', homeroom: '', track: nextTrack, hidden: !!o.hidden, note, updatedAt: Date.now() };
           mergedManual++;
@@ -582,6 +584,7 @@ const Config = {
       const matchesTrack = !!o.track && o.track === this.defaultTrack(rawRow.track, effHomeroom);
       const hadName = !!o.name;
       if (!matchesPlacement && !matchesTrack && !hadName) return;
+      if (matchesPlacement && hadPlacement) clearedPlacements.add(tz);
       const grade = matchesPlacement ? '' : (o.grade || '');
       const homeroom = matchesPlacement ? '' : (o.homeroom || '');
       const track = matchesTrack ? '' : (o.track || '');
@@ -623,6 +626,10 @@ const Config = {
     if (ovChanged || ghostChanged) {
       this.data.rosterOverrides = nextOv;
       this.data.ghostClasses = nextGhost;
+      if (clearedPlacements.size) {
+        this.data.rosterMismatchDismissed = { ...this.data.rosterMismatchDismissed };
+        clearedPlacements.forEach(tz => { delete this.data.rosterMismatchDismissed[tz]; });
+      }
       this.rev++;
       const saved = this._write(this.KEYS.config, this.data);
       if (saved.ok) this.emit('config-changed');
@@ -718,6 +725,16 @@ const Config = {
   /* ---------- דריסת שיוך שכבה וכיתת אם ---------- */
   getRosterOverrides() { return this.data.rosterOverrides || {}; },
 
+  _updateRosterMismatchDismissals(clearIds, acknowledgeIds = []) {
+    clearIds.forEach(id => { delete this.data.rosterMismatchDismissed[id]; });
+    if (!acknowledgeIds.length) return;
+    const mismatches = new Map(this.detectRosterMismatches().map(m => [m.tz, m]));
+    acknowledgeIds.forEach(id => {
+      const mismatch = mismatches.get(id);
+      if (mismatch) this.data.rosterMismatchDismissed[id] = mismatch.signature;
+    });
+  },
+
   /**
    * יוצר / מעדכן דריסה לחניך. patch: { grade, homeroom, track, hidden, note, name }. ערך ריק = ללא שינוי לשדה.
    * דריסה שזהה למקור (או ריקה לגמרי) נמחקת. חניך שאינו בקובץ המצבת דורש שכבה וכיתה (ושם).
@@ -733,12 +750,20 @@ const Config = {
     if (!empty && !entry.hidden && entry.homeroom && this.data.ghostClasses[entry.homeroom]?.dormant) {
       this.data.ghostClasses = { ...prevGhost, [entry.homeroom]: { ...prevGhost[entry.homeroom], dormant: false, updatedAt: Date.now() } };
     }
-    delete this.data.rosterMismatchDismissed[id];
     this._invalidateRoster();
+    const placementChange = Object.prototype.hasOwnProperty.call(patch, 'homeroom') ||
+      Object.prototype.hasOwnProperty.call(patch, 'grade');
+    const visibilityChange = typeof patch.hidden === 'boolean';
+    const clearDismissal = placementChange || visibilityChange;
+    this._updateRosterMismatchDismissals(
+      clearDismissal ? [id] : [],
+      placementChange && !entry.hidden ? [id] : []
+    );
     const res = this.save();
     if (res.ok === false) {
       if (previous) this.data.rosterOverrides[id] = previous; else delete this.data.rosterOverrides[id];
       if (dismissed !== undefined) this.data.rosterMismatchDismissed[id] = dismissed;
+      else delete this.data.rosterMismatchDismissed[id];
       this.data.ghostClasses = prevGhost;
       this._invalidateRoster();
       return res;
@@ -757,6 +782,7 @@ const Config = {
     this.data.rosterOverrides = { ...prevOv };
     this.data.rosterMismatchDismissed = { ...prevDismissed };
     this.data.ghostClasses = { ...prevGhost };
+    const dismissalActions = new Map();
     let applied = 0, failed = 0, error = '';
     items.forEach(({ tz, patch }) => {
       const c = this._composeOverride(tz, patch);
@@ -768,7 +794,10 @@ const Config = {
           this.data.ghostClasses[c.entry.homeroom] = { ...this.data.ghostClasses[c.entry.homeroom], dormant: false, updatedAt: Date.now() };
         }
       }
-      delete this.data.rosterMismatchDismissed[c.id];
+      const placementChange = Object.prototype.hasOwnProperty.call(patch, 'homeroom') ||
+        Object.prototype.hasOwnProperty.call(patch, 'grade');
+      if (placementChange || typeof patch.hidden === 'boolean')
+        dismissalActions.set(c.id, placementChange && !c.entry.hidden);
       applied++;
       this._invalidateRoster();
     });
@@ -777,6 +806,10 @@ const Config = {
       this._invalidateRoster();
       return { ok: true, applied, failed, error };
     }
+    this._updateRosterMismatchDismissals(
+      [...dismissalActions.keys()],
+      [...dismissalActions].filter(([, acknowledge]) => acknowledge).map(([id]) => id)
+    );
     const res = this.save();
     if (res.ok === false) {
       this.data.rosterOverrides = prevOv; this.data.rosterMismatchDismissed = prevDismissed; this.data.ghostClasses = prevGhost;
@@ -820,12 +853,14 @@ const Config = {
   removeRosterOverride(tz) {
     const denied = this.requireEdit(); if (denied) return denied;
     const id = Util.normId(tz);
-    const previous = this.data.rosterOverrides[id];
+    const previous = this.data.rosterOverrides[id], dismissed = this.data.rosterMismatchDismissed[id];
     delete this.data.rosterOverrides[id];
+    delete this.data.rosterMismatchDismissed[id];
     this._invalidateRoster();
     const res = this.save();
     if (res.ok === false) {
       if (previous) this.data.rosterOverrides[id] = previous;
+      if (dismissed !== undefined) this.data.rosterMismatchDismissed[id] = dismissed;
       this._invalidateRoster();
       return res;
     }
@@ -834,11 +869,16 @@ const Config = {
   },
   clearRosterOverrides() {
     const denied = this.requireEdit(); if (denied) return denied;
-    const previous = this.data.rosterOverrides;
+    const previous = this.data.rosterOverrides, previousDismissed = this.data.rosterMismatchDismissed;
     this.data.rosterOverrides = {};
+    this.data.rosterMismatchDismissed = {};
     this._invalidateRoster();
     const res = this.save();
-    if (res.ok === false) { this.data.rosterOverrides = previous; this._invalidateRoster(); }
+    if (res.ok === false) {
+      this.data.rosterOverrides = previous;
+      this.data.rosterMismatchDismissed = previousDismissed;
+      this._invalidateRoster();
+    }
     return res;
   },
   /** "השאר לפי מצבת": הסתירה לא תוצג שוב, אלא אם השיוך במשוב ישתנה (החתימה שונה) */

@@ -851,6 +851,7 @@
       });
     });
     const rows = [];
+    const classDisplayName = classKey => Config.getHomeroomDisplayName(classKey || '');
     rosterAll.forEach(r => {
       known.add(r.tz);
       const name = `${r.firstName} ${r.lastName}`.trim() || r.tz;
@@ -859,17 +860,45 @@
       const kind = r.hidden ? 'hidden' : isManual ? 'manual' : isMoved ? 'overridden' : 'regular';
       const grade = r.hidden ? (r.grade || r.rawGrade || '') : r.grade;
       const homeroom = r.hidden ? (r.homeroom || r.rawHomeroom || '') : r.homeroom;
-      const hasMismatch = !r.hidden && mismatchByTz.has(r.tz);
+      const mismatch = !r.hidden ? mismatchByTz.get(r.tz) : null;
+      const hasMismatch = !!mismatch;
       const isPulled = !r.hidden && pulled.has(r.tz);
       const pending = !r.hidden && (hasMismatch || isPulled);
-      let rosterText = r.rawHomeroom || r.homeroom || '—', rosterTone = '';
-      if (r.hidden) { rosterText = `מוסתר${r.rawHomeroom ? ` (${r.rawHomeroom})` : ''}`; rosterTone = 'is-hidden'; }
-      else if (isPulled) { rosterText = `נשלף מ-${r.homeroom}`; rosterTone = 'is-ghost'; }
-      else if (hasMismatch) { rosterText = `סתירה · ${r.homeroom}`; rosterTone = 'is-ghost'; }
-      else if (isManual) { rosterText = `רפאים · ${r.homeroom}`; rosterTone = 'is-ghost'; }
-      else if (r.rawHomeroom && r.homeroom !== r.rawHomeroom) { rosterText = `${r.rawHomeroom} ← ${r.homeroom}`; rosterTone = 'is-moved'; }
-      else if (r.override && r.override.track) { rosterText = `${r.homeroom} · ${r.track}`; rosterTone = 'is-moved'; }
-      rows.push({ tz: r.tz, name, grade, homeroom, rawHomeroom: r.rawHomeroom || '', kind, pending, rosterText, rosterTone, sources: [], rec: r });
+      const manualPlacement = !r.hidden && !!(r.override && (r.override.homeroom || r.override.grade));
+      let rosterText = classDisplayName(homeroom || r.rawHomeroom) || '—', rosterTone = '', rosterDetails = null, rosterTitle = '';
+      if (r.hidden) {
+        rosterText = `מוסתר${r.rawHomeroom ? ` (${classDisplayName(r.rawHomeroom)})` : ''}`;
+        rosterTitle = r.rawHomeroom || '';
+        rosterTone = 'is-hidden';
+      } else if (hasMismatch) {
+        const sourceNames = { groups: 'בקבוצות', grades: 'בציונים' };
+        const sourceText = mismatch.sources.map(source => {
+          const label = sourceNames[source.source] || source.source;
+          const className = classDisplayName(source.homeroom) || 'ללא כיתה';
+          const gradeSuffix = source.grade && source.grade !== mismatch.grade ? ` (שכבה ${Util.gl(source.grade)})` : '';
+          return `${label}: ${className}${gradeSuffix}`;
+        }).join(' · ');
+        const rosterClass = mismatch.homeroom || mismatch.rawHomeroom;
+        const rosterClassName = classDisplayName(rosterClass);
+        const rawSuffix = mismatch.rawHomeroom && mismatch.rawHomeroom !== rosterClass
+          ? ` (במקור: ${classDisplayName(mismatch.rawHomeroom)})` : '';
+        rosterDetails = {
+          primary: sourceText,
+          secondary: `במצבת: ${rosterClassName}${rawSuffix}`,
+          title: `${mismatch.sources.map(source => `${source.source}: ${source.homeroom || 'ללא כיתה'}`).join(' · ')} · מצבת: ${rosterClass || 'ללא כיתה'}`
+        };
+        rosterText = `${sourceText} · ${rosterDetails.secondary}`;
+        rosterTone = 'is-ghost';
+      } else if (manualPlacement) {
+        rosterTitle = r.homeroom || r.rawHomeroom || '';
+        rosterTone = 'is-moved';
+      } else {
+        rosterTitle = homeroom || r.rawHomeroom || '';
+      }
+      rows.push({
+        tz: r.tz, name, grade, homeroom, rawHomeroom: r.rawHomeroom || '', kind, pending,
+        rosterText, rosterTone, rosterDetails, rosterTitle, manualPlacement, sources: [], rec: r
+      });
     });
     const unmatched = GroupAnalyzer.unmatchedIds();
     unmatched.forEach(u => {
@@ -1108,11 +1137,14 @@
       const restoreBtn = r.kind === 'hidden'
         ? ` <button type="button" class="underline text-xs text-[#355747] mr-1" data-act="hrRestoreStudent" data-tz="${E(r.tz)}">שחזר</button>`
         : '';
+      const rosterTag = r.rosterDetails
+        ? `<span class="hr-roster-tag ${E(r.rosterTone)}" title="${E(r.rosterDetails.title)}"><strong class="block">${E(r.rosterDetails.primary)}</strong><small class="block text-slate-500 font-normal">${E(r.rosterDetails.secondary)}</small></span>`
+        : `<span class="hr-roster-tag ${E(r.rosterTone)}"${r.rosterTitle ? ` title="${E(r.rosterTitle)}"` : ''}>${E(r.rosterText)}${r.manualPlacement ? '<small class="block text-slate-500 font-normal">שויך ידנית</small>' : ''}</span>`;
       return `<tr draggable="true" data-drag-tz="${E(r.tz)}" class="${checked ? 'is-checked' : ''}">
         <td class="hr-chk-col"><input type="checkbox" data-hr-check="${E(r.tz)}" ${checked ? 'checked' : ''} aria-label="${E(`בחירת ${r.name}`)}"></td>
         <td><span class="hr-stu-name">${E(r.name)}</span><span class="hr-stu-sub" dir="ltr">${E(subParts.join(' · '))}</span></td>
         <td>${E(r.grade ? Util.gl(r.grade) : '—')}</td>
-        <td><span class="hr-roster-tag ${r.rosterTone}">${E(r.rosterText)}</span>${restoreBtn}</td>
+        <td>${rosterTag}${restoreBtn}</td>
       </tr>`;
     }).join('');
     const emptyMsg = this.state.hrBankFilter === 'pending' && !(this.state.hrBankSearch || '').trim()
@@ -1121,7 +1153,7 @@
     wrap.innerHTML = `<table class="hr-bank-tbl">
       <thead><tr>
         <th class="hr-chk-col"><input type="checkbox" id="hrSelectAll" ${allChecked ? 'checked' : ''} aria-label="בחירת כל החניכים המוצגים"></th>
-        ${sortTh('name', 'שם')}${sortTh('grade', 'שכבה')}${sortTh('roster', 'במצבת')}
+        ${sortTh('name', 'שם')}${sortTh('grade', 'שכבה')}${sortTh('roster', 'מצב שיוך')}
       </tr></thead>
       <tbody>${rowsHtml || emptyMsg}</tbody>
     </table>`;

@@ -806,6 +806,99 @@ window.CloudSync = {
           'Secondary imports preserve placement, track and manual-student overrides');
       });
 
+      await part('Bank mismatch labels and assignment acknowledgments follow current source signatures', async () => {
+        resetConfig();
+        const app = newApp();
+        const roster = [
+          { ...stu(1, 'יא', 'יא1'), className: 'קואלה' },
+          { ...stu(2, 'יא', 'יא1'), className: 'קואלה' },
+          { ...stu(3, 'יא', 'יא2'), className: 'זיקית' }
+        ];
+        const groupRowsFor = (firstClass, secondClass) => groupRows([
+          { tz: T(1), grade: 'יא', cls: firstClass, gid: '1001', teacher: false },
+          { tz: T(2), grade: 'יא', cls: secondClass, gid: '1002', teacher: false }
+        ]);
+        world({ roster, groups: groupRowsFor(2, 2) });
+        app.renderHomeroomWorkspace();
+        const table = $id('hrBankTableWrap');
+        const rowFor = tz => [...table.querySelectorAll('tbody tr[data-drag-tz]')].find(row => row.dataset.dragTz === tz);
+        const firstConflict = rowFor(T(1));
+        check(table.querySelector('th[data-col="roster"]').textContent.includes('מצב שיוך'), 'Bank column explains that it shows placement state');
+        check(firstConflict && firstConflict.querySelector('.hr-roster-tag strong').textContent === 'בקבוצות: זיקית' &&
+          firstConflict.querySelector('.hr-roster-tag small').textContent.includes('במצבת: קואלה') &&
+          !firstConflict.querySelector('.hr-roster-tag').textContent.includes('סתירה · יא1'),
+          'Mismatch row names the conflicting source and both classes in Mashov names');
+
+        check(RulesView.hrApplyBatchAssign.call(app, [T(1)], 'יא2'), 'Assignment to the conflicting source class succeeds');
+        check(!RulesView.hrBankModel.call(app).byTz.get(T(1)).pending, 'Assigning to the source class resolves the mismatch');
+        app.state.hrBankFilter = 'all';
+        app.renderHomeroomWorkspace();
+        const assignedRow = rowFor(T(1));
+        check(assignedRow && assignedRow.querySelector('.hr-roster-tag').textContent.includes('זיקית') &&
+          assignedRow.querySelector('.hr-roster-tag').textContent.includes('שויך ידנית'),
+          'A resolved manually assigned row uses the class name and a subtle manual marker');
+
+        const beforeRawAssignment = Config.detectRosterMismatches().find(m => m.tz === T(2));
+        check(!!beforeRawAssignment, 'The second trainee still has a source mismatch');
+        check(Config.setClassReview('יא1', true).ok, 'Manual class review flag is set');
+        const addDocumentListener = document.addEventListener;
+        let dropHandler = null;
+        document.addEventListener = (type, listener) => { if (type === 'drop') dropHandler = listener; };
+        try { RulesView.bindRulesEvents.call(app); } finally { document.addEventListener = addDocumentListener; }
+        const dropTarget = document.createElement('div');
+        dropTarget.dataset.dropClass = 'יא1';
+        app._hrDragTzs = [T(2)];
+        app._hrDragFromBank = true;
+        check(!!dropHandler, 'The class-drop handler is registered');
+        if (dropHandler) dropHandler({ target: dropTarget, preventDefault() {}, dataTransfer: null });
+        check(app._hrDragTzs === null && !app._hrDragFromBank,
+          'The drop handler consumes the assignment even when the target matches the roster class');
+        const acknowledgedModel = RulesView.hrBankModel.call(app);
+        check(!acknowledgedModel.byTz.get(T(2)).pending && acknowledgedModel.counts.pending === 0 &&
+          Config.data.rosterMismatchDismissed[T(2)] === beforeRawAssignment.signature,
+          'Same-as-roster assignment acknowledges the current mismatch signature and leaves the pending queue');
+        app.state.hrBankFilter = 'pending';
+        app.renderHomeroomWorkspace();
+        let classCard = document.querySelector('#hrLanesHost .hr-pebble[data-class="יא1"]');
+        check(classCard && classCard.textContent.includes('לתיקון') && Config.isClassReview('יא1'),
+          'Acknowledging a mismatch does not erase the independent manual class-review flag');
+        check(Config.setClassReview('יא1', false).ok, 'Manual class review flag is cleared');
+        app.renderHomeroomWorkspace();
+        classCard = document.querySelector('#hrLanesHost .hr-pebble[data-class="יא1"]');
+        check(classCard && classCard.textContent.includes('תקין'), 'The class becomes clean once no mismatch or manual review remains');
+
+        parsed.groups = { type: 'groups', rows: groupRowsFor(2, 3), warnings: [] };
+        check(await app.importDataset('groupsData', { name: 'changed-groups.xlsx' }), 'Changed group placement imports');
+        Store.refresh();
+        app.renderHomeroomWorkspace();
+        check(RulesView.hrBankModel.call(app).byTz.get(T(2)).pending,
+          'A changed source signature resurfaces in the pending queue');
+        check(RulesView.hrApplyBatchAssign.call(app, [T(2)], 'יא4'), 'Manual placement against the changed source succeeds');
+        check(!RulesView.hrBankModel.call(app).byTz.get(T(2)).pending,
+          'Manual placement acknowledges the latest source signature');
+        check(Config.removeRosterOverride(T(2)).ok, 'Removing the manual placement succeeds');
+        Store.refresh();
+        app.renderHomeroomWorkspace();
+        check(!Object.prototype.hasOwnProperty.call(Config.data.rosterMismatchDismissed, T(2)) &&
+          RulesView.hrBankModel.call(app).byTz.get(T(2)).pending,
+          'Removing an override clears its dismissal and restores the outstanding mismatch');
+        let reopenedClass = document.querySelector('#hrLanesHost .hr-pebble[data-class="יא1"]');
+        check(reopenedClass && reopenedClass.textContent.includes('לתיקון'),
+          'An unresolved mismatch re-adds the class repair status');
+        const directMismatch = Config.detectRosterMismatches().find(m => m.tz === T(2));
+        check(Config.setRosterOverride(T(2), { grade: 'יא', homeroom: 'יא1' }).ok,
+          'Single-student assignment to its existing roster class succeeds');
+        check(!RulesView.hrBankModel.call(app).byTz.get(T(2)).pending &&
+          Config.data.rosterMismatchDismissed[T(2)] === directMismatch.signature,
+          'Single-student assignment also acknowledges a remaining source mismatch');
+        check(Config.removeRosterOverride(T(2)).ok, 'Removing the single-student placement succeeds');
+        app.renderHomeroomWorkspace();
+        reopenedClass = document.querySelector('#hrLanesHost .hr-pebble[data-class="יא1"]');
+        check(RulesView.hrBankModel.call(app).byTz.get(T(2)).pending &&
+          reopenedClass && reopenedClass.textContent.includes('לתיקון'),
+          'Removing the single-student placement restores the mismatch and class repair status');
+      });
+
       await part('Homeroom names come only from Mashov while legacy special-ed choices survive', async () => {
         resetConfig();
         world({ roster: [
