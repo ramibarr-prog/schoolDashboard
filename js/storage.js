@@ -427,6 +427,9 @@ class FirebaseTransport {
       if (target.classKey !== decision.targetClass || target.classKey === homeroomId ||
           !Util.GRADE_KEYS.includes(target.gradeKey)) throw new Error('כיתת היעד אינה תקינה');
     }
+    if (payload.expectedTransferTarget !== undefined &&
+        (decision?.action !== null || !decision.studentId || typeof payload.expectedTransferTarget !== 'string'))
+      throw new Error('פרטי ביטול השיוך אינם תקינים');
     return this.db.runTransaction(async tx => {
       const ref = this.ref('homeroomSignoffs', homeroomId);
       const [doc, meta] = await Promise.all([tx.get(ref), tx.get(this.ref('snapshots', 'meta'))]);
@@ -439,6 +442,10 @@ class FirebaseTransport {
         throw new Error('שיוכי המצבת השתנו. יש לבדוק את הכיתה מחדש');
       if (payload.expectedDecisionRev !== undefined && payload.expectedDecisionRev !== (old.decisionRev || 0))
         throw new Error('החלטות המחנכים בכיתה השתנו. יש לבדוק את הכיתה מחדש');
+      if (payload.expectedTransferTarget !== undefined &&
+          (old.decisions?.[decision.studentId]?.action !== 'transfer' ||
+           old.decisions[decision.studentId].targetClass !== payload.expectedTransferTarget))
+        throw new Error('השיוך השתנה או בוטל. יש לבדוק את הכיתה מחדש');
       if (decision?.action && !this.rosterData?.data?.some(row =>
         Util.normId(row.tz) === decision.studentId && row.homeroom === homeroomId))
         throw new Error('החניך אינו בכיתה זו במצבת המשו״ב הנוכחית');
@@ -446,6 +453,7 @@ class FirebaseTransport {
         updatedByName: displayName || (old.updatedBy === email ? old.updatedByName || '' : '') };
       delete next.expectedRev;
       delete next.expectedDecisionRev;
+      delete next.expectedTransferTarget;
       delete next.decision;
       delete next.removePendingStudentId;
       if (decision) {

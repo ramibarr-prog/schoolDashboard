@@ -23,17 +23,19 @@
   }
   function model() {
     const audit = { ...CloudSync.homeroomAudit, signoffs: currentSignoffs() }, rows = rawRows();
+    const openDecisions = Object.fromEntries(Object.entries(audit.signoffs).map(([cls, signoff]) =>
+      [cls, HomeroomAudit.decisionsOpen(cls, signoff.decisions || {}, rows)]));
     const classes = [...new Set([...rows.map(row => row.homeroom),
       ...Object.keys(Config.data.ghostClasses || {}).filter(cls => !Config.data.ghostClasses[cls].dormant),
       ...Object.keys(audit.signoffs).filter(cls =>
         HomeroomAudit.pendingOpen(audit.signoffs[cls].pendingStudents || [], rows).length ||
-        Object.keys(HomeroomAudit.decisionsOpen(cls, audit.signoffs[cls].decisions || {}, rows)).length)])]
+        Object.keys(openDecisions[cls]).length)])]
       .filter(cls => Util.GRADE_KEYS.includes(Util.parseClass('', cls).gradeKey))
       .sort((a, b) => Util.ord(Util.parseClass('', a).gradeKey) - Util.ord(Util.parseClass('', b).gradeKey) ||
         Number(Util.parseClass('', a).num) - Number(Util.parseClass('', b).num));
     const approved = cls => audit.signoffs[cls]?.status === 'approved' && !!audit.snapshotId &&
       audit.signoffs[cls].snapshotId === audit.snapshotId;
-    return { audit, rows, classes, approved,
+    return { audit, rows, classes, approved, openDecisions,
       gaps: HomeroomAudit.report(rows, audit.signoffs, CloudSync._teamNames) };
   }
   function canWrite(m) {
@@ -109,18 +111,27 @@
   function rosterCandidates(m) {
     const counts = new Map();
     m.rows.forEach(row => counts.set(row.tz, (counts.get(row.tz) || 0) + 1));
-    return m.rows.filter(row => row.homeroom !== state.cls && m.classes.includes(row.homeroom) &&
-      Util.normId(row.tz) === row.tz && /^[A-Z0-9]+$/.test(row.tz) && counts.get(row.tz) === 1 &&
-      m.audit.signoffs[row.homeroom]?.decisions?.[row.tz]?.targetClass !== state.cls);
+    return m.rows.filter(row => {
+      const decision = m.openDecisions[row.homeroom]?.[row.tz];
+      return m.classes.includes(row.homeroom) && Util.normId(row.tz) === row.tz &&
+        /^[A-Z0-9]+$/.test(row.tz) && counts.get(row.tz) === 1 &&
+        (row.homeroom !== state.cls || decision) &&
+        !(decision?.action === 'transfer' && decision.targetClass === state.cls);
+    });
+  }
+  function decisionHint(decision) {
+    if (!decision) return '';
+    if (decision.action === 'transfer') return `דווח: עבר ל${fullLabel(decision.targetClass, ' — ')}`;
+    return decision.action === 'left_school' ? 'דווח: עזב בית ספר' : 'דווח: לא אצלי';
   }
   function updateRosterOptions(root, open = true) {
     const input = root.querySelector('#ha-roster-search'), list = root.querySelector('#ha-roster-list');
     if (!input || !list) return;
-    const query = Util.norm(input.value).toLowerCase();
-    const rows = query ? rosterCandidates(model()).filter(row =>
+    const query = Util.norm(input.value).toLowerCase(), m = model();
+    const rows = query ? rosterCandidates(m).filter(row =>
       Util.norm(`${HomeroomAudit.name(row)} ${row.tz}`).toLowerCase().includes(query)) : [];
     list.innerHTML = rows.map((row, i) => `<div id="ha-roster-option-${i}" role="option" aria-selected="false"
-      data-ha-action="roster-option" data-tz="${E(row.tz)}">${E(HomeroomAudit.name(row))} · ${E(fullLabel(row.homeroom, ' — '))} · ${E(row.tz)}</div>`).join('');
+      data-ha-action="roster-option" data-tz="${E(row.tz)}">${E(HomeroomAudit.name(row))} · ${E(fullLabel(row.homeroom, ' — '))}${m.openDecisions[row.homeroom]?.[row.tz] ? ` · <span class="ha-muted">${E(decisionHint(m.openDecisions[row.homeroom][row.tz]))}</span>` : ''} · ${E(row.tz)}</div>`).join('');
     list.hidden = !open || !rows.length;
     input.setAttribute('aria-expanded', String(!list.hidden));
     input.removeAttribute('aria-activedescendant');
@@ -301,6 +312,18 @@
           snapshotId: m.audit.snapshotId, expectedRev: m.audit.rev, removePendingStudentId: id
         }));
       }
+      if (action === 'undo-incoming') {
+        const cls = el.dataset.source, studentId = el.dataset.tz, targetClass = state.cls;
+        const decision = m.openDecisions[cls]?.[studentId];
+        if (decision?.action !== 'transfer' || decision.targetClass !== targetClass) {
+          state.error = 'השיוך השתנה או בוטל. יש לבדוק את הכיתה מחדש';
+          return render(state.app);
+        }
+        return perform(() => saveSignoff(cls, {
+          snapshotId: m.audit.snapshotId, expectedRev: m.audit.rev, expectedTransferTarget: targetClass,
+          decision: { studentId, action: null }
+        }));
+      }
       const decisions = { inquiry: 'unassigned_inquiry', left: 'left_school', undo: null };
       if (Object.prototype.hasOwnProperty.call(decisions, action))
         return saveDecision(el.dataset.tz, decisions[action]);
@@ -323,7 +346,8 @@
         const targetClass = state.cls, note = String(state.rosterDraft.note || '').trim();
         return perform(async () => {
           await saveSignoff(row.homeroom, { snapshotId, expectedRev,
-            decision: { studentId: row.tz, action: 'transfer', targetClass, note } });
+            decision: row.homeroom === targetClass ? { studentId: row.tz, action: null } :
+              { studentId: row.tz, action: 'transfer', targetClass, note } });
           state.rosterDraft = {};
         });
       }
@@ -372,12 +396,29 @@
     const stripScroll = root.querySelector('.ha-class-strip')?.scrollLeft || 0;
     const exceptionsOpen = !classChanged && (root.querySelector('#ha-exceptions')?.open || false);
     const selected = m.rows.filter(row => row.homeroom === state.cls);
-    const decisions = HomeroomAudit.decisionsOpen(state.cls, m.audit.signoffs[state.cls]?.decisions || {}, m.rows);
+    const decisions = m.openDecisions[state.cls] || {};
     const active = selected.filter(row => !decisions[row.tz]);
     const exceptions = Object.entries(decisions).map(([id, decision]) => ({
       ...(m.rows.find(row => row.tz === id) || { tz: id, name: 'חניך שאינו במצבת הנוכחית' }), decision
     }));
     const pending = HomeroomAudit.pendingOpen(m.audit.signoffs[state.cls]?.pendingStudents || [], m.rows);
+    const byId = new Map(m.rows.map(row => [Util.normId(row.tz), row]));
+    const incoming = Object.entries(m.openDecisions).flatMap(([source, decisions]) =>
+      Object.entries(decisions).filter(([, decision]) => decision.action === 'transfer' && decision.targetClass === state.cls)
+        .map(([id, decision]) => ({ id, source, decision, row: byId.get(id) })));
+    const arrivals = [
+      ...incoming.map(({ id, source, decision, row }) => ({
+        name: row ? HomeroomAudit.name(row) : id, origin: `עובר מ־${Config.getHomeroomDisplayName(source)}`,
+        note: decision.note, reporter: HomeroomAudit.reporterName(decision.updatedBy, decision.updatedByName, CloudSync._teamNames || {}),
+        action: 'undo-incoming', id, source
+      })),
+      ...pending.map(student => ({
+        name: student.name, origin: 'טרם נקלט במשו״ב', note: student.note,
+        reporter: HomeroomAudit.reporterName(student.reportedBy || student.addedBy || m.audit.signoffs[state.cls]?.updatedBy,
+          student.addedByName || student.reportedByName, CloudSync._teamNames || {}),
+        action: 'undo-pending', id: student.id
+      }))
+    ];
     const decisionCount = exceptions.length + pending.length;
     const truthRows = [
       ...active.map(row => ({ name: HomeroomAudit.name(row), status: 'מאושר בכיתה', matched: true })),
@@ -431,6 +472,16 @@
           <button type="button" class="ha-btn" data-ha-action="truth" aria-pressed="${state.truth}">רשימת אמת</button>
           <button type="button" class="ha-btn" data-ha-action="work" aria-pressed="${!state.truth}">עריכת החלטות / עבודה</button>
         </nav>
+        ${arrivals.length ? `<section class="ha-arrivals" aria-labelledby="ha-arrivals-title">
+          <h4 id="ha-arrivals-title">מצטרפים לכיתה זו (${arrivals.length})</h4>
+          <ul>${arrivals.map(item => `<li><strong>${E(item.name)}</strong>
+            <span class="ha-status">${E(item.origin)}</span>
+            ${item.note ? `<span class="ha-muted">${E(item.note)}</span>` : ''}
+            ${item.reporter ? `<span class="ha-muted">דווח על ידי ${E(item.reporter)}</span>` : ''}
+            <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="${item.action}"
+              ${item.source ? `data-source="${E(item.source)}" data-tz="${E(item.id)}"` : `data-pending-id="${E(item.id)}"`} ${disabled}>בטל שיוך</button>
+          </li>`).join('')}</ul>
+        </section>` : ''}
         ${state.truth ? `<section aria-labelledby="ha-truth-title">
           <div class="ha-actions"><button type="button" class="ha-btn ha-btn-secondary" data-ha-action="truth-sheets" ${canExportTruth ? '' : 'disabled'}>${state.truthExporting ? 'מכין גיליון...' : 'ייצא לגוגל שיטס'}</button></div>
           ${state.truthSheetUrl ? `<div class="ha-export-success" role="status">הגיליון נוצר בהצלחה · <a href="${E(state.truthSheetUrl)}" target="_blank" rel="noopener noreferrer">פתח גיליון</a></div>` : ''}

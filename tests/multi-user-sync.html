@@ -686,6 +686,135 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         Object.assign(CloudSync, savedCloud); Config.getRosterEntry = savedRoster;
       }
     });
+    await run('Incoming transfers are visible in both classes and can be reassigned or safely cancelled', async () => {
+      const savedCloud = Object.fromEntries(['homeroomAudit', '_ready', '_engine', 'configured', 'identity',
+        'currentUserDisplayName', 'saveHomeroomSignoff'].map(key => [key, CloudSync[key]]));
+      const savedRoster = Config.getRosterEntry;
+      const rows = [
+        { tz: '000000101', name: 'Moved Student', homeroom: 'י1', className: 'קואלה' },
+        { tz: '000000102', name: 'Inquiry Student', homeroom: 'י1', className: 'קואלה' },
+        { tz: '000000103', name: 'Left Student', homeroom: 'י1', className: 'קואלה' },
+        { tz: '000000104', name: 'Present Student', homeroom: 'י1', className: 'קואלה' },
+        { tz: '000000105', name: 'Destination Student', homeroom: 'י2', className: 'זיקית' },
+        { tz: '000000106', name: 'Third Student', homeroom: 'י3', className: 'נמר' }
+      ];
+      const root = document.createElement('div'); root.id = 'homeroom-audit-root'; document.body.appendChild(root);
+      const store = new FakeFirebaseStore(), transport = new FirebaseTransport(store.adapter());
+      const flush = async () => { for (let i = 0; i < 16; i++) await Promise.resolve(); };
+      try {
+        await transport.writeStream({ app: 'schoolDashboard', rosterData: { data: rows },
+          rosterOverrides: { '000000101': { homeroom: 'י3', note: 'management' } } }, 0, 'admin@example.test');
+        const snapshotId = store.docs.get('snapshots/meta').rosterSnapshotId;
+        const write = (cls, payload) => transport.updateSignoff(cls, { snapshotId, expectedRev: 1, ...payload },
+          'teacher@example.test', 'מחנכת');
+        await write('י1', { decision: { studentId: '000000101', action: 'transfer', targetClass: 'י3', note: 'הערה' } });
+        await write('י1', { decision: { studentId: '000000102', action: 'unassigned_inquiry' } });
+        const source = await write('י1', { decision: { studentId: '000000103', action: 'left_school' } });
+        const dest = await write('י2', { pendingStudent: { id: 'legacy', name: 'Pending Student', note: 'ממתין' } });
+        const override = clone(store.docs.get('overrides/000000101'));
+        Config.getRosterEntry = () => ({ data: rows });
+        CloudSync._ready = true; CloudSync._engine = { main: { rev: 1, dirty: false } };
+        CloudSync.configured = () => true; CloudSync.identity = () => ({ email: 'teacher@example.test' });
+        CloudSync.currentUserDisplayName = () => 'מחנכת';
+        CloudSync.homeroomAudit = { ready: true, rev: 1, snapshotId, signoffs: { 'י1': source, 'י2': dest } };
+        let deferListener = false, delayed;
+        CloudSync.saveHomeroomSignoff = async (cls, payload) => {
+          const next = await write(cls, payload);
+          if (deferListener) delayed = { cls, next };
+          else CloudSync.homeroomAudit.signoffs[cls] = next;
+          return next;
+        };
+        const app = { state: { tab: 'groups', groupsViewMode: 'audit' }, requireEdit: () => true, toast: () => {} };
+        const openClass = cls => root.querySelector(`[data-ha-action="class"][data-cls="${cls}"]`).click();
+        const search = text => {
+          const input = root.querySelector('#ha-roster-search');
+          input.value = text; input.dispatchEvent(new Event('input', { bubbles: true }));
+          return [...root.querySelectorAll('#ha-roster-list [role="option"]')];
+        };
+        const assign = async id => {
+          const option = search(id).find(el => el.dataset.tz === id);
+          assert(option, 'Expected search candidate missing: ' + id);
+          option.click();
+          root.querySelector('#ha-roster-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+          await flush();
+        };
+        HomeroomAuditView.render(app);
+        openClass('י1');
+        assert(root.querySelector('#ha-exceptions').textContent.includes('Moved Student') &&
+          root.querySelector('#ha-exceptions').textContent.includes('נמר'),
+          'Source class did not show the outgoing decision');
+        assert(search('000000104').length === 0 && search('000000101')[0]?.textContent.includes('דווח: עבר ל'),
+          'Search did not exclude present students or show the prior transfer');
+        openClass('י3');
+        assert(root.querySelector('.ha-arrivals').textContent.includes('Moved Student') &&
+          root.querySelector('.ha-arrivals').textContent.includes('קואלה') &&
+          root.querySelector('.ha-arrivals').textContent.includes('הערה') &&
+          root.querySelector('.ha-arrivals').textContent.includes('מחנכת'),
+          'Destination did not show the incoming transfer and its details');
+        assert(search('000000101').length === 0, 'Already incoming student appeared as a candidate');
+        openClass('י2');
+        assert(root.querySelector('.ha-arrivals').textContent.includes('Pending Student') &&
+          root.querySelector('.ha-arrivals').textContent.includes('טרם נקלט'), 'Pending arrival missing');
+        assert(search('000000101')[0]?.textContent.includes('נמר') &&
+          search('000000102')[0]?.textContent.includes('דווח: לא אצלי') &&
+          search('000000103')[0]?.textContent.includes('דווח: עזב בית ספר'),
+          'Reported students or their prior decision hints are missing from search');
+        await assign('000000101');
+        assert(root.querySelector('.ha-arrivals').textContent.includes('Moved Student') &&
+          store.docs.get('homeroomSignoffs/י1').decisions['000000101'].targetClass === 'י2',
+          'Reassignment did not update the canonical source or incoming block');
+        root.querySelector('[data-ha-action="truth"]').click();
+        assert(root.querySelector('.ha-arrivals').textContent.includes('Moved Student'),
+          'Incoming block is not visible in truth view');
+        openClass('י3');
+        assert(!root.querySelector('.ha-arrivals')?.textContent.includes('Moved Student'),
+          'Old destination still shows reassigned student');
+        assert(HomeroomAudit.report(rows, HomeroomAuditView.currentSignoffs()).filter(row => row[2] === '000000101').length === 1,
+          'Reassignment produced duplicate secretary rows');
+        openClass('י2');
+        await assign('000000102');
+        assert(store.docs.get('homeroomSignoffs/י1').decisions['000000102'].targetClass === 'י2',
+          'Inquiry could not be replaced by a transfer');
+        await assign('000000103');
+        assert(store.docs.get('homeroomSignoffs/י1').decisions['000000103'].targetClass === 'י2',
+          'Left-school decision could not be replaced by a transfer');
+        openClass('י1');
+        for (const id of ['000000101', '000000102', '000000103']) await assign(id);
+        assert(['000000101', '000000102', '000000103'].every(id =>
+          !store.docs.get('homeroomSignoffs/י1').decisions[id]) &&
+          root.querySelectorAll('.ha-roster-table [data-ha-action="inquiry"]').length === 4,
+          'Returning students to their source class did not remove outgoing decisions');
+        openClass('י2'); await assign('000000101');
+        const stale = root.querySelector('.ha-arrivals [data-ha-action="undo-incoming"][data-tz="000000101"]');
+        await write('י1', { decision: { studentId: '000000101', action: 'transfer', targetClass: 'י3' } });
+        stale.click(); await flush();
+        assert(store.docs.get('homeroomSignoffs/י1').decisions['000000101'].targetClass === 'י3' &&
+          root.querySelector('.ha-notice').textContent.includes('השיוך השתנה'),
+          'Stale cancellation erased a newer transfer or hid the error');
+        CloudSync.homeroomAudit.signoffs['י1'] = store.docs.get('homeroomSignoffs/י1');
+        HomeroomAuditView.render(app); await assign('000000101');
+        deferListener = true;
+        root.querySelector('.ha-arrivals [data-ha-action="undo-incoming"][data-tz="000000101"]').click(); await flush();
+        assert(!store.docs.get('homeroomSignoffs/י1').decisions['000000101'] &&
+          !root.querySelector('.ha-arrivals').textContent.includes('Moved Student') &&
+          CloudSync.homeroomAudit.signoffs['י1'].decisions['000000101'].targetClass === 'י2' &&
+          !HomeroomAudit.report(rows, HomeroomAuditView.currentSignoffs()).some(row => row[2] === '000000101'),
+          'Cancelling an incoming transfer did not remove the source decision and report row');
+        openClass('י1');
+        assert(root.querySelector('.ha-roster-table [data-tz="000000101"]'),
+          'Source roster did not update immediately before the listener');
+        CloudSync.homeroomAudit.signoffs[delayed.cls] = delayed.next; deferListener = false;
+        openClass('י2');
+        root.querySelector('.ha-arrivals [data-pending-id="legacy"]').click(); await flush();
+        assert(!root.querySelector('.ha-arrivals') && !store.docs.get('homeroomSignoffs/י2').pendingStudents.length,
+          'Cancelling a pending arrival did not remove the block');
+        same(store.docs.get('overrides/000000101'), override, 'Audit operations modified management overrides');
+        assert(!store.docs.get('homeroomSignoffs/י2').decisions, 'Incoming decision was duplicated in destination');
+      } finally {
+        window.dispatchEvent(new Event('sd:cloud-signedout')); root.remove();
+        Object.assign(CloudSync, savedCloud); Config.getRosterEntry = savedRoster;
+      }
+    });
     await run('Homeroom truth view distinguishes open reports from current Mashov matches', async () => {
       const savedCloud = Object.fromEntries(['homeroomAudit', '_ready', '_engine', 'configured'].map(key => [key, CloudSync[key]]));
       const savedRoster = Config.getRosterEntry;
@@ -711,6 +840,7 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         } };
         const app = { state: { tab: 'groups', groupsViewMode: 'audit' }, requireEdit: () => true, toast: () => {} };
         HomeroomAuditView.render(app);
+        root.querySelector('[data-ha-action="class"][data-cls="י1"]').click();
         root.querySelector('[data-ha-action="truth"]').click();
         assert(!root.querySelector('.ha-truth-summary') &&
           !root.querySelector('.ha-class-panel').textContent.includes('הספירה בפועל'),
