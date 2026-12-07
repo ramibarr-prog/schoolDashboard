@@ -2,7 +2,7 @@
   'use strict';
   const E = Util.esc;
   const headers = ['סוג פער', 'שם מלא', 'ת״ז', 'כיתה במשו״ב', 'כיתה בפועל', 'הערה', 'דווח על ידי'];
-  const state = { cls: '', renderedClass: '', truth: false, wasApproved: false, report: false, busy: false, truthExporting: false, error: '', drafts: {}, savedSignoffs: {}, app: null, sheetUrl: '', truthSheetUrl: '', move: null, nextNameClass: '' };
+  const state = { cls: '', renderedClass: '', truth: false, wasApproved: false, report: false, busy: false, truthExporting: false, error: '', pendingOpen: false, pendingDraft: {}, rosterDraft: {}, savedSignoffs: {}, app: null, sheetUrl: '', truthSheetUrl: '', move: null, nextNameClass: '' };
   const label = cls => {
     const parsed = Util.parseClass('', cls);
     return `${Util.gl(parsed.gradeKey)}${parsed.num}`;
@@ -106,6 +106,35 @@
     }
     return saveDecision(tz, 'transfer', cls);
   }
+  function rosterCandidates(m) {
+    const counts = new Map();
+    m.rows.forEach(row => counts.set(row.tz, (counts.get(row.tz) || 0) + 1));
+    return m.rows.filter(row => row.homeroom !== state.cls && m.classes.includes(row.homeroom) &&
+      Util.normId(row.tz) === row.tz && /^[A-Z0-9]+$/.test(row.tz) && counts.get(row.tz) === 1 &&
+      m.audit.signoffs[row.homeroom]?.decisions?.[row.tz]?.targetClass !== state.cls);
+  }
+  function updateRosterOptions(root, open = true) {
+    const input = root.querySelector('#ha-roster-search'), list = root.querySelector('#ha-roster-list');
+    if (!input || !list) return;
+    const query = Util.norm(input.value).toLowerCase();
+    const rows = query ? rosterCandidates(model()).filter(row =>
+      Util.norm(`${HomeroomAudit.name(row)} ${row.tz}`).toLowerCase().includes(query)) : [];
+    list.innerHTML = rows.map((row, i) => `<div id="ha-roster-option-${i}" role="option" aria-selected="false"
+      data-ha-action="roster-option" data-tz="${E(row.tz)}">${E(HomeroomAudit.name(row))} · ${E(fullLabel(row.homeroom, ' — '))} · ${E(row.tz)}</div>`).join('');
+    list.hidden = !open || !rows.length;
+    input.setAttribute('aria-expanded', String(!list.hidden));
+    input.removeAttribute('aria-activedescendant');
+  }
+  function selectRosterOption(root, id) {
+    const row = rosterCandidates(model()).find(candidate => candidate.tz === id);
+    if (!row) return;
+    state.rosterDraft.id = id;
+    state.rosterDraft.query = `${HomeroomAudit.name(row)} · ${fullLabel(row.homeroom, ' — ')} · ${row.tz}`;
+    const input = root.querySelector('#ha-roster-search');
+    input.value = state.rosterDraft.query;
+    updateRosterOptions(root, false);
+    input.focus();
+  }
   function saveDecision(studentId, action, targetClass = '') {
     const m = model(), cls = state.cls;
     return perform(() => saveSignoff(cls, {
@@ -139,11 +168,36 @@
     root.addEventListener('input', event => {
       const field = event.target.dataset.haField;
       if (field) {
-        if (!state.drafts[state.cls]) state.drafts[state.cls] = {};
-        state.drafts[state.cls][field] = event.target.value;
+        const draft = event.target.closest('#ha-pending-form') ? state.pendingDraft : state.rosterDraft;
+        draft[field] = event.target.value;
+        if (field === 'query') {
+          draft.id = '';
+          updateRosterOptions(root);
+        }
       }
     });
+    root.addEventListener('change', event => {
+      if (event.target.id === 'ha-pending-class') state.pendingDraft.cls = event.target.value;
+    });
     root.addEventListener('keydown', event => {
+      if (event.target.id === 'ha-roster-search') {
+        const list = root.querySelector('#ha-roster-list');
+        if (event.key === 'Escape') { updateRosterOptions(root, false); return; }
+        if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) return;
+        if (list.hidden && event.key !== 'Enter') updateRosterOptions(root);
+        const options = [...list.querySelectorAll('[role="option"]')];
+        if (list.hidden || !options.length) return;
+        const active = options.findIndex(option => option.getAttribute('aria-selected') === 'true');
+        if (event.key === 'Enter' && active < 0) return;
+        event.preventDefault();
+        if (event.key === 'Enter') return selectRosterOption(root, options[active].dataset.tz);
+        const next = active < 0 ? (event.key === 'ArrowUp' ? options.length - 1 : 0) :
+          (active + (event.key === 'ArrowUp' ? -1 : 1) + options.length) % options.length;
+        options.forEach((option, i) => option.setAttribute('aria-selected', String(i === next)));
+        event.target.setAttribute('aria-activedescendant', options[next].id);
+        options[next].scrollIntoView?.({ block: 'nearest' });
+        return;
+      }
       const trigger = event.target.closest('.ha-move-trigger');
       if (!trigger || trigger.disabled) return;
       const open = state.move?.tz === trigger.dataset.tz;
@@ -161,13 +215,20 @@
       const el = event.target.closest('[data-ha-action]');
       if (!el || el.disabled) return;
       const action = el.dataset.haAction, m = model();
+      if (action === 'roster-option') return selectRosterOption(root, el.dataset.tz);
       if (action === 'move-target') return selectMove(el.dataset.tz, el.dataset.class);
       if (action === 'move-menu') {
         if (state.move?.tz === el.dataset.tz) return closeMoveMenu();
         return showMoveMenu(el);
       }
-      if (action === 'class') { state.cls = el.dataset.cls; state.report = false; state.error = ''; return render(state.app); }
+      if (action === 'class') { state.cls = el.dataset.cls; state.rosterDraft = {}; state.report = false; state.error = ''; return render(state.app); }
       if (action === 'report') { state.report = !state.report; return render(state.app); }
+      if (action === 'pending-toggle') {
+        state.pendingOpen = !state.pendingOpen;
+        if (state.pendingOpen && !state.pendingDraft.name && !state.pendingDraft.tz && !state.pendingDraft.note)
+          state.pendingDraft.cls = state.cls;
+        return render(state.app);
+      }
       if (action === 'truth' || action === 'work') {
         state.truth = action === 'truth';
         render(state.app);
@@ -245,14 +306,31 @@
         return saveDecision(el.dataset.tz, decisions[action]);
     });
     root.addEventListener('submit', event => {
-      if (event.target.id !== 'ha-pending-form') return;
+      if (!['ha-pending-form', 'ha-roster-form'].includes(event.target.id)) return;
       event.preventDefault();
-      if (!canWrite(model())) return;
-      const cls = state.cls, draft = state.drafts[cls] || {}, name = String(draft.name || '').trim();
-      const snapshotId = CloudSync.homeroomAudit.snapshotId, expectedRev = CloudSync.homeroomAudit.rev;
+      const m = model();
+      if (!canWrite(m)) {
+        state.error = 'יש להשלים התחברות וסנכרון לפני שינוי מצבת';
+        return render(state.app);
+      }
+      const snapshotId = m.audit.snapshotId, expectedRev = m.audit.rev;
+      if (event.target.id === 'ha-roster-form') {
+        const row = rosterCandidates(m).find(candidate => candidate.tz === state.rosterDraft.id);
+        if (!row) {
+          state.error = 'יש לבחור חניך מתוך המצבת';
+          return render(state.app);
+        }
+        const targetClass = state.cls, note = String(state.rosterDraft.note || '').trim();
+        return perform(async () => {
+          await saveSignoff(row.homeroom, { snapshotId, expectedRev,
+            decision: { studentId: row.tz, action: 'transfer', targetClass, note } });
+          state.rosterDraft = {};
+        });
+      }
+      const draft = state.pendingDraft, cls = draft.cls, name = String(draft.name || '').trim();
       const tz = Util.normId(draft.tz || '');
-      if (!name || (draft.tz && !tz)) {
-        state.error = !name ? 'יש להזין שם מלא' : 'ת״ז אינה תקינה';
+      if (!m.classes.includes(cls) || !name || (draft.tz && !tz)) {
+        state.error = !m.classes.includes(cls) ? 'יש לבחור כיתה בפועל' : !name ? 'יש להזין שם מלא' : 'ת״ז אינה תקינה';
         return render(state.app);
       }
       perform(async () => {
@@ -261,15 +339,17 @@
           reportedBy: CloudSync.identity().email, addedByName: CloudSync.currentUserDisplayName(), reportedAt: Date.now()
         };
         await saveSignoff(cls, { snapshotId, expectedRev, pendingStudent: student });
-        delete state.drafts[cls];
+        state.pendingDraft = { cls };
         state.nextNameClass = cls;
       });
     });
     document.addEventListener('pointerdown', event => {
       if (state.move && !event.target.closest('.ha-move-trigger, #ha-move-listbox')) closeMoveMenu();
+      if (!event.target.closest('#ha-roster-form')) updateRosterOptions(root, false);
     });
     document.addEventListener('focusin', event => {
       if (state.move && !event.target.closest('.ha-move-trigger, #ha-move-listbox')) closeMoveMenu();
+      if (!event.target.closest('#ha-roster-form')) updateRosterOptions(root, false);
     });
     document.addEventListener('scroll', event => {
       if (state.move && !(event.target.closest && event.target.closest('#ha-move-listbox'))) closeMoveMenu();
@@ -306,9 +386,10 @@
           row.decision.action === 'left_school' ? 'עזב בית ספר' : 'לא אצלי — טעון בירור', matched: false })),
       ...pending.map(student => ({ name: student.name, status: 'חניך חסר', matched: false }))
     ];
-    const draft = state.drafts[state.cls] || {};
+    const draft = state.rosterDraft, pendingDraft = state.pendingDraft;
     const focused = root.contains(document.activeElement) ? document.activeElement : null;
     const focusField = focused?.dataset.haField;
+    const focusForm = focused?.closest('form')?.id;
     const focusMoveTz = focused?.classList.contains('ha-move-trigger') ? focused.dataset.tz : '';
     const selection = focusField ? [focused.selectionStart, focused.selectionEnd] : null;
     closeMoveMenu();
@@ -365,12 +446,15 @@
           data-ha-action="${approved ? 'unapprove' : 'approve'}" ${disabled}>${approved ? 'בטל אישור מצבת' : 'אישור מצבת הכיתה'}</button></div>
         <div class="ha-table-wrap"><table class="ha-roster-table"><thead><tr><th>שם מלא</th><th>פעולות מחנך</th></tr></thead>
         <tbody>${active.map(row => studentRow(row, m)).join('') || '<tr><td colspan="2">אין חניכים פעילים בכיתה</td></tr>'}</tbody></table></div>
-        <section class="ha-add" aria-labelledby="ha-add-title"><h4 id="ha-add-title">הוסף חניך חסר</h4>
-        <form id="ha-pending-form" class="ha-form">
-          <label>שם מלא<input data-ha-field="name" value="${E(draft.name || '')}" maxlength="150" required ${disabled}></label>
-          <label>ת״ז (אופציונלית)<input data-ha-field="tz" value="${E(draft.tz || '')}" maxlength="30" ${disabled}></label>
-          <label>הערה קצרה<input data-ha-field="note" value="${E(draft.note || '')}" maxlength="200" ${disabled}></label>
-          <button type="submit" class="ha-btn ha-btn-primary" ${disabled}>הוסף לכיתה</button>
+        <section class="ha-add" aria-labelledby="ha-add-title"><h4 id="ha-add-title">חניך מהמצבת שיושב בכיתה זו</h4>
+        <form id="ha-roster-form" class="ha-form">
+          <label class="ha-roster-picker">חיפוש במצבת
+            <input id="ha-roster-search" data-ha-field="query" value="${E(draft.query || '')}" placeholder="חיפוש לפי שם או ת״ז מתוך המצבת..."
+              role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ha-roster-list" autocomplete="off" ${disabled}>
+            <div id="ha-roster-list" class="ha-roster-list" role="listbox" aria-label="חניכים מהמצבת" hidden></div>
+          </label>
+          <label>הערה קצרה (אופציונלית)<input data-ha-field="note" value="${E(draft.note || '')}" maxlength="200" ${disabled}></label>
+          <button type="submit" class="ha-btn ha-btn-primary" ${disabled}>שייך לכיתה זו</button>
         </form></section>
         <details id="ha-exceptions" ${exceptionsOpen ? 'open' : ''}><summary>התקבלה החלטה (${decisionCount})</summary>
           <ul>${exceptions.map(row => `<li>${E(HomeroomAudit.name(row))}
@@ -381,20 +465,34 @@
             <span class="ha-status">חניך חסר — טרם נקלט במשו״ב</span> ${E(student.note || '')}
             <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="undo-pending" data-pending-id="${E(student.id)}" ${disabled}>ביטול החלטה</button></li>`).join('')}</ul>` : ''}
         </details>`}`}</div>
+      <section class="ha-pending-entry">
+        <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="pending-toggle" aria-expanded="${state.pendingOpen}" aria-controls="ha-pending-area">+ חניך שאינו במצבת</button>
+        <div id="ha-pending-area" ${state.pendingOpen ? '' : 'hidden'}>
+          <h4>חניך חדש שטרם נקלט במשו״ב</h4>
+          <form id="ha-pending-form" class="ha-form">
+            <label>כיתה בפועל<select id="ha-pending-class" required ${disabled}>
+              <option value="">בחירת כיתה</option>${m.classes.map(cls => `<option value="${E(cls)}" ${cls === pendingDraft.cls ? 'selected' : ''}>${E(fullLabel(cls, ' — '))}</option>`).join('')}
+            </select></label>
+            <label>שם מלא<input data-ha-field="name" value="${E(pendingDraft.name || '')}" maxlength="150" required ${disabled}></label>
+            <label>ת״ז (אופציונלית)<input data-ha-field="tz" value="${E(pendingDraft.tz || '')}" maxlength="30" ${disabled}></label>
+            <label>הערה קצרה<input data-ha-field="note" value="${E(pendingDraft.note || '')}" maxlength="200" ${disabled}></label>
+            <button type="submit" class="ha-btn ha-btn-secondary" ${disabled}>הוסף חניך</button>
+          </form>
+        </div>
+      </section>
       <div id="ha-move-listbox" class="ha-move-menu" role="listbox" aria-label="כיתת יעד" hidden></div>`;
     root.querySelector('.ha-class-panel').scrollTop = scroll;
     root.querySelector('.ha-class-strip').scrollLeft = stripScroll;
     if (state.nextNameClass && !state.busy) {
-      const cls = state.nextNameClass;
-      if (cls === state.cls && app.state.tab === 'groups' && !state.report) {
-        const field = root.querySelector('[data-ha-field="name"]');
+      if (state.pendingOpen && app.state.tab === 'groups') {
+        const field = root.querySelector('#ha-pending-form [data-ha-field="name"]');
         if (field && !field.disabled) {
           state.nextNameClass = '';
           field.focus({ preventScroll: true });
         }
       } else state.nextNameClass = '';
     } else if (focusField && !state.busy) {
-      const field = root.querySelector(`[data-ha-field="${focusField}"]`);
+      const field = root.querySelector(`#${focusForm} [data-ha-field="${focusField}"]`);
       if (field && !field.disabled) { field.focus({ preventScroll: true }); field.setSelectionRange(...selection); }
     } else if (focusMoveTz && !state.busy) {
       const trigger = moveTrigger(root, focusMoveTz);
@@ -407,7 +505,7 @@
   window.addEventListener('sd:roster-changed', () => { if (state.app) render(state.app); });
   window.addEventListener('sd:cloud-signedout', () => {
     closeMoveMenu();
-    state.drafts = {}; state.savedSignoffs = {}; state.nextNameClass = ''; state.sheetUrl = ''; state.truthSheetUrl = ''; state.error = '';
+    state.pendingDraft = {}; state.rosterDraft = {}; state.pendingOpen = false; state.savedSignoffs = {}; state.nextNameClass = ''; state.sheetUrl = ''; state.truthSheetUrl = ''; state.error = '';
     if (state.app) render(state.app);
   });
   window.HomeroomAuditView = { render, currentSignoffs };

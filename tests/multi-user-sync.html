@@ -416,7 +416,7 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           ['שכבה יב'], 'Empty grades should not have tabs');
       } finally { Config.getRosterEntry = savedRoster; CloudSync._sheetsRequest = savedRequest; }
     });
-    await run('Homeroom audit supports cancellation, canonical combo targets and continuous inline entry', async () => {
+    await run('Homeroom audit supports cancellation, canonical combo targets and pending entry', async () => {
       const savedCloud = Object.fromEntries(['homeroomAudit', '_ready', '_engine', 'configured', 'identity',
         'saveHomeroomSignoff', 'exportHomeroomAuditToSheet', 'exportTrueRosterToSheet'].map(key => [key, CloudSync[key]]));
       const savedConfig = { getRosterEntry: Config.getRosterEntry, getRosterAll: Config.getRosterAll };
@@ -482,7 +482,8 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         root.querySelector('[data-ha-action="unapprove"]').click(); await flush();
         assert(calls[0].cls === 'י1' && calls[0].payload.status === 'pending' &&
           root.querySelector('[data-ha-action="approve"]'), 'Cancel did not restore approval action');
-        assert(!root.querySelector('select') && !root.querySelector('#ha-add'), 'Native select or closed add accordion remains');
+        assert(root.querySelector('#ha-pending-area').hidden && root.querySelector('#ha-roster-form'),
+          'Missing global collapsed pending form or roster picker');
         root.querySelector('.ha-move-trigger').click();
         const option = root.querySelector('#ha-move-listbox [data-class="י2"]');
         assert(option && option.textContent.includes('מרחב י'), 'Combo omits full class name');
@@ -493,6 +494,7 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         assert(root.querySelector('#ha-exceptions [data-tz="000000123"]') &&
           !root.querySelector('.ha-roster-table [data-tz="000000123"]'),
           'Transfer decision disappeared instead of remaining under its raw class');
+        root.querySelector('[data-ha-action="pending-toggle"]').click();
         for (const name of ['Missing One', 'Missing Two']) {
           const input = root.querySelector('[data-ha-field="name"]');
           input.value = name; input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -568,7 +570,7 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           'Approving the class did not open the truth view');
         root.querySelector('[data-ha-action="work"]').click();
         HomeroomAuditView.render(app);
-        assert(root.querySelector('#ha-pending-form'), 'Rerender unexpectedly closed the chosen work view');
+        assert(root.querySelector('#ha-roster-form'), 'Rerender unexpectedly closed the chosen work view');
         CloudSync.saveHomeroomSignoff = async () => { throw new Error('save failed'); };
         const failedInput = root.querySelector('[data-ha-field="name"]');
         failedInput.value = 'Failed Student'; failedInput.dispatchEvent(new Event('input', { bubbles: true }));
@@ -581,7 +583,107 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         Object.assign(CloudSync, savedCloud);
         Object.assign(Config, savedConfig);
         window.XLSX = savedXlsx; URL.createObjectURL = createUrl; HTMLAnchorElement.prototype.click = anchorClick;
-        root.remove();
+        window.dispatchEvent(new Event('sd:cloud-signedout')); root.remove();
+      }
+    });
+    await run('Roster selection replaces source inquiry and screen-level pending entry saves selected class', async () => {
+      const savedCloud = Object.fromEntries(['homeroomAudit', '_ready', '_engine', 'configured', 'identity',
+        'currentUserDisplayName', 'saveHomeroomSignoff'].map(key => [key, CloudSync[key]]));
+      const savedRoster = Config.getRosterEntry;
+      const rows = [
+        { tz: '000000123', firstName: 'First', lastName: 'Student', homeroom: 'י1', className: 'קואלה' },
+        { tz: '000000456', firstName: 'Second', homeroom: 'י2', className: 'זיקית' },
+        { tz: '000000789', firstName: 'Third', homeroom: 'י3', className: 'נמר' }
+      ];
+      const root = document.createElement('div'); root.id = 'homeroom-audit-root'; document.body.appendChild(root);
+      const store = new FakeFirebaseStore(), transport = new FirebaseTransport(store.adapter());
+      const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
+      try {
+        await transport.writeStream({ app: 'schoolDashboard', rosterData: { data: rows }, rosterOverrides: {} }, 0, 'admin@example.test');
+        const snapshotId = store.docs.get('snapshots/meta').rosterSnapshotId;
+        const source = await transport.updateSignoff('י1', { snapshotId, decision: {
+          studentId: '000000123', action: 'unassigned_inquiry'
+        }, pendingStudent: { id: 'legacy', name: 'Legacy Missing' } }, 'admin@example.test');
+        Config.getRosterEntry = () => ({ data: rows });
+        CloudSync._ready = true; CloudSync._engine = { main: { rev: 1, dirty: false } };
+        CloudSync.configured = () => true;
+        CloudSync.identity = () => ({ email: 'admin@example.test' });
+        CloudSync.currentUserDisplayName = () => 'מורה';
+        CloudSync.homeroomAudit = { ready: true, rev: 1, snapshotId, signoffs: { 'י1': source } };
+        let writes = 0;
+        CloudSync.saveHomeroomSignoff = async (cls, payload) => {
+          writes++;
+          const next = await transport.updateSignoff(cls, payload, 'admin@example.test', 'מורה');
+          CloudSync.homeroomAudit.signoffs[cls] = next;
+          return next;
+        };
+        const app = { state: { tab: 'groups', groupsViewMode: 'audit' }, requireEdit: () => true, toast: () => {} };
+        HomeroomAuditView.render(app);
+        root.querySelector('[data-ha-action="class"][data-cls="י2"]').click();
+        const search = root.querySelector('#ha-roster-search');
+        search.value = 'First'; search.dispatchEvent(new Event('input', { bubbles: true }));
+        const option = root.querySelector('#ha-roster-list [role="option"]');
+        assert(option && option.textContent.includes('First Student') && option.textContent.includes('קואלה') &&
+          option.textContent.includes('000000123') && search.getAttribute('aria-expanded') === 'true',
+          'Roster search omitted name, source class or ID');
+        root.querySelector('#ha-roster-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await flush();
+        assert(writes === 0 && root.querySelector('.ha-notice').textContent.includes('לבחור'),
+          'Free text was accepted as a roster selection');
+        const searchAgain = root.querySelector('#ha-roster-search');
+        searchAgain.dispatchEvent(new Event('input', { bubbles: true }));
+        searchAgain.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+        searchAgain.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        searchAgain.value = 'First changed'; searchAgain.dispatchEvent(new Event('input', { bubbles: true }));
+        root.querySelector('#ha-roster-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await flush();
+        assert(writes === 0, 'Editing the selected text did not invalidate the selection');
+        const searchSelected = root.querySelector('#ha-roster-search');
+        searchSelected.value = 'First'; searchSelected.dispatchEvent(new Event('input', { bubbles: true }));
+        root.querySelector('#ha-roster-list [role="option"]').click();
+        const note = root.querySelector('#ha-roster-form [data-ha-field="note"]');
+        note.value = 'Verified'; note.dispatchEvent(new Event('input', { bubbles: true }));
+        root.querySelector('#ha-roster-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await flush();
+        const decision = store.docs.get('homeroomSignoffs/י1').decisions['000000123'];
+        assert(decision.action === 'transfer' && decision.targetClass === 'י2' && decision.note === 'Verified',
+          'Verified transfer was not stored in the source class');
+        root.querySelector('[data-ha-action="report"]').click();
+        const gaps = [...root.querySelectorAll('.ha-class-panel tbody tr')].map(tr => [...tr.cells].map(td => td.textContent));
+        assert(gaps.filter(row => row[2] === '000000123').length === 1 &&
+          gaps.some(row => row[0] === 'העברת כיתה' && row[1] === 'First Student' && row[2] === '000000123' &&
+            row[3].includes('קואלה') && row[4].includes('זיקית') && row[5] === 'Verified') &&
+          gaps.some(row => row[1] === 'Legacy Missing'), 'Report did not merge inquiry or retain legacy pending report');
+        root.querySelector('[data-ha-action="class"][data-cls="י3"]').click();
+        const secondSearch = root.querySelector('#ha-roster-search');
+        secondSearch.value = '000000123'; secondSearch.dispatchEvent(new Event('input', { bubbles: true }));
+        root.querySelector('#ha-roster-list [role="option"]').click();
+        root.querySelector('#ha-roster-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await flush();
+        assert(store.docs.get('homeroomSignoffs/י1').decisions['000000123'].targetClass === 'י3' &&
+          HomeroomAudit.report(rows, CloudSync.homeroomAudit.signoffs).filter(row => row[2] === '000000123').length === 1,
+          'A previous transfer was not replaced');
+        root.querySelector('[data-ha-action="class"][data-cls="י2"]').click();
+        root.querySelector('[data-ha-action="report"]').click();
+        assert(root.querySelector('#ha-pending-area').hidden, 'Secondary form was not initially closed');
+        root.querySelector('[data-ha-action="pending-toggle"]').click();
+        const select = root.querySelector('#ha-pending-class');
+        assert(select.value === 'י2', 'Pending form did not default to the open class');
+        select.value = 'י1'; select.dispatchEvent(new Event('change', { bubbles: true }));
+        const name = root.querySelector('#ha-pending-form [data-ha-field="name"]');
+        name.value = 'New Student'; name.dispatchEvent(new Event('input', { bubbles: true }));
+        root.querySelector('#ha-pending-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await flush();
+        assert(store.docs.get('homeroomSignoffs/י1').pendingStudents.some(student => student.name === 'New Student') &&
+          root.querySelector('.ha-class-panel').textContent.includes('New Student'),
+          'Pending student did not persist under the selected class or appear in the report');
+        root.querySelector('[data-ha-action="class"][data-cls="י1"]').click();
+        root.querySelector('#ha-exceptions [data-pending-id="legacy"]').click(); await flush();
+        assert(!store.docs.get('homeroomSignoffs/י1').pendingStudents.some(student => student.id === 'legacy'),
+          'Legacy pending report could not be removed');
+      } finally {
+        window.dispatchEvent(new Event('sd:cloud-signedout')); root.remove();
+        Object.assign(CloudSync, savedCloud); Config.getRosterEntry = savedRoster;
       }
     });
     await run('Homeroom truth view distinguishes open reports from current Mashov matches', async () => {
@@ -627,7 +729,7 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           root.querySelectorAll('.ha-truth-matched').length === 2,
           'Resolved reports did not reflect the latest raw roster');
         root.querySelector('[data-ha-action="class"][data-cls="י2"]').click();
-        assert(root.querySelector('#ha-pending-form'), 'Unapproved class should open in work view');
+        assert(root.querySelector('#ha-roster-form'), 'Unapproved class should open in work view');
         root.querySelector('[data-ha-action="truth"]').click();
         assert(root.querySelector('.ha-class-panel').textContent.includes('טרם אושרה'),
           'Unapproved truth view is not marked as provisional');

@@ -419,7 +419,8 @@ class FirebaseTransport {
     const decision = payload.decision;
     if (decision && (Util.normId(decision.studentId) !== decision.studentId ||
         !/^[A-Z0-9]+$/.test(decision.studentId) ||
-        ![null, 'transfer', 'unassigned_inquiry', 'left_school'].includes(decision.action)))
+        ![null, 'transfer', 'unassigned_inquiry', 'left_school'].includes(decision.action) ||
+        (decision.note !== undefined && (typeof decision.note !== 'string' || decision.note.length > 200))))
       throw new Error('החלטת המחנך אינה תקינה');
     if (decision?.action === 'transfer') {
       const target = Util.parseClass('', decision.targetClass);
@@ -452,6 +453,7 @@ class FirebaseTransport {
         if (decision.action === null) delete next.decisions[decision.studentId];
         else next.decisions[decision.studentId] = {
           action: decision.action, targetClass: decision.action === 'transfer' ? decision.targetClass : '',
+          ...(decision.note ? { note: decision.note.trim() } : {}),
           updatedAt: next.updatedAt, updatedBy: email,
           updatedByName: displayName || (old.decisions?.[decision.studentId]?.updatedBy === email ?
             old.decisions[decision.studentId].updatedByName || '' : '')
@@ -591,7 +593,7 @@ const HomeroomAudit = {
           decision.action === 'left_school' ? 'עזב בית ספר' : 'לא אצלי — טעון בירור';
         const actual = decision.action === 'transfer' ? this.reportClassLabel(decision.targetClass) :
           decision.action === 'left_school' ? 'עזב בית ספר' : 'לא ידוע — טעון בירור';
-        result.push([type, this.name(row), row.tz, this.reportClassLabel(row.homeroom), actual, '',
+        result.push([type, this.name(row), row.tz, this.reportClassLabel(row.homeroom), actual, decision.note || '',
           this.reporterName(decision.updatedBy, decision.updatedByName, names)]);
       });
       this.pendingOpen(signoff.pendingStudents || [], rows).forEach(student =>

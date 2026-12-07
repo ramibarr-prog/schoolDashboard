@@ -66,7 +66,14 @@
 .ha-add { margin-top: .9rem; padding: .8rem; border-radius: .9rem; background: #f4f7ef; }
 .ha-add h4 { font-size: .9rem; font-weight: 600; }
 .ha-form label { display: grid; flex: 1 1 9rem; min-width: 0; gap: .3rem; font-size: .8rem; }
-.ha-form input { min-width: 0; width: 100%; padding: .45rem .65rem; border: 1px solid #d5dfd4; border-radius: .7rem; background: #fff; }
+.ha-form input, .ha-form select { min-width: 0; width: 100%; padding: .45rem .65rem; border: 1px solid #d5dfd4; border-radius: .7rem; background: #fff; }
+.ha-roster-picker { position: relative; flex-basis: 18rem !important; }
+.ha-roster-list { position: absolute; z-index: 20; top: 100%; inset-inline: 0; max-height: 15rem; overflow-y: auto; border: 1px solid #d5dfd4; border-radius: .7rem; background: #fff; box-shadow: 0 8px 20px #35574724; }
+.ha-roster-list[hidden] { display: none; }
+.ha-roster-list [role="option"] { padding: .6rem; cursor: pointer; overflow-wrap: anywhere; }
+.ha-roster-list [role="option"]:hover, .ha-roster-list [aria-selected="true"] { background: #ebf2ec; }
+.ha-pending-entry { padding: .2rem .5rem; }
+.ha-pending-entry h4 { margin-top: .6rem; font-size: .85rem; font-weight: 600; }
 .ha-muted, .ha-pending { font-size: .8rem; color: #68796f; }
 .accom-page { display: grid; gap: 1rem; color: #355747; }
 .accom-page h2 { font-size: 1.4rem; font-weight: 700; }
