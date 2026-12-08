@@ -28,13 +28,13 @@
     const classes = [...new Set([...rows.map(row => row.homeroom),
       ...Object.keys(Config.data.ghostClasses || {}).filter(cls => !Config.data.ghostClasses[cls].dormant),
       ...Object.keys(audit.signoffs).filter(cls =>
+        audit.signoffs[cls].status === 'approved' ||
         HomeroomAudit.pendingOpen(audit.signoffs[cls].pendingStudents || [], rows).length ||
         Object.keys(openDecisions[cls]).length)])]
       .filter(cls => Util.GRADE_KEYS.includes(Util.parseClass('', cls).gradeKey))
       .sort((a, b) => Util.ord(Util.parseClass('', a).gradeKey) - Util.ord(Util.parseClass('', b).gradeKey) ||
         Number(Util.parseClass('', a).num) - Number(Util.parseClass('', b).num));
-    const approved = cls => audit.signoffs[cls]?.status === 'approved' && !!audit.snapshotId &&
-      audit.signoffs[cls].snapshotId === audit.snapshotId;
+    const approved = cls => audit.signoffs[cls]?.status === 'approved';
     return { audit, rows, classes, approved, openDecisions,
       gaps: HomeroomAudit.report(rows, audit.signoffs, CloudSync._teamNames) };
   }
@@ -274,7 +274,7 @@
         render(state.app);
         (async () => {
           try {
-            const groups = HomeroomAudit.trueRoster(m.rows, m.audit.signoffs, m.audit.snapshotId);
+            const groups = HomeroomAudit.trueRoster(m.rows, m.audit.signoffs);
             state.truthSheetUrl = await CloudSync.exportTrueRosterToSheet(groups);
           } catch (error) {
             if (error.code !== 'popup_closed') {
@@ -389,6 +389,8 @@
     if (!m.classes.includes(state.cls)) state.cls = m.classes[0] || '';
     const classChanged = state.renderedClass !== state.cls;
     const approved = m.approved(state.cls);
+    const rosterChange = approved ? HomeroomAudit.rosterChange(state.cls, m.audit.signoffs[state.cls], m.rows) : null;
+    const changed = rosterChange && (rosterChange.added || rosterChange.removed);
     if (classChanged || (approved && !state.wasApproved)) state.truth = approved;
     state.wasApproved = approved;
     state.renderedClass = state.cls;
@@ -445,12 +447,13 @@
       <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="report" aria-pressed="${state.report}">דוח פערים למזכירה (${m.gaps.length})</button></div>
       <div class="ha-class-strip" aria-label="כיתות אם">${m.classes.map(cls => {
         const signoff = m.audit.signoffs[cls] || {}, approved = m.approved(cls);
-        const text = approved ? `${signoff.approvedName || signoff.approvedBy || ''} · ${new Date(signoff.approvedAt).toLocaleDateString('he-IL')}` :
-          signoff.status === 'approved' ? 'התעדכן משו״ב מאז האישור' : 'ממתין לאישור';
+        const change = approved ? HomeroomAudit.rosterChange(cls, signoff, m.rows) : null;
+        const changeText = change && (change.added || change.removed) ? `עודכן במצבת: +${change.added} / -${change.removed}` : '';
+        const text = approved ? `${signoff.approvedName || signoff.approvedBy || ''} · ${new Date(signoff.approvedAt).toLocaleDateString('he-IL')}` : 'ממתין לאישור';
         const displayName = Config.getHomeroomDisplayName(cls);
         const descriptive = Util.norm(displayName) !== Util.norm(label(cls));
-        return `<button type="button" class="ha-class ${approved ? 'ha-approved' : 'ha-waiting'}" data-ha-action="class" data-cls="${E(cls)}" aria-pressed="${cls === state.cls}" title="${E(`${fullLabel(cls)} — ${text}`)}">
-          <strong>${E(label(cls))}</strong><span class="ha-class-name">${descriptive ? E(displayName) : '&nbsp;'}</span><small>${E(text)}</small></button>`;
+        return `<button type="button" class="ha-class ${approved ? 'ha-approved' : 'ha-waiting'}" data-ha-action="class" data-cls="${E(cls)}" aria-pressed="${cls === state.cls}" title="${E(`${fullLabel(cls)} — ${text}${changeText ? ` · ${changeText}` : ''}`)}">
+          <strong>${E(label(cls))}</strong><span class="ha-class-name">${descriptive ? E(displayName) : '&nbsp;'}</span><small>${E(text)}</small>${changeText ? `<small class="ha-roster-change">${E(changeText)}</small>` : ''}</button>`;
       }).join('')}</div>
       <div class="ha-notice" role="status" aria-live="polite">${E(state.error || m.audit.error ||
         (!CloudSync.configured() ? 'יש להתחבר עם Google כדי לטעון ולאשר מצבת' :
@@ -467,7 +470,7 @@
           '<tr><td colspan="7">אין פערים פתוחים</td></tr>'}</tbody></table></div>` :
         !state.cls ? '<p>יש לקלוט ולסנכרן מצבת משו״ב כדי להתחיל באישור כיתות.</p>' : `
         <div class="ha-heading"><h3 title="${E(fullLabel(state.cls))}">מצבת ${E(fullLabel(state.cls))}</h3>
-        <span>${approved ? 'הכיתה מאושרת' : 'הכיתה ממתינה לאישור'}</span></div>
+        <span>${approved ? `הכיתה מאושרת${rosterChange && !changed ? ' · תואם למצבת' : ''}` : 'הכיתה ממתינה לאישור'}</span></div>
         <nav class="ha-subnav" aria-label="תצוגת מצבת הכיתה">
           <button type="button" class="ha-btn" data-ha-action="truth" aria-pressed="${state.truth}">רשימת אמת</button>
           <button type="button" class="ha-btn" data-ha-action="work" aria-pressed="${!state.truth}">עריכת החלטות / עבודה</button>
@@ -493,6 +496,7 @@
                 '<tr><td colspan="3">אין חניכים או דיווחים בכיתה</td></tr>'}</tbody></table></div>
         </section>` : `
         <div class="ha-heading"><span>חניכים פעילים: ${active.length} • התקבלה החלטה: ${decisionCount}</span>
+        ${approved && changed ? `<button type="button" class="ha-btn ha-btn-secondary" data-ha-action="approve" ${disabled}>רענן אישור מצבת</button>` : ''}
         <button type="button" class="ha-btn ${approved ? 'ha-btn-secondary ha-unapprove' : 'ha-btn-primary'}"
           data-ha-action="${approved ? 'unapprove' : 'approve'}" ${disabled}>${approved ? 'בטל אישור מצבת' : 'אישור מצבת הכיתה'}</button></div>
         <div class="ha-table-wrap"><table class="ha-roster-table"><thead><tr><th>שם מלא</th><th>פעולות מחנך</th></tr></thead>

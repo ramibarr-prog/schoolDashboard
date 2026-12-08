@@ -432,12 +432,17 @@ class FirebaseTransport {
     if (payload.expectedTransferTarget !== undefined &&
         (decision?.action !== null || !decision.studentId || typeof payload.expectedTransferTarget !== 'string'))
       throw new Error('פרטי ביטול השיוך אינם תקינים');
+    const approvalRoster = payload.status === 'approved' ? await this.readStream() : null;
+    if (approvalRoster && !Array.isArray(approvalRoster.payload?.rosterData?.data))
+      throw new Error('יש לסנכרן מצבת לפני אישור כיתה');
     return this.db.runTransaction(async tx => {
       const ref = this.ref('homeroomSignoffs', homeroomId);
       const [doc, meta] = await Promise.all([tx.get(ref), tx.get(this.ref('snapshots', 'meta'))]);
       if (!meta.exists) throw new Error('יש לסנכרן מצבת לפני אישור כיתה');
       const old = doc.exists ? doc.data() : {};
       const snapshotId = meta.data().rosterSnapshotId || meta.data().snapshotId;
+      if (approvalRoster && approvalRoster.rev !== meta.data().rev)
+        throw new Error('המצבת השתנתה. יש לבדוק את הכיתה מחדש');
       if ((payload.status === 'approved' || payload.pendingStudent || removePendingId !== undefined || decision) && payload.snapshotId !== snapshotId)
         throw new Error('מצבת המשו״ב השתנתה. יש לבדוק את הכיתה מחדש');
       if (payload.expectedRev !== undefined && payload.expectedRev !== meta.data().rev)
@@ -487,6 +492,7 @@ class FirebaseTransport {
       if (payload.status === 'approved') {
         next.approvedBy = email;
         next.approvedAt = Date.now();
+        next.approvedIds = HomeroomAudit.rosterIds(homeroomId, approvalRoster.payload.rosterData.data);
       }
       tx.set(ref, next);
       return next;
@@ -516,6 +522,15 @@ class FirebaseTransport {
 
 const HomeroomAudit = {
   name(row) { return row.name || [row.firstName, row.lastName].filter(Boolean).join(' '); },
+  rosterIds(classKey, rows) {
+    return [...new Set(rows.filter(row => row.homeroom === classKey).map(row => Util.normId(row.tz)).filter(Boolean))].sort();
+  },
+  rosterChange(classKey, signoff, rows) {
+    if (!Array.isArray(signoff?.approvedIds)) return null;
+    const approved = new Set(signoff.approvedIds), current = new Set(this.rosterIds(classKey, rows));
+    return { added: [...current].filter(id => !approved.has(id)).length,
+      removed: [...approved].filter(id => !current.has(id)).length };
+  },
   normalizedName(row) {
     return Util.norm(this.name(row)).replace(/[\u0591-\u05C7]/g, '').toLowerCase();
   },
@@ -539,7 +554,7 @@ const HomeroomAudit = {
       throw new Error('החלטת מחנך לא מוכרת באישור הכיתה');
     }));
   },
-  trueRoster(rows, signoffs, snapshotId) {
+  trueRoster(rows, signoffs) {
     const groups = new Map(Util.GRADE_KEYS.map(grade => [grade, []]));
     const decisions = new Map();
     Object.entries(signoffs).forEach(([cls, signoff]) => {
@@ -549,8 +564,7 @@ const HomeroomAudit = {
     const add = (cls, name) => {
       const grade = Util.parseClass('', cls).gradeKey;
       if (!groups.has(grade)) throw new Error('כיתת חניך ברשימת האמת אינה תקינה');
-      const approved = signoffs[cls]?.status === 'approved' && !!snapshotId &&
-        signoffs[cls].snapshotId === snapshotId;
+      const approved = signoffs[cls]?.status === 'approved';
       groups.get(grade).push([this.reportClassLabel(cls), name, approved ? 'אושר' : 'טרם אושר']);
     };
     rows.forEach(row => {

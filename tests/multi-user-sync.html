@@ -277,6 +277,7 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
       assert(signoff.status === 'approved' && signoff.approvedBy === 'teacher@example.test' &&
         Number.isFinite(signoff.approvedAt) && signoff.snapshotId === snapshotId && signoff.pendingStudents.length === 1,
         'Approval replaced pending students or omitted approval metadata');
+      same(signoff.approvedIds, ['000000123'], 'Approval did not capture the raw class roster');
       assert(signoff.updatedByName === 'מורה ב' && signoff.pendingStudents[0].addedByName === 'מורה א' &&
         signoff.pendingStudents[0].reportedBy === 'admin@example.test', 'Approval replaced the pending student reporter identity');
       assert(observed.some(docs => docs.some(doc => doc.status === 'approved')), 'Other teacher did not receive approval');
@@ -296,6 +297,73 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
       try { await b.updateSignoff('י1', { status: 'approved', snapshotId }, 'teacher@example.test'); }
       catch (error) { stale = error; }
       assert(stale && store.docs.get('snapshots/meta').rosterSnapshotId !== snapshotId, 'Stale approval was accepted');
+    });
+    await run('Approvals survive roster imports and show only per-class roster changes', async () => {
+      const savedCloud = Object.fromEntries(['homeroomAudit', '_ready', '_engine', '_firebase', 'configured',
+        'identity', 'saveHomeroomSignoff'].map(key => [key, CloudSync[key]]));
+      const savedRoster = Config.getRosterEntry;
+      const store = new FakeFirebaseStore(), adapter = store.adapter(), transport = new FirebaseTransport(adapter);
+      const root = document.createElement('div'); root.id = 'homeroom-audit-root'; document.body.appendChild(root);
+      const flush = async () => { for (let i = 0; i < 50; i++) await Promise.resolve(); };
+      let rows = [
+        { tz: '000000002', firstName: 'Removed', homeroom: 'י1' },
+        { tz: '000000001', firstName: 'Kept', homeroom: 'י1' },
+        { tz: '000000003', firstName: 'Unchanged', homeroom: 'י2' },
+        { tz: '000000004', firstName: 'Legacy', homeroom: 'י3' },
+        { tz: '000000005', firstName: 'Last in class', homeroom: 'י4' }
+      ];
+      try {
+        await transport.writeStream({ app: 'schoolDashboard', rosterData: { data: rows, uploadedAt: 1 },
+          rosterOverrides: { '000000001': { tz: '000000001', grade: 'י', homeroom: 'י2' } } }, 0, 'admin@example.test');
+        const snapshotId = store.docs.get('snapshots/meta').rosterSnapshotId;
+        for (const cls of ['י1', 'י2', 'י4'])
+          await transport.updateSignoff(cls, { status: 'approved', snapshotId }, 'admin@example.test');
+        same(store.docs.get('homeroomSignoffs/י1').approvedIds, ['000000001', '000000002'],
+          'Approved IDs were not sorted or were affected by management overrides');
+        store.docs.set('homeroomSignoffs/י3', { status: 'approved', snapshotId, approvedAt: 1 });
+        const before = await transport.readStream();
+        rows = [rows[1], rows[2], rows[3], { tz: '000000009', firstName: 'Added', homeroom: 'י1' }];
+        await transport.writeStream({ ...before.payload, rosterData: { data: rows, uploadedAt: 2 } }, before.rev, 'admin@example.test');
+        const meta = store.docs.get('snapshots/meta');
+        assert(meta.rosterSnapshotId !== snapshotId, 'Test import did not change the roster snapshot');
+        Config.getRosterEntry = () => ({ data: rows });
+        CloudSync._ready = true; CloudSync._engine = { main: { rev: meta.rev, dirty: false } };
+        CloudSync._firebase = adapter; CloudSync.configured = () => true;
+        CloudSync.identity = () => ({ email: 'admin@example.test' });
+        CloudSync.homeroomAudit = { ready: true, rev: meta.rev, snapshotId: meta.rosterSnapshotId,
+          signoffs: Object.fromEntries(['י1', 'י2', 'י3', 'י4'].map(cls => [cls, store.docs.get('homeroomSignoffs/' + cls)])) };
+        CloudSync.saveHomeroomSignoff = async (cls, payload) => {
+          const signoff = await transport.updateSignoff(cls, payload, 'admin@example.test');
+          CloudSync.homeroomAudit.signoffs[cls] = signoff;
+          return signoff;
+        };
+        const app = { state: { tab: 'groups', groupsViewMode: 'audit' }, requireEdit: () => true, toast: () => {} };
+        HomeroomAuditView.render(app);
+        const card = cls => root.querySelector(`[data-ha-action="class"][data-cls="${cls}"]`);
+        assert(root.querySelector('.ha-progress').textContent.includes('אושרו 4 מתוך 4') &&
+          ['י1', 'י2', 'י3', 'י4'].every(cls => card(cls)?.classList.contains('ha-approved')),
+          'Import invalidated an approval or hid an empty approved class');
+        assert(card('י1').textContent.includes('+1 / -1') && card('י4').textContent.includes('+0 / -1') &&
+          !card('י2').querySelector('.ha-roster-change') && !card('י3').querySelector('.ha-roster-change'),
+          'Changed, unchanged or legacy class indicator is incorrect');
+        card('י2').click();
+        assert(root.querySelector('.ha-heading').textContent.includes('תואם למצבת'), 'Unchanged class is not marked matching');
+        card('י3').click();
+        assert(!root.querySelector('.ha-heading').textContent.includes('תואם למצבת'), 'Legacy approval claimed a roster match');
+        card('י1').click();
+        root.querySelector('[data-ha-action="work"]').click();
+        root.querySelector('[data-ha-action="approve"]').click(); await flush();
+        same(store.docs.get('homeroomSignoffs/י1').approvedIds, ['000000001', '000000009'],
+          'Reapproval did not refresh the raw roster snapshot');
+        assert(!card('י1').querySelector('.ha-roster-change') && card('י1').classList.contains('ha-approved') &&
+          root.querySelector('.ha-progress').textContent.includes('אושרו 4 מתוך 4'),
+          'Reapproval did not clear the indicator while preserving approvals');
+        same(store.docs.get('overrides/000000001').value, before.payload.rosterOverrides['000000001'],
+          'Approval or import modified a management override');
+      } finally {
+        Object.assign(CloudSync, savedCloud); Config.getRosterEntry = savedRoster;
+        window.dispatchEvent(new Event('sd:cloud-signedout')); root.remove();
+      }
     });
     await run('Removing a missing student preserves concurrent additions, decisions and management overrides', async () => {
       const store = new FakeFirebaseStore(), a = new FirebaseTransport(store.adapter()),
@@ -386,11 +454,11 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
       const calls = [];
       try {
         Config.getRosterEntry = () => ({ data: rows });
-        const groups = HomeroomAudit.trueRoster(rows, signoffs, 'snapshot');
+        const groups = HomeroomAudit.trueRoster(rows, signoffs);
         same(groups.map(group => group.title), ['שכבה י', 'שכבה יא', 'שכבה יב'], 'Wrong grades');
         same(groups[0].rows, [
           ["י'1", 'אבי', 'אושר'], ["י'1", 'זיו', 'אושר'],
-          ["י'2", 'אסף חסר', 'טרם אושר'], ["י'2", 'תמר', 'טרם אושר']
+          ["י'2", 'אסף חסר', 'אושר'], ["י'2", 'תמר', 'אושר']
         ], 'Incorrect sorted roster or approval status');
         same(groups[1].rows, [['י"א1', 'יא תלמיד', 'אושר'], ['י"א1', 'עבר', 'אושר']],
           'Transferred student not placed in approved destination');
@@ -418,7 +486,7 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           request.autoResizeDimensions.dimensions.sheetId === i &&
           request.autoResizeDimensions.dimensions.endIndex === 3), 'Missing column resizing');
         assert(!JSON.stringify(payload).includes('000000'), 'Export leaked student IDs');
-        same(HomeroomAudit.trueRoster(rows.filter(row => row.homeroom === 'יב1'), {}, 'snapshot').map(group => group.title),
+        same(HomeroomAudit.trueRoster(rows.filter(row => row.homeroom === 'יב1'), {}).map(group => group.title),
           ['שכבה יב'], 'Empty grades should not have tabs');
       } finally { Config.getRosterEntry = savedRoster; CloudSync._sheetsRequest = savedRequest; }
     });
@@ -958,6 +1026,7 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         { id: 'id', name: 'Different name', tz: '999' }, { id: 'name', name: ' New   Name ' },
         { id: 'open', name: 'Still Missing' }, { id: 'ambiguous', name: 'Same Name' }
       ]) await transport.updateSignoff('י1', { snapshotId, pendingStudent: student }, 'admin@example.test');
+      await transport.updateSignoff('י1', { snapshotId, status: 'approved' }, 'admin@example.test');
       const remote = await transport.readStream();
       const next = { ...remote.payload, rosterData: { uploadedAt: 2, data: [
         { tz: '000000123', firstName: 'One', grade: 'י', homeroom: 'י2' },
@@ -971,6 +1040,8 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
       ] } };
       await transport.writeStream(next, remote.rev, 'admin@example.test');
       const signoff = store.docs.get('homeroomSignoffs/י1');
+      assert(signoff.status === 'approved' && signoff.snapshotId === snapshotId &&
+        signoff.approvedIds.length === 6, 'Import cleanup invalidated approval or changed its approved roster');
       assert(!signoff.decisions['000000123'] && !signoff.decisions['000000456'] &&
         !signoff.decisions['000000790'] && !signoff.decisions['000000791'],
         'Resolved transfer, departure or inquiry decision remained');
