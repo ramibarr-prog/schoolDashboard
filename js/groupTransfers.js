@@ -17,15 +17,47 @@ const GroupTransfers = (() => {
     const mode = new URLSearchParams(search).get('mode');
     return mode !== 'full' && (mode === 'transfer' || width <= 768);
   }
+  const classCode = 'י(?:["״\'׳]?[אב])?["״\'׳]?\\s*-?\\s*\\d+';
+  const classPattern = () => new RegExp(`(^|[^\\p{L}\\p{N}])(${classCode})(?:\\s*[-–—]\\s*(${classCode}|\\d+))?(?=$|[^\\p{L}\\p{N}])`, 'gu');
+  const classNameFromRoster = key => typeof Config.getHomeroomDisplayName === 'function' ?
+    Config.getHomeroomDisplayName(key) : key;
+  function formatClassLabels(value, className = classNameFromRoster) {
+    return text(value).replace(classPattern(), (_, prefix, from, to) => {
+      const source = Util.parseClass('', from);
+      const target = to ? Util.parseClass(source.gradeKey, to) : null;
+      const label = key => text(className(key)) || key;
+      return prefix + label(source.classKey) + (target ? `–${label(target.classKey)}` : '');
+    });
+  }
+  function removeLabelPart(value, part) {
+    if (!Util.norm(part)) return value;
+    const escape = character => character.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const phrase = Util.norm(part).split(' ').map(word =>
+      [...word].map(escape).join('["\'״׳”“’‘`]*')).join('\\s+');
+    return value.replace(new RegExp(`(^|[^\\p{L}\\p{N}])${phrase}(?=$|[^\\p{L}\\p{N}])`, 'giu'), '$1');
+  }
+  function formatGroupHumanLabel(group, { className = classNameFromRoster, includeTeacher = true } = {}) {
+    const data = typeof group === 'string' ? { name: group } : group;
+    const name = text(data.displayLabel || data.name) || `קבוצה ${data.key}`;
+    const segments = name.split(/[·•]/);
+    const raw = segments.find(part => classPattern().test(part) || /\[\d+\]\s*$/.test(part));
+    const parsed = raw ? Parser.parseGroupString(formatClassLabels(raw, key => key), { useConfiguredSubjects: false }) : {};
+    const subject = text(data.subject || parsed.subject), teacher = text(data.teacher || parsed.teacher);
+    const parts = [subject, ...segments.map(part => {
+      const clean = part.replace(/\s*\[\d+\]\s*$/, '');
+      return formatClassLabels(removeLabelPart(removeLabelPart(clean, subject), teacher), className)
+        .replace(/\s+/g, ' ').replace(/^[\s·•,;]+|[\s·•,;]+$/g, '');
+    }), includeTeacher ? teacher : ''];
+    const seen = new Set();
+    return parts.filter(part => {
+      const key = Util.norm(part).toLocaleLowerCase();
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).join(' · ');
+  }
   function buildGroupDisplayLabel(group) {
-    const name = text(group.name) || `קבוצה ${group.key}`;
-    const normalizedName = Util.norm(name).toLocaleLowerCase();
-    const subject = text(group.subject), teacher = text(group.teacher);
-    return [
-      subject && !normalizedName.includes(Util.norm(subject).toLocaleLowerCase()) ? subject : '',
-      name,
-      teacher && !normalizedName.includes(Util.norm(teacher).toLocaleLowerCase()) ? teacher : ''
-    ].filter(Boolean).join(' · ');
+    return formatGroupHumanLabel(group);
   }
   function buildPortal(roster, rows, updatedAt = Date.now()) {
     const tzMap = {}, students = [], byTz = new Map(), groups = new Map();
@@ -66,7 +98,9 @@ const GroupTransfers = (() => {
     }
     for (const group of groups.values()) {
       group.name ||= `קבוצה ${group.key}`;
-      group.displayLabel = buildGroupDisplayLabel(group);
+      group.displayLabel = formatGroupHumanLabel(group, {
+        className: key => classNames.get(key) || key
+      });
     }
     students.sort((a, b) => a.name.localeCompare(b.name, 'he'));
     return { index: { updatedAt, students, groups: [...groups.values()] }, privateMap: { updatedAt, tzMap } };
@@ -113,5 +147,5 @@ const GroupTransfers = (() => {
     else if (request.action === 'remove' && !from) status = 'applied';
     return status === request.status ? null : status;
   }
-  return { sid, mobile, subjectKey, buildGroupDisplayLabel, buildPortal, normalize, verify };
+  return { sid, mobile, subjectKey, formatClassLabels, formatGroupHumanLabel, buildGroupDisplayLabel, buildPortal, normalize, verify };
 })();

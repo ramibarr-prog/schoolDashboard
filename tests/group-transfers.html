@@ -153,7 +153,7 @@ App.init = () => {};
     assert(!document.querySelector('#transferMobile [data-transfer-search]') &&
       !document.querySelector('#transferMobile [data-all-grades]') &&
       !document.querySelector('#transferMobile [data-group="2"]'), 'Remove route must show only current groups');
-    assert(document.querySelector('#transferMobile [data-group="1"]').closest('label').querySelector('.transfer-group-copy strong').textContent === 'מתמטיקה יא1 [1]' &&
+    assert(document.querySelector('#transferMobile [data-group="1"]').closest('label').querySelector('.transfer-group-copy strong').textContent === 'מתמטיקה · קואלה' &&
       document.querySelector('#transferMobile [data-group="1"]').closest('label').querySelector('.transfer-group-copy small').textContent.includes('מורה א · שכבת י"א'),
       'Group title and teacher/grade subtitle must be separate');
     choose('1'); click('next'); step(4);
@@ -245,16 +245,49 @@ App.init = () => {};
     assert(JSON.stringify(Config.data) === snapshot, 'Verification mutated management data');
     assert(JSON.stringify(transferStore.docs.get('homeroomSignoffs/יא1')) === JSON.stringify(signoff),
       'Verification mutated homeroom signoffs');
-    Config.getRosterEntry = oldRoster; Config.getRows = oldRows; Config.getDataset = oldDataset;
     passed.push('Actual dataset import event and batch completion update portal and verify raw memberships');
 
+    const legacy = { ...submitted[0], id: 'legacy', homeroomLabel: 'יא1', status: 'pending',
+      fromGroupName: 'מתמטיקה · מתמטיקה יא1 מורה א [1] · מורה א',
+      toGroupName: 'מתמטיקה · מתמטיקה יא1 מורה ב [2] · מורה ב' };
+    transferStore.docs.set('groupTransfers/legacy', legacy);
+    transferStore.docs.set('transferPortal/index', portal.index);
+    const refresh = CloudSync.refreshTransferPortal.bind(CloudSync);
+    let refreshes = 0;
+    CloudSync.refreshTransferPortal = async (...args) => { refreshes++; return refresh(...args); };
     history.replaceState(null, '', '?mode=full');
     assert(!GroupTransfers.mobile(), 'Full mode must override narrow viewport');
     TransferView.renderDesktop();
     await tick();
     const desktop = document.getElementById('panel-transfers');
+    assert(!desktop.querySelector('[data-transfer=refresh]') && !desktop.textContent.includes('רענון אינדקס'),
+      'Desktop must not offer a manual refresh button');
+    assert(refreshes === 0, 'Existing cloud index must not be rewritten on entry');
+    const legacyCard = desktop.querySelector('[data-cancel="legacy"]').closest('article');
+    assert(legacyCard.querySelector('.transfer-request-identity h3').textContent === legacy.studentName &&
+      legacyCard.querySelector('.transfer-homeroom').textContent === 'קואלה' &&
+      legacyCard.querySelector('.transfer-route-swap')?.textContent === 'החלפת קבוצה',
+      'Desktop identity zone must have student, animal homeroom and action tag');
+    assert([...legacyCard.querySelectorAll('.transfer-path-side p')].map(p => p.textContent).join(' ← ') ===
+      'מתמטיקה · קואלה · מורה א ← מתמטיקה · קואלה · מורה ב',
+      'Legacy request paths must be cleaned using current raw roster names');
+    assert(legacyCard.querySelector('.transfer-path-arrow') &&
+      legacyCard.querySelector('.transfer-request-meta').textContent.includes('דווח ע״י'),
+      'Desktop route and status/reporter zones missing');
+    const legacyStyle = getComputedStyle(legacyCard);
+    assert(legacyStyle.display === 'grid' && legacyStyle.borderStyle === 'none' &&
+      legacyStyle.borderRadius === '16px' && legacyStyle.boxShadow !== 'none',
+      'Desktop request must use a borderless soft card');
+    assert(JSON.stringify(transferStore.docs.get('groupTransfers/legacy')) === JSON.stringify(legacy),
+      'Rendering must not rewrite existing requests');
+    const singleSide = [...desktop.querySelectorAll('.transfer-request')].find(card =>
+      card.querySelector('.transfer-route-add, .transfer-route-remove'));
+    assert(singleSide?.querySelectorAll('.transfer-path-side').length === 1 && !singleSide.querySelector('.transfer-path-arrow'),
+      'Add/remove cards must not render an empty side or an arrow');
     assert(desktop.querySelector('.transfer-request.partial'), 'Desktop partial highlight missing');
     assert(desktop.querySelector('details .transfer-request'), 'Desktop history missing');
+    assert(desktop.querySelector('details .transfer-request .transfer-request-meta') &&
+      !desktop.querySelector('details [data-cancel]'), 'History must keep the same hierarchy without cancellation');
     const cancel = desktop.querySelector('[data-cancel]');
     const confirm = window.confirm;
     window.confirm = () => false; cancel.click(); await tick();
@@ -271,6 +304,30 @@ App.init = () => {};
     assert(desktop.querySelector('.transfer-steps li').textContent === '1. איתור חניך',
       'Desktop step labels must retain their spacing');
     passed.push('Desktop tracking, partial highlight, history, confirmation, copied link and shared wizard');
+    const portalRef = adapter.db.collection('transferPortal').doc('index');
+    await portalRef.delete();
+    await wait(() => refreshes === 1 && transferStore.docs.has('transferPortal/index'));
+    await tick();
+    assert(!desktop.querySelector('.transfer-error').textContent, 'Admin initialization must be quiet on success');
+    assert(refreshes === 1 && transferStore.docs.has('transferPrivate/tzMap'), 'Admin must create missing index and private map once');
+    passed.push('Admin silently bootstraps a missing cloud index; existing index is left untouched');
+    CloudSync._isAdmin = false;
+    await portalRef.delete(); await tick();
+    assert(refreshes === 1 && !transferStore.docs.has('transferPortal/index'),
+      'A non-admin must not bootstrap the index');
+    CloudSync._isAdmin = true;
+    CloudSync.refreshTransferPortal = async () => { throw new Error('Index creation unavailable'); };
+    const logged = [], logError = console.error;
+    console.error = (...args) => { logged.push(args); };
+    try {
+      window.dispatchEvent(new CustomEvent('sd:transfer-auth'));
+      await wait(() => desktop.querySelector('.transfer-error').textContent.includes('Index creation unavailable'));
+      assert(logged.some(args => args[0] === 'Group transfers'), 'Bootstrap failure must be logged');
+    } finally { console.error = logError; }
+    passed.push('Missing-index creation is admin-only and failures are surfaced explicitly');
+    CloudSync.refreshTransferPortal = refresh;
+    await portalRef.set(portal.index);
+    Config.getRosterEntry = oldRoster; Config.getRows = oldRows; Config.getDataset = oldDataset;
     history.replaceState(null, '', '?mode=transfer');
     assert(GroupTransfers.mobile('?mode=transfer', 1400), 'Transfer mode must override wide viewport');
     passed.push('Routing: explicit transfer and full override');

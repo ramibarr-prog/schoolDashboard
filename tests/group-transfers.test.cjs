@@ -39,20 +39,43 @@ assert.deepEqual(Array.from(student.groupKeys), ['1', '3', '6']);
 assert(portal.index.groups.find(g => g.key === '2').displayLabel.includes('מורה ב'));
 assert.equal(portal.index.groups.find(g => g.key === '7').teacher, 'מורה ז');
 const compositeName = 'אזרחות יא3-יא4 רמי בר [13]';
-const compositeGroup = api.buildPortal(roster, [{ tz: '123', groupId: '13', groupName: compositeName }]).index.groups[0];
-assert.equal(compositeGroup.displayLabel, compositeName, 'Embedded subject and teacher must not be repeated');
+const animalNames = { 'י1': 'דולפין', 'י4': 'אריה', 'יא3': 'תמנון', 'יא4': 'נשר', 'יב2': 'ינשוף' };
+const labelRoster = Object.entries(animalNames).map(([homeroom, className], i) => ({
+  tz: String(1000 + i), homeroom, className, grade: util.parseClass('', homeroom).gradeKey
+}));
+const compositeGroup = api.buildPortal(labelRoster, [{ groupId: '13', groupName: compositeName }]).index.groups[0];
+assert.equal(compositeGroup.displayLabel, 'אזרחות · תמנון–נשר · רמי בר',
+  'Portal labels must use supplied raw roster class names and strip internal IDs/duplicates');
+assert.equal(compositeGroup.key, '13', 'Human labels must not alter group identifiers');
+config.getHomeroomDisplayName = key => animalNames[key] || key;
+assert.equal(api.formatGroupHumanLabel('אזרחות · אזרחות יא3-יא4 רמי בר [13] · רמי בר'),
+  'אזרחות · תמנון–נשר · רמי בר', 'Legacy composed labels must be cleaned for desktop display');
+assert.equal(api.buildPortal(labelRoster, [{
+  groupId: '14', groupName: 'אזרחות י-1-י4 רמי בר [14]', subject: 'אזרחות', teacher: 'רמי בר'
+}]).index.groups[0].displayLabel, 'אזרחות · דולפין–אריה · רמי בר',
+  'Hyphens inside individual class codes must not be mistaken for range separators');
+assert.equal(api.formatGroupHumanLabel('אזרחות יב2 רמי בר [15]'), 'אזרחות · ינשוף · רמי בר');
+assert.equal(api.formatClassLabels('יא3, יב2 ו טכנאי3'), 'תמנון, ינשוף ו טכנאי3',
+  'Only whole class tokens should be replaced');
+assert.equal(api.formatClassLabels('יא9'), 'יא9', 'An unknown animal name must not be invented');
+assert.equal(api.formatGroupHumanLabel(compositeGroup, { includeTeacher: false }), 'אזרחות · תמנון–נשר',
+  'Mobile main title must omit the teacher shown in its subtitle');
 assert.equal(api.buildGroupDisplayLabel({ key: '13', name: 'אזרחות יא3-יא4 [13]', subject: 'אזרחות', teacher: 'רמי בר' }),
-  'אזרחות יא3-יא4 [13] · רמי בר', 'Missing teacher must still be included');
+  'אזרחות · תמנון–נשר · רמי בר', 'Missing teacher must still be included');
 assert.equal(api.buildGroupDisplayLabel({ key: '13', name: 'קבוצת בוקר רמי בר', subject: 'אזרחות', teacher: 'רמי בר' }),
-  'אזרחות · קבוצת בוקר רמי בר', 'Missing subject must still be included');
+  'אזרחות · קבוצת בוקר · רמי בר', 'Missing subject must still be included');
 assert.equal(api.buildGroupDisplayLabel({ key: '13', name: 'תנ״ך   יא3 מורה א', subject: 'תנ"ך', teacher: 'מורה א' }),
-  'תנ״ך   יא3 מורה א', 'Quotes and spacing must not introduce duplicate labels');
+  'תנ"ך · תמנון · מורה א', 'Quotes and spacing must not introduce duplicate labels');
 assert.equal(api.buildPortal(roster, [{ tz: '123', groupId: '8', groupName: 'אנגלית 5 יח"ל מורה א [8]' }])
   .index.groups[0].subject, 'אנגלית 5 יח"ל');
 const normalize = (from, to) => api.normalize(student, from, to, portal.index.groups, 'שם מורה', 'anonymous');
 assert.equal(api.normalize({ ...student, groupKeys: ['13'] }, ['13'], [],
   [{ ...compositeGroup, displayLabel: `אזרחות · ${compositeName} · רמי בר` }], 'שם מורה', 'anonymous')[0].fromGroupName,
-  compositeName, 'Request labels must be cleaned even when the portal still has an old displayLabel');
+  'אזרחות · תמנון–נשר · רמי בר', 'Request labels must be cleaned even when the portal still has an old displayLabel');
+delete config.getHomeroomDisplayName;
+assert.equal(api.normalize({ ...student, groupKeys: ['13'] }, ['13'], [], [compositeGroup], 'שם מורה', 'anonymous')[0].fromGroupName,
+  'אזרחות · תמנון–נשר · רמי בר', 'Anonymous submission must retain animal names without private roster data');
+config.getHomeroomDisplayName = key => animalNames[key] || key;
 assert.equal(normalize([], ['2'])[0].action, 'add');
 assert.equal(normalize(['1'], [])[0].action, 'remove');
 assert.equal(normalize(['1'], ['5'])[0].action, 'swap');
@@ -84,6 +107,7 @@ assert.equal(api.mobile('?mode=full', 320), false);
 assert.equal(api.mobile('', 768), true);
 assert.equal(api.mobile('', 769), false);
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+assert(!read('views\\transferView.js').includes('רענון אינדקס'), 'Manual index refresh must not appear in the interface');
 for (const match of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)) new vm.Script(match[1]);
 const lockSource = html.slice(html.indexOf('function lockPageScroll()'),
   html.indexOf('[window, document.body, document.getElementById(\'appShell\')]'));
