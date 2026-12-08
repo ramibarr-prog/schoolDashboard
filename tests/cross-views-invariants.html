@@ -195,7 +195,7 @@ window.CloudSync = {
         allIds.add(tz);
         const row = rowFor(table, tz), findings = items.filter(r => r.tz === tz);
         if (!row) return;
-        same(parseInt(row.children[3].textContent, 10), findings.length, `${label}/${cat}/${tz}: finding count`);
+        same(parseInt(row.children[2].textContent, 10), findings.length, `${label}/${cat}/${tz}: finding count`);
         findings.forEach(item => {
           const subject = cat === 'missing_major' ? GroupAnalyzer.MAJOR_KEY : item.subject;
           check([...row.querySelectorAll('[data-act="inspectGroups"]')].some(b => b.dataset.subject === subject && b.textContent.includes(item.subject)),
@@ -1693,8 +1693,8 @@ window.CloudSync = {
       check(am.total > am.studentsCount, 'Fixture includes a student with multiple findings');
       baseline.forEach(tr => {
         const id = tr.querySelector('[data-act="openProfile"]').dataset.tz, items = currentItems.filter(r => r.tz === id);
-        same(parseInt(tr.children[3].textContent, 10), items.length, `${id}: anomaly count`);
-        items.forEach(item => check(tr.children[2].textContent.includes(item.subject) &&
+        same(parseInt(tr.children[2].textContent, 10), items.length, `${id}: anomaly count`);
+        items.forEach(item => check(tr.children[3].textContent.includes(item.subject) &&
           [...tr.querySelectorAll('[data-act="inspectGroups"]')].some(b => b.dataset.subject === item.subject),
           `${id}: every finding and its action remain visible`));
       });
@@ -4552,6 +4552,7 @@ window.CloudSync = {
       member(9, 'ספרות יב2 מורה ב [8102]');
       member(1, 'היסטוריה יב1 מורה ג [8201]');
       member(1, 'היסטוריה יב1 מורה ד [8202]');
+      member(1, "מג' גאוגרפיה יב1 מורה ח [8401]");
       for (let n = 1; n <= 4; n++) member(n, 'אנגלית 4 יח"ל יב1 מורה ה [8301]');
       for (let n = 5; n <= 8; n++) member(n, 'אנגלית 5 יח"ל יב1 מורה ו [8302]');
       for (let n = 11; n <= 18; n++) member(n, 'אנגלית 4 יח"ל יב2 מורה ז [8303]');
@@ -4591,10 +4592,26 @@ window.CloudSync = {
         same(GroupAnalyzer.anomalyTargets(missing).home.groupId, '8101', 'A single homeroom group is unambiguous');
         nextSnapshot(snapshot());
         let root = actionsFor(T(10), 'none', 'ספרות');
+        const missingRow = root.closest('tr');
+        same([...$id('groups-table').querySelectorAll('thead th')].map(th => th.textContent.trim().split(' · ')[0]),
+          ['שם החניך ⇅', 'כיתת אם ⇅', "מס' חריגות", 'ממצאים ופעולות'], 'Office table has four ordered columns');
+        check(!!missingRow.closest('.ga-table-scroll') && missingRow.children.length === 4,
+          'Student rows are inside the dedicated table scroller');
+        same(missingRow.querySelectorAll('[data-groups-treated]').length, 1, 'Move-to-end appears once per student');
+        check(!!missingRow.children[0].querySelector('[data-groups-treated]'), 'Move-to-end is in the student cell');
+        const missingFindings = [...missingRow.querySelectorAll('.ga-finding')];
+        check(missingFindings.length > 1 && missingFindings.every(finding =>
+          finding.querySelector('.ga-finding-info [data-act="inspectGroups"]') &&
+          finding.querySelector('.ga-anomaly-actions [data-act="anomalyDismiss"]')),
+          'Each finding is paired with its own actions, including multiple subjects');
+        check(missingFindings.every(finding => !finding.querySelector('.ga-anomaly-actions .ga-action-subject')),
+          'Missing-core subject labels are not repeated in the action area');
         const addButton = root.querySelector('[data-act="anomalyTransfer"]');
         same(addButton.textContent, 'שבץ לקבוצת הכיתה', 'Missing core has a one-click add action');
         check(addButton.title.includes('8101'), 'One-click tooltip includes the Shahaf number');
         root.getBoundingClientRect = () => ({ height: 72 });
+        root.closest('.ga-table-scroll').scrollTop = 73;
+        root.closest('.ga-table-scroll').scrollLeft = -30;
         const addWork = app.acts.anomalyTransfer.call(app, addButton);
         check(addButton.disabled, 'Click disables controls before the write completes');
         await addWork;
@@ -4602,6 +4619,8 @@ window.CloudSync = {
         same([submissions[0].action, submissions[0].toGroupKey, submissions[0].toGroupNum], ['add', '8101', '8101'], 'Missing action queues the correct numbered group');
         root = actionsFor(T(10), 'none', 'ספרות');
         check(root.textContent.includes('נשלח למזכירה') && !root.querySelector('[data-act="anomalyTransfer"]'), 'Saved row immediately shows a badge with no duplicate send button');
+        same([root.closest('.ga-table-scroll').scrollTop, root.closest('.ga-table-scroll').scrollLeft], [73, -30],
+          'Refreshing actions preserves the table scroll position');
         same(root.style.minHeight, '72px', 'Replacing controls with the sent badge preserves the measured action height');
         check(app.toasts.some(toast => toast.message === 'הבקשה נוספה לתור המזכירה'), 'Successful submission produces the requested toast');
         const ambiguous = actionsFor(T(10), 'none', 'אנגלית');
@@ -4613,8 +4632,17 @@ window.CloudSync = {
         app.state.anomalyCategoryFilter = 'duplicate'; app.renderGroupsPanel();
         root = actionsFor(T(1), 'dup', 'היסטוריה');
         same([...root.querySelectorAll('[data-action="remove"]')].map(button => button.dataset.from).sort(), ['8201', '8202'], 'Every duplicate group has its own remove action');
+        check(root.querySelectorAll('.ga-transfer-groups .ga-transfer-group').length === 2 &&
+          root.querySelector('.ga-transfer-groups').nextElementSibling.matches('[data-act="anomalyDismiss"]'),
+          'Duplicate group rows share one adjacent approval action');
+        check(root.querySelector('.ga-transfer-group-label').textContent.includes('8201') &&
+          !root.textContent.includes('היסטוריה'), 'Duplicate controls show group number without repeating the subject');
         await app.acts.anomalyTransfer.call(app, root.querySelector('[data-from="8202"]'));
         same([submissions[2].action, submissions[2].fromGroupKey], ['remove', '8202'], 'Remove targets only the clicked duplicate');
+        root = actionsFor(T(1), 'dup', 'היסטוריה');
+        check(root.querySelector('.ga-sent') && root.querySelector('[data-act="anomalyDismiss"]') &&
+          root.closest('.ga-finding').textContent.includes('8201') && root.closest('.ga-finding').textContent.includes('8202'),
+          'Sent duplicate retains both group details beside its status and approval');
         app.state.anomalyCategoryFilter = 'suspect'; app.renderGroupsPanel();
         root = actionsFor(T(9), 'outlier', 'ספרות');
         check(root.querySelector('[data-action="swap"]').textContent.includes('העבר לקבוצת הכיתה') &&
@@ -4629,7 +4657,9 @@ window.CloudSync = {
         same([submissions[3].action, submissions[3].fromGroupKey, submissions[3].toGroupKey],
           ['swap', '8102', '8101'], 'Outlier swap uses its specific outside source and own-class destination');
         root = actionsFor(T(9), 'outlier', 'אנגלית');
-        check(!!root.querySelector('select') && !root.textContent.includes('העבר לקבוצת הכיתה'), 'Outlier with multiple own-class groups requires an explicit destination');
+        check(!!root.querySelector('select') && !!root.querySelector('[data-action="remove"]') &&
+          !!root.querySelector('[data-act="anomalyDismiss"]') && !root.textContent.includes('העבר לקבוצת הכיתה'),
+          'Outlier with multiple own-class groups has a selector, transfer, remove and approval in the same action area');
         root.querySelector('select').value = '8301';
         await app.acts.anomalyTransfer.call(app, root.querySelector('[data-action="swap"]'));
         same([submissions[4].fromGroupKey, submissions[4].toGroupKey], ['8303', '8301'], 'Outlier selector preserves the exact outside source and chosen destination');
@@ -4644,6 +4674,13 @@ window.CloudSync = {
         check(actionsFor(T(19), 'none', 'ספרות').querySelector('[data-act="anomalyTransfer"]').disabled, 'Unknown queue status disables sending');
         app.acts.anomalyRetry.call(app); nextSnapshot(snapshot());
 
+        app.state.anomalyCategoryFilter = 'missing_major'; app.renderGroupsPanel();
+        const major = actionsFor(T(10), 'nomajor', GroupAnalyzer.MAJOR_LABEL);
+        check(!!major && !major.querySelector('select, [data-act="anomalyTransfer"], .ga-sent') &&
+          !!major.querySelector('[data-act="anomalyDismiss"]'), 'Missing major offers approval only, with no transfer controls');
+        same(major.closest('.ga-finding').textContent.split(GroupAnalyzer.MAJOR_LABEL).length, 2,
+          'Missing major label appears only once beside approval');
+        app.state.anomalyCategoryFilter = 'missing'; app.renderGroupsPanel();
         const initial = app.placementAnomaliesModel(app.filtered());
         const approvedKeys = initial.rows.filter(row => row.tz === T(10)).map(row => GroupAnalyzer.anomalyKey(row));
         const write = Config._write;
