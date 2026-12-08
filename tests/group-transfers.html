@@ -107,10 +107,14 @@ App.init = () => {};
     office.innerHTML = ['bagrut', 'tracking'].map(panel => `<section id="panel-${panel}">
       <div class="card"><button class="btn btn-ghost">פעולה</button><input class="inp"><button class="chip">סינון</button></div>
       <div class="tbl-wrap"><table class="grid"><tbody><tr><td>נתון</td></tr></tbody></table></div>
-      ${panel === 'tracking' ? `<div class="tracking-scroll tracking-sheet-open"><table class="tracking-table">
-        <thead><tr><th class="tracking-pin tracking-pin-name">חניך</th><th>מקצוע</th></tr></thead>
-        <tbody><tr><td class="tracking-pin tracking-pin-name">נועם</td><td class="tracking-grade"><span class="sadin-score">80</span></td></tr></tbody>
-      </table></div>` : ''}
+      ${panel === 'tracking' ? `<div id="trackingRoot"><div class="tracking-scroll"><table class="tracking-table" style="--tracking-grade-count:1">
+        <colgroup><col class="tracking-col-light"><col class="tracking-col-name"><col class="tracking-col-notes"><col class="density-grade" hidden></colgroup>
+        <thead><tr><th class="tracking-pin tracking-pin-light">רמזור</th><th class="tracking-pin tracking-pin-name">חניך</th><th>מעקב והערות</th><th class="density-grade" hidden>מקצוע</th></tr></thead>
+        <tbody><tr><td class="tracking-pin tracking-pin-light"><div class="tracking-lights"><button class="tracking-light tracking-red"></button><button class="tracking-light tracking-orange"></button><button class="tracking-light tracking-green"></button></div></td>
+          <td class="tracking-pin tracking-pin-name"><div class="tracking-person"><button class="tracking-name">נועם</button><small>קואלה</small><span class="tracking-fail">1 נכשלים בשוטף</span></div></td>
+          <td class="density-notes"><div class="tracking-notes-line"><details class="tracking-pop"><summary><span class="tracking-last-note">עדכון צוות אחרון</span><span class="tracking-note-count">1</span></summary></details><input class="tracking-input" placeholder="הוסף עדכון"></div></td>
+          <td class="tracking-grade density-grade" hidden><button><span class="sadin-score">80</span> <span class="miss-grade">1 הוחמצו</span></button></td></tr></tbody>
+      </table></div></div>` : ''}
     </section>`).join('');
     document.body.appendChild(office);
     for (const panel of office.querySelectorAll('section')) {
@@ -129,11 +133,35 @@ App.init = () => {};
     const gradeStyle = getComputedStyle(office.querySelector('.tracking-grade'));
     assert(gradeStyle.borderBottomStyle === 'solid' && parseFloat(gradeStyle.borderBottomWidth) === 1,
       'Expanded tracking sheet must keep its cell grid');
+    assert(getComputedStyle(office.querySelector('.sadin-score')).display === 'inline',
+      'Expanded tracking sheet must keep plain inline scores');
+    const tracking = office.querySelector('.tracking-scroll'), row = tracking.querySelector('tbody tr');
+    const rowHeight = row.getBoundingClientRect().height;
+    const notes = row.querySelector('.density-notes');
+    const closedNotes = notes.innerHTML;
+    tracking.classList.add('tracking-sheet-open');
+    tracking.querySelectorAll('.density-grade').forEach(cell => { cell.hidden = false; });
+    notes.classList.add('tracking-pin', 'tracking-pin-notes');
+    notes.innerHTML = '<details class="tracking-pop"><summary>✎ <span>1</span></summary></details>';
     assert(getComputedStyle(office.querySelector('th.tracking-pin')).position === 'sticky' &&
       getComputedStyle(office.querySelector('td.tracking-pin')).position === 'sticky',
     'Expanded tracking sheet must keep pinned headers and student columns');
-    assert(getComputedStyle(office.querySelector('.sadin-score')).display === 'inline',
-      'Expanded tracking sheet must keep plain inline scores');
+    const missed = getComputedStyle(tracking.querySelector('.miss-grade'));
+    assert(missed.display === 'inline' && parseFloat(missed.paddingLeft) === 0 &&
+      parseFloat(missed.borderWidth) === 0 && missed.backgroundColor === 'rgba(0, 0, 0, 0)',
+    'Missed evaluations must be quiet inline text, not a padded pill');
+    if (document.documentElement.clientWidth > 0) {
+      const openHeight = row.getBoundingClientRect().height;
+      assert(rowHeight > 0 && rowHeight <= 34 && Math.abs(openHeight - rowHeight) < 1,
+        `Tracking rows must stay compact when opening the sheet: ${rowHeight}px -> ${openHeight}px`);
+      notes.innerHTML = closedNotes;
+      notes.classList.remove('tracking-pin', 'tracking-pin-notes');
+      tracking.classList.remove('tracking-sheet-open');
+      tracking.querySelectorAll('.density-grade').forEach(cell => { cell.hidden = true; });
+      assert(Math.abs(row.getBoundingClientRect().height - rowHeight) < 1,
+        'Closing the sheet changed the tracking row height');
+      passed.push(`Measured tracking row height stays ${rowHeight}px with the sheet closed, open and closed again`);
+    }
     office.remove();
     passed.push('Eligibility and expanded tracking retain office-style controls, cell grid and pinned columns without changing transfer surfaces');
     await Config.ready;
@@ -345,6 +373,9 @@ App.init = () => {};
       fromGroupName: 'מתמטיקה · מתמטיקה יא1 מורה א [1] · מורה א',
       toGroupName: 'מתמטיקה · מתמטיקה יא1 מורה ב [2] · מורה ב' };
     transferStore.docs.set('groupTransfers/legacy', legacy);
+    transferStore.docs.set('groupTransfers/completed', { ...legacy, id: 'completed', status: 'applied', appliedAt: null });
+    const cancelledLog = { ...legacy, id: 'cancelled-log', status: 'cancelled', appliedAt: null };
+    transferStore.docs.set('groupTransfers/cancelled-log', cancelledLog);
     transferStore.docs.set('transferPortal/index', portal.index);
     const refresh = CloudSync.refreshTransferPortal.bind(CloudSync);
     let refreshes = 0;
@@ -362,6 +393,8 @@ App.init = () => {};
           const docs = snapshot.docs.map(doc => doc.id === 'legacy' ?
             { ...doc, data: () => ({ ...doc.data(), createdAt: {
               toDate: () => new Date(2026, 11, 8, 9, 47), toMillis: () => 1
+            } }) } : doc.id === 'completed' ? { ...doc, data: () => ({ ...doc.data(), appliedAt: {
+              toDate: () => new Date(2026, 11, 8, 16, 8)
             } }) } : doc);
           releaseRequests = (items = docs) => { requestsReleased = true; next({ ...snapshot, docs: items }); };
         }, error);
@@ -376,6 +409,9 @@ App.init = () => {};
     releaseRequests([]);
     assert(desktop.textContent.includes('אין בקשות פתוחות כרגע') && !desktop.textContent.includes('טוען בקשות...'),
       'A completed empty snapshot must replace the loading state');
+    assert(desktop.querySelector('details summary').textContent === 'יומן ביצוע (0)' &&
+      desktop.querySelector('details td[colspan="7"]').textContent === 'אין רשומות ביומן הביצוע',
+    'Empty execution log must keep its title and explicit empty state');
     releaseRequests();
     adapter.db.collection = collection;
     const account = document.createElement('p');
@@ -387,51 +423,51 @@ App.init = () => {};
     assert(!desktop.querySelector('[data-transfer=refresh]') && !desktop.textContent.includes('רענון אינדקס'),
       'Desktop must not offer a manual refresh button');
     assert(refreshes === 0, 'Existing cloud index must not be rewritten on entry');
-    const legacyCard = desktop.querySelector('[data-cancel="legacy"]').closest('article');
-    assert(legacyCard.querySelector('.transfer-request-identity h3').textContent === legacy.studentName &&
-      legacyCard.querySelector('.transfer-homeroom').textContent === 'קואלה' &&
-      legacyCard.querySelector('.transfer-route-swap')?.textContent === 'החלפת קבוצה',
-      'Desktop identity zone must have student, animal homeroom and action tag');
-    assert([...legacyCard.querySelectorAll('.transfer-path-side p')].map(p => p.textContent).join(' ← ') ===
-      'מתמטיקה · קואלה · מורה א ← מתמטיקה · קואלה · מורה ב',
-      'Legacy request paths must be cleaned using current raw roster names');
-    assert(legacyCard.querySelector('.transfer-path-arrow') &&
-      legacyCard.querySelector('.transfer-request-meta').textContent.includes('דווח ע״י'),
-      'Desktop route and status/reporter zones missing');
-    assert(legacyCard.querySelector('.transfer-request-meta bdi[dir=ltr]')?.textContent.includes('09:47'),
-      'Request date and time must be isolated within the Hebrew metadata sentence');
-    assert(parseFloat(getComputedStyle(legacyCard.querySelector('.transfer-request-meta p')).fontSize) >= 13,
-      'Reporter details must be at least 13px');
-    const pathRules = [...document.styleSheets].flatMap(sheet => [...sheet.cssRules])
-      .filter(rule => rule.conditionText?.match(/max-width:\s*[\d.]+px/) && rule.cssRules &&
-        [...rule.cssRules].some(child => child.selectorText === '.transfer-request-path'));
-    for (const width of [900, 899]) {
-      const activeRules = document.createElement('style');
-      activeRules.textContent = pathRules.filter(rule => width <= Number(rule.conditionText.match(/max-width:\s*([\d.]+)px/)[1]))
-        .flatMap(rule => [...rule.cssRules]).map(rule => rule.cssText).join('\n');
-      document.head.appendChild(activeRules);
-      assert((getComputedStyle(legacyCard.querySelector('.transfer-request-path')).flexDirection || 'row') === (width < 900 ? 'column' : 'row'),
-        'Transition sides must stack below, but not at, 900px');
-      const arrow = legacyCard.querySelector('.transfer-path-arrow');
-      assert(width < 900 ? getComputedStyle(arrow).display === 'none' :
-        getComputedStyle(arrow).display !== 'none' && arrow.textContent === '←',
-        'Only the horizontal layout should show the left-pointing RTL arrow');
-      activeRules.remove();
+    const tables = [...desktop.querySelectorAll('table.grid')];
+    const headers = ['חניך/ה', 'סוג פעולה', 'יוצא/ת מ', 'נכנס/ת ל', 'דיווח', 'סטטוס', 'פעולה / עדכון'];
+    assert(tables.length === 2 && !desktop.querySelector('.transfer-request'),
+      'Open requests and execution log must render grid tables, not cards');
+    for (const table of tables) {
+      assert(JSON.stringify([...table.querySelectorAll('thead th')].map(th => th.textContent)) === JSON.stringify(headers) &&
+        table.querySelectorAll('th[scope=col]').length === 7 &&
+        [...table.querySelectorAll('tbody tr')].every(row => row.cells.length === 7),
+      'Both tables must have the same seven accessible columns');
+      assert(getComputedStyle(table.querySelector('th')).position === 'sticky' &&
+        getComputedStyle(table.parentElement).overflow === 'auto', 'Tables must scroll within sticky-header regions');
     }
-    const legacyStyle = getComputedStyle(legacyCard);
-    assert(legacyStyle.display === 'grid' && legacyStyle.borderStyle === 'none' &&
-      legacyStyle.borderRadius === '16px' && legacyStyle.boxShadow !== 'none',
-      'Desktop request must use a borderless soft card');
+    const legacyRow = desktop.querySelector('[data-transfer-id="legacy"]');
+    assert(legacyRow.cells[0].querySelector('strong').textContent === legacy.studentName &&
+      legacyRow.querySelector('.transfer-homeroom').textContent === 'קואלה' &&
+      legacyRow.cells[1].textContent === 'החלפה', 'Student identity and compact action label must occupy their own columns');
+    assert(legacyRow.cells[2].textContent === 'מתמטיקה · קואלה · מורה א' &&
+      legacyRow.cells[3].textContent === 'מתמטיקה · קואלה · מורה ב',
+    'Source and target columns must clean legacy labels using raw roster animal names');
+    assert(legacyRow.cells[4].textContent.includes(legacy.teacherName) &&
+      legacyRow.cells[4].querySelector('bdi[dir=ltr]')?.textContent.includes('09:47'),
+    'Reporter date and time must remain direction-isolated in their table column');
+    const cellStyle = getComputedStyle(legacyRow.cells[4]);
+    assert(parseFloat(cellStyle.height) <= 34 && parseFloat(cellStyle.height) >= 30 &&
+      parseFloat(cellStyle.fontSize) >= 13 && cellStyle.borderBottomStyle === 'solid' &&
+      parseFloat(cellStyle.borderInlineEnd) >= 1, 'Rows must be compact, readable and separated by a cell grid');
     assert(JSON.stringify(transferStore.docs.get('groupTransfers/legacy')) === JSON.stringify(legacy),
       'Rendering must not rewrite existing requests');
-    const singleSide = [...desktop.querySelectorAll('.transfer-request')].find(card =>
-      card.querySelector('.transfer-route-add, .transfer-route-remove'));
-    assert(singleSide?.querySelectorAll('.transfer-path-side').length === 1 && !singleSide.querySelector('.transfer-path-arrow'),
-      'Add/remove cards must not render an empty side or an arrow');
-    assert(desktop.querySelector('.transfer-request.partial'), 'Desktop partial highlight missing');
-    assert(desktop.querySelector('details .transfer-request'), 'Desktop history missing');
-    assert(desktop.querySelector('details .transfer-request .transfer-request-meta') &&
-      !desktop.querySelector('details [data-cancel]'), 'History must keep the same hierarchy without cancellation');
+    for (const [action, missingColumn] of [['add', 2], ['remove', 3]]) {
+      const row = desktop.querySelector(`.transfer-table .transfer-route-${action}`)?.closest('tr');
+      assert(row?.cells[missingColumn].textContent === '—', action + ' rows must mark the absent group with an em dash');
+    }
+    const partial = desktop.querySelector('.transfer-row.partial .transfer-status');
+    assert(partial?.textContent === 'נקלט חלקית' && partial.title.includes('עדיין רשום בקבוצת המקור'),
+      'Partial intake must have a compact label with the full explanation available');
+    const completedRow = desktop.querySelector('details [data-transfer-id="completed"]');
+    assert(completedRow.cells[5].textContent === 'נקלט במשו"ב' &&
+      completedRow.cells[6].querySelector('bdi[dir=ltr]')?.textContent.includes('16:08'),
+    'Execution log must show the applied status and direction-isolated intake time');
+    const cancelledRow = desktop.querySelector('details [data-transfer-id="cancelled-log"]');
+    assert(cancelledRow.cells[5].textContent === 'בוטל' && cancelledRow.cells[6].textContent === '—' &&
+      !desktop.querySelector('details [data-cancel]'), 'Cancelled log rows must not invent a closing time or allow another cancellation');
+    assert(desktop.querySelector('details summary').textContent === `יומן ביצוע (${desktop.querySelectorAll('details tbody tr').length})` &&
+      JSON.stringify(transferStore.docs.get('groupTransfers/cancelled-log')) === JSON.stringify(cancelledLog),
+    'Execution log count must match its rows without changing stored requests');
     const cancel = desktop.querySelector('[data-cancel]');
     const confirm = window.confirm;
     window.confirm = () => false; cancel.click(); await tick();
@@ -447,7 +483,7 @@ App.init = () => {};
     assert(desktop.querySelector('.transfer-wizard h2').textContent.startsWith('שלב 1'), 'Desktop did not open the same wizard');
     assert(desktop.querySelector('.transfer-steps li').textContent === '1. איתור חניך',
       'Desktop step labels must retain their spacing');
-    passed.push('Desktop tracking, partial highlight, history, confirmation, copied link and shared wizard');
+    passed.push('Compact desktop grid tables, execution log, timestamps, partial highlight, cancellation, copied link and unchanged shared wizard');
     const portalRef = adapter.db.collection('transferPortal').doc('index');
     await portalRef.delete();
     await wait(() => refreshes === 1 && transferStore.docs.has('transferPortal/index'));

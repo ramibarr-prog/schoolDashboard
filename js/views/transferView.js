@@ -102,26 +102,33 @@ const TransferView = (() => {
       ${mobile ? '<footer><a href="?mode=full">כניסת הנהלה לדשבורד המלא</a></footer>' : button('close-wizard', 'סגירת האשף')}
     </div>`;
   }
-  function requestCard(request) {
+  function timestamp(value) {
+    const date = value?.toDate?.();
+    return date ? `<bdi dir="ltr">${E(`${date.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })}, ${date.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', hour12: false })}`)}</bdi>` : '—';
+  }
+  function requestRow(request) {
     const labels = { pending: 'ממתין לקליטה', partial: 'נקלט חלקית — עדיין רשום בקבוצת המקור',
-      applied: 'נקלט', cancelled: 'בוטל' };
-    const date = request.createdAt?.toDate?.();
-    const reportedAt = date ? `${date.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })}, ${date.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', hour12: false })}` : '';
-    const action = routes[request.action];
-    return `<article class="transfer-request${request.status === 'partial' ? ' partial' : ''}">
-      <div class="transfer-request-identity"><h3>${E(request.studentName)}</h3>
-        <div class="transfer-request-tags"><span class="transfer-homeroom">${E(GroupTransfers.formatClassLabels(request.homeroomLabel))}</span>
-        <span class="transfer-route-tag transfer-route-${action ? request.action : 'unknown'}">${E(action?.label || request.action)}</span></div></div>
-      <div class="transfer-request-path">
-        ${request.fromGroupKey ? `<div class="transfer-path-side"><small>יוצא/ת מ:</small><p>${E(GroupTransfers.formatGroupHumanLabel(request.fromGroupName))}</p></div>` : ''}
-        ${request.fromGroupKey && request.toGroupKey ? '<span class="transfer-path-arrow" aria-hidden="true">←</span>' : ''}
-        ${request.toGroupKey ? `<div class="transfer-path-side"><small>נכנס/ת ל:</small><p>${E(GroupTransfers.formatGroupHumanLabel(request.toGroupName))}</p></div>` : ''}
-      </div>
-      <div class="transfer-request-meta"><span class="transfer-status transfer-status-${E(request.status)}">${E(labels[request.status] || request.status)}</span>
-        <p>דווח ע״י ${E(request.teacherName)}${reportedAt ? ` · <bdi dir="ltr">${E(reportedAt)}</bdi>` : ''}</p>
-        ${open(request) ? `<button type="button" class="transfer-cancel" data-cancel="${E(request.id)}" aria-label="ביטול בקשה עבור ${E(request.studentName)}">ביטול</button>` : ''}
-      </div>
-    </article>`;
+      applied: 'נקלט במשו"ב', cancelled: 'בוטל' };
+    const actions = { swap: 'החלפה', add: 'הוספה', remove: 'הסרה' };
+    const group = (key, name) => {
+      const label = key ? GroupTransfers.formatGroupHumanLabel(name) : '—';
+      return `<td class="transfer-group-cell" title="${E(label)}">${E(label)}</td>`;
+    };
+    return `<tr class="transfer-row${request.status === 'partial' ? ' partial' : ''}" data-transfer-id="${E(request.id)}">
+      <td><div class="transfer-student"><strong title="${E(request.studentName)}">${E(request.studentName)}</strong><span class="transfer-homeroom">${E(GroupTransfers.formatClassLabels(request.homeroomLabel))}</span></div></td>
+      <td><span class="transfer-route-tag transfer-route-${actions[request.action] ? request.action : 'unknown'}">${E(actions[request.action] || request.action)}</span></td>
+      ${group(request.fromGroupKey, request.fromGroupName)}${group(request.toGroupKey, request.toGroupName)}
+      <td class="transfer-report" title="${E(request.teacherName)}">${E(request.teacherName)} · ${timestamp(request.createdAt)}</td>
+      <td><span class="transfer-status transfer-status-${E(request.status)}" title="${E(labels[request.status] || request.status)}" aria-label="${E(labels[request.status] || request.status)}">${E(request.status === 'partial' ? 'נקלט חלקית' : labels[request.status] || request.status)}</span></td>
+      <td>${open(request) ? `<button type="button" class="transfer-cancel" data-cancel="${E(request.id)}" aria-label="ביטול בקשה עבור ${E(request.studentName)}">ביטול</button>` : timestamp(request.appliedAt)}</td>
+    </tr>`;
+  }
+  function requestTable(requests, label, empty) {
+    return `<div class="transfer-table-wrap" role="region" aria-label="${E(label)}" tabindex="0">
+      <table class="grid transfer-table" aria-label="${E(label)}"><colgroup><col class="transfer-col-student"><col class="transfer-col-action"><col class="transfer-col-group"><col class="transfer-col-group"><col class="transfer-col-report"><col class="transfer-col-status"><col class="transfer-col-update"></colgroup>
+        <thead><tr>${['חניך/ה', 'סוג פעולה', 'יוצא/ת מ', 'נכנס/ת ל', 'דיווח', 'סטטוס', 'פעולה / עדכון'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead>
+        <tbody>${requests.map(requestRow).join('') || `<tr><td class="transfer-empty" colspan="7">${empty}</td></tr>`}</tbody>
+      </table></div>`;
   }
   function renderTracking() {
     const target = root?.querySelector('[data-transfer-tracking]');
@@ -129,8 +136,8 @@ const TransferView = (() => {
     const sorted = [...state.requests].sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
     target.innerHTML = `<p class="transfer-error" role="alert">${E(state.requestsError || state.error)}</p><p role="status">${E(state.message)}</p>
       ${state.requestsError ? button('retry', 'טעינה מחדש') : !state.requestsReady ? '<p role="status">טוען בקשות...</p>' : `
-      <h2>בקשות פתוחות</h2>${sorted.filter(open).map(requestCard).join('') || '<p>אין בקשות פתוחות כרגע</p>'}
-      <details><summary>היסטוריית מעברים (${sorted.filter(r => !open(r)).length})</summary>${sorted.filter(r => !open(r)).map(requestCard).join('')}</details>`}`;
+      <h2>בקשות פתוחות</h2>${requestTable(sorted.filter(open), 'בקשות פתוחות', 'אין בקשות פתוחות כרגע')}
+      <details><summary>יומן ביצוע (${sorted.filter(r => !open(r)).length})</summary>${requestTable(sorted.filter(r => !open(r)), 'יומן ביצוע', 'אין רשומות ביומן הביצוע')}</details>`}`;
   }
   function render() {
     if (!root) return;

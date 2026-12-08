@@ -39,7 +39,8 @@ assert.deepEqual(Array.from(student.groupKeys), ['1', '3', '6']);
 assert(portal.index.groups.find(g => g.key === '2').displayLabel.includes('מורה ב'));
 assert.equal(portal.index.groups.find(g => g.key === '7').teacher, 'מורה ז');
 const compositeName = 'אזרחות יא3-יא4 רמי בר [13]';
-const animalNames = { 'י1': 'דולפין', 'י4': 'אריה', 'יא3': 'תמנון', 'יא4': 'נשר', 'יב2': 'ינשוף' };
+const animalNames = { 'י1': 'דולפין', 'י4': 'אריה', 'יא3': 'תמנון', 'יא4': 'נשר', 'יב2': 'ינשוף',
+  'יא5': 'שחף', 'יב5': 'צבי', 'יב6': 'פנדה' };
 const labelRoster = Object.entries(animalNames).map(([homeroom, className], i) => ({
   tz: String(1000 + i), homeroom, className, grade: util.parseClass('', homeroom).gradeKey
 }));
@@ -48,6 +49,14 @@ assert.equal(compositeGroup.displayLabel, 'אזרחות · תמנון–נשר �
   'Portal labels must use supplied raw roster class names and strip internal IDs/duplicates');
 assert.equal(compositeGroup.key, '13', 'Human labels must not alter group identifiers');
 config.getHomeroomDisplayName = key => animalNames[key] || key;
+for (const quote of ['"', '״', "'", '׳', '“', '”', '‘', '’']) {
+  assert.equal(api.formatGroupHumanLabel(`אזרחות י${quote}א5-י${quote}ב5 רמי בר [16]`),
+    'אזרחות · שחף–צבי · רמי בר', 'Quoted class ranges must use Config animal names: ' + quote);
+  assert.equal(api.formatClassLabels(`י${quote}ב6`), 'פנדה', 'Quoted single classes must use Config animal names');
+}
+assert.equal(api.buildPortal(labelRoster, [{ groupId: '16', groupName: 'אזרחות י״א5-י״ב5 רמי בר [16]' }])
+  .index.groups[0].displayLabel, 'אזרחות · שחף–צבי · רמי בר',
+  'Portal construction must normalize quoted classes before parsing the group label');
 assert.equal(api.formatGroupHumanLabel('אזרחות · אזרחות יא3-יא4 רמי בר [13] · רמי בר'),
   'אזרחות · תמנון–נשר · רמי בר', 'Legacy composed labels must be cleaned for desktop display');
 assert.equal(api.buildPortal(labelRoster, [{

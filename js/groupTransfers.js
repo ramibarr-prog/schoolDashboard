@@ -17,12 +17,14 @@ const GroupTransfers = (() => {
     const mode = new URLSearchParams(search).get('mode');
     return mode !== 'full' && (mode === 'transfer' || width <= 768);
   }
-  const classCode = 'י(?:["״\'׳]?[אב])?["״\'׳]?\\s*-?\\s*\\d+';
+  const classCode = 'י(?:["״\'׳”“’‘`]*[אב])?["״\'׳”“’‘`]*\\s*-?\\s*\\d+';
   const classPattern = () => new RegExp(`(^|[^\\p{L}\\p{N}])(${classCode})(?:\\s*[-–—]\\s*(${classCode}|\\d+))?(?=$|[^\\p{L}\\p{N}])`, 'gu');
+  const normalizeClassQuotes = value => text(value).replace(classPattern(), (match, prefix) =>
+    prefix + Util.stripQuotes(match.slice(prefix.length)));
   const classNameFromRoster = key => typeof Config.getHomeroomDisplayName === 'function' ?
     Config.getHomeroomDisplayName(key) : key;
   function formatClassLabels(value, className = classNameFromRoster) {
-    return text(value).replace(classPattern(), (_, prefix, from, to) => {
+    return normalizeClassQuotes(value).replace(classPattern(), (_, prefix, from, to) => {
       const source = Util.parseClass('', from);
       const target = to ? Util.parseClass(source.gradeKey, to) : null;
       const label = key => text(className(key)) || key;
@@ -38,7 +40,7 @@ const GroupTransfers = (() => {
   }
   function formatGroupHumanLabel(group, { className = classNameFromRoster, includeTeacher = true } = {}) {
     const data = typeof group === 'string' ? { name: group } : group;
-    const name = text(data.displayLabel || data.name) || `קבוצה ${data.key}`;
+    const name = normalizeClassQuotes(data.displayLabel || data.name) || `קבוצה ${data.key}`;
     const segments = name.split(/[·•]/);
     const raw = segments.find(part => classPattern().test(part) || /\[\d+\]\s*$/.test(part));
     const parsed = raw ? Parser.parseGroupString(formatClassLabels(raw, key => key), { useConfiguredSubjects: false }) : {};
