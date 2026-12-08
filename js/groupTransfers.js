@@ -196,6 +196,41 @@ const GroupTransfers = (() => {
       }, error => { if (active) onError(error); });
     return () => { active = false; unsubscribe(); };
   }
+  function watchTransferRequests(db, onChange, onError) {
+    let active = true, failed = false, open = null, recent = null;
+    const unsubscribes = [];
+    const stop = () => {
+      if (!active) return;
+      active = false; unsubscribes.forEach(unsubscribe => unsubscribe());
+    };
+    const fail = error => {
+      if (!active || failed) return;
+      failed = true; stop(); onError(error);
+    };
+    const publish = () => {
+      if (!active || failed || !open || !recent) return;
+      const openIds = new Set(open.map(request => request.id));
+      const merged = new Map(recent.filter(request => !openIds.has(request.id) && !['pending', 'partial'].includes(request.status))
+        .slice(0, 50).map(request => [request.id, request]));
+      open.forEach(request => merged.set(request.id, request));
+      onChange([...merged.values()].sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)));
+    };
+    const read = snapshot => snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+    const attach = (query, next) => {
+      const unsubscribe = query.onSnapshot(next, fail);
+      if (active) unsubscribes.push(unsubscribe); else unsubscribe();
+    };
+    try {
+      const collection = db.collection('groupTransfers');
+      attach(collection.where('status', 'in', ['pending', 'partial']), snapshot => {
+        open = read(snapshot); publish();
+      });
+      if (active) attach(collection.orderBy('createdAt', 'desc').limit(120), snapshot => {
+        recent = read(snapshot); publish();
+      });
+    } catch (error) { stop(); throw error; }
+    return stop;
+  }
   function prepareAnomaly({ sid: studentSid, studentName, homeroomLabel, action, fromGroup, toGroup }, user) {
     if (!/^s[0-9a-f]{16}$/.test(studentSid) || !text(studentName) ||
         !['add', 'remove', 'swap'].includes(action)) throw new Error('פרטי בקשת המעבר אינם תקינים');
@@ -300,5 +335,6 @@ const GroupTransfers = (() => {
     return status === request.status ? null : status;
   }
   return { sid, mobile, subjectKey, formatClassLabels, formatGroupHumanLabel, buildGroupDisplayLabel, extractGroupNumber,
-    buildPortal, normalize, verify, createFromAnomaly, createFromAnomalyBatch, findOpenRequestFor, watchOpenRequests };
+    buildPortal, normalize, verify, createFromAnomaly, createFromAnomalyBatch, findOpenRequestFor, watchOpenRequests,
+    watchTransferRequests };
 })();

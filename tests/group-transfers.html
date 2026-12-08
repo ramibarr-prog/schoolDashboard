@@ -466,21 +466,36 @@ App.init = () => {};
     history.replaceState(null, '', '?mode=full');
     assert(!GroupTransfers.mobile(), 'Full mode must override narrow viewport');
     const collection = adapter.db.collection.bind(adapter.db);
-    let releaseRequests, requestsReleased = false;
+    let requestsReleased = false;
+    const requestSnapshots = [];
+    const releaseRequests = items => {
+      requestsReleased = true;
+      requestSnapshots.forEach(({ next, snapshot, docs }) => next({ ...snapshot, docs: items || docs }));
+    };
     adapter.db.collection = name => {
       const ref = collection(name);
       if (name === 'groupTransfers') {
-        const listen = ref.onSnapshot.bind(ref);
-        ref.onSnapshot = (next, error) => listen(snapshot => {
-          if (requestsReleased) { next(snapshot); return; }
-          const docs = snapshot.docs.map(doc => doc.id === 'legacy' ?
-            { ...doc, data: () => ({ ...doc.data(), createdAt: {
-              toDate: () => new Date(2026, 11, 8, 9, 47), toMillis: () => 1
-            } }) } : doc.id === 'completed' ? { ...doc, data: () => ({ ...doc.data(), appliedAt: {
-              toDate: () => new Date(2026, 11, 8, 16, 8)
-            } }) } : doc);
-          releaseRequests = (items = docs) => { requestsReleased = true; next({ ...snapshot, docs: items }); };
-        }, error);
+        const wrap = query => {
+          const listen = query.onSnapshot.bind(query);
+          query.onSnapshot = (next, error) => listen(snapshot => {
+            if (requestsReleased) { next(snapshot); return; }
+            const docs = snapshot.docs.map(doc => doc.id === 'legacy' ?
+              { ...doc, data: () => ({ ...doc.data(), createdAt: {
+                toDate: () => new Date(2026, 11, 8, 9, 47), toMillis: () => 1
+              } }) } : doc.id === 'completed' ? { ...doc, data: () => ({ ...doc.data(), appliedAt: {
+                toDate: () => new Date(2026, 11, 8, 16, 8)
+              } }) } : doc);
+            requestSnapshots.push({ next, snapshot, docs });
+          }, error);
+          return query;
+        };
+        const where = ref.where.bind(ref), orderBy = ref.orderBy.bind(ref);
+        ref.where = (...args) => wrap(where(...args));
+        ref.orderBy = (...args) => {
+          const ordered = orderBy(...args), limit = ordered.limit.bind(ordered);
+          ordered.limit = count => wrap(limit(count));
+          return ordered;
+        };
       }
       return ref;
     };
@@ -611,10 +626,12 @@ App.init = () => {};
     try {
       adapter.db.collection = name => {
         const ref = collection(name);
-        if (name === 'groupTransfers') ref.onSnapshot = (next, error) => {
-          Promise.resolve().then(() => error(new Error('request read failed')));
-          return () => {};
-        };
+        if (name === 'groupTransfers') ref.where = () => ({
+          onSnapshot: (next, error) => {
+            Promise.resolve().then(() => error(new Error('request read failed')));
+            return () => {};
+          }
+        });
         return ref;
       };
       window.dispatchEvent(new CustomEvent('sd:transfer-auth'));

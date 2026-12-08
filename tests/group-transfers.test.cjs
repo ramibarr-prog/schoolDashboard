@@ -199,6 +199,66 @@ transferMode = false;
 vm.runInContext('lockPageScroll();', lockContext);
 assert.equal(scrollCalls, 1, 'Full desktop must retain its scroll lock');
 
+{
+  const listeners = {}, stopped = [], updates = [], errors = [];
+  const listen = key => ({ onSnapshot(next, error) {
+    listeners[key] = { next, error };
+    return () => stopped.push(key);
+  } });
+  const liveDb = { collection(name) {
+    assert.equal(name, 'groupTransfers');
+    return {
+      where(field, op, values) {
+        assert.deepEqual([field, op, Array.from(values)], ['status', 'in', ['pending', 'partial']]);
+        return listen('open');
+      },
+      orderBy(field, direction) {
+        assert.deepEqual([field, direction], ['createdAt', 'desc']);
+        return { limit(count) { assert.equal(count, 120); return listen('recent'); } };
+      }
+    };
+  } };
+  const doc = (id, status, time) => ({ id, data: () => ({ status, createdAt: { toMillis: () => time } }) });
+  const open = Array.from({ length: 180 }, (_, i) =>
+    doc('open-' + i, i >= 175 ? 'partial' : 'pending', i < 50 ? 2000 - i : 200 - i));
+  const closed = Array.from({ length: 70 }, (_, i) => doc('closed-' + i, i % 2 ? 'cancelled' : 'applied', 1000 - i));
+  const stop = api.watchTransferRequests(liveDb, requests => updates.push(requests), error => errors.push(error));
+  listeners.recent.next({ docs: [...open.slice(0, 50), ...closed] });
+  assert.equal(updates.length, 0, 'Wait for both initial snapshots before displaying a list');
+  listeners.open.next({ docs: open });
+  const merged = updates.at(-1);
+  assert.equal(merged.filter(item => item.status === 'pending').length, 175);
+  assert.equal(merged.filter(item => item.status === 'partial').length, 5, 'Legacy open requests must not be limited');
+  assert.deepEqual(Array.from(merged.filter(item => ['applied', 'cancelled'].includes(item.status)), item => item.id),
+    closed.slice(0, 50).map(item => item.id), 'Only the 50 newest closed records from the recent window are retained');
+  assert.equal(new Set(merged.map(item => item.id)).size, 230, 'Merged snapshots must not duplicate IDs');
+  assert(merged.every((item, i) => !i || merged[i - 1].createdAt.toMillis() >= item.createdAt.toMillis()),
+    'Merged requests must be sorted newest first');
+  listeners.recent.next({ docs: [doc('open-0', 'applied', 2000), ...open.slice(1, 50), ...closed] });
+  assert.equal(updates.at(-1).filter(item => item.id === 'open-0').length, 1);
+  assert.equal(updates.at(-1).find(item => item.id === 'open-0').status, 'pending',
+    'A stale open snapshot wins over a concurrently updated history entry');
+  assert.equal(updates.at(-1).filter(item => ['applied', 'cancelled'].includes(item.status)).length, 50,
+    'A duplicate open entry must not consume one of the history slots');
+  listeners.open.next({ docs: open.slice(1) });
+  assert.equal(updates.at(-1).find(item => item.id === 'open-0').status, 'applied');
+  assert.equal(updates.at(-1).filter(item => ['applied', 'cancelled'].includes(item.status)).length, 50);
+  stop(); stop();
+  assert.deepEqual(stopped.sort(), ['open', 'recent'], 'Unsubscribe stops both listeners exactly once');
+  const published = updates.length;
+  listeners.open.next({ docs: [] }); listeners.recent.error(new Error('late error'));
+  assert.equal(updates.length, published); assert.equal(errors.length, 0, 'Unsubscribed listeners cannot update or report errors');
+
+  const failStop = api.watchTransferRequests(liveDb, requests => updates.push(requests), error => errors.push(error));
+  listeners.open.next({ docs: open });
+  listeners.recent.error(new Error('history unavailable'));
+  assert.equal(errors.at(-1).message, 'history unavailable');
+  assert.equal(stopped.length, 4, 'Failure stops both listeners');
+  listeners.recent.next({ docs: closed });
+  assert.equal(updates.length, published, 'A partial list must not replace an error');
+  failStop();
+}
+
 const storage = read('storage.js');
 vm.runInContext(storage.slice(storage.indexOf('const CloudSync = {'), storage.lastIndexOf('CloudSync.init();')) +
   '\nthis.cloud = CloudSync;', context);

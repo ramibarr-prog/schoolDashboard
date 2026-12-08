@@ -186,9 +186,9 @@ const TransferView = (() => {
       refreshPortalIfNeeded();
     }, error));
     if (mobile) return;
-    unsubscribes.push(db.collection('groupTransfers').onSnapshot(snapshot => {
+    unsubscribes.push(GroupTransfers.watchTransferRequests(db, requests => {
       if (current !== generation) return;
-      state.requests = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+      state.requests = requests;
       state.requestsReady = true; state.requestsError = '';
       renderTracking();
     }, e => {

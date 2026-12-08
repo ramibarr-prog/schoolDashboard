@@ -113,20 +113,44 @@ class FakeServer {
       };
       const collection = name => ({
         doc: id => doc(name + '/' + (id || 'auto' + (++store.nextId))),
-        where: (field, op, values) => ({
-          get: async () => {
-            if (op !== 'in') throw new Error('Unsupported fake query');
-            const result = await collection(name).get();
-            const docs = result.docs.filter(doc => values.includes(doc.data()[field]));
-            return { docs, forEach: fn => docs.forEach(fn) };
-          }
-        }),
+        where: (field, op, values) => {
+          if (!['in', '=='].includes(op)) throw new Error('Unsupported fake query');
+          const filter = result => {
+            const docs = result.docs.filter(doc => op === 'in' ? values.includes(doc.data()[field]) : values === doc.data()[field]);
+            return { ...result, docs, forEach: fn => docs.forEach(fn) };
+          };
+          return {
+            get: async () => filter(await collection(name).get()),
+            onSnapshot(options, next, error) {
+              if (typeof options === 'function') { error = next; next = options; }
+              return collection(name).onSnapshot(result => next(filter(result)), error);
+            }
+          };
+        },
         async add(value) {
           const ref = doc(name + '/auto' + (++store.nextId));
           await ref.set(value);
           return ref;
         },
-        orderBy() { return { limit: () => ({ get: () => collection(name).get() }) }; },
+        orderBy(field, direction) {
+          return { limit: count => {
+            const filter = result => {
+              const time = value => value?.toMillis?.() ?? value;
+              const docs = result.docs.filter(doc => doc.data()[field] !== undefined)
+                .sort((a, b) => (direction === 'desc' ? -1 : 1) *
+                  (time(a.data()[field]) > time(b.data()[field]) ? 1 : time(a.data()[field]) < time(b.data()[field]) ? -1 : 0))
+                .slice(0, count);
+              return { ...result, docs, forEach: fn => docs.forEach(fn) };
+            };
+            return {
+              get: async () => filter(await collection(name).get()),
+              onSnapshot(options, next, error) {
+                if (typeof options === 'function') { error = next; next = options; }
+                return collection(name).onSnapshot(result => next(filter(result)), error);
+              }
+            };
+          } };
+        },
         onSnapshot(options, callback, onError) {
           if (typeof options === 'function') { onError = callback; callback = options; }
           return listen(name, () => {
