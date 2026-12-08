@@ -1,6 +1,6 @@
 const TransferView = (() => {
   const E = Util.esc;
-  const state = { index: null, requests: [], step: 1, student: null, from: new Set(), to: new Set(),
+  const state = { index: null, requests: [], requestsReady: false, requestsError: '', step: 1, student: null, from: new Set(), to: new Set(),
     drafts: [], query: '', allGrades: false, teacher: '', editingName: false, busy: false,
     error: '', message: '', wizard: false, route: '', targetPhase: false };
   let root, mobile = false, unsubscribes = [], generation = 0;
@@ -16,7 +16,8 @@ const TransferView = (() => {
   const open = request => ['pending', 'partial'].includes(request.status);
   function fail(error) {
     console.error('Group transfers', error);
-    state.error = error.message || 'שירות המעברים אינו זמין';
+    const message = error.message || 'שירות המעברים אינו זמין';
+    state.error = mobile ? message.replace(/באינדקס/g, 'ברשימת החניכים והקבוצות') : message;
     render();
   }
   function resetStudent() {
@@ -44,6 +45,13 @@ const TransferView = (() => {
       return `<button type="button" class="transfer-choice" data-student="${E(s.sid)}"><strong>${E(s.name)}</strong><span>${E(s.homeroomLabel)}</span>${pending ? '<small class="transfer-tag">כבר קיימת בקשה פתוחה</small>' : ''}</button>`;
     }).join('') || '<p>לא נמצאו חניכים.</p>';
     const groups = selectingSource() ? state.student.groupKeys.map(key => groupMap().get(key)).filter(Boolean) : candidates();
+    if (!groups.length) {
+      if (!state.index.groups.length) return '<p>עדיין אין קבוצות לימוד במערכת. יש לבקש מההנהלה לייבא קבוצות מהמשו״ב.</p>';
+      if (selectingSource()) return '<p>אין לחניך/ה קבוצות לימוד רשומות להסרה.</p>';
+      if (state.index.groups.every(g => state.student.groupKeys.includes(g.key)))
+        return '<p>החניך/ה כבר רשום/ה לכל קבוצות הלימוד הזמינות.</p>';
+      return `<p>לא נמצאו קבוצות התואמות לחיפוש ולסינון. ניקוי החיפוש יציג קבוצות יעד מכל השכבות.</p>${button('clear-search', 'ניקוי חיפוש')}`;
+    }
     const selected = currentSelection();
     return groups.map(g => {
       const title = GroupTransfers.formatGroupHumanLabel(g, { includeTeacher: false });
@@ -51,7 +59,7 @@ const TransferView = (() => {
       const copy = mobile ? `<span class="transfer-group-copy"><strong>${E(title)}</strong><small>${E(detail)}</small></span>` :
         `<span>${E(GroupTransfers.buildGroupDisplayLabel(g))}</span>`;
       return `<label class="transfer-choice${selected.has(g.key) ? ' selected' : ''}"><input type="checkbox" data-group="${E(g.key)}"${selected.has(g.key) ? ' checked' : ''}${state.busy ? ' disabled' : ''}>${copy}</label>`;
-    }).join('') || '<p>אין קבוצות להצגה.</p>';
+    }).join('');
   }
   function summary() {
     const groups = groupMap();
@@ -66,6 +74,8 @@ const TransferView = (() => {
     const nameForm = !state.teacher || state.editingName;
     const names = ['איתור חניך', 'בחירת סוג העדכון', 'בחירת קבוצות', 'סיכום ושליחה'];
     const stepLabels = mobile ? ['חניך', 'סוג עדכון', 'קבוצות', 'סיכום'] : names;
+    const actionTitle = ['בחירת חניך/ה', 'מה תרצה/י לעדכן?',
+      selectingSource() ? 'מאילו קבוצות להסיר?' : 'לאילו קבוצות להוסיף?', 'סיכום ושליחה'][state.step - 1];
     const logo = mobile ? document.querySelector('#brandBanner .brand-logo')?.outerHTML || '' : '';
     const heading = mobile ? `<header class="transfer-brand">
       <div class="transfer-brand-main">${logo}<div class="transfer-brand-copy"><h1>תיכון אתגרי העתיד</h1><p>דיווח מעברי קבוצות</p></div></div>
@@ -74,12 +84,13 @@ const TransferView = (() => {
     return `<div class="transfer-wizard" dir="rtl">
       ${heading}
       <p class="transfer-error" role="alert">${E(state.error)}</p><p role="status">${E(state.message)}</p>
-      ${nameForm ? `<form data-teacher-form><label>שם מלא של המורה<input name="teacher" autocomplete="name" value="${E(state.teacher)}" required></label>${button('save-name', 'שמירת שם', true)}</form>` : !state.index ? `<p>טוען את אינדקס החניכים והקבוצות...</p>${button('retry', 'נסה שוב')}` : `
+      ${nameForm ? `<form data-teacher-form><label>שם מלא של המורה<input name="teacher" autocomplete="name" value="${E(state.teacher)}" required></label>${button('save-name', 'שמירת שם', true)}</form>` : !state.index ? `<p>טוען את רשימת החניכים והקבוצות...</p>${button('retry', 'נסה שוב')}` : `
       <ol class="transfer-steps" aria-label="שלבי הדיווח">${stepLabels.map((name, i) => `<li${i < state.step - 1 ? ' class="is-complete"' : ''}${state.step === i + 1 ? ' aria-current="step"' : ''}>${mobile ? `<span class="transfer-step-number">${i + 1}</span><span>${name}</span>` : `${i + 1}. ${name}`}</li>`).join('')}</ol>
-      <h2>שלב ${state.step} — ${names[state.step - 1]}</h2>
+      <h2>${mobile ? actionTitle : `שלב ${state.step} — ${names[state.step - 1]}`}</h2>
       ${state.student && state.step !== 4 ? `<p>${E(state.student.name)} · ${E(state.student.homeroomLabel)}</p>` : ''}
       ${state.step === 1 && state.drafts.length ? button('same-student', `עדכון נוסף עבור ${E(state.drafts[state.drafts.length - 1].student.name)}`) : ''}
-      ${state.step === 3 ? `<h3 class="transfer-selection-title"><span class="transfer-route-tag transfer-route-${state.route}">${routes[state.route].label}</span> ${selectingSource() ? 'בחירת קבוצות להוצאה' : 'בחירת קבוצות יעד להוספה'}</h3>` : ''}
+      ${state.step === 3 && mobile ? `<span class="transfer-route-tag transfer-selection-title transfer-route-${state.route}">${routes[state.route].label}</span>` : ''}
+      ${state.step === 3 && !mobile ? `<h3 class="transfer-selection-title"><span class="transfer-route-tag transfer-route-${state.route}">${routes[state.route].label}</span> ${selectingSource() ? 'בחירת קבוצות להוצאה' : 'בחירת קבוצות יעד להוספה'}</h3>` : ''}
       ${state.step === 1 || (state.step === 3 && !selectingSource()) ? `<label>${state.step === 1 ? 'חיפוש לפי שם חניך' : 'חיפוש מקצוע, מורה או קבוצה'}<input type="search" data-transfer-search value="${E(state.query)}" autocomplete="off"></label>` : ''}
       ${state.step === 3 && !selectingSource() ? `<label class="transfer-cross"><input type="checkbox" data-all-grades${state.allGrades ? ' checked' : ''}>הצג גם משכבות אחרות</label>${state.route === 'swap' ? '<p>קבוצות מאותו מקצוע מופיעות ראשונות.</p>' : ''}` : ''}
       ${state.step < 4 ? `<div class="transfer-choices">${choices()}</div>` : summary()}
@@ -107,7 +118,7 @@ const TransferView = (() => {
         ${request.toGroupKey ? `<div class="transfer-path-side"><small>נכנס/ת ל:</small><p>${E(GroupTransfers.formatGroupHumanLabel(request.toGroupName))}</p></div>` : ''}
       </div>
       <div class="transfer-request-meta"><span class="transfer-status transfer-status-${E(request.status)}">${E(labels[request.status] || request.status)}</span>
-        <p>דווח ע״י ${E(request.teacherName)}${reportedAt ? ` · ${E(reportedAt)}` : ''}</p>
+        <p>דווח ע״י ${E(request.teacherName)}${reportedAt ? ` · <bdi dir="ltr">${E(reportedAt)}</bdi>` : ''}</p>
         ${open(request) ? `<button type="button" class="transfer-cancel" data-cancel="${E(request.id)}" aria-label="ביטול בקשה עבור ${E(request.studentName)}">ביטול</button>` : ''}
       </div>
     </article>`;
@@ -116,9 +127,10 @@ const TransferView = (() => {
     const target = root?.querySelector('[data-transfer-tracking]');
     if (!target) return;
     const sorted = [...state.requests].sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
-    target.innerHTML = `<p class="transfer-error" role="alert">${E(state.error)}</p><p role="status">${E(state.message)}</p>
-      <h2>בקשות פתוחות</h2>${sorted.filter(open).map(requestCard).join('') || '<p>אין בקשות פתוחות.</p>'}
-      <details><summary>היסטוריית מעברים (${sorted.filter(r => !open(r)).length})</summary>${sorted.filter(r => !open(r)).map(requestCard).join('')}</details>`;
+    target.innerHTML = `<p class="transfer-error" role="alert">${E(state.requestsError || state.error)}</p><p role="status">${E(state.message)}</p>
+      ${state.requestsError ? button('retry', 'טעינה מחדש') : !state.requestsReady ? '<p role="status">טוען בקשות...</p>' : `
+      <h2>בקשות פתוחות</h2>${sorted.filter(open).map(requestCard).join('') || '<p>אין בקשות פתוחות כרגע</p>'}
+      <details><summary>היסטוריית מעברים (${sorted.filter(r => !open(r)).length})</summary>${sorted.filter(r => !open(r)).map(requestCard).join('')}</details>`}`;
   }
   function render() {
     if (!root) return;
@@ -138,7 +150,8 @@ const TransferView = (() => {
   async function subscribe() {
     const current = ++generation;
     unsubscribes.forEach(fn => fn()); unsubscribes = [];
-    state.index = null; state.requests = [];
+    state.index = null; state.requests = []; state.requestsReady = false; state.requestsError = '';
+    render();
     const cloud = CloudSync, user = cloud._firebase?.auth.currentUser;
     if (!user) { render(); return; }
     const db = cloud._firebase.db;
@@ -147,7 +160,7 @@ const TransferView = (() => {
     unsubscribes.push(db.collection('transferPortal').doc('index').onSnapshot(doc => {
       if (current !== generation) return;
       state.index = doc.exists ? doc.data() : null;
-      state.error = doc.exists || (!mobile && cloud.isAdmin()) ? '' : 'האינדקס טרם נוצר. יש לבקש מההנהלה לייבא נתונים.';
+      state.error = doc.exists || (!mobile && cloud.isAdmin()) ? '' : 'רשימת החניכים והקבוצות טרם נוצרה. יש לבקש מההנהלה לייבא נתונים.';
       render();
       if (!doc.exists && !mobile && cloud.isAdmin() && !creationStarted) {
         creationStarted = true;
@@ -160,9 +173,15 @@ const TransferView = (() => {
     unsubscribes.push(db.collection('groupTransfers').onSnapshot(snapshot => {
       if (current !== generation) return;
       state.requests = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+      state.requestsReady = true; state.requestsError = '';
       if (mobile) { if (state.step === 1) refreshChoices(); }
       else renderTracking();
-    }, error));
+    }, e => {
+      if (current !== generation) return;
+      state.requestsReady = true;
+      state.requestsError = 'לא ניתן לטעון את הבקשות כרגע. יש לנסות שוב.';
+      error(e);
+    }));
   }
   function advance() {
     state.error = ''; state.query = '';
@@ -189,6 +208,7 @@ const TransferView = (() => {
       localStorage.setItem('sd.transfer.teacherName', value);
       state.teacher = value; state.editingName = false;
     } else if (name === 'edit-name') state.editingName = true;
+    else if (name === 'clear-search') { state.query = ''; state.allGrades = true; }
     else if (name === 'next') return advance();
     else if (name === 'back') {
       if (state.step === 4) { state.drafts.pop(); state.step = 3; }
@@ -214,7 +234,7 @@ const TransferView = (() => {
       state.busy = true; render();
       try {
         const doc = await CloudSync._firebase.db.collection('transferPortal').doc('index').get({ source: 'server' });
-        if (!doc.exists) throw new Error('אינדקס המעברים אינו זמין');
+        if (!doc.exists) throw new Error('רשימת החניכים והקבוצות אינה זמינה');
         const index = doc.data(), uid = CloudSync._firebase.auth.currentUser?.uid;
         const items = state.drafts.flatMap(draft => {
           const student = index.students.find(s => s.sid === draft.student.sid);
@@ -285,7 +305,8 @@ const TransferView = (() => {
     window.addEventListener('sd:transfer-auth', () => { subscribe().catch(fail); });
     window.addEventListener('sd:cloud-signedout', () => {
       unsubscribes.forEach(fn => fn()); unsubscribes = []; generation++;
-      state.index = null; state.requests = []; state.drafts = []; resetStudent(); render();
+      state.index = null; state.requests = []; state.requestsReady = false; state.requestsError = '';
+      state.drafts = []; resetStudent(); render();
     });
     window.addEventListener('sd:transfer-error', event => fail(new Error(event.detail.message)));
     subscribe().catch(fail);

@@ -147,7 +147,7 @@ const App = {
     const account = $('cloudAccessAccount');
     if (account) {
       account.hidden = !identity;
-      account.textContent = identity ? `מחובר עם ${identity.email}` : '';
+      account.innerHTML = identity ? `מחובר עם <bdi dir="ltr">${E(identity.email)}</bdi>` : '';
     }
     const retry = $('cloudAccessRetry');
     if (retry) retry.hidden = false;
@@ -332,7 +332,7 @@ const App = {
     if (typeof ImportView !== 'undefined') ImportView.init(this);
     await this.syncCloudAccess();
     if ((Config.rules().version || 0) < RULES_VERSION) {
-      this.toast('קטלוג השאלונים והמגמות עודכן לקודי משוב של בית הספר. כדי לקבל אותו: ⚙️ הגדרות ומצבת ← חוקי בגרות ושאלונים ← שחזור ברירות מחדל.', 'info');
+      this.toast('קטלוג השאלונים והמגמות עודכן לקודי משוב של בית הספר. כדי לקבל אותו: הגדרות ואיכות נתונים ← חוקי בגרות ← שחזור ברירות מחדל.', 'info');
     }
   },
 
@@ -1295,9 +1295,9 @@ const App = {
     setHtml(mainId, `
       <div class="p-10 text-center">
         <h3 class="text-lg font-semibold mb-1">טרם נטענה מצבת חניכים</h3>
-        <p class="text-slate-500 text-sm mb-4">המצבת העליונה קובעת מי החניכים הפעילים, באיזו שכבה ובאיזו כיתת אם. אפשר לטעון אותה במסך "הגדרות ומצבת חניכים".</p>
+        <p class="text-slate-500 text-sm mb-4">המצבת העליונה קובעת מי החניכים הפעילים, באיזו שכבה ובאיזו כיתת אם. לטעינת מצבת יש לעבור למסך "יבוא נתונים".</p>
         <div class="flex gap-2 justify-center">
-          <button type="button" class="btn btn-primary" data-act="goSettings">מעבר להגדרות ומצבת</button>
+          <button type="button" class="btn btn-primary" data-act="goSettings">הגדרות ואיכות נתונים</button>
         </div>
       </div>`);
   },

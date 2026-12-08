@@ -61,7 +61,7 @@ App.init = () => {};
     assert(next?.disabled, 'Continue must be disabled without a group selection');
     assert(parseFloat(getComputedStyle(next).opacity) < 1, 'Disabled action must look disabled');
     next.click();
-    assert(document.querySelector('#transferMobile h2').textContent.startsWith('שלב 3'),
+    assert(document.querySelectorAll('#transferMobile .transfer-steps li')[2].hasAttribute('aria-current'),
       'Empty selection advanced to summary');
     assert(!document.querySelector('#transferMobile [data-transfer^="skip-"]'), 'Skip actions must not exist');
   };
@@ -77,6 +77,31 @@ App.init = () => {};
     { tz: '456', groupId: '5', subject: 'ספרות', teacher: 'מורה ה', groupName: 'ספרות', gradeKey: 'יב' }
   ];
   try {
+    const indexMarkup = await (await fetch('../index.html')).text();
+    const inlineStyles = document.createElement('style');
+    const inlineCss = [...indexMarkup.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map(match => match[1]).join('\n');
+    const colors = new Map([...inlineCss.matchAll(/(--[\w-]+):\s*(#[\da-f]{3,8})\b/gi)].map(match => [match[1], match[2]]));
+    // jsdom does not resolve custom properties inside border shorthands.
+    inlineStyles.textContent = inlineCss.replace(/var\((--[\w-]+)\)/g, (value, key) => colors.get(key) || value);
+    document.head.appendChild(inlineStyles);
+    const surfaces = document.createElement('div');
+    surfaces.innerHTML = `<div class="card"><button class="btn btn-ghost">פעולה</button><input class="inp"></div>
+      <div id="bagrut-table" class="tbl-wrap"><table class="grid"><tbody><tr><td>נתון</td></tr></tbody></table></div>
+      <div id="sadin-table"><table class="sadin-sheet"><tbody><tr><td>ציון</td></tr></tbody></table></div>`;
+    document.body.appendChild(surfaces);
+    for (const selector of ['.card', '.btn-ghost', '.inp', '.tbl-wrap']) {
+      const style = getComputedStyle(surfaces.querySelector(selector));
+      assert(style.borderStyle === 'none' || style.borderWidth === '0px',
+        'Late inline styles must not restore borders on ' + selector);
+      assert(style.boxShadow !== 'none' && style.boxShadow !== '', 'Soft surface shadow missing on ' + selector);
+    }
+    for (const selector of ['#bagrut-table td', '#sadin-table td']) {
+      const style = getComputedStyle(surfaces.querySelector(selector));
+      assert(style.borderBottomStyle === 'solid' && parseFloat(style.borderBottomWidth) >= 1,
+        'Dense table row boundaries must remain visible: ' + selector + ' / ' + style.borderBottom);
+    }
+    surfaces.remove();
+    passed.push('Production CSS cascade is borderless while dense data tables keep clear row boundaries');
     await Config.ready;
     await wait(() => adapter.auth.currentUser?.isAnonymous);
     assert(anonymousCalls === 1 && !CloudSync.identity(), 'Anonymous auth should not authorize full dashboard');
@@ -119,9 +144,14 @@ App.init = () => {};
     assert(document.querySelector('.transfer-tag'), 'Open request badge missing');
     assert(!document.querySelector('#transferMobile [data-transfer=google]'), 'Google UI must not appear');
     const pickStudent = () => document.querySelector(`#transferMobile [data-student="${GroupTransfers.sid('123')}"]`).click();
-    const step = number => assert(document.querySelector('#transferMobile h2')?.textContent.startsWith(`שלב ${number}`), 'Wrong wizard step ' + number);
+    const step = number => assert(document.querySelectorAll('#transferMobile .transfer-steps li')[number - 1]?.hasAttribute('aria-current'), 'Wrong wizard step ' + number);
+    const title = text => assert(document.querySelector('#transferMobile h2')?.textContent === text &&
+      !document.querySelector('#transferMobile h3.transfer-selection-title'), 'Expected one mobile action heading: ' + text);
+    title('בחירת חניך/ה');
     pickStudent(); step(2);
+    title('מה תרצה/י לעדכן?');
     selectRoute('add'); step(3); assertNextDisabled();
+    title('לאילו קבוצות להוסיף?');
     assert(!document.querySelector('#transferMobile [data-group="1"]') &&
       document.querySelector('#transferMobile [data-transfer-search]'), 'Add route must show only target search/choices');
     const actions = document.querySelector('#transferMobile .transfer-actions');
@@ -132,13 +162,23 @@ App.init = () => {};
     assert(!actions.querySelector('a') && actions.nextElementSibling.querySelector('a').getAttribute('href') === '?mode=full',
       'Management link must be separate from primary actions');
     assert(!document.querySelector('#transferMobile [data-group="5"]'), 'Other grades must be hidden by default');
+    const search = document.querySelector('#transferMobile [data-transfer-search]');
+    search.value = 'אין התאמה'; search.dispatchEvent(new Event('input', { bubbles: true }));
+    assert(document.querySelector('#transferMobile .transfer-choices').textContent.includes('לא נמצאו קבוצות התואמות'),
+      'No search matches must be distinguished from an empty group catalog');
+    click('clear-search');
+    assert(document.querySelector('#transferMobile [data-transfer-search]').value === '' &&
+      document.querySelector('#transferMobile [data-group="5"]'), 'Clear search must reset text and release grade filtering');
     const all = document.querySelector('#transferMobile [data-all-grades]');
+    all.checked = false; all.dispatchEvent(new Event('change', { bubbles: true }));
+    assert(!document.querySelector('#transferMobile [data-group="5"]'), 'Grade filtering must remain available after clearing search');
     all.checked = true; all.dispatchEvent(new Event('change', { bubbles: true }));
     assert(document.querySelector('#transferMobile [data-group="5"]'), 'Cross-grade switch failed');
     choose('2');
     assert(!document.querySelector('#transferMobile [data-transfer=next]').disabled, 'Selecting target must enable continue');
     choose('2', false); assertNextDisabled();
     choose('2'); click('next'); step(4);
+    title('סיכום ושליחה');
     assert(document.querySelector('.transfer-summary .transfer-route-add')?.textContent === 'הוספה לקבוצה',
       'Add summary must show the matching action tag');
     click('back'); step(3);
@@ -150,6 +190,7 @@ App.init = () => {};
     passed.push('Explicit add route, empty-selection disabled state, cross-grade switch and summary/back');
 
     pickStudent(); selectRoute('remove'); step(3); assertNextDisabled();
+    title('מאילו קבוצות להסיר?');
     assert(!document.querySelector('#transferMobile [data-transfer-search]') &&
       !document.querySelector('#transferMobile [data-all-grades]') &&
       !document.querySelector('#transferMobile [data-group="2"]'), 'Remove route must show only current groups');
@@ -170,6 +211,7 @@ App.init = () => {};
     assert(document.querySelector('#transferMobile [data-transfer=next]').textContent === 'המשך לבחירת קבוצת יעד',
       'Swap source must explain the next substep');
     choose('1'); click('next'); step(3); assertNextDisabled();
+    title('לאילו קבוצות להוסיף?');
     assert(document.querySelector('#transferMobile .transfer-choices [data-group]').dataset.group === '2',
       'Matching subject targets must appear first');
     click('back'); step(3);
@@ -209,6 +251,24 @@ App.init = () => {};
     catch (error) { denied = error.code === 'permission-denied'; }
     assert(denied, 'Anonymous dashboard read must be denied');
     passed.push('Explicit swap source/target, subject priority, route changes and additional same/other student updates');
+
+    transferStore.docs.set('transferPortal/index', { ...portal.index, groups: [] });
+    for (const notify of transferStore.listeners.get('transferPortal/index') || []) notify();
+    await tick();
+    pickStudent(); selectRoute('add');
+    assert(document.querySelector('#transferMobile .transfer-choices').textContent.includes('עדיין אין קבוצות לימוד במערכת') &&
+      !document.querySelector('#transferMobile [data-transfer=clear-search]'),
+      'An empty system catalog needs an import explanation, not a search reset');
+    click('back'); click('back');
+    transferStore.docs.delete('transferPortal/index');
+    for (const notify of transferStore.listeners.get('transferPortal/index') || []) notify();
+    assert(document.querySelector('#transferMobile').textContent.includes('טוען את רשימת החניכים והקבוצות') &&
+      !document.querySelector('#transferMobile').textContent.includes('אינדקס'),
+      'Mobile loading and missing-data copy must use teacher-facing terminology');
+    transferStore.docs.set('transferPortal/index', portal.index);
+    for (const notify of transferStore.listeners.get('transferPortal/index') || []) notify();
+    await tick();
+    passed.push('Mobile action headings and distinct empty-catalog/no-match states with working search reset');
 
     const own = [...transferStore.docs].find(([key]) => key.startsWith('groupTransfers/auto'));
     await CloudSync.cancelTransfer(own[1].id);
@@ -257,9 +317,39 @@ App.init = () => {};
     CloudSync.refreshTransferPortal = async (...args) => { refreshes++; return refresh(...args); };
     history.replaceState(null, '', '?mode=full');
     assert(!GroupTransfers.mobile(), 'Full mode must override narrow viewport');
+    const collection = adapter.db.collection.bind(adapter.db);
+    let releaseRequests, requestsReleased = false;
+    adapter.db.collection = name => {
+      const ref = collection(name);
+      if (name === 'groupTransfers') {
+        const listen = ref.onSnapshot.bind(ref);
+        ref.onSnapshot = (next, error) => listen(snapshot => {
+          if (requestsReleased) { next(snapshot); return; }
+          const docs = snapshot.docs.map(doc => doc.id === 'legacy' ?
+            { ...doc, data: () => ({ ...doc.data(), createdAt: {
+              toDate: () => new Date(2026, 11, 8, 9, 47), toMillis: () => 1
+            } }) } : doc);
+          releaseRequests = (items = docs) => { requestsReleased = true; next({ ...snapshot, docs: items }); };
+        }, error);
+      }
+      return ref;
+    };
     TransferView.renderDesktop();
     await tick();
     const desktop = document.getElementById('panel-transfers');
+    assert(desktop.textContent.includes('טוען בקשות...') && !desktop.textContent.includes('אין בקשות פתוחות'),
+      'Pending first request snapshot must show loading, never an empty-state assertion');
+    releaseRequests([]);
+    assert(desktop.textContent.includes('אין בקשות פתוחות כרגע') && !desktop.textContent.includes('טוען בקשות...'),
+      'A completed empty snapshot must replace the loading state');
+    releaseRequests();
+    adapter.db.collection = collection;
+    const account = document.createElement('p');
+    account.id = 'cloudAccessAccount'; document.body.appendChild(account);
+    App.renderCloudAccess();
+    assert(account.querySelector('bdi[dir=ltr]')?.textContent === 'admin@example.test',
+      'An email address within Hebrew account copy must be direction-isolated');
+    account.remove();
     assert(!desktop.querySelector('[data-transfer=refresh]') && !desktop.textContent.includes('רענון אינדקס'),
       'Desktop must not offer a manual refresh button');
     assert(refreshes === 0, 'Existing cloud index must not be rewritten on entry');
@@ -274,6 +364,26 @@ App.init = () => {};
     assert(legacyCard.querySelector('.transfer-path-arrow') &&
       legacyCard.querySelector('.transfer-request-meta').textContent.includes('דווח ע״י'),
       'Desktop route and status/reporter zones missing');
+    assert(legacyCard.querySelector('.transfer-request-meta bdi[dir=ltr]')?.textContent.includes('09:47'),
+      'Request date and time must be isolated within the Hebrew metadata sentence');
+    assert(parseFloat(getComputedStyle(legacyCard.querySelector('.transfer-request-meta p')).fontSize) >= 13,
+      'Reporter details must be at least 13px');
+    const pathRules = [...document.styleSheets].flatMap(sheet => [...sheet.cssRules])
+      .filter(rule => rule.conditionText?.match(/max-width:\s*[\d.]+px/) && rule.cssRules &&
+        [...rule.cssRules].some(child => child.selectorText === '.transfer-request-path'));
+    for (const width of [900, 899]) {
+      const activeRules = document.createElement('style');
+      activeRules.textContent = pathRules.filter(rule => width <= Number(rule.conditionText.match(/max-width:\s*([\d.]+)px/)[1]))
+        .flatMap(rule => [...rule.cssRules]).map(rule => rule.cssText).join('\n');
+      document.head.appendChild(activeRules);
+      assert((getComputedStyle(legacyCard.querySelector('.transfer-request-path')).flexDirection || 'row') === (width < 900 ? 'column' : 'row'),
+        'Transition sides must stack below, but not at, 900px');
+      const arrow = legacyCard.querySelector('.transfer-path-arrow');
+      assert(width < 900 ? getComputedStyle(arrow).display === 'none' :
+        getComputedStyle(arrow).display !== 'none' && arrow.textContent === '←',
+        'Only the horizontal layout should show the left-pointing RTL arrow');
+      activeRules.remove();
+    }
     const legacyStyle = getComputedStyle(legacyCard);
     assert(legacyStyle.display === 'grid' && legacyStyle.borderStyle === 'none' &&
       legacyStyle.borderRadius === '16px' && legacyStyle.boxShadow !== 'none',
@@ -327,6 +437,24 @@ App.init = () => {};
     passed.push('Missing-index creation is admin-only and failures are surfaced explicitly');
     CloudSync.refreshTransferPortal = refresh;
     await portalRef.set(portal.index);
+    console.error = (...args) => { logged.push(args); };
+    try {
+      adapter.db.collection = name => {
+        const ref = collection(name);
+        if (name === 'groupTransfers') ref.onSnapshot = (next, error) => {
+          Promise.resolve().then(() => error(new Error('request read failed')));
+          return () => {};
+        };
+        return ref;
+      };
+      window.dispatchEvent(new CustomEvent('sd:transfer-auth'));
+      await tick();
+      assert(desktop.querySelector('[data-transfer-tracking] .transfer-error').textContent.includes('לא ניתן לטעון את הבקשות') &&
+        !desktop.textContent.includes('אין בקשות פתוחות כרגע') && !desktop.textContent.includes('טוען בקשות...'),
+        'A failed first request read must show an error, not loading or an empty list');
+    } finally { adapter.db.collection = collection; console.error = logError; }
+    window.dispatchEvent(new CustomEvent('sd:transfer-auth')); await tick();
+    passed.push('Desktop distinguishes delayed, empty, loaded and failed request reads; dates and account emails use bdi');
     Config.getRosterEntry = oldRoster; Config.getRows = oldRows; Config.getDataset = oldDataset;
     history.replaceState(null, '', '?mode=transfer');
     assert(GroupTransfers.mobile('?mode=transfer', 1400), 'Transfer mode must override wide viewport');
