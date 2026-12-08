@@ -14,7 +14,7 @@ const setText = (id, text) => { const el = $(id); if (el) el.textContent = text;
 const setVal = (id, v) => { const el = $(id); if (el) el.value = v; };
 const on = (id, ev, fn) => { const el = $(id); if (el) el.addEventListener(ev, fn); };
 
-const TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'tracking', 'sadin', 'profile', 'settings', 'aiPrivacy', 'accommodations'];
+const TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'tracking', 'sadin', 'profile', 'settings', 'aiPrivacy', 'accommodations', 'transfers'];
 const SCREEN_FILTER_KEYS = ['overview', 'bagrut', 'groups', 'groupDesk', 'tracking', 'sheet', 'weakness', 'settings', 'aiPrivacy', 'accommodations'];
 /* לשוניות שתוכנן תלוי בסינון הגלובלי ובהערכות הזכאות */
 const FILTERED_TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'tracking', 'sadin', 'profile', 'accommodations'];
@@ -256,6 +256,10 @@ const App = {
   },
 
   async initCore() {
+    if (typeof GroupTransfers !== 'undefined' && GroupTransfers.mobile()) {
+      TransferView.initMobile();
+      return;
+    }
     try { await Config.ready; } catch (e) { console.warn('config storage', e); }
     if (typeof Accommodations !== 'undefined') Accommodations.restore(this.cloudService());
     this.renderSync();
@@ -436,7 +440,8 @@ const App = {
     const fn = {
       overview: this.renderOverviewPanel, bagrut: this.renderBagrutPanel, groups: this.renderGroupsPanel, groupDesk: this.renderGroupDeskPanel, sadin: this.renderSadinPanel,
       profile: this.renderTrainee360Panel, settings: this.renderSettingsPanel, aiPrivacy: this.renderAiPrivacyPanel,
-      accommodations: this.renderAccommodations, tracking() { TrackingView.render(this); }
+      accommodations: this.renderAccommodations, tracking() { TrackingView.render(this); },
+      transfers() { TransferView.renderDesktop(); }
     }[tab];
     try { fn.call(this); } catch (e) { console.error(e); this.toast(`שגיאה בהצגת הפאנל: ${e.message}`, 'error'); }
     this.icons();

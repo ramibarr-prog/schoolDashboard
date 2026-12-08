@@ -1,0 +1,151 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const read = name => fs.readFileSync(path.join(__dirname, '..', 'js', name), 'utf8');
+const events = [];
+const config = { rules: () => { throw new Error('Transfers must not depend on configured subjects'); } };
+Object.defineProperty(config, 'data', { get() { throw new Error('Transfers must not read Config.data'); } });
+const context = vm.createContext({ console, Config: config, URLSearchParams, navigator: { onLine: true },
+  window: { innerWidth: 500, dispatchEvent: event => events.push(event) }, location: { search: '' },
+  CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options?.detail; } }
+});
+vm.runInContext(read('config.js').split('const RULES_VERSION')[0] + '\n' + read('parser.js') +
+  '\n' + read('groupTransfers.js') + '\nthis.api = GroupTransfers; this.util = Util;', context);
+const { api, util } = context;
+const roster = [
+  { tz: '123', firstName: 'נועם', lastName: 'כהן', grade: 'יא', homeroom: 'יא1', className: 'קואלה' },
+  { tz: '456', firstName: 'דנה', lastName: 'לוי', grade: 'יב', homeroom: 'יב1', className: 'זיקית' }
+];
+const row = (groupId, subject, teacher, gradeKey = 'יא', tz = '123') =>
+  ({ tz, groupId, groupName: `${subject} ${gradeKey}1 ${teacher} [${groupId}]`, subject, teacher, gradeKey });
+const rows = [row('1', 'מתמטיקה', 'מורה א'), row('2', 'מתמטיקה', 'מורה ב', 'יא', '456'),
+  row('3', 'אנגלית', 'מורה ג'), row('4', 'אנגלית', 'מורה ד', 'יא', '456'),
+  row('5', 'ספרות', 'מורה ה', 'יא', '456'), row('6', 'ספרות', 'מורה ו'),
+  { groupId: '7', groupName: 'היסטוריה', isTeacher: true, firstName: 'מורה', lastName: 'ז', gradeKey: 'יב' }];
+const portal = api.buildPortal(roster, rows, 1234);
+assert.equal(api.sid('123'), api.sid('000000123'));
+assert.notEqual(api.sid('123'), api.sid('456'));
+assert.equal(portal.index.updatedAt, portal.privateMap.updatedAt);
+assert.equal(portal.privateMap.tzMap[api.sid('123')], '000000123');
+assert.equal(Object.keys(portal.privateMap.tzMap).length, 2);
+assert(!JSON.stringify(portal.index).includes('000000123'));
+assert(!JSON.stringify(portal.index).includes('"tz"'));
+assert(!JSON.stringify(portal.index).includes('score'));
+const student = portal.index.students.find(s => s.sid === api.sid('123'));
+assert.equal(student.homeroomLabel, 'קואלה');
+assert.deepEqual(Array.from(student.groupKeys), ['1', '3', '6']);
+assert(portal.index.groups.find(g => g.key === '2').displayLabel.includes('מורה ב'));
+assert.equal(portal.index.groups.find(g => g.key === '7').teacher, 'מורה ז');
+assert.equal(api.buildPortal(roster, [{ tz: '123', groupId: '8', groupName: 'אנגלית 5 יח"ל מורה א [8]' }])
+  .index.groups[0].subject, 'אנגלית 5 יח"ל');
+const normalize = (from, to) => api.normalize(student, from, to, portal.index.groups, 'שם מורה', 'anonymous');
+assert.equal(normalize([], ['2'])[0].action, 'add');
+assert.equal(normalize(['1'], [])[0].action, 'remove');
+assert.equal(normalize(['1'], ['5'])[0].action, 'swap');
+const multiple = normalize(['1', '3', '6'], ['4', '2']);
+assert.deepEqual(Array.from(multiple, r => [r.action, r.fromGroupKey, r.toGroupKey]),
+  [['swap', '1', '2'], ['swap', '3', '4'], ['remove', '6', '']]);
+assert.equal(normalize(['1'], ['2', '5'])[1].action, 'add');
+const levelGroups = portal.index.groups.map(g => ({ ...g, subject: g.key === '3' ? 'אנגלית 5 יח"ל' :
+  g.key === '4' ? 'אנגלית 4 יח"ל' : g.subject }));
+assert.deepEqual(Array.from(api.normalize(student, ['1', '3'], ['4', '2'], levelGroups, 'שם מורה', 'anonymous'),
+  r => r.action), ['swap', 'swap'], 'Subject pairing must survive changes in study level');
+assert.throws(() => normalize([], []), /לפחות/);
+assert.throws(() => normalize(['2'], []), /השיבוצים/);
+assert.throws(() => normalize([], ['1']), /השיבוצים/);
+assert.throws(() => normalize([], ['missing']), /אינה קיימת/);
+const request = { ...normalize(['1'], ['2'])[0], id: 'swap' };
+const verify = (r, incoming) => api.verify(r, portal.privateMap.tzMap, incoming);
+assert.equal(verify(request, [row('2', 'מתמטיקה', 'מורה ב')]), 'applied');
+assert.equal(verify(request, [row('1', 'מתמטיקה', 'מורה א'), row('2', 'מתמטיקה', 'מורה ב')]), 'partial');
+assert.equal(verify({ ...request, status: 'partial' }, [row('1', 'מתמטיקה', 'מורה א')]), 'pending');
+assert.equal(verify({ ...request, status: 'applied' }, []), null);
+assert.equal(verify({ ...request, status: 'cancelled' }, []), null);
+assert.equal(verify(normalize([], ['2'])[0], [row('2', 'מתמטיקה', 'מורה ב')]), 'applied');
+assert.equal(verify(normalize(['1'], [])[0], []), 'applied');
+assert.equal(verify({ ...request, sid: 'unknown' }, []), null);
+assert.equal(verify({ ...normalize(['1'], [])[0], sid: 'toString' }, []), null);
+assert.equal(api.mobile('?mode=transfer', 1400), true);
+assert.equal(api.mobile('?mode=full', 320), false);
+assert.equal(api.mobile('', 768), true);
+assert.equal(api.mobile('', 769), false);
+const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+for (const match of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)) new vm.Script(match[1]);
+const lockSource = html.slice(html.indexOf('function lockPageScroll()'),
+  html.indexOf('[window, document.body, document.getElementById(\'appShell\')]'));
+let scrollCalls = 0, transferMode = true;
+const lockContext = vm.createContext({
+  window: { innerWidth: 1400, scrollY: 100, scrollTo: () => { scrollCalls++; } },
+  document: { documentElement: { classList: { contains: () => transferMode }, scrollTop: 100 },
+    body: { scrollTop: 100 }, getElementById: () => ({ scrollTop: 100, scrollLeft: 0 }) }
+});
+vm.runInContext(lockSource + '\nlockPageScroll();', lockContext);
+assert.equal(scrollCalls, 0, 'Explicit transfer mode must allow scrolling on wide screens');
+transferMode = false;
+vm.runInContext('lockPageScroll();', lockContext);
+assert.equal(scrollCalls, 1, 'Full desktop must retain its scroll lock');
+
+const storage = read('storage.js');
+vm.runInContext(storage.slice(storage.indexOf('const CloudSync = {'), storage.lastIndexOf('CloudSync.init();')) +
+  '\nthis.cloud = CloudSync;', context);
+const cloud = context.cloud;
+const docs = new Map(), writes = [];
+const db = {
+  collection(name) {
+    return {
+      doc(id) { return { path: `${name}/${id}`, id }; },
+      where(field, op, statuses) {
+        assert.equal(field, 'status'); assert.equal(op, 'in');
+        return { get: async () => ({ docs: [...docs].filter(([key, value]) =>
+          key.startsWith('groupTransfers/') && statuses.includes(value.status)).map(([key]) => ({ ref: { path: key } })) }) };
+      }
+    };
+  },
+  batch() {
+    const pending = [];
+    return { set: (ref, value) => pending.push([ref.path, value]), commit: async () => {
+      for (const [key, value] of pending) docs.set(key, value);
+    } };
+  },
+  async runTransaction(fn) {
+    await fn({ get: async ref => ({ exists: docs.has(ref.path), data: () => docs.get(ref.path) }),
+      update: (ref, patch) => { writes.push(ref.path); docs.set(ref.path, { ...docs.get(ref.path), ...patch }); } });
+  }
+};
+config.getRosterEntry = () => ({ data: roster });
+let currentRows = [row('2', 'מתמטיקה', 'מורה ב'), row('1', 'מתמטיקה', 'מורה א')];
+config.getRows = () => currentRows;
+config.getDataset = () => ({ data: currentRows });
+cloud._firebase = { db, serverTimestamp: () => 'server-time' };
+cloud._identity = { uid: 'staff', email: 'staff@example.test' };
+docs.set('groupTransfers/swap', request);
+docs.set('groupTransfers/add', { ...normalize([], ['2'])[0], id: 'add' });
+docs.set('groupTransfers/remove', { ...normalize(['6'], [])[0], id: 'remove' });
+docs.set('groupTransfers/done', { ...request, id: 'done', status: 'applied' });
+docs.set('groupTransfers/cancelled', { ...request, id: 'cancelled', status: 'cancelled' });
+(async () => {
+  await cloud.refreshTransferPortal({ verify: true });
+  assert.equal(docs.get('groupTransfers/swap').status, 'partial');
+  assert.equal(docs.get('groupTransfers/add').status, 'applied');
+  assert.equal(docs.get('groupTransfers/remove').appliedAt, 'server-time');
+  assert.equal(writes.length, 3);
+  await cloud.refreshTransferPortal({ verify: true });
+  assert.equal(writes.length, 3, 'Unchanged statuses must not be written');
+  currentRows = [row('2', 'מתמטיקה', 'מורה ב')];
+  await cloud.refreshTransferPortal({ verify: true });
+  assert.equal(docs.get('groupTransfers/swap').status, 'applied');
+  assert.equal(writes.length, 4);
+  assert.equal(docs.get('groupTransfers/done').status, 'applied');
+  assert.equal(docs.get('groupTransfers/cancelled').status, 'cancelled');
+  assert(docs.has('transferPortal/index') && docs.has('transferPrivate/tzMap'));
+  docs.set('groupTransfers/late', { ...request, id: 'late' });
+  cloud._engine = { main: { dirty: true }, tracking: { dirty: false } };
+  cloud._batchActive = true; cloud._transferImport = true; cloud._transferGroupsChanged = true;
+  cloud.pushCloudState = async () => { throw new Error('main sync failed'); };
+  await assert.rejects(cloud.endBatch(), /main sync failed/);
+  assert.equal(docs.get('groupTransfers/late').status, 'applied',
+    'Transfer verification must remain independent of main state sync failure');
+  console.log('PASS: transfer index/privacy, add/remove/swap pairing, verification writes, routing');
+})().catch(error => { console.error(error); process.exitCode = 1; });

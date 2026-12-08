@@ -3,6 +3,7 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function verified() {
       return request.auth != null
+        && request.auth.token.keys().hasAll(['email', 'email_verified'])
         && request.auth.token.email is string
         && request.auth.token.email_verified == true;
     }
@@ -48,6 +49,46 @@ service cloud.firestore {
     }
     match /homeroomSignoffs/{homeroomId} {
       allow read, write: if allowed();
+    }
+    match /transferPortal/index {
+      allow get: if request.auth != null;
+      allow write: if allowed();
+    }
+    match /transferPrivate/{doc} {
+      allow read, write: if allowed();
+    }
+    match /groupTransfers/{reqId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasAll(['id', 'sid', 'studentName', 'homeroomLabel',
+          'action', 'fromGroupKey', 'fromGroupName', 'toGroupKey', 'toGroupName', 'teacherName',
+          'createdByUid', 'createdAt', 'emailed', 'emailedAt', 'status', 'appliedAt'])
+        && request.resource.data.keys().hasOnly(['id', 'sid', 'studentName', 'homeroomLabel',
+          'action', 'fromGroupKey', 'fromGroupName', 'toGroupKey', 'toGroupName', 'teacherName',
+          'createdByUid', 'createdAt', 'emailed', 'emailedAt', 'status', 'appliedAt'])
+        && request.resource.data.sid is string
+        && request.resource.data.sid.matches('^s[0-9a-f]{16}$')
+        && request.resource.data.studentName is string
+        && request.resource.data.homeroomLabel is string
+        && request.resource.data.fromGroupKey is string
+        && request.resource.data.fromGroupName is string
+        && request.resource.data.toGroupKey is string
+        && request.resource.data.toGroupName is string
+        && request.resource.data.teacherName is string
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.status == 'pending'
+        && request.resource.data.emailed == false
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.id == reqId
+        && request.resource.data.action in ['swap', 'remove', 'add']
+        && request.resource.data.appliedAt == null
+        && request.resource.data.emailedAt == null;
+      allow update: if allowed() || (request.auth != null
+        && resource.data.createdByUid == request.auth.uid
+        && resource.data.status in ['pending', 'partial']
+        && request.resource.data.status == 'cancelled'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']));
+      allow delete: if allowed();
     }
     match /syncLog/{entry} {
       allow read: if allowed();

@@ -466,12 +466,14 @@ const Parser = (() => {
   }
 
   /** כשאין רשימת כיתות במחרוזת (כותרות סדין): המילה הראשונה היא המקצוע, אלא אם היא פותחת מקצוע מרובה מילים מוכר */
-  function splitSubjectTeacher(body) {
+  function splitSubjectTeacher(body, useConfiguredSubjects = true) {
     const known = new Set(FIXED_MULTIWORD);
-    try {
-      const rules = Config.rules();
-      [...rules.coreSubjects, ...rules.majors].forEach(s => (s.keywords || []).forEach(k => { if (/\s/.test(k.trim())) known.add(k.trim()); }));
-    } catch (e) { /* ללא כללים – רשימת ברירת המחדל בלבד */ }
+    if (useConfiguredSubjects) {
+      try {
+        const rules = Config.rules();
+        [...rules.coreSubjects, ...rules.majors].forEach(s => (s.keywords || []).forEach(k => { if (/\s/.test(k.trim())) known.add(k.trim()); }));
+      } catch (e) { /* ללא כללים – רשימת ברירת המחדל בלבד */ }
+    }
     const knownSubject = [...known].sort((a, b) => b.length - a.length).find(k => body.startsWith(k + ' '));
     const base = knownSubject || (body.match(/^\S+/) || [''])[0];
     let subject = base, rest = body.slice(base.length).trim();
@@ -480,7 +482,7 @@ const Parser = (() => {
     return { subject, teacher: rest };
   }
 
-  function parseGroupString(str) {
+  function parseGroupString(str, { useConfiguredSubjects = true } = {}) {
     const raw = String(str ?? '').replace(/[\u200e\u200f\u202a-\u202e]/g, '').trim();
     const out = { groupId: '', declaredCount: null, subject: '', teacher: '', targetClasses: '', major: false };
     if (!raw) return out;
@@ -497,7 +499,7 @@ const Parser = (() => {
       out.subject = body.slice(0, at).trim();
       out.teacher = body.slice(tok.index + tok[0].length).trim();
     } else if (id) {
-      Object.assign(out, splitSubjectTeacher(body));
+      Object.assign(out, splitSubjectTeacher(body, useConfiguredSubjects));
     } else {
       out.subject = body;
     }

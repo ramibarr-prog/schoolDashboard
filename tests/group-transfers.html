@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<meta charset="utf-8">
+<title>Group transfers tests</title>
+<pre id="results">Running...</pre>
+<div id="appShell"></div><div id="sidebar"></div><div id="panel-transfers"></div>
+<script src="sync-fakes.js"></script>
+<script>
+const transferStore = new FakeFirebaseStore();
+const adapter = transferStore.adapter();
+let authCallback, anonymousCalls = 0;
+adapter.auth.onAuthStateChanged = callback => { authCallback = callback; Promise.resolve().then(() => callback(null)); };
+adapter.auth.currentUser = null;
+adapter.auth.signInAnonymously = async () => {
+  anonymousCalls++;
+  adapter.auth.currentUser = { uid: 'anonymous-teacher', isAnonymous: true };
+  authCallback(adapter.auth.currentUser);
+};
+window.__FIREBASE_ADAPTER__ = adapter;
+history.replaceState(null, '', '?mode=transfer');
+</script>
+<script src="../js/config.js"></script>
+<script src="../js/syncMerge.js"></script>
+<script src="../js/tracking.js"></script>
+<script src="../js/groupTransfers.js"></script>
+<script src="../js/storage.js"></script>
+<script src="../js/parser.js"></script>
+<script src="../js/views/transferView.js"></script>
+<script src="../js/app.js"></script>
+<script>
+App.init = () => {};
+(async () => {
+  const output = document.getElementById('results');
+  const passed = [];
+  const assert = (ok, message) => { if (!ok) throw new Error(message); };
+  const wait = async predicate => {
+    const end = Date.now() + 3000;
+    while (!predicate()) { assert(Date.now() < end, 'Timed out'); await new Promise(resolve => setTimeout(resolve, 5)); }
+  };
+  const tick = () => new Promise(resolve => setTimeout(resolve, 10));
+  const click = action => {
+    const target = document.querySelector(`#transferMobile [data-transfer="${action}"]`);
+    assert(target, 'Missing wizard action: ' + action); target.click();
+  };
+  const choose = key => {
+    const target = document.querySelector(`#transferMobile [data-group="${key}"]`);
+    assert(target, 'Missing group choice ' + key);
+    target.checked = true; target.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const roster = [
+    { tz: '123', firstName: 'נועם', lastName: 'כהן', grade: 'יא', homeroom: 'יא1', className: 'קואלה' },
+    { tz: '456', firstName: 'דנה', lastName: 'לוי', grade: 'יב', homeroom: 'יב1', className: 'זיקית' }
+  ];
+  const rows = [
+    { tz: '123', groupId: '1', subject: 'מתמטיקה', teacher: 'מורה א', groupName: 'מתמטיקה א', gradeKey: 'יא' },
+    { tz: '456', groupId: '2', subject: 'מתמטיקה', teacher: 'מורה ב', groupName: 'מתמטיקה ב', gradeKey: 'יא' },
+    { tz: '123', groupId: '3', subject: 'אנגלית', teacher: 'מורה ג', groupName: 'אנגלית א', gradeKey: 'יא' },
+    { tz: '456', groupId: '4', subject: 'אנגלית', teacher: 'מורה ד', groupName: 'אנגלית ב', gradeKey: 'יא' },
+    { tz: '456', groupId: '5', subject: 'ספרות', teacher: 'מורה ה', groupName: 'ספרות', gradeKey: 'יב' }
+  ];
+  try {
+    await Config.ready;
+    await wait(() => adapter.auth.currentUser?.isAnonymous);
+    assert(anonymousCalls === 1 && !CloudSync.identity(), 'Anonymous auth should not authorize full dashboard');
+    assert(adapter.auth.currentUser.uid === 'anonymous-teacher', 'Anonymous user was signed out');
+    passed.push('Mobile anonymous sign-in is silent and isolated from staff identity');
+
+    const portal = GroupTransfers.buildPortal(roster, rows);
+    transferStore.docs.set('transferPortal/index', portal.index);
+    transferStore.docs.set('groupTransfers/open', { id: 'open', sid: GroupTransfers.sid('123'), status: 'partial' });
+    const signoff = { decisions: { '000000123': { action: 'transfer', targetClass: 'יא2' } }, pendingStudents: [] };
+    transferStore.docs.set('homeroomSignoffs/יא1', signoff);
+    Config.data.rosterOverrides = { '000000123': { homeroom: 'יא2', grade: 'יא' } };
+    App.initCore = App.initCore.bind(App);
+    const snapshot = JSON.stringify(Config.data);
+    let submitted = [];
+    const submit = CloudSync.submitTransfers.bind(CloudSync);
+    CloudSync.submitTransfers = async items => { submitted = items; await submit(items); };
+    await App.initCore();
+    await wait(() => document.querySelector('#transferMobile [name=teacher]'));
+    document.querySelector('#transferMobile [name=teacher]').value = 'שם מורה';
+    click('save-name');
+    await wait(() => document.querySelector('#transferMobile [data-student]'));
+    assert(document.querySelector('.transfer-tag'), 'Open request badge missing');
+    assert(!document.querySelector('#transferMobile [data-transfer=google]'), 'Google UI must not appear');
+    const pickStudent = () => document.querySelector(`#transferMobile [data-student="${GroupTransfers.sid('123')}"]`).click();
+    const step = number => assert(document.querySelector('#transferMobile h2')?.textContent.startsWith(`שלב ${number}`), 'Wrong wizard step ' + number);
+    pickStudent(); step(2);
+    click('skip-remove'); step(3);
+    assert(!document.querySelector('#transferMobile [data-group="5"]'), 'Other grades must be hidden by default');
+    const all = document.querySelector('#transferMobile [data-all-grades]');
+    all.checked = true; all.dispatchEvent(new Event('change', { bubbles: true }));
+    assert(document.querySelector('#transferMobile [data-group="5"]'), 'Cross-grade switch failed');
+    choose('2'); click('next'); step(4);
+    click('send');
+    await wait(() => document.querySelector('#transferMobile [role=status]').textContent.includes('נשלחו'));
+    assert(submitted.length === 1 && submitted[0].action === 'add', 'Skip remove should submit add');
+    passed.push('Four steps: add-only, cross-grade switch, summary and persisted submission');
+
+    pickStudent(); choose('1'); click('next'); click('skip-add'); step(4);
+    click('send'); await tick();
+    assert(submitted.length === 1 && submitted[0].action === 'remove', 'Skip add should submit remove');
+    passed.push('Four steps: remove-only');
+
+    pickStudent(); choose('1'); choose('3'); click('next'); choose('4'); choose('2'); click('next'); step(4);
+    click('another'); step(1);
+    document.querySelector(`#transferMobile [data-student="${GroupTransfers.sid('456')}"]`).click();
+    choose('5'); click('next'); click('skip-add'); step(4);
+    assert(document.querySelectorAll('.transfer-summary').length === 2, 'Additional student summary missing');
+    click('send'); await tick();
+    assert(submitted.length === 3 && submitted[0].action === 'swap' && submitted[0].toGroupKey === '2' &&
+      submitted[1].action === 'swap' && submitted[1].toGroupKey === '4' && submitted[2].action === 'remove',
+      'Multi-student, multi-subject pairing failed');
+    assert(submitted[0].toGroupName.includes('מורה ב'), 'Full destination teacher label missing');
+    assert(JSON.stringify(Config.data) === snapshot, 'Wizard mutated Config.data or rosterOverrides');
+    assert([...transferStore.docs.keys()].filter(key => key.startsWith('groupTransfers/')).length === 6,
+      'Requests were not persisted');
+    assert(adapter.auth.currentUser.isAnonymous && !CloudSync.identity(), 'Anonymous wizard gained staff access');
+    let denied = false;
+    try { await adapter.db.collection('transferPrivate').doc('tzMap').get(); }
+    catch (error) { denied = error.code === 'permission-denied'; }
+    assert(denied, 'Anonymous private map read must be denied');
+    denied = false;
+    try { await adapter.db.collection('config').doc('rules').get(); }
+    catch (error) { denied = error.code === 'permission-denied'; }
+    assert(denied, 'Anonymous dashboard read must be denied');
+    passed.push('Multi-select subject pairing and multiple students, no management mutations');
+
+    const own = [...transferStore.docs].find(([key]) => key.startsWith('groupTransfers/auto'));
+    await CloudSync.cancelTransfer(own[1].id);
+    assert(transferStore.docs.get(own[0]).status === 'cancelled', 'Creator cancellation did not persist');
+    denied = false;
+    try { await adapter.db.collection('groupTransfers').doc(own[1].id).update({ teacherName: 'changed' }); }
+    catch (error) { denied = error.code === 'permission-denied'; }
+    assert(denied, 'Anonymous cancellation must not permit other field updates');
+    passed.push('Anonymous access isolation and creator-only cancellation (Firestore fake)');
+
+    adapter.auth.currentUser = { email: 'admin@example.test', uid: 'admin@example.test', emailVerified: true };
+    await CloudSync._acceptFirebaseUser(adapter.auth.currentUser);
+    assert(anonymousCalls === 1 && CloudSync.identity(), 'Staff connection must not be replaced by anonymous auth');
+    const oldRoster = Config.getRosterEntry, oldRows = Config.getRows, oldDataset = Config.getDataset;
+    Config.getRosterEntry = () => ({ data: roster });
+    let importedRows = rows;
+    Config.getRows = () => importedRows;
+    Config.getDataset = () => ({ data: importedRows });
+    CloudSync._batchActive = true;
+    window.dispatchEvent(new CustomEvent('sd:dataset-changed', { detail: { key: 'groupsData' } }));
+    assert(CloudSync._transferImport && !transferStore.docs.has('transferPrivate/tzMap'), 'Import must defer within batch');
+    importedRows = [
+      { tz: '123', groupId: '1' }, { tz: '123', groupId: '2' },
+      { tz: '123', groupId: '4' }, { tz: '456', groupId: '2' }, { tz: '456', groupId: '4' }
+    ];
+    CloudSync._engine.main.dirty = false; CloudSync._engine.tracking.dirty = false;
+    await CloudSync.endBatch();
+    const savedRequests = [...transferStore.docs].filter(([key]) => key.startsWith('groupTransfers/auto')).map(([, value]) => value);
+    assert(savedRequests.some(r => r.action === 'swap' && r.fromGroupKey === '1' && r.status === 'partial'),
+      'Batch import must mark duplicate source/target partial');
+    assert(savedRequests.some(r => r.action === 'swap' && r.fromGroupKey === '3' && r.status === 'applied'),
+      'Batch import must apply completed swap');
+    assert(transferStore.docs.has('transferPrivate/tzMap'), 'Import failed to persist private map');
+    assert(JSON.stringify(Config.data) === snapshot, 'Verification mutated management data');
+    assert(JSON.stringify(transferStore.docs.get('homeroomSignoffs/יא1')) === JSON.stringify(signoff),
+      'Verification mutated homeroom signoffs');
+    Config.getRosterEntry = oldRoster; Config.getRows = oldRows; Config.getDataset = oldDataset;
+    passed.push('Actual dataset import event and batch completion update portal and verify raw memberships');
+
+    history.replaceState(null, '', '?mode=full');
+    assert(!GroupTransfers.mobile(), 'Full mode must override narrow viewport');
+    TransferView.renderDesktop();
+    await tick();
+    const desktop = document.getElementById('panel-transfers');
+    assert(desktop.querySelector('.transfer-request.partial'), 'Desktop partial highlight missing');
+    assert(desktop.querySelector('details .transfer-request'), 'Desktop history missing');
+    const cancel = desktop.querySelector('[data-cancel]');
+    const confirm = window.confirm;
+    window.confirm = () => false; cancel.click(); await tick();
+    assert(transferStore.docs.get('groupTransfers/' + cancel.dataset.cancel).status !== 'cancelled', 'Declined cancellation was persisted');
+    window.confirm = () => true; cancel.click(); await tick();
+    assert(transferStore.docs.get('groupTransfers/' + cancel.dataset.cancel).status === 'cancelled', 'Desktop cancellation failed');
+    window.confirm = confirm;
+    let copied = '';
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { copied = text; } } });
+    desktop.querySelector('[data-transfer=copy]').click(); await tick();
+    assert(copied.endsWith('?mode=transfer'), 'Teacher link does not route to transfer mode');
+    desktop.querySelector('[data-transfer=new]').click(); await tick();
+    assert(desktop.querySelector('.transfer-wizard h2').textContent.startsWith('שלב 1'), 'Desktop did not open the same wizard');
+    passed.push('Desktop tracking, partial highlight, history, confirmation, copied link and shared wizard');
+    history.replaceState(null, '', '?mode=transfer');
+    assert(GroupTransfers.mobile('?mode=transfer', 1400), 'Transfer mode must override wide viewport');
+    passed.push('Routing: explicit transfer and full override');
+    output.textContent = 'PASS\n' + passed.join('\n');
+    document.title = 'PASS group transfers';
+  } catch (error) {
+    output.textContent = 'FAIL\n' + error.stack; document.title = 'FAIL group transfers';
+  } finally { CloudSync._clearPushTimers(); CloudSync._clearRetry(); }
+})();
+</script>
+</html>

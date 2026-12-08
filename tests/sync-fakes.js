@@ -47,11 +47,22 @@ class FakeServer {
         return entry && entry.active !== false ? entry.role : null;
       };
       const checkRead = (path, list = false) => {
+        if (auth.currentUser && (path === 'transferPortal/index' || path === 'groupTransfers' || path.startsWith('groupTransfers/'))) return;
         const user = auth.currentUser, own = user && user.emailVerified && path === 'allowedUsers/' + user.email.toLowerCase();
         if (path.startsWith('allowedUsers') ? !(own && !list) && role() !== 'admin' : !role()) deny();
       };
       const checkWrite = (path, next, old) => {
         const currentRole = role();
+        if (path.startsWith('groupTransfers/') && !currentRole && auth.currentUser) {
+          if (!old && next?.status === 'pending' && next.emailed === false &&
+              next.createdByUid === auth.currentUser.uid && next.id === path.split('/')[1] &&
+              ['swap', 'remove', 'add'].includes(next.action) && next.appliedAt === null && next.emailedAt === null) return;
+          if (old && next && old.createdByUid === auth.currentUser.uid &&
+              ['pending', 'partial'].includes(old.status) && next.status === 'cancelled' &&
+              [...new Set([...Object.keys(old), ...Object.keys(next)])].every(key =>
+                key === 'status' || JSON.stringify(old[key]) === JSON.stringify(next[key]))) return;
+          deny();
+        }
         if (!currentRole) deny();
         if (path.startsWith('allowedUsers/')) {
           if (currentRole !== 'admin') deny();
@@ -61,7 +72,7 @@ class FakeServer {
         if (path === 'config/rules' && currentRole !== 'admin' &&
             ['accommodationsSheetId', 'accommodationsSheetName'].some(key => next?.[key] !== old?.[key])) deny();
       };
-      const snapshot = (path, data) => ({ id: path.split('/').pop(), exists: data !== undefined,
+      const snapshot = (path, data) => ({ id: path.split('/').pop(), ref: doc(path), exists: data !== undefined,
         metadata: { fromCache: false }, data: () => {
           if (data === undefined) return undefined;
           const result = structuredClone(data);
@@ -102,6 +113,14 @@ class FakeServer {
       };
       const collection = name => ({
         doc: id => doc(name + '/' + (id || 'auto' + (++store.nextId))),
+        where: (field, op, values) => ({
+          get: async () => {
+            if (op !== 'in') throw new Error('Unsupported fake query');
+            const result = await collection(name).get();
+            const docs = result.docs.filter(doc => values.includes(doc.data()[field]));
+            return { docs, forEach: fn => docs.forEach(fn) };
+          }
+        }),
         async add(value) {
           const ref = doc(name + '/auto' + (++store.nextId));
           await ref.set(value);
@@ -125,6 +144,16 @@ class FakeServer {
       });
       const db = {
         collection,
+        batch() {
+          const writes = [];
+          return {
+            set: (ref, value) => writes.push([ref.path, value]),
+            commit: async () => {
+              for (const [path, value] of writes) checkWrite(path, value, store.docs.get(path));
+              for (const [path, value] of writes) write(path, value, false);
+            }
+          };
+        },
         runTransaction(fn) {
           const operation = store.queue.then(async () => {
             const writes = [];

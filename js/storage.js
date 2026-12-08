@@ -653,6 +653,72 @@ const CloudSync = {
   homeroomAudit: { signoffs: {}, snapshotId: '', ready: false, error: '' },
   _auditUnsubscribes: [],
   _teamNames: {},
+  _transferImport: false,
+  _transferGroupsChanged: false,
+  _transferRosterSource: null,
+  _transferGroupsSource: null,
+  async refreshTransferPortal({ verify = false } = {}) {
+    if (!this.configured()) throw new Error('נדרשת כניסה מורשית לרענון אינדקס המעברים');
+    const roster = Config.getRosterEntry()?.data;
+    if (!roster?.length) throw new Error('יש לייבא מצבת לפני רענון אינדקס המעברים');
+    const groups = Config.getRows('groupsData');
+    const portal = GroupTransfers.buildPortal(roster, groups);
+    const db = this._firebase.db, batch = db.batch();
+    batch.set(db.collection('transferPortal').doc('index'), portal.index);
+    batch.set(db.collection('transferPrivate').doc('tzMap'), portal.privateMap);
+    await batch.commit();
+    if (verify && Config.getDataset('groupsData')) {
+      const snapshot = await db.collection('groupTransfers').where('status', 'in', ['pending', 'partial']).get({ source: 'server' });
+      for (const doc of snapshot.docs) {
+        await db.runTransaction(async transaction => {
+          const latest = await transaction.get(doc.ref);
+          if (!latest.exists) return;
+          const status = GroupTransfers.verify(latest.data(), portal.privateMap.tzMap, groups);
+          if (status) transaction.update(doc.ref, {
+            status, appliedAt: status === 'applied' ? this._firebase.serverTimestamp() : null
+          });
+        });
+      }
+    }
+    return portal.index;
+  },
+  async flushTransferImports() {
+    if (!this._transferImport) return;
+    const verify = this._transferGroupsChanged;
+    this._transferImport = false;
+    this._transferGroupsChanged = false;
+    try { await this.refreshTransferPortal({ verify }); }
+    catch (error) {
+      this._transferImport = true;
+      this._transferGroupsChanged ||= verify;
+      console.error('Transfer import refresh', error);
+      window.dispatchEvent(new CustomEvent('sd:transfer-error', { detail: { message: error.message } }));
+      throw error;
+    }
+  },
+  async submitTransfers(items) {
+    const user = this._firebase?.auth.currentUser;
+    if (!user) throw new Error('אין חיבור לשירות המעברים');
+    if (!items.length || items.length > 450) throw new Error('יש לשלוח בין 1 ל־450 מעברים בכל שליחה');
+    const batch = this._firebase.db.batch();
+    for (const item of items) {
+      const ref = this._firebase.db.collection('groupTransfers').doc();
+      batch.set(ref, { ...item, id: ref.id, createdByUid: user.uid, createdAt: this._firebase.serverTimestamp() });
+    }
+    await batch.commit();
+  },
+  async cancelTransfer(id) {
+    const user = this._firebase?.auth.currentUser;
+    if (!user) throw new Error('אין חיבור לשירות המעברים');
+    const ref = this._firebase.db.collection('groupTransfers').doc(id);
+    await this._firebase.db.runTransaction(async transaction => {
+      const doc = await transaction.get(ref);
+      if (!doc.exists || !['pending', 'partial'].includes(doc.data().status))
+        throw new Error('הבקשה כבר נסגרה');
+      if (!this.configured() && doc.data().createdByUid !== user.uid) throw new Error('אין הרשאה לבטל בקשה זו');
+      transaction.update(ref, { status: 'cancelled' });
+    });
+  },
   serverNow() { return Date.now() + this.skewMs; },
   currentUserDisplayName() {
     return String(this._firebase?.auth.currentUser?.displayName || this._teamNames[this.identity()?.email] || '').trim();
@@ -716,11 +782,15 @@ const CloudSync = {
   async endBatch() {
     if (!this._batchActive) throw new Error('אין אצוות קליטה פעילה');
     this._batchActive = false;
-    if (!this.hasUnpublished()) return 'current';
-    if (!this.configured() || this._wiping || this._failure?.fatal) return 'deferred';
-    const result = await this.pushCloudState({ auto: true });
-    await this.recordSyncLog('import', result === 'kept-local' ? 'conflict' : 'ok');
-    return result;
+    try {
+      if (!this.hasUnpublished()) return 'current';
+      if (!this.configured() || this._wiping || this._failure?.fatal) return 'deferred';
+      const result = await this.pushCloudState({ auto: true });
+      await this.recordSyncLog('import', result === 'kept-local' ? 'conflict' : 'ok');
+      return result;
+    } finally {
+      await this.flushTransferImports();
+    }
   },
 
   markDirty({ tracking = false } = {}) {
@@ -1178,6 +1248,18 @@ const CloudSync = {
       throw error;
     }
   },
+  async signInTransfer() {
+    if (!this._firebase) throw new Error('שירות המעברים אינו זמין');
+    if (this._firebase.auth.currentUser) return;
+    if (!this._transferSigningIn) {
+      this._transferSigningIn = this._firebase.auth.signInAnonymously().catch(error => {
+        this._transferAuthError = error.message || 'ההתחברות לשירות המעברים נכשלה';
+        window.dispatchEvent(new CustomEvent('sd:transfer-error', { detail: { message: this._transferAuthError } }));
+        throw error;
+      }).finally(() => { this._transferSigningIn = null; });
+    }
+    return this._transferSigningIn;
+  },
   async _acceptFirebaseUser(user) {
     const generation = ++this._authGeneration;
     this._sheetsToken = null;
@@ -1199,6 +1281,13 @@ const CloudSync = {
       return;
     }
     const email = String(user.email || '').trim().toLowerCase();
+    if (user.isAnonymous === true) {
+      this._authError = '';
+      this._transferAuthError = '';
+      this.emitStatus();
+      window.dispatchEvent(new CustomEvent('sd:transfer-auth'));
+      return;
+    }
     try {
       if (!email || user.emailVerified !== true) throw new Error('נדרש חשבון Google עם כתובת מייל מאומתת');
       const doc = await this._firebase.db.collection('allowedUsers').doc(email).get({ source: 'server' });
@@ -1228,6 +1317,7 @@ const CloudSync = {
       });
       this.emitStatus();
       window.dispatchEvent(new CustomEvent('sd:cloud-auth'));
+      window.dispatchEvent(new CustomEvent('sd:transfer-auth'));
     } catch (error) {
       if (generation !== this._authGeneration) return;
       this._authError = error.message || 'לא ניתן לבדוק הרשאה לחשבון';
@@ -1766,6 +1856,8 @@ const CloudSync = {
       this._transport = new FirebaseTransport(this._firebase);
       this._firebase.auth.onAuthStateChanged(user => {
         this._acceptFirebaseUser(user).catch(error => console.error('Firebase auth state', error));
+        if (!user && typeof GroupTransfers !== 'undefined' && GroupTransfers.mobile())
+          this.signInTransfer().catch(error => console.error('Transfer anonymous authentication', error));
       }, error => {
         this._authError = error.message || 'אימות Google נכשל';
         this.emitStatus();
@@ -1783,6 +1875,20 @@ const CloudSync = {
       window.addEventListener(`sd:${name}`, event => {
         if (name !== 'config-changed' || !event.detail || !event.detail.localOnly) this.markDirty();
       }));
+    const transferImport = event => {
+      if (typeof GroupTransfers === 'undefined' || this._suppress || !this.configured()) return;
+      if (event.type === 'sd:dataset-changed' && !['groupsData', 'all'].includes(event.detail?.key)) return;
+      const roster = Config.getRosterEntry()?.data, groups = Config.getDataset('groupsData')?.data;
+      if (roster === this._transferRosterSource && groups === this._transferGroupsSource) return;
+      const changedGroups = event.type === 'sd:dataset-changed' && groups !== this._transferGroupsSource;
+      this._transferRosterSource = roster;
+      this._transferGroupsSource = groups;
+      this._transferImport = true;
+      this._transferGroupsChanged ||= changedGroups && !!groups;
+      if (!this._batchActive) this._enqueue(() => this.flushTransferImports()).catch(error => console.error('Transfer refresh', error));
+    };
+    window.addEventListener('sd:roster-changed', transferImport);
+    window.addEventListener('sd:dataset-changed', transferImport);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && this.configured())
         this.checkCloudMeta().catch(error => console.error('Firebase refresh', error));
