@@ -171,10 +171,10 @@ const GroupTransfers = (() => {
   }
   let openRequests = [], requestsUid = '';
   const sending = new Map();
-  function findOpenRequestFor(studentSid, subject, groupId = '') {
+  function findOpenRequestFor(studentSid, subject, groupId = '', action = '') {
     if (requestsUid !== CloudSync._firebase?.auth.currentUser?.uid) return null;
     const key = text(groupId), wanted = subjectKey(subject);
-    return openRequests.find(request => request.sid === studentSid && request.status === 'pending' &&
+    return openRequests.find(request => request.sid === studentSid && request.status === 'pending' && (!action || request.action === action) &&
       (key ? [request.fromGroupKey, request.toGroupKey].includes(key) :
         ['from', 'to'].some(side => {
           const local = typeof Store === 'undefined' ? null : Store.groups.get(request[`${side}GroupKey`]);
@@ -214,14 +214,20 @@ const GroupTransfers = (() => {
     [from, to].filter(Boolean), text(user.displayName) || text(user.email) || 'בקרת שיבוצים', user.uid)[0];
   }
   const prepareBatch = Symbol('prepare anomaly batch');
+  const groupKey = value => text(typeof value === 'string' ? value : value?.key || value?.groupId || value?.id);
   function createFromAnomaly(input, mode) {
     const user = CloudSync._firebase?.auth.currentUser;
     if (!user) return Promise.reject(new Error('אין חיבור לשירות המעברים'));
     if (mode === prepareBatch) return Promise.resolve().then(() => prepareAnomaly(input, user));
     const { sid: studentSid, subject } = input;
-    const lock = `${user.uid}|${studentSid}|${subjectKey(subject)}`;
+    const lock = JSON.stringify([user.uid, studentSid]);
+    const signature = JSON.stringify([input.action, subjectKey(subject), groupKey(input.fromGroup), groupKey(input.toGroup)]);
     const ongoing = sending.get(lock);
-    if (ongoing) return ongoing.kind === 'single' ? ongoing.work : ongoing.work.then(() => createFromAnomaly(input));
+    if (ongoing) return ongoing.kind === 'single' && ongoing.signature === signature ? ongoing.work :
+      ongoing.work.then(() => {
+        if (CloudSync._firebase?.auth.currentUser?.uid !== user.uid) throw new Error('החיבור השתנה. יש לנסות שוב');
+        return createFromAnomaly(input);
+      });
     const work = (async () => {
       if (navigator.onLine === false) throw new Error('נדרש חיבור לרשת לשליחת בקשה');
       const request = prepareAnomaly(input, user);
@@ -238,7 +244,7 @@ const GroupTransfers = (() => {
       if (!findOpenRequestFor(studentSid, subject, request.fromGroupKey || request.toGroupKey)) openRequests.push(request);
       return request;
     })().finally(() => sending.delete(lock));
-    sending.set(lock, { kind: 'single', work });
+    sending.set(lock, { kind: 'single', signature, work });
     return work;
   }
   function createFromAnomalyBatch(items, blockingGroupIds) {
@@ -247,12 +253,19 @@ const GroupTransfers = (() => {
     if (!Array.isArray(items) || !items.length || !Array.isArray(blockingGroupIds))
       return Promise.reject(new Error('פרטי בקשת המעבר אינם תקינים'));
     const { sid: studentSid, subject } = items[0];
-    const lock = `${user.uid}|${studentSid}|${subjectKey(subject)}`;
+    const lock = JSON.stringify([user.uid, studentSid]);
+    const signature = JSON.stringify([items.map(item => JSON.stringify([item.sid, item.studentName, item.homeroomLabel,
+      item.action, subjectKey(item.subject), groupKey(item.fromGroup), groupKey(item.toGroup)])).sort(),
+      [...blockingGroupIds].sort()]);
     const ongoing = sending.get(lock);
-    if (ongoing) return ongoing.kind === 'batch' ? ongoing.work : ongoing.work.then(() => createFromAnomalyBatch(items, blockingGroupIds));
+    if (ongoing) return ongoing.kind === 'batch' && ongoing.signature === signature ? ongoing.work :
+      ongoing.work.then(() => {
+        if (CloudSync._firebase?.auth.currentUser?.uid !== user.uid) throw new Error('החיבור השתנה. יש לנסות שוב');
+        return createFromAnomalyBatch(items, blockingGroupIds);
+      });
     const work = (async () => {
       if (navigator.onLine === false) throw new Error('נדרש חיבור לרשת לשליחת בקשה');
-      if (items.some(item => item.sid !== studentSid || item.action !== 'add' || subjectKey(item.subject) !== subjectKey(subject)))
+      if (items.some(item => item.sid !== studentSid || item.action !== 'add' || !subjectKey(item.subject)))
         throw new Error('פרטי בקשת המעבר אינם תקינים');
       const requests = await Promise.all(items.map(item => createFromAnomaly(item, prepareBatch)));
       const keys = requests.map(request => request.toGroupKey);
@@ -263,15 +276,15 @@ const GroupTransfers = (() => {
       if (CloudSync._firebase?.auth.currentUser?.uid !== user.uid) throw new Error('החיבור השתנה. יש לנסות שוב');
       requestsUid = user.uid;
       openRequests = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
-      const existing = blockingGroupIds.find(key => findOpenRequestFor(studentSid, subject, key));
+      const existing = blockingGroupIds.find(key => findOpenRequestFor(studentSid, subject, key, 'add'));
       if (existing) return false;
       await CloudSync.submitTransfers(requests);
       requests.forEach(request => {
-        if (!findOpenRequestFor(studentSid, subject, request.toGroupKey)) openRequests.push(request);
+        if (!findOpenRequestFor(studentSid, subject, request.toGroupKey, 'add')) openRequests.push(request);
       });
       return true;
     })().finally(() => sending.delete(lock));
-    sending.set(lock, { kind: 'batch', work });
+    sending.set(lock, { kind: 'batch', signature, work });
     return work;
   }
   function verify(request, tzMap, rows) {

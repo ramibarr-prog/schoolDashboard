@@ -671,16 +671,23 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #panel-groups .ga-transfer-group-label { max-width: 13rem; overflow: hidden; text-overflow: ellipsis; }
 #panel-groups .ga-transfer-button, #panel-groups .ga-transfer-select { border: 0; border-radius: .6rem; padding: .3rem .55rem; background: #eaf2fa; color: #355574; font-size: .73rem; }
 #panel-groups .ga-transfer-select { width: 10rem; }
-#panel-groups .ga-major-select { width: 20rem; }
+#panel-groups .ga-major-picker { width: 20rem; flex: 0 0 20rem; font-size: .73rem; }
+#panel-groups .ga-major-picker summary { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .3rem .55rem; border-radius: .6rem; background: #eaf2fa; color: #355574; cursor: pointer; list-style: none; font-variant-numeric: tabular-nums; }
+#panel-groups .ga-major-picker summary::-webkit-details-marker { display: none; }
+#panel-groups .ga-major-list { max-height: 180px; overflow-y: auto; margin-top: .2rem; padding: .25rem; border: 1px solid #c3d2c8; border-radius: .4rem; background: #fff; }
+#panel-groups .ga-major-list label { display: flex; align-items: center; gap: .4rem; padding: .3rem; cursor: pointer; }
+#panel-groups .ga-major-list label:hover { background: #f7faf8; }
+#panel-groups .ga-major-list input { flex: 0 0 auto; accent-color: var(--forest); }
+#panel-groups .ga-major-submit { min-width: 4.8rem; font-variant-numeric: tabular-nums; }
 #panel-groups .ga-transfer-button { white-space: nowrap; cursor: pointer; }
-#panel-groups .ga-transfer-button:disabled { opacity: .5; cursor: wait; }
+#panel-groups .ga-transfer-button:disabled { opacity: .5; cursor: not-allowed; }
 #panel-groups .ga-sent { display: inline-block; border-radius: .6rem; padding: .3rem .55rem; background: #e8f3ec; color: #355747; font-size: .73rem; white-space: nowrap; }
 #panel-groups .ga-approve { align-self: center; border: 0; background: transparent; padding: .3rem .4rem; color: #64746c; font-size: .73rem; cursor: pointer; white-space: nowrap; }
 #panel-groups .ga-approve:hover { background: #eef5ef; border-radius: .6rem; }
 #panel-groups .ga-action-note, #panel-groups .ga-approved { color: var(--muted); font-size: .75rem; padding: .4rem; }
 #panel-groups .ga-approved summary { cursor: pointer; padding: .5rem 0; }
 #panel-groups .ga-approved li { display: flex; align-items: center; gap: .5rem; padding: .2rem; }
-#panel-groups :is(.ga-transfer-button, .ga-transfer-select, .ga-approve):focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
+#panel-groups :is(.ga-transfer-button, .ga-transfer-select, .ga-approve, .ga-major-picker summary, .ga-major-list input):focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
 #panel-groups #groups-table table.ga-anomalies-table tr.ga-treated td { background: var(--track); color: var(--muted); }
 #panel-groups .ga-treated .ga-student, #panel-groups .ga-treated .ga-finding { opacity: .7; }
 #panel-groups #groups-table table.grid tr.ga-treated-heading th { padding: .4rem .75rem; background: var(--sage-tint); color: var(--muted); font-size: .75rem; text-align: right; }

@@ -14,7 +14,8 @@
     let st = transfersByApp.get(app);
     if (st?.uid === uid) return st;
     st?.unsubscribe?.();
-    st = { uid, ready: false, error: '', busy: new Set(), heights: new Map(), unsubscribe: null };
+    st = { uid, ready: false, error: '', busy: new Set(), heights: new Map(),
+      majorSelections: new Map(), majorOpen: new Set(), unsubscribe: null };
     transfersByApp.set(app, st);
     if (uid) {
       const refresh = () => {
@@ -36,21 +37,17 @@
   }
 
   function majorChoices(row) {
-    const subjects = new Map();
-    for (const group of Store.groups.values()) {
-      if (!group.inFile || !group.subject || !GroupAnalyzer.isMajorGroup(group) || GroupAnalyzer.coreOf(group.subject) ||
-          (group.gradeKey || Util.parseClass('', group.targetClasses).gradeKey) !== row.t.gradeKey) continue;
-      const key = Util.norm(group.subject).toLocaleLowerCase();
-      if (!subjects.has(key)) subjects.set(key, { key, subject: group.subject, groups: [] });
-      subjects.get(key).groups.push(group);
-    }
-    return [...subjects.values()].sort((a, b) => natural(a.subject, b.subject));
+    return [...Store.groups.values()].filter(group =>
+      group.inFile && group.subject && GroupAnalyzer.isMajorGroup(group) && !GroupAnalyzer.coreOf(group.subject) &&
+      (group.gradeKey || Util.parseClass('', group.targetClasses).gradeKey) === row.t.gradeKey)
+      .sort((a, b) => natural(a.subject, b.subject) ||
+        natural(GroupTransfers.extractGroupNumber(a) || a.groupId, GroupTransfers.extractGroupNumber(b) || b.groupId));
   }
 
   function openAnomalyRequest(row, majors) {
     const studentSid = GroupTransfers.sid(row.tz);
-    if (row.kind === 'nomajor') return (majors || majorChoices(row)).some(major =>
-      major.groups.some(group => GroupTransfers.findOpenRequestFor(studentSid, major.subject, group.groupId)));
+    if (row.kind === 'nomajor') return (majors || majorChoices(row)).some(group =>
+      GroupTransfers.findOpenRequestFor(studentSid, group.subject, group.groupId, 'add'));
     const ids = row.sourceGroupId ? [row.sourceGroupId] : row.groups.map(group => group.groupId);
     return ids.length ? ids.some(id => GroupTransfers.findOpenRequestFor(studentSid, row.subject, id)) :
       GroupTransfers.findOpenRequestFor(studentSid, row.subject);
@@ -64,10 +61,14 @@
     let controls = '';
     if (openAnomalyRequest(row, majors)) controls = '<span class="ga-sent" role="status">נשלח למזכירה</span>';
     else if (row.kind === 'nomajor' && majors.length) {
-      const label = major => `${major.subject} · ${major.groups.map(group =>
-        `${group.teacher || 'ללא מורה'} [${GroupTransfers.extractGroupNumber(group) || group.groupId}]`).join(' + ')}`;
-      controls = `<select class="ga-transfer-select ga-major-select" aria-label="בחירת מגמה עבור ${E(row.t.name)}"${!st.ready || st.busy.has(key) ? ' disabled' : ''}>
-        <option value="">בחירת מגמה</option>${majors.map(major => `<option value="${E(major.key)}">${E(label(major))}</option>`).join('')}</select>${button('add', 'שבץ')}`;
+      const selected = st.majorSelections.get(key) || new Set();
+      const count = majors.filter(group => selected.has(group.groupId)).length;
+      const disabled = !st.ready || st.busy.has(key);
+      controls = `<details class="ga-major-picker" aria-label="בחירת קבוצות מגמה עבור ${E(row.t.name)}"${st.majorOpen.has(key) ? ' open' : ''}>
+        <summary><span class="ga-major-summary">${count ? `נבחרו ${count} קבוצות` : 'בחירת קבוצות מגמה'}</span><span aria-hidden="true">▾</span></summary>
+        <div class="ga-major-list">${majors.map(group => `<label><input type="checkbox" data-major-group="${E(group.groupId)}"${selected.has(group.groupId) ? ' checked' : ''}${disabled ? ' disabled' : ''}>
+          <span>${E(`${group.subject} · ${group.teacher || 'ללא מורה'} [${GroupTransfers.extractGroupNumber(group) || group.groupId}]`)}</span></label>`).join('')}</div>
+        </details><button type="button" class="ga-transfer-button ga-major-submit" data-act="anomalyTransfer" data-action="add"${disabled || !count ? ' disabled' : ''}>${count ? `שבץ (${count})` : 'שבץ'}</button>`;
     }
     else if (row.kind === 'dup') controls = `<div class="ga-transfer-groups">${row.groups.map(group => {
       const full = Store.groups.get(group.groupId) || group;
@@ -273,23 +274,27 @@
     if (st.busy.has(key)) return;
     const row = this.placementAnomaliesModel(this.filtered()).rows.find(item => GroupAnalyzer.anomalyKey(item) === key);
     if (!row) { this.toast('החריג השתנה. יש לרענן את הרשימה', 'warn'); return; }
-    const to = el.dataset.to || root.querySelector('select')?.value || '';
     const majors = row.kind === 'nomajor' ? majorChoices(row) : [];
-    const selectedMajor = majors.find(major => major.key === to);
-    if (row.kind === 'nomajor' && !selectedMajor) { this.toast('יש לבחור מגמה', 'warn'); return; }
-    if (el.dataset.action !== 'remove' && !to) { this.toast('יש לבחור קבוצת יעד', 'warn'); return; }
+    const chosenIds = [...root.querySelectorAll('[data-major-group]:checked')].map(input => input.dataset.majorGroup);
+    const selectedMajors = majors.filter(group => chosenIds.includes(group.groupId));
+    if (row.kind === 'nomajor' && (!chosenIds.length || selectedMajors.length !== chosenIds.length)) {
+      this.toast('יש לבחור קבוצות מגמה תקינות', 'warn'); return;
+    }
+    const to = el.dataset.to || root.querySelector('select')?.value || '';
+    if (row.kind !== 'nomajor' && el.dataset.action !== 'remove' && !to) { this.toast('יש לבחור קבוצת יעד', 'warn'); return; }
     st.busy.add(key);
-    st.heights.set(key, root.getBoundingClientRect().height);
-    root.querySelectorAll('button, select').forEach(control => { control.disabled = true; });
+    st.heights.set(key, (root.querySelector('.ga-major-picker summary') || root).getBoundingClientRect().height);
+    root.querySelectorAll('button, select, input').forEach(control => { control.disabled = true; });
     try {
       const base = { sid: GroupTransfers.sid(row.tz), studentName: row.t.name,
         homeroomLabel: Config.classLabel(row.t.classKey) };
       let alreadyQueued = false;
-      if (selectedMajor) alreadyQueued = !await GroupTransfers.createFromAnomalyBatch(selectedMajor.groups.map(group => ({
-        ...base, action: 'add', subject: selectedMajor.subject, toGroup: group.groupId
-      })), majors.flatMap(major => major.groups.map(group => group.groupId)));
+      if (row.kind === 'nomajor') alreadyQueued = !await GroupTransfers.createFromAnomalyBatch(selectedMajors.map(group => ({
+        ...base, action: 'add', subject: group.subject, toGroup: group.groupId
+      })), majors.map(group => group.groupId));
       else await GroupTransfers.createFromAnomaly({ ...base, action: el.dataset.action, subject: row.subject,
         fromGroup: el.dataset.from || null, toGroup: to || null });
+      if (row.kind === 'nomajor') { st.majorSelections.delete(key); st.majorOpen.delete(key); }
       this.toast(alreadyQueued ? 'כבר קיימת בקשה פתוחה למגמה' : 'הבקשה נוספה לתור המזכירה');
     } catch (error) {
       console.error('Create anomaly transfer', error);
@@ -646,6 +651,29 @@
     $('groups-table').querySelectorAll('.ga-anomaly-actions').forEach(root => root.addEventListener('click', event => {
       if (!event.target.closest('button')) event.stopPropagation();
     }));
+    $('groups-table').querySelectorAll('.ga-major-picker').forEach(picker => {
+      const root = picker.closest('[data-anomaly-key]'), key = root.dataset.anomalyKey;
+      picker.querySelector('summary').addEventListener('click', () => {
+        if (picker.open) transfers.majorOpen.delete(key); else transfers.majorOpen.add(key);
+      });
+      picker.addEventListener('change', event => {
+        if (!event.target.matches('[data-major-group]')) return;
+        const selected = new Set([...picker.querySelectorAll('[data-major-group]:checked')].map(input => input.dataset.majorGroup));
+        transfers.majorSelections.set(key, selected);
+        picker.querySelector('.ga-major-summary').textContent = selected.size ? `נבחרו ${selected.size} קבוצות` : 'בחירת קבוצות מגמה';
+        const submit = root.querySelector('.ga-major-submit');
+        submit.textContent = selected.size ? `שבץ (${selected.size})` : 'שבץ';
+        submit.disabled = !transfers.ready || transfers.busy.has(key) || !selected.size;
+      });
+      picker.addEventListener('toggle', () => {
+        if (!picker.isConnected) return;
+        if (!picker.open) { transfers.majorOpen.delete(key); return; }
+        transfers.majorOpen.add(key);
+        const list = picker.querySelector('.ga-major-list'), area = tableScroll.getBoundingClientRect();
+        const bottom = list.getBoundingClientRect().bottom;
+        if (bottom > area.bottom) tableScroll.scrollTop += bottom - area.bottom;
+      });
+    });
     this._anExAm = am;
     GroupsView.renderAnomalyExport.call(this);
     $('groups-table').querySelectorAll('[data-groups-treated]').forEach(button => button.addEventListener('click', e => {

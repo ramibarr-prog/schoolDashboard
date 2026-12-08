@@ -363,6 +363,30 @@ docs.set('groupTransfers/legacy', { ...request, id: 'legacy', status: 'partial' 
   assert.equal(singleResult.toGroupKey, 'source-key');
   assert.equal(blockedBatch, false, 'A batch waits for an in-flight single request and rechecks the server');
   assert.equal(count(), mixedBefore + 1, 'Mixed in-flight actions must not create duplicate requests');
+  const crossSubject = [
+    { ...majorInputs[0], sid: api.sid('1002') },
+    { ...majorInputs[0], sid: api.sid('1002'), subject: 'אנגלית', toGroup: 'third-key' }
+  ];
+  const crossBefore = count();
+  assert.equal(await api.createFromAnomalyBatch(crossSubject, ['source-key', 'target-key', 'third-key']), true);
+  assert.equal(count(), crossBefore + 2, 'One batch accepts selected groups from different subjects');
+  for (const id of [generatedId - 1, generatedId]) {
+    assert.deepEqual(Object.keys(docs.get(`groupTransfers/submitted-${id}`)).sort(), allowedFields);
+  }
+  const removalSid = api.sid('1003');
+  docs.set('groupTransfers/pending-removal', { ...savedAnomaly, sid: removalSid, action: 'remove',
+    fromGroupKey: 'third-key', toGroupKey: '', status: 'pending' });
+  assert.equal(await api.createFromAnomalyBatch([{ ...crossSubject[1], sid: removalSid }], ['third-key']), true,
+    'A pending remove must not block a new major add');
+  assert(api.findOpenRequestFor(removalSid, 'אנגלית', 'third-key', 'add'), 'Pending add is found with action filtering');
+  const distinctSid = api.sid('1004');
+  const distinctBefore = count();
+  const distinct = await Promise.all([
+    api.createFromAnomalyBatch([{ ...crossSubject[0], sid: distinctSid }], ['source-key']),
+    api.createFromAnomalyBatch([{ ...crossSubject[1], sid: distinctSid }], ['third-key'])
+  ]);
+  assert.deepEqual(distinct, [true, true], 'Different concurrent batches wait rather than sharing a result');
+  assert.equal(count(), distinctBefore + 2, 'Both different batches are actually submitted');
   cloud._firebase.auth.currentUser = null;
   assert.equal(api.findOpenRequestFor(anomaly.sid, 'מתמטיקה'), null, 'Signing out must hide the previous user cache');
   await assert.rejects(api.createFromAnomaly(anomaly), /אין חיבור/);
