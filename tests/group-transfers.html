@@ -2,8 +2,10 @@
 <html lang="he" dir="rtl">
 <meta charset="utf-8">
 <title>Group transfers tests</title>
+<link rel="stylesheet" href="../css/transfers.css">
+<link rel="stylesheet" href="../css/style.css">
 <pre id="results">Running...</pre>
-<div id="appShell"></div><div id="sidebar"></div><div id="panel-transfers"></div>
+<div id="appShell"><header id="brandBanner"><img class="brand-logo" src="../school_logo.png" alt="תיכון אתגרי העתיד"></header></div><div id="sidebar"></div><div id="panel-transfers"></div>
 <script src="sync-fakes.js"></script>
 <script>
 const transferStore = new FakeFirebaseStore();
@@ -52,7 +54,7 @@ App.init = () => {};
     { tz: '456', firstName: 'דנה', lastName: 'לוי', grade: 'יב', homeroom: 'יב1', className: 'זיקית' }
   ];
   const rows = [
-    { tz: '123', groupId: '1', subject: 'מתמטיקה', teacher: 'מורה א', groupName: 'מתמטיקה א', gradeKey: 'יא' },
+    { tz: '123', groupId: '1', subject: 'מתמטיקה', teacher: 'מורה א', groupName: 'מתמטיקה יא1 מורה א [1]', gradeKey: 'יא' },
     { tz: '456', groupId: '2', subject: 'מתמטיקה', teacher: 'מורה ב', groupName: 'מתמטיקה ב', gradeKey: 'יא' },
     { tz: '123', groupId: '3', subject: 'אנגלית', teacher: 'מורה ג', groupName: 'אנגלית א', gradeKey: 'יא' },
     { tz: '456', groupId: '4', subject: 'אנגלית', teacher: 'מורה ד', groupName: 'אנגלית ב', gradeKey: 'יא' },
@@ -81,11 +83,36 @@ App.init = () => {};
     document.querySelector('#transferMobile [name=teacher]').value = 'שם מורה';
     click('save-name');
     await wait(() => document.querySelector('#transferMobile [data-student]'));
+    assert(document.querySelector('#transferMobile .transfer-brand .brand-logo')?.getAttribute('src') === '../school_logo.png',
+      'Mobile header must reuse the existing school logo');
+    assert(document.querySelector('#transferMobile .transfer-brand h1').textContent === 'תיכון אתגרי העתיד' &&
+      document.querySelector('#transferMobile .transfer-brand p').textContent.includes('מקום שטוב לגדול בו · דיווח מעברי קבוצות'),
+      'School branding missing');
+    assert(document.querySelector('#transferMobile .transfer-reporter').textContent.includes('שם מורה'),
+      'Reporter pill missing');
+    assert(parseFloat(getComputedStyle(document.querySelector('#transferMobile .transfer-reporter')).minHeight) >= 44,
+      'Reporter quick edit must be a 44px touch target');
+    click('edit-name');
+    assert(document.querySelector('#transferMobile [name=teacher]').value === 'שם מורה', 'Reporter quick edit failed');
+    click('save-name');
+    assert(document.querySelectorAll('#transferMobile .transfer-steps li').length === 4 &&
+      document.querySelector('#transferMobile .transfer-steps [aria-current=step]').textContent === '1חניך',
+      'Compact step progress missing');
     assert(document.querySelector('.transfer-tag'), 'Open request badge missing');
     assert(!document.querySelector('#transferMobile [data-transfer=google]'), 'Google UI must not appear');
     const pickStudent = () => document.querySelector(`#transferMobile [data-student="${GroupTransfers.sid('123')}"]`).click();
     const step = number => assert(document.querySelector('#transferMobile h2')?.textContent.startsWith(`שלב ${number}`), 'Wrong wizard step ' + number);
     pickStudent(); step(2);
+    assert(document.querySelector('#transferMobile [data-group="1"]').closest('label').querySelector('.transfer-group-copy strong').textContent === 'מתמטיקה יא1 [1]' &&
+      document.querySelector('#transferMobile [data-group="1"]').closest('label').querySelector('.transfer-group-copy small').textContent.includes('מורה א · שכבת י"א'),
+      'Group title and teacher/grade subtitle must be separate');
+    const actions = document.querySelector('#transferMobile .transfer-actions');
+    assert(getComputedStyle(actions).position === 'sticky' && getComputedStyle(actions).bottom === '0px',
+      'Mobile actions must stick to the bottom');
+    assert([...actions.querySelectorAll('button')].every(button => parseFloat(getComputedStyle(button).minHeight) >= 44),
+      'Every bottom action must have at least a 44px touch target');
+    assert(!actions.querySelector('a') && actions.nextElementSibling.querySelector('a').getAttribute('href') === '?mode=full',
+      'Management link must be separate from primary actions');
     click('skip-remove'); step(3);
     assert(!document.querySelector('#transferMobile [data-group="5"]'), 'Other grades must be hidden by default');
     const all = document.querySelector('#transferMobile [data-all-grades]');
@@ -184,6 +211,8 @@ App.init = () => {};
     assert(copied.endsWith('?mode=transfer'), 'Teacher link does not route to transfer mode');
     desktop.querySelector('[data-transfer=new]').click(); await tick();
     assert(desktop.querySelector('.transfer-wizard h2').textContent.startsWith('שלב 1'), 'Desktop did not open the same wizard');
+    assert(desktop.querySelector('.transfer-steps li').textContent === '1. איתור חניך',
+      'Desktop step labels must retain their spacing');
     passed.push('Desktop tracking, partial highlight, history, confirmation, copied link and shared wizard');
     history.replaceState(null, '', '?mode=transfer');
     assert(GroupTransfers.mobile('?mode=transfer', 1400), 'Transfer mode must override wide viewport');

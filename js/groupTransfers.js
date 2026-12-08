@@ -17,6 +17,16 @@ const GroupTransfers = (() => {
     const mode = new URLSearchParams(search).get('mode');
     return mode !== 'full' && (mode === 'transfer' || width <= 768);
   }
+  function buildGroupDisplayLabel(group) {
+    const name = text(group.name) || `קבוצה ${group.key}`;
+    const normalizedName = Util.norm(name).toLocaleLowerCase();
+    const subject = text(group.subject), teacher = text(group.teacher);
+    return [
+      subject && !normalizedName.includes(Util.norm(subject).toLocaleLowerCase()) ? subject : '',
+      name,
+      teacher && !normalizedName.includes(Util.norm(teacher).toLocaleLowerCase()) ? teacher : ''
+    ].filter(Boolean).join(' · ');
+  }
   function buildPortal(roster, rows, updatedAt = Date.now()) {
     const tzMap = {}, students = [], byTz = new Map(), groups = new Map();
     const classNames = new Map(roster.filter(r => r.className).map(r => [r.homeroom, text(r.className)]));
@@ -56,7 +66,7 @@ const GroupTransfers = (() => {
     }
     for (const group of groups.values()) {
       group.name ||= `קבוצה ${group.key}`;
-      group.displayLabel = [...new Set([group.subject, group.name, group.teacher].filter(Boolean))].join(' · ');
+      group.displayLabel = buildGroupDisplayLabel(group);
     }
     students.sort((a, b) => a.name.localeCompare(b.name, 'he'));
     return { index: { updatedAt, students, groups: [...groups.values()] }, privateMap: { updatedAt, tzMap } };
@@ -84,8 +94,8 @@ const GroupTransfers = (() => {
     return pairs.map(([source, target]) => ({
       sid: student.sid, studentName: student.name, homeroomLabel: student.homeroomLabel,
       action: source && target ? 'swap' : source ? 'remove' : 'add',
-      fromGroupKey: source?.key || '', fromGroupName: source?.displayLabel || '',
-      toGroupKey: target?.key || '', toGroupName: target?.displayLabel || '',
+      fromGroupKey: source?.key || '', fromGroupName: source ? buildGroupDisplayLabel(source) : '',
+      toGroupKey: target?.key || '', toGroupName: target ? buildGroupDisplayLabel(target) : '',
       teacherName: text(teacherName), createdByUid: uid, createdAt,
       emailed: false, emailedAt: null, status: 'pending', appliedAt: null
     }));
@@ -103,5 +113,5 @@ const GroupTransfers = (() => {
     else if (request.action === 'remove' && !from) status = 'applied';
     return status === request.status ? null : status;
   }
-  return { sid, mobile, subjectKey, buildPortal, normalize, verify };
+  return { sid, mobile, subjectKey, buildGroupDisplayLabel, buildPortal, normalize, verify };
 })();

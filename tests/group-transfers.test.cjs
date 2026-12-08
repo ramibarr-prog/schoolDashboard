@@ -38,9 +38,21 @@ assert.equal(student.homeroomLabel, 'קואלה');
 assert.deepEqual(Array.from(student.groupKeys), ['1', '3', '6']);
 assert(portal.index.groups.find(g => g.key === '2').displayLabel.includes('מורה ב'));
 assert.equal(portal.index.groups.find(g => g.key === '7').teacher, 'מורה ז');
+const compositeName = 'אזרחות יא3-יא4 רמי בר [13]';
+const compositeGroup = api.buildPortal(roster, [{ tz: '123', groupId: '13', groupName: compositeName }]).index.groups[0];
+assert.equal(compositeGroup.displayLabel, compositeName, 'Embedded subject and teacher must not be repeated');
+assert.equal(api.buildGroupDisplayLabel({ key: '13', name: 'אזרחות יא3-יא4 [13]', subject: 'אזרחות', teacher: 'רמי בר' }),
+  'אזרחות יא3-יא4 [13] · רמי בר', 'Missing teacher must still be included');
+assert.equal(api.buildGroupDisplayLabel({ key: '13', name: 'קבוצת בוקר רמי בר', subject: 'אזרחות', teacher: 'רמי בר' }),
+  'אזרחות · קבוצת בוקר רמי בר', 'Missing subject must still be included');
+assert.equal(api.buildGroupDisplayLabel({ key: '13', name: 'תנ״ך   יא3 מורה א', subject: 'תנ"ך', teacher: 'מורה א' }),
+  'תנ״ך   יא3 מורה א', 'Quotes and spacing must not introduce duplicate labels');
 assert.equal(api.buildPortal(roster, [{ tz: '123', groupId: '8', groupName: 'אנגלית 5 יח"ל מורה א [8]' }])
   .index.groups[0].subject, 'אנגלית 5 יח"ל');
 const normalize = (from, to) => api.normalize(student, from, to, portal.index.groups, 'שם מורה', 'anonymous');
+assert.equal(api.normalize({ ...student, groupKeys: ['13'] }, ['13'], [],
+  [{ ...compositeGroup, displayLabel: `אזרחות · ${compositeName} · רמי בר` }], 'שם מורה', 'anonymous')[0].fromGroupName,
+  compositeName, 'Request labels must be cleaned even when the portal still has an old displayLabel');
 assert.equal(normalize([], ['2'])[0].action, 'add');
 assert.equal(normalize(['1'], [])[0].action, 'remove');
 assert.equal(normalize(['1'], ['5'])[0].action, 'swap');
