@@ -210,9 +210,10 @@ const db = {
     return {
       doc(id = `submitted-${++generatedId}`) { return { path: `${name}/${id}`, id }; },
       where(field, op, statuses) {
-        assert.equal(field, 'status'); assert.equal(op, 'in');
+        assert.equal(field, 'status'); assert(['in', '=='].includes(op));
         return { get: async () => ({ docs: [...docs].filter(([key, value]) =>
-          key.startsWith('groupTransfers/') && statuses.includes(value.status)).map(([key]) => ({ ref: { path: key } })) }) };
+          key.startsWith('groupTransfers/') && (op === 'in' ? statuses.includes(value.status) : statuses === value.status))
+          .map(([key, value]) => ({ ref: { path: key }, id: key.split('/')[1], data: () => value })) }) };
       }
     };
   },
@@ -273,5 +274,65 @@ docs.set('groupTransfers/legacy', { ...request, id: 'legacy', status: 'partial' 
   const savedFallback = docs.get('groupTransfers/submitted-2');
   assert.deepEqual([savedFallback.fromGroupNum, savedFallback.toGroupNum], ['13', '24'],
     'Firestore submission must persist the completed Store fallback numbers as strings');
+  context.CloudSync = cloud;
+  context.Store = { groups: new Map([
+    ['source-key', { groupId: 'source-key', name: 'מתמטיקה יא1 [13]', subject: 'מתמטיקה' }],
+    ['target-key', { groupId: 'target-key', groupCode: '24', name: 'מתמטיקה יא1', subject: 'מתמטיקה' }],
+    ['third-key', { groupId: 'third-key', name: 'אנגלית יא1 [35]', subject: 'אנגלית' }]
+  ]) };
+  cloud._firebase.auth.currentUser = { uid: 'staff', displayName: 'רכזת שכבה', email: 'staff@example.test' };
+  const anomaly = { sid: api.sid('789'), studentName: 'חניך בדיקה', homeroomLabel: 'כיתת בדיקה',
+    action: 'swap', subject: 'מתמטיקה', fromGroup: { key: 'source-key', name: 'שם נקי' }, toGroup: 'target-key',
+    unexpected: 'must not be persisted' };
+  const count = () => [...docs.keys()].filter(key => key.startsWith('groupTransfers/submitted-')).length;
+  const before = count();
+  const [created, concurrent] = await Promise.all([api.createFromAnomaly(anomaly), api.createFromAnomaly(anomaly)]);
+  assert.equal(created, concurrent, 'Concurrent clicks must reuse the in-flight submission');
+  assert.equal(count(), before + 1);
+  const savedAnomaly = docs.get(`groupTransfers/submitted-${generatedId}`);
+  assert.deepEqual([savedAnomaly.fromGroupNum, savedAnomaly.toGroupNum], ['13', '24']);
+  assert.equal(savedAnomaly.teacherName, 'רכזת שכבה');
+  assert.equal(savedAnomaly.action, 'swap');
+  assert.equal(savedAnomaly.sid, anomaly.sid);
+  assert.equal(savedAnomaly.createdByUid, 'staff');
+  const rules = fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8');
+  const allowedFields = [...rules.slice(rules.indexOf('match /groupTransfers/'))
+    .match(/hasOnly\(\[([\s\S]*?)\]\)/)[1].matchAll(/'([^']+)'/g)].map(match => match[1]).sort();
+  assert.deepEqual(Object.keys(savedAnomaly).sort(), allowedFields,
+    'Anomaly submission must use only the existing Firestore create allowlist, without subject or anomaly metadata');
+  assert(api.findOpenRequestFor(anomaly.sid, 'מתמטיקה', 'source-key'));
+  assert(api.findOpenRequestFor(anomaly.sid, 'מתמטיקה 5 יח"ל'));
+  assert.equal(api.findOpenRequestFor(anomaly.sid, 'אנגלית', 'third-key'), null,
+    'A different group must not be blocked by another subject request');
+  await api.createFromAnomaly(anomaly);
+  assert.equal(count(), before + 1, 'Server pending requests must prevent resubmission even without a listener');
+  const pendingId = `groupTransfers/submitted-${generatedId}`;
+  docs.set(pendingId, { ...savedAnomaly, status: 'cancelled' });
+  cloud._firebase.auth.currentUser.displayName = '';
+  const added = await api.createFromAnomaly({ ...anomaly, action: 'add', fromGroup: null });
+  assert.equal(added.teacherName, 'staff@example.test');
+  assert.equal(added.action, 'add');
+  assert.deepEqual([added.fromGroupNum, added.toGroupNum], ['', '24']);
+  cloud._firebase.auth.currentUser.email = '';
+  const removed = await api.createFromAnomaly({ ...anomaly, subject: 'אנגלית', action: 'remove',
+    fromGroup: 'third-key', toGroup: null });
+  assert.equal(removed.teacherName, 'בקרת שיבוצים');
+  assert.deepEqual([removed.fromGroupNum, removed.toGroupNum], ['35', '']);
+  await assert.rejects(api.createFromAnomaly({ ...anomaly, sid: 'raw-id' }), /תקינים/);
+  await assert.rejects(api.createFromAnomaly({ ...anomaly, fromGroup: 'not-found' }), /אינה קיימת/);
+  context.navigator.onLine = false;
+  await assert.rejects(api.createFromAnomaly(anomaly), /חיבור לרשת/);
+  context.navigator.onLine = true;
+  const commit = db.batch;
+  db.batch = () => ({ set() {}, commit: async () => { throw new Error('write rejected'); } });
+  await assert.rejects(api.createFromAnomaly({ ...anomaly, sid: api.sid('999') }), /write rejected/);
+  assert.equal(api.findOpenRequestFor(api.sid('999'), 'מתמטיקה'), null,
+    'Failed writes must not look like successfully queued requests');
+  db.batch = commit;
+  await api.createFromAnomaly({ ...anomaly, sid: api.sid('999') });
+  assert(api.findOpenRequestFor(api.sid('999'), 'מתמטיקה'), 'Failed submission must release the lock for retry');
+  cloud._firebase.auth.currentUser = null;
+  assert.equal(api.findOpenRequestFor(anomaly.sid, 'מתמטיקה'), null, 'Signing out must hide the previous user cache');
+  await assert.rejects(api.createFromAnomaly(anomaly), /אין חיבור/);
   console.log('PASS: transfer index/privacy, group numbers and persistence, add/remove/swap pairing, verification writes, routing');
 })().catch(error => { console.error(error); process.exitCode = 1; });

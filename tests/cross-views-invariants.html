@@ -29,6 +29,8 @@ window.CloudSync = {
 <script src="../js/bagrutEngine.js"></script>
 <script src="../js/bagrutAdvisor.js"></script>
 <script src="../js/groupAnalyzer.js"></script>
+<script src="../js/groupTransfers.js"></script>
+<script src="../js/syncMerge.js"></script>
 <script src="../js/signalEngine.js"></script>
 <script src="../js/ui.js"></script>
 <script src="../js/views/overviewView.js"></script>
@@ -4537,6 +4539,168 @@ window.CloudSync = {
       } finally {
         windowListeners.forEach(args => window.removeEventListener(args[0], args[1], args[2]));
         Accommodations.clear();
+      }
+    });
+
+    await group('Placement actions queue transfers and approved anomalies preserve cross-overview parity', async () => {
+      resetConfig();
+      const roster = Array.from({ length: 20 }, (_, i) => stu(i + 1, 'יב', i < 10 ? 'יב1' : 'יב2'));
+      const raw = [];
+      const member = (n, name) => raw.push({ tz: T(n), grade: 'יב', cls: n <= 10 ? 'יב1' : 'יב2', gid: name });
+      for (let n = 1; n <= 8; n++) member(n, 'ספרות יב1 מורה א [8101]');
+      for (let n = 11; n <= 18; n++) member(n, 'ספרות יב2 מורה ב [8102]');
+      member(9, 'ספרות יב2 מורה ב [8102]');
+      member(1, 'היסטוריה יב1 מורה ג [8201]');
+      member(1, 'היסטוריה יב1 מורה ד [8202]');
+      for (let n = 1; n <= 4; n++) member(n, 'אנגלית 4 יח"ל יב1 מורה ה [8301]');
+      for (let n = 5; n <= 8; n++) member(n, 'אנגלית 5 יח"ל יב1 מורה ו [8302]');
+      for (let n = 11; n <= 18; n++) member(n, 'אנגלית 4 יח"ל יב2 מורה ז [8303]');
+      member(9, 'אנגלית 4 יח"ל יב2 מורה ז [8303]');
+      const imported = groupRows(raw);
+      world({ roster, groups: imported });
+      const priorFirebase = CloudSync._firebase, priorSubmit = CloudSync.submitTransfers;
+      const records = [], submissions = [];
+      let nextSnapshot = null, snapshotError = null, failWrite = false;
+      const snapshot = () => ({ docs: records.map((data, i) => ({ id: 'r' + i, data: () => data })), metadata: { fromCache: false } });
+      CloudSync._firebase = { auth: { currentUser: { uid: 'coordinator', displayName: 'רכזת בדיקה' } },
+        db: { collection: name => {
+          same(name, 'groupTransfers', 'Actions only read the existing request collection');
+          return { where: (field, op, status) => {
+            same([field, op, status], ['status', '==', 'pending'], 'Only pending requests are queried');
+            return { get: async () => snapshot(), onSnapshot: (options, next, error) => {
+              nextSnapshot = next; snapshotError = error;
+              return () => { nextSnapshot = null; snapshotError = null; };
+            } };
+          } };
+        } } };
+      CloudSync.submitTransfers = async items => {
+        if (failWrite) throw new Error('Synthetic transfer failure');
+        submissions.push(...items); records.push(...items);
+      };
+      const app = newApp({ grade: 'יב' });
+      app.state.tab = 'groups';
+      const actionsFor = (tz, kind, subject) => [...$id('groups-table').querySelectorAll('[data-anomaly-key]')]
+        .find(root => {
+          const parts = JSON.parse(root.dataset.anomalyKey);
+          return parts[0] === tz && parts[1] === kind && (!subject || parts[2] === Util.norm(subject));
+        });
+      try {
+        app.renderGroupsPanel();
+        const missing = app.placementAnomaliesModel(app.filtered()).rows.find(r => r.tz === T(10) && r.kind === 'none' && r.subject === 'ספרות');
+        check(!!missing, 'Fixture includes missing core enrollment');
+        same(GroupAnalyzer.anomalyTargets(missing).home.groupId, '8101', 'A single homeroom group is unambiguous');
+        nextSnapshot(snapshot());
+        let root = actionsFor(T(10), 'none', 'ספרות');
+        const addButton = root.querySelector('[data-act="anomalyTransfer"]');
+        same(addButton.textContent, 'שבץ לקבוצת הכיתה', 'Missing core has a one-click add action');
+        check(addButton.title.includes('8101'), 'One-click tooltip includes the Shahaf number');
+        root.getBoundingClientRect = () => ({ height: 72 });
+        const addWork = app.acts.anomalyTransfer.call(app, addButton);
+        check(addButton.disabled, 'Click disables controls before the write completes');
+        await addWork;
+        same(submissions.length, 1, 'One click saves one request');
+        same([submissions[0].action, submissions[0].toGroupKey, submissions[0].toGroupNum], ['add', '8101', '8101'], 'Missing action queues the correct numbered group');
+        root = actionsFor(T(10), 'none', 'ספרות');
+        check(root.textContent.includes('נשלח למזכירה') && !root.querySelector('[data-act="anomalyTransfer"]'), 'Saved row immediately shows a badge with no duplicate send button');
+        same(root.style.minHeight, '72px', 'Replacing controls with the sent badge preserves the measured action height');
+        check(app.toasts.some(toast => toast.message === 'הבקשה נוספה לתור המזכירה'), 'Successful submission produces the requested toast');
+        const ambiguous = actionsFor(T(10), 'none', 'אנגלית');
+        same([...ambiguous.querySelectorAll('option')].map(option => option.value), ['', '8301', '8302', '8303'],
+          'Split homeroom subject requires a selector listing all relevant same-grade groups');
+        ambiguous.querySelector('select').value = '8302';
+        await app.acts.anomalyTransfer.call(app, ambiguous.querySelector('[data-act="anomalyTransfer"]'));
+        same([submissions[1].action, submissions[1].toGroupKey], ['add', '8302'], 'Selector queues its specific chosen group');
+        app.state.anomalyCategoryFilter = 'duplicate'; app.renderGroupsPanel();
+        root = actionsFor(T(1), 'dup', 'היסטוריה');
+        same([...root.querySelectorAll('[data-action="remove"]')].map(button => button.dataset.from).sort(), ['8201', '8202'], 'Every duplicate group has its own remove action');
+        await app.acts.anomalyTransfer.call(app, root.querySelector('[data-from="8202"]'));
+        same([submissions[2].action, submissions[2].fromGroupKey], ['remove', '8202'], 'Remove targets only the clicked duplicate');
+        app.state.anomalyCategoryFilter = 'suspect'; app.renderGroupsPanel();
+        root = actionsFor(T(9), 'outlier', 'ספרות');
+        check(root.querySelector('[data-action="swap"]').textContent.includes('העבר לקבוצת הכיתה') &&
+          !!root.querySelector('[data-action="remove"]'), 'Outlier has direct swap and secondary remove');
+        failWrite = true;
+        await app.acts.anomalyTransfer.call(app, root.querySelector('[data-action="swap"]'));
+        root = actionsFor(T(9), 'outlier', 'ספרות');
+        check(!!root.querySelector('[data-action="swap"]') && !root.querySelector('.ga-sent'), 'Failed write restores the send action without a success badge');
+        check(app.toasts.some(toast => toast.kind === 'error' && toast.message.includes('Synthetic transfer failure')), 'Failed write surfaces an error toast');
+        failWrite = false;
+        await app.acts.anomalyTransfer.call(app, root.querySelector('[data-action="swap"]'));
+        same([submissions[3].action, submissions[3].fromGroupKey, submissions[3].toGroupKey],
+          ['swap', '8102', '8101'], 'Outlier swap uses its specific outside source and own-class destination');
+        root = actionsFor(T(9), 'outlier', 'אנגלית');
+        check(!!root.querySelector('select') && !root.textContent.includes('העבר לקבוצת הכיתה'), 'Outlier with multiple own-class groups requires an explicit destination');
+        root.querySelector('select').value = '8301';
+        await app.acts.anomalyTransfer.call(app, root.querySelector('[data-action="swap"]'));
+        same([submissions[4].fromGroupKey, submissions[4].toGroupKey], ['8303', '8301'], 'Outlier selector preserves the exact outside source and chosen destination');
+        app.state.anomalyCategoryFilter = 'missing'; app.renderGroupsPanel();
+        const remote = { ...submissions[0], sid: GroupTransfers.sid(T(19)) };
+        records.push(remote); nextSnapshot(snapshot());
+        check(actionsFor(T(19), 'none', 'ספרות').textContent.includes('נשלח למזכירה'), 'Request sent by another staff member appears from the live snapshot');
+        records.splice(records.indexOf(remote), 1); nextSnapshot(snapshot());
+        check(!!actionsFor(T(19), 'none', 'ספרות').querySelector('[data-act="anomalyTransfer"]'), 'A request leaving pending re-enables anomaly actions');
+        snapshotError(new Error('Synthetic listener failure'));
+        check($id('groups-table').querySelector('[role="alert"]').textContent.includes('Synthetic listener failure'), 'Listener failure is explicit');
+        check(actionsFor(T(19), 'none', 'ספרות').querySelector('[data-act="anomalyTransfer"]').disabled, 'Unknown queue status disables sending');
+        app.acts.anomalyRetry.call(app); nextSnapshot(snapshot());
+
+        const initial = app.placementAnomaliesModel(app.filtered());
+        const approvedKeys = initial.rows.filter(row => row.tz === T(10)).map(row => GroupAnalyzer.anomalyKey(row));
+        const write = Config._write;
+        try {
+          Config._write = () => ({ ok: false, error: 'Synthetic approval save failure' });
+          app.acts.anomalyDismiss.call(app, { dataset: { key: approvedKeys[0] } });
+          check(!Config.data.dismissedGroupAnomalies[approvedKeys[0]], 'Failed approval persistence rolls back the in-memory decision');
+          check(app.toasts.some(toast => toast.kind === 'error' && toast.message.includes('Synthetic approval save failure')), 'Approval save failure is shown explicitly');
+        } finally { Config._write = write; }
+        for (const key of approvedKeys) app.acts.anomalyDismiss.call(app, { dataset: { key } });
+        const current = app.placementAnomaliesModel(app.filtered());
+        same(current.total, initial.total - approvedKeys.length, 'Approved findings leave the active total');
+        same(current.studentsCount, initial.studentsCount - 1, 'Approving all findings for one student removes one active student');
+        same(current.dismissedRows.length, approvedKeys.length, 'Approved findings remain available separately');
+        same(app.overviewModel().anomaliesModel.studentsCount, current.studentsCount, 'Overview and group control share the exact active student count');
+        same(app.overviewModel().anomaliesModel.total, current.total, 'Overview and group control share the exact active finding count');
+        app.renderOverviewPanel();
+        same(parseInt($id('overview-body').querySelector('.ov-card[data-go="groups"] .ov-value').textContent, 10), current.studentsCount, 'Rendered overview count excludes approved anomalies');
+        app.renderGroupsPanel();
+        check(!$id('groups-table').querySelector('.ga-approved').open &&
+          $id('groups-table').querySelector('.ga-approved summary').textContent.includes(`(${approvedKeys.length})`), 'Approved findings are collapsed in a quiet bottom section');
+        checkPlacementCategories(app, current, 'Approved anomaly parity');
+        const datasets = { ...Config._cache };
+        Config._write(Config.KEYS.config, Config.data); Config.load();
+        Config._cache = datasets; Store.refresh();
+        same(app.placementAnomaliesModel(app.filtered()).total, current.total, 'Approvals survive configuration reload');
+        world({ roster, groups: imported.slice().reverse() });
+        same(app.placementAnomaliesModel(app.filtered()).total, current.total, 'Approvals survive a fresh reordered Mashov import');
+        const backup = Config.exportObject();
+        Config.data.dismissedGroupAnomalies = {};
+        await Config.importJSON(JSON.stringify(backup), { skipRoster: true });
+        same(Object.keys(Config.data.dismissedGroupAnomalies).sort(), approvedKeys.slice().sort(), 'Config backup restores the approval keys');
+        const source = await (await fetch('../js/storage.js')).text();
+        const persistence = new Function('Config', 'Util', 'Tracking',
+          source.slice(0, source.indexOf('class SyncEngine')) +
+          source.slice(source.indexOf('const CloudSync = {'), source.lastIndexOf('CloudSync.init();')) +
+          '\nreturn { cloud: CloudSync, sanitizeState };')(Config, Util, Tracking);
+        const state = persistence.cloud.buildState();
+        same(persistence.sanitizeState(state).dismissedGroupAnomalies, Config.data.dismissedGroupAnomalies, 'Cloud snapshot sanitizer preserves approvals');
+        Config.data.dismissedGroupAnomalies = {};
+        await persistence.cloud.applyState(state);
+        same(Config.data.dismissedGroupAnomalies, state.dismissedGroupAnomalies, 'Full snapshot restore preserves approvals');
+        const base = { dismissedGroupAnomalies: {} }, local = { dismissedGroupAnomalies: { [approvedKeys[0]]: true } };
+        const remoteState = { dismissedGroupAnomalies: { other: true } };
+        const merged = SyncMerge.mergeMain(base, local, remoteState).merged;
+        same(merged.dismissedGroupAnomalies, { other: true, [approvedKeys[0]]: true }, 'Independent coordinator approvals merge by anomaly key');
+        check(SyncMerge.changedUnits(base, local).some(unit => unit.field === 'dismissedGroupAnomalies'), 'Approval changes participate in sync dirty detection');
+        app.state.anomalyCategoryFilter = 'missing'; app.renderGroupsPanel();
+        const undo = $id('groups-table').querySelector('.ga-approved [data-undo="true"]');
+        const undoneKey = undo.dataset.key;
+        app.acts.anomalyDismiss.call(app, undo);
+        check(!Config.data.dismissedGroupAnomalies[undoneKey], 'Undo removes only the chosen approval');
+        same(app.placementAnomaliesModel(app.filtered()).total, current.total + 1, 'Undo restores exactly one active finding');
+        same(app.overviewModel().anomaliesModel.total, current.total + 1, 'Undo maintains overview parity');
+      } finally {
+        CloudSync._firebase = priorFirebase; CloudSync.submitTransfers = priorSubmit;
+        GroupsView.anomalyRetry.call(app);
       }
     });
 

@@ -729,6 +729,22 @@ const GroupAnalyzer = {
 
   ANOMALY_LABEL: { none: 'חוסר שיבוץ', dup: 'כפילות שיבוץ', nomajor: 'ללא מגמה' },
 
+  anomalyKey(row) {
+    return JSON.stringify([Util.normId(row.tz), row.kind, Util.norm(row.subject),
+      row.sourceGroupId || row.groups.map(group => String(group.groupId)).sort().join(',')]);
+  },
+
+  anomalyTargets(row) {
+    const t = row.t;
+    const candidates = [...Store.groups.values()].filter(g => g.inFile && !g.reinforcement &&
+      (g.gradeKey || Util.parseClass('', g.targetClasses).gradeKey) === t.gradeKey &&
+      this.categoryOf(g).label === row.subject && !g.members.has(t.tz));
+    const declared = candidates.filter(g => Util.stripQuotes(g.targetClasses || '').replace(/\s/g, '') === t.classKey);
+    const byClass = candidates.filter(g => [...g.members].some(tz => Store.trainees.get(tz)?.classKey === t.classKey));
+    const home = declared.length ? declared : byClass;
+    return { candidates, home: home.length === 1 ? home[0] : null };
+  },
+
   /**
    * "מוקד חריגי שיבוץ": שורה לכל חריגה לטיפול, לחניכי הסינון, בשלוש קטגוריות:
    *  missing – היעדר מקצוע ליבה · duplicate – 2+ קבוצות באותו מקצוע ·

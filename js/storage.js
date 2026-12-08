@@ -94,6 +94,8 @@ function sanitizeState(s) {
       .map(([k, v]) => [key === 'rosterMismatchDismissed' ? id(k) : k, v]).filter(([k]) => k));
   }
   if (s.accommodationClusters !== undefined) result.accommodationClusters = Config.normalizeAccommodationClusters(s.accommodationClusters);
+  if (s.dismissedGroupAnomalies !== undefined)
+    result.dismissedGroupAnomalies = Config.normalizeDismissedGroupAnomalies(s.dismissedGroupAnomalies);
   if (s.tracking !== undefined) result.tracking = Tracking.normalize(s.tracking);
   return result;
 }
@@ -872,6 +874,7 @@ const CloudSync = {
       classNicknames: Config.data.classNicknames, specialEdClasses: Config.data.specialEdClasses,
       accommodationClusters: Config.data.accommodationClusters,
       rosterMismatchDismissed: Config.data.rosterMismatchDismissed,
+      dismissedGroupAnomalies: Config.data.dismissedGroupAnomalies,
       reconciliationDiff: Config.data.reconciliationDiff ?? null,
       fileTimestamps: Object.fromEntries(['masterRoster', ...Config.DATASET_KEYS].map(k => {
         const e = k === 'masterRoster' ? Config.getRosterEntry() : ds(k);
@@ -928,6 +931,7 @@ const CloudSync = {
         Config.retireClassNicknames(d);
         if (s.accommodationClusters !== undefined) d.accommodationClusters = s.accommodationClusters;
         if (s.rosterMismatchDismissed !== undefined) d.rosterMismatchDismissed = s.rosterMismatchDismissed;
+        if (s.dismissedGroupAnomalies !== undefined) d.dismissedGroupAnomalies = s.dismissedGroupAnomalies;
         d.reconciliationDiff = s.reconciliationDiff;
         Config.applyCohortState(s.cohortProfiles, s.gradeCohortMap, s.customQuestionnaires);
         Config._syncQuestionnaires();

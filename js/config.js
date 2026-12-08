@@ -368,7 +368,7 @@ const Config = {
     return {
       version: 2, classNicknames: {}, specialEdClasses: {}, accommodationClusters: {},
       cohortProfiles: defaultCohortProfiles(defaultBagrutRules()), gradeCohortMap: defaultGradeCohortMap(),
-      traineeExceptions: {}, rosterOverrides: {}, rosterMismatchDismissed: {},
+      traineeExceptions: {}, rosterOverrides: {}, rosterMismatchDismissed: {}, dismissedGroupAnomalies: {},
       ghostClasses: {}, classReviews: {}, reconciliationDiff: null
     };
   },
@@ -416,6 +416,7 @@ const Config = {
       d.traineeExceptions = stored.traineeExceptions && typeof stored.traineeExceptions === 'object' ? stored.traineeExceptions : {};
       d.rosterOverrides = stored.rosterOverrides && typeof stored.rosterOverrides === 'object' ? stored.rosterOverrides : {};
       d.rosterMismatchDismissed = stored.rosterMismatchDismissed && typeof stored.rosterMismatchDismissed === 'object' ? stored.rosterMismatchDismissed : {};
+      d.dismissedGroupAnomalies = this.normalizeDismissedGroupAnomalies(stored.dismissedGroupAnomalies);
       d.ghostClasses = this._normalizeGhostClasses(stored.ghostClasses);
       d.classReviews = stored.classReviews && typeof stored.classReviews === 'object'
         ? Object.fromEntries(Object.entries(stored.classReviews).filter(([k, v]) => k && typeof v === 'boolean')) : {};
@@ -443,6 +444,22 @@ const Config = {
     this.rev++;
     const result = this._write(this.KEYS.config, this.data);
     if (result.ok) this.emit('config-changed', localOnly ? { localOnly: true } : undefined);
+    return result;
+  },
+
+  normalizeDismissedGroupAnomalies(value) {
+    return Object.fromEntries(Object.entries(value && typeof value === 'object' && !Array.isArray(value) ? value : {})
+      .filter(([key, on]) => key.startsWith('[') && on === true));
+  },
+
+  setGroupAnomalyDismissed(key, on) {
+    const denied = this.requireEdit(); if (denied) return denied;
+    const previous = this.data.dismissedGroupAnomalies;
+    const next = { ...previous };
+    if (on) next[key] = true; else delete next[key];
+    this.data.dismissedGroupAnomalies = next;
+    const result = this.save();
+    if (!result.ok) this.data.dismissedGroupAnomalies = previous;
     return result;
   },
 
@@ -1966,6 +1983,7 @@ const Config = {
       /* שדה תאימות לגרסאות קודמות: כללי מחזור י"ב */
       bagrutRules: this.rulesForGrade('12'), traineeExceptions: this.data.traineeExceptions,
       rosterOverrides: this.data.rosterOverrides, rosterMismatchDismissed: this.data.rosterMismatchDismissed,
+      dismissedGroupAnomalies: this.data.dismissedGroupAnomalies,
       ghostClasses: this.data.ghostClasses, classReviews: this.data.classReviews,
       masterRoster: this.getRosterEntry()
     };
@@ -2041,6 +2059,8 @@ const Config = {
     if (obj.rosterMismatchDismissed && typeof obj.rosterMismatchDismissed === 'object') {
       d.rosterMismatchDismissed = Object.fromEntries(Object.entries(obj.rosterMismatchDismissed).map(([tz, s]) => [Util.normId(tz), String(s)]).filter(([tz]) => tz));
     }
+    if (obj.dismissedGroupAnomalies !== undefined)
+      d.dismissedGroupAnomalies = this.normalizeDismissedGroupAnomalies(obj.dismissedGroupAnomalies);
     this._invalidateRoster();
     this._syncQuestionnaires();
     const res = this.save();

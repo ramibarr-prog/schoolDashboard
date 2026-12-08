@@ -299,7 +299,11 @@ const App = {
     window.addEventListener('sd:cloud-signedout', () => {
       this._cloudWriteReady = false;
       if (typeof Accommodations !== 'undefined') Accommodations.clear();
+      GroupsView.anomalyRetry.call(this);
       this.renderCloudAuth(); this.renderCloudAccess();
+    });
+    window.addEventListener('sd:transfer-auth', () => {
+      GroupsView.anomalyRetry.call(this);
     });
     window.addEventListener('sd:cloud-settings', () => {
       this._cloudWriteReady = false;
@@ -1530,7 +1534,7 @@ const App = {
       'ruleRemove', 'compRemove', 'qRemove', 'calibDelete', 'formSubmit', 'deleteRoster',
       'clearPanel', 'clearSadinGrade', 'quarantineClear', 'bagrutPin', 'accomClustersReset',
       'hrAddClass', 'hrDeleteGhostClass', 'hrAddStudent', 'hrBatchApply', 'hrAssignSelectedToClass',
-      'hrHideSelected', 'hrHideStudent', 'hrRestoreStudent']);
+      'hrHideSelected', 'hrHideStudent', 'hrRestoreStudent', 'anomalyTransfer', 'anomalyDismiss']);
     const editChanges = new Set(['backupImport', 'gradeCohort', 'compEnabled', 'compCodes', 'compWeight',
       'compGrade', 'compMagen', 'ruleToggle', 'clauseCodes', 'clauseKeywords', 'internalGrade',
       'clauseGrade', 'gateToggle', 'gateUnits', 'qName', 'qGrade', 'specialEd', 'classMove', 'classTrack',
@@ -2148,6 +2152,9 @@ const App = {
     gdToggleClassHl(el) { return GroupDeskView.gdToggleClassHl.call(this, el); },
     gdPickStudent(el) { return GroupDeskView.gdPickStudent.call(this, el); },
     anCat(el) { return GroupsView.anCat.call(this, el); },
+    anomalyTransfer(el) { return GroupsView.anomalyTransfer.call(this, el); },
+    anomalyDismiss(el) { return GroupsView.anomalyDismiss.call(this, el); },
+    anomalyRetry() { return GroupsView.anomalyRetry.call(this); },
     grpAnomSort(el) { return GroupsView.grpAnomSort.call(this, el); },
     inspectGroups(el) { return GroupsView.inspectGroups.call(this, el); },
     sadinSort(el) { return SadinView.sadinSort.call(this, el); },

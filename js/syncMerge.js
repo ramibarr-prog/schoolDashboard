@@ -103,7 +103,8 @@ const SyncMerge = (() => {
     return { app: 'schoolDashboardTracking', v: 1, tracking: mergeTracking(a.tracking, b.tracking), work };
   }
   const maps = ['rosterOverrides', 'studentMeta', 'rosterMismatchDismissed', 'classNicknames',
-    'specialEdClasses', 'classReviews', 'ghostClasses', 'accommodationClusters', 'cohortProfiles', 'gradeCohortMap'];
+    'specialEdClasses', 'classReviews', 'ghostClasses', 'accommodationClusters', 'cohortProfiles', 'gradeCohortMap',
+    'dismissedGroupAnomalies'];
   const files = ['rosterData', 'groupsData', 'sadinData', 'bagrutData', 'reconciliationDiff'];
   const units = (a, b) => [
     ...maps.flatMap(field => [...new Set([...Object.keys(a[field] || {}), ...Object.keys(b[field] || {})])]

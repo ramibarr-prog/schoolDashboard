@@ -169,6 +169,71 @@ const GroupTransfers = (() => {
       emailed: false, emailedAt: null, status: 'pending', appliedAt: null
     }));
   }
+  let openRequests = [], requestsUid = '';
+  const sending = new Map();
+  function findOpenRequestFor(studentSid, subject, groupId = '') {
+    if (requestsUid !== CloudSync._firebase?.auth.currentUser?.uid) return null;
+    const key = text(groupId), wanted = subjectKey(subject);
+    return openRequests.find(request => request.sid === studentSid && request.status === 'pending' &&
+      (key ? [request.fromGroupKey, request.toGroupKey].includes(key) :
+        ['from', 'to'].some(side => {
+          const local = typeof Store === 'undefined' ? null : Store.groups.get(request[`${side}GroupKey`]);
+          const name = local?.subject || Parser.parseGroupString((request[`${side}GroupName`] || '').split(/[·•]/)[0],
+            { useConfiguredSubjects: false }).subject;
+          return wanted && subjectKey(name) === wanted;
+        }))) || null;
+  }
+  function watchOpenRequests(onChange, onError) {
+    const user = CloudSync._firebase?.auth.currentUser;
+    if (!user) throw new Error('אין חיבור לשירות המעברים');
+    requestsUid = user.uid; openRequests = [];
+    let active = true;
+    const unsubscribe = CloudSync._firebase.db.collection('groupTransfers').where('status', '==', 'pending')
+      .onSnapshot({ includeMetadataChanges: true }, snapshot => {
+        if (!active || CloudSync._firebase?.auth.currentUser?.uid !== user.uid) return;
+        openRequests = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+        onChange(!snapshot.metadata?.fromCache);
+      }, error => { if (active) onError(error); });
+    return () => { active = false; unsubscribe(); };
+  }
+  function createFromAnomaly({ sid: studentSid, studentName, homeroomLabel, action, subject, fromGroup, toGroup }) {
+    const user = CloudSync._firebase?.auth.currentUser;
+    if (!user) return Promise.reject(new Error('אין חיבור לשירות המעברים'));
+    const lock = `${user.uid}|${studentSid}|${subjectKey(subject)}`;
+    if (sending.has(lock)) return sending.get(lock);
+    const work = (async () => {
+      if (navigator.onLine === false) throw new Error('נדרש חיבור לרשת לשליחת בקשה');
+      if (!/^s[0-9a-f]{16}$/.test(studentSid) || !text(studentName) ||
+          !['add', 'remove', 'swap'].includes(action)) throw new Error('פרטי בקשת המעבר אינם תקינים');
+      const group = value => {
+        if (!value) return null;
+        const key = text(typeof value === 'string' ? value : value.key || value.groupId || value.id);
+        const local = typeof Store === 'undefined' ? null : Store.groups.get(key);
+        if (!key || (!local && typeof value === 'string')) throw new Error('הקבוצה אינה קיימת. יש לרענן נתונים');
+        return { ...local, ...(typeof value === 'object' ? value : {}), key };
+      };
+      const from = group(fromGroup), to = group(toGroup);
+      if ((action !== 'add') !== !!from || (action !== 'remove') !== !!to || (from && from.key === to?.key))
+        throw new Error('יש לבחור קבוצות מתאימות לפעולה');
+      const snapshot = await CloudSync._firebase.db.collection('groupTransfers')
+        .where('status', '==', 'pending').get({ source: 'server' });
+      if (CloudSync._firebase?.auth.currentUser?.uid !== user.uid) throw new Error('החיבור השתנה. יש לנסות שוב');
+      requestsUid = user.uid;
+      openRequests = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+      const existing = (from && findOpenRequestFor(studentSid, subject, from.key)) ||
+        (to && findOpenRequestFor(studentSid, subject, to.key)) ||
+        (!from && findOpenRequestFor(studentSid, subject));
+      if (existing) return existing;
+      const request = normalize({ sid: studentSid, name: text(studentName), homeroomLabel: text(homeroomLabel),
+        groupKeys: from ? [from.key] : [] }, from ? [from.key] : [], to ? [to.key] : [],
+      [from, to].filter(Boolean), text(user.displayName) || text(user.email) || 'בקרת שיבוצים', user.uid)[0];
+      await CloudSync.submitTransfers([request]);
+      if (!findOpenRequestFor(studentSid, subject, (from || to).key)) openRequests.push(request);
+      return request;
+    })().finally(() => sending.delete(lock));
+    sending.set(lock, work);
+    return work;
+  }
   function verify(request, tzMap, rows) {
     if (!['pending', 'partial'].includes(request.status)) return null;
     if (!Object.prototype.hasOwnProperty.call(tzMap, request.sid)) return null;
@@ -181,5 +246,6 @@ const GroupTransfers = (() => {
     else if (request.action === 'remove' && !from) status = 'applied';
     return status === request.status ? null : status;
   }
-  return { sid, mobile, subjectKey, formatClassLabels, formatGroupHumanLabel, buildGroupDisplayLabel, extractGroupNumber, buildPortal, normalize, verify };
+  return { sid, mobile, subjectKey, formatClassLabels, formatGroupHumanLabel, buildGroupDisplayLabel, extractGroupNumber,
+    buildPortal, normalize, verify, createFromAnomaly, findOpenRequestFor, watchOpenRequests };
 })();

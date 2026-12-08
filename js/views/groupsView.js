@@ -4,9 +4,67 @@
   const $ = id => document.getElementById(id);
   const setHtml = (id, html) => { const el = $(id); if (el) el.innerHTML = html; return el; };
   const treatedByApp = new WeakMap();
+  const transfersByApp = new WeakMap();
   const duplicateSubjectsByApp = new WeakMap();
   const DUPLICATE_SUBJECTS_KEY = 'schoolDashboard.duplicateSubjectExclusions.v1';
   let duplicateMenuApp = null;
+
+  function transferState(app) {
+    const uid = typeof CloudSync === 'undefined' ? '' : CloudSync._firebase?.auth.currentUser?.uid || '';
+    let st = transfersByApp.get(app);
+    if (st?.uid === uid) return st;
+    st?.unsubscribe?.();
+    st = { uid, ready: false, error: '', busy: new Set(), heights: new Map(), unsubscribe: null };
+    transfersByApp.set(app, st);
+    if (uid) {
+      const refresh = () => {
+        app.dirty.add('groups');
+        if (app.state.tab === 'groups') app.renderTab('groups');
+      };
+      const fail = error => {
+        console.error('Anomaly transfer requests', error);
+        st.ready = false; st.error = error.message || 'טעינת הבקשות נכשלה';
+        refresh();
+      };
+      try {
+        st.unsubscribe = GroupTransfers.watchOpenRequests(ready => {
+          st.ready = ready; st.error = ''; refresh();
+        }, fail);
+      } catch (error) { fail(error); }
+    }
+    return st;
+  }
+
+  function openAnomalyRequest(row) {
+    const studentSid = GroupTransfers.sid(row.tz);
+    const ids = row.sourceGroupId ? [row.sourceGroupId] : row.groups.map(group => group.groupId);
+    return ids.length ? ids.some(id => GroupTransfers.findOpenRequestFor(studentSid, row.subject, id)) :
+      GroupTransfers.findOpenRequestFor(studentSid, row.subject);
+  }
+
+  function anomalyActions(row, st) {
+    const key = GroupAnalyzer.anomalyKey(row);
+    const button = (action, label, from = '', to = '', title = '') =>
+      `<button type="button" class="ga-transfer-button" data-act="anomalyTransfer" data-action="${action}" data-from="${E(from)}" data-to="${E(to)}" title="${E(title)}"${!st.ready || st.busy.has(key) ? ' disabled' : ''}>${label}</button>`;
+    const groupTitle = group => `${GroupTransfers.buildGroupDisplayLabel(group)}${GroupTransfers.extractGroupNumber(group) ? ` · קבוצה ${GroupTransfers.extractGroupNumber(group)}` : ''}`;
+    let controls = '';
+    if (openAnomalyRequest(row)) controls = '<span class="ga-sent" role="status">נשלח למזכירה</span>';
+    else if (row.kind === 'dup') controls = row.groups.map(group => {
+      const full = Store.groups.get(group.groupId) || group;
+      return `<span class="ga-transfer-group"><span>${E(groupTitle(full))}</span>${button('remove', 'הסר', group.groupId)}</span>`;
+    }).join('');
+    else if (['none', 'outlier', 'grade'].includes(row.kind)) {
+      const { home, candidates } = GroupAnalyzer.anomalyTargets(row);
+      const from = row.sourceGroupId || '', action = from ? 'swap' : 'add';
+      if (home) controls = button(action, from ? 'העבר לקבוצת הכיתה' : 'שבץ לקבוצת הכיתה', from, home.groupId, groupTitle(home));
+      else if (candidates.length) controls = `<select class="ga-transfer-select" aria-label="קבוצת יעד עבור ${E(row.t.name)} במקצוע ${E(row.subject)}"${st.busy.has(key) ? ' disabled' : ''}>
+        <option value="">בחירת קבוצה</option>${candidates.map(group => `<option value="${E(group.groupId)}">${E(groupTitle(group))}</option>`).join('')}</select>${button(action, from ? 'העבר' : 'שבץ', from)}`;
+      else controls = '<span class="ga-action-note">אין קבוצת יעד בשכבה</span>';
+      if (from) controls += button('remove', 'הסר', from);
+    }
+    return `<div class="ga-anomaly-actions" data-anomaly-key="${E(key)}"${st.heights.has(key) ? ` style="min-height:${st.heights.get(key)}px"` : ''}><span class="ga-action-subject">${E(row.subject)}</span>${controls}
+      <button type="button" class="ga-approve" data-act="anomalyDismiss" data-key="${E(key)}">תקין</button></div>`;
+  }
 
   function duplicateSubjects(app) {
     if (!duplicateSubjectsByApp.has(app)) {
@@ -170,8 +228,10 @@
   placementAnomaliesModel(list) {
     const ready = Store.loaded.groups || Store.loaded.grades;
     const source = ready ? GroupAnalyzer.placementAnomalies(list) : { rows: [], outside: { unmatched: 0, unmatchedList: [] } };
-    const hiddenRoutineCount = source.rows.filter(r => r.isRoutineDuplicate).length;
-    const rows = this.state.showRoutineDuplicates ? source.rows : source.rows.filter(r => !r.isRoutineDuplicate);
+    const dismissedRows = source.rows.filter(r => Config.data.dismissedGroupAnomalies?.[GroupAnalyzer.anomalyKey(r)]);
+    const active = source.rows.filter(r => !Config.data.dismissedGroupAnomalies?.[GroupAnalyzer.anomalyKey(r)]);
+    const hiddenRoutineCount = active.filter(r => r.isRoutineDuplicate).length;
+    const rows = this.state.showRoutineDuplicates ? active : active.filter(r => !r.isRoutineDuplicate);
     const byCategory = { missing: 0, duplicate: 0, suspect: 0 }, byTrainee = new Map();
     rows.forEach(r => {
       byCategory[r.category === 'missing_major' ? 'missing' : r.category]++;
@@ -183,7 +243,45 @@
     byTrainee.forEach(a => {
       a.text = a.items.map(r => `${GroupAnalyzer.ANOMALY_LABEL[r.kind] || r.kindLabel}: ${r.subject}`).join(' • ');
     });
-    return { ready, rows, total: rows.length, studentsCount: byTrainee.size, byCategory, byTrainee, hiddenRoutineCount, outside: source.outside };
+    return { ready, rows, dismissedRows, total: rows.length, studentsCount: byTrainee.size, byCategory, byTrainee, hiddenRoutineCount, outside: source.outside };
+  },
+
+  async anomalyTransfer(el) {
+    const root = el.closest('[data-anomaly-key]'), key = root.dataset.anomalyKey;
+    const st = transferState(this);
+    if (st.busy.has(key)) return;
+    const row = this.placementAnomaliesModel(this.filtered()).rows.find(item => GroupAnalyzer.anomalyKey(item) === key);
+    if (!row) { this.toast('החריג השתנה. יש לרענן את הרשימה', 'warn'); return; }
+    const to = el.dataset.to || root.querySelector('select')?.value || '';
+    if (el.dataset.action !== 'remove' && !to) { this.toast('יש לבחור קבוצת יעד', 'warn'); return; }
+    st.busy.add(key);
+    st.heights.set(key, root.getBoundingClientRect().height);
+    root.querySelectorAll('button, select').forEach(control => { control.disabled = true; });
+    try {
+      await GroupTransfers.createFromAnomaly({ sid: GroupTransfers.sid(row.tz), studentName: row.t.name,
+        homeroomLabel: Config.classLabel(row.t.classKey), action: el.dataset.action, subject: row.subject,
+        fromGroup: el.dataset.from || null, toGroup: to || null });
+      this.toast('הבקשה נוספה לתור המזכירה');
+    } catch (error) {
+      console.error('Create anomaly transfer', error);
+      this.toast(`שליחת הבקשה נכשלה: ${error.message}`, 'error');
+    } finally {
+      st.busy.delete(key); this.dirty.add('groups'); this.renderTab('groups');
+    }
+  },
+
+  anomalyDismiss(el) {
+    const result = Config.setGroupAnomalyDismissed(el.dataset.key, el.dataset.undo !== 'true');
+    if (!result.ok) { this.toast(result.error, 'error'); return; }
+    this.dirty.add('groups'); this.dirty.add('overview');
+    this.renderTab('groups');
+  },
+
+  anomalyRetry() {
+    transfersByApp.get(this)?.unsubscribe?.();
+    transfersByApp.delete(this);
+    this.dirty.add('groups');
+    if (this.state.tab === 'groups') this.renderTab('groups');
   },
 
   /** מקור אמת יחיד למוקדי שיבוץ בולטים לפי הצמד המדויק (קטגוריית טאב, מקצוע) */
@@ -385,6 +483,7 @@
   /** מוקד חריגי שיבוץ: כרטיסי קטגוריה, סינון מקצוע וטבלת חריגים */
   renderAnomalyWorkspace(am) {
     const state = this.state, rows = am.rows;
+    const transfers = transferState(this);
     if (!['missing', 'missing_major', 'duplicate', 'suspect'].includes(state.anomalyCategoryFilter))
       state.anomalyCategoryFilter = 'missing';
     const cat = state.anomalyCategoryFilter;
@@ -488,6 +587,7 @@
         <td class="text-right">${details}</td>
         <td class="text-right whitespace-nowrap">${items.length} חריגות</td>
         <td class="text-right"><div class="ga-row-actions">
+          ${items.map(item => anomalyActions(item, transfers)).join('')}
           <button type="button" class="ga-row-button" data-groups-treated="${E(r.tz)}" aria-pressed="${treated.has(r.tz)}">${treated.has(r.tz) ? 'החזר ↑' : 'הורד לסוף ↓'}</button></div></td></tr>`;
     };
     const body = pending.slice(0, 1500).map(renderRow).join('') +
@@ -502,10 +602,19 @@
     };
     const signals = signalSummary(this.filtered(), am.outside, this.state.sim, state.showRoutineDuplicates);
     const filteredSummary = `<div class="ga-table-summary">${byTrainee.size} חניכים · ${shown.length} חריגות${pending.length > 1500 ? ' · מוצגים 1500 חניכים לא מסומנים ראשונים וכל המסומנים' : ''}</div>`;
-    setHtml('groups-table', `<div id="an-export"></div>${filteredSummary}
-      <table class="grid w-full" data-category="${E(cat)}" aria-label="טבלת חריגי שיבוץ לטיפול"><thead><tr>
-        ${th('name', 'שם החניך')}${th('cls', 'כיתת אם')}<th class="text-right">ממצאים ופעולות <span class="text-xs font-normal">· מיון לפי ${sortFinding('subject', 'מקצוע')} / ${sortFinding('kind', 'סוג')} / ${sortFinding('current', 'קבוצה')}</span></th><th class="text-right">מספר חריגות</th><th class="text-right">פעולות</th></tr></thead>
-        <tbody>${body || `<tr><td colspan="5" class="text-center text-[#355747] py-8"><span${this.filtered().length ? ' class="feel-calm"' : ''}>לא נמצאו חריגות שיבוץ בסינון הנוכחי</span></td></tr>`}</tbody></table>${signals}`);
+    const dismissed = am.dismissedRows || [];
+    const approved = dismissed.length ? `<details class="ga-approved"><summary>חריגים שאושרו כתקין (${dismissed.length})</summary>
+      <ul>${dismissed.map(row => `<li><span>${E(row.t.name)} · ${E(Config.classLabel(row.t.classKey))} · ${E(row.subject)} · ${E(row.kindLabel)}</span>
+        <button type="button" class="ga-approve" data-act="anomalyDismiss" data-key="${E(GroupAnalyzer.anomalyKey(row))}" data-undo="true">בטל אישור</button></li>`).join('')}</ul></details>` : '';
+    const transferNotice = transfers.error ? `<p role="alert" class="ga-action-note">טעינת בקשות המעבר נכשלה: ${E(transfers.error)} <button type="button" class="ga-approve" data-act="anomalyRetry">נסה שוב</button></p>` :
+      !transfers.ready ? `<p class="ga-action-note" role="status">${transfers.uid ? 'טוען בקשות מעבר מהענן...' : 'יש להתחבר כדי לשלוח בקשות מעבר'}</p>` : '';
+    setHtml('groups-table', `<div id="an-export"></div>${filteredSummary}${transferNotice}
+      <table class="grid w-full ga-anomalies-table" data-category="${E(cat)}" aria-label="טבלת חריגי שיבוץ לטיפול"><thead><tr>
+        ${th('name', 'שם החניך')}${th('cls', 'כיתת אם')}<th class="text-right">ממצאים ופעולות <span class="text-xs font-normal">· מיון לפי ${sortFinding('subject', 'מקצוע')} / ${sortFinding('kind', 'סוג')} / ${sortFinding('current', 'קבוצה')}</span></th><th class="text-right">מספר חריגות</th><th class="text-right">פעולה</th></tr></thead>
+        <tbody>${body || `<tr><td colspan="5" class="text-center text-[#355747] py-8"><span${this.filtered().length ? ' class="feel-calm"' : ''}>לא נמצאו חריגות שיבוץ בסינון הנוכחי</span></td></tr>`}</tbody></table>${signals}${approved}`);
+    $('groups-table').querySelectorAll('.ga-anomaly-actions').forEach(root => root.addEventListener('click', event => {
+      if (!event.target.closest('button')) event.stopPropagation();
+    }));
     this._anExAm = am;
     GroupsView.renderAnomalyExport.call(this);
     $('groups-table').querySelectorAll('[data-groups-treated]').forEach(button => button.addEventListener('click', e => {
