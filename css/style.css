@@ -641,7 +641,7 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #panel-groups .an-ex-msg a:hover { color: #0f44a0; }
 #panel-groups .an-ex-pill:focus-visible, #panel-groups .an-ex-link:focus-visible, #panel-groups .an-export > summary:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
 #panel-groups .ga-finding { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .3rem 0; font-size: .75rem; }
-#panel-groups .ga-finding + .ga-finding { border-top: 1px solid #d8e2dc; }
+#panel-groups .ga-finding + .ga-finding { border-top: 1px solid #c3d2c8; }
 #panel-groups .ga-finding-info { flex: 1 1 auto; min-width: 0; }
 #panel-groups .ga-subject-chip { padding: .12rem .45rem; border-radius: .4rem; background: var(--sage-tint); color: var(--forest); font-weight: 700; text-align: right; cursor: pointer; }
 #panel-groups [data-category="missing"] .ga-subject-chip { background: rgba(200, 100, 50, .12); color: var(--terracotta); }
@@ -659,8 +659,8 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #panel-groups .ga-anomalies-table th:nth-child(1) { width: 180px; }
 #panel-groups .ga-anomalies-table th:nth-child(2) { width: 100px; }
 #panel-groups .ga-anomalies-table th:nth-child(3) { width: 90px; }
-#panel-groups #groups-table table.ga-anomalies-table tbody td { padding: .3rem .5rem; border: 0; border-inline-end: 1px solid #d8e2dc; border-bottom: 2px solid #b8c9be; background: #fff; }
-#panel-groups #groups-table table.ga-anomalies-table tbody td:first-child { border-inline-start: 1px solid #d8e2dc; }
+#panel-groups #groups-table table.ga-anomalies-table tbody td { padding: .3rem .5rem; border: 0; border-inline-end: 1px solid #c3d2c8; border-bottom: 2px solid #9fb5a7; background: #fff; }
+#panel-groups #groups-table table.ga-anomalies-table tbody td:first-child { border-inline-start: 1px solid #c3d2c8; }
 #panel-groups #groups-table table.ga-anomalies-table tbody tr.ga-striped td { background: #f7faf8; }
 #panel-groups #groups-table table.ga-anomalies-table tbody tr.ga-clickable-row:hover td { background: #f3f7f4; }
 #panel-groups #groups-table table.ga-anomalies-table tbody td:nth-child(-n+3) { vertical-align: top; }
