@@ -14,6 +14,17 @@ const context = vm.createContext({ console, Config: config, URLSearchParams, nav
 vm.runInContext(read('config.js').split('const RULES_VERSION')[0] + '\n' + read('parser.js') +
   '\n' + read('groupTransfers.js') + '\nthis.api = GroupTransfers; this.util = Util;', context);
 const { api, util } = context;
+for (const [raw, expected] of [
+  [{ groupId: 13 }, '13'],
+  [{ groupCode: ' 0014 ' }, '0014'],
+  [{ groupNum: '15', groupId: '16', groupName: 'קבוצה [17]' }, '15'],
+  [{ groupName: 'אזרחות יא3 רמי בר [13]' }, '13'],
+  [{ rawGroupName: 'אזרחות [14]', name: 'תווית נקייה' }, '14'],
+  [{ name: 'אזרחות [15]' }, '15'],
+  ['אזרחות [13]', '13'],
+  [{ groupId: 'internal-13', groupName: 'מתמטיקה 5 יח"ל יא3' }, ''],
+  [null, '']
+]) assert.equal(api.extractGroupNumber(raw), expected, 'Group numbers must come from explicit codes or bracketed raw names');
 const roster = [
   { tz: '123', firstName: 'נועם', lastName: 'כהן', grade: 'יא', homeroom: 'יא1', className: 'קואלה' },
   { tz: '456', firstName: 'דנה', lastName: 'לוי', grade: 'יב', homeroom: 'יב1', className: 'זיקית' }
@@ -38,6 +49,21 @@ assert.equal(student.homeroomLabel, 'קואלה');
 assert.deepEqual(Array.from(student.groupKeys), ['1', '3', '6']);
 assert(portal.index.groups.find(g => g.key === '2').displayLabel.includes('מורה ב'));
 assert.equal(portal.index.groups.find(g => g.key === '7').teacher, 'מורה ז');
+assert.equal(portal.index.groups.find(g => g.key === '7').groupNum, '7',
+  'Portal groups must preserve a numeric group code even without brackets in their name');
+const numberedPortal = api.buildPortal(roster, [
+  { ...row('source-key', 'מתמטיקה', 'מורה א'), groupCode: '13', groupName: 'מתמטיקה יא1 מורה א [13]' },
+  { ...row('target-key', 'מתמטיקה', 'מורה ב', 'יא', '456'), groupName: 'מתמטיקה יא1 מורה ב [24]' },
+  { groupId: 'unknown-key', groupName: 'קבוצת בוקר' }
+]);
+assert.deepEqual(Array.from(numberedPortal.index.groups, g => [g.key, g.groupNum]),
+  [['source-key', '13'], ['target-key', '24'], ['unknown-key', '']],
+  'Shahaf numbers must be separate from internal keys, with an empty value when unavailable');
+const numberedStudent = numberedPortal.index.students.find(s => s.sid === student.sid);
+const numberedRequest = api.normalize(numberedStudent, ['source-key'], ['target-key'],
+  numberedPortal.index.groups, 'שם מורה', 'anonymous')[0];
+assert.deepEqual([numberedRequest.fromGroupNum, numberedRequest.toGroupNum], ['13', '24']);
+assert(!numberedRequest.toGroupName.includes('[24]'), 'Group numbers must not leak back into teacher-facing labels');
 const compositeName = 'אזרחות יא3-יא4 רמי בר [13]';
 const animalNames = { 'י1': 'דולפין', 'י4': 'אריה', 'יא3': 'תמנון', 'יא4': 'נשר', 'יב2': 'ינשוף',
   'יא5': 'שחף', 'יב5': 'צבי', 'יב6': 'פנדה' };
@@ -88,6 +114,12 @@ config.getHomeroomDisplayName = key => animalNames[key] || key;
 assert.equal(normalize([], ['2'])[0].action, 'add');
 assert.equal(normalize(['1'], [])[0].action, 'remove');
 assert.equal(normalize(['1'], ['5'])[0].action, 'swap');
+assert.deepEqual([normalize([], ['2'])[0].fromGroupNum, normalize([], ['2'])[0].toGroupNum], ['', '2']);
+assert.deepEqual([normalize(['1'], [])[0].fromGroupNum, normalize(['1'], [])[0].toGroupNum], ['1', '']);
+const legacyGroups = portal.index.groups.map(({ groupNum, ...group }) => group);
+const legacyRequest = api.normalize(student, ['1'], ['2'], legacyGroups, 'שם מורה', 'anonymous')[0];
+assert.deepEqual([legacyRequest.fromGroupNum, legacyRequest.toGroupNum], ['', ''],
+  'An older index without groupNum must submit empty metadata, not infer a number from the key');
 const multiple = normalize(['1', '3', '6'], ['4', '2']);
 assert.deepEqual(Array.from(multiple, r => [r.action, r.fromGroupKey, r.toGroupKey]),
   [['swap', '1', '2'], ['swap', '3', '4'], ['remove', '6', '']]);
@@ -137,10 +169,11 @@ vm.runInContext(storage.slice(storage.indexOf('const CloudSync = {'), storage.la
   '\nthis.cloud = CloudSync;', context);
 const cloud = context.cloud;
 const docs = new Map(), writes = [];
+let generatedId = 0;
 const db = {
   collection(name) {
     return {
-      doc(id) { return { path: `${name}/${id}`, id }; },
+      doc(id = `submitted-${++generatedId}`) { return { path: `${name}/${id}`, id }; },
       where(field, op, statuses) {
         assert.equal(field, 'status'); assert.equal(op, 'in');
         return { get: async () => ({ docs: [...docs].filter(([key, value]) =>
@@ -192,5 +225,12 @@ docs.set('groupTransfers/cancelled', { ...request, id: 'cancelled', status: 'can
   await assert.rejects(cloud.endBatch(), /main sync failed/);
   assert.equal(docs.get('groupTransfers/late').status, 'applied',
     'Transfer verification must remain independent of main state sync failure');
-  console.log('PASS: transfer index/privacy, add/remove/swap pairing, verification writes, routing');
+  cloud._firebase.auth = { currentUser: { uid: 'staff' } };
+  await cloud.submitTransfers([numberedRequest]);
+  const saved = docs.get('groupTransfers/submitted-1');
+  assert.deepEqual([saved.fromGroupNum, saved.toGroupNum], ['13', '24'],
+    'Firestore submission must persist the selected index group numbers');
+  assert.deepEqual([saved.fromGroupKey, saved.toGroupKey], ['source-key', 'target-key'],
+    'Persisting group numbers must not replace the keys used by automatic verification');
+  console.log('PASS: transfer index/privacy, group numbers and persistence, add/remove/swap pairing, verification writes, routing');
 })().catch(error => { console.error(error); process.exitCode = 1; });

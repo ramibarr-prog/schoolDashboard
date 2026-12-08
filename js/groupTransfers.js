@@ -61,6 +61,19 @@ const GroupTransfers = (() => {
   function buildGroupDisplayLabel(group) {
     return formatGroupHumanLabel(group);
   }
+  function extractGroupNumber(rawGroup) {
+    const group = typeof rawGroup === 'string' ? { rawGroupName: rawGroup } : rawGroup;
+    for (const value of [group?.groupNum, group?.groupId, group?.groupCode]) {
+      if (typeof value !== 'string' && typeof value !== 'number') continue;
+      const match = text(value).match(/^\d+$|\[(\d+)\]/);
+      if (match) return match[1] || match[0];
+    }
+    for (const name of [group?.rawGroupName, group?.groupName, group?.name]) {
+      const match = text(name).match(/\[(\d+)\]/);
+      if (match) return match[1];
+    }
+    return '';
+  }
   function buildPortal(roster, rows, updatedAt = Date.now()) {
     const tzMap = {}, students = [], byTz = new Map(), groups = new Map();
     const classNames = new Map(roster.filter(r => r.className).map(r => [r.homeroom, text(r.className)]));
@@ -86,9 +99,10 @@ const GroupTransfers = (() => {
       const parsed = Parser.parseGroupString(r.groupName || r.rawGroupName || '', { useConfiguredSubjects: false });
       let group = groups.get(key);
       if (!group) {
-        group = { key, name: '', subject: '', teacher: '', grade: '', displayLabel: '' };
+        group = { key, groupNum: '', name: '', subject: '', teacher: '', grade: '', displayLabel: '' };
         groups.set(key, group);
       }
+      group.groupNum ||= extractGroupNumber(r);
       group.name ||= text(r.groupName || r.rawGroupName);
       group.subject ||= text(r.subject || parsed.subject);
       group.teacher ||= text(r.teacherName || r.teacher || parsed.teacher);
@@ -132,6 +146,7 @@ const GroupTransfers = (() => {
       action: source && target ? 'swap' : source ? 'remove' : 'add',
       fromGroupKey: source?.key || '', fromGroupName: source ? buildGroupDisplayLabel(source) : '',
       toGroupKey: target?.key || '', toGroupName: target ? buildGroupDisplayLabel(target) : '',
+      fromGroupNum: text(source?.groupNum), toGroupNum: text(target?.groupNum),
       teacherName: text(teacherName), createdByUid: uid, createdAt,
       emailed: false, emailedAt: null, status: 'pending', appliedAt: null
     }));
@@ -149,5 +164,5 @@ const GroupTransfers = (() => {
     else if (request.action === 'remove' && !from) status = 'applied';
     return status === request.status ? null : status;
   }
-  return { sid, mobile, subjectKey, formatClassLabels, formatGroupHumanLabel, buildGroupDisplayLabel, buildPortal, normalize, verify };
+  return { sid, mobile, subjectKey, formatClassLabels, formatGroupHumanLabel, buildGroupDisplayLabel, extractGroupNumber, buildPortal, normalize, verify };
 })();
