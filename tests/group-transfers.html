@@ -81,8 +81,9 @@ App.init = () => {};
     const inlineStyles = document.createElement('style');
     const inlineCss = [...indexMarkup.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map(match => match[1]).join('\n');
     const colors = new Map([...inlineCss.matchAll(/(--[\w-]+):\s*(#[\da-f]{3,8})\b/gi)].map(match => [match[1], match[2]]));
+    const sharedCss = await (await fetch('../css/style.css')).text();
     // jsdom does not resolve custom properties inside border shorthands.
-    inlineStyles.textContent = inlineCss.replace(/var\((--[\w-]+)\)/g, (value, key) => colors.get(key) || value);
+    inlineStyles.textContent = (sharedCss + '\n' + inlineCss).replace(/var\((--[\w-]+)\)/g, (value, key) => colors.get(key) || value);
     document.head.appendChild(inlineStyles);
     const surfaces = document.createElement('div');
     surfaces.innerHTML = `<div class="card"><button class="btn btn-ghost">פעולה</button><input class="inp"></div>
@@ -102,6 +103,39 @@ App.init = () => {};
     }
     surfaces.remove();
     passed.push('Production CSS cascade is borderless while dense data tables keep clear row boundaries');
+    const office = document.createElement('div');
+    office.innerHTML = ['bagrut', 'tracking'].map(panel => `<section id="panel-${panel}">
+      <div class="card"><button class="btn btn-ghost">פעולה</button><input class="inp"><button class="chip">סינון</button></div>
+      <div class="tbl-wrap"><table class="grid"><tbody><tr><td>נתון</td></tr></tbody></table></div>
+      ${panel === 'tracking' ? `<div class="tracking-scroll tracking-sheet-open"><table class="tracking-table">
+        <thead><tr><th class="tracking-pin tracking-pin-name">חניך</th><th>מקצוע</th></tr></thead>
+        <tbody><tr><td class="tracking-pin tracking-pin-name">נועם</td><td class="tracking-grade"><span class="sadin-score">80</span></td></tr></tbody>
+      </table></div>` : ''}
+    </section>`).join('');
+    document.body.appendChild(office);
+    for (const panel of office.querySelectorAll('section')) {
+      for (const selector of ['.card', '.btn-ghost', '.inp', '.chip', '.tbl-wrap']) {
+        const style = getComputedStyle(panel.querySelector(selector));
+        assert(style.borderStyle === 'solid' && parseFloat(style.borderWidth) === 1,
+          panel.id + ' must keep a clear office-style boundary on ' + selector);
+        if (selector !== '.card') assert(style.boxShadow === 'none', panel.id + ' must not float ' + selector);
+      }
+      const radius = getComputedStyle(panel.querySelector('.btn-ghost')).borderRadius;
+      const rootSize = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      const radiusPx = parseFloat(radius) * (radius.endsWith('rem') ? rootSize : 1);
+      assert(radiusPx <= 12,
+        panel.id + ' must not inherit pill-shaped action buttons');
+    }
+    const gradeStyle = getComputedStyle(office.querySelector('.tracking-grade'));
+    assert(gradeStyle.borderBottomStyle === 'solid' && parseFloat(gradeStyle.borderBottomWidth) === 1,
+      'Expanded tracking sheet must keep its cell grid');
+    assert(getComputedStyle(office.querySelector('th.tracking-pin')).position === 'sticky' &&
+      getComputedStyle(office.querySelector('td.tracking-pin')).position === 'sticky',
+    'Expanded tracking sheet must keep pinned headers and student columns');
+    assert(getComputedStyle(office.querySelector('.sadin-score')).display === 'inline',
+      'Expanded tracking sheet must keep plain inline scores');
+    office.remove();
+    passed.push('Eligibility and expanded tracking retain office-style controls, cell grid and pinned columns without changing transfer surfaces');
     await Config.ready;
     await wait(() => adapter.auth.currentUser?.isAnonymous);
     assert(anonymousCalls === 1 && !CloudSync.identity(), 'Anonymous auth should not authorize full dashboard');
