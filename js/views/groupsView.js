@@ -35,20 +35,40 @@
     return st;
   }
 
-  function openAnomalyRequest(row) {
+  function majorChoices(row) {
+    const subjects = new Map();
+    for (const group of Store.groups.values()) {
+      if (!group.inFile || !group.subject || !GroupAnalyzer.isMajorGroup(group) || GroupAnalyzer.coreOf(group.subject) ||
+          (group.gradeKey || Util.parseClass('', group.targetClasses).gradeKey) !== row.t.gradeKey) continue;
+      const key = Util.norm(group.subject).toLocaleLowerCase();
+      if (!subjects.has(key)) subjects.set(key, { key, subject: group.subject, groups: [] });
+      subjects.get(key).groups.push(group);
+    }
+    return [...subjects.values()].sort((a, b) => natural(a.subject, b.subject));
+  }
+
+  function openAnomalyRequest(row, majors) {
     const studentSid = GroupTransfers.sid(row.tz);
+    if (row.kind === 'nomajor') return (majors || majorChoices(row)).some(major =>
+      major.groups.some(group => GroupTransfers.findOpenRequestFor(studentSid, major.subject, group.groupId)));
     const ids = row.sourceGroupId ? [row.sourceGroupId] : row.groups.map(group => group.groupId);
     return ids.length ? ids.some(id => GroupTransfers.findOpenRequestFor(studentSid, row.subject, id)) :
       GroupTransfers.findOpenRequestFor(studentSid, row.subject);
   }
 
-  function anomalyActions(row, st) {
+  function anomalyActions(row, st, majors) {
     const key = GroupAnalyzer.anomalyKey(row);
     const button = (action, label, from = '', to = '', title = '') =>
       `<button type="button" class="ga-transfer-button" data-act="anomalyTransfer" data-action="${action}" data-from="${E(from)}" data-to="${E(to)}" title="${E(title)}"${!st.ready || st.busy.has(key) ? ' disabled' : ''}>${label}</button>`;
     const groupTitle = group => `${GroupTransfers.buildGroupDisplayLabel(group)}${GroupTransfers.extractGroupNumber(group) ? ` · קבוצה ${GroupTransfers.extractGroupNumber(group)}` : ''}`;
     let controls = '';
-    if (row.kind !== 'nomajor' && openAnomalyRequest(row)) controls = '<span class="ga-sent" role="status">נשלח למזכירה</span>';
+    if (openAnomalyRequest(row, majors)) controls = '<span class="ga-sent" role="status">נשלח למזכירה</span>';
+    else if (row.kind === 'nomajor' && majors.length) {
+      const label = major => `${major.subject} · ${major.groups.map(group =>
+        `${group.teacher || 'ללא מורה'} [${GroupTransfers.extractGroupNumber(group) || group.groupId}]`).join(' + ')}`;
+      controls = `<select class="ga-transfer-select ga-major-select" aria-label="בחירת מגמה עבור ${E(row.t.name)}"${!st.ready || st.busy.has(key) ? ' disabled' : ''}>
+        <option value="">בחירת מגמה</option>${majors.map(major => `<option value="${E(major.key)}">${E(label(major))}</option>`).join('')}</select>${button('add', 'שבץ')}`;
+    }
     else if (row.kind === 'dup') controls = `<div class="ga-transfer-groups">${row.groups.map(group => {
       const full = Store.groups.get(group.groupId) || group;
       const number = GroupTransfers.extractGroupNumber(full) || group.groupId;
@@ -254,15 +274,23 @@
     const row = this.placementAnomaliesModel(this.filtered()).rows.find(item => GroupAnalyzer.anomalyKey(item) === key);
     if (!row) { this.toast('החריג השתנה. יש לרענן את הרשימה', 'warn'); return; }
     const to = el.dataset.to || root.querySelector('select')?.value || '';
+    const majors = row.kind === 'nomajor' ? majorChoices(row) : [];
+    const selectedMajor = majors.find(major => major.key === to);
+    if (row.kind === 'nomajor' && !selectedMajor) { this.toast('יש לבחור מגמה', 'warn'); return; }
     if (el.dataset.action !== 'remove' && !to) { this.toast('יש לבחור קבוצת יעד', 'warn'); return; }
     st.busy.add(key);
     st.heights.set(key, root.getBoundingClientRect().height);
     root.querySelectorAll('button, select').forEach(control => { control.disabled = true; });
     try {
-      await GroupTransfers.createFromAnomaly({ sid: GroupTransfers.sid(row.tz), studentName: row.t.name,
-        homeroomLabel: Config.classLabel(row.t.classKey), action: el.dataset.action, subject: row.subject,
+      const base = { sid: GroupTransfers.sid(row.tz), studentName: row.t.name,
+        homeroomLabel: Config.classLabel(row.t.classKey) };
+      let alreadyQueued = false;
+      if (selectedMajor) alreadyQueued = !await GroupTransfers.createFromAnomalyBatch(selectedMajor.groups.map(group => ({
+        ...base, action: 'add', subject: selectedMajor.subject, toGroup: group.groupId
+      })), majors.flatMap(major => major.groups.map(group => group.groupId)));
+      else await GroupTransfers.createFromAnomaly({ ...base, action: el.dataset.action, subject: row.subject,
         fromGroup: el.dataset.from || null, toGroup: to || null });
-      this.toast('הבקשה נוספה לתור המזכירה');
+      this.toast(alreadyQueued ? 'כבר קיימת בקשה פתוחה למגמה' : 'הבקשה נוספה לתור המזכירה');
     } catch (error) {
       console.error('Create anomaly transfer', error);
       this.toast(`שליחת הבקשה נכשלה: ${error.message}`, 'error');
@@ -559,6 +587,7 @@
       return `${current}${sadin}`;
     };
     const ordered = [...byTrainee.values()];
+    const majorsByGrade = new Map();
     const pending = ordered.filter(items => !treated.has(items[0].tz));
     const completed = ordered.filter(items => treated.has(items[0].tz));
     const renderRow = (items, index) => {
@@ -572,9 +601,13 @@
           item.category === 'suspect' ? `<span class="an-k an-k-suspect">${E(item.kindLabel)}</span>` : '';
         const findingDetails = [description, item.isRoutineDuplicate ? '<span class="routine-tag">מקצוע מערכתי</span>' : '',
           item.kind === 'dup' && !openAnomalyRequest(item) ? '' : currentText(item)].filter(Boolean).join(' ');
+        if (item.kind === 'nomajor' && !majorsByGrade.has(item.t.gradeKey))
+          majorsByGrade.set(item.t.gradeKey, majorChoices(item));
+        const labelClass = item.kind === 'nomajor' ? 'ga-major-finding' : 'ga-subject-chip';
+        const displayLabel = item.kind === 'nomajor' ? 'לא משובץ למגמה' : label;
         return `<div class="ga-finding"><div class="ga-finding-info">
-          <button type="button" class="ga-subject-chip" data-act="inspectGroups" data-tz="${E(r.tz)}" data-subject="${E(key)}" title="${E(title)}" aria-label="${E(`${title} עבור ${r.t.name}`)}">${E(label)}</button>${findingDetails ? ` <span class="ga-finding-details">${findingDetails}</span>` : ''}
-          </div>${anomalyActions(item, transfers)}</div>`;
+          <button type="button" class="${labelClass}" data-act="inspectGroups" data-tz="${E(r.tz)}" data-subject="${E(key)}" title="${E(title)}" aria-label="${E(`${title} עבור ${r.t.name}`)}">${E(displayLabel)}</button>${findingDetails ? ` <span class="ga-finding-details">${findingDetails}</span>` : ''}
+          </div>${anomalyActions(item, transfers, majorsByGrade.get(item.t.gradeKey))}</div>`;
       }).join('');
       return `<tr class="ga-clickable-row${index % 2 ? ' ga-striped' : ''}${treated.has(r.tz) ? ' ga-treated' : ''}" data-act="studentMap" data-tz="${E(r.tz)}">
         <td class="text-right"><button type="button" class="ga-student" data-act="openProfile" data-tz="${E(r.tz)}" title="ת.ז ${E(r.tz)}">${E(r.t.name)}</button>

@@ -331,6 +331,38 @@ docs.set('groupTransfers/legacy', { ...request, id: 'legacy', status: 'partial' 
   db.batch = commit;
   await api.createFromAnomaly({ ...anomaly, sid: api.sid('999') });
   assert(api.findOpenRequestFor(api.sid('999'), 'מתמטיקה'), 'Failed submission must release the lock for retry');
+  const majorSid = api.sid('1000');
+  const majorInputs = ['source-key', 'target-key'].map(toGroup => ({ ...anomaly, sid: majorSid,
+    action: 'add', fromGroup: null, toGroup }));
+  const batchBefore = count();
+  db.batch = () => ({ set() {}, commit: async () => { throw new Error('batch rejected'); } });
+  await assert.rejects(api.createFromAnomalyBatch(majorInputs, ['source-key', 'target-key']), /batch rejected/);
+  assert.equal(count(), batchBefore, 'A failed multi-group commit must not save any partial request');
+  db.batch = commit;
+  const [batchResult, concurrentBatch] = await Promise.all([
+    api.createFromAnomalyBatch(majorInputs, ['source-key', 'target-key']),
+    api.createFromAnomalyBatch(majorInputs, ['source-key', 'target-key'])
+  ]);
+  assert.equal(batchResult, true);
+  assert.equal(concurrentBatch, true, 'Concurrent submissions reuse the same atomic batch');
+  assert.equal(count(), batchBefore + 2, 'Same-subject groups must create two requests atomically');
+  for (const id of [generatedId - 1, generatedId]) {
+    assert.deepEqual(Object.keys(docs.get(`groupTransfers/submitted-${id}`)).sort(), allowedFields,
+      'Each batched request must retain the existing Firestore allowlist');
+  }
+  assert(api.findOpenRequestFor(majorSid, 'מתמטיקה', 'source-key'));
+  assert(api.findOpenRequestFor(majorSid, 'מתמטיקה', 'target-key'));
+  assert.equal(await api.createFromAnomalyBatch(majorInputs, ['source-key', 'target-key']), false);
+  assert.equal(count(), batchBefore + 2, 'An existing pending major request prevents another batch');
+  const mixedInputs = majorInputs.map(item => ({ ...item, sid: api.sid('1001') }));
+  const mixedBefore = count();
+  const [singleResult, blockedBatch] = await Promise.all([
+    api.createFromAnomaly(mixedInputs[0]),
+    api.createFromAnomalyBatch(mixedInputs, ['source-key', 'target-key'])
+  ]);
+  assert.equal(singleResult.toGroupKey, 'source-key');
+  assert.equal(blockedBatch, false, 'A batch waits for an in-flight single request and rechecks the server');
+  assert.equal(count(), mixedBefore + 1, 'Mixed in-flight actions must not create duplicate requests');
   cloud._firebase.auth.currentUser = null;
   assert.equal(api.findOpenRequestFor(anomaly.sid, 'מתמטיקה'), null, 'Signing out must hide the previous user cache');
   await assert.rejects(api.createFromAnomaly(anomaly), /אין חיבור/);

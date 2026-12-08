@@ -196,42 +196,82 @@ const GroupTransfers = (() => {
       }, error => { if (active) onError(error); });
     return () => { active = false; unsubscribe(); };
   }
-  function createFromAnomaly({ sid: studentSid, studentName, homeroomLabel, action, subject, fromGroup, toGroup }) {
+  function prepareAnomaly({ sid: studentSid, studentName, homeroomLabel, action, fromGroup, toGroup }, user) {
+    if (!/^s[0-9a-f]{16}$/.test(studentSid) || !text(studentName) ||
+        !['add', 'remove', 'swap'].includes(action)) throw new Error('פרטי בקשת המעבר אינם תקינים');
+    const group = value => {
+      if (!value) return null;
+      const key = text(typeof value === 'string' ? value : value.key || value.groupId || value.id);
+      const local = typeof Store === 'undefined' ? null : Store.groups.get(key);
+      if (!key || (!local && typeof value === 'string')) throw new Error('הקבוצה אינה קיימת. יש לרענן נתונים');
+      return { ...local, ...(typeof value === 'object' ? value : {}), key };
+    };
+    const from = group(fromGroup), to = group(toGroup);
+    if ((action !== 'add') !== !!from || (action !== 'remove') !== !!to || (from && from.key === to?.key))
+      throw new Error('יש לבחור קבוצות מתאימות לפעולה');
+    return normalize({ sid: studentSid, name: text(studentName), homeroomLabel: text(homeroomLabel),
+      groupKeys: from ? [from.key] : [] }, from ? [from.key] : [], to ? [to.key] : [],
+    [from, to].filter(Boolean), text(user.displayName) || text(user.email) || 'בקרת שיבוצים', user.uid)[0];
+  }
+  const prepareBatch = Symbol('prepare anomaly batch');
+  function createFromAnomaly(input, mode) {
     const user = CloudSync._firebase?.auth.currentUser;
     if (!user) return Promise.reject(new Error('אין חיבור לשירות המעברים'));
+    if (mode === prepareBatch) return Promise.resolve().then(() => prepareAnomaly(input, user));
+    const { sid: studentSid, subject } = input;
     const lock = `${user.uid}|${studentSid}|${subjectKey(subject)}`;
-    if (sending.has(lock)) return sending.get(lock);
+    const ongoing = sending.get(lock);
+    if (ongoing) return ongoing.kind === 'single' ? ongoing.work : ongoing.work.then(() => createFromAnomaly(input));
     const work = (async () => {
       if (navigator.onLine === false) throw new Error('נדרש חיבור לרשת לשליחת בקשה');
-      if (!/^s[0-9a-f]{16}$/.test(studentSid) || !text(studentName) ||
-          !['add', 'remove', 'swap'].includes(action)) throw new Error('פרטי בקשת המעבר אינם תקינים');
-      const group = value => {
-        if (!value) return null;
-        const key = text(typeof value === 'string' ? value : value.key || value.groupId || value.id);
-        const local = typeof Store === 'undefined' ? null : Store.groups.get(key);
-        if (!key || (!local && typeof value === 'string')) throw new Error('הקבוצה אינה קיימת. יש לרענן נתונים');
-        return { ...local, ...(typeof value === 'object' ? value : {}), key };
-      };
-      const from = group(fromGroup), to = group(toGroup);
-      if ((action !== 'add') !== !!from || (action !== 'remove') !== !!to || (from && from.key === to?.key))
-        throw new Error('יש לבחור קבוצות מתאימות לפעולה');
+      const request = prepareAnomaly(input, user);
       const snapshot = await CloudSync._firebase.db.collection('groupTransfers')
         .where('status', '==', 'pending').get({ source: 'server' });
       if (CloudSync._firebase?.auth.currentUser?.uid !== user.uid) throw new Error('החיבור השתנה. יש לנסות שוב');
       requestsUid = user.uid;
       openRequests = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
-      const existing = (from && findOpenRequestFor(studentSid, subject, from.key)) ||
-        (to && findOpenRequestFor(studentSid, subject, to.key)) ||
-        (!from && findOpenRequestFor(studentSid, subject));
+      const existing = (request.fromGroupKey && findOpenRequestFor(studentSid, subject, request.fromGroupKey)) ||
+        (request.toGroupKey && findOpenRequestFor(studentSid, subject, request.toGroupKey)) ||
+        (!request.fromGroupKey && findOpenRequestFor(studentSid, subject));
       if (existing) return existing;
-      const request = normalize({ sid: studentSid, name: text(studentName), homeroomLabel: text(homeroomLabel),
-        groupKeys: from ? [from.key] : [] }, from ? [from.key] : [], to ? [to.key] : [],
-      [from, to].filter(Boolean), text(user.displayName) || text(user.email) || 'בקרת שיבוצים', user.uid)[0];
       await CloudSync.submitTransfers([request]);
-      if (!findOpenRequestFor(studentSid, subject, (from || to).key)) openRequests.push(request);
+      if (!findOpenRequestFor(studentSid, subject, request.fromGroupKey || request.toGroupKey)) openRequests.push(request);
       return request;
     })().finally(() => sending.delete(lock));
-    sending.set(lock, work);
+    sending.set(lock, { kind: 'single', work });
+    return work;
+  }
+  function createFromAnomalyBatch(items, blockingGroupIds) {
+    const user = CloudSync._firebase?.auth.currentUser;
+    if (!user) return Promise.reject(new Error('אין חיבור לשירות המעברים'));
+    if (!Array.isArray(items) || !items.length || !Array.isArray(blockingGroupIds))
+      return Promise.reject(new Error('פרטי בקשת המעבר אינם תקינים'));
+    const { sid: studentSid, subject } = items[0];
+    const lock = `${user.uid}|${studentSid}|${subjectKey(subject)}`;
+    const ongoing = sending.get(lock);
+    if (ongoing) return ongoing.kind === 'batch' ? ongoing.work : ongoing.work.then(() => createFromAnomalyBatch(items, blockingGroupIds));
+    const work = (async () => {
+      if (navigator.onLine === false) throw new Error('נדרש חיבור לרשת לשליחת בקשה');
+      if (items.some(item => item.sid !== studentSid || item.action !== 'add' || subjectKey(item.subject) !== subjectKey(subject)))
+        throw new Error('פרטי בקשת המעבר אינם תקינים');
+      const requests = await Promise.all(items.map(item => createFromAnomaly(item, prepareBatch)));
+      const keys = requests.map(request => request.toGroupKey);
+      if (new Set(keys).size !== keys.length || keys.some(key => !blockingGroupIds.includes(key)))
+        throw new Error('הקבוצות שנבחרו אינן תקינות');
+      const snapshot = await CloudSync._firebase.db.collection('groupTransfers')
+        .where('status', '==', 'pending').get({ source: 'server' });
+      if (CloudSync._firebase?.auth.currentUser?.uid !== user.uid) throw new Error('החיבור השתנה. יש לנסות שוב');
+      requestsUid = user.uid;
+      openRequests = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+      const existing = blockingGroupIds.find(key => findOpenRequestFor(studentSid, subject, key));
+      if (existing) return false;
+      await CloudSync.submitTransfers(requests);
+      requests.forEach(request => {
+        if (!findOpenRequestFor(studentSid, subject, request.toGroupKey)) openRequests.push(request);
+      });
+      return true;
+    })().finally(() => sending.delete(lock));
+    sending.set(lock, { kind: 'batch', work });
     return work;
   }
   function verify(request, tzMap, rows) {
@@ -247,5 +287,5 @@ const GroupTransfers = (() => {
     return status === request.status ? null : status;
   }
   return { sid, mobile, subjectKey, formatClassLabels, formatGroupHumanLabel, buildGroupDisplayLabel, extractGroupNumber,
-    buildPortal, normalize, verify, createFromAnomaly, findOpenRequestFor, watchOpenRequests };
+    buildPortal, normalize, verify, createFromAnomaly, createFromAnomalyBatch, findOpenRequestFor, watchOpenRequests };
 })();

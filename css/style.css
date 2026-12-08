@@ -644,12 +644,13 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #panel-groups .ga-finding + .ga-finding { border-top: 1px solid #c3d2c8; }
 #panel-groups .ga-finding-info { flex: 1 1 auto; min-width: 0; }
 #panel-groups .ga-subject-chip { padding: .12rem .45rem; border-radius: .4rem; background: var(--sage-tint); color: var(--forest); font-weight: 700; text-align: right; cursor: pointer; }
+#panel-groups .ga-major-finding { color: var(--forest); font-weight: 600; text-align: right; cursor: pointer; }
 #panel-groups [data-category="missing"] .ga-subject-chip { background: rgba(200, 100, 50, .12); color: var(--terracotta); }
 #panel-groups [data-category="missing_major"] .ga-subject-chip, #panel-groups [data-category="duplicate"] .ga-subject-chip { background: rgba(232, 185, 95, .2); color: var(--amber-dark); }
 #panel-groups [data-category="suspect"] .ga-subject-chip { background: var(--track); color: var(--muted); }
 #panel-groups .ga-finding-details { color: var(--muted); }
 #panel-groups .ga-student { color: var(--forest); font-weight: 700; text-align: right; }
-#panel-groups .ga-student:hover, #panel-groups .ga-subject-chip:hover { text-decoration: underline; }
+#panel-groups .ga-student:hover, #panel-groups .ga-subject-chip:hover, #panel-groups .ga-major-finding:hover { text-decoration: underline; }
 #panel-groups .ga-row-button { display: block; margin-top: .3rem; padding: .2rem .4rem; border: 1px solid var(--sage-soft); border-radius: .35rem; background: var(--card-bg); color: var(--forest); font-size: .7rem; font-weight: 600; white-space: nowrap; cursor: pointer; }
 #panel-groups .ga-row-button:hover { background: var(--sage-tint); }
 #panel-groups #groups-table { overflow: visible; }
@@ -670,6 +671,7 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #panel-groups .ga-transfer-group-label { max-width: 13rem; overflow: hidden; text-overflow: ellipsis; }
 #panel-groups .ga-transfer-button, #panel-groups .ga-transfer-select { border: 0; border-radius: .6rem; padding: .3rem .55rem; background: #eaf2fa; color: #355574; font-size: .73rem; }
 #panel-groups .ga-transfer-select { width: 10rem; }
+#panel-groups .ga-major-select { width: 20rem; }
 #panel-groups .ga-transfer-button { white-space: nowrap; cursor: pointer; }
 #panel-groups .ga-transfer-button:disabled { opacity: .5; cursor: wait; }
 #panel-groups .ga-sent { display: inline-block; border-radius: .6rem; padding: .3rem .55rem; background: #e8f3ec; color: #355747; font-size: .73rem; white-space: nowrap; }
@@ -682,7 +684,7 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #panel-groups #groups-table table.ga-anomalies-table tr.ga-treated td { background: var(--track); color: var(--muted); }
 #panel-groups .ga-treated .ga-student, #panel-groups .ga-treated .ga-finding { opacity: .7; }
 #panel-groups #groups-table table.grid tr.ga-treated-heading th { padding: .4rem .75rem; background: var(--sage-tint); color: var(--muted); font-size: .75rem; text-align: right; }
-#panel-groups .ga-help:focus-visible, #panel-groups .ga-subject-chip:focus-visible, #panel-groups .ga-row-button:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
+#panel-groups .ga-help:focus-visible, #panel-groups .ga-subject-chip:focus-visible, #panel-groups .ga-major-finding:focus-visible, #panel-groups .ga-row-button:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
 @media (max-width: 1023px) {
   #panel-groups #groups-kpis.grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

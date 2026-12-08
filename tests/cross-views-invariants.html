@@ -198,7 +198,8 @@ window.CloudSync = {
         same(parseInt(row.children[2].textContent, 10), findings.length, `${label}/${cat}/${tz}: finding count`);
         findings.forEach(item => {
           const subject = cat === 'missing_major' ? GroupAnalyzer.MAJOR_KEY : item.subject;
-          check([...row.querySelectorAll('[data-act="inspectGroups"]')].some(b => b.dataset.subject === subject && b.textContent.includes(item.subject)),
+          check([...row.querySelectorAll('[data-act="inspectGroups"]')].some(b => b.dataset.subject === subject &&
+            b.textContent.includes(cat === 'missing_major' ? 'לא משובץ למגמה' : item.subject)),
             `${label}/${cat}/${tz}: finding and inspection action ${item.subject}`);
         });
       });
@@ -4545,6 +4546,7 @@ window.CloudSync = {
     await group('Placement actions queue transfers and approved anomalies preserve cross-overview parity', async () => {
       resetConfig();
       const roster = Array.from({ length: 20 }, (_, i) => stu(i + 1, 'יב', i < 10 ? 'יב1' : 'יב2'));
+      roster.push(stu(21, 'יא', 'יא1'));
       const raw = [];
       const member = (n, name) => raw.push({ tz: T(n), grade: 'יב', cls: n <= 10 ? 'יב1' : 'יב2', gid: name });
       for (let n = 1; n <= 8; n++) member(n, 'ספרות יב1 מורה א [8101]');
@@ -4553,6 +4555,9 @@ window.CloudSync = {
       member(1, 'היסטוריה יב1 מורה ג [8201]');
       member(1, 'היסטוריה יב1 מורה ד [8202]');
       member(1, "מג' גאוגרפיה יב1 מורה ח [8401]");
+      member(1, 'פילוסופיה יב1 לירי שיף [839]');
+      member(2, 'פילוסופיה יב1 צורית ארזי [1949]');
+      raw.push({ tz: T(21), grade: 'יא', cls: 'יא1', gid: 'פילוסופיה יא1 מורה אחרת [1950]' });
       for (let n = 1; n <= 4; n++) member(n, 'אנגלית 4 יח"ל יב1 מורה ה [8301]');
       for (let n = 5; n <= 8; n++) member(n, 'אנגלית 5 יח"ל יב1 מורה ו [8302]');
       for (let n = 11; n <= 18; n++) member(n, 'אנגלית 4 יח"ל יב2 מורה ז [8303]');
@@ -4675,11 +4680,58 @@ window.CloudSync = {
         app.acts.anomalyRetry.call(app); nextSnapshot(snapshot());
 
         app.state.anomalyCategoryFilter = 'missing_major'; app.renderGroupsPanel();
-        const major = actionsFor(T(10), 'nomajor', GroupAnalyzer.MAJOR_LABEL);
-        check(!!major && !major.querySelector('select, [data-act="anomalyTransfer"], .ga-sent') &&
-          !!major.querySelector('[data-act="anomalyDismiss"]'), 'Missing major offers approval only, with no transfer controls');
-        same(major.closest('.ga-finding').textContent.split(GroupAnalyzer.MAJOR_LABEL).length, 2,
-          'Missing major label appears only once beside approval');
+        let major = actionsFor(T(10), 'nomajor', GroupAnalyzer.MAJOR_LABEL);
+        const info = major.closest('.ga-finding').querySelector('.ga-finding-info');
+        check(info.textContent.includes('לא משובץ למגמה') && !info.querySelector('.ga-subject-chip') &&
+          !info.textContent.includes(GroupAnalyzer.MAJOR_LABEL), 'Missing major uses a clear finding instead of the subject chip');
+        const select = major.querySelector('select');
+        const philosophy = [...select.options].find(option => option.textContent.includes('פילוסופיה'));
+        check(!!philosophy && philosophy.textContent.includes('לירי שיף') && philosophy.textContent.includes('[839]') &&
+          philosophy.textContent.includes('צורית ארזי') && philosophy.textContent.includes('[1949]') &&
+          !philosophy.textContent.includes('1950'), 'One same-grade major option combines both teachers and group numbers');
+        const beforeMajor = submissions.length;
+        select.value = philosophy.value;
+        failWrite = true;
+        await app.acts.anomalyTransfer.call(app, major.querySelector('[data-act="anomalyTransfer"]'));
+        failWrite = false;
+        major = actionsFor(T(10), 'nomajor', GroupAnalyzer.MAJOR_LABEL);
+        check(submissions.length === beforeMajor && !!major.querySelector('select') && !major.querySelector('.ga-sent'),
+          'A failed major batch leaves no partial requests and permits retry');
+        major.querySelector('select').value = philosophy.value;
+        await app.acts.anomalyTransfer.call(app, major.querySelector('[data-act="anomalyTransfer"]'));
+        same(submissions.slice(beforeMajor).map(request => [request.action, request.toGroupKey, request.toGroupNum]).sort(),
+          [['add', '1949', '1949'], ['add', '839', '839']], 'Selecting the two-group major creates both numbered add requests');
+        major = actionsFor(T(10), 'nomajor', GroupAnalyzer.MAJOR_LABEL);
+        check(!!major.querySelector('.ga-sent') && !!major.querySelector('[data-act="anomalyDismiss"]') &&
+          !major.querySelector('select, [data-act="anomalyTransfer"]'), 'Sent major shows the status beside approval with no repeat action');
+        const staleRemote = { ...submissions[beforeMajor], sid: GroupTransfers.sid(T(11)), toGroupKey: '8401' };
+        records.push(staleRemote);
+        major = actionsFor(T(11), 'nomajor', GroupAnalyzer.MAJOR_LABEL);
+        major.querySelector('select').value = philosophy.value;
+        const beforeStale = submissions.length;
+        await app.acts.anomalyTransfer.call(app, major.querySelector('[data-act="anomalyTransfer"]'));
+        check(submissions.length === beforeStale && !!actionsFor(T(11), 'nomajor', GroupAnalyzer.MAJOR_LABEL).querySelector('.ga-sent'),
+          'Server recheck blocks a stale-cache submission when another major is already pending');
+        records.splice(records.indexOf(staleRemote), 1); nextSnapshot(snapshot());
+        const remoteMajor = { ...submissions[beforeMajor], sid: GroupTransfers.sid(T(11)) };
+        records.push(remoteMajor); nextSnapshot(snapshot());
+        check(!!actionsFor(T(11), 'nomajor', GroupAnalyzer.MAJOR_LABEL).querySelector('.ga-sent'),
+          'Another staff member’s pending request to any same-grade major immediately shows the status');
+        records.splice(records.indexOf(remoteMajor), 1); nextSnapshot(snapshot());
+        const emptyModel = app.placementAnomaliesModel(app.filtered());
+        const coreGroup = Store.groups.get('8101'), priorMajor = coreGroup.major;
+        coreGroup.major = true;
+        app.renderAnomalyWorkspace(emptyModel);
+        check(![...actionsFor(T(11), 'nomajor', GroupAnalyzer.MAJOR_LABEL).querySelectorAll('option')]
+          .some(option => option.textContent.includes('8101')), 'Core subjects are excluded even when marked as a major');
+        coreGroup.major = priorMajor;
+        const majorGroups = [...Store.groups.values()].filter(g => g.inFile && g.gradeKey === 'יב' && GroupAnalyzer.isMajorGroup(g));
+        majorGroups.forEach(g => { g.inFile = false; });
+        app.renderAnomalyWorkspace(emptyModel);
+        major = actionsFor(T(11), 'nomajor', GroupAnalyzer.MAJOR_LABEL);
+        check(!!major && !major.querySelector('select, [data-act="anomalyTransfer"]') &&
+          !!major.querySelector('[data-act="anomalyDismiss"]'), 'No same-grade major groups leaves only approval');
+        majorGroups.forEach(g => { g.inFile = true; });
         app.state.anomalyCategoryFilter = 'missing'; app.renderGroupsPanel();
         const initial = app.placementAnomaliesModel(app.filtered());
         const approvedKeys = initial.rows.filter(row => row.tz === T(10)).map(row => GroupAnalyzer.anomalyKey(row));
