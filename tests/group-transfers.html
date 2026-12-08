@@ -129,6 +129,42 @@ App.init = () => {};
     }
     surfaces.remove();
     passed.push('Production CSS cascade is borderless while dense data tables keep clear row boundaries');
+    const grids = document.createElement('div');
+    grids.innerHTML = `<section id="panel-bagrut"><div id="bagrut-table"><div class="bagrut-work-list"><table class="grid bagrut-work-students"><tbody><tr><td>חניך</td></tr></tbody></table></div>
+      <table class="bagrut-work-subjects"><tbody><tr><td>מקצוע</td></tr></tbody></table></div></section>
+      <section id="panel-tracking"><div class="tracking-scroll tracking-sheet-open"><table class="tracking-table"><tbody><tr><td class="tracking-grade">ציון</td></tr></tbody></table></div></section>
+      <section id="panel-groups"><div id="groups-table"><table class="grid ga-anomalies-table"><tbody><tr><td>חריג</td></tr></tbody></table></div>
+      <div class="ha-table-wrap"><table class="ha-truth-table"><tbody><tr><td>חניך</td></tr></tbody></table></div></section>
+      <div id="sadin-table"><table class="grid sadin-sheet"><tbody><tr><td>ציון</td></tr></tbody></table>
+      <table class="grid sadin-flat"><tbody><tr><td>חניך</td></tr></tbody></table></div>
+      <table class="accom-report-table"><tbody><tr><td>חניך</td><td>התאמה</td></tr></tbody></table>
+      <div class="transfer-desktop"><table class="grid transfer-table"><tbody><tr><td>בקשה</td></tr></tbody></table></div>
+      <table class="grid flat-tbl"><tbody><tr><td>מצבת</td></tr></tbody></table>
+      <table class="hr-bank-tbl"><tbody><tr><td>חניך</td></tr></tbody></table>
+      <section id="panel-settings"><table class="sd-calib-table"><tbody><tr><td>נתון</td></tr></tbody></table></section>
+      <section id="panel-profile"><table class="grid"><tbody><tr><td>נתון</td></tr></tbody></table></section>`;
+    document.body.appendChild(grids);
+    for (const selector of ['.bagrut-work-students td', '.bagrut-work-subjects td', '.tracking-grade',
+      '.ga-anomalies-table td', '.ha-truth-table td', '.sadin-sheet td', '.accom-report-table td',
+      '.transfer-table td', '.flat-tbl td', '.hr-bank-tbl td', '.sd-calib-table td', '#panel-profile td']) {
+      const style = getComputedStyle(grids.querySelector(selector));
+      assert(style.borderBottomStyle === 'solid' && style.borderBottomColor === 'rgb(159, 181, 167)',
+        'Grid row boundary must retain the stronger production color: ' + selector + ' / ' + style.borderBottom);
+    }
+    assert(getComputedStyle(grids.querySelector('.sadin-flat td')).borderBottomColor === 'rgb(195, 210, 200)',
+      'Detailed sheet uses the stronger inner-student grid color');
+    for (const selector of ['.bagrut-work-students td', '.bagrut-work-subjects td', '.tracking-grade',
+      '.ga-anomalies-table td', '.ha-truth-table td', '.sadin-sheet td', '.sadin-flat td', '.accom-report-table td:last-child',
+      '.transfer-table td', '.flat-tbl td', '.hr-bank-tbl td', '.sd-calib-table td', '#panel-profile td']) {
+      const style = getComputedStyle(grids.querySelector(selector));
+      const border = `${style.borderInlineEnd} ${style.borderLeft}`;
+      assert(/#c3d2c8|rgb\(195,\s*210,\s*200\)/i.test(border),
+        'Grid column boundary must retain the stronger production color: ' + selector + ' / ' + border);
+    }
+    assert(getComputedStyle(grids.querySelector('.tracking-grade')).height === '34px',
+      'Stronger grid lines must not increase tracking row height');
+    grids.remove();
+    passed.push('All data-table grids use stronger boundaries without changing tracking density');
     const office = document.createElement('div');
     office.innerHTML = ['bagrut', 'tracking'].map(panel => `<section id="panel-${panel}">
       <div class="card"><button class="btn btn-ghost">פעולה</button><input class="inp"><button class="chip">סינון</button></div>
