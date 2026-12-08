@@ -61,18 +61,35 @@ const GroupTransfers = (() => {
   function buildGroupDisplayLabel(group) {
     return formatGroupHumanLabel(group);
   }
-  function extractGroupNumber(rawGroup) {
-    const group = typeof rawGroup === 'string' ? { rawGroupName: rawGroup } : rawGroup;
-    for (const value of [group?.groupNum, group?.groupId, group?.groupCode]) {
+  function numberFromGroupId(value) {
+    if (typeof value !== 'string' && typeof value !== 'number') return '';
+    const id = text(value);
+    if (/^\d+$/.test(id)) return id;
+    if (Util.parseClass('', id).classKey) return '';
+    return id.match(/^\S+[_-](\d+)$/)?.[1] || '';
+  }
+  function explicitGroupNumber(group) {
+    for (const value of [group?.groupNum, group?.num, group?.groupNumber, group?.code, group?.groupCode]) {
       if (typeof value !== 'string' && typeof value !== 'number') continue;
-      const match = text(value).match(/^\d+$|\[(\d+)\]/);
-      if (match) return match[1] || match[0];
+      const number = numberFromGroupId(value) || text(value).match(/\[(\d+)\]/)?.[1];
+      if (number) return number;
     }
     for (const name of [group?.rawGroupName, group?.groupName, group?.name]) {
       const match = text(name).match(/\[(\d+)\]/);
       if (match) return match[1];
     }
     return '';
+  }
+  function extractGroupNumber(rawGroup) {
+    const group = typeof rawGroup === 'string' ? { rawGroupName: rawGroup } : rawGroup;
+    return explicitGroupNumber(group) || numberFromGroupId(group?.groupId) ||
+      numberFromGroupId(group?.id) || numberFromGroupId(group?.key);
+  }
+  function resolveGroupNumber(group) {
+    if (!group) return '';
+    const key = text(group.key || group.groupId || group.id);
+    const local = typeof Store === 'undefined' ? null : Store.groups?.get(key);
+    return explicitGroupNumber(group) || extractGroupNumber(local) || extractGroupNumber(group);
   }
   function buildPortal(roster, rows, updatedAt = Date.now()) {
     const tzMap = {}, students = [], byTz = new Map(), groups = new Map();
@@ -102,7 +119,7 @@ const GroupTransfers = (() => {
         group = { key, groupNum: '', name: '', subject: '', teacher: '', grade: '', displayLabel: '' };
         groups.set(key, group);
       }
-      group.groupNum ||= extractGroupNumber(r);
+      group.groupNum ||= explicitGroupNumber(r);
       group.name ||= text(r.groupName || r.rawGroupName);
       group.subject ||= text(r.subject || parsed.subject);
       group.teacher ||= text(r.teacherName || r.teacher || parsed.teacher);
@@ -113,6 +130,7 @@ const GroupTransfers = (() => {
       if (student && !student.groupKeys.includes(key)) student.groupKeys.push(key);
     }
     for (const group of groups.values()) {
+      group.groupNum = resolveGroupNumber(group);
       group.name ||= `קבוצה ${group.key}`;
       group.displayLabel = formatGroupHumanLabel(group, {
         className: key => classNames.get(key) || key
@@ -146,7 +164,7 @@ const GroupTransfers = (() => {
       action: source && target ? 'swap' : source ? 'remove' : 'add',
       fromGroupKey: source?.key || '', fromGroupName: source ? buildGroupDisplayLabel(source) : '',
       toGroupKey: target?.key || '', toGroupName: target ? buildGroupDisplayLabel(target) : '',
-      fromGroupNum: text(source?.groupNum), toGroupNum: text(target?.groupNum),
+      fromGroupNum: resolveGroupNumber(source), toGroupNum: resolveGroupNumber(target),
       teacherName: text(teacherName), createdByUid: uid, createdAt,
       emailed: false, emailedAt: null, status: 'pending', appliedAt: null
     }));
@@ -159,8 +177,7 @@ const GroupTransfers = (() => {
     const keys = new Set(rows.filter(r => !r.isTeacher && Util.normId(r.tz) === tz).map(r => text(r.groupId)));
     const from = keys.has(request.fromGroupKey), to = keys.has(request.toGroupKey);
     let status = 'pending';
-    if (request.action === 'swap') status = to ? (from ? 'partial' : 'applied') : 'pending';
-    else if (request.action === 'add' && to) status = 'applied';
+    if (['swap', 'add'].includes(request.action) && to) status = 'applied';
     else if (request.action === 'remove' && !from) status = 'applied';
     return status === request.status ? null : status;
   }

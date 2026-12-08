@@ -10,6 +10,24 @@
 <script>
 const transferStore = new FakeFirebaseStore();
 const adapter = transferStore.adapter();
+let mobileRequestReads = 0;
+const initialCollection = adapter.db.collection.bind(adapter.db);
+adapter.db.collection = name => {
+  const ref = initialCollection(name);
+  if (name === 'groupTransfers') {
+    for (const method of ['get', 'onSnapshot', 'where']) {
+      const read = ref[method].bind(ref);
+      ref[method] = (...args) => { mobileRequestReads++; return read(...args); };
+    }
+    const doc = ref.doc.bind(ref);
+    ref.doc = (...args) => {
+      const result = doc(...args), get = result.get.bind(result);
+      result.get = (...options) => { mobileRequestReads++; return get(...options); };
+      return result;
+    };
+  }
+  return ref;
+};
 let authCallback, anonymousCalls = 0;
 adapter.auth.onAuthStateChanged = callback => { authCallback = callback; Promise.resolve().then(() => callback(null)); };
 adapter.auth.currentUser = null;
@@ -43,6 +61,14 @@ App.init = () => {};
   const click = action => {
     const target = document.querySelector(`#transferMobile [data-transfer="${action}"]`);
     assert(target, 'Missing wizard action: ' + action); target.click();
+  };
+  const assertTeacherOnly = () => {
+    const wizard = document.getElementById('transferMobile');
+    assert(!wizard.querySelector('a[href*="mode=full"]') && !wizard.textContent.includes('כניסת הנהלה'),
+      'Mobile must not expose full-dashboard navigation in any wizard state');
+    assert(!wizard.querySelector('.transfer-tag') && !wizard.textContent.includes('כבר קיימת בקשה פתוחה'),
+      'Mobile must not expose existing-request badges or alerts');
+    assert(mobileRequestReads === 0, 'Mobile must not read or subscribe to groupTransfers');
   };
   const choose = (key, checked = true) => {
     const target = document.querySelector(`#transferMobile [data-group="${key}"]`);
@@ -183,6 +209,7 @@ App.init = () => {};
     CloudSync.submitTransfers = async items => { submitted = items; await submit(items); };
     await App.initCore();
     await wait(() => document.querySelector('#transferMobile [name=teacher]'));
+    assertTeacherOnly();
     document.querySelector('#transferMobile [name=teacher]').value = 'שם מורה';
     click('save-name');
     await wait(() => document.querySelector('#transferMobile [data-student]'));
@@ -203,7 +230,7 @@ App.init = () => {};
     assert(document.querySelectorAll('#transferMobile .transfer-steps li').length === 4 &&
       document.querySelector('#transferMobile .transfer-steps [aria-current=step]').textContent === '1חניך',
       'Compact step progress missing');
-    assert(document.querySelector('.transfer-tag'), 'Open request badge missing');
+    assertTeacherOnly();
     assert(!document.querySelector('#transferMobile [data-transfer=google]'), 'Google UI must not appear');
     const pickStudent = () => document.querySelector(`#transferMobile [data-student="${GroupTransfers.sid('123')}"]`).click();
     const step = number => assert(document.querySelectorAll('#transferMobile .transfer-steps li')[number - 1]?.hasAttribute('aria-current'), 'Wrong wizard step ' + number);
@@ -221,8 +248,7 @@ App.init = () => {};
       'Mobile actions must stick to the bottom');
     assert([...actions.querySelectorAll('button')].every(button => parseFloat(getComputedStyle(button).minHeight) >= 44),
       'Every bottom action must have at least a 44px touch target');
-    assert(!actions.querySelector('a') && actions.nextElementSibling.querySelector('a').getAttribute('href') === '?mode=full',
-      'Management link must be separate from primary actions');
+    assertTeacherOnly();
     assert(!document.querySelector('#transferMobile [data-group="5"]'), 'Other grades must be hidden by default');
     const search = document.querySelector('#transferMobile [data-transfer-search]');
     search.value = 'אין התאמה'; search.dispatchEvent(new Event('input', { bubbles: true }));
@@ -246,9 +272,22 @@ App.init = () => {};
     click('back'); step(3);
     assert(document.querySelector('#transferMobile [data-group="2"]').checked, 'Back from summary must preserve target selection');
     click('next'); step(4);
+    transferStore.docs.set('transferPortal/index', { ...portal.index, groups: portal.index.groups.map(group => {
+      if (group.key !== '2') return group;
+      const { groupNum, ...legacyGroup } = group;
+      return { ...legacyGroup, name: group.displayLabel };
+    }) });
+    window.Store = { groups: new Map([['2', { groupId: '2', num: 42 }]]) };
     click('send');
     await wait(() => document.querySelector('#transferMobile [role=status]').textContent.includes('נשלחו'));
     assert(submitted.length === 1 && submitted[0].action === 'add', 'Add route should submit add');
+    assert(submitted[0].fromGroupNum === '' && submitted[0].toGroupNum === '42' &&
+      [...transferStore.docs].some(([key, request]) => key.startsWith('groupTransfers/') &&
+        request.toGroupKey === '2' && request.toGroupNum === '42'),
+      'Sending must complete missing server-index numbers from Store and persist them as strings without replacing group keys');
+    delete window.Store;
+    transferStore.docs.set('transferPortal/index', portal.index);
+    assertTeacherOnly();
     passed.push('Explicit add route, empty-selection disabled state, cross-grade switch and summary/back');
 
     pickStudent(); selectRoute('remove'); step(3); assertNextDisabled();
@@ -327,10 +366,16 @@ App.init = () => {};
     assert(document.querySelector('#transferMobile').textContent.includes('טוען את רשימת החניכים והקבוצות') &&
       !document.querySelector('#transferMobile').textContent.includes('אינדקס'),
       'Mobile loading and missing-data copy must use teacher-facing terminology');
+    assert(document.querySelector('#transferMobile .transfer-error').textContent, 'Missing data must surface an error');
+    assertTeacherOnly();
     transferStore.docs.set('transferPortal/index', portal.index);
     for (const notify of transferStore.listeners.get('transferPortal/index') || []) notify();
     await tick();
+    assertTeacherOnly();
+    assert(!transferStore.listeners.get('groupTransfers')?.size, 'Mobile must not retain a request listener');
+    passed.push('Teacher-only mobile wizard has no dashboard link or request hints/reads, including name, loading, error and sent states');
     passed.push('Mobile action headings and distinct empty-catalog/no-match states with working search reset');
+    adapter.db.collection = initialCollection;
 
     const own = [...transferStore.docs].find(([key]) => key.startsWith('groupTransfers/auto'));
     await CloudSync.cancelTransfer(own[1].id);
@@ -344,6 +389,8 @@ App.init = () => {};
     adapter.auth.currentUser = { email: 'admin@example.test', uid: 'admin@example.test', emailVerified: true };
     await CloudSync._acceptFirebaseUser(adapter.auth.currentUser);
     assert(anonymousCalls === 1 && CloudSync.identity(), 'Staff connection must not be replaced by anonymous auth');
+    assert(!transferStore.listeners.get('groupTransfers')?.size,
+      'Mobile must not subscribe to requests even when the teacher already has staff authorization');
     const oldRoster = Config.getRosterEntry, oldRows = Config.getRows, oldDataset = Config.getDataset;
     Config.getRosterEntry = () => ({ data: roster });
     let importedRows = rows;
@@ -359,8 +406,8 @@ App.init = () => {};
     CloudSync._engine.main.dirty = false; CloudSync._engine.tracking.dirty = false;
     await CloudSync.endBatch();
     const savedRequests = [...transferStore.docs].filter(([key]) => key.startsWith('groupTransfers/auto')).map(([, value]) => value);
-    assert(savedRequests.some(r => r.action === 'swap' && r.fromGroupKey === '1' && r.status === 'partial'),
-      'Batch import must mark duplicate source/target partial');
+    assert(savedRequests.some(r => r.action === 'swap' && r.fromGroupKey === '1' && r.status === 'applied'),
+      'Batch import must apply swaps immediately on destination membership, even while the source remains');
     assert(savedRequests.some(r => r.action === 'swap' && r.fromGroupKey === '3' && r.status === 'applied'),
       'Batch import must apply completed swap');
     assert(transferStore.docs.has('transferPrivate/tzMap'), 'Import failed to persist private map');
@@ -369,7 +416,7 @@ App.init = () => {};
       'Verification mutated homeroom signoffs');
     passed.push('Actual dataset import event and batch completion update portal and verify raw memberships');
 
-    const legacy = { ...submitted[0], id: 'legacy', homeroomLabel: 'יא1', status: 'pending',
+    const legacy = { ...submitted[0], id: 'legacy', homeroomLabel: 'יא1', status: 'partial',
       fromGroupName: 'מתמטיקה · מתמטיקה יא1 מורה א [1] · מורה א',
       toGroupName: 'מתמטיקה · מתמטיקה יא1 מורה ב [2] · מורה ב' };
     transferStore.docs.set('groupTransfers/legacy', legacy);
@@ -455,9 +502,10 @@ App.init = () => {};
       const row = desktop.querySelector(`.transfer-table .transfer-route-${action}`)?.closest('tr');
       assert(row?.cells[missingColumn].textContent === '—', action + ' rows must mark the absent group with an em dash');
     }
-    const partial = desktop.querySelector('.transfer-row.partial .transfer-status');
-    assert(partial?.textContent === 'נקלט חלקית' && partial.title.includes('עדיין רשום בקבוצת המקור'),
-      'Partial intake must have a compact label with the full explanation available');
+    assert(legacyRow.cells[5].textContent === 'ממתין לקליטה' &&
+      legacyRow.querySelector('.transfer-status-pending') && legacyRow.querySelector('[data-cancel]') &&
+      !desktop.querySelector('.transfer-row.partial, .transfer-status-partial') && !desktop.textContent.includes('נקלט חלקית'),
+      'Legacy partial requests must remain open and look exactly like pending requests');
     const completedRow = desktop.querySelector('details [data-transfer-id="completed"]');
     assert(completedRow.cells[5].textContent === 'נקלט במשו"ב' &&
       completedRow.cells[6].querySelector('bdi[dir=ltr]')?.textContent.includes('16:08'),
@@ -483,8 +531,24 @@ App.init = () => {};
     assert(desktop.querySelector('.transfer-wizard h2').textContent.startsWith('שלב 1'), 'Desktop did not open the same wizard');
     assert(desktop.querySelector('.transfer-steps li').textContent === '1. איתור חניך',
       'Desktop step labels must retain their spacing');
-    passed.push('Compact desktop grid tables, execution log, timestamps, partial highlight, cancellation, copied link and unchanged shared wizard');
+    passed.push('Unchanged compact desktop grids, execution log, timestamps, legacy pending presentation, cancellation and copied link');
     const portalRef = adapter.db.collection('transferPortal').doc('index');
+    const legacyIndex = { ...portal.index, groups: portal.index.groups.map(({ groupNum, ...group }) => group) };
+    await portalRef.set(legacyIndex); await tick();
+    assert(refreshes === 0, 'A legacy index must not be rebuilt without local Store groups');
+    window.Store = { groups: new Map(rows.map(row => [row.groupId, row])) };
+    CloudSync._isAdmin = false;
+    TransferView.renderDesktop();
+    await wait(() => refreshes === 1 &&
+      transferStore.docs.get('transferPortal/index').groups.every(group => typeof group.groupNum === 'string'));
+    await tick();
+    assert(refreshes === 1 && transferStore.docs.get('transferPortal/index').groups.every(group => group.groupNum === group.key),
+      'Authorized desktop staff must backfill legacy group numbers once, without a snapshot rebuild loop');
+    passed.push('Legacy portal metadata is rebuilt once by authorized desktop staff, including when Store groups load after the first snapshot');
+    delete window.Store;
+    CloudSync._isAdmin = true;
+    refreshes = 0;
+    window.dispatchEvent(new CustomEvent('sd:transfer-auth')); await tick();
     await portalRef.delete();
     await wait(() => refreshes === 1 && transferStore.docs.has('transferPortal/index'));
     await tick();

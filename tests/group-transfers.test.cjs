@@ -22,9 +22,21 @@ for (const [raw, expected] of [
   [{ rawGroupName: 'אזרחות [14]', name: 'תווית נקייה' }, '14'],
   [{ name: 'אזרחות [15]' }, '15'],
   ['אזרחות [13]', '13'],
-  [{ groupId: 'internal-13', groupName: 'מתמטיקה 5 יח"ל יא3' }, ''],
+  [{ groupId: 'internal-13', groupName: 'מתמטיקה 5 יח"ל יא3' }, '13'],
+  [{ id: 'grp_13' }, '13'],
+  [{ id: '0013' }, '0013'],
+  [{ groupId: 'grp_99', groupName: 'מתמטיקה יא3 [13]' }, '13'],
+  [{ groupId: '999', rawGroupName: 'מתמטיקה [13]' }, '13'],
+  [{ groupName: 'מתמטיקה 5 יח"ל יא3', grade: 'יא', homeroom: 'יא3' }, ''],
+  [{ groupId: 'יא3' }, ''],
+  [{ id: 'י-1' }, ''],
+  [{ id: 'opaque-key', groupName: 'קבוצת בוקר' }, ''],
   [null, '']
-]) assert.equal(api.extractGroupNumber(raw), expected, 'Group numbers must come from explicit codes or bracketed raw names');
+]) assert.equal(api.extractGroupNumber(raw), expected, 'Group numbers must prefer explicit codes/raw names before numeric identifiers');
+for (const field of ['groupNum', 'num', 'groupNumber', 'code', 'groupCode']) {
+  assert.equal(api.extractGroupNumber({ [field]: 13, groupId: 'grp_99', groupName: 'קבוצה [24]' }), '13',
+    'Dedicated numeric aliases must take precedence: ' + field);
+}
 const roster = [
   { tz: '123', firstName: 'נועם', lastName: 'כהן', grade: 'יא', homeroom: 'יא1', className: 'קואלה' },
   { tz: '456', firstName: 'דנה', lastName: 'לוי', grade: 'יב', homeroom: 'יב1', className: 'זיקית' }
@@ -64,6 +76,13 @@ const numberedRequest = api.normalize(numberedStudent, ['source-key'], ['target-
   numberedPortal.index.groups, 'שם מורה', 'anonymous')[0];
 assert.deepEqual([numberedRequest.fromGroupNum, numberedRequest.toGroupNum], ['13', '24']);
 assert(!numberedRequest.toGroupName.includes('[24]'), 'Group numbers must not leak back into teacher-facing labels');
+assert.equal(api.normalize(numberedStudent, [], ['unknown-key'], numberedPortal.index.groups,
+  'שם מורה', 'anonymous')[0].toGroupNum, '', 'Unavailable group numbers must remain empty strings');
+const delayedName = api.buildPortal(roster, [
+  { tz: '123', groupId: '999' },
+  { tz: '456', groupId: '999', groupName: 'מתמטיקה יא1 מורה ב [13]' }
+]).index.groups[0];
+assert.equal(delayedName.groupNum, '13', 'Numeric identifiers must not shadow a raw number supplied by a later membership row');
 const compositeName = 'אזרחות יא3-יא4 רמי בר [13]';
 const animalNames = { 'י1': 'דולפין', 'י4': 'אריה', 'יא3': 'תמנון', 'יא4': 'נשר', 'יב2': 'ינשוף',
   'יא5': 'שחף', 'יב5': 'צבי', 'יב6': 'פנדה' };
@@ -118,8 +137,21 @@ assert.deepEqual([normalize([], ['2'])[0].fromGroupNum, normalize([], ['2'])[0].
 assert.deepEqual([normalize(['1'], [])[0].fromGroupNum, normalize(['1'], [])[0].toGroupNum], ['1', '']);
 const legacyGroups = portal.index.groups.map(({ groupNum, ...group }) => group);
 const legacyRequest = api.normalize(student, ['1'], ['2'], legacyGroups, 'שם מורה', 'anonymous')[0];
-assert.deepEqual([legacyRequest.fromGroupNum, legacyRequest.toGroupNum], ['', ''],
-  'An older index without groupNum must submit empty metadata, not infer a number from the key');
+assert.deepEqual([legacyRequest.fromGroupNum, legacyRequest.toGroupNum], ['1', '2'],
+  'An older index can still recover numbers from its raw group names or identifiers');
+context.Store = { groups: new Map([
+  ['1', { groupId: '1', name: 'מתמטיקה [13]' }],
+  ['2', { groupId: '2', code: 24 }]
+]) };
+const localGroupsBefore = JSON.stringify([...context.Store.groups]);
+const cleanLegacyGroups = legacyGroups.map(group => ({ ...group, name: group.displayLabel }));
+const fallbackRequest = api.normalize(student, ['1'], ['2'], cleanLegacyGroups, 'שם מורה', 'anonymous')[0];
+assert.deepEqual([fallbackRequest.fromGroupNum, fallbackRequest.toGroupNum], ['13', '24'],
+  'Missing index numbers must be completed from Store.groups before identifier fallbacks');
+assert.equal(JSON.stringify([...context.Store.groups]), localGroupsBefore, 'Number lookup must not change Store groups');
+assert.deepEqual([normalize([], ['2'])[0].fromGroupNum, normalize([], ['2'])[0].toGroupNum], ['', '2'],
+  'A present index number must take precedence over local fallback data');
+delete context.Store;
 const multiple = normalize(['1', '3', '6'], ['4', '2']);
 assert.deepEqual(Array.from(multiple, r => [r.action, r.fromGroupKey, r.toGroupKey]),
   [['swap', '1', '2'], ['swap', '3', '4'], ['remove', '6', '']]);
@@ -135,8 +167,11 @@ assert.throws(() => normalize([], ['missing']), /אינה קיימת/);
 const request = { ...normalize(['1'], ['2'])[0], id: 'swap' };
 const verify = (r, incoming) => api.verify(r, portal.privateMap.tzMap, incoming);
 assert.equal(verify(request, [row('2', 'מתמטיקה', 'מורה ב')]), 'applied');
-assert.equal(verify(request, [row('1', 'מתמטיקה', 'מורה א'), row('2', 'מתמטיקה', 'מורה ב')]), 'partial');
+assert.equal(verify(request, [row('1', 'מתמטיקה', 'מורה א'), row('2', 'מתמטיקה', 'מורה ב')]), 'applied',
+  'Destination membership must apply a swap even when source membership remains');
 assert.equal(verify({ ...request, status: 'partial' }, [row('1', 'מתמטיקה', 'מורה א')]), 'pending');
+assert.equal(verify({ ...request, status: 'partial' }, [row('1', 'מתמטיקה', 'מורה א'), row('2', 'מתמטיקה', 'מורה ב')]), 'applied',
+  'Legacy partial requests must be eligible for direct completion');
 assert.equal(verify({ ...request, status: 'applied' }, []), null);
 assert.equal(verify({ ...request, status: 'cancelled' }, []), null);
 assert.equal(verify(normalize([], ['2'])[0], [row('2', 'מתמטיקה', 'מורה ב')]), 'applied');
@@ -203,14 +238,16 @@ docs.set('groupTransfers/add', { ...normalize([], ['2'])[0], id: 'add' });
 docs.set('groupTransfers/remove', { ...normalize(['6'], [])[0], id: 'remove' });
 docs.set('groupTransfers/done', { ...request, id: 'done', status: 'applied' });
 docs.set('groupTransfers/cancelled', { ...request, id: 'cancelled', status: 'cancelled' });
+docs.set('groupTransfers/legacy', { ...request, id: 'legacy', status: 'partial' });
 (async () => {
   await cloud.refreshTransferPortal({ verify: true });
-  assert.equal(docs.get('groupTransfers/swap').status, 'partial');
+  assert.equal(docs.get('groupTransfers/swap').status, 'applied');
+  assert.equal(docs.get('groupTransfers/legacy').status, 'applied');
   assert.equal(docs.get('groupTransfers/add').status, 'applied');
   assert.equal(docs.get('groupTransfers/remove').appliedAt, 'server-time');
-  assert.equal(writes.length, 3);
+  assert.equal(writes.length, 4);
   await cloud.refreshTransferPortal({ verify: true });
-  assert.equal(writes.length, 3, 'Unchanged statuses must not be written');
+  assert.equal(writes.length, 4, 'Unchanged statuses must not be written');
   currentRows = [row('2', 'מתמטיקה', 'מורה ב')];
   await cloud.refreshTransferPortal({ verify: true });
   assert.equal(docs.get('groupTransfers/swap').status, 'applied');
@@ -232,5 +269,9 @@ docs.set('groupTransfers/cancelled', { ...request, id: 'cancelled', status: 'can
     'Firestore submission must persist the selected index group numbers');
   assert.deepEqual([saved.fromGroupKey, saved.toGroupKey], ['source-key', 'target-key'],
     'Persisting group numbers must not replace the keys used by automatic verification');
+  await cloud.submitTransfers([fallbackRequest]);
+  const savedFallback = docs.get('groupTransfers/submitted-2');
+  assert.deepEqual([savedFallback.fromGroupNum, savedFallback.toGroupNum], ['13', '24'],
+    'Firestore submission must persist the completed Store fallback numbers as strings');
   console.log('PASS: transfer index/privacy, group numbers and persistence, add/remove/swap pairing, verification writes, routing');
 })().catch(error => { console.error(error); process.exitCode = 1; });

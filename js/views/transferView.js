@@ -3,7 +3,7 @@ const TransferView = (() => {
   const state = { index: null, requests: [], requestsReady: false, requestsError: '', step: 1, student: null, from: new Set(), to: new Set(),
     drafts: [], query: '', allGrades: false, teacher: '', editingName: false, busy: false,
     error: '', message: '', wizard: false, route: '', targetPhase: false };
-  let root, mobile = false, unsubscribes = [], generation = 0;
+  let root, mobile = false, unsubscribes = [], generation = 0, portalRefreshStarted = false;
   const routes = {
     swap: { label: 'החלפת קבוצה', description: 'יציאה מקבוצה קיימת וכניסה לקבוצה חלופית' },
     add: { label: 'הוספה לקבוצה', description: 'שיבוץ לקבוצה חדשה, ללא יציאה מקבוצה קיימת' },
@@ -41,7 +41,7 @@ const TransferView = (() => {
     if (state.step === 2) return Object.entries(routes).map(([key, route]) =>
       `<button type="button" class="transfer-route transfer-route-${key}" data-route="${key}"${state.busy ? ' disabled' : ''}><strong>${route.label}</strong><span>${route.description}</span></button>`).join('');
     if (state.step === 1) return candidates().map(s => {
-      const pending = state.requests.some(r => r.sid === s.sid && open(r));
+      const pending = !mobile && state.requests.some(r => r.sid === s.sid && open(r));
       return `<button type="button" class="transfer-choice" data-student="${E(s.sid)}"><strong>${E(s.name)}</strong><span>${E(s.homeroomLabel)}</span>${pending ? '<small class="transfer-tag">כבר קיימת בקשה פתוחה</small>' : ''}</button>`;
     }).join('') || '<p>לא נמצאו חניכים.</p>';
     const groups = selectingSource() ? state.student.groupKeys.map(key => groupMap().get(key)).filter(Boolean) : candidates();
@@ -99,7 +99,7 @@ const TransferView = (() => {
       ${state.step === 3 ? button('next', state.route === 'swap' && !state.targetPhase ? 'המשך לבחירת קבוצת יעד' : 'המשך לסיכום', true, !currentSelection().size) : ''}
       ${state.step === 4 ? button('another', '+ הוסף עדכון נוסף') + button('send', state.busy ? 'שולח...' : 'שלח למזכירה', true) : ''}
       </div>`}
-      ${mobile ? '<footer><a href="?mode=full">כניסת הנהלה לדשבורד המלא</a></footer>' : button('close-wizard', 'סגירת האשף')}
+      ${mobile ? '' : button('close-wizard', 'סגירת האשף')}
     </div>`;
   }
   function timestamp(value) {
@@ -107,19 +107,19 @@ const TransferView = (() => {
     return date ? `<bdi dir="ltr">${E(`${date.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })}, ${date.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', hour12: false })}`)}</bdi>` : '—';
   }
   function requestRow(request) {
-    const labels = { pending: 'ממתין לקליטה', partial: 'נקלט חלקית — עדיין רשום בקבוצת המקור',
-      applied: 'נקלט במשו"ב', cancelled: 'בוטל' };
+    const status = request.status === 'partial' ? 'pending' : request.status;
+    const labels = { pending: 'ממתין לקליטה', applied: 'נקלט במשו"ב', cancelled: 'בוטל' };
     const actions = { swap: 'החלפה', add: 'הוספה', remove: 'הסרה' };
     const group = (key, name) => {
       const label = key ? GroupTransfers.formatGroupHumanLabel(name) : '—';
       return `<td class="transfer-group-cell" title="${E(label)}">${E(label)}</td>`;
     };
-    return `<tr class="transfer-row${request.status === 'partial' ? ' partial' : ''}" data-transfer-id="${E(request.id)}">
+    return `<tr class="transfer-row" data-transfer-id="${E(request.id)}">
       <td><div class="transfer-student"><strong title="${E(request.studentName)}">${E(request.studentName)}</strong><span class="transfer-homeroom">${E(GroupTransfers.formatClassLabels(request.homeroomLabel))}</span></div></td>
       <td><span class="transfer-route-tag transfer-route-${actions[request.action] ? request.action : 'unknown'}">${E(actions[request.action] || request.action)}</span></td>
       ${group(request.fromGroupKey, request.fromGroupName)}${group(request.toGroupKey, request.toGroupName)}
       <td class="transfer-report" title="${E(request.teacherName)}">${E(request.teacherName)} · ${timestamp(request.createdAt)}</td>
-      <td><span class="transfer-status transfer-status-${E(request.status)}" title="${E(labels[request.status] || request.status)}" aria-label="${E(labels[request.status] || request.status)}">${E(request.status === 'partial' ? 'נקלט חלקית' : labels[request.status] || request.status)}</span></td>
+      <td><span class="transfer-status transfer-status-${E(status)}" title="${E(labels[status] || status)}" aria-label="${E(labels[status] || status)}">${E(labels[status] || status)}</span></td>
       <td>${open(request) ? `<button type="button" class="transfer-cancel" data-cancel="${E(request.id)}" aria-label="ביטול בקשה עבור ${E(request.studentName)}">ביטול</button>` : timestamp(request.appliedAt)}</td>
     </tr>`;
   }
@@ -154,35 +154,43 @@ const TransferView = (() => {
     const target = root?.querySelector('.transfer-choices');
     if (target) target.innerHTML = choices();
   }
+  function needsPortalRefresh(index) {
+    return !mobile && CloudSync.configured() && (!index ? CloudSync.isAdmin() :
+      typeof Store !== 'undefined' && Store.groups?.size > 0 && Config.getRows('groupsData').length > 0 &&
+      index.groups.some(group => typeof group.groupNum !== 'string'));
+  }
+  function refreshPortalIfNeeded() {
+    if (portalRefreshStarted || !needsPortalRefresh(state.index)) return;
+    portalRefreshStarted = true;
+    const current = generation;
+    CloudSync._firebase.db.collection('transferPortal').doc('index').get({ source: 'server' }).then(async saved => {
+      if (current !== generation || !needsPortalRefresh(saved.exists ? saved.data() : null)) return;
+      await CloudSync.refreshTransferPortal();
+    }).catch(error => { if (current === generation) fail(error); });
+  }
   async function subscribe() {
     const current = ++generation;
     unsubscribes.forEach(fn => fn()); unsubscribes = [];
+    portalRefreshStarted = false;
     state.index = null; state.requests = []; state.requestsReady = false; state.requestsError = '';
     render();
     const cloud = CloudSync, user = cloud._firebase?.auth.currentUser;
     if (!user) { render(); return; }
     const db = cloud._firebase.db;
-    let creationStarted = false;
     const error = e => { if (current === generation) fail(e); };
     unsubscribes.push(db.collection('transferPortal').doc('index').onSnapshot(doc => {
       if (current !== generation) return;
       state.index = doc.exists ? doc.data() : null;
       state.error = doc.exists || (!mobile && cloud.isAdmin()) ? '' : 'רשימת החניכים והקבוצות טרם נוצרה. יש לבקש מההנהלה לייבא נתונים.';
       render();
-      if (!doc.exists && !mobile && cloud.isAdmin() && !creationStarted) {
-        creationStarted = true;
-        db.collection('transferPortal').doc('index').get({ source: 'server' }).then(async saved => {
-          if (current !== generation || saved.exists || !cloud.isAdmin()) return;
-          await cloud.refreshTransferPortal();
-        }).catch(error);
-      }
+      refreshPortalIfNeeded();
     }, error));
+    if (mobile) return;
     unsubscribes.push(db.collection('groupTransfers').onSnapshot(snapshot => {
       if (current !== generation) return;
       state.requests = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
       state.requestsReady = true; state.requestsError = '';
-      if (mobile) { if (state.step === 1) refreshChoices(); }
-      else renderTracking();
+      renderTracking();
     }, e => {
       if (current !== generation) return;
       state.requestsReady = true;
@@ -327,7 +335,7 @@ const TransferView = (() => {
   function renderDesktop() {
     const element = document.getElementById('panel-transfers');
     if (root !== element) initialize(element, false);
-    else render();
+    else { render(); if (state.index) refreshPortalIfNeeded(); }
   }
   return { initMobile, renderDesktop };
 })();
