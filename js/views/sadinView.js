@@ -150,6 +150,7 @@
 
   function saveWeaknessRiskRules(app, rules) {
     app.state.sadin.weakRiskRules = { ...rules };
+    app.dirty.add('overview');
     try { window.localStorage.setItem(RISK_RULES_KEY, JSON.stringify(app.state.sadin.weakRiskRules)); }
     catch (error) {
       console.warn('weakness risk rules storage', error);
@@ -743,6 +744,11 @@
   window.SadinView = {
   filteredSheetModel,
   weaknessStudents,
+  riskRuleCaption,
+  overviewWeaknessModel(roster) {
+    const rules = weaknessRiskRules(this);
+    return { ...buildWeaknessLensesModel(roster, rules), rules };
+  },
   weaknessActiveRules(st) { return st.weakLens === 'students' && st.weakRiskDraft ? st.weakRiskDraft : weaknessRiskRules(this); },
   weaknessLensesModel(roster, st) {
     const rules = SadinView.weaknessActiveRules.call(this, st);
@@ -1610,9 +1616,7 @@
       const groupsTxt = total > graded
         ? `${graded} מתוך ${total} קבוצות עם ציונים`
         : graded === 1 ? 'קבוצה אחת' : `${graded} קבוצות לימוד`;
-      const cap = s.smallSample
-        ? `מדגם קטן (${s.studentCount})`
-        : `${groupsTxt} · ${s.failPct}% נכשלים`;
+      const cap = `${s.smallSample ? `מדגם קטן (${s.studentCount})` : groupsTxt} · ${s.failPct}% נכשלים (${s.failCount}/${s.studentCount})`;
       return `<button type="button" class="weak-pebble weak-subj-pebble ${tone}${active ? ' is-selected' : ''}" data-act="weakPickSubject" data-subject="${E(s.name)}" aria-pressed="${String(active)}">
         <span class="weak-score-ring is-sm ${s.smallSample ? 'is-muted' : scoreTone(s.avg)}">${avgTxt}</span>
         <div class="weak-pebble-body">

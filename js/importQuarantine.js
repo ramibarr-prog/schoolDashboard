@@ -268,13 +268,43 @@
       const bagrutAttention = new Set(app.filterByChip(model.rows, 'attention', signals).map(row => row.t.tz));
       const delta = [...new Set([...overviewAttention, ...bagrutAttention])].filter(tz => overviewAttention.has(tz) !== bagrutAttention.has(tz));
       if (delta.length) issue('attention-count', 'פילוח המעקב בבגרות אינו תואם לחדר הבקרה.', delta);
-      const placement = app.placementAnomaliesModel(model.list);
-      summary.placement = model.anomaliesModel.total;
-      const keys = rows => rows.map(r => `${r.tz}|${r.category}|${r.kind}|${r.subject}`).sort();
-      if (JSON.stringify(keys(model.anomaliesModel.rows)) !== JSON.stringify(keys(placement.rows)) ||
-          model.anomaliesModel.studentsCount !== placement.studentsCount || model.anomaliesModel.total !== placement.total)
-        issue('placement-count', 'חריגי השיבוץ בקבוצות אינם תואמים לחדר הבקרה.',
-          { overview: model.anomaliesModel.total, groups: placement.total });
+      const overview = app.overviewParityModel(model);
+      const ids = list => [...new Set(list)].sort();
+      const sameIds = (a, b) => JSON.stringify(ids(a)) === JSON.stringify(ids(b));
+      const weakness = SadinView.getHotspotsSummary.call(app, model.list,
+        { ...app.state.sadin, subject: 'all', teacher: 'all' });
+      if (!sameIds(overview.weakness.edgeStudents.map(s => s.t.tz), weakness.riskStudentTzs))
+        issue('weakness-population', 'אוכלוסיית החניכים למעקב אינה תואמת למוקדי חולשה.', {
+          overview: overview.weakness.edgeStudents.map(s => s.t.tz), target: weakness.riskStudentTzs
+        });
+      const rawPlacement = Store.loaded.groups || Store.loaded.grades
+        ? GroupAnalyzer.placementAnomalies(model.list).rows : [];
+      const excluded = GroupsView.duplicateSubjectExclusions.call(app);
+      const activePlacement = rawPlacement.filter(r => !Config.data.dismissedGroupAnomalies?.[GroupAnalyzer.anomalyKey(r)] &&
+        (app.state.showRoutineDuplicates || !r.isRoutineDuplicate));
+      summary.placement = activePlacement.length;
+      ['missing', 'missing_major', 'duplicate', 'suspect'].forEach(category => {
+        const source = overview.categories.find(item => item.category === category);
+        const tzs = source ? source.tzs : [];
+        const target = activePlacement.filter(r => r.category === category &&
+          (category !== 'duplicate' || !excluded.has(r.subject))).map(r => r.tz);
+        if (!source || !sameIds(tzs, target))
+          issue('placement-category', 'קטגוריית השיבוץ אינה תואמת לחדר הבקרה.', { category, overview: tzs, target: ids(target) });
+      });
+      const final = SignalEngine.computeAll({ fullMode: true, useCurrent: false, ignoreInternals: false }).byTz;
+      const senior = model.list.filter(t => t.gradeKey === 'יב');
+      const known = senior.filter(t => {
+        const signal = final.get(t.tz), ev = signal.ev;
+        return signal.prereqs.hasBagrut && ev.tier !== 0 && ev.tier !== 5 && app.trackOf(t) !== Config.SPECIAL_ED;
+      });
+      const eligible = known.filter(t => overview.eligibility.eligible(final.get(t.tz).ev)).map(t => t.tz);
+      const overviewKnown = overview.eligibility.known.map(r => r.t.tz);
+      const overviewEligible = overview.eligibility.known.filter(r => overview.eligibility.eligible(r.ev)).map(r => r.t.tz);
+      if (!sameIds(known.map(t => t.tz), overviewKnown) || !sameIds(eligible, overviewEligible) ||
+          overview.eligibility.totalCount !== known.length || overview.eligibility.eligibleCount !== eligible.length)
+        issue('eligibility-population', 'אוכלוסיית הזכאים אינה תואמת לבדיקת סוף י״ב.', {
+          overview: overviewEligible, target: eligible
+        });
     } catch (error) {
       issue('audit-error', 'בדיקת העקביות לא הושלמה.', error.message);
     }

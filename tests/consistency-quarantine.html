@@ -184,6 +184,19 @@
       app.overviewModel = originalModel;
       assert(badStats.issues.some(i => i.code === 'overview-stats'), 'A contradictory overview KPI is reported');
 
+      const originalParity = app.overviewParityModel;
+      app.overviewParityModel = function (model) {
+        const parity = originalParity.call(this, model);
+        parity.weakness.edgeStudents = [{ t: { tz: T(998) } }];
+        parity.categories[0].tzs = [T(998)];
+        parity.eligibility.eligibleCount++;
+        return parity;
+      };
+      const badParity = ImportQuarantine.auditConsistency(app);
+      app.overviewParityModel = originalParity;
+      ['weakness-population', 'placement-category', 'eligibility-population'].forEach(code =>
+        assert(badParity.issues.some(i => i.code === code), `Contradictory ${code} is reported`));
+
       app.state.sim.fullMode = true;
       app.state.sim.useCurrent = true;
       app.evals.clear(); SignalEngine.invalidate();

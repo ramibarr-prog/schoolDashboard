@@ -216,9 +216,11 @@ window.CloudSync = {
     same([actual.riskStudentsCount, actual.riskClassesCount, actual.totalClassesCount, actual.hotspotsCount],
       [expected.riskStudentsCount, expected.riskClassesCount, expected.totalClassesCount, expected.hotspotsCount], `${label}: summary counts`);
 
-    /* משקפת 1 (ברירת מחדל): כיתות אם — ללא פקד סף סיכון של חניכים וללא מפת חום */
+    /* ניווט מחדר הבקרה פותח את משקפת החניכים. */
     const lensTabs = [...document.querySelectorAll('#sadin-mode .weak-lens-tab')];
     same(lensTabs.map(b => b.dataset.lens), ['classes', 'subjects', 'students'], `${label}: three hermetic lens tabs`);
+    check($id('sadin-table').querySelector('[data-weak-lens="students"]'), `${label}: opens students lens`);
+    app.acts.weakLens.call(app, { dataset: { lens: 'classes' } });
     check($id('sadin-table').querySelector('[data-weak-lens="classes"]') && !document.querySelector('#sadin-mode [data-act="weaknessRiskToggle"]') && !document.querySelector('#weak-risk-popover'),
       `${label}: default classes lens has no student risk popover`);
 
@@ -240,13 +242,14 @@ window.CloudSync = {
     app.acts.weakLens.call(app, { dataset: { lens: 'classes' } });
   };
   const checkWeaknessCard = (card, expected, label) => {
-    same(parseInt(card.querySelector('.ov-value').textContent, 10), expected.studentsCount, `${label}: overview 60-day 2+ failing students`);
-    check(card.textContent.includes('עם 2+ נכשלים') && !card.textContent.includes('בחודשיים האחרונים'), `${label}: overview period caption`);
+    same(parseInt(card.querySelector('.ov-value').textContent, 10), expected.edgeStudents.length, `${label}: overview students`);
+    same(JSON.parse(card.dataset.sids), expected.edgeStudents.map(s => s.t.tz).sort(), `${label}: overview student IDs`);
+    check(card.textContent.includes(SadinView.riskRuleCaption(expected.rules)), `${label}: active risk caption`);
     const buttons = [...card.closest('.ov-task').querySelectorAll('.ov-hotspot')];
-    same(buttons.map(b => b.dataset.subject), expected.topSubjects.map(s => s.subject), `${label}: overview top three failing subjects`);
+    same(buttons.map(b => b.dataset.subject), expected.subjects.slice(0, 3).map(s => s.name), `${label}: overview top three subjects`);
     buttons.forEach((b, i) => {
-      const s = expected.topSubjects[i];
-      same(b.querySelector('strong').textContent.trim(), `${s.studentsCount} ${s.studentsCount === 1 ? 'חניך' : 'חניכים'}`, `${label}: overview failing subject count ${i + 1}`);
+      const s = expected.subjects[i];
+      same(b.querySelector('strong').textContent.trim(), `${s.failPct}% נכשלים (${s.failCount}/${s.studentCount}) · ממוצע ${s.avg == null ? '—' : Util.fmt(s.avg, 1)}`, `${label}: overview subject ${i + 1}`);
     });
   };
   const sheetRiskFacts = (row, s) => Config.withRulesForGrade(row.t.gradeKey, () => {
@@ -1451,7 +1454,7 @@ window.CloudSync = {
           same(pick(om.rows).filter(r => r[0] === t.tz), single, `T(${n}): overview card 4 rows match`);
           app.renderOverviewPanel();
           const card = $id('overview-body').querySelector('.ov-card[data-go="groups"]');
-          check(card && card.textContent.includes(`חוסר ${om.byCategory.missing}`), `T(${n}): placement card shows the same missing count`);
+          check(card && Number(card.closest('.ov-task').querySelector('[data-cat="missing"] strong').textContent) === new Set(om.rows.filter(r => r.category === 'missing').map(r => r.tz)).size, `T(${n}): placement card shows the same missing count`);
         });
         same(pick(GroupAnalyzer.placementAnomalies([Store.trainees.get(T(109))]).rows), [[T(109), histName(), 8, 10]], 'The single pupil sees 8 of 10');
       });
@@ -1629,7 +1632,7 @@ window.CloudSync = {
         app.renderOverviewPanel();
         const card4 = $id('overview-body').querySelector('.ov-card[data-go="groups"]');
         same(parseInt(card4.querySelector('.ov-value').textContent, 10), overview.studentsCount, 'Overview placement card matches unique students');
-        check(card4.textContent.includes(`חוסר ${missing.length}`), 'Overview placement card missing count matches the student maps');
+        same(Number(card4.closest('.ov-task').querySelector('[data-cat="missing_major"] strong').textContent), missing.length, 'Overview missing-major count matches the student maps');
         app.renderGroupsPanel();
         const card = $id('groups-kpis').querySelector('[data-cat="missing_major"]');
         same(Number(card.querySelector('.n').textContent), missing.length, 'Group-control missing-major KPI matches overview');
@@ -1782,7 +1785,9 @@ window.CloudSync = {
           const total = app.filterByChip(allRows, 'all').length;
           const tiers = [0, 1, 2, 3, 4, 5].reduce((s, tier) => s + app.filterByChip(allRows, `tier${tier}`).length, 0);
           const pace = ['on_track', 'not_started', 'pace_warning', 'pace_lag'].reduce((s, status) => s + app.filterByChip(allRows, `pace:${status}`).length, 0);
-          kpiCounts().forEach(({ value, n }) => check(n === app.filterByChip(allRows, value).length, `${label}: KPI ${value} count`));
+          const eligibleSummary = BagrutView.eligibilitySummary.call(app, expected);
+          kpiCounts().forEach(({ value, n }) => check(n === (value === 'eligible' && app.state.filters.grade === 'יב'
+            ? eligibleSummary.eligibleCount : app.filterByChip(allRows, value).length), `${label}: KPI ${value} count`));
           if (total !== expected.length) { check(false, `${label}: "all" shows ${total}, the slice has ${expected.length}`); return; }
           check(tiers + pace === total, `${label}: tier (${tiers}) + pace (${pace}) categories must equal the slice (${total})`);
           if (app.state.filters.grade === 'יב') {
@@ -1844,7 +1849,9 @@ window.CloudSync = {
           app.renderBagrutPanel();
           const opened = tzsIn($id('bagrut-table'));
           check(opened.length === n, `Chip ${value}: the counter says ${n}, the list opens ${opened.length}`);
-          const expected = app.filterByChip(everyone.filter(t => t.gradeKey === 'יב').map(t => ({ t, ev: app.getEval(t.tz) })), value).map(r => r.t.tz).sort();
+          const summary = BagrutView.eligibilitySummary.call(app, everyone.filter(t => t.gradeKey === 'יב'));
+          const expected = value === 'eligible' ? summary.known.filter(r => summary.eligible(r.ev)).map(r => r.t.tz).sort()
+            : app.filterByChip(everyone.filter(t => t.gradeKey === 'יב').map(t => ({ t, ev: app.getEval(t.tz) })), value).map(r => r.t.tz).sort();
           same(opened, expected, `Chip ${value}: opened ID set`);
         });
         app.state.bagrut.chip = 'all';
@@ -2354,7 +2361,8 @@ window.CloudSync = {
               const groupsReady = [...new Set(list.map(t => t.gradeKey))].every(g => SignalEngine.prerequisitesFor(g).hasGroups);
               if (groupsReady) {
                 same(parseInt(value(cards()[0]), 10), am.studentsCount, `${label}: placement student count`);
-                check(cards()[0].textContent.includes(`חוסר ${am.byCategory.missing}`) && cards()[0].textContent.includes(`כפילות ${am.byCategory.duplicate}`) && cards()[0].textContent.includes(`חשודים ${am.byCategory.suspect}`), `${label}: placement details`);
+                app.overviewParityModel(m).categories.forEach(({ category, tzs }) =>
+                  same(Number(cards()[0].closest('.ov-task').querySelector(`[data-cat="${category}"] strong`).textContent), tzs.length, `${label}: placement ${category}`));
                 [...$id('overview-body').querySelectorAll('.ov-pill-groups')].forEach(pill => {
                   const shown = parseInt(pill.querySelector('.ov-pill-badge').textContent, 10);
                   const expected = new Set(am.rows.filter(r => r.category === pill.dataset.cat && r.subject === pill.dataset.subject).map(r => r.tz)).size;
@@ -2414,20 +2422,23 @@ window.CloudSync = {
 
             app.renderOverviewPanel();
             const bagrutCard = cards()[2];
-            const bagrutReady = [...new Set(list.map(t => t.gradeKey))].every(g => SignalEngine.prerequisitesFor(g).hasBagrut);
             const grade12Rows = m.rows.filter(r => r.t.gradeKey === 'יב');
-            const fallback12 = !bagrutReady && grade === 'all' && homeroom === 'all' && Store.loaded.bagrut && SignalEngine.prerequisitesFor('יב').hasBagrut && grade12Rows.length > 0;
-            const bagrutSource = fallback12 ? grade12Rows : m.rows;
+            const seniorScope = grade === 'יב' || (grade === 'all' && grade12Rows.length > 0);
+            const bagrutReady = seniorScope && Store.loaded.bagrut && SignalEngine.prerequisitesFor('יב').hasBagrut;
+            const bagrutSource = grade12Rows;
             const allBagrut = bagrutSource.map(r => r.t.tz).sort();
             const bagrutElig = BagrutView.eligibilitySummary.call(app, bagrutSource);
-            if (bagrutReady || fallback12) same(value(bagrutCard), `${bagrutElig.eligibleCount} מתוך ${bagrutElig.totalCount}`, `${label}: eligibility count matches bagrutView`);
-            else check(bagrutCard.textContent.includes('לא ניתן לקבוע'), `${label}: incomplete bagrut shown as unknown`);
-            app.acts.ovGo.call(app, bagrutCard);
-            same([app.state.bagrut.chip, tzsIn($id('bagrut-table'))], ['all', allBagrut], `${label}: eligibility all destination ID set`);
+            if (bagrutReady) {
+              same(value(bagrutCard), `${bagrutElig.eligibleCount} מתוך ${bagrutElig.totalCount}`, `${label}: eligibility count matches bagrutView`);
+              app.acts.ovGo.call(app, bagrutCard);
+              same([app.state.bagrut.chip, tzsIn($id('bagrut-table'))], ['all', allBagrut], `${label}: eligibility all destination ID set`);
+            } else check(!bagrutCard.querySelector('.ov-value'), `${label}: unavailable eligibility has no number`);
+            app.state.filters.grade = grade;
+            app.state.filters.cls = homeroom;
             app.renderOverviewPanel();
             const earlyCard = cards()[1];
             const weakness = SadinView.getHotspotsSummary.call(app, list, { ...app.state.sadin, subject: 'all', teacher: 'all' });
-            checkWeaknessCard(earlyCard, OverviewView.recentWeaknessSummary.call(app, list), label);
+            checkWeaknessCard(earlyCard, SadinView.overviewWeaknessModel.call(app, list), label);
             app.acts.ovGo.call(app, earlyCard);
             checkWeaknessDestination(app, weakness, label);
             noGarbage(label);
@@ -2470,6 +2481,165 @@ window.CloudSync = {
         hasSummary(app.sadinSummary([]), 0, 'Empty slice');
       });
     });
+    await group('Overview <-> Target Views DOM + SID Parity', async () => {
+      resetConfig();
+      const roster = Array.from({ length: 14 }, (_, i) =>
+        stu(i + 1, i < 10 ? 'יב' : 'יא', i < 8 ? 'יב1' : i < 10 ? 'יב2' : 'יא1'));
+      const rawGroups = [];
+      const add = (n, gid) => {
+        const t = roster[n - 1];
+        rawGroups.push({ tz: T(n), grade: t.grade, cls: t.homeroom, gid });
+      };
+      for (let n = 1; n <= 7; n++) {
+        add(n, 'היסטוריה יב1 מורה א [8101]');
+        add(n, 'היסטוריה יב1 מורה ב [8102]');
+      }
+      for (let n = 1; n <= 3; n++) {
+        add(n, 'אנגלית יב1 מורה א [8201]');
+        add(n, 'אנגלית יב1 מורה ב [8202]');
+      }
+      add(9, 'היסטוריה יב1 מורה א [8101]');
+      add(10, "מג' פיזיקה יב2 מורה ג [8301]");
+      for (let n = 11; n <= 14; n++) add(n, 'אנגלית יא1 מורה ד [8401]');
+      const events = [1, 2, 3, 4, 5, 6, 11, 12].map(n => ({
+        tz: T(n), ev: 'מבחן (100)', sc: n % 2 ? 40 : 80,
+        grp: n <= 10 ? 'היסטוריה יב1 מורה א [8101]' : 'אנגלית יא1 מורה ד [8401]', dt: n === 1 ? '01/01/2025' : '01/10/2026'
+      }));
+      events.push({ tz: T(1), ev: 'מבחן (100)', sc: 40, grp: 'אנגלית יב1 מורה א [8201]', dt: '01/01/2025' });
+      world({ roster, groups: groupRows(rawGroups), sadin: sadinRows(events),
+        bagrut: bagrutRows(roster.flatMap(t => profile(t.tz))) });
+      const key = 'schoolDashboard.duplicateSubjectExclusions.v1';
+      const previous = localStorage.getItem(key);
+      try {
+        localStorage.setItem(key, JSON.stringify(['היסטוריה']));
+        for (const filters of [{ grade: 'all', cls: 'all' }, { grade: 'יב', cls: 'יב1' }]) {
+          const app = newApp(filters);
+          app.state.sadin.weakRiskRules = { minFails: 1, minMissed: 0 };
+          const render = () => { app.state.filters.grade = filters.grade; app.state.filters.cls = filters.cls; app.renderOverviewPanel(); };
+          const label = `${filters.grade}/${filters.cls}`;
+          render();
+          const placement = $id('overview-body').querySelector('.ov-card[data-go="groups"]');
+          const placementIds = JSON.parse(placement.dataset.sids);
+          same(parseInt(placement.querySelector('.ov-value').textContent, 10), placementIds.length, `${label}: placement total`);
+          app.acts.ovGo.call(app, placement);
+          same(tzsIn($id('groups-table')), placementIds, `${label}: all placement IDs`);
+
+          for (const category of ['missing', 'missing_major', 'duplicate', 'suspect']) {
+            render();
+            const pill = $id('overview-body').querySelector(`.ov-category[data-cat="${category}"]`);
+            const ids = JSON.parse(pill.dataset.sids), count = Number(pill.querySelector('strong').textContent);
+            same(count, ids.length, `${label}/${category}: overview count and IDs`);
+            app.acts.ovGo.call(app, pill);
+            same(Number($id('groups-kpis').querySelector(`[data-cat="${category}"] .n`).textContent), count, `${label}/${category}: target count`);
+            same(tzsIn($id('groups-table')), ids, `${label}/${category}: target IDs`);
+          }
+          render();
+          const duplicate = $id('overview-body').querySelector('.ov-pill-groups[data-cat="duplicate"][data-subject="היסטוריה"]');
+          check(!!duplicate, `${label}: duplicate hotspot exists despite saved exclusion`);
+          if (duplicate) {
+            const ids = JSON.parse(duplicate.dataset.sids);
+            same(parseInt(duplicate.querySelector('strong').textContent, 10), ids.length, `${label}: duplicate hotspot count`);
+            app.acts.ovGo.call(app, duplicate);
+            same(tzsIn($id('groups-table')), ids, `${label}: duplicate hotspot ignores saved exclusions`);
+          }
+          render();
+          const approvePill = $id('overview-body').querySelector('.ov-category[data-cat="duplicate"]');
+          app.acts.ovGo.call(app, approvePill);
+          const approve = $id('groups-table').querySelector('[data-act="anomalyDismiss"]');
+          check(!!approve, `${label}: active duplicate can be approved`);
+          if (approve) {
+            const approvedId = approve.closest('tr').querySelector('[data-act="openProfile"]').dataset.tz;
+            app.acts.anomalyDismiss.call(app, approve);
+            render();
+            const after = $id('overview-body').querySelector('.ov-category[data-cat="duplicate"]');
+            const ids = JSON.parse(after.dataset.sids);
+            check(!ids.includes(approvedId), `${label}: approved duplicate is removed from the overview population`);
+            app.acts.ovGo.call(app, after);
+            same(Number($id('groups-kpis').querySelector('[data-cat="duplicate"] .n').textContent), ids.length, `${label}: approved category count`);
+            same(tzsIn($id('groups-table')), ids, `${label}: approved category IDs`);
+          }
+
+          render();
+          const weak = $id('overview-body').querySelector('.ov-card[data-go="sadin"]');
+          const weakIds = JSON.parse(weak.dataset.sids);
+          check(weakIds.includes(T(1)) && weakIds.length > 0, `${label}: older grades remain in the active risk population`);
+          const pulse = $id('overview-body').querySelector('.ov-pulse-detail');
+          same(JSON.parse(pulse.dataset.sids), weakIds, `${label}: pulse IDs`);
+          check(pulse.textContent.includes(`${weakIds.length} חניכים למעקב`), `${label}: pulse count`);
+          same(parseInt(weak.querySelector('.ov-value').textContent, 10), weakIds.length, `${label}: weakness count`);
+          const subjects = [...$id('overview-body').querySelectorAll('.ov-hotspot')].map(button => ({
+            name: button.dataset.subject, metrics: button.querySelector('strong').textContent.trim()
+          }));
+          const subjectCount = parseInt($id('overview-body').querySelector('.ov-domain-weakness .ov-pond-count').textContent, 10);
+          app.acts.ovGo.call(app, weak);
+          same(app.state.sadin.weakLens, 'students', `${label}: students lens opened`);
+          same([...$id('sadin-table').querySelectorAll('[data-act="weakPickStudent"]')].map(b => b.dataset.tz).sort(), weakIds, `${label}: students DOM IDs`);
+          same(Number($id('sadin-table').querySelector('.weak-radar-bar strong').textContent), weakIds.length, `${label}: students DOM count`);
+          render();
+          app.acts.ovGo.call(app, $id('overview-body').querySelector('.ov-opportunity-primary'));
+          same([...$id('sadin-table').querySelectorAll('[data-act="weakPickStudent"]')].map(b => b.dataset.tz).sort(), weakIds, `${label}: pulse destination IDs`);
+          app.acts.weakLens.call(app, { dataset: { lens: 'subjects' } });
+          const targetSubjects = [...$id('sadin-table').querySelectorAll('.weak-subj-pebble')];
+          same(targetSubjects.length, subjectCount, `${label}: subject count`);
+          subjects.forEach((s, i) => {
+            const target = targetSubjects[i];
+            same(target.dataset.subject, s.name, `${label}: subject order ${i}`);
+            check(s.metrics.includes(target.querySelector('.weak-score-ring').textContent.trim()) &&
+              target.querySelector('.weak-pebble-cap').textContent.includes(s.metrics.split(' · ')[0]), `${label}: subject metrics ${i}`);
+            render();
+            const hotspot = [...$id('overview-body').querySelectorAll('.ov-hotspot')].find(b => b.dataset.subject === s.name);
+            app.acts.ovHotspot.call(app, hotspot);
+            check($id('sadin-table').querySelector('.weak-subj-pebble.is-selected')?.dataset.subject === s.name,
+              `${label}: subject navigation ${s.name}`);
+          });
+
+          app.state.sadin.weakRiskRules = { minFails: 2, minMissed: 0 };
+          render();
+          const stricter = $id('overview-body').querySelector('.ov-card[data-go="sadin"]');
+          const stricterIds = JSON.parse(stricter.dataset.sids);
+          check(stricterIds.includes(T(1)) && stricterIds.length < weakIds.length, `${label}: stricter active rule changes the population`);
+          app.acts.ovGo.call(app, stricter);
+          same([...$id('sadin-table').querySelectorAll('[data-act="weakPickStudent"]')].map(b => b.dataset.tz).sort(), stricterIds, `${label}: stricter rule DOM IDs`);
+
+          render();
+          const bagrut = $id('overview-body').querySelector('.ov-card[data-go="bagrut"]');
+          const expected = bagrut.querySelector('.ov-value').textContent.trim();
+          const eligibleIds = JSON.parse(bagrut.dataset.sids);
+          check(eligibleIds.length > 0, `${label}: eligibility fixture includes eligible students`);
+          Object.assign(app.state.bagrut, { sim100: true, ignoreInternals: true, chip: 'risk' });
+          app.acts.ovGo.call(app, bagrut);
+          check(!app.state.bagrut.sim100 && !app.state.bagrut.ignoreInternals && app.state.bagrut.chip === 'all', `${label}: eligibility options reset`);
+          check($id('bagrut-kpis').querySelector('.bagrut-work-metrics').textContent.includes(expected), `${label}: eligibility DOM count`);
+          app.acts.bagrutChip.call(app, $id('bagrut-kpis').querySelector('[data-chip="eligible"]'));
+          same(tzsIn($id('bagrut-table')), eligibleIds, `${label}: eligible DOM IDs`);
+        }
+        const younger = newApp({ grade: 'יא', cls: 'יא1' });
+        younger.renderOverviewPanel();
+        const unavailable = $id('overview-body').querySelector('.ov-card[data-go="bagrut"]');
+        check(!unavailable.querySelector('.ov-value') && unavailable.textContent.includes('י״ב בלבד'), 'Younger grade does not display a senior eligibility count');
+
+        localStorage.setItem(key, JSON.stringify(['היסטוריה', 'מקצוע בשכבה אחרת']));
+        const override = newApp({ grade: 'יב', cls: 'יב1' });
+        override.renderOverviewPanel();
+        const history = $id('overview-body').querySelector('.ov-pill-groups[data-cat="duplicate"][data-subject="היסטוריה"]');
+        check(!!history, 'Duplicate hotspot remains available for an excluded subject');
+        if (history) {
+          override.acts.ovGo.call(override, history);
+          $id('ga-duplicate-filter').querySelector('button').click();
+          const english = [...$id('ga-duplicate-menu').querySelectorAll('[data-dup-subject]')].find(input => input.dataset.dupSubject === 'אנגלית');
+          check(!!english && !english.checked, 'Transient hotspot selection is reflected in the duplicate menu');
+          if (english) {
+            override.dirty.delete('overview');
+            english.checked = true;
+            english.dispatchEvent(new Event('change', { bubbles: true }));
+            check(override.dirty.has('overview'), 'Changing duplicate selection marks the overview for refresh');
+            check(JSON.parse(localStorage.getItem(key)).includes('מקצוע בשכבה אחרת'), 'Editing the hotspot selection preserves exclusions outside the current scope');
+          }
+        }
+      } finally {
+        if (previous === null) localStorage.removeItem(key); else localStorage.setItem(key, previous);
+      }
+    });
     await group('Three-task board — early warning destination parity', async () => {
       resetConfig();
       const english = 'אנגלית 4 יח"ל יב1 דוד בדיקה [8801]';
@@ -2499,10 +2669,9 @@ window.CloudSync = {
       app.renderOverviewPanel();
       const cards = [...$id('overview-body').querySelectorAll('button.ov-card')];
       same(cards.map(c => c.dataset.go), ['groups', 'sadin', 'bagrut'], 'Exactly three tasks in priority order');
-      checkWeaknessCard(cards[1], OverviewView.recentWeaknessSummary.call(app, app.overviewModel().list), 'Three-task board');
-      check(cards[1].textContent.includes('בתאריכים 09/08/2026–08/10/2026') &&
-        $id('overview-body').querySelector('.ov-opportunity').textContent.includes('בתאריכים 09/08/2026–08/10/2026'),
-        'Weakness card and pulse show the actual 60-day range ending at the last event');
+      checkWeaknessCard(cards[1], SadinView.overviewWeaknessModel.call(app, app.overviewModel().list), 'Three-task board');
+      check($id('overview-body').querySelector('.ov-opportunity').textContent.includes('חניכים למעקב'),
+        'Pulse describes the same students lens');
       app.state.filters.cls = 'יב1';
       world({ roster: [stu(1, 'יב', 'יב1'), stu(2, 'יב', 'יב2'), stu(3, 'יב', 'יב1')], sadin: sadinRows([
         { tz: T(1), ev: 'מבחן 1 (50)', sc: 40, grp: english, dt: '09/08/2026' },
@@ -2513,10 +2682,8 @@ window.CloudSync = {
       ]) });
       app.renderOverviewPanel();
       const bounded = $id('overview-body').querySelector('.ov-card[data-go="sadin"]');
-      const boundedSummary = OverviewView.recentWeaknessSummary.call(app, app.overviewModel().list);
-      check(bounded.textContent.includes('בתאריכים 09/08/2026–08/10/2026') && bounded.querySelector('.ov-value').textContent === '1 חניכים' &&
-        JSON.stringify(boundedSummary.studentTzs) === JSON.stringify([T(3)]),
-        'The file-wide latest event anchors the inclusive window and excludes an older failure');
+      checkWeaknessCard(bounded, SadinView.overviewWeaknessModel.call(app, app.overviewModel().list), 'Class weakness');
+      check(!bounded.textContent.includes('בתאריכים'), 'Weakness no longer uses a 60-day window');
       world({ roster, groups, sadin: sadinRows(events) });
       app.state.filters.cls = 'all';
       app.renderOverviewPanel();
@@ -2541,7 +2708,7 @@ window.CloudSync = {
       const noGroups = $id('overview-body').querySelector('.ov-card[data-go="sadin"]');
       const unverified = SadinView.getHotspotsSummary.call(app, app.overviewModel().list, { ...app.state.sadin, subject: 'all', teacher: 'all' });
       check(!unverified.riskStudentTzs.includes(T(3)), 'Unverified missed event does not place the student at risk');
-      checkWeaknessCard(noGroups, OverviewView.recentWeaknessSummary.call(app, app.overviewModel().list), 'Missing groups');
+      checkWeaknessCard(noGroups, SadinView.overviewWeaknessModel.call(app, app.overviewModel().list), 'Missing groups');
       app.acts.ovGo.call(app, noGroups);
       checkWeaknessDestination(app, unverified, 'Missing groups');
       const notice = document.querySelector('#sadin-mode .weak-quality[data-act="openDataQuality"]');
@@ -2560,7 +2727,7 @@ window.CloudSync = {
       same(third.riskStudentTzs.slice().sort(), [T(1), T(2), T(5), T(6)], 'Risk population remains exact across classes');
       app.renderOverviewPanel();
       const thirdCard = $id('overview-body').querySelector('.ov-card[data-go="sadin"]');
-      checkWeaknessCard(thirdCard, OverviewView.recentWeaknessSummary.call(app, app.overviewModel().list), 'Four classes');
+      checkWeaknessCard(thirdCard, SadinView.overviewWeaknessModel.call(app, app.overviewModel().list), 'Four classes');
       app.acts.ovGo.call(app, thirdCard);
       checkWeaknessDestination(app, third, 'Four classes');
       world({ roster, groups });
@@ -2568,9 +2735,8 @@ window.CloudSync = {
       check($id('overview-body').querySelector('.ov-card[data-go="sadin"]').textContent.includes('לא ניתן לקבוע'), 'Missing sadin displays unknown rather than a numeric count');
       world({ roster, sadin: sadinRows(events.map(event => ({ ...event, dt: '' }))) });
       app.renderOverviewPanel();
-      check($id('overview-body').querySelector('.ov-domain-weakness').textContent.includes('באירועים שדווחו') &&
-        $id('overview-body').querySelector('.ov-opportunity').textContent.includes('באירועים שדווחו'),
-        'Undated events use the reported-events wording');
+      checkWeaknessCard($id('overview-body').querySelector('.ov-card[data-go="sadin"]'),
+        SadinView.overviewWeaknessModel.call(app, app.overviewModel().list), 'Undated events');
     });
 
     await group('Weakness class without reported grades', async () => {

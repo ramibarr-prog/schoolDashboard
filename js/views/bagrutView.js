@@ -1002,7 +1002,7 @@
     const eligible = ev => (ev.tier === 1 || ev.tier === 2) &&
       (ev.manual || (!offsetInfo(ev).rejected && !offsetInfo(ev).pending));
     const eligibleCount = known.filter(r => eligible(r.ev)).length;
-    return { known, eligibleCount, totalCount: known.length, eligible };
+    return { rows, signalMap, known, eligibleCount, totalCount: known.length, eligible, offsetInfo };
   },
 
   renderBagrutWorklist() {
@@ -1011,7 +1011,8 @@
     const listColumns = workColumns('list', workSort), subjectColumns = workColumns('subjects');
     const options = { ...finalOptions, ignoreInternals: !!st.ignoreInternals };
     const actualSignals = signalsFor(roster.map(t => ({ t })), options);
-    const signalMap = st.sim100 ? signalsFor(roster.map(t => ({ t })), { ...options, sim100: true }) : actualSignals;
+    const summary = BagrutView.eligibilitySummary.call(this, roster, st.sim100 ? { ...options, sim100: true } : options);
+    const { signalMap, known, eligible, offsetInfo } = summary;
     const rules = Config.rulesForGrade('יב');
     const mappedRows = this.calibModel(rules);
     const mappedCodes = new Set(mappedRows.map(row => row.code));
@@ -1019,40 +1020,13 @@
       const ev = signalMap.get(t.tz).ev;
       return { t, ev, review: reviewItems(this, t, ev, mappedCodes) };
     });
-    const offsetCache = new WeakMap();
-    const offsetInfo = ev => {
-      if (offsetCache.has(ev)) return offsetCache.get(ev);
-      const failures = ev.gates[1] === 'off' ? [] : ev.subjects.filter(s => {
-        if (s.exempt || s.comps.some(c => !c.internal && (c.state === 'missing' || c.failed || c.blocked))) return false;
-        const missing = s.unresolved.concat(s.pending);
-        return (!missing.length && s.adj != null && Math.round(s.adj) < rules.passGrade) ||
-          (missing.length > 0 && missing.every(c => c.internal && !c.failed && !c.blocked) &&
-            s.reverse && s.reverse.required30 > 100) ||
-          (st.sim100 && missing.some(c => c.internal && (c.failed || c.blocked)));
-      });
-      const majorBlock = ev.blockers.find(b => b.gate === 2 && b.k === 'major-fail');
-      const failedMajor = majorBlock && ev.major.cands.find(c => majorBlock.text.includes(c.name));
-      if (failedMajor && !failures.some(s => s.id === failedMajor.coreId)) failures.push(failedMajor);
-      const single = failures.length === 1 ? failures[0] : null;
-      const applied = single && single.compApplied && !single.critical ? single : null;
-      const pending = applied && (ev.subjects.some(s => s !== applied && !s.exempt &&
-        s.unresolved.concat(s.pending).some(c => !c.failed && !c.blocked)) ||
-        ev.blockers.some(b => b.gate === 2 && ['major-missing', 'major-none'].includes(b.k)));
-      const complete = single && single.comps && !single.unresolved.length && !single.pending.length;
-      const rejected = failures.length > 1 || !!(single && (single.critical || !single.comps || (complete && !applied)));
-      const result = { failures, applied, pending, rejected };
-      offsetCache.set(ev, result);
-      return result;
-    };
-    const known = rows.filter(r => !noBagrutData(signalMap.get(r.t.tz), options) && r.ev.tier !== 0 && r.ev.tier !== 5 && this.trackOf(r.t) !== Config.SPECIAL_ED);
-    const eligible = ev => (ev.tier === 1 || ev.tier === 2) &&
-      (ev.manual || (!offsetInfo(ev).rejected && !offsetInfo(ev).pending));
-    const todayCount = known.filter(r => eligible(r.ev)).length;
+    const todayCount = summary.eligibleCount;
     const metric = (count, label) => `<span><strong>${known.length ? `${Math.round(count / known.length * 100)}%` : '—'}</strong> ${label}: ${count} מתוך ${known.length}</span>`;
     const globalRows = roster.map(t => ({ t, ev: this.getEval(t.tz) }));
     const overviewIds = st.overviewEntry && !st.sim100 ? new Set(this.filterByChip(globalRows, st.chip).map(r => r.t.tz)) : null;
     const attention = st.overviewEntry && st.chip === 'attention' ? this.attentionModel(roster, globalRows) : null;
-    const matches = (r, chip) => chip === 'eligible' ? eligible(r.ev) : this.chipMatch(r, chip, signalMap.get(r.t.tz));
+    const knownTzs = new Set(known.map(r => r.t.tz));
+    const matches = (r, chip) => chip === 'eligible' ? knownTzs.has(r.t.tz) && eligible(r.ev) : this.chipMatch(r, chip, signalMap.get(r.t.tz));
     const selected = rows.filter(r => overviewIds ? overviewIds.has(r.t.tz) : matches(r, st.chip));
     const order = r => r.ev.tier === 5 ? 0 : r.ev.tier === 0 || r.ev.manualReview.required || r.ev.tier >= 3 || !eligible(r.ev) ? 2 : 1;
     const rowMeta = new Map();

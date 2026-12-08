@@ -921,14 +921,16 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 }
 #overview-body .ov-task .ov-sub { color: var(--muted); font-size: .76rem; line-height: 1.38; }
 
-/* שורת תגיות פירוט נקייה והרמונית בשורה אחת בשיבוצים לתיקון (לתצוגה בלבד, ללא מצב נבחר) */
-#overview-body .ov-task-chips { display: flex; flex-wrap: nowrap; gap: .3rem; margin-top: .22rem; overflow: hidden; }
-#overview-body .ov-task-chips span {
+#overview-body .ov-task-chips { display: flex; flex-wrap: wrap; gap: .3rem; margin-bottom: .45rem; }
+#overview-body .ov-task-chips .ov-category {
   padding: .16rem .52rem; border-radius: 999px;
-  background: rgba(255, 255, 255, .82); color: #1C4E52;
+  border: 0; background: #dcebd9; color: #1C4E52;
   font-size: .71rem; font-weight: 700; white-space: nowrap;
-  cursor: default;
+  cursor: pointer;
 }
+#overview-body .ov-task-chips .ov-category-missing_major { background: #f7ded2; }
+#overview-body .ov-task-chips .ov-category-duplicate { background: #f8ebc7; }
+#overview-body .ov-task-chips .ov-category-suspect { background: #f7e2d9; }
 
 /* כיס פנימי חלבי (rgba 255,255,255,.52) + גלולות לבנות צפות בתוך כל אריח */
 #overview-body .ov-task-body { flex: 1; min-width: 0; margin: .68rem 0; color: var(--muted); font-size: .78rem; display: flex; flex-direction: column; }

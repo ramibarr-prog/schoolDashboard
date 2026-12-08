@@ -163,67 +163,15 @@
     return [...issues.values()].sort((a, b) => a.rank - b.rank || b.parts.length - a.parts.length || natural(a.t.name, b.t.name));
   },
 
-  recentWeaknessSummary(list) {
-    const isExcluded = name => {
-      const text = Util.norm(name);
-      return text === 'חינוך' || /^(?:מגדר|חנג|חינוך גופני)(?:$|[\s(/-])/.test(text);
-    };
-    const parseIsoMs = d => {
-      if (!d) return null;
-      const m = String(d).match(/^(\d{4})-(\d{2})-(\d{2})/);
-      return m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
-    };
-    let maxDateMs = null;
-    Store.traineeList().forEach(t => {
-      Store.activeCurrentOf(t.tz).forEach(entry => {
-        (entry.events || []).forEach(ev => {
-          const ms = parseIsoMs(ev.date);
-          if (ms != null && (maxDateMs == null || ms > maxDateMs)) maxDateMs = ms;
-        });
-      });
+  overviewParityModel(m) {
+    const weakness = SadinView.overviewWeaknessModel.call(this, m.list);
+    const categories = ['missing', 'missing_major', 'duplicate', 'suspect'].map(category => {
+      const rows = GroupsView.anomalyCategoryRows.call(this, m.anomaliesModel, category);
+      return { category, tzs: [...new Set(rows.map(r => r.tz))].sort() };
     });
-    const cutoffMs = maxDateMs != null ? maxDateMs - 60 * 86400000 : null;
-    const studentTzs = [];
-    const subjectMap = new Map();
-    (list || []).forEach(t => {
-      const rules = Config.rulesForGrade(t.gradeKey);
-      const failingEvents = [];
-      Store.activeCurrentOf(t.tz).forEach(entry => {
-        const subj = GroupAnalyzer.sadinSubject(entry.subject);
-        if (!subj || isExcluded(subj) || isExcluded(entry.subject)) return;
-        const social = Util.norm(subj) === Util.norm('מעורבות חברתית');
-        (entry.events || []).forEach(ev => {
-          if (ev.score == null || !Number.isFinite(Number(ev.score))) return;
-          if (cutoffMs != null) {
-            const ms = parseIsoMs(ev.date);
-            if (ms == null || ms < cutoffMs || ms > maxDateMs) return;
-          }
-          if (!SignalEngine.isPassingScore(ev.score, { social }, rules)) {
-            failingEvents.push(subj);
-          }
-        });
-      });
-      if (failingEvents.length >= 2) {
-        studentTzs.push(t.tz);
-        failingEvents.forEach(subj => {
-          let b = subjectMap.get(subj);
-          if (!b) { b = { subject: subj, students: new Set(), failsCount: 0 }; subjectMap.set(subj, b); }
-          b.students.add(t.tz);
-          b.failsCount++;
-        });
-      }
-    });
-    const subjects = [...subjectMap.values()]
-      .map(b => ({ subject: b.subject, studentsCount: b.students.size, failsCount: b.failsCount }))
-      .sort((a, b) => b.studentsCount - a.studentsCount || b.failsCount - a.failsCount || natural(a.subject, b.subject));
-    return {
-      studentsCount: studentTzs.length,
-      studentTzs,
-      subjects,
-      topSubjects: subjects.slice(0, 3),
-      windowDays: 60,
-      maxDateMs
-    };
+    const seniorRows = m.rows.filter(r => r.t.gradeKey === 'יב');
+    const eligibility = BagrutView.eligibilitySummary.call(this, seniorRows);
+    return { weakness, categories, eligibility };
   },
 
   renderOverviewPanel() {
@@ -234,24 +182,16 @@
     }
     if (!Store.hasData()) return this.noRoster([], 'overview-body');
     const m = this.overviewModel(), f = this.state.filters, am = m.anomaliesModel;
+    const parity = this.overviewParityModel(m);
     const grades = f.grade === 'all' ? [...m.coverage.keys()] : [f.grade];
     const covered = (loaded, key) => loaded && grades.every(g => SignalEngine.prerequisitesFor(g)[key]);
     const groupsOn = covered(Store.loaded.groups, 'hasGroups');
-    const bagrutOn = covered(Store.loaded.bagrut, 'hasBagrut');
     const grade12Rows = m.rows.filter(r => r.t.gradeKey === 'יב');
-    const bagrutFallback12 = !bagrutOn && f.grade === 'all' && f.cls === 'all' &&
-      Store.loaded.bagrut && SignalEngine.prerequisitesFor('יב').hasBagrut && grade12Rows.length > 0;
-    const bagrutTileReady = bagrutOn || bagrutFallback12;
-    const bagrutTileRows = bagrutFallback12 ? grade12Rows : m.rows;
+    const seniorScope = f.grade === 'יב' || (f.grade === 'all' && grade12Rows.length > 0);
+    const bagrutTileReady = seniorScope && Store.loaded.bagrut && SignalEngine.prerequisitesFor('יב').hasBagrut;
     const sadinOn = Store.loaded.grades;
-    const recentWeak = sadinOn ? OverviewView.recentWeaknessSummary.call(this, m.list) : null;
-    const formatDate = ms => {
-      const d = new Date(ms);
-      return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`;
-    };
-    const weaknessPeriod = recentWeak && recentWeak.maxDateMs != null
-      ? `בתאריכים ${formatDate(recentWeak.maxDateMs - recentWeak.windowDays * 86400000)}–${formatDate(recentWeak.maxDateMs)}`
-      : 'באירועים שדווחו';
+    const weakness = parity.weakness;
+    const riskCaption = SadinView.riskRuleCaption(weakness.rules);
 
     // 1. דופק היום (Hero) — מותאם דינמית להיקף הסינון הנבחר בשפה עניינית
     const homeroomCount = new Set(m.list.map(t => t.classKey).filter(Boolean)).size;
@@ -260,74 +200,39 @@
       : homeroomCount === 1
         ? `${m.list.length} חניכים בכיתת אם אחת`
         : `${m.list.length} חניכים ב-${homeroomCount} כיתות אם`;
-    const topWeakSubj = recentWeak && recentWeak.topSubjects[0];
-    const pulseDetail = recentWeak && recentWeak.studentsCount > 0
-      ? `${weaknessPeriod}: ${recentWeak.studentsCount} ${recentWeak.studentsCount === 1 ? 'חניך' : 'חניכים'} עם 2+ נכשלים${topWeakSubj ? ` · מקצוע בולט: ${topWeakSubj.subject} (${topWeakSubj.studentsCount} ${topWeakSubj.studentsCount === 1 ? 'חניך' : 'חניכים'})` : ''}`
-      : sadinOn
-        ? `${weaknessPeriod} לא אותרו חניכים עם 2+ נכשלים בהיקף זה.`
-        : 'יש לטעון ציונים שוטפים להצגת דופק הכיתות בהיקף זה.';
+    const pulseDetail = sadinOn
+      ? `${weakness.edgeStudents.length} חניכים למעקב · ${riskCaption}`
+      : 'יש לטעון ציונים שוטפים להצגת דופק הכיתות בהיקף זה.';
 
-    // 2. אריח זכאות לבגרות (סגירת שנה) — עקבי ב-100% עם מסך זכאות לבגרות + שאלוני ליבה חיצוניים בלבד שטרם הוגשו
-    const bagrutCardAttrs = `data-go="bagrut" data-chip="all" data-scope="${bagrutFallback12 ? '12' : 'all'}"`;
-    const bagrutLabel = bagrutFallback12 ? 'סגירת שנה · שכבת י״ב' : 'סגירת שנה';
-    const bagrutSummary = bagrutTileReady && window.BagrutView && BagrutView.eligibilitySummary
-      ? BagrutView.eligibilitySummary.call(this, bagrutTileRows)
-      : { known: [], eligibleCount: 0, totalCount: 0 };
+    const bagrutLabel = 'סגירת שנה · שכבת י״ב';
+    const bagrutSummary = parity.eligibility;
+    const eligibleTzs = bagrutSummary.known.filter(r => bagrutSummary.eligible(r.ev)).map(r => r.t.tz).sort();
+    const bagrutCardAttrs = `data-go="bagrut" data-chip="all" data-scope="12" data-sids="${E(JSON.stringify(eligibleTzs))}"`;
     const bagrutValue = `${bagrutSummary.eligibleCount} מתוך ${bagrutSummary.totalCount}`;
     const bagrutDetail = bagrutTileReady
-      ? `${bagrutFallback12 ? 'שכבת י״ב · ' : ''}סומנו כזכאים`
-      : 'לא ניתן לקבוע — חסר קובץ בגרות לשכבה';
-
-    const questMap = new Map();
-    if (bagrutTileReady) {
-      bagrutSummary.known.forEach(({ ev }) => {
-        (ev.subjects || []).forEach(s => {
-          if (s.exempt || s.enrolled === false) return;
-          (s.comps || []).forEach(c => {
-            const code = (c.codes || [])[0];
-            if (!code || code === 'פנימי') return;
-            const is30OrInternal = !!(c.internal || c.is30 || c.weight === 30 || /30%|פנימי|הערכה חלופית/.test(c.label || ''));
-            if (is30OrInternal) return;
-            const key = `${s.id}::${code}`;
-            let entry = questMap.get(key);
-            if (!entry) {
-              const label = s.variableUnits ? `${s.name} (${code})` : `${s.name} · חיצוני (${code})`;
-              entry = { key, label, total: 0, submitted: 0 };
-              questMap.set(key, entry);
-            }
-            entry.total++;
-            if (c.state === 'num' || c.state === 'pass') entry.submitted++;
-          });
-        });
-      });
-    }
-    const pendingQuests = [...questMap.values()]
-      .map(q => ({ ...q, pct: q.total ? Math.round((q.submitted / q.total) * 100) : 100, missing: q.total - q.submitted }))
-      .filter(q => q.total > 0 && q.missing > 0)
-      .sort((a, b) => a.pct - b.pct || b.missing - a.missing || natural(a.label, b.label));
-    const bagrutQuestList = pendingQuests.slice(0, 3).map(q =>
-      `<li class="ov-quest-pill"><span class="ov-quest-name" title="${E(q.label)}">${E(q.label)}</span><strong class="ov-quest-pct">${q.pct}% ניגשו</strong></li>`
-    ).join('');
-    const bagrutPondEmpty = !bagrutTileReady ? 'אין נתוני בגרות זמינים' : 'כל השאלונים החיצוניים בליבה הוגשו';
+      ? 'עומדים היום בתנאי סוף י״ב · ללא חנ״מ ומסלול 12 שנות לימוד'
+      : seniorScope ? 'לא ניתן לקבוע — חסר קובץ בגרות לשכבת י״ב' : 'המדד זמין לשכבת י״ב בלבד';
 
     const catLabel = { missing: 'חוסר', missing_major: 'ללא מגמה', duplicate: 'כפילות', suspect: 'חשודים' };
     const groupHotspots = groupsOn && window.GroupsView && GroupsView.topAnomalyHotspots
       ? GroupsView.topAnomalyHotspots(am, 3)
       : { total: 0, items: [] };
-    const groupAnomalyBadge = `${groupHotspots.total} ${groupHotspots.total === 1 ? 'מוקד' : 'מוקדים'}`;
     const groupAnomalyList = groupHotspots.items.map(item =>
-      `<li><button type="button" class="ov-domain-pill ov-pill-groups" data-act="ovGo" data-go="groups" data-view="anomalies" data-cat="${E(item.category)}" data-subject="${E(item.subject)}"><span class="ov-pill-main">${E(item.subject || catLabel[item.category])}<small class="ov-pill-sub">${catLabel[item.category]}</small></span><strong class="ov-pill-badge">${item.count} ${item.count === 1 ? 'חניך' : 'חניכים'}</strong></button></li>`
+      `<li><button type="button" class="ov-domain-pill ov-pill-groups" data-act="ovGo" data-go="groups" data-view="anomalies" data-cat="${E(item.category)}" data-subject="${E(item.subject)}" data-sids="${E(JSON.stringify([...new Set(am.rows.filter(r => r.category === item.category && r.subject === item.subject).map(r => r.tz))].sort()))}"><span class="ov-pill-main">${E(item.subject || catLabel[item.category])}<small class="ov-pill-sub">${catLabel[item.category]}</small></span><strong class="ov-pill-badge">${item.count} ${item.count === 1 ? 'חניך' : 'חניכים'}</strong></button></li>`
     ).join('');
 
-    const hotspotList = (recentWeak ? recentWeak.topSubjects : []).map(s =>
-      `<li><button type="button" class="ov-hotspot is-hot" data-act="ovHotspot" data-subject="${E(s.subject)}"><span class="ov-hotspot-name">${E(s.subject)}</span><strong class="ov-hotspot-pill">${s.studentsCount} ${s.studentsCount === 1 ? 'חניך' : 'חניכים'}</strong></button></li>`
+    const hotspotList = (sadinOn ? weakness.subjects.slice(0, 3) : []).map(s =>
+      `<li><button type="button" class="ov-hotspot is-hot" data-act="ovHotspot" data-subject="${E(s.name)}"><span class="ov-hotspot-name">${E(s.name)}</span><strong class="ov-hotspot-pill">${s.failPct}% נכשלים (${s.failCount}/${s.studentCount}) · ממוצע ${s.avg == null ? '—' : Util.fmt(s.avg, 1)}</strong></button></li>`
     ).join('');
     const weaknessDetail = sadinOn
-      ? `עם 2+ נכשלים ${weaknessPeriod}`
+      ? riskCaption
       : 'לא ניתן לקבוע — חסר קובץ ציונים שוטפים לשכבה';
-    const weakSubjCount = recentWeak ? recentWeak.subjects.length : 0;
+    const weakSubjCount = sadinOn ? weakness.subjects.length : 0;
     const weakSubjBadge = `${weakSubjCount} ${weakSubjCount === 1 ? 'מקצוע' : 'מקצועות'}`;
-    const bagrutQuestBadge = `${pendingQuests.length} ${pendingQuests.length === 1 ? 'שאלון' : 'שאלונים'}`;
+    const categoryLabels = { missing: 'היעדר ליבה', missing_major: 'ללא מגמה', duplicate: 'כפילות', suspect: 'חשודים' };
+    const categoryButtons = parity.categories.map(({ category, tzs }) =>
+      `<button type="button" class="ov-category ov-category-${category}" data-act="ovGo" data-go="groups" data-view="anomalies" data-cat="${category}" data-sids="${E(JSON.stringify(tzs))}">${categoryLabels[category]} <strong>${tzs.length}</strong></button>`
+    ).join('');
     const card = (attrs, domain, label, title, value, detail, ready, body, action) => `<section class="card ov-task ${domain}">
       <button type="button" class="ov-card" data-act="ovGo" ${attrs}>
         <div class="ov-card-top">
@@ -362,7 +267,7 @@
                 <span class="ov-opportunity-label">דופק היום</span>
               </div>
               <h3>${E(pulseTitle)}</h3>
-              <p>${E(pulseDetail)}</p>
+              <p class="ov-pulse-detail" data-sids="${E(JSON.stringify(weakness.edgeStudents.map(s => s.t.tz).sort()))}">${E(pulseDetail)}</p>
             </div>
             <div class="ov-opportunity-actions">
               <button type="button" class="btn ov-opportunity-primary" data-act="ovGo" data-go="sadin" data-strip="all">למוקדי חולשה ←</button>
@@ -371,15 +276,15 @@
           </div>
         </section>
         <div class="ov-task-grid">
-          ${card('data-go="groups" data-view="anomalies"', 'ov-domain-groups', 'שיבוצים', 'שיבוצים לתיקון', `${am.studentsCount} חניכים`,
-            groupsOn ? `<span class="ov-task-chips"><span>חוסר ${am.byCategory.missing}</span><span>כפילות ${am.byCategory.duplicate}</span><span>חשודים ${am.byCategory.suspect}</span></span>` : 'לא ניתן לקבוע — חסר קובץ קבוצות לשכבה', groupsOn,
-            `<div class="ov-pond-box"><div class="ov-pond-head"><h4>מוקדי שיבוץ בולטים</h4><span class="ov-pond-count">${groupAnomalyBadge}</span></div><ul class="ov-task-list">${groupAnomalyList || `<li class="ov-empty-pill">${groupsOn ? 'לא נמצאו חריגות שיבוץ בסינון הנוכחי' : 'אין נתוני קבוצות זמינים'}</li>`}</ul></div>`, 'לתיקון שיבוצים')}
-          ${card('data-go="sadin" data-strip="all"', 'ov-domain-weakness', 'מבט שכבתי', 'מוקדי חולשה', `${recentWeak ? recentWeak.studentsCount : 0} חניכים`,
+          ${card(`data-go="groups" data-view="anomalies" data-sids="${E(JSON.stringify([...am.byTrainee.keys()].sort()))}"`, 'ov-domain-groups', 'שיבוצים', 'שיבוצים לתיקון', `${am.studentsCount} חניכים`,
+            groupsOn ? 'חריגי שיבוץ פעילים' : 'לא ניתן לקבוע — חסר קובץ קבוצות לשכבה', groupsOn,
+            `${groupsOn ? `<div class="ov-task-chips">${categoryButtons}</div>` : ''}<div class="ov-pond-box"><div class="ov-pond-head"><h4>מוקדי שיבוץ בולטים</h4></div><ul class="ov-task-list">${groupAnomalyList || `<li class="ov-empty-pill">${groupsOn ? 'לא נמצאו חריגות שיבוץ בסינון הנוכחי' : 'אין נתוני קבוצות זמינים'}</li>`}</ul></div>`, 'לתיקון שיבוצים')}
+          ${card(`data-go="sadin" data-strip="all" data-sids="${E(JSON.stringify(weakness.edgeStudents.map(s => s.t.tz).sort()))}"`, 'ov-domain-weakness', 'מבט שכבתי', 'מוקדי חולשה', `${weakness.edgeStudents.length} חניכים`,
             weaknessDetail, sadinOn,
-            `<div class="ov-pond-box"><div class="ov-pond-head"><h4>מקצועות בולטים</h4><span class="ov-pond-count">${weakSubjBadge}</span></div><ul class="ov-task-list">${hotspotList || `<li class="ov-empty-pill">${sadinOn ? `לא אותרו חניכים עם 2+ נכשלים ${weaknessPeriod}` : 'אין נתוני ציונים שוטפים זמינים'}</li>`}</ul></div>`, 'למבט השכבתי')}
+            `<div class="ov-pond-box"><div class="ov-pond-head"><h4>מקצועות בולטים</h4>${sadinOn ? `<span class="ov-pond-count">${weakSubjBadge}</span>` : ''}</div><ul class="ov-task-list">${hotspotList || `<li class="ov-empty-pill">${sadinOn ? 'אין נתוני מקצועות זמינים' : 'אין נתוני ציונים שוטפים זמינים'}</li>`}</ul></div>`, 'לחניכים למעקב')}
           ${card(bagrutCardAttrs, 'ov-domain-bagrut', bagrutLabel, 'זכאות לבגרות', bagrutValue,
             bagrutDetail, bagrutTileReady,
-            `<div class="ov-pond-box"><div class="ov-pond-head"><h4>שאלונים שטרם הוגשו</h4><span class="ov-pond-count">${bagrutQuestBadge}</span></div><ul class="ov-task-list">${bagrutQuestList || `<li class="ov-empty-pill">${bagrutPondEmpty}</li>`}</ul></div>`, 'למעקב הזכאות')}
+            '', 'למעקב הזכאות')}
         </div>
       </div>`);
   },

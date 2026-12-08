@@ -49,9 +49,9 @@
         const hotspots = GroupsView.topAnomalyHotspots(m.anomaliesModel, 5);
         hotspots.items.forEach(x => lines.push(line([x.category, x.subject, `${x.count} חניכים`])));
         if (hotspots.total > hotspots.items.length) lines.push(`רשימת מוקדי השיבוץ קוצרה: ${hotspots.total - hotspots.items.length} הושמטו.`);
-        const recent = OverviewView.recentWeaknessSummary.call(app, m.list);
-        recent.topSubjects.forEach(x => lines.push(line([x.subject, `${x.studentsCount} חניכים עם נכשלים לאחרונה`])));
-        if (recent.subjects.length > recent.topSubjects.length) lines.push(`רשימת המקצועות קוצרה: ${recent.subjects.length - recent.topSubjects.length} הושמטו.`);
+        const weakness = SadinView.overviewWeaknessModel.call(app, m.list);
+        weakness.subjects.slice(0, 3).forEach(x => lines.push(line([x.name, `${x.failCount} מתוך ${x.studentCount} נכשלים`, `ממוצע ${num(x.avg)}`])));
+        if (weakness.subjects.length > 3) lines.push(`רשימת המקצועות קוצרה: ${weakness.subjects.length - 3} הושמטו.`);
       }
     } else if (tab === 'profile' || tab === 'bagrut') {
       const bag = st.bagrut;

@@ -1331,6 +1331,7 @@ const App = {
   readinessAverage(...args) { return BagrutView.readinessAverage.apply(this, args); },
 
   overviewModel(...args) { return OverviewView.overviewModel.call(this, ...args); },
+  overviewParityModel(...args) { return OverviewView.overviewParityModel.call(this, ...args); },
 
   /**
    * אוכלוסיית הייחוס לצפי הבגרות בחדר הבקרה. בסינון "הכל": שכבת י"ב (ללא י"ב – י"א, ואם גם היא ריקה – כל החניכים).
@@ -1972,7 +1973,8 @@ const App = {
       this.rememberScreenFilters();
       this.resetOverviewDrillFilters();
       if (go === 'bagrut') {
-        Object.assign(this.state.bagrut, { chip: chip || 'all', drill: 'all', targets: false, overviewEntry: true, whatifEntry: false }); this.dirty.add('bagrut');
+        Object.assign(this.state.bagrut, { chip: chip || 'all', drill: 'all', targets: false, overviewEntry: true, whatifEntry: false,
+          sim100: false, ignoreInternals: false, drillSim: null, onlyPending: false, readinessClass: '', readinessFilter: 'all' }); this.dirty.add('bagrut');
         if (chip === 'attention') {
           this.state.bagrutScope = this.scopeOfGrade(this.state.filters.grade);
           this.state.bagrutScopeSet = true;
@@ -1983,8 +1985,8 @@ const App = {
       if (go === 'sadin') {
         Object.assign(this.state.sadin, {
           strip: strip || 'all', mode: !strip || strip === 'all' ? 'early' : 'full', groupId: '', columnFilters: {}, averageFilter: 'all',
-          subject: 'all', teacher: 'all', weakLens: 'classes', weakClassKey: '', weakSubjectKey: '',
-          weakSubjectKind: 'all', weakStudentFilter: 'all', weakStudentTz: null
+          subject: 'all', teacher: 'all', weakLens: 'students', weakClassKey: '', weakSubjectKey: '',
+          weakSubjectKind: 'all', weakStudentFilter: 'all', weakStudentTz: null, weakRiskDraft: null
         });
         this.alertOut = []; this.dirty.add('sadin');
       }
@@ -1993,7 +1995,8 @@ const App = {
         Object.assign(this.state, {
           groupsViewMode: view === 'explorer' ? 'explorer' : 'anomalies',
           anomalyCategoryFilter: el.dataset.cat || 'all',
-          anomalySubject: el.dataset.subject || 'all'
+          anomalySubject: el.dataset.subject || 'all',
+          overviewAllAnomalies: !el.dataset.cat
         });
         this.dirty.add('groups');
       }
@@ -2021,7 +2024,7 @@ const App = {
         weakClassKey: el.dataset.class || '',
         weakSubjectKey: el.dataset.subject || '',
         weakGroupKey: '',
-        weakSubjectKind: 'all', weakStudentFilter: 'all', weakStudentTz: null,
+        weakSubjectKind: 'all', weakStudentFilter: 'all', weakStudentTz: null, weakRiskDraft: null,
         cell: { cls: el.dataset.class, subject: el.dataset.subject }
       });
       this.alertOut = [];

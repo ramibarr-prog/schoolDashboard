@@ -143,6 +143,8 @@
     }
     if (saved) {
       st.excluded = excluded;
+      app.state.anomalySubject = 'all';
+      app.dirty.add('overview');
       if (app.state.anomalyExport.cat === 'duplicate') {
         app.state.anomalyExport.result = null;
         app.state.anomalyExport.error = '';
@@ -175,7 +177,9 @@
     menu.addEventListener('change', event => {
       const subject = event.target.dataset.dupSubject;
       if (subject === undefined) return;
+      const selected = app.state.anomalySubject;
       const excluded = new Set(st.excluded);
+      if (selected !== 'all') subjects.forEach(s => { if (s === selected) excluded.delete(s); else excluded.add(s); });
       if (event.target.checked) excluded.delete(subject); else excluded.add(subject);
       saveDuplicateSubjects(app, excluded, subject);
     });
@@ -266,6 +270,14 @@
       a.text = a.items.map(r => `${GroupAnalyzer.ANOMALY_LABEL[r.kind] || r.kindLabel}: ${r.subject}`).join(' • ');
     });
     return { ready, rows, dismissedRows, total: rows.length, studentsCount: byTrainee.size, byCategory, byTrainee, hiddenRoutineCount, outside: source.outside };
+  },
+
+  anomalyCategoryRows(am, category) {
+    const excluded = duplicateSubjects(this).excluded;
+    return am.rows.filter(r => r.category === category && (category !== 'duplicate' || !excluded.has(r.subject)));
+  },
+  duplicateSubjectExclusions() {
+    return new Set(duplicateSubjects(this).excluded);
   },
 
   async anomalyTransfer(el) {
@@ -361,6 +373,8 @@
 
   anCat(el) {
     this.state.anomalyCategoryFilter = el.dataset.cat;
+    this.state.anomalySubject = 'all';
+    this.state.overviewAllAnomalies = false;
     this.dirty.add('groups');
     this.renderTab('groups');
     const active = document.querySelector(`#groups-kpis [data-cat="${el.dataset.cat}"]`);
@@ -379,6 +393,7 @@
   toggleRoutine() {
     this.state.showRoutineDuplicates = !this.state.showRoutineDuplicates;
     this.dirty.add('groups');
+    this.dirty.add('overview');
     this.renderTab('groups');
     const btn = document.querySelector('#groups-mode-extra [data-act="toggleRoutine"]');
     if (btn) btn.focus();
@@ -518,7 +533,9 @@
   renderAnomalyWorkspace(am) {
     const state = this.state, rows = am.rows;
     const transfers = transferState(this);
-    if (!['missing', 'missing_major', 'duplicate', 'suspect'].includes(state.anomalyCategoryFilter))
+    if (state.anomalyCategoryFilter === 'all' && !state.overviewAllAnomalies)
+      state.anomalyCategoryFilter = 'missing';
+    if (!['all', 'missing', 'missing_major', 'duplicate', 'suspect'].includes(state.anomalyCategoryFilter))
       state.anomalyCategoryFilter = 'missing';
     const cat = state.anomalyCategoryFilter;
     const duplicate = duplicateSubjects(this);
@@ -527,9 +544,9 @@
     if (previousMenu) duplicate.scroll = previousMenu.querySelector('.ga-duplicate-list').scrollTop;
     previousMenu?.remove();
     if (cat !== 'duplicate') closeDuplicateMenu();
-    const forCategory = c => rows.filter(r => r.category === c && (c !== 'duplicate' || !duplicate.excluded.has(r.subject)));
+    const forCategory = c => GroupsView.anomalyCategoryRows.call(this, am, c);
     const studentCount = items => new Set(items.map(r => r.tz)).size;
-    const categoryRows = rows.filter(r => r.category === cat);
+    const categoryRows = cat === 'all' ? rows : rows.filter(r => r.category === cat);
     const subjects = [...new Set(categoryRows.map(r => r.subject))].sort(natural);
     if (cat !== 'duplicate' && state.anomalySubject !== 'all' && !subjects.includes(state.anomalySubject)) state.anomalySubject = 'all';
     const subject = state.anomalySubject;
@@ -539,6 +556,7 @@
     const treated = categories.get(cat);
 
     const explanations = {
+      all: 'כל חריגי השיבוץ הפעילים',
       missing: 'סף שיבוץ כיתתי (30%): חסר במקצוע שבו לפחות 30% מהכיתה משובצים',
       missing_major: 'חניכים ללא קבוצת מגמה',
       duplicate: 'רשומים ב-2 קבוצות ויותר',
@@ -558,8 +576,9 @@
       card('suspect', 'an-peach', 'חשד לשיבוץ שגוי') +
       `<p class="ga-category-note">${E(explanations[cat])}</p>`);
 
-    const filteredRows = categoryRows.filter(r => cat === 'duplicate' ? !duplicate.excluded.has(r.subject) :
-      subject === 'all' || r.subject === subject);
+    const filteredRows = categoryRows.filter(r => cat === 'duplicate'
+      ? subject !== 'all' ? r.subject === subject : !duplicate.excluded.has(r.subject)
+      : subject === 'all' || r.subject === subject);
     const { anomSort: sortCol, anomDir: sortDir } = state.groups;
     const shown = this.sortAnomalyRows(filteredRows, sortCol, sortDir);
     const byTrainee = new Map();
@@ -568,7 +587,8 @@
       byTrainee.get(r.tz).push(r);
     });
     const help = 'כל כרטיס סופר חניכים ייחודיים בקטגוריה; חניך יכול להופיע בכמה קטגוריות, ולכן סכומן עשוי לעלות על סך החניכים. סימון כטופל הוא זמני ולכל קטגוריה בנפרד.';
-    const pickedCount = subjects.filter(s => !duplicate.excluded.has(s)).length;
+    const duplicateSelected = s => subject !== 'all' ? s === subject : !duplicate.excluded.has(s);
+    const pickedCount = subjects.filter(duplicateSelected).length;
     const duplicateLabel = !pickedCount ? 'לא נבחרו מקצועות' : pickedCount === subjects.length ?
       `כל המקצועות (${subjects.length})` : `נבחרו ${pickedCount} מתוך ${subjects.length} מקצועות`;
     if (!subjects.length && cat === 'duplicate') closeDuplicateMenu();
@@ -576,7 +596,7 @@
       <button type="button" class="ga-duplicate-trigger" aria-haspopup="dialog" aria-expanded="${duplicate.open}" aria-controls="ga-duplicate-menu" ${subjects.length ? '' : 'disabled'}>${duplicateLabel}<span aria-hidden="true">⌄</span></button>
       <div id="ga-duplicate-menu" class="ga-duplicate-menu" role="dialog" aria-label="סינון מקצועות בכפילות קבוצה במקצוע" ${duplicate.open ? '' : 'hidden'}>
         <div class="ga-duplicate-actions"><button type="button" data-dup-action="all">בחר הכל</button><button type="button" data-dup-action="none">נקה הכל</button></div>
-        <div class="ga-duplicate-list">${subjects.map(s => `<label class="ga-duplicate-option"><input type="checkbox" data-dup-subject="${E(s)}" ${duplicate.excluded.has(s) ? '' : 'checked'}><span>${E(s)} <small>(${categoryRows.filter(r => r.subject === s).length} חריגים)</small></span></label>`).join('')}</div>
+        <div class="ga-duplicate-list">${subjects.map(s => `<label class="ga-duplicate-option"><input type="checkbox" data-dup-subject="${E(s)}" ${duplicateSelected(s) ? 'checked' : ''}><span>${E(s)} <small>(${categoryRows.filter(r => r.subject === s).length} חריגים)</small></span></label>`).join('')}</div>
       </div></div>` :
       `<select class="inp ga-subject" data-chg="anSubject" aria-label="סינון לפי מקצוע"><option value="all">כל המקצועות</option>${subjects.map(s => `<option value="${E(s)}" ${s === subject ? 'selected' : ''}>${E(s)} (${categoryRows.filter(r => r.subject === s).length} חריגות)</option>`).join('')}</select>`;
     setHtml('groups-mode-extra', `${subjectFilter}
@@ -621,7 +641,7 @@
         <td class="text-right whitespace-nowrap">${items.length} חריגות</td>
         <td class="text-right ga-findings">${details}</td></tr>`;
     };
-    const shownPending = pending.slice(0, 1500);
+    const shownPending = pending;
     const body = shownPending.map(renderRow).join('') +
       (completed.length ? `<tr class="ga-treated-heading"><th scope="rowgroup" colspan="4">הורדו לסוף הרשימה (${completed.length})</th></tr>${completed.map((items, index) => renderRow(items, shownPending.length + index)).join('')}` : '');
     const th = (col, label) => {
@@ -633,7 +653,7 @@
       return `<button type="button" class="underline" data-act="grpAnomSort" data-col="${col}" aria-pressed="${active}" title="מיון לפי הממצא הראשון של החניך">${label}${active ? (sortDir > 0 ? ' ▲' : ' ▼') : ''}</button>`;
     };
     const signals = signalSummary(this.filtered(), am.outside, this.state.sim, state.showRoutineDuplicates);
-    const filteredSummary = `<div class="ga-table-summary">${byTrainee.size} חניכים · ${shown.length} חריגות${pending.length > 1500 ? ' · מוצגים 1500 חניכים לא מסומנים ראשונים וכל המסומנים' : ''}</div>`;
+    const filteredSummary = `<div class="ga-table-summary">${byTrainee.size} חניכים · ${shown.length} חריגות</div>`;
     const dismissed = am.dismissedRows || [];
     const approved = dismissed.length ? `<details class="ga-approved"><summary>חריגים שאושרו כתקין (${dismissed.length})</summary>
       <ul>${dismissed.map(row => `<li><span>${E(row.t.name)} · ${E(Config.classLabel(row.t.classKey))} · ${E(row.subject)} · ${E(row.kindLabel)}</span>
