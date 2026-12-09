@@ -2,7 +2,7 @@
   'use strict';
   const E = Util.esc;
   const headers = ['סוג פער', 'שם מלא', 'ת״ז', 'כיתה במשו״ב', 'כיתה בפועל', 'הערה', 'דווח על ידי'];
-  const state = { cls: '', renderedClass: '', truth: false, wasApproved: false, report: false, busy: false, truthExporting: false, excelExporting: false, error: '', pendingOpen: false, pendingDraft: {}, rosterDraft: {}, savedSignoffs: {}, app: null, sheetUrl: '', sheetSummary: null, truthSheetUrl: '', move: null, nextNameClass: '' };
+  const state = { cls: '', renderedClass: '', truth: false, wasApproved: false, report: false, busy: false, truthExporting: false, excelExporting: false, sharing: false, sharedWithSecretary: false, error: '', pendingOpen: false, pendingDraft: {}, rosterDraft: {}, savedSignoffs: {}, app: null, sheetUrl: '', spreadsheetId: '', sheetSummary: null, truthSheetUrl: '', move: null, nextNameClass: '' };
   const label = cls => {
     const parsed = Util.parseClass('', cls);
     return `${Util.gl(parsed.gradeKey)}${parsed.num}`;
@@ -339,24 +339,34 @@
         return;
       }
       if (action === 'sheets') return perform(async () => {
+        state.sheetUrl = ''; state.spreadsheetId = ''; state.sheetSummary = null; state.sharedWithSecretary = false;
         const { sheets, missing } = secretaryReport(m);
-        state.sheetUrl = ''; state.sheetSummary = null;
-        state.sheetUrl = await CloudSync.exportHomeroomAuditToSheet(sheets);
+        const result = await CloudSync.exportHomeroomAuditToSheet(sheets);
+        state.sheetUrl = result.url; state.spreadsheetId = result.spreadsheetId;
         state.sheetSummary = { classes: sheets.length,
           requests: sheets.reduce((count, sheet) => count + sheet.rows.slice(3).filter(row => row[7]).length, 0) };
         warnMissing(missing);
       }, false);
       if (action === 'send-secretary') {
+        let email;
         try {
-          const email = CloudSync.secretaryEmail();
-          const subject = `עדכון כיתות אם — ${new Date().toLocaleDateString('he-IL')}`;
-          const body = `שלום,\n\nמצורף קישור לדוח עדכון כיתות אם הכולל ${state.sheetSummary.classes} כיתות ו-${state.sheetSummary.requests} בקשות:\n${state.sheetUrl}\n\nתודה!`;
-          const url = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-          window.open(url, '_blank', 'noopener,noreferrer');
+          email = CloudSync.secretaryEmail();
+          if (!email) throw new Error('יש להגדיר את מייל המזכירה במסך הגדרות המערכת לפני השליחה');
         } catch (error) {
-          state.app.toast(error.message || 'פתיחת טיוטת המייל נכשלה', 'error');
+          state.app.toast(error.message || 'קריאת מייל המזכירה נכשלה', 'error');
+          return;
         }
-        return;
+        const { classes, requests } = state.sheetSummary;
+        const classText = classes === 1 ? 'כיתה אחת' : `${classes} כיתות`;
+        const gapText = requests === 1 ? 'ובקשה אחת' : `ו-${requests} בקשות`;
+        const message = `שלום, מצורף דוח עדכון כיתות אם (${new Date().toLocaleDateString('he-IL')}) הכולל ${classText} ${gapText}. תודה!`;
+        state.sharing = true;
+        return perform(async () => {
+          try {
+            await CloudSync.shareSpreadsheetWithSecretary(state.spreadsheetId, email, message);
+            state.sharedWithSecretary = true;
+          } finally { state.sharing = false; }
+        }, false);
       }
       if (action === 'truth-sheets') {
         if (state.busy) return;
@@ -547,15 +557,14 @@
       }).join('')}</div>
       <div class="ha-notice" role="status" aria-live="polite">${E(state.error || m.audit.error ||
         (!CloudSync.configured() ? 'יש להתחבר עם Google כדי לטעון ולאשר מצבת' :
-          !m.audit.ready ? 'טוען אישורי כיתות מהענן…' : !canWrite(m) ? state.busy ? state.truthExporting ? 'מכין גיליון…' : state.excelExporting ? 'מכין קובץ Excel…' : 'שומר בענן…' : 'יש להשלים התחברות וסנכרון כדי לערוך ולאשר' : ''))}
+          !m.audit.ready ? 'טוען אישורי כיתות מהענן…' : !canWrite(m) ? state.busy ? state.sharing ? 'שולח ומשתף…' : state.truthExporting ? 'מכין גיליון…' : state.excelExporting ? 'מכין קובץ Excel…' : 'שומר בענן…' : 'יש להשלים התחברות וסנכרון כדי לערוך ולאשר' : ''))}
         ${m.audit.error && CloudSync.configured() ? '<button type="button" class="ha-btn ha-btn-secondary" data-ha-action="refresh">נסה שוב</button>' : ''}</div>
       <div class="ha-class-panel">${state.report ? `<h3>דוח פערים למזכירה — לעדכון בשחף</h3>
         <p class="ha-muted">פערים פתוחים מול מצבת המשו״ב האחרונה הממתינים לעדכון בשחף.</p>
         <div class="ha-actions"><button type="button" class="ha-btn ha-btn-secondary" data-ha-action="excel" ${canExport ? '' : 'disabled'}>ייצוא Excel</button>
         <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="sheets" ${canExport ? '' : 'disabled'}>ייצוא ל-Google Sheets</button>
         ${state.sheetUrl ? `<a class="ha-btn ha-btn-secondary" href="${E(state.sheetUrl)}" target="_blank" rel="noopener noreferrer">פתח גיליון</a>
-        <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="send-secretary" ${state.busy ? 'disabled' : ''}>שלח למזכירה</button>` : ''}</div>
-        ${state.sheetUrl ? '<p class="ha-muted">הטיוטה אינה משתפת את הגיליון; יש להעניק למזכירה גישה בנפרד.</p>' : ''}
+        <button type="button" class="ha-btn ha-btn-secondary ha-secretary-share" data-ha-action="send-secretary" aria-live="polite" ${state.busy || state.sharedWithSecretary ? 'disabled' : ''}>${state.sharing ? 'שולח ומשתף...' : state.sharedWithSecretary ? 'נשלח ושותף עם המזכירה ✓' : 'שלח למזכירה'}</button>` : ''}</div>
         <div class="ha-table-wrap"><table><thead><tr>${headers.map(h => `<th>${E(h)}</th>`).join('')}</tr></thead>
         <tbody>${m.gaps.map(row => `<tr>${row.map(value => `<td>${E(value)}</td>`).join('')}</tr>`).join('') ||
           '<tr><td colspan="7">אין פערים פתוחים</td></tr>'}</tbody></table></div>` :
@@ -651,7 +660,7 @@
   window.addEventListener('sd:roster-changed', () => { if (state.app) render(state.app); });
   window.addEventListener('sd:cloud-signedout', () => {
     closeMoveMenu();
-    state.pendingDraft = {}; state.rosterDraft = {}; state.pendingOpen = false; state.savedSignoffs = {}; state.nextNameClass = ''; state.sheetUrl = ''; state.sheetSummary = null; state.truthSheetUrl = ''; state.error = '';
+    state.pendingDraft = {}; state.rosterDraft = {}; state.pendingOpen = false; state.savedSignoffs = {}; state.nextNameClass = ''; state.sheetUrl = ''; state.spreadsheetId = ''; state.sheetSummary = null; state.sharedWithSecretary = false; state.truthSheetUrl = ''; state.error = '';
     if (state.app) render(state.app);
   });
   window.HomeroomAuditView = { render, currentSignoffs };

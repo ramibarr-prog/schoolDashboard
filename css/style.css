@@ -10,6 +10,7 @@
 .ha-btn-primary { background: #355747; color: #fff; border-color: #355747; }
 .ha-btn-primary:hover:not(:disabled) { background: #294737; }
 .ha-btn-secondary { background: transparent; }
+.ha-secretary-share { width: 14rem; max-width: 100%; }
 .ha-subnav, .ha-actions, .ha-heading, .ha-progress { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
 .ha-subnav { padding-block: .5rem; }
 .ha-subnav [aria-pressed="true"] { background: #dce9dc; color: #355747; }

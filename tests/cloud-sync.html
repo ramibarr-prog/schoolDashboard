@@ -9,7 +9,7 @@ const fakeStore = new FakeFirebaseStore(), sheets = new FakeSheets();
 const sheetsLocalBackup = new Map(['sd.accommodations.sheet.v1', 'sd.accommodations.cache.v1']
   .map(key => [key, localStorage.getItem(key)]));
 const sheetsTokenBackup = sessionStorage.getItem('sd.google.sheetsToken.v1');
-const gis = { calls: [], requests: [], error: null };
+const gis = { calls: [], requests: [], error: null, returnedScope: null };
 window.google = { accounts: { oauth2: { initTokenClient(options) {
   gis.calls.push(options);
   return { requestAccessToken(request) {
@@ -17,7 +17,7 @@ window.google = { accounts: { oauth2: { initTokenClient(options) {
     Promise.resolve().then(() => {
       if (gis.error) options.error_callback(gis.error);
       else options.callback({ access_token: 'gis-token-' + gis.calls.length, expires_in: 3600,
-        scope: 'https://www.googleapis.com/auth/spreadsheets' });
+        scope: gis.returnedScope ?? options.scope });
     });
   } };
 } } } };
@@ -106,7 +106,7 @@ window.fetch = (url, options) => sheets.fetch(url, options);
       sheets.publicStatus = 403;
       await CloudSync.fetchAccommodations();
       assert(gis.calls.length === 1 && gis.calls[0].hint === 'admin@example.test' &&
-        gis.calls[0].scope === 'https://www.googleapis.com/auth/spreadsheets' &&
+        gis.calls[0].scope === 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file' &&
         gis.requests[0].prompt === '' && gis.requests[0].hint === 'admin@example.test', 'GIS scope, hint or quiet prompt missing');
       assert(sheets.calls.some(call => call.url.includes(encodeURIComponent("'יבוא נתוני משרד החינוך'!A:G"))), 'Wrong private sheet range');
       const cached = JSON.parse(sessionStorage.getItem(CloudSync._sheetsTokenKey));
@@ -156,11 +156,27 @@ window.fetch = (url, options) => sheets.fetch(url, options);
       const tokens = await Promise.all([CloudSync.requestSheetsAccessToken(), CloudSync.requestSheetsAccessToken()]);
       assert(gis.calls.length === previous + 1 && tokens[0] === tokens[1], 'Concurrent requests opened multiple popups');
       const cached = JSON.parse(sessionStorage.getItem(CloudSync._sheetsTokenKey));
+      cached.scope = 'https://www.googleapis.com/auth/spreadsheets';
+      sessionStorage.setItem(CloudSync._sheetsTokenKey, JSON.stringify(cached));
+      CloudSync._sheetsToken = null;
+      await CloudSync.requestSheetsAccessToken();
+      assert(gis.calls.length === previous + 2, 'Legacy Sheets-only token was reused');
+      CloudSync._sheetsToken.scope = 'https://www.googleapis.com/auth/spreadsheets';
+      await CloudSync.requestSheetsAccessToken();
+      assert(gis.calls.length === previous + 3, 'In-memory Sheets-only token was reused');
+      cached.scope = gis.calls[0].scope;
       cached.email = 'other@example.test';
       sessionStorage.setItem(CloudSync._sheetsTokenKey, JSON.stringify(cached));
       CloudSync._sheetsToken = null;
       await CloudSync.requestSheetsAccessToken();
-      assert(gis.calls.length === previous + 2, 'A different account token was reused');
+      assert(gis.calls.length === previous + 4, 'A different account token was reused');
+      CloudSync._forgetSheetsToken();
+      gis.returnedScope = 'https://www.googleapis.com/auth/spreadsheets';
+      try {
+        await rejects(() => CloudSync.requestSheetsAccessToken(), 'לא אושרו');
+        assert(!CloudSync._sheetsToken && !sessionStorage.getItem(CloudSync._sheetsTokenKey),
+          'Partially granted token was cached');
+      } finally { gis.returnedScope = null; }
     });
     await run('Late public permission response cannot start OAuth after the connection changes', async () => {
       const api = Object.assign(Object.create(CloudSync), {

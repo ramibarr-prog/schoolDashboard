@@ -629,6 +629,11 @@ const HomeroomAudit = {
   }
 };
 
+const GOOGLE_SHEETS_SCOPES = [
+  'https://www.googleapis.com/auth/spreadsheets',
+  'https://www.googleapis.com/auth/drive.file'
+];
+
 const CloudSync = {
   _meta: {},
   status: { kind: 'locked', text: '', updatedAt: 0 },
@@ -1401,6 +1406,9 @@ const CloudSync = {
     try { sessionStorage.removeItem(this._sheetsTokenKey); }
     catch (error) { this._sheetsWarning('מחיקת אישור Sheets מהלשונית נכשלה', error); }
   },
+  _hasSheetsScopes(scope) {
+    return typeof scope === 'string' && GOOGLE_SHEETS_SCOPES.every(required => scope.split(/\s+/).includes(required));
+  },
   _restoreSheetsToken(email) {
     try {
       const saved = sessionStorage.getItem(this._sheetsTokenKey);
@@ -1408,7 +1416,7 @@ const CloudSync = {
       const token = JSON.parse(saved);
       if (token && token.email === email && token.clientId === Config.GOOGLE_CLIENT_ID &&
           typeof token.access_token === 'string' && token.access_token &&
-          Number.isFinite(token.expiresAt) && token.expiresAt > Date.now())
+          Number.isFinite(token.expiresAt) && token.expiresAt > Date.now() && this._hasSheetsScopes(token.scope))
         this._sheetsToken = token;
       else this._forgetSheetsToken();
     } catch (error) {
@@ -1435,8 +1443,10 @@ const CloudSync = {
     if (!this.configured()) throw new Error('יש להתחבר עם Google כדי להשתמש בגיליונות');
     if (!this._sheetsToken) this._restoreSheetsToken(identity.email);
     if (this._sheetsToken && this._sheetsToken.email === identity.email &&
-        this._sheetsToken.clientId === Config.GOOGLE_CLIENT_ID && this._sheetsToken.expiresAt > Date.now())
+        this._sheetsToken.clientId === Config.GOOGLE_CLIENT_ID && this._sheetsToken.expiresAt > Date.now() &&
+        this._hasSheetsScopes(this._sheetsToken.scope))
       return this._sheetsToken.access_token;
+    if (this._sheetsToken) this._forgetSheetsToken();
     if (this._sheetsTokenPending) return this._sheetsTokenPending;
     const operation = (async () => {
       await this._sheetsIdentityReady();
@@ -1445,17 +1455,18 @@ const CloudSync = {
       const result = await new Promise((resolve, reject) => {
         const client = window.google.accounts.oauth2.initTokenClient({
           client_id: Config.GOOGLE_CLIENT_ID,
-          scope: 'https://www.googleapis.com/auth/spreadsheets',
+          scope: GOOGLE_SHEETS_SCOPES.join(' '),
           hint: identity.email,
           prompt: '',
           callback: response => {
             if (!response || typeof response !== 'object') reject(new Error('לא התקבל אישור גישה תקין ל-Google Sheets'));
-            else if (response.error) reject(new Error(response.error_description || response.error));
+            else if (response.error) reject(new Error(response.error === 'access_denied' ?
+              'הרשאת Google לגיליונות ולשיתוף לא אושרה.' : response.error_description || response.error));
             else resolve(response);
           },
           error_callback: error => {
             const failure = new Error(error.type === 'popup_closed' ?
-              'חלון האישור של Google נסגר. יש לאשר גישה לגיליונות כדי להמשיך.' :
+              'חלון האישור של Google נסגר. יש לאשר גישה לגיליונות ולשיתוף כדי להמשיך.' :
               `פתיחת אישור Google Sheets נכשלה (${error.type || 'unknown'})`);
             if (error.type === 'popup_closed') failure.code = 'popup_closed';
             reject(failure);
@@ -1468,10 +1479,10 @@ const CloudSync = {
       const lifetime = Number(result.expires_in);
       if (typeof result.access_token !== 'string' || !result.access_token || !Number.isFinite(lifetime) || lifetime <= 60)
         throw new Error('לא התקבל אישור גישה תקין ל-Google Sheets');
-      if (typeof result.scope !== 'string' || !result.scope.split(/\s+/).includes('https://www.googleapis.com/auth/spreadsheets'))
-        throw new Error('הרשאת Google Sheets לא אושרה');
+      if (!this._hasSheetsScopes(result.scope))
+        throw new Error('הרשאות Google Sheets ושיתוף הקבצים לא אושרו');
       this._sheetsToken = { access_token: result.access_token, email: identity.email,
-        clientId: Config.GOOGLE_CLIENT_ID, expiresAt: Date.now() + (lifetime - 60) * 1000 };
+        clientId: Config.GOOGLE_CLIENT_ID, scope: result.scope, expiresAt: Date.now() + (lifetime - 60) * 1000 };
       try { sessionStorage.setItem(this._sheetsTokenKey, JSON.stringify(this._sheetsToken)); }
       catch (error) { this._sheetsWarning('שמירת אישור Sheets ללשונית נכשלה; האישור זמין עד הרענון בלבד', error); }
       return result.access_token;
@@ -1480,7 +1491,7 @@ const CloudSync = {
     try { return await operation; }
     finally { if (this._sheetsTokenPending === operation) this._sheetsTokenPending = null; }
   },
-  async _sheetsRequest(url, options = {}) {
+  async _sheetsRequest(url, options = {}, service = 'sheets') {
     const identity = this.identity(), revision = this._settingsRevision;
     for (let attempt = 0; attempt < 2; attempt++) {
       if (identity !== this.identity() || revision !== this._settingsRevision || this._wiping)
@@ -1488,7 +1499,12 @@ const CloudSync = {
       const token = await this.requestSheetsAccessToken();
       if (identity !== this.identity() || revision !== this._settingsRevision || this._wiping)
         throw new Error('החיבור השתנה במהלך הבקשה לגיליון');
-      const response = await fetch(url, { ...options, headers: { ...options.headers, Authorization: `Bearer ${token}` } });
+      let response;
+      try { response = await fetch(url, { ...options, headers: { ...options.headers, Authorization: `Bearer ${token}` } }); }
+      catch (error) {
+        if (service === 'drive') throw new Error('לא ניתן להתחבר לשירות Google Drive. יש לבדוק את החיבור ולנסות שוב.');
+        throw error;
+      }
       if ((response.status === 401 || response.status === 403) && this._sheetsToken && this._sheetsToken.access_token === token)
         this._forgetSheetsToken();
       if (identity !== this.identity() || revision !== this._settingsRevision || this._wiping)
@@ -1496,8 +1512,12 @@ const CloudSync = {
       if (response.status === 401 && attempt === 0) {
         continue;
       }
-      if (response.status === 403) throw new Error('אין הרשאת גישה לגיליון Google. יש לוודא שהגיליון משותף עם החשבון המחובר ושהרשאת Sheets אושרה.');
-      if (!response.ok) throw new Error(`הבקשה ל-Google Sheets נכשלה (${response.status})`);
+      if (response.status === 403) throw new Error(service === 'drive' ?
+        'שיתוף הגיליון נדחה. יש לוודא ש-Drive API מופעל בפרויקט Google ושיש הרשאה לשתף את הגיליון.' :
+        'אין הרשאת גישה לגיליון Google. יש לוודא שהגיליון משותף עם החשבון המחובר ושהרשאת Sheets אושרה.');
+      if (!response.ok) throw new Error(service === 'drive' ?
+        `שיתוף הגיליון נכשל (${response.status}). יש לבדוק את כתובת המזכירה ואת הרשאות השיתוף.` :
+        `הבקשה ל-Google Sheets נכשלה (${response.status})`);
       return response.json();
     }
     throw new Error('אישור הגישה ל-Google Sheets פג. יש לנסות שוב.');
@@ -1879,7 +1899,19 @@ const CloudSync = {
     });
     if (!created.spreadsheetId || !/^https:\/\/docs\.google\.com\/spreadsheets\/d\//.test(created.spreadsheetUrl || ''))
       throw new Error('תשובת יצירת הגיליון אינה תקינה');
-    return created.spreadsheetUrl;
+    return { spreadsheetId: created.spreadsheetId, url: created.spreadsheetUrl };
+  },
+  async shareSpreadsheetWithSecretary(spreadsheetId, email, message) {
+    if (typeof spreadsheetId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(spreadsheetId))
+      throw new Error('מזהה הגיליון אינו תקין');
+    const address = this._normalizeSecretaryEmail(email);
+    if (!address) throw new Error('יש להגדיר את מייל המזכירה בהגדרות המערכת לפני השיתוף');
+    if (typeof message !== 'string' || !message.trim()) throw new Error('הודעת השיתוף אינה תקינה');
+    const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(spreadsheetId)}/permissions?sendNotificationEmail=true&emailMessage=${encodeURIComponent(message)}`;
+    return this._sheetsRequest(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'user', role: 'writer', emailAddress: address })
+    }, 'drive');
   },
   async recordSyncLog(action, status) {
     if (!this.configured()) throw new Error('יש להתחבר כדי לרשום ביומן הסנכרון');
