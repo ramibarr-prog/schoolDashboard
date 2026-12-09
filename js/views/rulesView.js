@@ -1505,6 +1505,13 @@
       <button type="button" class="btn btn-primary btn-sm" data-act="cloudAccommodationsSave">שמירת גיליון</button>
       <p id="cloudAccommodationsStatus" class="text-xs text-slate-500" role="status">טוען הגדרה...</p>
     </section><section class="card p-4 space-y-3">
+      <h3 class="font-semibold">מייל המזכירה</h3>
+      <label class="flex flex-col gap-1" for="cloudSecretaryEmail">מייל המזכירה
+        <input id="cloudSecretaryEmail" class="inp" type="email" dir="ltr" autocomplete="off" disabled></label>
+      <p class="text-xs text-slate-500">הכתובת משמשת להכנת טיוטת מייל בלבד. אפשר להשאיר ריק.</p>
+      <button type="button" class="btn btn-primary btn-sm" data-act="cloudSecretarySave">שמירת מייל</button>
+      <p id="cloudSecretaryStatus" class="text-xs text-slate-500" role="status">טוען הגדרה...</p>
+    </section><section class="card p-4 space-y-3">
       <h3 class="font-semibold">ניהול הרשאות צוות</h3>
       <p class="text-xs text-slate-500">מנהלים יכולים להוסיף ולהסיר משתמשים ולשנות הרשאות מנהל. הסרה חוסמת גישה עתידית לענן, אך אינה מוחקת נתונים שכבר נשמרו במכשיר המשתמש.</p>
       <div id="cloudTeamContent"><button type="button" class="btn btn-ghost btn-sm" data-act="cloudTeamLoad">הצגת רשימת הצוות</button></div>
@@ -1521,8 +1528,28 @@
     }).catch(error => {
       if (input === $('cloudAccommodationsSheet')) setText('cloudAccommodationsStatus', `טעינת ההגדרה נכשלה: ${error.message}`);
     });
+    const secretaryInput = $('cloudSecretaryEmail');
+    if (secretaryInput) cloud.getSecretaryEmail().then(email => {
+      if (secretaryInput === $('cloudSecretaryEmail') && identity === cloud.identity()) {
+        secretaryInput.value = email;
+        secretaryInput.disabled = false;
+        setText('cloudSecretaryStatus', '');
+      }
+    }).catch(error => {
+      if (secretaryInput === $('cloudSecretaryEmail')) setText('cloudSecretaryStatus', `טעינת ההגדרה נכשלה: ${error.message}`);
+    });
   },
 
+  async cloudSecretarySave() {
+    const input = $('cloudSecretaryEmail'), cloud = this.cloudService();
+    if (!input || input.disabled) return;
+    try {
+      input.disabled = true;
+      input.value = await cloud.setSecretaryEmail(input.value);
+      setText('cloudSecretaryStatus', 'ההגדרה נשמרה');
+    } catch (error) { setText('cloudSecretaryStatus', `שמירת ההגדרה נכשלה: ${error.message}`); }
+    finally { input.disabled = false; }
+  },
   async cloudAccommodationsSave() {
     const input = $('cloudAccommodationsSheet'), cloud = this.cloudService();
     const tab = $('cloudAccommodationsTab');

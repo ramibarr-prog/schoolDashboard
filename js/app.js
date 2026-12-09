@@ -1873,6 +1873,7 @@ const App = {
     cloudTeamRemove(...args) { return RulesView.cloudTeamRemove.apply(this, args); },
     cloudTeamRole(...args) { return RulesView.cloudTeamRole.apply(this, args); },
     cloudAccommodationsSave(...args) { return RulesView.cloudAccommodationsSave.apply(this, args); },
+    cloudSecretarySave(...args) { return RulesView.cloudSecretarySave.apply(this, args); },
     accomSearchPick(el) { AccommodationsView.selectTrainee.call(this, el.dataset.tz); },
     accomSearchClear() {
       Object.assign(this.state.accommodations, { query: '', selectedTz: '', active: -1, open: false });

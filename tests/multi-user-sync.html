@@ -25,6 +25,8 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
 <script src="../js/tracking.js"></script>
 <script src="../js/storage.js"></script>
 <script src="../js/reconciliation.js"></script>
+<script src="../js/ui.js"></script>
+<script src="../js/views/rulesView.js"></script>
 <script src="../js/views/homeroomAuditView.js"></script>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script src="https://unpkg.com/exceljs@4.4.0/dist/exceljs.min.js"></script>
@@ -62,6 +64,53 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
   const run = async (label, fn) => { await fn(); passed.push(label); };
   try {
     await Config.ready;
+    await run('Secretary email is stored only in Firestore and can be cleared', async () => {
+      const saved = Object.fromEntries(['_firebase', '_identity', '_isAdmin', '_secretaryEmail', '_authGeneration',
+        '_accommodationsSheet', '_accommodationsSheetUnsubscribe'].map(key => [key, CloudSync[key]]));
+      const store = new FakeFirebaseStore(), adapter = store.adapter();
+      const host = document.createElement('div'); host.id = 'cloudTeam'; document.body.appendChild(host);
+      try {
+        store.docs.set('config/rules', { state: '{"app":"schoolDashboard"}', accommodationsSheetId: 'existing' });
+        CloudSync._firebase = adapter;
+        CloudSync._identity = { email: 'admin@example.test' };
+        CloudSync._isAdmin = true;
+        CloudSync._authGeneration = 42;
+        CloudSync._watchAccommodationsSheet(42);
+        await Promise.resolve();
+        assert(await CloudSync.getSecretaryEmail() === '', 'Missing email did not load as empty');
+        const app = { cloudService: () => CloudSync };
+        RulesView.renderCloudTeam.call(app);
+        for (let i = 0; i < 6; i++) await Promise.resolve();
+        const input = document.getElementById('cloudSecretaryEmail');
+        assert(input && !input.disabled && input.value === '', 'Email setting was not loaded into the admin form');
+        input.value = '  secretary@example.test  ';
+        await RulesView.cloudSecretarySave.call(app);
+        const doc = store.docs.get('config/rules');
+        assert(doc.secretaryEmail === 'secretary@example.test' && doc.accommodationsSheetId === 'existing' &&
+          doc.state === '{"app":"schoolDashboard"}' && input.value === 'secretary@example.test',
+          'Saving email from the form damaged existing cloud settings');
+        const other = await store.adapter('teacher@example.test').db.collection('config').doc('rules').get();
+        assert(other.data().secretaryEmail === 'secretary@example.test', 'Another staff user cannot read the setting');
+        input.value = 'bad-address';
+        await RulesView.cloudSecretarySave.call(app);
+        assert(document.getElementById('cloudSecretaryStatus').textContent.includes('אינו תקין') &&
+          store.docs.get('config/rules').secretaryEmail === 'secretary@example.test',
+          'Invalid address was saved');
+        await store.adapter('teacher@example.test').db.collection('config').doc('rules').set({ secretaryEmail: '' }, { merge: true });
+        await Promise.resolve();
+        assert(CloudSync.secretaryEmail() === '', 'Cloud listener did not propagate a changed address');
+        input.value = '';
+        await RulesView.cloudSecretarySave.call(app);
+        assert(await CloudSync.getSecretaryEmail() === '' && store.docs.get('config/rules').secretaryEmail === '',
+          'Clearing the address failed');
+        assert(![...testStorage.values()].some(value => String(value).includes('secretary@example.test')),
+          'Secretary email was persisted in localStorage');
+      } finally {
+        CloudSync._accommodationsSheetUnsubscribe?.();
+        host.remove();
+        Object.assign(CloudSync, saved);
+      }
+    });
     await run('Reconciliation follows Firestore state and dismissal stays local to its timestamp', async () => {
       const store = new FakeFirebaseStore(), a = new FirebaseTransport(store.adapter()),
         b = new FirebaseTransport(store.adapter('teacher@example.test'));
@@ -666,9 +715,9 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
       }
     });
     await run('Secretary Excel exports open class requests as a real RTL workbook', async () => {
-      const savedCloud = Object.fromEntries(['homeroomAudit', '_ready', '_engine', 'configured', '_sheetsRequest'].map(key => [key, CloudSync[key]]));
+      const savedCloud = Object.fromEntries(['homeroomAudit', '_ready', '_engine', 'configured', '_sheetsRequest', '_secretaryEmail'].map(key => [key, CloudSync[key]]));
       const savedRoster = Config.getRosterEntry, createUrl = URL.createObjectURL, anchorClick = HTMLAnchorElement.prototype.click,
-        savedExcelJS = window.ExcelJS;
+        savedExcelJS = window.ExcelJS, savedOpen = window.open;
       const root = document.createElement('div'); root.id = 'homeroom-audit-root'; document.body.appendChild(root);
       const rows = [
         { tz: '000000001', firstName: 'אביב', lastName: 'אלף', homeroom: 'י1', className: 'לוטרה' },
@@ -767,7 +816,31 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
             if (r === 2) assert(cell.userEnteredFormat.textFormat.bold, 'Sheets header bold missing');
           }));
         });
+        let opened;
+        window.open = (...args) => { opened = args; };
+        CloudSync._secretaryEmail = null;
+        root.querySelector('[data-ha-action="send-secretary"]').click();
+        assert(!opened && toasts.some(item => item.kind === 'error' && item.message.includes('טרם נטען')),
+          'Unavailable email setting silently opened a draft');
+        CloudSync.homeroomAudit.signoffs = {};
+        for (const email of ['', 'secretary@example.test']) {
+          CloudSync._secretaryEmail = email;
+          root.querySelector('[data-ha-action="send-secretary"]').click();
+          const url = new URL(opened[0]);
+          assert(url.origin === 'https://mail.google.com' && url.pathname === '/mail/' &&
+            url.searchParams.get('view') === 'cm' && url.searchParams.get('fs') === '1' &&
+            url.searchParams.get('to') === email &&
+            url.searchParams.get('su') === `עדכון כיתות אם — ${new Date().toLocaleDateString('he-IL')}` &&
+            url.searchParams.get('body').includes('3 כיתות ו-8 בקשות') &&
+            url.searchParams.get('body').includes('https://docs.google.com/spreadsheets/d/test/edit') &&
+            opened[1] === '_blank' && opened[2] === 'noopener,noreferrer',
+            'Gmail draft did not preserve the exported counts, link or recipient');
+        }
         CloudSync._sheetsRequest = async () => { throw new Error('Sheets failed'); };
+        CloudSync.homeroomAudit.signoffs = { 'י1': { decisions: {
+          '000000001': { action: 'transfer', targetClass: 'י2' }
+        } } };
+        HomeroomAuditView.render(app);
         root.querySelector('[data-ha-action="sheets"]').click();
         for (let i = 0; i < 10; i++) await Promise.resolve();
         assert(!root.querySelector('a[href^="https://docs.google.com/spreadsheets/"]') &&
@@ -779,7 +852,7 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         assert(toasts.some(item => item.kind === 'error' && item.message.includes('ספריית ייצוא Excel אינה זמינה')),
           'Missing Excel library was not reported');
       } finally {
-        window.ExcelJS = savedExcelJS; URL.createObjectURL = createUrl;
+        window.ExcelJS = savedExcelJS; window.open = savedOpen; URL.createObjectURL = createUrl;
         HTMLAnchorElement.prototype.click = anchorClick; Config.getRosterEntry = savedRoster;
         Object.assign(CloudSync, savedCloud);
         window.dispatchEvent(new Event('sd:cloud-signedout')); root.remove();

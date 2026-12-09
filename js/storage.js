@@ -666,6 +666,7 @@ const CloudSync = {
   _sheetsTokenKey: 'sd.google.sheetsToken.v1',
   _accommodationsSheet: null,
   _accommodationsSheetUnsubscribe: null,
+  _secretaryEmail: null,
   homeroomAudit: { signoffs: {}, snapshotId: '', ready: false, error: '' },
   _auditUnsubscribes: [],
   _teamNames: {},
@@ -1284,6 +1285,7 @@ const CloudSync = {
     this._sheetsTokenPending = null;
     if (this._accommodationsSheetUnsubscribe) { this._accommodationsSheetUnsubscribe(); this._accommodationsSheetUnsubscribe = null; }
     this._accommodationsSheet = null;
+    this._secretaryEmail = null;
     if (this._authUnsubscribe) { this._authUnsubscribe(); this._authUnsubscribe = null; }
     this._stopHomeroomAudit();
     this._teamNames = {};
@@ -1350,6 +1352,7 @@ const CloudSync = {
     this._forgetSheetsToken();
     this._sheetsTokenPending = null;
     if (this._accommodationsSheetUnsubscribe) { this._accommodationsSheetUnsubscribe(); this._accommodationsSheetUnsubscribe = null; }
+    this._secretaryEmail = null;
     if (this._authUnsubscribe) { this._authUnsubscribe(); this._authUnsubscribe = null; }
     this._stopHomeroomAudit();
     this._teamNames = {};
@@ -1532,11 +1535,58 @@ const CloudSync = {
       { includeMetadataChanges: true }, snapshot => {
         if (generation !== this._authGeneration || this._wiping || snapshot.metadata?.fromCache) return;
         const data = snapshot.exists ? snapshot.data() : {};
+        if (!snapshot.metadata?.hasPendingWrites) {
+          try { this._secretaryEmail = this._normalizeSecretaryEmail(data.secretaryEmail === undefined ? '' : data.secretaryEmail); }
+          catch (error) {
+            this._secretaryEmail = null;
+            this._sheetsWarning('קריאת מייל המזכירה נכשלה', error);
+          }
+        }
         let settings;
         try { settings = this._normalizeAccommodationsSheet(data.accommodationsSheetId ?? '', data.accommodationsSheetName); }
         catch (error) { this._sheetsWarning('קריאת הגדרת גיליון ההתאמות נכשלה', error); return; }
         this._applyAccommodationsSheet(settings);
-      }, error => this._sheetsWarning('סנכרון הגדרת גיליון ההתאמות נכשל; נשמר הגיבוי המקומי', error));
+      }, error => {
+        this._secretaryEmail = null;
+        this._sheetsWarning('סנכרון הגדרות הענן נכשל', error);
+      });
+  },
+  _normalizeSecretaryEmail(value) {
+    if (typeof value !== 'string') throw new Error('מייל המזכירה אינו תקין');
+    const email = value.trim();
+    if (email.length > 254 || (email && !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email)))
+      throw new Error('מייל המזכירה אינו תקין');
+    return email;
+  },
+  secretaryEmail() {
+    if (this._secretaryEmail === null) throw new Error('מייל המזכירה טרם נטען מהענן; יש לבדוק את החיבור ולנסות שוב');
+    return this._secretaryEmail;
+  },
+  async getSecretaryEmail() {
+    if (!this.configured()) throw new Error('יש להתחבר כדי לקרוא את מייל המזכירה');
+    const identity = this.identity(), revision = this._settingsRevision;
+    let doc;
+    try { doc = await this._firebase.db.collection('config').doc('rules').get({ source: 'server' }); }
+    catch (error) {
+      if (identity === this.identity() && revision === this._settingsRevision) this._secretaryEmail = null;
+      throw error;
+    }
+    if (identity !== this.identity() || revision !== this._settingsRevision || this._wiping)
+      throw new Error('החיבור השתנה במהלך קריאת מייל המזכירה');
+    const value = doc.exists ? doc.data().secretaryEmail : undefined;
+    try { this._secretaryEmail = this._normalizeSecretaryEmail(value === undefined ? '' : value); }
+    catch (error) { this._secretaryEmail = null; throw error; }
+    return this._secretaryEmail;
+  },
+  async setSecretaryEmail(value) {
+    if (!this.isAdmin()) throw new Error('הגדרת מייל המזכירה זמינה למנהלים בלבד');
+    const email = this._normalizeSecretaryEmail(value);
+    const identity = this.identity(), revision = this._settingsRevision;
+    await this._firebase.db.collection('config').doc('rules').set({ secretaryEmail: email }, { merge: true });
+    if (identity !== this.identity() || revision !== this._settingsRevision || this._wiping)
+      throw new Error('החיבור השתנה במהלך שמירת מייל המזכירה');
+    this._secretaryEmail = email;
+    return email;
   },
   async getAccommodationsSheetSettings() {
     const identity = this.identity(), revision = this._settingsRevision;

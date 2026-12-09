@@ -2,7 +2,7 @@
   'use strict';
   const E = Util.esc;
   const headers = ['סוג פער', 'שם מלא', 'ת״ז', 'כיתה במשו״ב', 'כיתה בפועל', 'הערה', 'דווח על ידי'];
-  const state = { cls: '', renderedClass: '', truth: false, wasApproved: false, report: false, busy: false, truthExporting: false, excelExporting: false, error: '', pendingOpen: false, pendingDraft: {}, rosterDraft: {}, savedSignoffs: {}, app: null, sheetUrl: '', truthSheetUrl: '', move: null, nextNameClass: '' };
+  const state = { cls: '', renderedClass: '', truth: false, wasApproved: false, report: false, busy: false, truthExporting: false, excelExporting: false, error: '', pendingOpen: false, pendingDraft: {}, rosterDraft: {}, savedSignoffs: {}, app: null, sheetUrl: '', sheetSummary: null, truthSheetUrl: '', move: null, nextNameClass: '' };
   const label = cls => {
     const parsed = Util.parseClass('', cls);
     return `${Util.gl(parsed.gradeKey)}${parsed.num}`;
@@ -340,10 +340,24 @@
       }
       if (action === 'sheets') return perform(async () => {
         const { sheets, missing } = secretaryReport(m);
-        state.sheetUrl = '';
+        state.sheetUrl = ''; state.sheetSummary = null;
         state.sheetUrl = await CloudSync.exportHomeroomAuditToSheet(sheets);
+        state.sheetSummary = { classes: sheets.length,
+          requests: sheets.reduce((count, sheet) => count + sheet.rows.slice(3).filter(row => row[7]).length, 0) };
         warnMissing(missing);
       }, false);
+      if (action === 'send-secretary') {
+        try {
+          const email = CloudSync.secretaryEmail();
+          const subject = `עדכון כיתות אם — ${new Date().toLocaleDateString('he-IL')}`;
+          const body = `שלום,\n\nמצורף קישור לדוח עדכון כיתות אם הכולל ${state.sheetSummary.classes} כיתות ו-${state.sheetSummary.requests} בקשות:\n${state.sheetUrl}\n\nתודה!`;
+          const url = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+          window.open(url, '_blank', 'noopener,noreferrer');
+        } catch (error) {
+          state.app.toast(error.message || 'פתיחת טיוטת המייל נכשלה', 'error');
+        }
+        return;
+      }
       if (action === 'truth-sheets') {
         if (state.busy) return;
         state.busy = true; state.truthExporting = true; state.error = ''; state.truthSheetUrl = '';
@@ -539,7 +553,9 @@
         <p class="ha-muted">פערים פתוחים מול מצבת המשו״ב האחרונה הממתינים לעדכון בשחף.</p>
         <div class="ha-actions"><button type="button" class="ha-btn ha-btn-secondary" data-ha-action="excel" ${canExport ? '' : 'disabled'}>ייצוא Excel</button>
         <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="sheets" ${canExport ? '' : 'disabled'}>ייצוא ל-Google Sheets</button>
-        ${state.sheetUrl ? `<a class="ha-btn ha-btn-secondary" href="${E(state.sheetUrl)}" target="_blank" rel="noopener noreferrer">פתח גיליון</a>` : ''}</div>
+        ${state.sheetUrl ? `<a class="ha-btn ha-btn-secondary" href="${E(state.sheetUrl)}" target="_blank" rel="noopener noreferrer">פתח גיליון</a>
+        <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="send-secretary" ${state.busy ? 'disabled' : ''}>שלח למזכירה</button>` : ''}</div>
+        ${state.sheetUrl ? '<p class="ha-muted">הטיוטה אינה משתפת את הגיליון; יש להעניק למזכירה גישה בנפרד.</p>' : ''}
         <div class="ha-table-wrap"><table><thead><tr>${headers.map(h => `<th>${E(h)}</th>`).join('')}</tr></thead>
         <tbody>${m.gaps.map(row => `<tr>${row.map(value => `<td>${E(value)}</td>`).join('')}</tr>`).join('') ||
           '<tr><td colspan="7">אין פערים פתוחים</td></tr>'}</tbody></table></div>` :
@@ -635,7 +651,7 @@
   window.addEventListener('sd:roster-changed', () => { if (state.app) render(state.app); });
   window.addEventListener('sd:cloud-signedout', () => {
     closeMoveMenu();
-    state.pendingDraft = {}; state.rosterDraft = {}; state.pendingOpen = false; state.savedSignoffs = {}; state.nextNameClass = ''; state.sheetUrl = ''; state.truthSheetUrl = ''; state.error = '';
+    state.pendingDraft = {}; state.rosterDraft = {}; state.pendingOpen = false; state.savedSignoffs = {}; state.nextNameClass = ''; state.sheetUrl = ''; state.sheetSummary = null; state.truthSheetUrl = ''; state.error = '';
     if (state.app) render(state.app);
   });
   window.HomeroomAuditView = { render, currentSignoffs };
