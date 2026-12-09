@@ -274,10 +274,26 @@
       const action = el.dataset.haAction, m = model();
       if (action === 'wizard-backdrop' && event.target !== el) return;
       if (action === 'copy-portal') return copyText(homeroomUrl(), 'הקישור למחנכים הועתק ללוח');
+      if (action === 'qr-portal') {
+        return window.QrShare?.openModal({
+          title: 'שיתוף בוואטסאפ — אישור כיתות אם',
+          message: 'אשמח לעדכון ואישור רשימת הכיתה:',
+          url: homeroomUrl()
+        });
+      }
       if (action === 'copy-class') {
         event.stopPropagation();
         const cls = el.dataset.cls || state.cls;
         return copyText(homeroomUrl(cls), `הקישור לכיתה ${label(cls)} הועתק ללוח`);
+      }
+      if (action === 'qr-class') {
+        event.stopPropagation();
+        const cls = el.dataset.cls || state.cls;
+        return window.QrShare?.openModal({
+          title: `שיתוף בוואטסאפ — כיתה ${fullLabel(cls)}`,
+          message: `אשמח לאישור רשימת כיתה ${fullLabel(cls)}:`,
+          url: homeroomUrl(cls)
+        });
       }
       if (action === 'copy-names') {
         const names = m.rows.filter(r => r.homeroom === state.cls)
@@ -519,7 +535,11 @@
         <div class="hm-top-actions">
           <button type="button" class="ha-btn ${m.gaps.length ? 'ha-btn-primary' : 'ha-btn-secondary'} ha-secretary-share" data-ha-action="send-secretary" aria-live="polite"
             ${(!canExport && !canRetryPrevious) || sentCurrent ? 'disabled' : ''}>${state.sharing ? 'מכין ושולח למזכירה...' : sentCurrent ? 'נשלח למזכירה ✓' : canRetryPrevious ? 'נסה לשתף שוב' : 'שלח עדכון למזכירה'}</button>
-          <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="copy-portal">העתק קישור למחנכים</button>
+          <div class="sd-share-pill" role="group" aria-label="שיתוף קישור למחנכים">
+            <button type="button" data-ha-action="copy-portal"><span aria-hidden="true">🔗</span> העתק קישור</button>
+            <span class="sd-share-pill-sep" aria-hidden="true"></span>
+            <button type="button" data-ha-action="qr-portal"><span aria-hidden="true">⊞</span> QR לוואטסאפ</button>
+          </div>
           <button type="button" class="ha-btn hm-quiet-btn" data-ha-action="wizard-open" ${disabled}>+ דיווח ידני</button>
         </div>
       </header>
@@ -574,7 +594,11 @@
                 <p class="ha-muted">${selected.length} חניכים במצבת · ${approved ? `מאושרת${rosterChange && !changed ? ' · תואמת למצבת' : ''}` : 'ממתינה לאישור מחנך'}</p>
               </div>
               <div class="hm-detail-actions">
-                <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="copy-class" data-cls="${E(state.cls)}">קישור לכיתה</button>
+                <div class="sd-share-pill sd-share-pill-compact" role="group" aria-label="שיתוף קישור לכיתה">
+                  <button type="button" data-ha-action="copy-class" data-cls="${E(state.cls)}"><span aria-hidden="true">🔗</span> העתק קישור לכיתה</button>
+                  <span class="sd-share-pill-sep" aria-hidden="true"></span>
+                  <button type="button" data-ha-action="qr-class" data-cls="${E(state.cls)}"><span aria-hidden="true">⊞</span> QR לוואטסאפ</button>
+                </div>
                 <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="copy-names">העתק רשימת שמות</button>
                 <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="truth-sheets" ${canExportTruth ? '' : 'disabled'}>${state.truthExporting ? 'מכין גיליון...' : 'ייצא לגיליון'}</button>
                 ${approved ? `<button type="button" class="ha-btn hm-quiet-btn hm-reopen-btn" data-ha-action="unapprove" ${disabled}>פתיחה מחדש לבדיקה</button>` : ''}

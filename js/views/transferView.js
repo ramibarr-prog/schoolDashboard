@@ -144,7 +144,14 @@ const TransferView = (() => {
     if (mobile) root.innerHTML = wizard();
     else {
       if (!root.querySelector('[data-transfer-tracking]')) root.innerHTML = `<div class="transfer-desktop" dir="rtl">
-        <h1>מעברי קבוצות</h1><div class="transfer-actions">${button('copy', 'העתק קישור למורים')}${button('new', 'דיווח מעבר חדש', true)}</div>
+        <h1>מעברי קבוצות</h1><div class="transfer-actions">
+          <div class="sd-share-pill" role="group" aria-label="שיתוף קישור למורים">
+            <button type="button" data-transfer="copy"><span aria-hidden="true">🔗</span> העתק קישור</button>
+            <span class="sd-share-pill-sep" aria-hidden="true"></span>
+            <button type="button" data-transfer="qr"><span aria-hidden="true">⊞</span> QR לוואטסאפ</button>
+          </div>
+          ${button('new', 'דיווח מעבר חדש', true)}
+        </div>
         <div data-transfer-wizard></div><div data-transfer-tracking></div></div>`;
       root.querySelector('[data-transfer-wizard]').innerHTML = state.wizard ? wizard() : '';
       renderTracking();
@@ -245,6 +252,14 @@ const TransferView = (() => {
       const url = new URL(location.href); url.search = '?mode=transfer'; url.hash = '';
       await navigator.clipboard.writeText(url.href);
       state.message = 'הקישור למורים הועתק';
+    } else if (name === 'qr') {
+      const url = new URL(location.href); url.search = '?mode=transfer'; url.hash = '';
+      window.QrShare?.openModal({
+        title: 'שיתוף בוואטסאפ — מעברי קבוצות',
+        message: 'קישור לדיווח על מעבר קבוצת לימוד:',
+        url: url.href
+      });
+      return;
     } else if (name === 'send') {
       state.busy = true; render();
       try {
