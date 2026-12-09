@@ -27,6 +27,7 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
 <script src="../js/reconciliation.js"></script>
 <script src="../js/views/homeroomAuditView.js"></script>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script src="https://unpkg.com/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <script>
 (async () => {
   const output = document.getElementById('results'), passed = [];
@@ -598,28 +599,25 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           [...row.querySelectorAll('td')].map(cell => cell.textContent));
         assert(screenRows.length === 3 && screenRows.every(row => row.length === 7) &&
           root.querySelector('thead').textContent.includes('ת״ז'), 'Secretary report lost its ID column or pending students');
-        let sheetRows, excelBook, csvBlob;
-        CloudSync.exportHomeroomAuditToSheet = async (headers, rows) => {
-          sheetRows = clone(rows); return 'https://docs.google.com/spreadsheets/d/test/edit';
+        let sheetReport, excelBlob, resolveDownload;
+        const downloaded = new Promise(resolve => { resolveDownload = resolve; });
+        CloudSync.exportHomeroomAuditToSheet = async sheets => {
+          sheetReport = clone(sheets); return 'https://docs.google.com/spreadsheets/d/test/edit';
         };
-        const xlsxWriteFile = XLSX.writeFile;
-        XLSX.writeFile = workbook => { excelBook = workbook; };
-        URL.createObjectURL = blob => { csvBlob = blob; return createUrl.call(URL, blob); };
-        HTMLAnchorElement.prototype.click = function () {};
+        URL.createObjectURL = blob => { excelBlob = blob; return createUrl.call(URL, blob); };
+        HTMLAnchorElement.prototype.click = function () { resolveDownload(); };
         root.querySelector('[data-ha-action="sheets"]').click(); await flush();
         root.querySelector('[data-ha-action="excel"]').click();
-        root.querySelector('[data-ha-action="csv"]').click();
-        XLSX.writeFile = xlsxWriteFile;
-        same(sheetRows, screenRows, 'Google Sheets report differs from screen');
-        same(excelBook.SheetNames, ['כיתה י1'], 'Excel export did not create a class tab');
-        same(XLSX.utils.sheet_to_json(excelBook.Sheets[excelBook.SheetNames[0]], { header: 1, defval: '' }).slice(3),
+        await Promise.race([downloaded, new Promise((_, reject) => setTimeout(() => reject(new Error('Excel download timed out')), 5000))]);
+        const excelBook = new ExcelJS.Workbook();
+        await excelBook.xlsx.load(await excelBlob.arrayBuffer());
+        same(excelBook.worksheets.map(sheet => sheet.name), ['כיתה י1'], 'Excel export did not create a class tab');
+        same(sheetReport[0].rows.slice(3),
           [[1, '000000123', '', 'One', 'י', '1', '', 'להעביר למרחב י'],
             [2, '', 'One', 'Missing', 'י', '1', '', 'להוסיף לכיתה'],
             [3, '', 'Two', 'Missing', 'י', '1', '', 'להוסיף לכיתה']],
-          'Excel export did not contain the roster and pending actions');
-        const csv = (await csvBlob.text()).replace(/^\uFEFF/, '').split('\r\n').slice(1);
-        same(csv, screenRows.map(row => row.map(value => '"' + value.replace(/"/g, '""') + '"').join(',')),
-          'CSV report differs from screen');
+          'Sheets export did not contain the roster and pending actions');
+        assert(!root.querySelector('[data-ha-action="csv"]'), 'CSV export button is still present');
         root.querySelector('[data-ha-action="report"]').click();
         assert(root.querySelector('.ha-truth-table'), 'Returning from report lost the selected class view');
         root.querySelector('[data-ha-action="work"]').click();
@@ -668,8 +666,9 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
       }
     });
     await run('Secretary Excel exports open class requests as a real RTL workbook', async () => {
-      const savedCloud = Object.fromEntries(['homeroomAudit', '_ready', '_engine', 'configured'].map(key => [key, CloudSync[key]]));
-      const savedRoster = Config.getRosterEntry, writeFile = XLSX.writeFile;
+      const savedCloud = Object.fromEntries(['homeroomAudit', '_ready', '_engine', 'configured', '_sheetsRequest'].map(key => [key, CloudSync[key]]));
+      const savedRoster = Config.getRosterEntry, createUrl = URL.createObjectURL, anchorClick = HTMLAnchorElement.prototype.click,
+        savedExcelJS = window.ExcelJS;
       const root = document.createElement('div'); root.id = 'homeroom-audit-root'; document.body.appendChild(root);
       const rows = [
         { tz: '000000001', firstName: 'אביב', lastName: 'אלף', homeroom: 'י1', className: 'לוטרה' },
@@ -702,18 +701,31 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         const toasts = [];
         const app = { state: { tab: 'groups', groupsViewMode: 'audit' }, requireEdit: () => true,
           toast: (message, kind) => toasts.push({ message, kind }) };
-        let book;
-        XLSX.writeFile = workbook => { book = workbook; };
+        let blob, payload, resolveDownload;
+        const downloaded = new Promise(resolve => { resolveDownload = resolve; });
+        URL.createObjectURL = value => { blob = value; return createUrl.call(URL, value); };
+        HTMLAnchorElement.prototype.click = function () { resolveDownload(); };
+        CloudSync._sheetsRequest = async (url, options) => {
+          payload = JSON.parse(options.body);
+          return { spreadsheetId: 'test', spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/test/edit' };
+        };
         HomeroomAuditView.render(app);
         root.querySelector('[data-ha-action="report"]').click();
+        root.querySelector('[data-ha-action="sheets"]').click();
+        for (let i = 0; i < 10; i++) await Promise.resolve();
         root.querySelector('[data-ha-action="excel"]').click();
-        assert(book && book.SheetNames.length === 3 && book.SheetNames[0] === 'כיתה י1 (לוטרה)' &&
-          book.SheetNames[2] === 'כיתה יב2', 'Wrong changed-class sheets or ordering');
-        assert(book.SheetNames.every(name => name.length <= 31 && !/[\\/?*[\]:]/.test(name)) &&
-          new Set(book.SheetNames.map(name => name.toLowerCase())).size === book.SheetNames.length,
+        await Promise.race([downloaded, new Promise((_, reject) => setTimeout(() => reject(new Error('Excel download timed out')), 5000))]);
+        const bytes = await blob.arrayBuffer(), book = new ExcelJS.Workbook();
+        await book.xlsx.load(bytes);
+        const sheetNames = book.worksheets.map(sheet => sheet.name);
+        assert(sheetNames.length === 3 && sheetNames[0] === 'כיתה י1 (לוטרה)' &&
+          sheetNames[2] === 'כיתה יב2', 'Wrong changed-class sheets or ordering');
+        assert(sheetNames.every(name => name.length <= 31 && !/[\\/?*[\]:]/.test(name)) &&
+          new Set(sheetNames.map(name => name.toLowerCase())).size === sheetNames.length,
           'Sheet names are invalid or duplicated');
-        const sheet = book.Sheets[book.SheetNames[0]];
-        const values = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+        const sheet = book.worksheets[0];
+        const values = Array.from({ length: sheet.rowCount }, (_, i) =>
+          i === 1 ? [] : Array.from({ length: i === 0 ? 1 : 8 }, (_, j) => sheet.getRow(i + 1).getCell(j + 1).value ?? ''));
         assert(values[0][0] === 'כיתה י1 (לוטרה)' && values[1].every(value => value === ''),
           'Wrong title or blank second row');
         same(values[2], ['מספר', 'ת.ז', 'שם משפחה', 'שם פרטי', 'כיתה', 'מקבילה', 'שם כיתה', 'פעולה'],
@@ -728,10 +740,10 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           byId['000000008'][7] === 'להוסיף לכיתה' && !byId['000000005'], 'Open actions or pending filtering failed');
         assert(byId['000000008'][2] === 'משפחה כפולה' && byId['000000008'][3] === 'חדש' &&
           values[values.length - 1][0] === values.length - 3 &&
-          sheet.B4.t === 's' && sheet[`B${values.length}`].t === 's', 'Pending mapping, numbering or ID type failed');
+          typeof sheet.getCell('B4').value === 'string' && typeof sheet.getCell(`B${values.length}`).value === 'string',
+          'Pending mapping, numbering or ID type failed');
         assert(toasts.some(item => item.kind === 'warn' && item.message.includes('3 החלטות')),
           'Missing source rows were not reported');
-        const bytes = XLSX.write(book, { type: 'array', bookType: 'xlsx' });
         const archive = XLSX.CFB.read(new Uint8Array(bytes), { type: 'array' });
         const paths = archive.FullPaths;
         const sheetFiles = paths.map((path, i) => ({ path, entry: archive.FileIndex[i] }))
@@ -739,11 +751,36 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         assert(sheetFiles.length === 3 && sheetFiles.every(item =>
           /rightToLeft="1"/.test(String.fromCharCode(...item.entry.content))),
           'Serialized XLSX sheets are not RTL');
-        const roundtrip = XLSX.read(bytes, { type: 'array' });
-        assert(roundtrip.Sheets[book.SheetNames[0]].B4.t === 's' &&
-          roundtrip.Sheets[book.SheetNames[0]].B4.v === sheet.B4.v, 'Serialized ID lost text type or leading zeros');
+        assert(sheet.getCell('B4').value === values[3][1] && sheet.getCell('B4').type === ExcelJS.ValueType.String,
+          'Serialized ID lost text type or leading zeros');
+        assert(sheet.getCell('A3').font.bold && sheet.getCell('H3').font.bold &&
+          sheet.getCell('A3').border.top.style === 'thin' && sheet.getCell('H4').border.right.style === 'thin',
+          'Serialized workbook lost header bold or table borders');
+        assert(payload.sheets.length === book.worksheets.length, 'Sheets export has a different number of tabs');
+        payload.sheets.forEach((google, i) => {
+          const excel = book.worksheets[i], data = google.data[0].rowData;
+          assert(google.properties.title === excel.name && google.properties.rightToLeft, 'Sheets title or RTL differs');
+          data.forEach((row, r) => row.values.forEach((cell, c) => {
+            const value = cell.userEnteredValue.stringValue ?? cell.userEnteredValue.numberValue;
+            assert((excel.getRow(r + 1).getCell(c + 1).value ?? '') === value, 'Sheets and Excel cell values differ');
+            if (r >= 2) assert(cell.userEnteredFormat.borders.top.style === 'SOLID', 'Sheets border missing');
+            if (r === 2) assert(cell.userEnteredFormat.textFormat.bold, 'Sheets header bold missing');
+          }));
+        });
+        CloudSync._sheetsRequest = async () => { throw new Error('Sheets failed'); };
+        root.querySelector('[data-ha-action="sheets"]').click();
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        assert(!root.querySelector('a[href^="https://docs.google.com/spreadsheets/"]') &&
+          toasts.some(item => item.kind === 'error' && item.message === 'Sheets failed'),
+          'Sheets failure was hidden or retained the previous export link');
+        window.ExcelJS = undefined;
+        root.querySelector('[data-ha-action="excel"]').click();
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        assert(toasts.some(item => item.kind === 'error' && item.message.includes('ספריית ייצוא Excel אינה זמינה')),
+          'Missing Excel library was not reported');
       } finally {
-        XLSX.writeFile = writeFile; Config.getRosterEntry = savedRoster;
+        window.ExcelJS = savedExcelJS; URL.createObjectURL = createUrl;
+        HTMLAnchorElement.prototype.click = anchorClick; Config.getRosterEntry = savedRoster;
         Object.assign(CloudSync, savedCloud);
         window.dispatchEvent(new Event('sd:cloud-signedout')); root.remove();
       }

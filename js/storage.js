@@ -1798,20 +1798,34 @@ const CloudSync = {
       }, fail));
     }
   },
-  async exportHomeroomAuditToSheet(headers, rows) {
-    if (!rows.length || rows.length > 5000 || rows.some(row => row.length !== headers.length))
+  async exportHomeroomAuditToSheet(sheets) {
+    if (!Array.isArray(sheets) || !sheets.length || sheets.some(sheet =>
+      !sheet || typeof sheet.title !== 'string' || !sheet.title || !Array.isArray(sheet.rows) ||
+      sheet.rows.length < 4 || sheet.rows.some((row, i) => !Array.isArray(row) ||
+        (i === 0 ? row.length !== 1 : i === 1 ? row.length !== 0 : row.length !== 8) ||
+        row.some(value => typeof value !== 'string' && (typeof value !== 'number' || !Number.isFinite(value)))) ||
+      sheet.rows.slice(3).some(row => typeof row[1] !== 'string')) ||
+      new Set(sheets.map(sheet => sheet.title.toLowerCase())).size !== sheets.length)
       throw new Error('אין פערים לייצוא או שמבנה הדוח אינו תקין');
     const title = `פערי מצבת למזכירה ${new Date().toISOString().slice(0, 10)}`;
+    const border = { style: 'SOLID', color: { red: 0, green: 0, blue: 0 } };
+    const widths = [8, 15, 20, 20, 9, 10, 20, 25];
     const created = await this._sheetsRequest('https://sheets.googleapis.com/v4/spreadsheets', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ properties: { title }, sheets: [{
-        properties: { title: 'פערי_מצבת', rightToLeft: true, gridProperties: {
-          frozenRowCount: 1, rowCount: Math.max(100, rows.length + 1), columnCount: headers.length } },
-        data: [{ rowData: [headers, ...rows].map((row, i) => ({ values: row.map(value => ({
-          userEnteredValue: { stringValue: String(value ?? '') },
-          userEnteredFormat: { numberFormat: { type: 'TEXT' }, textFormat: { bold: i === 0 }, wrapStrategy: 'WRAP' }
-        })) })) }]
-      }] })
+      body: JSON.stringify({ properties: { title }, sheets: sheets.map((sheet, sheetId) => ({
+        properties: { sheetId, title: sheet.title, rightToLeft: true,
+          gridProperties: { rowCount: Math.max(100, sheet.rows.length), columnCount: 8 } },
+        data: [{
+          columnMetadata: widths.map(width => ({ pixelSize: width * 7 + 5 })),
+          rowData: sheet.rows.map((row, i) => ({ values: row.map(value => ({
+            userEnteredValue: typeof value === 'number' ? { numberValue: value } : { stringValue: value },
+            ...(i >= 2 ? { userEnteredFormat: {
+              borders: { top: border, bottom: border, left: border, right: border },
+              ...(i === 2 ? { textFormat: { bold: true } } : {})
+            } } : {})
+          })) }))
+        }]
+      })) })
     });
     if (!created.spreadsheetId || !/^https:\/\/docs\.google\.com\/spreadsheets\/d\//.test(created.spreadsheetUrl || ''))
       throw new Error('תשובת יצירת הגיליון אינה תקינה');

@@ -2,7 +2,7 @@
   'use strict';
   const E = Util.esc;
   const headers = ['סוג פער', 'שם מלא', 'ת״ז', 'כיתה במשו״ב', 'כיתה בפועל', 'הערה', 'דווח על ידי'];
-  const state = { cls: '', renderedClass: '', truth: false, wasApproved: false, report: false, busy: false, truthExporting: false, error: '', pendingOpen: false, pendingDraft: {}, rosterDraft: {}, savedSignoffs: {}, app: null, sheetUrl: '', truthSheetUrl: '', move: null, nextNameClass: '' };
+  const state = { cls: '', renderedClass: '', truth: false, wasApproved: false, report: false, busy: false, truthExporting: false, excelExporting: false, error: '', pendingOpen: false, pendingDraft: {}, rosterDraft: {}, savedSignoffs: {}, app: null, sheetUrl: '', truthSheetUrl: '', move: null, nextNameClass: '' };
   const label = cls => {
     const parsed = Util.parseClass('', cls);
     return `${Util.gl(parsed.gradeKey)}${parsed.num}`;
@@ -166,18 +166,8 @@
       state.app.toast(state.error, 'error');
     } finally { state.busy = false; render(state.app); }
   }
-  function downloadCsv(rows) {
-    const cell = value => `"${String(value ?? '').replace(/^\s*([=+\-@])/, "'$1").replace(/"/g, '""')}"`;
-    const blob = new Blob(['\uFEFF', [headers, ...rows].map(row => row.map(cell).join(',')).join('\r\n')],
-      { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob), link = document.createElement('a');
-    link.href = url; link.download = `פערי-מצבת-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(link); link.click(); link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-  function secretaryWorkbook(m) {
-    const workbook = XLSX.utils.book_new();
-    workbook.Workbook = { Views: [{ RTL: true }] };
+  function secretaryReport(m) {
+    const sheets = [];
     const byId = new Map(m.rows.map(row => [Util.normId(row.tz), row]));
     const classNames = new Map();
     m.rows.forEach(row => {
@@ -220,23 +210,49 @@
         if (decision.action === 'left_school') return 'עזב את ביס';
         throw new Error('החלטת מחנך לא מוכרת בייצוא');
       };
-      const rows = students.map(row => [row.tz, row.lastName || '', row.firstName || '', parsed.gradeKey,
+      const rows = students.map(row => [String(row.tz ?? ''), row.lastName || '', row.firstName || '', parsed.gradeKey,
         parsed.num, name, action(decisions[Util.normId(row.tz)])]);
       pending.forEach(student => {
         const parts = String(student.name || '').trim().split(/\s+/).filter(Boolean);
-        rows.push([student.tz || '', parts.slice(1).join(' '), parts[0] || '', parsed.gradeKey,
+        rows.push([String(student.tz ?? ''), parts.slice(1).join(' '), parts[0] || '', parsed.gradeKey,
           parsed.num, name, 'להוסיף לכיתה']);
       });
-      const sheet = XLSX.utils.aoa_to_sheet([
+      sheets.push({ title: sheetName, rows: [
         [title], [], ['מספר', 'ת.ז', 'שם משפחה', 'שם פרטי', 'כיתה', 'מקבילה', 'שם כיתה', 'פעולה'],
         ...rows.map((row, i) => [i + 1, ...row])
-      ]);
-      rows.forEach((row, i) => { sheet[`B${i + 4}`] = { t: 's', v: String(row[0]) }; });
-      sheet['!cols'] = [8, 15, 20, 20, 9, 10, 20, 25].map(wch => ({ wch }));
-      XLSX.utils.book_append_sheet(workbook, sheet, sheetName);
+      ] });
     });
-    if (!workbook.SheetNames.length) throw new Error('אין בקשות פתוחות לייצוא');
-    return { workbook, missing };
+    if (!sheets.length) throw new Error('אין בקשות פתוחות לייצוא');
+    return { sheets, missing };
+  }
+  function warnMissing(missing) {
+    if (missing) state.app.toast(`${missing} החלטות פתוחות מתייחסות לחניכים שאינם בכיתת המקור במצבת; יש לבדוק את השורות.`, 'warn');
+  }
+  async function downloadExcel(sheets) {
+    if (!window.ExcelJS) throw new Error('ספריית ייצוא Excel אינה זמינה');
+    const workbook = new ExcelJS.Workbook();
+    const border = { style: 'thin', color: { argb: 'FF000000' } };
+    sheets.forEach(({ title, rows }) => {
+      const sheet = workbook.addWorksheet(title, { views: [{ rightToLeft: true }] });
+      [8, 15, 20, 20, 9, 10, 20, 25].forEach((width, i) => { sheet.getColumn(i + 1).width = width; });
+      rows.forEach((values, i) => {
+        const row = sheet.getRow(i + 1);
+        values.forEach((value, j) => { row.getCell(j + 1).value = value; });
+        if (i >= 2) {
+          for (let j = 1; j <= 8; j++) {
+            const cell = row.getCell(j);
+            cell.border = { top: border, bottom: border, left: border, right: border };
+            if (i === 2) cell.font = { bold: true };
+          }
+        }
+      });
+    });
+    const bytes = await workbook.xlsx.writeBuffer();
+    const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const url = URL.createObjectURL(blob), link = document.createElement('a');
+    link.href = url; link.download = `פערי-מצבת-${new Date().toISOString().slice(0, 10)}.xlsx`;
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   function bind(root) {
     root.addEventListener('input', event => {
@@ -309,19 +325,13 @@
         root.querySelector(`[data-ha-action="${action}"]`)?.focus({ preventScroll: true });
         return;
       }
-      if (action === 'csv') return downloadCsv(m.gaps);
       if (action === 'excel') {
-        try {
-          if (!window.XLSX) throw new Error('ספריית ייצוא Excel אינה זמינה');
-          const { workbook, missing } = secretaryWorkbook(m);
-          XLSX.writeFile(workbook, `פערי-מצבת-${new Date().toISOString().slice(0, 10)}.xlsx`);
-          if (missing) state.app.toast(`${missing} החלטות פתוחות מתייחסות לחניכים שאינם בכיתת המקור במצבת; יש לבדוק את השורות.`, 'warn');
-        } catch (error) {
-          state.error = error.message;
-          state.app.toast(state.error, 'error');
-          render(state.app);
-        }
-        return;
+        state.excelExporting = true;
+        return perform(async () => {
+          const { sheets, missing } = secretaryReport(m);
+          await downloadExcel(sheets);
+          warnMissing(missing);
+        }, false).finally(() => { state.excelExporting = false; });
       }
       if (action === 'refresh') {
         CloudSync._stopHomeroomAudit();
@@ -329,7 +339,10 @@
         return;
       }
       if (action === 'sheets') return perform(async () => {
-        state.sheetUrl = await CloudSync.exportHomeroomAuditToSheet(headers, m.gaps);
+        const { sheets, missing } = secretaryReport(m);
+        state.sheetUrl = '';
+        state.sheetUrl = await CloudSync.exportHomeroomAuditToSheet(sheets);
+        warnMissing(missing);
       }, false);
       if (action === 'truth-sheets') {
         if (state.busy) return;
@@ -520,12 +533,11 @@
       }).join('')}</div>
       <div class="ha-notice" role="status" aria-live="polite">${E(state.error || m.audit.error ||
         (!CloudSync.configured() ? 'יש להתחבר עם Google כדי לטעון ולאשר מצבת' :
-          !m.audit.ready ? 'טוען אישורי כיתות מהענן…' : !canWrite(m) ? state.busy ? state.truthExporting ? 'מכין גיליון…' : 'שומר בענן…' : 'יש להשלים התחברות וסנכרון כדי לערוך ולאשר' : ''))}
+          !m.audit.ready ? 'טוען אישורי כיתות מהענן…' : !canWrite(m) ? state.busy ? state.truthExporting ? 'מכין גיליון…' : state.excelExporting ? 'מכין קובץ Excel…' : 'שומר בענן…' : 'יש להשלים התחברות וסנכרון כדי לערוך ולאשר' : ''))}
         ${m.audit.error && CloudSync.configured() ? '<button type="button" class="ha-btn ha-btn-secondary" data-ha-action="refresh">נסה שוב</button>' : ''}</div>
       <div class="ha-class-panel">${state.report ? `<h3>דוח פערים למזכירה — לעדכון בשחף</h3>
         <p class="ha-muted">פערים פתוחים מול מצבת המשו״ב האחרונה הממתינים לעדכון בשחף.</p>
-        <div class="ha-actions"><button type="button" class="ha-btn ha-btn-secondary" data-ha-action="csv" ${canExport ? '' : 'disabled'}>ייצוא CSV</button>
-        <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="excel" ${canExport ? '' : 'disabled'}>ייצוא Excel</button>
+        <div class="ha-actions"><button type="button" class="ha-btn ha-btn-secondary" data-ha-action="excel" ${canExport ? '' : 'disabled'}>ייצוא Excel</button>
         <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="sheets" ${canExport ? '' : 'disabled'}>ייצוא ל-Google Sheets</button>
         ${state.sheetUrl ? `<a class="ha-btn ha-btn-secondary" href="${E(state.sheetUrl)}" target="_blank" rel="noopener noreferrer">פתח גיליון</a>` : ''}</div>
         <div class="ha-table-wrap"><table><thead><tr>${headers.map(h => `<th>${E(h)}</th>`).join('')}</tr></thead>
