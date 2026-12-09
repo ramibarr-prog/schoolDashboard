@@ -27,7 +27,7 @@ const DATASETS = {
   sadinData: { type: 'sadin', panel: 'sadin', title: 'ציונים שוטפים' }
 };
 const PANEL_KEY = { bagrut: 'bagrutData', groups: 'groupsData', sadin: 'sadinData', roster: 'masterRoster' };
-const BATCH_TYPES = { roster: 'מצבת', groups: 'קבוצות לימוד', grades: 'ציונים שוטפים', bagrut: 'בגרות' };
+const BATCH_TYPES = { roster: 'מצבת תלמידים', groups: 'קבוצות לימוד', grades: 'ציונים שוטפים', bagrut: 'בגרות' };
 const BATCH_KEYS = { roster: 'masterRoster', groups: 'groupsData', grades: 'sadinData', bagrut: 'bagrutData' };
 const WA_URL_MAX = 2000;
 const MAIL_URL_MAX = 1900;
@@ -945,9 +945,19 @@ const App = {
    */
   async handleFiles(key, files, opts = {}) {
     if (key === 'batch') {
+      if (this.busy) { this.toast('כבר מתבצע עדכון או זיהוי קבצים. נסו שוב בסיום.', 'warn'); return; }
+      if (!this.requireEdit()) return;
       try {
-        const expanded = typeof ImportView !== 'undefined' ? await ImportView.expandFiles(files || []) : files;
-        return await this.prepareBatch(expanded);
+        this.busy = true;
+        let expanded;
+        try {
+          this.renderBatchSummary();
+          expanded = typeof ImportView !== 'undefined' ? await ImportView.expandFiles(files || []) : files;
+        } finally {
+          this.busy = false;
+          this.renderBatchSummary();
+        }
+        return await this.prepareBatch(expanded, { append: !opts.replaceBatch });
       } catch (error) {
         console.error('batch preparation', error);
         this.toast('הכנת הקבצים נכשלה: ' + error.message, 'error');
@@ -1030,23 +1040,24 @@ const App = {
     Reconciliation.render(this, 'groups-reconciliation', false);
   },
 
-  async prepareBatch(files) {
+  async prepareBatch(files, { append = false } = {}) {
     const list = [...(files || [])].filter(Boolean);
     if (!list.length || this.busy || !this.requireEdit()) return;
     this.busy = true;
-    this._batchItems = [];
+    const newItems = list.map(file => ({ file, type: 'unknown', confidence: 0, grades: [], gradesComplete: false, status: '' }));
+    this._batchItems = [...(append && !this._batchFinished ? this._batchItems || [] : []), ...newItems];
     this._batchFinished = false;
-    setText('batchSummary', 'מזהים את הקבצים…');
+    this.renderBatchSummary();
     try {
-      for (const file of list) {
+      for (const item of newItems) {
         let detection;
         try {
-          detection = Parser.detectFileType(Parser.readWorkbook(await file.arrayBuffer(), file.name));
+          detection = Parser.detectFileType(Parser.readWorkbook(await item.file.arrayBuffer(), item.file.name));
         } catch (error) {
           console.error('batch detection', error);
-          detection = { type: 'unknown', confidence: 0, grades: [], gradesComplete: false, reason: `לא ניתן לקרוא את הקובץ: ${error.message}` };
+          detection = { type: 'unknown', confidence: 0, grades: [], gradesComplete: false, detectionError: `לא ניתן לקרוא את הקובץ: ${error.message}` };
         }
-        this._batchItems.push({ file, ...detection, status: '' });
+        Object.assign(item, detection);
       }
     } finally {
       this.busy = false;
@@ -1056,19 +1067,42 @@ const App = {
 
   renderBatchSummary() {
     const items = this._batchItems || [];
+    const pending = items.length > 0 && !this._batchFinished;
+    const drop = document.querySelector('[data-drop="batch"]');
+    if (drop) {
+      drop.classList.toggle('is-compact', pending);
+      const upload = drop.querySelector('[data-upload="batch"]');
+      if (upload) {
+        upload.textContent = pending ? '+ הוסף קבצים נוספים' : 'בחירת קבצים';
+        upload.disabled = !!this.busy;
+      }
+    }
     if (!items.length) { setHtml('batchSummary', ''); return; }
     const options = [['skip', 'דילוג'], ...Object.entries(BATCH_TYPES)];
-    setHtml('batchSummary', `<h4 class="font-semibold text-sm">סיכום קבצים</h4>
+    const count = items.filter(item => BATCH_KEYS[item.type]).length;
+    const countText = count === 1 ? 'קובץ אחד' : `${count} קבצים`;
+    const buttonText = this._batchRunning ? 'מעדכן נתונים...' : this.busy ? 'מזהה קבצים...' : `עדכן את הנתונים (${countText})`;
+    const previousList = $('batchSummary')?.querySelector('.import-summary-list');
+    const scrollTop = previousList ? previousList.scrollTop : 0;
+    setHtml('batchSummary', `<div class="import-summary-heading">
+        <h4 class="font-semibold text-sm">${this._batchFinished ? 'תוצאות העדכון' : 'קבצים מוכנים לעדכון'}</h4>
+        ${pending ? `<div class="import-summary-actions">
+          <button type="button" class="btn btn-primary" data-act="startBatch" ${this.busy || !count ? 'disabled' : ''}>${buttonText}</button>
+          <button type="button" class="import-cancel" data-act="cancelBatch" ${this.busy ? 'disabled' : ''}>ביטול</button>
+        </div>` : ''}
+      </div>
       <div class="import-summary-list">${items.map((item, index) => `<div class="import-summary-item">
-        <strong>${E(item.file.name)}</strong> · ${E(BATCH_TYPES[item.type] || (item.type === 'skip' ? 'דילוג' : 'לא זוהה'))}
-        · ${item.grades.length ? item.grades.map(g => E(Util.gl(g))).join(', ') : 'שכבה לא זוהתה'}
-        ${item.status ? `<div>${E(item.status)}</div>` : `<div class="text-slate-500">${E(item.reason)}</div>`}
-        ${item.confidence === 0 && !this._batchFinished ? `<label>סוג הקובץ:
-          <select class="inp" data-batch-type="${index}" ${this.busy ? 'disabled' : ''}>
+        <strong class="import-file-name" title="${E(item.file.name)}">${E(item.file.name)}</strong>
+        ${BATCH_TYPES[item.type] ? `<span class="import-file-type">${E(BATCH_TYPES[item.type])}${item.grades.length ? ` · ${item.grades.map(g => E(Util.gl(g))).join(', ')}` : ''}</span>` :
+          `<span class="import-file-note">${item.type === 'skip' ? 'דילוג' : 'לא זוהה סוג הקובץ — בחרו ידנית'}</span>`}
+        ${item.status || item.detectionError ? `<span class="import-file-status">${E(item.status || item.detectionError)}</span>` : ''}
+        ${item.confidence === 0 && pending ? `<select class="inp" data-batch-type="${index}" aria-label="סוג הקובץ ${E(item.file.name)}" ${this.busy ? 'disabled' : ''}>
             ${options.map(([value, label]) => `<option value="${value}" ${item.type === value || (item.type === 'unknown' && value === 'skip') ? 'selected' : ''}>${E(label)}</option>`).join('')}
-          </select></label>` : ''}
-      </div>`).join('')}</div>
-      ${!this._batchFinished ? `<button type="button" class="btn btn-primary" data-act="startBatch" ${this.busy ? 'disabled' : ''}>התחלת קליטה</button>` : ''}`);
+          </select>` : ''}
+        ${pending ? `<button type="button" class="import-remove" data-act="removeBatchFile" data-index="${index}" aria-label="הסרת ${E(item.file.name)}" title="הסרת הקובץ" ${this.busy ? 'disabled' : ''}>×</button>` : ''}
+      </div>`).join('')}</div>`);
+    const list = $('batchSummary')?.querySelector('.import-summary-list');
+    if (list) list.scrollTop = scrollTop;
   },
 
   batchOverlapWarnings(items) {
@@ -1645,6 +1679,9 @@ const App = {
       const index = e.target.dataset.batchType;
       if (index === undefined || !this._batchItems || !this._batchItems[index]) return;
       this._batchItems[index].type = e.target.value;
+      this.renderBatchSummary();
+      const select = document.querySelector(`[data-batch-type="${index}"]`);
+      if (select) select.focus();
     });
     window.addEventListener('resize', () => { this.syncGroupsHeadHeight(); this.fitTables(); });
     if (window.ResizeObserver) {
@@ -1852,6 +1889,23 @@ const App = {
       this.dirty.add('accommodations');
     },
     startBatch() { return this.startBatch(); },
+    cancelBatch() {
+      if (this.busy) return;
+      this._batchItems = [];
+      this._batchFinished = false;
+      this.renderBatchSummary();
+      document.querySelector('[data-upload="batch"]')?.focus();
+    },
+    removeBatchFile(el) {
+      if (this.busy || this._batchFinished) return;
+      const index = Number(el.dataset.index);
+      if (!Number.isInteger(index) || index < 0 || index >= (this._batchItems || []).length) return;
+      this._batchItems.splice(index, 1);
+      this.renderBatchSummary();
+      const next = Math.min(index, this._batchItems.length - 1);
+      (document.querySelector(`[data-act="removeBatchFile"][data-index="${next}"]`) ||
+        document.querySelector('[data-upload="batch"]'))?.focus();
+    },
     aipColumn(el) { return AiPrivacyView.toggleColumn.call(this, el); },
     aipDownload() { return AiPrivacyView.download.call(this); },
     aipPrompt() { return AiPrivacyView.copyPrompt.call(this); },

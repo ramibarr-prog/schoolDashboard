@@ -27,11 +27,11 @@ window.opener = { postMessage: (message, origin) => sentMessages.push({ message,
   try {
     assert(sentMessages[0].message.type === 'SD_SYNC_READY' && sentMessages[0].origin === 'https://web.mashov.info',
       'READY must target the exact Mashov origin');
-    let imported = null, editable = false, tabs = 0, copiedText, copyOk = true, copyError;
+    let imported = null, importedOptions, editable = false, tabs = 0, copiedText, copyOk = true, copyError;
     const app = {
       busy: false, canEdit: () => editable, requireEdit: () => editable,
       showTab: tab => { assert(tab === 'aiPrivacy', 'wrong tab'); tabs++; },
-      handleFiles: async (key, files) => { assert(key === 'batch', 'wrong import path'); imported = files; },
+      handleFiles: async (key, files, options) => { assert(key === 'batch', 'wrong import path'); imported = files; importedOptions = options; },
       copyText: async text => { copiedText = text; return copyOk; },
       toast: message => { throw new Error(message); }
     };
@@ -87,6 +87,9 @@ window.opener = { postMessage: (message, origin) => sentMessages.push({ message,
     await Promise.resolve();
     assert(imported && imported.length === 7 && imported[0] instanceof File && imported[0].size === 1,
       'Received files must reach normal batch import as File objects');
+    assert(importedOptions.replaceBatch && document.getElementById('mashovSyncStatus').textContent ===
+      'הקבצים הגיעו ממשו"ב — בדקו את הרשימה למטה ולחצו "עדכן את הנתונים".',
+      'Received files must request replacement and show the updated guidance');
     send('https://web.mashov.info', window.opener, entries);
     assert(sentMessages.length === 2, 'A transfer must not be replayed after import');
 
@@ -144,10 +147,19 @@ window.opener = { postMessage: (message, origin) => sentMessages.push({ message,
     id = posted.at(-1).requestId;
     local({ type: 'SD_MASHOV_HELLO_RESULT', requestId: id, protocol: 2, version: '1.1.0' });
     imported = null;
+    app._batchItems = [{}];
+    app.confirmAction = () => false;
     local({ type: 'SD_SYNC_EXTENSION_PAYLOAD', requestId: id, files: entries });
     await Promise.resolve();
-    assert(imported && imported.length === 7 && posted.at(-1).type === 'SD_MASHOV_RECEIVED' && posted.at(-1).ok,
-      'Extension payload must enter the regular batch import and be acknowledged');
+    assert(!imported && posted.at(-1).type === 'SD_MASHOV_RECEIVED' && posted.at(-1).ok,
+      'Extension payload must be acknowledged without replacing pending files');
+    document.getElementById('mashovSyncLoad').click();
+    assert(!imported, 'Declining replacement must preserve pending files');
+    app.confirmAction = () => true;
+    document.getElementById('mashovSyncLoad').click();
+    await Promise.resolve();
+    assert(imported && imported.length === 7 && importedOptions.replaceBatch,
+      'Confirming replacement must send extension files to batch import');
     local({ type: 'SD_MASHOV_DONE', requestId: id });
     assert(!start.disabled && status.textContent.includes('הקבצים'), 'Completion must retain the received-files status');
     start.click();

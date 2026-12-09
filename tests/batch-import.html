@@ -37,6 +37,14 @@ App.init = () => {};
   };
   try {
     await Config.ready;
+    const page = new DOMParser().parseFromString(await (await fetch('../index.html')).text(), 'text/html');
+    const card = page.querySelector('.import-card');
+    assert(card && card.querySelector('#batchSummary') && card.querySelector('[data-drop="batch"]'),
+      'Production import card is missing');
+    document.getElementById('batchSummary').replaceWith(card);
+    document.body.insertAdjacentHTML('beforeend', '<div id="sadinPop"></div>');
+    App.bindSadinColResize = App.bindRulesEvents = App.hideSuggestions = App.hideMxPop = App.hideSadinPop = () => {};
+    App.bindEvents();
     Config.data = Config.defaults();
     Config._cache = {};
     Config._ignoredCache = new Set();
@@ -74,10 +82,57 @@ App.init = () => {};
     const grades = file('grades.xlsx', [['ת.ז', 'שכבה', 'אירוע', 'ציון', 'שיוך'], ['123', 'יא', 'מבחן', 80, 'מתמטיקה [1042]']]);
     const bagrut = file('bagrut.xlsx', [['ת.ז', 'סמל שאלון', 'ציון סופי'], ['123', '8283', 85]]);
     const unknown = file('unknown.xlsx', [['לא מוכר', 'ערך'], ['בדיקה', 1]]);
+    await App.handleFiles('batch', [unknown]);
+    const summary = document.getElementById('batchSummary'), drop = card.querySelector('[data-drop="batch"]');
+    assert(summary.compareDocumentPosition(drop) & Node.DOCUMENT_POSITION_FOLLOWING,
+      'Production file summary must precede the drop zone');
+    assert(drop.classList.contains('is-compact') && drop.querySelector('[data-upload="batch"]').textContent.includes('הוסף קבצים'),
+      'Pending files must leave a compact, active add-files drop zone');
+    let select = summary.querySelector('[data-batch-type]');
+    assert(summary.textContent.includes('לא זוהה סוג הקובץ — בחרו ידנית') &&
+      summary.querySelector('[data-act="startBatch"]').disabled, 'Unknown file needs a manual choice');
+    select.value = 'groups';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    assert(summary.querySelector('[data-act="startBatch"]').textContent.includes('קובץ אחד'),
+      'Manual choice must update the actionable file count');
+    await App.handleFiles('batch', [roster, groups, grades, bagrut, groups, grades, bagrut]);
+    assert(App._batchItems.length === 8 && App._batchItems[0].type === 'groups' &&
+      summary.querySelector('[data-act="startBatch"]').textContent.includes('8 קבצים'),
+      'Adding files must preserve manual choices and update the count');
+    assert(summary.querySelector('.import-summary-heading [data-act="startBatch"]') &&
+      summary.querySelectorAll('.import-summary-item').length === 8 && !summary.textContent.includes('זוהתה חתימת'),
+      'The update button belongs in the heading above compact, nontechnical rows');
+    summary.querySelector('[data-act="removeBatchFile"][data-index="1"]').click();
+    assert(App._batchItems.length === 7 && summary.querySelector('[data-act="startBatch"]').textContent.includes('7 קבצים'),
+      'Removing a file must update the list and count');
+    summary.querySelector('[data-act="cancelBatch"]').click();
+    assert(!App._batchItems.length && !drop.classList.contains('is-compact') &&
+      drop.querySelector('[data-upload="batch"]').textContent === 'בחירת קבצים',
+      'Cancelling must clear the list and restore the full drop zone');
+    await App.handleFiles('batch', [groups]);
+    let finishExpansion;
+    window.ImportView = { expandFiles: () => new Promise(resolve => { finishExpansion = resolve; }) };
+    const expanding = App.handleFiles('batch', [grades]);
+    assert(App.busy && summary.querySelector('[data-act="startBatch"]').disabled,
+      'Preparing additional files must prevent starting an incomplete update');
+    finishExpansion([grades]);
+    await expanding;
+    delete window.ImportView;
+    assert(App._batchItems.length === 2, 'Files being prepared were lost');
+    await App.handleFiles('batch', [roster], { replaceBatch: true });
+    assert(App._batchItems.length === 1 && App._batchItems[0].file === roster,
+      'Explicit extension replacement must not append to existing files');
+    summary.querySelector('[data-act="cancelBatch"]').click();
+    passed.push('Pending files stay above the drop zone; adding, manual selection, removal and cancellation work');
+
     await App.prepareBatch([bagrut, grades, unknown, groups, roster]);
     assert(App._batchItems.map(item => item.type).join(',') === 'bagrut,grades,unknown,groups,roster', 'File detection failed');
     const running = App.startBatch();
     await waitFor(() => !document.getElementById('mappingModal').classList.contains('hidden'));
+    assert(summary.querySelector('[data-act="startBatch"]').disabled &&
+      summary.querySelector('[data-act="startBatch"]').textContent === 'מעדכן נתונים...' &&
+      summary.querySelector('[data-act="cancelBatch"]').disabled,
+      'Updating must keep a disabled loading action in the heading');
     assert(document.getElementById('mappingTitle').textContent.includes('grades.xlsx'), 'Mapping dialog lost the file name');
     assert(Config.getRosterEntry() && Config.getRows('groupsData').length === 1 && !Config.getDataset('bagrutData'),
       'Roster and groups were not imported before current grades');

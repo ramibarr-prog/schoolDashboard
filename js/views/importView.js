@@ -130,8 +130,8 @@
     const files = pending;
     pending = null;
     document.getElementById('mashovSyncLoad').hidden = true;
-    setSyncStatus('הקבצים התקבלו ישירות ממשו״ב. יש לבדוק את הסיכום ולהתחיל קליטה.');
-    await app.handleFiles('batch', files);
+    setSyncStatus('הקבצים הגיעו ממשו"ב — בדקו את הרשימה למטה ולחצו "עדכן את הנתונים".');
+    await app.handleFiles('batch', files, { replaceBatch: true });
   }
 
   window.addEventListener('message', event => {
