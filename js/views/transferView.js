@@ -343,6 +343,7 @@ const TransferView = (() => {
   }
   function initMobile() {
     document.documentElement.classList.add('transfer-mode');
+    document.body.classList.remove('lg:h-screen', 'lg:overflow-hidden');
     const element = document.createElement('main');
     element.id = 'transferMobile'; document.body.appendChild(element);
     initialize(element, true);

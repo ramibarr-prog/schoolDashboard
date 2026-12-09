@@ -1,7 +1,7 @@
 html.homeroom-mobile-mode #sidebar, html.homeroom-mobile-mode #appShell,
 html.homeroom-mobile-mode #appSplash, html.homeroom-mobile-mode #navScrim { display: none !important; }
-html.homeroom-mobile-mode { overflow-y: auto !important; overflow-x: hidden !important; height: auto !important; }
-html.homeroom-mobile-mode body { overflow: visible !important; height: auto !important; min-height: 100vh !important; min-height: 100dvh !important; background: #f5f3ee; color: #303e39; }
+html.homeroom-mobile-mode { overflow: visible !important; height: auto !important; }
+html.homeroom-mobile-mode body { overflow-x: clip !important; overflow-y: visible !important; height: auto !important; min-height: 100vh !important; min-height: 100dvh !important; background: #f5f3ee; color: #303e39; }
 #homeroomMobile { min-height: 100vh; min-height: 100dvh; font-family: Rubik, sans-serif; }
 #homeroomMobile .hm-content { max-width: 700px; margin: auto; padding: 28px 18px calc(160px + env(safe-area-inset-bottom, 0px)); }
 #homeroomMobile h1 { font-size: 1.7rem; font-weight: 700; margin: 0 0 .4rem; }

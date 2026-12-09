@@ -129,6 +129,7 @@ const HomeroomMobileView = (() => {
   }
   function init() {
     document.documentElement.classList.add('homeroom-mobile-mode');
+    document.body.classList.remove('lg:h-screen', 'lg:overflow-hidden');
     root = document.createElement('main'); root.id = 'homeroomMobile'; document.body.appendChild(root);
     try { state.reporter = localStorage.getItem('sd.homeroom.reporterName') || ''; }
     catch (error) { state.error = error.message; }
