@@ -1,10 +1,16 @@
 html.homeroom-mobile-mode #sidebar, html.homeroom-mobile-mode #appShell,
 html.homeroom-mobile-mode #appSplash, html.homeroom-mobile-mode #navScrim { display: none !important; }
 html.homeroom-mobile-mode { overflow: visible !important; height: auto !important; }
-html.homeroom-mobile-mode body { overflow-x: clip !important; overflow-y: visible !important; height: auto !important; min-height: 100vh !important; min-height: 100dvh !important; background: #f5f3ee; color: #303e39; }
-#homeroomMobile { min-height: 100vh; min-height: 100dvh; font-family: Rubik, sans-serif; }
-#homeroomMobile .hm-content { max-width: 700px; margin: auto; padding: 28px 18px calc(160px + env(safe-area-inset-bottom, 0px)); }
-#homeroomMobile h1 { font-size: 1.7rem; font-weight: 700; margin: 0 0 .4rem; }
+html.homeroom-mobile-mode body { overflow: visible !important; height: auto !important; min-height: 100vh !important; min-height: 100dvh !important; background: #f5f3ee; color: #303e39; }
+#homeroomMobile { min-height: 100vh; min-height: 100dvh; overflow-x: clip; font-family: Rubik, sans-serif; }
+#homeroomMobile .hm-content { max-width: 700px; margin: auto; padding: 20px 18px calc(160px + env(safe-area-inset-bottom, 0px)); }
+#homeroomMobile .hm-brand { display: flex; align-items: center; justify-content: flex-start; gap: 10px; margin-bottom: 14px; }
+#homeroomMobile .hm-brand-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
+#homeroomMobile .hm-brand .brand-logo { width: 40px !important; height: 40px !important; aspect-ratio: 1 / 1; object-fit: contain; flex-shrink: 0; }
+#homeroomMobile .hm-brand-copy { min-width: 0; }
+#homeroomMobile .hm-brand h1 { margin: 0; font-size: 1.08rem; font-weight: 700; line-height: 1.25; color: var(--forest, #355747); }
+#homeroomMobile .hm-brand p { margin: 3px 0 0; font-size: .72rem; line-height: 1.5; white-space: nowrap; color: var(--muted, #4A5B51); }
+#homeroomMobile h2 { font-size: 1.55rem; font-weight: 700; margin: 0 0 .4rem; color: #355747; }
 #homeroomMobile p { color: #6b7872; margin: .4rem 0 1.2rem; }
 #homeroomMobile button { cursor: pointer; border: 0; font: inherit; }
 #homeroomMobile button:disabled { opacity: .6; cursor: default; }

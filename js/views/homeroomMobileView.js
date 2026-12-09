@@ -24,20 +24,25 @@ const HomeroomMobileView = (() => {
   function button(action, label, extra = '') {
     return `<button type="button" data-hm="${action}" ${extra} ${state.busy ? 'disabled' : ''}>${label}</button>`;
   }
+  function brandHeader() {
+    const logo = document.querySelector('#brandBanner .brand-logo')?.outerHTML ||
+      (typeof window.brandEmblem === 'function' ? window.brandEmblem('#355747', 40).outerHTML : '');
+    return `<header class="hm-brand"><div class="hm-brand-main">${logo}<div class="hm-brand-copy"><h1>תיכון אתגרי העתיד</h1><p>אישור כיתות אם</p></div></div></header>`;
+  }
   function render() {
     if (!root) return;
     const index = state.index, cls = index?.classes.find(item => item.id === state.cls);
     if (index && cls && !state.chosen) chooseClass(cls.id);
     let body;
     if (state.done) {
-      body = `<section class="hm-thanks"><h1>תודה רבה!</h1><p>הדיווח נשלח לרכזת השכבה.</p>
+      body = `<section class="hm-thanks"><h2>תודה רבה!</h2><p>הדיווח נשלח לרכזת השכבה.</p>
         ${button('classes', 'חזרה לרשימת הכיתות', 'class="hm-primary"')}
         ${button('close', 'סגירה', 'class="hm-quiet"')}</section>`;
     } else if (!index) {
-      body = '<h1>אישור כיתות אם</h1><p>טוען את רשימת הכיתות...</p>';
+      body = '<p>טוען את רשימת הכיתות...</p>';
     } else if (!cls) {
       const classes = index.classes.filter(item => item.grade === state.grade);
-      body = `<h1>אישור כיתות אם</h1><p>בחרו שכבה וכיתה כדי לבדוק את הרשימה.</p>
+      body = `<p>בחרו שכבה וכיתה כדי לבדוק את הרשימה.</p>
         <nav class="hm-grades" aria-label="בחירת שכבה">${Util.GRADE_KEYS.map(grade =>
           button('grade', E(Util.gl(grade)), `data-grade="${E(grade)}" aria-pressed="${grade === state.grade}"`)).join('')}</nav>
         <div class="hm-classes">${classes.map(item => `<button type="button" class="hm-class" data-hm="class" data-class="${E(item.id)}">
@@ -47,7 +52,7 @@ const HomeroomMobileView = (() => {
       const count = Object.keys(state.decisions).length + state.pending.length;
       const targets = index.classes.filter(item => item.grade === cls.grade && item.id !== cls.id);
       body = `${button('classes', '← כל הכיתות', 'class="hm-back"')}
-        <header class="hm-heading"><h1>${E(cls.label)}</h1><p>${cls.studentCount} חניכים</p>${status(cls)}</header>
+        <header class="hm-heading"><h2>${E(cls.label)}</h2><p>${cls.studentCount} חניכים</p>${status(cls)}</header>
         <div class="hm-students">${students.map(student => {
           const decision = state.decisions[student.sid], editing = state.editing === student.sid;
           return `<article class="hm-student"><div class="hm-student-head"><strong>${E(student.name)}</strong>
@@ -73,7 +78,7 @@ const HomeroomMobileView = (() => {
         <div class="hm-bar"><label>שם המחנך/ת<input data-hm-reporter maxlength="80" autocomplete="name" value="${E(state.reporter)}"></label>
           ${button('send', count ? `שלח ${count} עדכונים לרכזת השכבה` : '✓ הרשימה מדויקת — שלח אישור', 'class="hm-primary"')}</div>`;
     }
-    root.innerHTML = `<div class="hm-content" dir="rtl">${body}<p class="hm-error" role="alert">${E(state.error)}</p></div>`;
+    root.innerHTML = `<div class="hm-content" dir="rtl">${brandHeader()}${body}<p class="hm-error" role="alert">${E(state.error)}</p></div>`;
   }
   function subscribe() {
     if (unsubscribe) unsubscribe();

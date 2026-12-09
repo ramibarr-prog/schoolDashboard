@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <title>Homeroom mobile tests</title>
 <pre id="results">Running...</pre>
-<div id="appShell"></div><div id="sidebar"></div>
+<div id="appShell"><header id="brandBanner"><img class="brand-logo" src="../school_logo.png" alt="תיכון אתגרי העתיד"></header></div><div id="sidebar"></div>
 <script src="sync-fakes.js"></script>
 <script>
 const homeroomStore = new FakeFirebaseStore();
@@ -85,7 +85,9 @@ App.init = () => {};
     await App.initCore();
     await wait(() => document.querySelector('#homeroomMobile .hm-student'));
     assert(document.querySelectorAll('#homeroomMobile .hm-student').length === 2 &&
-      document.querySelector('#homeroomMobile h1').textContent === 'שקד', 'Direct class routing failed');
+      document.querySelector('#homeroomMobile .hm-heading h2').textContent === 'שקד', 'Direct class routing failed');
+    assert(document.querySelector('#homeroomMobile .hm-brand h1')?.textContent === 'תיכון אתגרי העתיד' &&
+      document.querySelector('#homeroomMobile .hm-brand .brand-logo'), 'Branding missing in direct class view');
     input('[data-hm-reporter]', 'מורה לדוגמה');
     click('send');
     await wait(() => document.querySelector('#homeroomMobile .hm-thanks'));
@@ -180,13 +182,21 @@ App.init = () => {};
     assert(overDecisionErr.includes('20') && overPendingErr.includes('10'), 'Over-limit report must throw Hebrew limit error');
     passed.push('Enforces 20 decisions and 10 pending students limit');
     const hmCss = await (await fetch('../css/homeroomMobile.css')).text();
+    const styleCss = await (await fetch('../css/style.css')).text();
+    click('classes');
+    assert(document.querySelector('#homeroomMobile .hm-brand h1')?.textContent === 'תיכון אתגרי העתיד' &&
+      document.querySelector('#homeroomMobile .hm-brand .brand-logo') &&
+      document.querySelectorAll('#homeroomMobile h1').length === 1,
+      'Branding missing or duplicated in class selection view');
     assert(document.documentElement.classList.contains('homeroom-mobile-mode') &&
       !document.body.classList.contains('lg:h-screen') &&
       !document.body.classList.contains('lg:overflow-hidden') &&
       hmCss.includes('html.homeroom-mobile-mode { overflow: visible !important; height: auto !important; }') &&
-      hmCss.includes('html.homeroom-mobile-mode body {') && hmCss.includes('overflow-y: visible !important;'),
+      hmCss.includes('html.homeroom-mobile-mode body { overflow: visible !important; height: auto !important;') &&
+      !/#homeroomMobile[^}]*overflow\s*:\s*hidden/.test(hmCss + '\n' + styleCss) &&
+      !/html\.homeroom-mobile-mode[^}]*overflow\s*:\s*hidden/.test(hmCss + '\n' + styleCss),
       'Homeroom mode class or CSS scroll unlock mismatch');
-    passed.push('Desktop scroll unlock class matches homeroomMobile.css');
+    passed.push('Branding and desktop scroll unlock verified across views');
     output.textContent = passed.join('\n'); document.title = 'PASS homeroom mobile';
   } catch (error) {
     output.textContent = 'FAIL\n' + (error.stack || error.message); document.title = 'FAIL homeroom mobile';
