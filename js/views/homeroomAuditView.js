@@ -276,7 +276,7 @@
       if (action === 'copy-portal') return copyText(homeroomUrl(), 'הקישור למחנכים הועתק ללוח');
       if (action === 'qr-portal') {
         return window.QrShare?.openModal({
-          title: 'שיתוף בוואטסאפ — אישור כיתות אם',
+          title: 'אישור כיתות אם',
           message: 'אשמח לעדכון ואישור רשימת הכיתה:',
           url: homeroomUrl()
         });
@@ -290,7 +290,7 @@
         event.stopPropagation();
         const cls = el.dataset.cls || state.cls;
         return window.QrShare?.openModal({
-          title: `שיתוף בוואטסאפ — כיתה ${fullLabel(cls)}`,
+          title: fullLabel(cls),
           message: `אשמח לאישור רשימת כיתה ${fullLabel(cls)}:`,
           url: homeroomUrl(cls)
         });
@@ -536,9 +536,9 @@
           <button type="button" class="ha-btn ${m.gaps.length ? 'ha-btn-primary' : 'ha-btn-secondary'} ha-secretary-share" data-ha-action="send-secretary" aria-live="polite"
             ${(!canExport && !canRetryPrevious) || sentCurrent ? 'disabled' : ''}>${state.sharing ? 'מכין ושולח למזכירה...' : sentCurrent ? 'נשלח למזכירה ✓' : canRetryPrevious ? 'נסה לשתף שוב' : 'שלח עדכון למזכירה'}</button>
           <div class="sd-share-pill" role="group" aria-label="שיתוף קישור למחנכים">
-            <button type="button" data-ha-action="copy-portal"><span aria-hidden="true">🔗</span> העתק קישור</button>
+            <button type="button" data-ha-action="copy-portal" title="העתקת קישור לאישור כיתות אם"><span aria-hidden="true">🔗</span> קישור לצוות</button>
             <span class="sd-share-pill-sep" aria-hidden="true"></span>
-            <button type="button" data-ha-action="qr-portal"><span aria-hidden="true">⊞</span> QR לוואטסאפ</button>
+            <button type="button" data-ha-action="qr-portal" title="קוד QR לשיתוף בוואטסאפ"><span aria-hidden="true">⊞</span> QR</button>
           </div>
           <button type="button" class="ha-btn hm-quiet-btn" data-ha-action="wizard-open" ${disabled}>+ דיווח ידני</button>
         </div>
@@ -564,17 +564,16 @@
             const changeText = rosterChangeText(change);
             const displayName = Config.getHomeroomDisplayName(cls);
             const descriptive = Util.norm(displayName) !== Util.norm(label(cls));
-            const statusPill = clsUpdates > 0 ? `<span class="hm-pill-status hm-st-updates">${clsUpdates} עדכונים למזכירה</span>` :
+            const statusPill = clsUpdates > 0 ? `<span class="hm-pill-status hm-st-updates">${clsUpdates} עדכונים</span>` :
               isApproved ? `<span class="hm-pill-status hm-st-approved">מאושרת${signoff.approvedName || signoff.approvedBy ? ` · ${E(signoff.approvedName || signoff.approvedBy)}` : ''}${signoff.approvedAt ? ` · ${E(new Date(signoff.approvedAt).toLocaleDateString('he-IL'))}` : ''}</span>` :
-              '<span class="hm-pill-status hm-st-waiting">ממתינה לאישור</span>';
+              '';
             return `<div class="hm-class-card ${isApproved ? 'ha-approved' : 'ha-waiting'}${cls === state.cls ? ' is-selected' : ''}">
               <button type="button" class="hm-class-select" data-ha-action="class" data-cls="${E(cls)}" aria-pressed="${cls === state.cls}">
                 <div class="hm-card-top"><strong>${E(label(cls))}${descriptive ? ` <span class="hm-card-sub">${E(displayName)}</span>` : ''}</strong>
-                  <span class="hm-card-count">${clsCount} חניכים</span></div>
+                  <span class="hm-card-count">${!isApproved && !clsUpdates ? '<span class="hm-dot-waiting" aria-hidden="true"></span> ' : ''}${clsCount} חניכים</span></div>
                 ${statusPill}
                 ${changeText ? `<small class="ha-roster-change">${E(changeText)}</small>` : ''}
               </button>
-              <button type="button" class="hm-card-copy" data-ha-action="copy-class" data-cls="${E(cls)}" title="העתק קישור ישיר לכיתה" aria-label="העתק קישור לכיתה ${E(label(cls))}">קישור</button>
             </div>`;
           }).join('') || '<p class="ha-muted">אין כיתות להצגה בשכבה זו.</p>'}
         </aside>
@@ -595,13 +594,13 @@
               </div>
               <div class="hm-detail-actions">
                 <div class="sd-share-pill sd-share-pill-compact" role="group" aria-label="שיתוף קישור לכיתה">
-                  <button type="button" data-ha-action="copy-class" data-cls="${E(state.cls)}"><span aria-hidden="true">🔗</span> העתק קישור לכיתה</button>
+                  <button type="button" data-ha-action="copy-class" data-cls="${E(state.cls)}" title="העתקת קישור ישיר לכיתה"><span aria-hidden="true">🔗</span> קישור לכיתה</button>
                   <span class="sd-share-pill-sep" aria-hidden="true"></span>
-                  <button type="button" data-ha-action="qr-class" data-cls="${E(state.cls)}"><span aria-hidden="true">⊞</span> QR לוואטסאפ</button>
+                  <button type="button" data-ha-action="qr-class" data-cls="${E(state.cls)}" title="קוד QR לשיתוף בוואטסאפ"><span aria-hidden="true">⊞</span> QR</button>
                 </div>
-                <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="copy-names">העתק רשימת שמות</button>
-                <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="truth-sheets" ${canExportTruth ? '' : 'disabled'}>${state.truthExporting ? 'מכין גיליון...' : 'ייצא לגיליון'}</button>
-                ${approved ? `<button type="button" class="ha-btn hm-quiet-btn hm-reopen-btn" data-ha-action="unapprove" ${disabled}>פתיחה מחדש לבדיקה</button>` : ''}
+                <button type="button" class="ha-btn hm-text-btn" data-ha-action="copy-names">העתק שמות</button>
+                <button type="button" class="ha-btn hm-text-btn" data-ha-action="truth-sheets" ${canExportTruth ? '' : 'disabled'}>${state.truthExporting ? 'מכין גיליון...' : 'ייצא לגיליון'}</button>
+                ${approved ? `<button type="button" class="ha-btn hm-text-btn hm-reopen-btn" data-ha-action="unapprove" ${disabled}>פתיחה מחדש לבדיקה</button>` : ''}
               </div>
             </header>
             ${state.truthSheetUrl ? `<div class="ha-export-success" role="status">הגיליון נוצר בהצלחה · <a href="${E(state.truthSheetUrl)}" target="_blank" rel="noopener noreferrer">פתח גיליון</a></div>` : ''}
