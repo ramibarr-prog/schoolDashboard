@@ -388,51 +388,46 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           CloudSync.homeroomAudit.signoffs[cls] = signoff;
           return signoff;
         };
-        const app = { state: { tab: 'groups', groupsViewMode: 'audit' }, requireEdit: () => true, toast: () => {} };
+        const app = { state: { tab: 'homerooms' }, requireEdit: () => true, toast: () => {} };
         HomeroomAuditView.render(app);
         const card = cls => root.querySelector(`[data-ha-action="class"][data-cls="${cls}"]`);
-        assert(root.querySelector('.ha-progress').textContent.includes('אושרו 4 מתוך 4') &&
-          ['י1', 'י2', 'י3', 'י4'].every(cls => card(cls)?.classList.contains('ha-approved')),
+        const cardWrap = cls => card(cls)?.closest('.hm-class-card');
+        assert(root.querySelector('.ha-progress').textContent.includes('4 מתוך 4 כיתות מאושרות') &&
+          ['י1', 'י2', 'י3', 'י4'].every(cls => cardWrap(cls)?.classList.contains('ha-approved')),
           'Import invalidated an approval or hid an empty approved class');
-        assert(card('י1').textContent.includes('שינוי ממשו״ב: נוספו 1, ירדו 1 — לבדיקתך') &&
-          card('י4').textContent.includes('ירד תלמיד ממשו״ב — לבדיקתך') &&
+        assert(card('י1').textContent.includes('+1, -1') &&
+          card('י4').textContent.includes('ירד תלמיד ממשו״ב') &&
           !card('י2').querySelector('.ha-roster-change') && !card('י3').querySelector('.ha-roster-change'),
           'Changed, unchanged or legacy class indicator is incorrect');
         const approvedIds = CloudSync.homeroomAudit.signoffs['י1'].approvedIds;
         CloudSync.homeroomAudit.signoffs['י1'].approvedIds = ['000000001'];
         HomeroomAuditView.render(app);
-        assert(card('י1').textContent.includes('נוסף תלמיד ממשו״ב — לבדיקתך'), 'Single addition wording is incorrect');
+        assert(card('י1').textContent.includes('נוסף תלמיד ממשו״ב'), 'Single addition wording is incorrect');
         CloudSync.homeroomAudit.signoffs['י1'].approvedIds = [];
         CloudSync.homeroomAudit.signoffs['י4'].approvedIds = ['000000005', '000000006'];
         HomeroomAuditView.render(app);
-        assert(card('י1').textContent.includes('נוספו 2 תלמידים ממשו״ב — לבדיקתך') &&
-          card('י4').textContent.includes('ירדו 2 תלמידים ממשו״ב — לבדיקתך'),
+        assert(card('י1').textContent.includes('נוספו 2 ממשו״ב') &&
+          card('י4').textContent.includes('ירדו 2 ממשו״ב'),
           'Plural addition or removal wording is incorrect');
         CloudSync.homeroomAudit.signoffs['י1'].approvedIds = approvedIds;
         CloudSync.homeroomAudit.signoffs['י4'].approvedIds = ['000000005'];
         HomeroomAuditView.render(app);
         card('י2').click();
-        assert(root.querySelector('.ha-heading').textContent.includes('תואם למצבת'), 'Unchanged class is not marked matching');
+        assert(root.querySelector('.hm-detail-head').textContent.includes('תואמת למצבת'), 'Unchanged class is not marked matching');
         card('י3').click();
-        assert(!root.querySelector('.ha-heading').textContent.includes('תואם למצבת') && !root.querySelector('.ha-new-student'),
+        assert(!root.querySelector('.hm-detail-head').textContent.includes('תואמת למצבת') && !root.querySelector('.ha-new-student'),
           'Legacy approval claimed a roster match or marked students as new');
         card('י1').click();
         assert(root.querySelectorAll('.ha-new-student').length === 1 &&
           root.querySelector('.ha-new-student').parentElement.textContent.includes('Added') &&
-          root.querySelector('[data-ha-action="report"]').textContent.includes('(0)'),
+          root.querySelector('[data-ha-action="report"]').textContent.includes('אין פערים פתוחים'),
           'Truth view did not mark only the newly added raw-roster student');
-        root.querySelector('[data-ha-action="work"]').click();
-        assert(root.querySelectorAll('.ha-new-student').length === 1 &&
-          root.querySelector('.ha-new-student').parentElement.textContent.includes('Added') &&
-          root.querySelector('[data-ha-action="work"]').textContent === 'דיווח שינויים' &&
-          root.querySelector('[data-ha-action="inquiry"]').title.includes('יישלח למזכירות'),
-          'Work view lost the new student marker or inquiry hint');
         root.querySelector('[data-ha-action="approve"]').click(); await flush();
         same(store.docs.get('homeroomSignoffs/י1').approvedIds, ['000000001', '000000009'],
           'Reapproval did not refresh the raw roster snapshot');
         assert(!card('י1').querySelector('.ha-roster-change') && !root.querySelector('.ha-new-student') &&
-          card('י1').classList.contains('ha-approved') &&
-          root.querySelector('.ha-progress').textContent.includes('אושרו 4 מתוך 4'),
+          cardWrap('י1').classList.contains('ha-approved') &&
+          root.querySelector('.ha-progress').textContent.includes('4 מתוך 4 כיתות מאושרות'),
           'Reapproval did not clear the indicator while preserving approvals');
         same(store.docs.get('overrides/000000001').value, before.payload.rosterOverrides['000000001'],
           'Approval or import modified a management override');
@@ -609,10 +604,10 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           else CloudSync.homeroomAudit.signoffs[cls] = next;
           return next;
         };
-        const app = { state: { tab: 'groups', groupsViewMode: 'audit' }, requireEdit: () => true, toast: () => {} };
+        const app = { state: { tab: 'homerooms' }, requireEdit: () => true, toast: () => {} };
         HomeroomAuditView.render(app);
-        assert(root.querySelector('.ha-truth-table') && !root.querySelector('[data-ha-action="unapprove"]'),
-          'Approved class should open in truth view without work actions');
+        assert(root.querySelector('.hm-truth-list') && root.querySelector('[data-ha-action="unapprove"]'),
+          'Approved class should show truth list and unapprove action');
         let finishExport, exports = 0;
         CloudSync.exportTrueRosterToSheet = () => { exports++; return new Promise(resolve => { finishExport = resolve; }); };
         root.querySelector('[data-ha-action="truth-sheets"]').click();
@@ -624,50 +619,35 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           'Export success link missing');
         CloudSync.exportTrueRosterToSheet = async () => { const error = new Error('closed'); error.code = 'popup_closed'; throw error; };
         root.querySelector('[data-ha-action="truth-sheets"]').click(); await flush();
-        assert(!root.querySelector('.ha-export-success') && !root.querySelector('.ha-notice').textContent.includes('closed'),
+        assert(!root.querySelector('.ha-export-success') && !root.querySelector('.ha-notice')?.textContent.includes('closed'),
           'Cancelled authorization was not quiet');
-        root.querySelector('[data-ha-action="work"]').click();
-        assert(root.querySelector('[data-ha-action="unapprove"]') && !root.querySelector('[data-ha-action="truth-sheets"]'),
-          'Approved roster has no cancellation action or export appeared in work view');
         root.querySelector('[data-ha-action="unapprove"]').click(); await flush();
         assert(calls[0].cls === 'י1' && calls[0].payload.status === 'pending' &&
           root.querySelector('[data-ha-action="approve"]'), 'Cancel did not restore approval action');
-        assert(root.querySelector('#ha-pending-area').hidden && root.querySelector('#ha-roster-form'),
-          'Missing global collapsed pending form or roster picker');
-        root.querySelector('.ha-move-trigger').click();
-        const option = root.querySelector('#ha-move-listbox [data-class="י2"]');
-        assert(option && option.textContent.includes('מרחב י'), 'Combo omits full class name');
-        option.click(); await flush();
+        root.querySelector('[data-ha-action="wizard-open"]').click();
+        const tzSelect = root.querySelector('[data-ha-wfield="tz"]');
+        tzSelect.value = '000000123'; tzSelect.dispatchEvent(new Event('change', { bubbles: true }));
+        const targetSelect = root.querySelector('[data-ha-wfield="targetClass"]');
+        assert(targetSelect && targetSelect.textContent.includes('מרחב י'), 'Wizard omits full class name');
+        targetSelect.value = 'י2'; targetSelect.dispatchEvent(new Event('change', { bubbles: true }));
+        root.querySelector('#ha-wizard-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await flush();
         assert(calls[1].cls === 'י1' && calls[1].payload.decision.studentId === '000000123' &&
           calls[1].payload.decision.action === 'transfer' && calls[1].payload.decision.targetClass === 'י2',
-          'Combo did not write canonical decision under the raw source class');
-        assert(root.querySelector('#ha-exceptions [data-tz="000000123"]') &&
-          !root.querySelector('.ha-roster-table [data-tz="000000123"]'),
-          'Transfer decision disappeared instead of remaining under its raw class');
-        root.querySelector('[data-ha-action="pending-toggle"]').click();
+          'Wizard did not write canonical decision under the raw source class');
+        assert(root.querySelector('.hm-truth-list [data-tz="000000123"]') &&
+          root.querySelector('.hm-row-tag').textContent.includes('ממתין להעברה'),
+          'Transfer decision badge missing from truth list');
         for (const name of ['Missing One', 'Missing Two']) {
-          const input = root.querySelector('[data-ha-field="name"]');
+          root.querySelector('[data-ha-action="wizard-open"]').click();
+          root.querySelector('[data-ha-action="wizard-mode"][data-mode="pending"]').click();
+          const input = root.querySelector('[data-ha-wfield="name"]');
           input.value = name; input.dispatchEvent(new Event('input', { bubbles: true }));
-          root.querySelector('#ha-pending-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+          root.querySelector('#ha-wizard-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
           await flush();
-          assert(root.querySelector('[data-ha-field="name"]').value === '' &&
-            document.activeElement === root.querySelector('[data-ha-field="name"]'), 'Inline entry did not reset and refocus');
         }
-        assert(root.querySelectorAll('.ha-pending li').length === 2 &&
-          root.querySelectorAll('#ha-exceptions .ha-pending li').length === 2 &&
-          root.querySelector('#ha-exceptions summary').textContent === 'התקבלה החלטה (3)' &&
-          root.querySelector('.ha-class-panel').textContent.includes('התקבלה החלטה: 3') &&
-          root.querySelectorAll('.ha-roster-table thead th').length === 2 && !root.querySelector('.ha-tz') &&
+        assert(root.querySelectorAll('.hm-extras .hm-row-tag-add').length === 2 &&
           calls.slice(1).every(call => call.cls === 'י1'), 'Consecutive additions were lost or saved under display labels');
-        root.querySelector('[data-ha-action="truth"]').click();
-        assert(!root.querySelector('.ha-truth-summary') &&
-          root.querySelectorAll('.ha-truth-table thead th').length === 3 && !root.querySelector('.ha-tz') &&
-          root.querySelectorAll('.ha-truth-table tbody tr').length === 3 &&
-          !root.querySelector('.ha-truth-table button') &&
-          root.querySelector('.ha-truth-table').textContent.includes('עבר לכיתה') &&
-          root.querySelector('.ha-truth-table').textContent.includes('חניך חסר') &&
-          root.querySelector('.ha-truth-table').textContent.includes('טרם עודכן במשו״ב'),
-          'Truth view did not summarize and display open reports correctly');
         assert(root.querySelector('[data-ha-action="report"]').getAttribute('aria-pressed') === 'false',
           'Report toggle should initially be unpressed');
         root.querySelector('.ha-class-panel').scrollTop = 100;
@@ -703,36 +683,27 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           'Sheets export did not contain the roster and pending actions');
         assert(!root.querySelector('[data-ha-action="csv"]'), 'CSV export button is still present');
         root.querySelector('[data-ha-action="report-back"]').click();
-        assert(root.querySelector('.ha-truth-table') &&
-          root.querySelector('[data-ha-action="report"]').getAttribute('aria-pressed') === 'false' &&
-          document.activeElement === root.querySelector('[data-ha-action="report"]'),
-          'Back from report lost the selected class view or did not restore focus');
+        assert(root.querySelector('.hm-truth-list') &&
+          root.querySelector('[data-ha-action="report"]').getAttribute('aria-pressed') === 'false',
+          'Back from report lost the selected class view');
         root.querySelector('[data-ha-action="report"]').click();
         root.querySelector('[data-ha-action="report"]').click();
-        assert(root.querySelector('.ha-truth-table'), 'Report toggle no longer closes the report');
-        root.querySelector('[data-ha-action="work"]').click();
-        root.querySelector('[data-ha-action="report"]').click();
-        root.querySelector('[data-ha-action="report-back"]').click();
-        assert(root.querySelector('[data-ha-action="work"]').getAttribute('aria-pressed') === 'true',
-          'Returning from report lost the work view');
+        assert(root.querySelector('.hm-truth-list'), 'Report toggle no longer closes the report');
         deferRemoval = true;
-        root.querySelector('.ha-pending [data-ha-action="undo-pending"]').click(); await flush();
+        root.querySelector('.hm-extras [data-ha-action="undo-pending"]').click(); await flush();
         assert(calls[calls.length - 1].payload.removePendingStudentId &&
-          root.querySelectorAll('.ha-pending li').length === 1 &&
-          root.querySelector('#ha-exceptions summary').textContent === 'התקבלה החלטה (2)' &&
+          root.querySelectorAll('.hm-extras .hm-row-tag-add').length === 1 &&
           CloudSync.homeroomAudit.signoffs['י1'].pendingStudents.length === 2,
-          'Confirmed removal waited for the listener or did not update the decision count');
+          'Confirmed removal waited for the listener or did not update the pending list');
         root.querySelector('[data-ha-action="report"]').click();
         assert(root.querySelectorAll('tbody tr').length === 2 && !root.querySelector('tbody').textContent.includes('Missing One'),
           'Cancelled pending student remained in the secretary report');
         CloudSync.homeroomAudit.signoffs['י1'] = delayedSignoff;
         deferRemoval = false;
         root.querySelector('[data-ha-action="report"]').click();
-        root.querySelector('#ha-exceptions [data-ha-action="undo"]').click(); await flush();
-        assert(root.querySelector('#ha-exceptions summary').textContent === 'התקבלה החלטה (1)' &&
-          root.querySelectorAll('.ha-roster-table tbody [data-ha-action="inquiry"]').length === 1,
-          'Undo did not restore the raw-roster student or update the decision count');
-        root.querySelector('[data-ha-action="truth"]').click();
+        root.querySelector('.hm-truth-list [data-ha-action="undo"]').click(); await flush();
+        assert(!root.querySelector('.hm-truth-list .hm-row-tag'),
+          'Undo did not restore the raw-roster student');
         assert(root.querySelectorAll('.ha-truth-table tbody tr').length === 2 &&
           root.querySelectorAll('.ha-truth-matched').length === 1 &&
           !root.querySelector('.ha-truth-table').textContent.includes('Missing One'),
@@ -1134,89 +1105,78 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           else CloudSync.homeroomAudit.signoffs[cls] = next;
           return next;
         };
-        const app = { state: { tab: 'groups', groupsViewMode: 'audit' }, requireEdit: () => true, toast: () => {} };
+        const app = { state: { tab: 'homerooms' }, requireEdit: () => true, toast: () => {} };
         const openClass = cls => root.querySelector(`[data-ha-action="class"][data-cls="${cls}"]`).click();
-        const search = text => {
-          const input = root.querySelector('#ha-roster-search');
-          input.value = text; input.dispatchEvent(new Event('input', { bubbles: true }));
-          return [...root.querySelectorAll('#ha-roster-list [role="option"]')];
-        };
-        const assign = async id => {
-          const option = search(id).find(el => el.dataset.tz === id);
-          assert(option, 'Expected search candidate missing: ' + id);
-          option.click();
-          root.querySelector('#ha-roster-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        const assign = async (id, targetClass = 'י2') => {
+          root.querySelector('[data-ha-action="wizard-open"]').click();
+          const tzSel = root.querySelector('[data-ha-wfield="tz"]');
+          tzSel.value = id; tzSel.dispatchEvent(new Event('change', { bubbles: true }));
+          const targetSel = root.querySelector('[data-ha-wfield="targetClass"]');
+          targetSel.value = targetClass; targetSel.dispatchEvent(new Event('change', { bubbles: true }));
+          root.querySelector('#ha-wizard-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
           await flush();
         };
         HomeroomAuditView.render(app);
         openClass('י1');
-        assert(root.querySelector('#ha-exceptions').textContent.includes('Moved Student') &&
-          root.querySelector('#ha-exceptions').textContent.includes('נמר'),
+        assert(root.querySelector('.hm-truth-list').textContent.includes('Moved Student') &&
+          root.querySelector('.hm-row-tag').textContent.includes('נמר'),
           'Source class did not show the outgoing decision');
-        assert(search('000000104').length === 0 && search('000000101')[0]?.textContent.includes('דווח: עבר ל'),
-          'Search did not exclude present students or show the prior transfer');
         openClass('י3');
-        assert(root.querySelector('.ha-arrivals').textContent.includes('Moved Student') &&
-          root.querySelector('.ha-arrivals').textContent.includes('קואלה') &&
-          root.querySelector('.ha-arrivals').textContent.includes('הערה') &&
-          root.querySelector('.ha-arrivals').textContent.includes('מחנכת'),
-          'Destination did not show the incoming transfer and its details');
-        assert(search('000000101').length === 0, 'Already incoming student appeared as a candidate');
+        assert(root.querySelector('.hm-extras').textContent.includes('Moved Student') &&
+          root.querySelector('.hm-extras').textContent.includes('קואלה'),
+          'Destination did not show the incoming transfer');
         openClass('י2');
-        assert(root.querySelector('.ha-arrivals').textContent.includes('Pending Student') &&
-          root.querySelector('.ha-arrivals').textContent.includes('טרם נקלט'), 'Pending arrival missing');
-        assert(search('000000101')[0]?.textContent.includes('נמר') &&
-          search('000000102')[0]?.textContent.includes('דווח: לא אצלי') &&
-          search('000000103')[0]?.textContent.includes('דווח: עזב בית ספר'),
-          'Reported students or their prior decision hints are missing from search');
-        await assign('000000101');
-        assert(root.querySelector('.ha-arrivals').textContent.includes('Moved Student') &&
+        assert(root.querySelector('.hm-extras').textContent.includes('Pending Student') &&
+          root.querySelector('.hm-extras').textContent.includes('ממתין להוספה'), 'Pending arrival missing');
+        openClass('י1');
+        await assign('000000101', 'י2');
+        openClass('י2');
+        assert(root.querySelector('.hm-extras').textContent.includes('Moved Student') &&
           store.docs.get('homeroomSignoffs/י1').decisions['000000101'].targetClass === 'י2',
           'Reassignment did not update the canonical source or incoming block');
-        root.querySelector('[data-ha-action="truth"]').click();
-        assert(root.querySelector('.ha-arrivals').textContent.includes('Moved Student'),
-          'Incoming block is not visible in truth view');
         openClass('י3');
-        assert(!root.querySelector('.ha-arrivals')?.textContent.includes('Moved Student'),
+        assert(!root.querySelector('.hm-extras')?.textContent.includes('Moved Student'),
           'Old destination still shows reassigned student');
         assert(HomeroomAudit.report(rows, HomeroomAuditView.currentSignoffs()).filter(row => row[2] === '000000101').length === 1,
           'Reassignment produced duplicate secretary rows');
-        openClass('י2');
-        await assign('000000102');
+        openClass('י1');
+        await assign('000000102', 'י2');
         assert(store.docs.get('homeroomSignoffs/י1').decisions['000000102'].targetClass === 'י2',
           'Inquiry could not be replaced by a transfer');
-        await assign('000000103');
+        await assign('000000103', 'י2');
         assert(store.docs.get('homeroomSignoffs/י1').decisions['000000103'].targetClass === 'י2',
           'Left-school decision could not be replaced by a transfer');
-        openClass('י1');
-        for (const id of ['000000101', '000000102', '000000103']) await assign(id);
+        for (const id of ['000000101', '000000102', '000000103']) {
+          root.querySelector(`[data-ha-action="undo"][data-tz="${id}"]`).click();
+          await flush();
+        }
         assert(['000000101', '000000102', '000000103'].every(id =>
           !store.docs.get('homeroomSignoffs/י1').decisions[id]) &&
-          root.querySelectorAll('.ha-roster-table [data-ha-action="inquiry"]').length === 4,
-          'Returning students to their source class did not remove outgoing decisions');
-        openClass('י2'); await assign('000000101');
-        const stale = root.querySelector('.ha-arrivals [data-ha-action="undo-incoming"][data-tz="000000101"]');
+          !root.querySelector('.hm-truth-list .hm-row-tag'),
+          'Undoing outgoing decisions did not clear them');
+        openClass('י1'); await assign('000000101', 'י2');
+        openClass('י2');
+        const stale = root.querySelector('.hm-extras [data-ha-action="undo-incoming"][data-tz="000000101"]');
         await write('י1', { decision: { studentId: '000000101', action: 'transfer', targetClass: 'י3' } });
         stale.click(); await flush();
         assert(store.docs.get('homeroomSignoffs/י1').decisions['000000101'].targetClass === 'י3' &&
           root.querySelector('.ha-notice').textContent.includes('השיוך השתנה'),
           'Stale cancellation erased a newer transfer or hid the error');
         CloudSync.homeroomAudit.signoffs['י1'] = store.docs.get('homeroomSignoffs/י1');
-        HomeroomAuditView.render(app); await assign('000000101');
+        HomeroomAuditView.render(app);
+        openClass('י1'); await assign('000000101', 'י2');
+        openClass('י2');
         deferListener = true;
-        root.querySelector('.ha-arrivals [data-ha-action="undo-incoming"][data-tz="000000101"]').click(); await flush();
+        root.querySelector('.hm-extras [data-ha-action="undo-incoming"][data-tz="000000101"]').click(); await flush();
         assert(!store.docs.get('homeroomSignoffs/י1').decisions['000000101'] &&
-          !root.querySelector('.ha-arrivals').textContent.includes('Moved Student') &&
+          !root.querySelector('.hm-extras').textContent.includes('Moved Student') &&
           CloudSync.homeroomAudit.signoffs['י1'].decisions['000000101'].targetClass === 'י2' &&
           !HomeroomAudit.report(rows, HomeroomAuditView.currentSignoffs()).some(row => row[2] === '000000101'),
           'Cancelling an incoming transfer did not remove the source decision and report row');
-        openClass('י1');
-        assert(root.querySelector('.ha-roster-table [data-tz="000000101"]'),
-          'Source roster did not update immediately before the listener');
         CloudSync.homeroomAudit.signoffs[delayed.cls] = delayed.next; deferListener = false;
         openClass('י2');
-        root.querySelector('.ha-arrivals [data-pending-id="legacy"]').click(); await flush();
-        assert(!root.querySelector('.ha-arrivals') && !store.docs.get('homeroomSignoffs/י2').pendingStudents.length,
+        root.querySelector('.hm-extras [data-pending-id="legacy"]').click(); await flush();
+        assert(!root.querySelector('.hm-extras') && !store.docs.get('homeroomSignoffs/י2').pendingStudents.length,
           'Cancelling a pending arrival did not remove the block');
         same(store.docs.get('overrides/000000101'), override, 'Audit operations modified management overrides');
         assert(!store.docs.get('homeroomSignoffs/י2').decisions, 'Incoming decision was duplicated in destination');
@@ -1248,31 +1208,24 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           }, pendingStudents: [{ id: 'new', name: 'Missing', tz: '000000106' },
             { id: 'no-id', name: 'No ID' }] }
         } };
-        const app = { state: { tab: 'groups', groupsViewMode: 'audit' }, requireEdit: () => true, toast: () => {} };
+        const app = { state: { tab: 'homerooms' }, requireEdit: () => true, toast: () => {} };
         HomeroomAuditView.render(app);
         root.querySelector('[data-ha-action="class"][data-cls="י1"]').click();
-        root.querySelector('[data-ha-action="truth"]').click();
-        assert(!root.querySelector('.ha-truth-summary') &&
-          !root.querySelector('.ha-class-panel').textContent.includes('הספירה בפועל'),
-          'Truth view still contains the removed count strip or explanation');
-        const list = root.querySelector('.ha-truth-table');
-        assert(list.querySelectorAll('tbody tr').length === 6 && !list.querySelector('button') &&
-          ['מאושר בכיתה', 'עבר לכיתה', 'לא אצלי', 'עזב בית ספר', 'חניך חסר']
-            .every(text => list.textContent.includes(text)) &&
-          !/000000\d+|לא נמסרה|ת״ז/.test(list.textContent) &&
-          list.querySelectorAll('.ha-truth-matched').length === 1 &&
-          list.querySelectorAll('.ha-truth-waiting').length === 5, 'Truth rows or indicators are incorrect');
+        const list = root.querySelector('.hm-truth-list');
+        assert(list.querySelectorAll('.hm-truth-row').length === 4 &&
+          ['ממתין להעברה', 'לבירור', 'ממתין לעזיבה'].every(text => list.textContent.includes(text)) &&
+          root.querySelectorAll('.hm-extras .hm-row-tag-add').length === 2 &&
+          !/000000\d+|לא נמסרה|ת״ז/.test(root.querySelector('.ha-class-panel').textContent),
+          'Truth rows or indicators are incorrect');
         rows[1].homeroom = 'י2';
         rows.push({ tz: '000000106', firstName: 'Missing', homeroom: 'י1' });
         HomeroomAuditView.render(app);
-        assert(root.querySelectorAll('.ha-truth-waiting').length === 3 &&
-          root.querySelectorAll('.ha-truth-matched').length === 2,
+        assert(root.querySelectorAll('.hm-extras .hm-row-tag-add').length === 1 &&
+          !root.querySelector('.hm-truth-list').textContent.includes('ממתין להעברה'),
           'Resolved reports did not reflect the latest raw roster');
         root.querySelector('[data-ha-action="class"][data-cls="י2"]').click();
-        assert(root.querySelector('#ha-roster-form'), 'Unapproved class should open in work view');
-        root.querySelector('[data-ha-action="truth"]').click();
-        assert(root.querySelector('.ha-class-panel').textContent.includes('טרם אושרה'),
-          'Unapproved truth view is not marked as provisional');
+        assert(root.querySelector('.hm-detail-head').textContent.includes('ממתינה לאישור מחנך'),
+          'Unapproved class is not marked as pending');
       } finally {
         Object.assign(CloudSync, savedCloud); Config.getRosterEntry = savedRoster; root.remove();
       }
@@ -1413,18 +1366,18 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         same(CloudSync.homeroomAudit.reconciliation, summary, 'Audit listener did not receive the roster summary');
         CloudSync._ready = true;
         CloudSync._engine = { main: { rev: store.docs.get('snapshots/meta').rev, dirty: false } };
-        const app = { state: { tab: 'groups', groupsViewMode: 'audit' }, requireEdit: () => true, toast: () => {} };
+        const app = { state: { tab: 'homerooms' }, requireEdit: () => true, toast: () => {} };
         HomeroomAuditView.render(app);
         const pulse = () => root.querySelector('.ha-sync-pulse').textContent;
         assert(pulse().includes(`מצבת עדכנית ל-${new Date(next.rosterData.uploadedAt).toLocaleDateString('he-IL')}`) &&
           pulse().includes('נסגרו 6 בקשות שבוצעו במשו״ב') &&
-          pulse().includes('4 בקשות עדיין ממתינות'), 'Pulse omitted the synced roster, closed or remaining requests');
+          pulse().includes('4 בקשות פתוחות למזכירה'), 'Pulse omitted the synced roster, closed or remaining requests');
         CloudSync.homeroomAudit.reconciliation = { ...summary, closed: 1 };
         CloudSync.homeroomAudit.signoffs = { 'י1': { decisions: {
           '000000789': { action: 'unassigned_inquiry' }
         } } };
         HomeroomAuditView.render(app);
-        assert(pulse().includes('נסגרה בקשה אחת שבוצעה במשו״ב') && pulse().includes('בקשה אחת עדיין ממתינה'),
+        assert(pulse().includes('נסגרה בקשה אחת שבוצעה במשו״ב') && pulse().includes('בקשה אחת פתוחה למזכירה'),
           'Pulse singular wording is incorrect');
         CloudSync.homeroomAudit.reconciliation = { ...summary, closed: 0 };
         CloudSync.homeroomAudit.signoffs = {};

@@ -2,7 +2,12 @@
   'use strict';
   const E = Util.esc;
   const headers = ['סוג פער', 'שם מלא', 'ת״ז', 'כיתה במשו״ב', 'כיתה בפועל', 'הערה', 'דווח על ידי'];
-  const state = { cls: '', renderedClass: '', truth: false, wasApproved: false, report: false, busy: false, truthExporting: false, excelExporting: false, sharing: false, sharedWithSecretary: false, sharedAddress: '', shareError: '', error: '', pendingOpen: false, pendingDraft: {}, rosterDraft: {}, savedSignoffs: {}, app: null, sheetUrl: '', spreadsheetId: '', sheetSummary: null, sheetSignature: '', truthSheetUrl: '', move: null, nextNameClass: '' };
+  const state = {
+    cls: '', grade: 'all', report: false, busy: false, truthExporting: false, excelExporting: false,
+    sharing: false, sharedWithSecretary: false, sharedAddress: '', shareError: '', error: '',
+    savedSignoffs: {}, app: null, sheetUrl: '', spreadsheetId: '', sheetSummary: null, sheetSignature: '',
+    truthSheetUrl: '', wizard: false, wizardMode: 'decision', wizardDraft: {}
+  };
   const label = cls => {
     const parsed = Util.parseClass('', cls);
     return `${Util.gl(parsed.gradeKey)}${parsed.num}`;
@@ -13,8 +18,7 @@
   };
   const rawRows = () => Config.getRosterEntry()?.data || [];
   function currentSignoffs() {
-    const signoffs = { ...CloudSync.homeroomAudit.signoffs };
-    // Keep confirmed writes visible until the signoff listener catches up.
+    const signoffs = { ...(CloudSync.homeroomAudit?.signoffs || {}) };
     Object.entries(state.savedSignoffs).forEach(([cls, saved]) => {
       if ((signoffs[cls]?.decisionRev || 0) < saved.decisionRev) signoffs[cls] = saved;
       else delete state.savedSignoffs[cls];
@@ -45,115 +49,6 @@
   }
   const newStudentBadge = (row, approvedIds) => row && approvedIds && row.homeroom === state.cls &&
     !approvedIds.has(Util.normId(row.tz)) ? ' <span class="ha-new-student">חדש במצבת</span>' : '';
-  function studentRow(row, m, approvedIds) {
-    return `<tr><td>${E(HomeroomAudit.name(row))}${newStudentBadge(row, approvedIds)}</td><td><div class="ha-row-actions">
-      <button type="button" class="ha-btn ha-move-trigger" data-ha-action="move-menu" data-tz="${E(row.tz)}" role="combobox"
-        aria-label="עבר לכיתה אחרת — ${E(HomeroomAudit.name(row))}" aria-expanded="false" aria-haspopup="listbox" aria-controls="ha-move-listbox"
-        ${canWrite(m) && m.classes.some(cls => cls !== row.homeroom) ? '' : 'disabled'}>עבר לכיתה אחרת <span aria-hidden="true">⌄</span></button>
-      <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="inquiry" data-tz="${E(row.tz)}" title="יישלח למזכירות להוצאה מהכיתה" ${canWrite(m) ? '' : 'disabled'}>לא אצלי</button>
-      <button type="button" class="ha-btn ha-left-school" data-ha-action="left" data-tz="${E(row.tz)}" ${canWrite(m) ? '' : 'disabled'}>עזב בית ספר</button>
-      </div></td></tr>`;
-  }
-  function closeMoveMenu() {
-    const root = document.getElementById('homeroom-audit-root');
-    root?.querySelector('#ha-move-listbox')?.setAttribute('hidden', '');
-    root?.querySelectorAll('.ha-move-trigger').forEach(trigger => {
-      trigger.setAttribute('aria-expanded', 'false');
-      trigger.removeAttribute('aria-activedescendant');
-    });
-    state.move = null;
-  }
-  function moveTrigger(root, tz) {
-    return [...root.querySelectorAll('.ha-move-trigger')].find(trigger => trigger.dataset.tz === tz);
-  }
-  function showMoveMenu(trigger, active = 0) {
-    const m = model(), row = m.rows.find(student => student.tz === trigger.dataset.tz);
-    if (!row || !canWrite(m)) return;
-    const options = m.classes.filter(cls => cls !== row.homeroom);
-    if (!options.length) return;
-    closeMoveMenu();
-    state.move = { tz: row.tz, options, active: active < 0 ? options.length - 1 : active };
-    const menu = document.getElementById('ha-move-listbox');
-    menu.innerHTML = options.map((cls, i) => `<div id="ha-move-option-${i}" role="option" aria-selected="${i === state.move.active}"
-      data-ha-action="move-target" data-tz="${E(row.tz)}" data-class="${E(cls)}" title="${E(fullLabel(cls, ' — '))}">${E(fullLabel(cls, ' — '))}</div>`).join('');
-    menu.hidden = false;
-    const rect = trigger.getBoundingClientRect(), width = Math.min(340, window.innerWidth - 24);
-    const below = window.innerHeight - rect.bottom - 12, above = rect.top - 12;
-    const useBelow = below >= Math.min(240, options.length * 42) || below >= above;
-    const height = Math.min(280, Math.max(60, useBelow ? below : above));
-    menu.style.width = `${width}px`;
-    menu.style.maxHeight = `${height}px`;
-    menu.style.left = `${Math.max(12, Math.min(rect.right - width, window.innerWidth - width - 12))}px`;
-    menu.style.top = useBelow ? `${rect.bottom + 6}px` : 'auto';
-    menu.style.bottom = useBelow ? 'auto' : `${window.innerHeight - rect.top + 6}px`;
-    trigger.setAttribute('aria-expanded', 'true');
-    trigger.focus({ preventScroll: true });
-    setMoveActive(state.move.active);
-  }
-  function setMoveActive(index) {
-    if (!state.move) return;
-    state.move.active = (index + state.move.options.length) % state.move.options.length;
-    const root = document.getElementById('homeroom-audit-root');
-    root.querySelectorAll('#ha-move-listbox [role="option"]').forEach((option, i) =>
-      option.setAttribute('aria-selected', String(i === state.move.active)));
-    const id = `ha-move-option-${state.move.active}`;
-    moveTrigger(root, state.move.tz)?.setAttribute('aria-activedescendant', id);
-    document.getElementById(id).scrollIntoView({ block: 'nearest' });
-  }
-  function selectMove(tz, cls) {
-    const allowed = state.move?.tz === tz && state.move.options.includes(cls) && canWrite(model());
-    closeMoveMenu();
-    if (!allowed) {
-      state.error = 'יש לבדוק את כיתת היעד ואת חיבור הענן מחדש';
-      render(state.app);
-      return;
-    }
-    return saveDecision(tz, 'transfer', cls);
-  }
-  function rosterCandidates(m) {
-    const counts = new Map();
-    m.rows.forEach(row => counts.set(row.tz, (counts.get(row.tz) || 0) + 1));
-    return m.rows.filter(row => {
-      const decision = m.openDecisions[row.homeroom]?.[row.tz];
-      return m.classes.includes(row.homeroom) && Util.normId(row.tz) === row.tz &&
-        /^[A-Z0-9]+$/.test(row.tz) && counts.get(row.tz) === 1 &&
-        (row.homeroom !== state.cls || decision) &&
-        !(decision?.action === 'transfer' && decision.targetClass === state.cls);
-    });
-  }
-  function decisionHint(decision) {
-    if (!decision) return '';
-    if (decision.action === 'transfer') return `דווח: עבר ל${fullLabel(decision.targetClass, ' — ')}`;
-    return decision.action === 'left_school' ? 'דווח: עזב בית ספר' : 'דווח: לא אצלי';
-  }
-  function updateRosterOptions(root, open = true) {
-    const input = root.querySelector('#ha-roster-search'), list = root.querySelector('#ha-roster-list');
-    if (!input || !list) return;
-    const query = Util.norm(input.value).toLowerCase(), m = model();
-    const rows = query ? rosterCandidates(m).filter(row =>
-      Util.norm(`${HomeroomAudit.name(row)} ${row.tz}`).toLowerCase().includes(query)) : [];
-    list.innerHTML = rows.map((row, i) => `<div id="ha-roster-option-${i}" role="option" aria-selected="false"
-      data-ha-action="roster-option" data-tz="${E(row.tz)}">${E(HomeroomAudit.name(row))} · ${E(fullLabel(row.homeroom, ' — '))}${m.openDecisions[row.homeroom]?.[row.tz] ? ` · <span class="ha-muted">${E(decisionHint(m.openDecisions[row.homeroom][row.tz]))}</span>` : ''} · ${E(row.tz)}</div>`).join('');
-    list.hidden = !open || !rows.length;
-    input.setAttribute('aria-expanded', String(!list.hidden));
-    input.removeAttribute('aria-activedescendant');
-  }
-  function selectRosterOption(root, id) {
-    const row = rosterCandidates(model()).find(candidate => candidate.tz === id);
-    if (!row) return;
-    state.rosterDraft.id = id;
-    state.rosterDraft.query = `${HomeroomAudit.name(row)} · ${fullLabel(row.homeroom, ' — ')} · ${row.tz}`;
-    const input = root.querySelector('#ha-roster-search');
-    input.value = state.rosterDraft.query;
-    updateRosterOptions(root, false);
-    input.focus();
-  }
-  function saveDecision(studentId, action, targetClass = '') {
-    const m = model(), cls = state.cls;
-    return perform(() => saveSignoff(cls, {
-      snapshotId: m.audit.snapshotId, expectedRev: m.audit.rev, decision: { studentId, action, targetClass }
-    }));
-  }
   async function saveSignoff(cls, payload) {
     state.savedSignoffs[cls] = await CloudSync.saveHomeroomSignoff(cls, payload);
   }
@@ -167,6 +62,20 @@
       state.error = error.message || 'שמירת השינוי נכשלה';
       state.app.toast(state.error, 'error');
     } finally { state.busy = false; render(state.app); }
+  }
+  async function copyText(value, message) {
+    try {
+      await navigator.clipboard.writeText(value);
+      state.app?.toast(message, 'ok');
+    } catch (error) {
+      state.app?.toast('לא ניתן להעתיק ללוח', 'error');
+    }
+  }
+  function homeroomUrl(cls = '') {
+    const url = new URL(location.href);
+    url.search = cls ? `?mode=homeroom&class=${encodeURIComponent(cls)}` : '?mode=homeroom';
+    url.hash = '';
+    return url.href;
   }
   function secretaryReport(m) {
     const sheets = [];
@@ -234,10 +143,9 @@
   function rosterChangeText(change) {
     if (!change || (!change.added && !change.removed)) return '';
     if (change.added && change.removed)
-      return `שינוי ממשו״ב: נוספו ${change.added}, ירדו ${change.removed} — לבדיקתך`;
-    if (change.added)
-      return `${change.added === 1 ? 'נוסף תלמיד' : `נוספו ${change.added} תלמידים`} ממשו״ב — לבדיקתך`;
-    return `${change.removed === 1 ? 'ירד תלמיד' : `ירדו ${change.removed} תלמידים`} ממשו״ב — לבדיקתך`;
+      return `שינוי ממשו״ב: +${change.added}, -${change.removed}`;
+    if (change.added) return change.added === 1 ? 'נוסף תלמיד ממשו״ב' : `נוספו ${change.added} ממשו״ב`;
+    return change.removed === 1 ? 'ירד תלמיד ממשו״ב' : `ירדו ${change.removed} ממשו״ב`;
   }
   function warnMissing(missing) {
     if (missing) state.app.toast(`${missing} החלטות פתוחות מתייחסות לחניכים שאינם בכיתת המקור במצבת; יש לבדוק את השורות.`, 'warn');
@@ -268,83 +176,125 @@
     document.body.appendChild(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+  function decisionPill(decision) {
+    if (!decision) return '';
+    if (decision.action === 'transfer')
+      return `ממתין להעברה ל${fullLabel(decision.targetClass, ' — ')}`;
+    return decision.action === 'left_school' ? 'ממתין לעזיבה' : 'לבירור';
+  }
+  function openWizard(m) {
+    state.wizard = true;
+    state.wizardMode = 'decision';
+    const cls = state.cls || m.classes[0] || '';
+    state.wizardDraft = { cls, tz: '', action: 'transfer', targetClass: '', note: '', name: '', pendingTz: '' };
+  }
+  function wizardHtml(m) {
+    if (!state.wizard) return '';
+    const d = state.wizardDraft, cls = m.classes.includes(d.cls) ? d.cls : (m.classes[0] || '');
+    const students = m.rows.filter(row => row.homeroom === cls)
+      .sort((a, b) => HomeroomAudit.name(a).localeCompare(HomeroomAudit.name(b), 'he'));
+    const targets = m.classes.filter(c => c !== cls);
+    const disabled = canWrite(m) ? '' : 'disabled';
+    return `<div class="hm-wizard-backdrop" data-ha-action="wizard-backdrop">
+      <section class="hm-wizard-card" role="dialog" aria-modal="true" aria-labelledby="hm-wizard-title" dir="rtl">
+        <header class="hm-wizard-head">
+          <div><h3 id="hm-wizard-title">דיווח ידני נקודתי</h3><p class="ha-muted">עדכון ישיר מטעם הרכזת — נשמר מיידית במעקב.</p></div>
+          <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="wizard-close" aria-label="סגירה">✕</button>
+        </header>
+        <div class="hm-wizard-modes" role="tablist" aria-label="סוג פעולה">
+          <button type="button" class="hm-pill" data-ha-action="wizard-mode" data-mode="decision" aria-pressed="${state.wizardMode === 'decision'}">שינוי לחניך קיים</button>
+          <button type="button" class="hm-pill" data-ha-action="wizard-mode" data-mode="pending" aria-pressed="${state.wizardMode === 'pending'}">הוספת חניך חסר</button>
+          <button type="button" class="hm-pill" data-ha-action="wizard-mode" data-mode="approve" aria-pressed="${state.wizardMode === 'approve'}">אישור כיתה ישיר</button>
+        </div>
+        <form id="ha-wizard-form" class="hm-wizard-form">
+          <label>כיתת אם
+            <select data-ha-wfield="cls" ${disabled}>
+              ${m.classes.map(c => `<option value="${E(c)}" ${c === cls ? 'selected' : ''}>${E(fullLabel(c, ' — '))}</option>`).join('')}
+            </select>
+          </label>
+          ${state.wizardMode === 'decision' ? `
+            <label>חניך/ה
+              <select data-ha-wfield="tz" required ${disabled}>
+                <option value="">בחירת חניך</option>
+                ${students.map(s => `<option value="${E(s.tz)}" ${s.tz === d.tz ? 'selected' : ''}>${E(HomeroomAudit.name(s))}</option>`).join('')}
+              </select>
+            </label>
+            <label>סוג השינוי
+              <select data-ha-wfield="action" ${disabled}>
+                <option value="transfer" ${d.action === 'transfer' ? 'selected' : ''}>עבר/ה כיתה</option>
+                <option value="left_school" ${d.action === 'left_school' ? 'selected' : ''}>עזב/ה את בית הספר</option>
+                <option value="unassigned_inquiry" ${d.action === 'unassigned_inquiry' ? 'selected' : ''}>לא שייך/ת לכיתה (לבירור)</option>
+              </select>
+            </label>
+            ${d.action === 'transfer' ? `<label>כיתת יעד
+              <select data-ha-wfield="targetClass" required ${disabled}>
+                <option value="">בחירת כיתת יעד</option>
+                ${targets.map(c => `<option value="${E(c)}" ${c === d.targetClass ? 'selected' : ''}>${E(fullLabel(c, ' — '))}</option>`).join('')}
+              </select>
+            </label>` : ''}
+            <label>הערה קצרה (לא חובה)
+              <input data-ha-wfield="note" maxlength="200" value="${E(d.note || '')}" ${disabled}>
+            </label>
+          ` : state.wizardMode === 'pending' ? `
+            <label>שם מלא
+              <input data-ha-wfield="name" maxlength="150" required value="${E(d.name || '')}" placeholder="שם פרטי ושם משפחה" ${disabled}>
+            </label>
+            <label>ת״ז (לא חובה)
+              <input data-ha-wfield="pendingTz" maxlength="30" value="${E(d.pendingTz || '')}" ${disabled}>
+            </label>
+            <label>הערה קצרה (לא חובה)
+              <input data-ha-wfield="note" maxlength="200" value="${E(d.note || '')}" ${disabled}>
+            </label>
+          ` : `
+            <p class="hm-wizard-info">פעולה זו תאשר את רשימת הכיתה <strong>${E(fullLabel(cls, ' — '))}</strong> כמוכנה ונכונה מול המצבת הנוכחית.</p>
+          `}
+          <div class="hm-wizard-actions">
+            <button type="submit" class="ha-btn ha-btn-primary" ${disabled}>${state.wizardMode === 'approve' ? 'אשר כיתה עכשיו' : 'שמירת עדכון'}</button>
+            <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="wizard-close">ביטול</button>
+          </div>
+        </form>
+      </section>
+    </div>`;
+  }
   function bind(root) {
     root.addEventListener('input', event => {
-      const field = event.target.dataset.haField;
-      if (field) {
-        const draft = event.target.closest('#ha-pending-form') ? state.pendingDraft : state.rosterDraft;
-        draft[field] = event.target.value;
-        if (field === 'query') {
-          draft.id = '';
-          updateRosterOptions(root);
-        }
-      }
+      const wfield = event.target.dataset.haWfield;
+      if (wfield) state.wizardDraft[wfield] = event.target.value;
     });
     root.addEventListener('change', event => {
-      if (event.target.id === 'ha-pending-class') state.pendingDraft.cls = event.target.value;
-    });
-    root.addEventListener('keydown', event => {
-      if (event.target.id === 'ha-roster-search') {
-        const list = root.querySelector('#ha-roster-list');
-        if (event.key === 'Escape') { updateRosterOptions(root, false); return; }
-        if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) return;
-        if (list.hidden && event.key !== 'Enter') updateRosterOptions(root);
-        const options = [...list.querySelectorAll('[role="option"]')];
-        if (list.hidden || !options.length) return;
-        const active = options.findIndex(option => option.getAttribute('aria-selected') === 'true');
-        if (event.key === 'Enter' && active < 0) return;
-        event.preventDefault();
-        if (event.key === 'Enter') return selectRosterOption(root, options[active].dataset.tz);
-        const next = active < 0 ? (event.key === 'ArrowUp' ? options.length - 1 : 0) :
-          (active + (event.key === 'ArrowUp' ? -1 : 1) + options.length) % options.length;
-        options.forEach((option, i) => option.setAttribute('aria-selected', String(i === next)));
-        event.target.setAttribute('aria-activedescendant', options[next].id);
-        options[next].scrollIntoView?.({ block: 'nearest' });
-        return;
-      }
-      const trigger = event.target.closest('.ha-move-trigger');
-      if (!trigger || trigger.disabled) return;
-      const open = state.move?.tz === trigger.dataset.tz;
-      if (event.key === 'Tab') { closeMoveMenu(); return; }
-      if (!['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', ' ', 'Escape'].includes(event.key)) return;
-      event.preventDefault();
-      if (event.key === 'Escape') return closeMoveMenu();
-      if (!open) return showMoveMenu(trigger, event.key === 'ArrowUp' || event.key === 'End' ? -1 : 0);
-      if (event.key === 'Enter' || event.key === ' ')
-        return selectMove(state.move.tz, state.move.options[state.move.active]);
-      setMoveActive(event.key === 'Home' ? 0 : event.key === 'End' ? state.move.options.length - 1 :
-        state.move.active + (event.key === 'ArrowUp' ? -1 : 1));
+      const wfield = event.target.dataset.haWfield;
+      if (!wfield) return;
+      state.wizardDraft[wfield] = event.target.value;
+      if (wfield === 'cls') { state.wizardDraft.tz = ''; state.wizardDraft.targetClass = ''; render(state.app); }
+      else if (wfield === 'action') render(state.app);
     });
     root.addEventListener('click', event => {
       const el = event.target.closest('[data-ha-action]');
       if (!el || el.disabled) return;
       const action = el.dataset.haAction, m = model();
-      if (action === 'roster-option') return selectRosterOption(root, el.dataset.tz);
-      if (action === 'move-target') return selectMove(el.dataset.tz, el.dataset.class);
-      if (action === 'move-menu') {
-        if (state.move?.tz === el.dataset.tz) return closeMoveMenu();
-        return showMoveMenu(el);
+      if (action === 'wizard-backdrop' && event.target !== el) return;
+      if (action === 'copy-portal') return copyText(homeroomUrl(), 'הקישור למחנכים הועתק ללוח');
+      if (action === 'copy-class') {
+        event.stopPropagation();
+        const cls = el.dataset.cls || state.cls;
+        return copyText(homeroomUrl(cls), `הקישור לכיתה ${label(cls)} הועתק ללוח`);
       }
-      if (action === 'class') { state.cls = el.dataset.cls; state.rosterDraft = {}; state.report = false; state.error = ''; return render(state.app); }
+      if (action === 'copy-names') {
+        const names = m.rows.filter(r => r.homeroom === state.cls)
+          .map(r => HomeroomAudit.name(r))
+          .sort((a, b) => a.localeCompare(b, 'he'));
+        if (!names.length) return state.app?.toast('אין שמות להעתקה בכיתה זו', 'warn');
+        return copyText(names.join('\n'), `הועתקו ${names.length} שמות ללוח`);
+      }
+      if (action === 'grade') { state.grade = el.dataset.grade; return render(state.app); }
+      if (action === 'class') { state.cls = el.dataset.cls; state.report = false; state.error = ''; return render(state.app); }
       if (action === 'report' || action === 'report-back') {
         state.report = action === 'report' ? !state.report : false;
-        root.querySelector('.ha-class-panel').scrollTop = 0;
-        render(state.app);
-        root.querySelector('[data-ha-action="report"]')?.focus({ preventScroll: true });
-        return;
-      }
-      if (action === 'pending-toggle') {
-        state.pendingOpen = !state.pendingOpen;
-        if (state.pendingOpen && !state.pendingDraft.name && !state.pendingDraft.tz && !state.pendingDraft.note)
-          state.pendingDraft.cls = state.cls;
         return render(state.app);
       }
-      if (action === 'truth' || action === 'work') {
-        state.truth = action === 'truth';
-        render(state.app);
-        root.querySelector(`[data-ha-action="${action}"]`)?.focus({ preventScroll: true });
-        return;
-      }
+      if (action === 'wizard-open') { openWizard(m); return render(state.app); }
+      if (action === 'wizard-close' || action === 'wizard-backdrop') { state.wizard = false; return render(state.app); }
+      if (action === 'wizard-mode') { state.wizardMode = el.dataset.mode; return render(state.app); }
       if (action === 'excel') {
         state.excelExporting = true;
         return perform(async () => {
@@ -437,6 +387,13 @@
           status: 'pending', snapshotId: m.audit.snapshotId, expectedRev: m.audit.rev
         }));
       }
+      if (action === 'undo') {
+        const cls = state.cls;
+        return perform(() => saveSignoff(cls, {
+          snapshotId: m.audit.snapshotId, expectedRev: m.audit.rev,
+          decision: { studentId: el.dataset.tz, action: null }
+        }));
+      }
       if (action === 'undo-pending') {
         const cls = state.cls, id = el.dataset.pendingId;
         return perform(() => saveSignoff(cls, {
@@ -455,128 +412,89 @@
           decision: { studentId, action: null }
         }));
       }
-      const decisions = { inquiry: 'unassigned_inquiry', left: 'left_school', undo: null };
-      if (Object.prototype.hasOwnProperty.call(decisions, action))
-        return saveDecision(el.dataset.tz, decisions[action]);
     });
     root.addEventListener('submit', event => {
-      if (!['ha-pending-form', 'ha-roster-form'].includes(event.target.id)) return;
+      if (event.target.id !== 'ha-wizard-form') return;
       event.preventDefault();
       const m = model();
       if (!canWrite(m)) {
         state.error = 'יש להשלים התחברות וסנכרון לפני שינוי מצבת';
         return render(state.app);
       }
+      const d = state.wizardDraft, cls = m.classes.includes(d.cls) ? d.cls : (m.classes[0] || '');
       const snapshotId = m.audit.snapshotId, expectedRev = m.audit.rev;
-      if (event.target.id === 'ha-roster-form') {
-        const row = rosterCandidates(m).find(candidate => candidate.tz === state.rosterDraft.id);
-        if (!row) {
-          state.error = 'יש לבחור חניך מתוך המצבת';
-          return render(state.app);
-        }
-        const targetClass = state.cls, note = String(state.rosterDraft.note || '').trim();
+      if (state.wizardMode === 'approve') {
         return perform(async () => {
-          await saveSignoff(row.homeroom, { snapshotId, expectedRev,
-            decision: row.homeroom === targetClass ? { studentId: row.tz, action: null } :
-              { studentId: row.tz, action: 'transfer', targetClass, note } });
-          state.rosterDraft = {};
+          await saveSignoff(cls, {
+            status: 'approved', snapshotId, expectedRev,
+            expectedDecisionRev: m.audit.signoffs[cls]?.decisionRev || 0,
+            approvedName: CloudSync._firebase.auth.currentUser?.displayName || CloudSync.identity().email
+          });
+          state.cls = cls; state.wizard = false;
         });
       }
-      const draft = state.pendingDraft, cls = draft.cls, name = String(draft.name || '').trim();
-      const tz = Util.normId(draft.tz || '');
-      if (!m.classes.includes(cls) || !name || (draft.tz && !tz)) {
-        state.error = !m.classes.includes(cls) ? 'יש לבחור כיתה בפועל' : !name ? 'יש להזין שם מלא' : 'ת״ז אינה תקינה';
+      if (state.wizardMode === 'pending') {
+        const name = String(d.name || '').trim(), tz = Util.normId(d.pendingTz || '');
+        if (!name || (d.pendingTz && !tz)) {
+          state.error = !name ? 'יש להזין שם מלא' : 'ת״ז אינה תקינה';
+          return render(state.app);
+        }
+        return perform(async () => {
+          const student = {
+            id: Util.uid('pending'), name, tz, note: String(d.note || '').trim(),
+            reportedBy: CloudSync.identity().email, addedByName: CloudSync.currentUserDisplayName(), reportedAt: Date.now()
+          };
+          await saveSignoff(cls, { snapshotId, expectedRev, pendingStudent: student });
+          state.cls = cls; state.wizard = false;
+        });
+      }
+      const validStudent = m.rows.some(r => r.homeroom === cls && r.tz === d.tz);
+      if (!validStudent || (d.action === 'transfer' && !m.classes.some(c => c === d.targetClass && c !== cls))) {
+        state.error = !validStudent ? 'יש לבחור חניך מהכיתה' : 'יש לבחור כיתת יעד';
         return render(state.app);
       }
-      perform(async () => {
-        const student = {
-          id: Util.uid('pending'), name, tz, note: String(draft.note || '').trim(),
-          reportedBy: CloudSync.identity().email, addedByName: CloudSync.currentUserDisplayName(), reportedAt: Date.now()
-        };
-        await saveSignoff(cls, { snapshotId, expectedRev, pendingStudent: student });
-        state.pendingDraft = { cls };
-        state.nextNameClass = cls;
+      return perform(async () => {
+        await saveSignoff(cls, {
+          snapshotId, expectedRev,
+          decision: { studentId: d.tz, action: d.action, targetClass: d.action === 'transfer' ? d.targetClass : '',
+            note: String(d.note || '').trim() }
+        });
+        state.cls = cls; state.wizard = false;
       });
     });
-    document.addEventListener('pointerdown', event => {
-      if (state.move && !event.target.closest('.ha-move-trigger, #ha-move-listbox')) closeMoveMenu();
-      if (!event.target.closest('#ha-roster-form')) updateRosterOptions(root, false);
-    });
-    document.addEventListener('focusin', event => {
-      if (state.move && !event.target.closest('.ha-move-trigger, #ha-move-listbox')) closeMoveMenu();
-      if (!event.target.closest('#ha-roster-form')) updateRosterOptions(root, false);
-    });
-    document.addEventListener('scroll', event => {
-      if (state.move && !(event.target.closest && event.target.closest('#ha-move-listbox'))) closeMoveMenu();
-    }, true);
-    window.addEventListener('resize', closeMoveMenu);
   }
   function render(app) {
     state.app = app;
     const root = document.getElementById('homeroom-audit-root');
-    if (!root || app.state.groupsViewMode !== 'audit') return;
+    if (!root) return;
     if (!root.dataset.bound) { bind(root); root.dataset.bound = 'true'; }
     const m = model(), count = m.classes.filter(m.approved).length;
-    if (!m.classes.includes(state.cls)) state.cls = m.classes[0] || '';
-    const classChanged = state.renderedClass !== state.cls;
+    if (typeof CloudSync !== 'undefined' && typeof CloudSync.ensureHomeroomPortal === 'function' &&
+        m.audit.ready && m.audit.snapshotId && canWrite(m)) {
+      CloudSync.ensureHomeroomPortal().catch(err => console.warn('Homeroom portal auto-publish', err));
+    }
+    const visibleClasses = state.grade === 'all' ? m.classes :
+      m.classes.filter(cls => Util.parseClass('', cls).gradeKey === state.grade);
+    if (!visibleClasses.includes(state.cls)) state.cls = visibleClasses[0] || m.classes[0] || '';
     const approved = m.approved(state.cls);
     const approvedIds = approved && Array.isArray(m.audit.signoffs[state.cls]?.approvedIds) ?
       new Set(m.audit.signoffs[state.cls].approvedIds) : null;
     const rosterChange = approved ? HomeroomAudit.rosterChange(state.cls, m.audit.signoffs[state.cls], m.rows) : null;
     const changed = rosterChange && (rosterChange.added || rosterChange.removed);
-    if (classChanged || (approved && !state.wasApproved)) state.truth = approved;
-    state.wasApproved = approved;
-    state.renderedClass = state.cls;
-    const scroll = classChanged ? 0 : root.querySelector('.ha-class-panel')?.scrollTop || 0;
-    const stripScroll = root.querySelector('.ha-class-strip')?.scrollLeft || 0;
-    const exceptionsOpen = !classChanged && (root.querySelector('#ha-exceptions')?.open || false);
-    const selected = m.rows.filter(row => row.homeroom === state.cls);
+    const selected = m.rows.filter(row => row.homeroom === state.cls)
+      .sort((a, b) => HomeroomAudit.name(a).localeCompare(HomeroomAudit.name(b), 'he'));
     const decisions = m.openDecisions[state.cls] || {};
-    const active = selected.filter(row => !decisions[row.tz]);
-    const exceptions = Object.entries(decisions).map(([id, decision]) => ({
-      ...(m.rows.find(row => row.tz === id) || { tz: id, name: 'חניך שאינו במצבת הנוכחית' }), decision
-    }));
     const pending = HomeroomAudit.pendingOpen(m.audit.signoffs[state.cls]?.pendingStudents || [], m.rows);
     const byId = new Map(m.rows.map(row => [Util.normId(row.tz), row]));
-    const incoming = Object.entries(m.openDecisions).flatMap(([source, decisions]) =>
-      Object.entries(decisions).filter(([, decision]) => decision.action === 'transfer' && decision.targetClass === state.cls)
-        .map(([id, decision]) => ({ id, source, decision, row: byId.get(id) })));
-    const arrivals = [
-      ...incoming.map(({ id, source, decision, row }) => ({
-        name: row ? HomeroomAudit.name(row) : id, origin: `עובר מ־${Config.getHomeroomDisplayName(source)}`,
-        note: decision.note, reporter: HomeroomAudit.reporterName(decision.updatedBy, decision.updatedByName, CloudSync._teamNames || {}),
-        action: 'undo-incoming', id, source
-      })),
-      ...pending.map(student => ({
-        name: student.name, origin: 'טרם נקלט במשו״ב', note: student.note,
-        reporter: HomeroomAudit.reporterName(student.reportedBy || student.addedBy || m.audit.signoffs[state.cls]?.updatedBy,
-          student.addedByName || student.reportedByName, CloudSync._teamNames || {}),
-        action: 'undo-pending', id: student.id
-      }))
-    ];
-    const decisionCount = exceptions.length + pending.length;
-    const truthRows = [
-      ...active.map(row => ({ name: HomeroomAudit.name(row), student: row, status: 'מאושר בכיתה', matched: true })),
-      ...exceptions.map(row => ({ name: HomeroomAudit.name(row), student: row,
-        status: row.decision.action === 'transfer' ? `עבר לכיתה ${fullLabel(row.decision.targetClass, ' — ')}` :
-          row.decision.action === 'left_school' ? 'עזב בית ספר' : 'לא אצלי — טעון בירור', matched: false })),
-      ...pending.map(student => ({ name: student.name, status: 'חניך חסר', matched: false }))
-    ];
-    const draft = state.rosterDraft, pendingDraft = state.pendingDraft;
-    const focused = root.contains(document.activeElement) ? document.activeElement : null;
-    const focusField = focused?.dataset.haField;
-    const focusForm = focused?.closest('form')?.id;
-    const focusMoveTz = focused?.classList.contains('ha-move-trigger') ? focused.dataset.tz : '';
-    const selection = focusField ? [focused.selectionStart, focused.selectionEnd] : null;
-    closeMoveMenu();
+    const incoming = Object.entries(m.openDecisions).flatMap(([source, decs]) =>
+      Object.entries(decs).filter(([, dec]) => dec.action === 'transfer' && dec.targetClass === state.cls)
+        .map(([id, dec]) => ({ id, source, decision: dec, row: byId.get(id) })));
     const disabled = canWrite(m) ? '' : 'disabled';
     const exportReady = m.audit.ready && CloudSync._ready && !CloudSync._engine.main.dirty &&
       m.audit.rev <= CloudSync._engine.main.rev && !state.busy;
     const canExport = exportReady && m.gaps.length > 0;
     const canRetryPrevious = exportReady && !m.gaps.length && state.shareError && state.spreadsheetId;
-    const canExportTruth = m.audit.ready && !!m.audit.snapshotId && CloudSync.configured() && CloudSync._ready &&
-      !CloudSync._engine.main.dirty && !CloudSync._batchActive && m.audit.rev <= CloudSync._engine.main.rev &&
-      navigator.onLine !== false && !state.busy;
+    const canExportTruth = canWrite(m);
     const synced = m.audit.ready && !!m.audit.snapshotId && CloudSync.configured() && CloudSync._ready &&
       !CloudSync._engine.main.dirty && !CloudSync._batchActive && navigator.onLine !== false &&
       m.audit.rev <= CloudSync._engine.main.rev;
@@ -588,122 +506,121 @@
       pulse.push(closed === 1 ? 'בסנכרון האחרון נסגרה בקשה אחת שבוצעה במשו״ב' :
         `בסנכרון האחרון נסגרו ${closed} בקשות שבוצעו במשו״ב`);
     if (synced) pulse.push(!m.gaps.length ? 'כל הבקשות טופלו' :
-      m.gaps.length === 1 ? 'בקשה אחת עדיין ממתינה' : `${m.gaps.length} בקשות עדיין ממתינות`);
+      m.gaps.length === 1 ? 'בקשה אחת פתוחה למזכירה' : `${m.gaps.length} בקשות פתוחות למזכירה`);
     const currentSheet = state.sheetSignature && state.sheetSignature === secretarySignature(m);
     const sentCurrent = state.sharedWithSecretary && currentSheet && state.sharedAddress === CloudSync._secretaryEmail;
-    root.innerHTML = `<div class="ha-progress"><strong>אושרו <span>${count}</span> מתוך <span>${m.classes.length}</span> כיתות אם</strong>
-      <progress max="${m.classes.length || 1}" value="${count}" aria-label="התקדמות אישור כיתות אם"></progress>
-      <button type="button" class="ha-btn ha-btn-secondary ha-report-toggle" data-ha-action="report" aria-pressed="${state.report}">עדכונים למזכירות (${m.gaps.length})</button></div>
-      <p class="ha-sync-pulse">${E(pulse.join(' · '))}</p>
-      <div class="ha-class-strip" aria-label="כיתות אם">${m.classes.map(cls => {
-        const signoff = m.audit.signoffs[cls] || {}, approved = m.approved(cls);
-        const change = approved ? HomeroomAudit.rosterChange(cls, signoff, m.rows) : null;
-        const changeText = rosterChangeText(change);
-        const text = approved ? `${signoff.approvedName || signoff.approvedBy || ''} · ${new Date(signoff.approvedAt).toLocaleDateString('he-IL')}` : 'ממתין לאישור';
-        const displayName = Config.getHomeroomDisplayName(cls);
-        const descriptive = Util.norm(displayName) !== Util.norm(label(cls));
-        return `<button type="button" class="ha-class ${approved ? 'ha-approved' : 'ha-waiting'}" data-ha-action="class" data-cls="${E(cls)}" aria-pressed="${cls === state.cls}" title="${E(`${fullLabel(cls)} — ${text}${changeText ? ` · ${changeText}` : ''}`)}">
-          <strong>${E(label(cls))}</strong><span class="ha-class-name">${descriptive ? E(displayName) : '&nbsp;'}</span><small>${E(text)}</small>${changeText ? `<small class="ha-roster-change">${E(changeText)}</small>` : ''}</button>`;
-      }).join('')}</div>
-      <div class="ha-notice" role="status" aria-live="polite">${E(state.error || m.audit.error ||
-        (!CloudSync.configured() ? 'יש להתחבר עם Google כדי לטעון ולאשר מצבת' :
-          !m.audit.ready ? 'טוען אישורי כיתות מהענן…' : !canWrite(m) ? state.busy ? state.sharing ? 'מכין ושולח למזכירה…' : state.truthExporting ? 'מכין גיליון…' : state.excelExporting ? 'מכין קובץ Excel…' : 'שומר בענן…' : 'יש להשלים התחברות וסנכרון כדי לערוך ולאשר' : ''))}
-        ${m.audit.error && CloudSync.configured() ? '<button type="button" class="ha-btn ha-btn-secondary" data-ha-action="refresh">נסה שוב</button>' : ''}</div>
-      <div class="ha-class-panel">${state.report ? `<div class="ha-heading"><button type="button" class="nav-back" data-ha-action="report-back">→ חזרה לכיתה</button><h3>עדכונים למזכירות — לעדכון בשחף</h3></div>
-        <p class="ha-muted">פערים פתוחים מול מצבת המשו״ב האחרונה הממתינים לעדכון בשחף.</p>
-        <div class="ha-actions"><button type="button" class="ha-btn ha-btn-primary ha-secretary-share" data-ha-action="send-secretary" aria-live="polite"
-          title="בפעם הראשונה גוגל יבקש אישור ליצור ולשתף את הגיליון מהחשבון שלך" ${(!canExport && !canRetryPrevious) || sentCurrent ? 'disabled' : ''}>${state.sharing ? 'מכין ושולח למזכירה...' : sentCurrent ? 'נשלח למזכירה ✓' : canRetryPrevious ? 'נסה לשתף את הגיליון הקודם' : state.shareError && currentSheet ? 'נסה שוב' : 'שלח עדכון למזכירה'}</button>
-        <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="excel" ${canExport ? '' : 'disabled'}>הורד לאקסל</button>
-        ${state.sheetUrl ? `<a class="ha-btn ha-btn-secondary" href="${E(state.sheetUrl)}" target="_blank" rel="noopener noreferrer">פתח גיליון</a>${currentSheet ? '' : '<span class="ha-muted">גיליון מעדכון קודם</span>'}` : ''}</div>
-        ${state.shareError ? `<p class="ha-share-error" role="status">${E(state.shareError)}</p>` : ''}
-        <div class="ha-table-wrap"><table><thead><tr>${headers.map(h => `<th>${E(h)}</th>`).join('')}</tr></thead>
-        <tbody>${m.gaps.map(row => `<tr>${row.map(value => `<td>${E(value)}</td>`).join('')}</tr>`).join('') ||
-          '<tr><td colspan="7">אין פערים פתוחים</td></tr>'}</tbody></table></div>` :
-        !state.cls ? '<p>יש לקלוט ולסנכרן מצבת משו״ב כדי להתחיל באישור כיתות.</p>' : `
-        <div class="ha-heading"><h3 title="${E(fullLabel(state.cls))}">מצבת ${E(fullLabel(state.cls))}</h3>
-        <span>${approved ? `הכיתה מאושרת${rosterChange && !changed ? ' · תואם למצבת' : ''}` : 'הכיתה ממתינה לאישור'}</span></div>
-        <nav class="ha-subnav" aria-label="תצוגת מצבת הכיתה">
-          <button type="button" class="ha-btn" data-ha-action="truth" aria-pressed="${state.truth}">רשימת אמת</button>
-          <button type="button" class="ha-btn" data-ha-action="work" aria-pressed="${!state.truth}">דיווח שינויים</button>
-        </nav>
-        ${arrivals.length ? `<section class="ha-arrivals" aria-labelledby="ha-arrivals-title">
-          <h4 id="ha-arrivals-title">מצטרפים לכיתה זו (${arrivals.length})</h4>
-          <ul>${arrivals.map(item => `<li><strong>${E(item.name)}</strong>
-            <span class="ha-status">${E(item.origin)}</span>
-            ${item.note ? `<span class="ha-muted">${E(item.note)}</span>` : ''}
-            ${item.reporter ? `<span class="ha-muted">דווח על ידי ${E(item.reporter)}</span>` : ''}
-            <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="${item.action}"
-              ${item.source ? `data-source="${E(item.source)}" data-tz="${E(item.id)}"` : `data-pending-id="${E(item.id)}"`} ${disabled}>בטל שיוך</button>
-          </li>`).join('')}</ul>
-        </section>` : ''}
-        ${state.truth ? `<section aria-labelledby="ha-truth-title">
-          <div class="ha-actions"><button type="button" class="ha-btn ha-btn-secondary" data-ha-action="truth-sheets" ${canExportTruth ? '' : 'disabled'}>${state.truthExporting ? 'מכין גיליון...' : 'ייצא לגוגל שיטס'}</button></div>
-          ${state.truthSheetUrl ? `<div class="ha-export-success" role="status">הגיליון נוצר בהצלחה · <a href="${E(state.truthSheetUrl)}" target="_blank" rel="noopener noreferrer">פתח גיליון</a></div>` : ''}
-          <h4 id="ha-truth-title" class="ha-truth-title">רשימת אמת — דיווח המחנך</h4>
-          ${approved ? '' : '<p class="ha-muted">הרשימה טרם אושרה לכיתה זו.</p>'}
-          <div class="ha-table-wrap"><table class="ha-truth-table"><thead><tr><th>שם מלא</th><th>דיווח המחנך</th><th>מול מצבת משו״ב</th></tr></thead>
-            <tbody>${truthRows.map(row => `<tr><td>${E(row.name)}${newStudentBadge(row.student, approvedIds)}</td>
-              <td>${E(row.status)}</td><td><span class="${row.matched ? 'ha-truth-matched' : 'ha-truth-waiting'}">${row.matched ? 'תואם למשו״ב' : 'טרם עודכן במשו״ב'}</span></td></tr>`).join('') ||
-                '<tr><td colspan="3">אין חניכים או דיווחים בכיתה</td></tr>'}</tbody></table></div>
-        </section>` : `
-        <div class="ha-heading"><span>חניכים פעילים: ${active.length} • התקבלה החלטה: ${decisionCount}</span>
-        ${approved && changed ? `<button type="button" class="ha-btn ha-btn-secondary" data-ha-action="approve" ${disabled}>רענן אישור מצבת</button>` : ''}
-        <button type="button" class="ha-btn ${approved ? 'ha-btn-secondary ha-unapprove' : 'ha-btn-primary'}"
-          data-ha-action="${approved ? 'unapprove' : 'approve'}" ${disabled}>${approved ? 'בטל אישור מצבת' : 'אישור מצבת הכיתה'}</button></div>
-        <div class="ha-table-wrap"><table class="ha-roster-table"><thead><tr><th>שם מלא</th><th>פעולות מחנך</th></tr></thead>
-        <tbody>${active.map(row => studentRow(row, m, approvedIds)).join('') || '<tr><td colspan="2">אין חניכים פעילים בכיתה</td></tr>'}</tbody></table></div>
-        <section class="ha-add" aria-labelledby="ha-add-title"><h4 id="ha-add-title">חניך מהמצבת שיושב בכיתה זו</h4>
-        <form id="ha-roster-form" class="ha-form">
-          <label class="ha-roster-picker">חיפוש במצבת
-            <input id="ha-roster-search" data-ha-field="query" value="${E(draft.query || '')}" placeholder="חיפוש לפי שם או ת״ז מתוך המצבת..."
-              role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ha-roster-list" autocomplete="off" ${disabled}>
-            <div id="ha-roster-list" class="ha-roster-list" role="listbox" aria-label="חניכים מהמצבת" hidden></div>
-          </label>
-          <label>הערה קצרה (אופציונלית)<input data-ha-field="note" value="${E(draft.note || '')}" maxlength="200" ${disabled}></label>
-          <button type="submit" class="ha-btn ha-btn-primary" ${disabled}>שייך לכיתה זו</button>
-        </form></section>
-        <details id="ha-exceptions" ${exceptionsOpen ? 'open' : ''}><summary>התקבלה החלטה (${decisionCount})</summary>
-          <ul>${exceptions.map(row => `<li>${E(HomeroomAudit.name(row))}${newStudentBadge(row, approvedIds)}
-          <span class="ha-status">${row.decision.action === 'transfer' ? `עבר לכיתה ${E(fullLabel(row.decision.targetClass, ' — '))}` :
-            row.decision.action === 'left_school' ? 'עזב בית ספר' : 'לא אצלי — טעון בירור'}</span>
-          <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="undo" data-tz="${E(row.tz)}" ${disabled}>ביטול החלטה</button></li>`).join('')}</ul>
-          ${pending.length ? `<ul class="ha-pending">${pending.map(student => `<li>${E(student.name)}
-            <span class="ha-status">חניך חסר — טרם נקלט במשו״ב</span> ${E(student.note || '')}
-            <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="undo-pending" data-pending-id="${E(student.id)}" ${disabled}>ביטול החלטה</button></li>`).join('')}</ul>` : ''}
-        </details>`}`}</div>
-      <section class="ha-pending-entry">
-        <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="pending-toggle" aria-expanded="${state.pendingOpen}" aria-controls="ha-pending-area">+ חניך שאינו במצבת</button>
-        <div id="ha-pending-area" ${state.pendingOpen ? '' : 'hidden'}>
-          <h4>חניך חדש שטרם נקלט במשו״ב</h4>
-          <form id="ha-pending-form" class="ha-form">
-            <label>כיתה בפועל<select id="ha-pending-class" required ${disabled}>
-              <option value="">בחירת כיתה</option>${m.classes.map(cls => `<option value="${E(cls)}" ${cls === pendingDraft.cls ? 'selected' : ''}>${E(fullLabel(cls, ' — '))}</option>`).join('')}
-            </select></label>
-            <label>שם מלא<input data-ha-field="name" value="${E(pendingDraft.name || '')}" maxlength="150" required ${disabled}></label>
-            <label>ת״ז (אופציונלית)<input data-ha-field="tz" value="${E(pendingDraft.tz || '')}" maxlength="30" ${disabled}></label>
-            <label>הערה קצרה<input data-ha-field="note" value="${E(pendingDraft.note || '')}" maxlength="200" ${disabled}></label>
-            <button type="submit" class="ha-btn ha-btn-secondary" ${disabled}>הוסף חניך</button>
-          </form>
+
+    const statusNotice = state.error || m.audit.error ||
+      (!CloudSync.configured() ? 'יש להתחבר עם Google כדי לטעון ולאשר מצבת' :
+        !m.audit.ready ? 'טוען אישורי כיתות מהענן…' : !canWrite(m) ? state.busy ?
+          (state.sharing ? 'מכין ושולח למזכירה…' : state.truthExporting ? 'מכין גיליון…' : state.excelExporting ? 'מכין קובץ Excel…' : 'שומר בענן…') :
+          'יש להשלים התחברות וסנכרון כדי לעדכן ולאשר' : '');
+
+    root.innerHTML = `
+      <header class="hm-topbar">
+        <div class="ha-progress">
+          <strong><span>${count}</span> מתוך <span>${m.classes.length}</span> כיתות מאושרות</strong>
+          <progress max="${m.classes.length || 1}" value="${count}" aria-label="התקדמות אישור כיתות אם"></progress>
+          ${m.gaps.length ? `<button type="button" class="hm-gap-pill" data-ha-action="report" aria-pressed="${state.report}">${m.gaps.length} עדכונים למזכירה</button>` :
+            `<button type="button" class="hm-gap-pill hm-gap-clear" data-ha-action="report" aria-pressed="${state.report}">אין פערים פתוחים</button>`}
         </div>
-      </section>
-      <div id="ha-move-listbox" class="ha-move-menu" role="listbox" aria-label="כיתת יעד" hidden></div>`;
-    root.querySelector('.ha-class-panel').scrollTop = scroll;
-    root.querySelector('.ha-class-strip').scrollLeft = stripScroll;
-    if (state.nextNameClass && !state.busy) {
-      if (state.pendingOpen && app.state.tab === 'groups') {
-        const field = root.querySelector('#ha-pending-form [data-ha-field="name"]');
-        if (field && !field.disabled) {
-          state.nextNameClass = '';
-          field.focus({ preventScroll: true });
-        }
-      } else state.nextNameClass = '';
-    } else if (focusField && !state.busy) {
-      const field = root.querySelector(`#${focusForm} [data-ha-field="${focusField}"]`);
-      if (field && !field.disabled) { field.focus({ preventScroll: true }); field.setSelectionRange(...selection); }
-    } else if (focusMoveTz && !state.busy) {
-      const trigger = moveTrigger(root, focusMoveTz);
-      if (trigger && !trigger.disabled) trigger.focus({ preventScroll: true });
-    }
+        <div class="hm-top-actions">
+          <button type="button" class="ha-btn ${m.gaps.length ? 'ha-btn-primary' : 'ha-btn-secondary'} ha-secretary-share" data-ha-action="send-secretary" aria-live="polite"
+            ${(!canExport && !canRetryPrevious) || sentCurrent ? 'disabled' : ''}>${state.sharing ? 'מכין ושולח למזכירה...' : sentCurrent ? 'נשלח למזכירה ✓' : canRetryPrevious ? 'נסה לשתף שוב' : 'שלח עדכון למזכירה'}</button>
+          <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="copy-portal">העתק קישור למחנכים</button>
+          <button type="button" class="ha-btn hm-quiet-btn" data-ha-action="wizard-open" ${disabled}>+ דיווח ידני</button>
+        </div>
+      </header>
+      <p class="ha-sync-pulse">${E(pulse.join(' · '))}</p>
+      ${statusNotice || state.shareError ? `<div class="ha-notice" role="status" aria-live="polite">${E(statusNotice || state.shareError)}
+        ${m.audit.error && CloudSync.configured() ? '<button type="button" class="ha-btn ha-btn-secondary" data-ha-action="refresh">נסה שוב</button>' : ''}
+        ${state.sheetUrl ? `<a class="ha-btn ha-btn-secondary" href="${E(state.sheetUrl)}" target="_blank" rel="noopener noreferrer">פתח גיליון</a>` : ''}
+      </div>` : ''}
+      <nav class="hm-grade-bar" aria-label="סינון לפי שכבה">
+        <button type="button" class="hm-pill" data-ha-action="grade" data-grade="all" aria-pressed="${state.grade === 'all'}">הכל</button>
+        ${Util.GRADE_KEYS.map(g => `<button type="button" class="hm-pill" data-ha-action="grade" data-grade="${E(g)}" aria-pressed="${state.grade === g}">${E(Util.gl(g))}</button>`).join('')}
+      </nav>
+      <div class="hm-workspace">
+        <aside class="hm-class-list" aria-label="כיתות אם">
+          ${visibleClasses.map(cls => {
+            const signoff = m.audit.signoffs[cls] || {}, isApproved = m.approved(cls);
+            const clsDecisions = Object.keys(m.openDecisions[cls] || {}).length;
+            const clsPending = HomeroomAudit.pendingOpen(signoff.pendingStudents || [], m.rows).length;
+            const clsUpdates = clsDecisions + clsPending;
+            const clsCount = m.rows.filter(r => r.homeroom === cls).length;
+            const change = isApproved ? HomeroomAudit.rosterChange(cls, signoff, m.rows) : null;
+            const changeText = rosterChangeText(change);
+            const displayName = Config.getHomeroomDisplayName(cls);
+            const descriptive = Util.norm(displayName) !== Util.norm(label(cls));
+            const statusPill = clsUpdates > 0 ? `<span class="hm-pill-status hm-st-updates">${clsUpdates} עדכונים למזכירה</span>` :
+              isApproved ? `<span class="hm-pill-status hm-st-approved">מאושרת${signoff.approvedName || signoff.approvedBy ? ` · ${E(signoff.approvedName || signoff.approvedBy)}` : ''}${signoff.approvedAt ? ` · ${E(new Date(signoff.approvedAt).toLocaleDateString('he-IL'))}` : ''}</span>` :
+              '<span class="hm-pill-status hm-st-waiting">ממתינה לאישור</span>';
+            return `<div class="hm-class-card ${isApproved ? 'ha-approved' : 'ha-waiting'}${cls === state.cls ? ' is-selected' : ''}">
+              <button type="button" class="hm-class-select" data-ha-action="class" data-cls="${E(cls)}" aria-pressed="${cls === state.cls}">
+                <div class="hm-card-top"><strong>${E(label(cls))}${descriptive ? ` <span class="hm-card-sub">${E(displayName)}</span>` : ''}</strong>
+                  <span class="hm-card-count">${clsCount} חניכים</span></div>
+                ${statusPill}
+                ${changeText ? `<small class="ha-roster-change">${E(changeText)}</small>` : ''}
+              </button>
+              <button type="button" class="hm-card-copy" data-ha-action="copy-class" data-cls="${E(cls)}" title="העתק קישור ישיר לכיתה" aria-label="העתק קישור לכיתה ${E(label(cls))}">קישור</button>
+            </div>`;
+          }).join('') || '<p class="ha-muted">אין כיתות להצגה בשכבה זו.</p>'}
+        </aside>
+        <section class="ha-class-panel" aria-live="polite">
+          ${state.report ? `
+            <div class="ha-heading"><button type="button" class="nav-back" data-ha-action="report-back">→ חזרה לכיתה</button><h3>עדכונים פתוחים למזכירה (${m.gaps.length})</h3>
+              <div class="ha-actions"><button type="button" class="ha-btn ha-btn-secondary" data-ha-action="excel" ${canExport ? '' : 'disabled'}>הורד לאקסל</button>
+              ${state.sheetUrl ? `<a class="ha-btn ha-btn-secondary" href="${E(state.sheetUrl)}" target="_blank" rel="noopener noreferrer">פתח גיליון</a>` : ''}</div>
+            </div>
+            <div class="ha-table-wrap"><table><thead><tr>${headers.map(h => `<th>${E(h)}</th>`).join('')}</tr></thead>
+              <tbody>${m.gaps.map(row => `<tr>${row.map(value => `<td>${E(value)}</td>`).join('')}</tr>`).join('') ||
+                '<tr><td colspan="7">אין פערים פתוחים</td></tr>'}</tbody></table></div>
+          ` : !state.cls ? '<p class="ha-muted">יש לקלוט ולסנכרן מצבת משו״ב כדי להתחיל במעקב כיתות האם.</p>' : `
+            <header class="hm-detail-head">
+              <div>
+                <h3>${E(fullLabel(state.cls))}</h3>
+                <p class="ha-muted">${selected.length} חניכים במצבת · ${approved ? `מאושרת${rosterChange && !changed ? ' · תואמת למצבת' : ''}` : 'ממתינה לאישור מחנך'}</p>
+              </div>
+              <div class="hm-detail-actions">
+                <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="copy-class" data-cls="${E(state.cls)}">קישור לכיתה</button>
+                <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="copy-names">העתק רשימת שמות</button>
+                <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="truth-sheets" ${canExportTruth ? '' : 'disabled'}>${state.truthExporting ? 'מכין גיליון...' : 'ייצא לגיליון'}</button>
+                ${approved && changed ? `<button type="button" class="ha-btn ha-btn-secondary" data-ha-action="approve" ${disabled}>רענן אישור</button>` : ''}
+                <button type="button" class="ha-btn ${approved ? 'ha-btn-secondary ha-unapprove' : 'ha-btn-primary'}"
+                  data-ha-action="${approved ? 'unapprove' : 'approve'}" ${disabled}>${approved ? 'בטל אישור' : 'אשר כיתה'}</button>
+              </div>
+            </header>
+            ${state.truthSheetUrl ? `<div class="ha-export-success" role="status">הגיליון נוצר בהצלחה · <a href="${E(state.truthSheetUrl)}" target="_blank" rel="noopener noreferrer">פתח גיליון</a></div>` : ''}
+            <ul class="hm-truth-list">
+              ${selected.map(row => {
+                const dec = decisions[row.tz];
+                return `<li class="hm-truth-row">
+                  <span class="hm-student-name">${E(HomeroomAudit.name(row))}${newStudentBadge(row, approvedIds)}</span>
+                  ${dec ? `<span class="hm-row-tag">${E(decisionPill(dec))}
+                    <button type="button" class="hm-undo-mini" data-ha-action="undo" data-tz="${E(row.tz)}" aria-label="ביטול עדכון עבור ${E(HomeroomAudit.name(row))}" ${disabled}>×</button></span>` : ''}
+                </li>`;
+              }).join('') || '<li class="hm-truth-row ha-muted">אין חניכים רשומים בכיתה זו.</li>'}
+            </ul>
+            ${incoming.length || pending.length ? `<section class="hm-extras">
+              <h4>מצטרפים וחניכים שדווחו כחסרים (${incoming.length + pending.length})</h4>
+              <ul class="hm-truth-list">
+                ${incoming.map(({ id, source, decision, row }) => `<li class="hm-truth-row">
+                  <span class="hm-student-name">${E(row ? HomeroomAudit.name(row) : id)}</span>
+                  <span class="hm-row-tag hm-row-tag-in">מצטרף מ־${E(fullLabel(source, ' — '))}
+                    <button type="button" class="hm-undo-mini" data-ha-action="undo-incoming" data-source="${E(source)}" data-tz="${E(id)}" aria-label="ביטול שיוך" ${disabled}>×</button></span>
+                </li>`).join('')}
+                ${pending.map(student => `<li class="hm-truth-row">
+                  <span class="hm-student-name">${E(student.name)}${student.note ? ` <small class="ha-muted">· ${E(student.note)}</small>` : ''}</span>
+                  <span class="hm-row-tag hm-row-tag-add">ממתין להוספה
+                    <button type="button" class="hm-undo-mini" data-ha-action="undo-pending" data-pending-id="${E(student.id)}" aria-label="הסרת ${E(student.name)}" ${disabled}>×</button></span>
+                </li>`).join('')}
+              </ul>
+            </section>` : ''}
+          `}
+        </section>
+      </div>
+      ${wizardHtml(m)}`;
+    if (typeof App !== 'undefined' && typeof App.renderHomeroomsBadge === 'function') App.renderHomeroomsBadge();
   }
   window.addEventListener('sd:homeroom-audit', () => { if (state.app) render(state.app); });
   window.addEventListener('sd:secretary-email', () => { if (state.app) render(state.app); });
@@ -711,8 +628,9 @@
   window.addEventListener('sd:config-changed', () => { if (state.app) render(state.app); });
   window.addEventListener('sd:roster-changed', () => { if (state.app) render(state.app); });
   window.addEventListener('sd:cloud-signedout', () => {
-    closeMoveMenu();
-    state.pendingDraft = {}; state.rosterDraft = {}; state.pendingOpen = false; state.savedSignoffs = {}; state.nextNameClass = ''; state.sheetUrl = ''; state.spreadsheetId = ''; state.sheetSummary = null; state.sheetSignature = ''; state.sharedWithSecretary = false; state.sharedAddress = ''; state.shareError = ''; state.truthSheetUrl = ''; state.error = '';
+    state.savedSignoffs = {}; state.sheetUrl = ''; state.spreadsheetId = ''; state.sheetSummary = null;
+    state.sheetSignature = ''; state.sharedWithSecretary = false; state.sharedAddress = ''; state.shareError = '';
+    state.truthSheetUrl = ''; state.error = ''; state.wizard = false; state.wizardDraft = {};
     if (state.app) render(state.app);
   });
   window.HomeroomAuditView = { render, currentSignoffs };

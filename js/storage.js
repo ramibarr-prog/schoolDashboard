@@ -764,6 +764,19 @@ const CloudSync = {
   _transferRosterSource: null,
   _transferGroupsSource: null,
   _homeroomWorkScheduled: false,
+  _homeroomPortalEnsuredSnapshot: '',
+  async ensureHomeroomPortal() {
+    if (typeof HomeroomMobile === 'undefined' || !this.configured() || !this._ready ||
+        this._batchActive || this._engine.main.dirty || navigator.onLine === false) return;
+    if (!(Config.getRosterEntry()?.data?.length)) return;
+    const expectedSnapshot = this.homeroomAudit.snapshotId || '';
+    if (expectedSnapshot && this._homeroomPortalEnsuredSnapshot === expectedSnapshot) return;
+    const doc = await this._firebase.db.collection('homeroomPortal').doc('index').get({ source: 'server' });
+    if (!doc.exists || (expectedSnapshot && doc.data().snapshotId !== expectedSnapshot)) {
+      await this.refreshHomeroomPortal();
+    }
+    this._homeroomPortalEnsuredSnapshot = expectedSnapshot || doc.data()?.snapshotId || 'ok';
+  },
   async refreshHomeroomPortal() {
     if (!this.configured()) throw new Error('נדרשת התחברות לרענון אישורי הכיתות');
     const stream = await this._transport.readStream();
@@ -1995,6 +2008,7 @@ const CloudSync = {
   _stopHomeroomAudit() {
     this._auditUnsubscribes.forEach(unsubscribe => unsubscribe());
     this._auditUnsubscribes = [];
+    this._homeroomPortalEnsuredSnapshot = '';
     this.homeroomAudit = { signoffs: {}, snapshotId: '', ready: false, error: '' };
     window.dispatchEvent(new CustomEvent('sd:homeroom-audit'));
   },

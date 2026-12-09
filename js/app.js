@@ -14,7 +14,7 @@ const setText = (id, text) => { const el = $(id); if (el) el.textContent = text;
 const setVal = (id, v) => { const el = $(id); if (el) el.value = v; };
 const on = (id, ev, fn) => { const el = $(id); if (el) el.addEventListener(ev, fn); };
 
-const TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'tracking', 'sadin', 'profile', 'settings', 'aiPrivacy', 'accommodations', 'transfers'];
+const TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'tracking', 'sadin', 'profile', 'settings', 'aiPrivacy', 'accommodations', 'transfers', 'homerooms'];
 const SCREEN_FILTER_KEYS = ['overview', 'bagrut', 'groups', 'groupDesk', 'tracking', 'sheet', 'weakness', 'settings', 'aiPrivacy', 'accommodations'];
 /* לשוניות שתוכנן תלוי בסינון הגלובלי ובהערכות הזכאות */
 const FILTERED_TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'tracking', 'sadin', 'profile', 'accommodations'];
@@ -305,6 +305,14 @@ const App = {
       if (typeof Accommodations !== 'undefined') Accommodations.clear();
       GroupsView.anomalyRetry.call(this);
       this.renderCloudAuth(); this.renderCloudAccess();
+      this.renderHomeroomsBadge();
+    });
+    window.addEventListener('sd:homeroom-audit', () => {
+      this.renderHomeroomsBadge();
+      if (this.state.tab === 'homerooms' && typeof HomeroomAuditView !== 'undefined') HomeroomAuditView.render(this);
+    });
+    window.addEventListener('sd:roster-changed', () => {
+      this.renderHomeroomsBadge();
     });
     window.addEventListener('sd:transfer-auth', () => {
       GroupsView.anomalyRetry.call(this);
@@ -449,7 +457,8 @@ const App = {
       overview: this.renderOverviewPanel, bagrut: this.renderBagrutPanel, groups: this.renderGroupsPanel, groupDesk: this.renderGroupDeskPanel, sadin: this.renderSadinPanel,
       profile: this.renderTrainee360Panel, settings: this.renderSettingsPanel, aiPrivacy: this.renderAiPrivacyPanel,
       accommodations: this.renderAccommodations, tracking() { TrackingView.render(this); },
-      transfers() { TransferView.renderDesktop(); }
+      transfers() { TransferView.renderDesktop(); },
+      homerooms() { if (typeof HomeroomAuditView !== 'undefined') HomeroomAuditView.render(this); }
     }[tab];
     try { fn.call(this); } catch (e) { console.error(e); this.toast(`שגיאה בהצגת הפאנל: ${e.message}`, 'error'); }
     this.icons();
@@ -590,6 +599,20 @@ const App = {
     setVal('globalSearch', '');
     FILTERED_TABS.forEach(tab => this.dirty.add(tab));
     this.renderSearchChrome();
+    this.renderHomeroomsBadge();
+  },
+
+  renderHomeroomsBadge() {
+    const badge = $('homeroomsBadge');
+    if (!badge) return;
+    if (typeof HomeroomAudit === 'undefined' || typeof HomeroomAuditView === 'undefined' || typeof CloudSync === 'undefined') {
+      badge.textContent = ''; badge.hidden = true; return;
+    }
+    const rows = Config.getRosterEntry()?.data || [];
+    const signoffs = HomeroomAuditView.currentSignoffs ? HomeroomAuditView.currentSignoffs() : (CloudSync.homeroomAudit?.signoffs || {});
+    const count = HomeroomAudit.report(rows, signoffs, CloudSync._teamNames || {}).length;
+    badge.textContent = count > 0 ? String(count) : '';
+    badge.hidden = count <= 0;
   },
 
   /** בונה את רשימות הסינון הגלובלי; שם כיתת האם מגיע מהמצבת בלבד */
@@ -612,6 +635,20 @@ const App = {
     if (this.state.selectedSearchTz && (!locked || !this.passesFilters(locked))) { this.state.selectedSearchTz = null; f.q = ''; }
     setVal('globalSearch', this.state.selectedSearchTz ? locked.name : f.q);
     this.renderSearchChrome();
+    this.renderHomeroomsBadge();
+  },
+
+  renderHomeroomsBadge() {
+    const badge = $('homeroomsBadge');
+    if (!badge) return;
+    if (typeof HomeroomAudit === 'undefined' || typeof HomeroomAuditView === 'undefined' || typeof CloudSync === 'undefined') {
+      badge.textContent = ''; badge.hidden = true; return;
+    }
+    const rows = Config.getRosterEntry()?.data || [];
+    const signoffs = HomeroomAuditView.currentSignoffs ? HomeroomAuditView.currentSignoffs() : (CloudSync.homeroomAudit?.signoffs || {});
+    const count = HomeroomAudit.report(rows, signoffs, CloudSync._teamNames || {}).length;
+    badge.textContent = count > 0 ? String(count) : '';
+    badge.hidden = count <= 0;
   },
 
   /* ------------------------------------------------------------------
