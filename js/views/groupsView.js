@@ -4,6 +4,7 @@
   const $ = id => document.getElementById(id);
   const setHtml = (id, html) => { const el = $(id); if (el) el.innerHTML = html; return el; };
   const treatedByApp = new WeakMap();
+  const deferredOpenByApp = new WeakMap();
   const transfersByApp = new WeakMap();
   const duplicateSubjectsByApp = new WeakMap();
   const DUPLICATE_SUBJECTS_KEY = 'schoolDashboard.duplicateSubjectExclusions.v1';
@@ -533,9 +534,11 @@
     if (cat !== 'duplicate' && state.anomalySubject !== 'all' && !subjects.includes(state.anomalySubject)) state.anomalySubject = 'all';
     const subject = state.anomalySubject;
     if (!treatedByApp.has(this)) treatedByApp.set(this, new Map());
+    if (!deferredOpenByApp.has(this)) deferredOpenByApp.set(this, new Set());
     const categories = treatedByApp.get(this);
     if (!categories.has(cat)) categories.set(cat, new Set());
     const treated = categories.get(cat);
+    const openDeferred = deferredOpenByApp.get(this);
 
     const explanations = {
       all: 'כל חריגי השיבוץ הפעילים',
@@ -597,35 +600,45 @@
     const majorsByGrade = new Map();
     const pending = ordered.filter(items => !treated.has(items[0].tz));
     const completed = ordered.filter(items => treated.has(items[0].tz));
+    const renderFindings = (items, r) => items.map(item => {
+      const key = item.category === 'missing_major' ? GroupAnalyzer.MAJOR_KEY : item.subject;
+      const label = item.subject;
+      const title = key === GroupAnalyzer.MAJOR_KEY ? 'השוואת מגמות בשכבה' : `השוואת קבוצות במקצוע ${label}`;
+      const description = item.kind === 'sadin' ? UI.signalBadge('data.sadin_not_enrolled', `איכות נתונים: ${item.kindLabel}`) :
+        item.kind === 'outlier' ? '<span class="an-k an-k-suspect">בודד מכיתתו</span>' :
+        item.category === 'suspect' ? `<span class="an-k an-k-suspect">${E(item.kindLabel)}</span>` : '';
+      const findingDetails = [description, item.isRoutineDuplicate ? '<span class="routine-tag">מקצוע מערכתי</span>' : '',
+        item.kind === 'dup' && !openAnomalyRequest(item) ? '' : currentText(item)].filter(Boolean).join(' ');
+      if (item.kind === 'nomajor' && !majorsByGrade.has(item.t.gradeKey))
+        majorsByGrade.set(item.t.gradeKey, majorChoices(item));
+      const labelClass = item.kind === 'nomajor' ? 'ga-major-finding' : 'ga-subject-chip';
+      const displayLabel = item.kind === 'nomajor' ? 'לא משובץ למגמה' : label;
+      return `<div class="ga-finding"><div class="ga-finding-info">
+        <button type="button" class="${labelClass}" data-act="inspectGroups" data-tz="${E(r.tz)}" data-subject="${E(key)}" title="${E(title)}" aria-label="${E(`${title} עבור ${r.t.name}`)}">${E(displayLabel)}</button>${findingDetails ? ` <span class="ga-finding-details">${findingDetails}</span>` : ''}
+        </div>${anomalyActions(item, transfers, majorsByGrade.get(item.t.gradeKey))}</div>`;
+    }).join('');
     const renderRow = (items, index) => {
       const r = items[0];
-      const details = items.map(item => {
-        const key = item.category === 'missing_major' ? GroupAnalyzer.MAJOR_KEY : item.subject;
-        const label = item.subject;
-        const title = key === GroupAnalyzer.MAJOR_KEY ? 'השוואת מגמות בשכבה' : `השוואת קבוצות במקצוע ${label}`;
-        const description = item.kind === 'sadin' ? UI.signalBadge('data.sadin_not_enrolled', `איכות נתונים: ${item.kindLabel}`) :
-          item.kind === 'outlier' ? '<span class="an-k an-k-suspect">בודד מכיתתו</span>' :
-          item.category === 'suspect' ? `<span class="an-k an-k-suspect">${E(item.kindLabel)}</span>` : '';
-        const findingDetails = [description, item.isRoutineDuplicate ? '<span class="routine-tag">מקצוע מערכתי</span>' : '',
-          item.kind === 'dup' && !openAnomalyRequest(item) ? '' : currentText(item)].filter(Boolean).join(' ');
-        if (item.kind === 'nomajor' && !majorsByGrade.has(item.t.gradeKey))
-          majorsByGrade.set(item.t.gradeKey, majorChoices(item));
-        const labelClass = item.kind === 'nomajor' ? 'ga-major-finding' : 'ga-subject-chip';
-        const displayLabel = item.kind === 'nomajor' ? 'לא משובץ למגמה' : label;
-        return `<div class="ga-finding"><div class="ga-finding-info">
-          <button type="button" class="${labelClass}" data-act="inspectGroups" data-tz="${E(r.tz)}" data-subject="${E(key)}" title="${E(title)}" aria-label="${E(`${title} עבור ${r.t.name}`)}">${E(displayLabel)}</button>${findingDetails ? ` <span class="ga-finding-details">${findingDetails}</span>` : ''}
-          </div>${anomalyActions(item, transfers, majorsByGrade.get(item.t.gradeKey))}</div>`;
-      }).join('');
       return `<tr class="ga-clickable-row${index % 2 ? ' ga-striped' : ''}${treated.has(r.tz) ? ' ga-treated' : ''}" data-act="studentMap" data-tz="${E(r.tz)}">
         <td class="text-right"><button type="button" class="ga-student" data-act="openProfile" data-tz="${E(r.tz)}" title="ת.ז ${E(r.tz)}">${E(r.t.name)}</button>
           <button type="button" class="ga-row-button" data-groups-treated="${E(r.tz)}" aria-pressed="${treated.has(r.tz)}">${treated.has(r.tz) ? 'החזר ↑' : 'הורד לסוף ↓'}</button></td>
         <td class="text-right whitespace-nowrap">${E(Config.classLabel(r.t.classKey))}${this.overrideBadge(r.tz)}</td>
         <td class="text-right whitespace-nowrap">${items.length} חריגות</td>
-        <td class="text-right ga-findings">${details}</td></tr>`;
+        <td class="text-right ga-findings">${renderFindings(items, r)}</td></tr>`;
+    };
+    const renderDeferredRow = (items, index) => {
+      const r = items[0], expanded = openDeferred.has(r.tz);
+      const summary = `<tr class="ga-deferred-summary${index % 2 ? ' ga-striped' : ''}${expanded ? ' is-expanded' : ''}" data-groups-defer-row="${E(r.tz)}">
+        <td class="text-right"><button type="button" class="ga-student" data-act="openProfile" data-tz="${E(r.tz)}" title="ת.ז ${E(r.tz)}">${E(r.t.name)}</button>
+          <button type="button" class="ga-row-button" data-groups-treated="${E(r.tz)}" aria-pressed="true">החזר ↑</button></td>
+        <td class="text-right whitespace-nowrap">${E(Config.classLabel(r.t.classKey))}${this.overrideBadge(r.tz)}</td>
+        <td class="text-right whitespace-nowrap"><span class="ga-deferred-count">${items.length} חריגות</span></td>
+        <td class="text-right"><button type="button" class="ga-defer-toggle" data-groups-defer-toggle="${E(r.tz)}" aria-expanded="${expanded}">${expanded ? 'הסתר ▴' : 'הצג ▾'}</button></td></tr>`;
+      return expanded ? `${summary}<tr class="ga-deferred-details" data-act="studentMap" data-tz="${E(r.tz)}"><td colspan="4" class="text-right ga-findings">${renderFindings(items, r)}</td></tr>` : summary;
     };
     const shownPending = pending;
     const body = shownPending.map(renderRow).join('') +
-      (completed.length ? `<tr class="ga-treated-heading"><th scope="rowgroup" colspan="4">הורדו לסוף הרשימה (${completed.length})</th></tr>${completed.map((items, index) => renderRow(items, shownPending.length + index)).join('')}` : '');
+      (completed.length ? `<tr class="ga-treated-heading"><th scope="rowgroup" colspan="4">הורדו לסוף הרשימה (${completed.length})</th></tr>${completed.map((items, index) => renderDeferredRow(items, shownPending.length + index)).join('')}` : '');
     const th = (col, label) => {
       const active = sortCol === col;
       return `<th class="text-right cursor-pointer select-none" aria-sort="${active ? (sortDir > 0 ? 'ascending' : 'descending') : 'none'}"><button type="button" class="font-semibold cursor-pointer select-none" data-act="grpAnomSort" data-col="${col}" title="מיון לפי ${E(label)}">${E(label)}<span class="${active ? '' : 'opacity-40'}" aria-hidden="true"> ${active ? (sortDir > 0 ? '▲' : '▼') : '⇅'}</span></button></th>`;
@@ -681,11 +694,26 @@
     $('groups-table').querySelectorAll('[data-groups-treated]').forEach(button => button.addEventListener('click', e => {
       e.stopPropagation();
       const tz = button.dataset.groupsTreated;
-      if (treated.has(tz)) treated.delete(tz); else treated.add(tz);
+      if (treated.has(tz)) { treated.delete(tz); openDeferred.delete(tz); } else treated.add(tz);
       this.dirty.add('groups');
       this.renderTab('groups');
       const next = [...$('groups-table').querySelectorAll('[data-groups-treated]')].find(el => el.dataset.groupsTreated === tz);
       if (next) next.focus();
+    }));
+    const toggleDeferred = tz => {
+      if (openDeferred.has(tz)) openDeferred.delete(tz); else openDeferred.add(tz);
+      this.dirty.add('groups');
+      this.renderTab('groups');
+      const next = [...$('groups-table').querySelectorAll('[data-groups-defer-toggle]')].find(el => el.dataset.groupsDeferToggle === tz);
+      if (next) next.focus();
+    };
+    $('groups-table').querySelectorAll('[data-groups-defer-row]').forEach(row => row.addEventListener('click', e => {
+      if (e.target.closest('button')) return;
+      toggleDeferred(row.dataset.groupsDeferRow);
+    }));
+    $('groups-table').querySelectorAll('[data-groups-defer-toggle]').forEach(button => button.addEventListener('click', e => {
+      e.stopPropagation();
+      toggleDeferred(button.dataset.groupsDeferToggle);
     }));
   },
 

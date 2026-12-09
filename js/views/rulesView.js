@@ -1470,6 +1470,18 @@
       <p class="text-xs text-slate-500">מנהלים יכולים להוסיף ולהסיר משתמשים ולשנות הרשאות מנהל. הסרה חוסמת גישה עתידית לענן, אך אינה מוחקת נתונים שכבר נשמרו במכשיר המשתמש.</p>
       <div id="cloudTeamContent"><button type="button" class="btn btn-ghost btn-sm" data-act="cloudTeamLoad">הצגת רשימת הצוות</button></div>
     </section>` : '';
+    const newYearHost = $('newYearZone');
+    if (newYearHost) {
+      newYearHost.innerHTML = this.cloudService().isAdmin() ? `<section class="card p-4 space-y-3" style="border:1px solid #ecc6b8;background:#fdf6f2;" dir="rtl">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="font-semibold text-[#8b1e24]">אזור פעולות שנה חדשה</h3>
+            <p class="text-xs text-slate-600 mt-1">איפוס שנתי מלא של נתוני התלמידים, הקבוצות, הציונים ואישורי הכיתות — תוך שמירה על הרשאות הצוות וכללי הבגרות.</p>
+          </div>
+          <button type="button" class="btn btn-danger btn-sm" data-act="newYearOpen">פתיחת שנה חדשה (איפוס נתונים)</button>
+        </div>
+      </section>` : '';
+    }
     const cloud = this.cloudService(), input = $('cloudAccommodationsSheet'), identity = cloud.identity();
     if (input) cloud.getAccommodationsSheetSettings().then(settings => {
       if (input === $('cloudAccommodationsSheet') && identity === cloud.identity()) {
@@ -1856,6 +1868,58 @@
     if (!this.confirmAction('פעולה זו מנתקת את המחשב הזה בלבד ומוחקת ממנו את הנתונים, כדי שמשתמשים אחרים במחשב המשותף לא יוכלו לראות פרטי תלמידים.\n\nהנתונים של בית הספר בענן לא יימחקו ויישארו שמורים.\n\nשינויים שעדיין לא נשמרו בענן יאבדו, והדף ייטען מחדש. להמשיך?')) return;
     try { await this.cloudService().wipeLocalSession(); }
     catch (e) { this.toast(`מחיקת הנתונים המקומיים נכשלה: ${e.message}. הסנכרון נשאר חסום; יש לנסות למחוק שוב.`, 'error'); }
+  },
+  newYearOpen() {
+    const cloud = this.cloudService();
+    if (!cloud.isAdmin()) return this.toast('פעולה זו מותרת למנהל מערכת בלבד', 'error');
+    this.openModal(`<div class="space-y-4" dir="rtl">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="text-lg font-bold text-[#8b1e24]">פתיחת שנה חדשה — איפוס נתונים שנתי</h3>
+        <button type="button" class="btn btn-ghost btn-sm" data-act="closeModal" aria-label="סגירה">✕</button>
+      </div>
+      <div class="rounded-lg bg-[#fdf6f2] p-3 text-sm space-y-2 border border-[#ecc6b8]">
+        <p class="font-semibold text-[#8b1e24]">מה יימחק:</p>
+        <p class="text-xs text-slate-700">מצבת התלמידים, קבוצות הלימוד, ציונים וסדינים, התאמות, חריגי בגרות והערות מעקב, אישורי כיתות אם ודיווחי מחנכים, מעברי קבוצות, חריגי שיבוץ מאושרים ונדחים, והקרנות הנייד.</p>
+        <p class="font-semibold text-[#355747] pt-1">מה יישמר:</p>
+        <p class="text-xs text-slate-700">הרשאות המשתמשים (allowedUsers), כללי הבגרות וספר השאלונים (קונפיגורציה מערכתית).</p>
+      </div>
+      <label class="flex items-center gap-2 text-sm cursor-pointer">
+        <input type="checkbox" id="newYearBackupCheck" checked>
+        <span>הורד גיבוי מלא (JSON) למחשב לפני האיפוס</span>
+      </label>
+      <label class="block text-sm space-y-1">
+        <span class="font-medium">לאישור סופי הקלידו בדיוק: <strong>שנה חדשה</strong></span>
+        <input type="text" id="newYearConfirmInput" class="inp w-full" autocomplete="off" placeholder="שנה חדשה">
+      </label>
+      <div class="flex flex-wrap items-center gap-2 justify-end pt-2">
+        <button type="button" class="btn btn-ghost btn-sm" data-act="closeModal">ביטול</button>
+        <button type="button" id="newYearConfirmBtn" class="btn btn-danger btn-sm" data-act="newYearConfirm" disabled>אפס ופתח שנה חדשה</button>
+      </div>
+    </div>`, true);
+    const input = $('newYearConfirmInput'), btn = $('newYearConfirmBtn');
+    if (input && btn) {
+      input.addEventListener('input', () => { btn.disabled = input.value.trim() !== 'שנה חדשה'; });
+      input.focus();
+    }
+  },
+  async newYearConfirm() {
+    const cloud = this.cloudService(), input = $('newYearConfirmInput'), btn = $('newYearConfirmBtn');
+    if (!cloud.isAdmin()) return this.toast('פעולה זו מותרת למנהל מערכת בלבד', 'error');
+    if (!input || input.value.trim() !== 'שנה חדשה') return this.toast('יש להקליד "שנה חדשה" לאישור', 'warn');
+    const wantBackup = Boolean($('newYearBackupCheck')?.checked);
+    if (btn) { btn.disabled = true; btn.textContent = 'מגבה ומאפס...'; }
+    try {
+      if (wantBackup) {
+        await cloud.exportBackup(`schoolDashboard-backup-${new Date().toISOString().slice(0, 10)}.json`);
+      }
+      await cloud.resetForNewYear();
+      this.closeModal();
+      this.afterDataChange();
+      this.toast('המערכת אופסה בהצלחה ומוכנה לייבוא מצבת השנה החדשה.', 'ok');
+    } catch (e) {
+      this.toast(`איפוס השנה החדשה נכשל: ${e.message}`, 'error');
+      if (btn) { btn.disabled = input.value.trim() !== 'שנה חדשה'; btn.textContent = 'אפס ופתח שנה חדשה'; }
+    }
   },
   calibAdd() { this.openCalibModal(null); },
   calibAssign(el) { const u = this._calibUnk[Number(el.dataset.i)]; if (u) this.openCalibModal(null, { code: u.code, name: u.subject }); },

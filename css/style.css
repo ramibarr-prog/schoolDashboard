@@ -139,6 +139,12 @@
 .hm-wizard-form input, .hm-wizard-form select { padding: .55rem .75rem; border: 1px solid #d5dfd4; border-radius: .75rem; background: #fff; font-size: .88rem; }
 .hm-wizard-info { padding: .75rem; border-radius: .75rem; background: #f2f5ed; font-size: .86rem; }
 .hm-wizard-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .25rem; }
+.ga-deferred-summary { background: #f4f6f2; color: #5f7068; cursor: pointer; }
+.ga-deferred-summary:hover { background: #edf1ea; }
+.ga-deferred-count { display: inline-block; padding: .15rem .55rem; border-radius: 999px; background: #e6ece6; color: #4b5e56; font-size: .74rem; font-weight: 600; }
+.ga-defer-toggle { border: 0; border-radius: 999px; padding: .2rem .65rem; background: #e8eee7; color: #355747; font-size: .76rem; font-weight: 600; cursor: pointer; }
+.ga-defer-toggle:hover { background: #dce6dc; }
+.ga-deferred-details td { background: #fafbf8; padding: .6rem .9rem; }
 .accom-page { display: grid; gap: 1rem; color: #355747; }
 .accom-page h2 { font-size: 1.4rem; font-weight: 700; }
 .accom-status, .accom-empty { color: #5f7068; font-size: .82rem; }

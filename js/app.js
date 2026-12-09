@@ -1971,6 +1971,8 @@ const App = {
     cloudGoogleSignOut(...args) { return RulesView.cloudGoogleSignOut.apply(this, args); },
     backupExport(...args) { return RulesView.backupExport.apply(this, args); },
     cloudWipeLocal(...args) { return RulesView.cloudWipeLocal.apply(this, args); },
+    newYearOpen(...args) { return RulesView.newYearOpen.apply(this, args); },
+    newYearConfirm(...args) { return RulesView.newYearConfirm.apply(this, args); },
     calibAdd(...args) { return RulesView.calibAdd.apply(this, args); },
     calibAssign(...args) { return RulesView.calibAssign.apply(this, args); },
     bagrutAssignQuestionnaire(el) {

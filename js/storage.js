@@ -2121,16 +2121,104 @@ const CloudSync = {
       return { ...entry, at: entry.at.toMillis() };
     });
   },
-  async exportBackup() {
+  async exportBackup(filename) {
     await Config.ready;
     if (this._wiping) throw new Error('לא ניתן לייצא בזמן מחיקת ההפעלה המקומית');
     const backup = { ...this.buildState(), tracking: Tracking.data, mappingProfiles: Config.mappingProfiles };
     const blob = new Blob([JSON.stringify(backup)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `school-dashboard-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = filename || `school-dashboard-backup-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  },
+  async _deleteCollectionInBatches(db, collectionName) {
+    const snap = await db.collection(collectionName).get({ source: 'server' });
+    for (let i = 0; i < snap.docs.length; i += 450) {
+      const batch = db.batch();
+      snap.docs.slice(i, i + 450).forEach(doc => batch.delete(doc.ref));
+      await batch.commit();
+    }
+  },
+  async resetForNewYear() {
+    if (!this.configured() || !this.isAdmin()) throw new Error('פעולה זו מותרת למנהל מערכת בלבד');
+    if (this._wiping || this._batchActive) throw new Error('לא ניתן לאפס בזמן פעולה פעילה');
+    return this._enqueue(async () => {
+      if (!this.configured() || !this.isAdmin()) throw new Error('פעולה זו מותרת למנהל מערכת בלבד');
+      await Config.ready;
+      const db = this._firebase.db, email = this.identity().email;
+      for (const col of ['homeroomSignoffs', 'homeroomReports', 'groupTransfers', 'homeroomPrivate', 'transferPrivate', 'overrides']) {
+        await this._deleteCollectionInBatches(db, col);
+      }
+      await db.collection('homeroomPortal').doc('index').delete().catch(() => {});
+      await db.collection('transferPortal').doc('index').delete().catch(() => {});
+      const cleanState = {
+        app: 'schoolDashboard', version: 1, schema: 2, updatedAt: Date.now(),
+        rosterData: null, bagrutData: null, groupsData: null, sadinData: null,
+        rosterOverrides: {}, ghostClasses: {}, classReviews: {}, studentMeta: {},
+        customQuestionnaires: Config.rulesForGrade('12'),
+        cohortProfiles: Config.data.cohortProfiles,
+        gradeCohortMap: Config.data.gradeCohortMap,
+        classNicknames: Config.data.classNicknames,
+        specialEdClasses: Config.data.specialEdClasses,
+        accommodationClusters: Config.data.accommodationClusters,
+        rosterMismatchDismissed: {}, dismissedGroupAnomalies: {},
+        reconciliationDiff: null,
+        fileTimestamps: { masterRoster: null, groupsData: null, sadinData: null, bagrutData: null }
+      };
+      const [mainMeta, trackMeta] = await Promise.all([
+        db.collection('snapshots').doc('meta').get({ source: 'server' }),
+        db.collection('snapshots').doc('tracking_meta').get({ source: 'server' })
+      ]);
+      const mainRev = mainMeta.exists ? (mainMeta.data().rev || 0) : (this._engine.main.rev || 0);
+      const trackRev = trackMeta.exists ? (trackMeta.data().rev || 0) : (this._engine.tracking.rev || 0);
+      const mainRes = await this._transport.writeStream(cleanState, mainRev, email, false);
+      const trackRes = await this._transport.writeStream({}, trackRev, email, true);
+      if (mainRes?.conflict || trackRes?.conflict) throw new Error('זוהתה התנגשות סנכרון בזמן האיפוס; יש לנסות שוב');
+      this._transport.overrides = {};
+      this._transport.rosterData = null;
+      this._engine.main.rev = mainRes.rev;
+      this._engine.main.base = cleanState;
+      this._engine.main.dirty = false;
+      this._engine.tracking.rev = trackRes.rev;
+      this._engine.tracking.base = {};
+      this._engine.tracking.dirty = false;
+      this._tabRev = mainRes.rev;
+      this._persistDirty();
+      for (const key of ['masterRoster', 'groupsData', 'sadinData', 'bagrutData', 'accommodationsCache', 'rosterCleared', 'ignoredIds']) {
+        const storageKey = Config.KEYS[key];
+        if (!storageKey) continue;
+        delete Config._memory[storageKey];
+        if (Config._cache) delete Config._cache[storageKey];
+        try { localStorage.removeItem(storageKey); } catch (e) {}
+      }
+      for (const annualKey of ['sd.homeroom.reporterName', 'sd.transfer.teacherName', 'sd.homeroom.deferred']) {
+        try { localStorage.removeItem(annualKey); } catch (e) {}
+      }
+      if (Config._idb && typeof Config._idbClearDatasets === 'function') {
+        try { await Config._idbClearDatasets(); } catch (e) {}
+      }
+      Config.data.rosterOverrides = {};
+      Config.data.ghostClasses = {};
+      Config.data.classReviews = {};
+      Config.data.traineeExceptions = {};
+      Config.data.rosterMismatchDismissed = {};
+      Config.data.dismissedGroupAnomalies = {};
+      Config.data.reconciliationDiff = null;
+      Config._ignoredCache = null;
+      Config._invalidateRoster();
+      if (typeof Config._save === 'function') Config._save();
+      Tracking.data = {};
+      if (typeof Accommodations !== 'undefined') Accommodations.clear();
+      this.homeroomAudit = { signoffs: {}, snapshotId: '', ready: true, error: '', rev: mainRes.rev };
+      this._homeroomPortalEnsuredSnapshot = '';
+      this._setMeta({ rev: mainRes.rev, syncedAt: this.serverNow() });
+      try { await this.recordSyncLog('import', 'ok'); } catch (e) {}
+      this.emitStatus();
+      window.dispatchEvent(new CustomEvent('sd:homeroom-audit'));
+      window.dispatchEvent(new CustomEvent('sd:roster-changed'));
+      window.dispatchEvent(new CustomEvent('sd:cloud-rebased'));
+    });
   },
   init() {
     this._authGeneration = 0;
