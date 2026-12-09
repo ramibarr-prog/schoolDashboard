@@ -1625,19 +1625,6 @@ const App = {
       if (this.state.hrOpenClass && !(e.target.closest && e.target.closest('#hrClassPopover, #modal-root, #mappingModal, [data-act="hrOpenClass"], #hrBankCard'))) {
         RulesView.closeHomeroomClassPopover.call(this, false);
       }
-      if (e.target.closest('[data-go-overrides]')) {
-        e.stopPropagation();
-        this.state.settingsView = 'overrides';
-        this.state.ovMode = 'organize';
-        this.dirty.add('settings');
-        this.showTab('settings');
-        this.renderSettingsNav();
-        RulesView.renderHomeroomModeBar.call(this);
-        RulesView.renderHomeroomWorkspace.call(this);
-        const section = $('homeroomWorkspace') || $('ovTableSection');
-        if (section && section.scrollIntoView) section.scrollIntoView({ block: 'start' });
-        return;
-      }
       const tab = e.target.closest('[data-tab]');
       if (tab) {
         e.stopPropagation();
@@ -2178,11 +2165,10 @@ const App = {
       this.openModal(`
         <div class="flex items-center justify-between gap-2 mb-2"><h3 class="text-lg font-semibold">לא נמצאו במצבת (${rc.unknown.length})</h3>
           <div class="flex items-center gap-2">
-            <button type="button" class="btn btn-primary btn-sm" data-act="openHomeroomOrganize">הוספה ידנית בארגון כיתות אם</button>
             <button type="button" class="btn btn-ghost btn-sm" data-act="closeModal">סגירה</button>
           </div>
         </div>
-        <p class="text-sm text-slate-500 mb-3">ת.ז אלה מופיעות ב"${E(DATASETS[el.dataset.key].title)}" אך אינן במצבת העליונה, ולכן הוחרגו מכל המדדים. ניתן להוסיף אותן ידנית בארגון כיתות אם.</p>
+        <p class="text-sm text-slate-500 mb-3">ת.ז אלה מופיעות ב"${E(DATASETS[el.dataset.key].title)}" אך אינן במצבת העליונה, ולכן הוחרגו מכל המדדים.</p>
         <div class="flex flex-wrap gap-1 text-xs max-h-72 overflow-auto">${rc.unknown.slice(0, 500).map(tz => `<span class="badge fresh-slate border">${E(tz)}</span>`).join('')}</div>`);
     },
     showMissing(el) {

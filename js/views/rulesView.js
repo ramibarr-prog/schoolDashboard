@@ -294,11 +294,8 @@
     document.querySelectorAll('[data-settings-pane]').forEach(p => { p.hidden = p.dataset.settingsPane !== view; });
     document.querySelectorAll('#settingsTabs [data-view]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.view === view)));
     const badge = (id, n, title) => { const el = $(id); if (el) { el.classList.toggle('hidden', !n); el.textContent = n; el.title = title; } };
-    const overrides = Object.keys(Config.getRosterOverrides()).length;
-    const ghostCount = Config.activeGhostClasses().length;
-    const totalChanges = overrides + ghostCount;
-    badge('setBadgeOverrides', totalChanges, `${overrides} שינויי שיוך ידניים${ghostCount ? ` · ${ghostCount} כיתות רפאים` : ''}`);
-    badge('ovLogBadge', overrides, `${overrides} שינויי שיוך ידניים פעילים`);
+    badge('setBadgeOverrides', 0, '');
+    badge('ovLogBadge', 0, '');
     const unmapped = this.unrecognizedCodes().length;
     badge('setBadgeRules', unmapped, `${unmapped} שאלונים שטרם שויכו`);
     RulesView.renderDataStatus.call(this);
@@ -388,23 +385,21 @@
     const roster = Config.getRoster();
     const activeGhosts = Config.activeGhostClasses();
     let html;
-    if (!roster.length && !activeGhosts.length) {
-      html = `<div class="text-slate-500">טרם נטענה מצבת. אפשר לטעון קובץ אקסל או לבנות כיתות רפאים מראש.</div>
-        <div class="mt-2"><button type="button" class="btn btn-ghost btn-sm" data-act="openHomeroomOrganize">פתיחת ארגון כיתות אם</button></div>`;
+    if (!roster.length) {
+      html = '<div class="text-slate-500">טרם נטענה מצבת. יש לטעון קובץ אקסל במסך יבוא נתונים.</div>';
     } else {
       const classes = Config.allHomeroomClasses();
       const rep = this.rosterReport;
-      html = `<div class="font-medium mb-1">${roster.length} חניכים פעילים · ${classes.length} כיתות אם${activeGhosts.length ? ` (${activeGhosts.length} רפאים)` : ''}</div>
+      html = `<div class="font-medium mb-1">${roster.length} חניכים פעילים · ${classes.length} כיתות אם</div>
         ${rep ? `<div class="text-xs text-slate-500">נקלטו ${rep.sheets.length} גיליונות${rep.skipped ? ` · ${rep.skipped} שורות דולגו` : ''}${rep.duplicates ? ` · ${rep.duplicates} כפילויות אוחדו` : ''}${rep.ignored ? ` · ${rep.ignored} חניכי ז'-ט' לא נקלטו` : ''}</div>
           ${rep.reconciliation ? `<div class="text-xs text-slate-500">${E(rep.reconciliation)}</div>` : ''}
-          ${rep.warnings.map(w => `<div class="text-xs text-amber-700 mt-1">${E(w)}</div>`).join('')}` : ''}
-        <div class="mt-2"><button type="button" class="btn btn-ghost btn-sm" data-act="openHomeroomOrganize">ארגון כיתות אם</button></div>`;
+          ${rep.warnings.map(w => `<div class="text-xs text-amber-700 mt-1">${E(w)}</div>`).join('')}` : ''}`;
     }
     setHtml('rosterSummary', html);
     const deleteRoster = $('deleteRosterBtn');
     if (deleteRoster) deleteRoster.disabled = !Config.getRosterEntry();
 
-    setText('configSummary', `${Object.keys(Config.data.traineeExceptions).length} רשומות חריג/מסלול שמורות · ${Object.keys(Config.getRosterOverrides()).length} שינויי שיוך ידניים`);
+    setText('configSummary', `${Object.keys(Config.data.traineeExceptions).length} רשומות חריג/מסלול שמורות`);
     RulesView.renderHomeroomWorkspace.call(this);
     this.renderRosterOverrides();
     this.renderDataTools();
@@ -434,10 +429,7 @@
     const message = names.length
       ? `${names.length} חניכים מ-"${latest.fileName}" אינם במצבת ולא יוצגו בלוח: ${names.slice(0, 4).join(', ')}${names.length > 4 ? ` +${names.length - 4} נוספים` : ''}`
       : `${unmatched.length} חניכים מקבצי הקבוצות/ציונים אינם במצבת ולא יוצגו בחישובים`;
-    host.innerHTML = `<span>${E(message)}</span><div class="sd-outside-actions">
-      <button type="button" class="btn btn-primary btn-sm" data-act="openHomeroomOrganize">להוספה ידנית ב"כיתות ושיבוצים ידניים" ←</button>
-      ${items.length ? '<button type="button" class="sd-outside-link" data-act="openQuarantine">לפירוט ההסגר</button>' : ''}
-    </div>`;
+    host.innerHTML = `<span>${E(message)}</span>${items.length ? '<div class="sd-outside-actions"><button type="button" class="sd-outside-link" data-act="openQuarantine">לפירוט ההסגר</button></div>' : ''}`;
   },
 
   renderQuarantineReports() {
@@ -915,38 +907,12 @@
     RulesView.renderHomeroomModeBar.call(this);
     const host = $('homeroomWorkspace');
     if (!host) return;
+    host.style.gridTemplateColumns = 'minmax(0, 1fr)';
     if (!$('hrLanesHost')) {
-      /* ב-RTL: העמודה הראשונה היא הצד הימני (בנק חניכים) והשנייה היא הצד השמאלי (שכבות וכיתות אם) */
-      host.innerHTML = `
-        <aside id="hrBankCard" class="card hr-bank" data-drop-bank="1" aria-label="בנק חניכים">
-          <div class="hr-bank-head">
-            <h3>בנק חניכים</h3>
-            <button type="button" class="btn btn-ghost btn-sm" data-act="hrAddStudent">+ הוספת חניך חדש</button>
-          </div>
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div id="hrBankModeToggle" class="hr-bank-mode" role="group" aria-label="מצב תצוגת בנק חניכים"></div>
-            <div id="hrBankPills" class="hr-bank-pills" role="group" aria-label="סינון משני"></div>
-          </div>
-          <input id="hrBankSearch" class="inp w-full" placeholder="חיפוש לפי שם, ת.ז או כיתה..." aria-label="חיפוש בבנק חניכים" autocomplete="off">
-          <div id="hrBatchBar" class="hr-batch-bar hidden"></div>
-          <div id="hrBankTableWrap" class="hr-bank-wrap"></div>
-          <div id="hrBankFooter" class="text-xs text-slate-500 flex items-center justify-between gap-2"></div>
-          <div id="hrHideZone" class="hr-hide-zone" data-drop-hide="1"></div>
-        </aside>
-        <div id="hrLanesHost" class="hr-lanes" aria-label="שכבות וכיתות אם"></div>`;
+      host.innerHTML = `<div id="hrLanesHost" class="hr-lanes" aria-label="שכבות וכיתות אם"></div>`;
     }
-    const search = $('hrBankSearch');
-    if (search && document.activeElement !== search) search.value = this.state.hrBankSearch || '';
-    const model = RulesView.hrBankModel.call(this);
-    this._hrBankCache = model;
-    /* ניקוי ת.ז שנבחרו אך כבר אינן קיימות במודל */
-    const sel = RulesView.hrSelectedSet.call(this);
-    [...sel].forEach(tz => { if (!model.byTz.has(tz)) sel.delete(tz); });
     RulesView.renderHomeroomLanes.call(this);
-    RulesView.renderHomeroomBankControls.call(this, model);
-    RulesView.renderHomeroomBankTable.call(this, model);
-    if (this.state.hrOpenClass) RulesView.renderHomeroomClassPopover.call(this);
-    else RulesView.closeHomeroomClassPopover.call(this, false);
+    RulesView.closeHomeroomClassPopover.call(this, false);
   },
 
   renderHomeroomLanes() {
@@ -958,7 +924,7 @@
       if (!byClass.has(r.homeroom)) byClass.set(r.homeroom, []);
       byClass.get(r.homeroom).push(r);
     });
-    const allClasses = Config.allHomeroomClasses({ includeDormant: true });
+    const allClasses = Config.allHomeroomClasses();
     /* סדר שכבות אנכי קבוע: י' למעלה (טורקיז-אקליפטוס), י"א באמצע (דבש-חול חמים), י"ב למטה (ירוק מרווה) */
     const extraGrades = [...new Set(allClasses.map(c => Util.parseClass('', c).gradeKey).filter(g => g && !Util.GRADE_KEYS.includes(g)))];
     const gradeOrder = [...Util.GRADE_KEYS, ...extraGrades];
@@ -969,31 +935,20 @@
       const totalStudents = classes.reduce((sum, c) => sum + (byClass.get(c) || []).length, 0);
       const pebbles = classes.map(c => {
         const members = byClass.get(c) || [];
-        const isGhost = Config.isGhostClass(c);
-        const isDormant = Config.isDormantGhostClass(c);
         const isSpec = Config.isSpecialEdClass(c);
         const displayName = Config.getHomeroomDisplayName(c);
         const nick = Util.norm(displayName) === Util.norm(c) ? '' : displayName;
-        const selected = this.state.hrOpenClass === c;
-        const flashed = this._hrFlashClass === c;
-        const statusHtml = isGhost
-          ? `<span class="hr-status is-ghost">${isDormant ? 'כיתת רפאים · ריקה' : 'כיתת רפאים'}</span>` : '';
-        const delBtn = isGhost && members.length === 0
-          ? `<button type="button" class="hr-pebble-del" data-act="hrDeleteGhostClass" data-class="${E(c)}" title="מחיקת כיתת רפאים ריקה" aria-label="${E(`מחיקת כיתת רפאים ${c}`)}">✕</button>`
-          : '';
-        return `<div class="hr-pebble${isGhost ? ' is-ghost' : ''}${isDormant ? ' is-dormant' : ''}${selected ? ' is-selected' : ''}${flashed ? ' is-just-updated' : ''}"
-          role="button" tabindex="0" data-act="hrOpenClass" data-class="${E(c)}" data-drop-class="${E(c)}" aria-expanded="${String(selected)}">
+        return `<div class="hr-pebble" data-class="${E(c)}">
           <div class="hr-pebble-top">
             <div>
               <div class="hr-pebble-name">${E(c)}</div>
               ${nick ? `<span class="hr-pebble-sub">${E(nick)}</span>` : ''}
             </div>
             <span class="hr-pebble-tools"><label class="hr-spec-toggle${isSpec ? ' is-active' : ''}" title="סימון חנ״מ קובע את מסלול הכיתה, אלא אם הוגדר לחניך מסלול ידני">
-              <input type="checkbox" data-chg="specialEd" data-class="${E(c)}" aria-label="${E(`כיתת חנ״מ ${c}`)}" ${isSpec ? 'checked' : ''}>חנ"מ</label>${delBtn}</span>
+              <input type="checkbox" data-chg="specialEd" data-class="${E(c)}" aria-label="${E(`כיתת חנ״מ ${c}`)}" ${isSpec ? 'checked' : ''}>חנ"מ</label></span>
           </div>
           <div class="hr-pebble-bottom">
             <span class="hr-pebble-count">${members.length ? `${members.length} חניכים` : 'ריקה'}</span>
-            <span class="flex flex-wrap items-center gap-1">${statusHtml}</span>
           </div>
         </div>`;
       }).join('');
@@ -1003,9 +958,8 @@
             <h3>שכבה ${E(Util.gl(grade))}</h3>
             <span class="hr-pool-meta">${classes.length} כיתות · ${totalStudents} חניכים</span>
           </div>
-          <button type="button" class="hr-add-class-btn" data-act="hrAddClass" data-grade="${E(grade)}">+ הוספת כיתה</button>
         </div>
-        <div class="hr-pebbles">${pebbles || '<div class="hr-empty-lane">אין כיתות בשכבה זו כרגע · לחצו "+ הוספת כיתה" ליצירת כיתת רפאים</div>'}</div>
+        <div class="hr-pebbles">${pebbles || '<div class="hr-empty-lane">אין כיתות בשכבה זו כרגע</div>'}</div>
       </section>`;
     }).join('');
   },
