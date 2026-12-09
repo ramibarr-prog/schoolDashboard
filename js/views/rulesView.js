@@ -1462,7 +1462,7 @@
       <h3 class="font-semibold">מייל המזכירה</h3>
       <label class="flex flex-col gap-1" for="cloudSecretaryEmail">מייל המזכירה
         <input id="cloudSecretaryEmail" class="inp" type="email" dir="ltr" autocomplete="off" disabled></label>
-      <p class="text-xs text-slate-500">הכתובת משמשת להכנת טיוטת מייל בלבד. אפשר להשאיר ריק.</p>
+      <p class="text-xs text-slate-500">כתובת זו משמשת לשליחת עדכוני כיתות האם וכן לריכוז הבוקר היומי של מעברי הקבוצות לשחף.</p>
       <button type="button" class="btn btn-primary btn-sm" data-act="cloudSecretarySave">שמירת מייל</button>
       <p id="cloudSecretaryStatus" class="text-xs text-slate-500" role="status">טוען הגדרה...</p>
     </section><section class="card p-4 space-y-3">
