@@ -312,7 +312,13 @@
         return showMoveMenu(el);
       }
       if (action === 'class') { state.cls = el.dataset.cls; state.rosterDraft = {}; state.report = false; state.error = ''; return render(state.app); }
-      if (action === 'report') { state.report = !state.report; return render(state.app); }
+      if (action === 'report' || action === 'report-back') {
+        state.report = action === 'report' ? !state.report : false;
+        root.querySelector('.ha-class-panel').scrollTop = 0;
+        render(state.app);
+        root.querySelector('[data-ha-action="report"]')?.focus({ preventScroll: true });
+        return;
+      }
       if (action === 'pending-toggle') {
         state.pendingOpen = !state.pendingOpen;
         if (state.pendingOpen && !state.pendingDraft.name && !state.pendingDraft.tz && !state.pendingDraft.note)
@@ -544,7 +550,7 @@
       navigator.onLine !== false && !state.busy;
     root.innerHTML = `<div class="ha-progress"><strong>אושרו <span>${count}</span> מתוך <span>${m.classes.length}</span> כיתות אם</strong>
       <progress max="${m.classes.length || 1}" value="${count}" aria-label="התקדמות אישור כיתות אם"></progress>
-      <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="report" aria-pressed="${state.report}">דוח פערים למזכירה (${m.gaps.length})</button></div>
+      <button type="button" class="ha-btn ha-btn-secondary ha-report-toggle" data-ha-action="report" aria-pressed="${state.report}">דוח פערים למזכירה (${m.gaps.length})</button></div>
       <div class="ha-class-strip" aria-label="כיתות אם">${m.classes.map(cls => {
         const signoff = m.audit.signoffs[cls] || {}, approved = m.approved(cls);
         const change = approved ? HomeroomAudit.rosterChange(cls, signoff, m.rows) : null;
@@ -559,7 +565,7 @@
         (!CloudSync.configured() ? 'יש להתחבר עם Google כדי לטעון ולאשר מצבת' :
           !m.audit.ready ? 'טוען אישורי כיתות מהענן…' : !canWrite(m) ? state.busy ? state.sharing ? 'שולח ומשתף…' : state.truthExporting ? 'מכין גיליון…' : state.excelExporting ? 'מכין קובץ Excel…' : 'שומר בענן…' : 'יש להשלים התחברות וסנכרון כדי לערוך ולאשר' : ''))}
         ${m.audit.error && CloudSync.configured() ? '<button type="button" class="ha-btn ha-btn-secondary" data-ha-action="refresh">נסה שוב</button>' : ''}</div>
-      <div class="ha-class-panel">${state.report ? `<h3>דוח פערים למזכירה — לעדכון בשחף</h3>
+      <div class="ha-class-panel">${state.report ? `<div class="ha-heading"><button type="button" class="nav-back" data-ha-action="report-back">→ חזרה לכיתה</button><h3>דוח פערים למזכירה — לעדכון בשחף</h3></div>
         <p class="ha-muted">פערים פתוחים מול מצבת המשו״ב האחרונה הממתינים לעדכון בשחף.</p>
         <div class="ha-actions"><button type="button" class="ha-btn ha-btn-secondary" data-ha-action="excel" ${canExport ? '' : 'disabled'}>ייצוא Excel</button>
         <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="sheets" ${canExport ? '' : 'disabled'}>ייצוא ל-Google Sheets</button>

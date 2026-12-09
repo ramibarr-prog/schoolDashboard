@@ -10,6 +10,10 @@
 .ha-btn-primary { background: #355747; color: #fff; border-color: #355747; }
 .ha-btn-primary:hover:not(:disabled) { background: #294737; }
 .ha-btn-secondary { background: transparent; }
+.ha-report-toggle { transition: background .15s, border-color .15s, color .15s; }
+.ha-progress .ha-report-toggle[aria-pressed="true"] { background: #d3e6d5; border-color: #75977d; }
+.ha-progress .ha-report-toggle:hover:not(:disabled) { background: #355747; border-color: #355747; color: #fff; }
+.ha-progress .ha-report-toggle:active:not(:disabled) { background: #243f30; border-color: #243f30; color: #fff; }
 .ha-secretary-share { width: 14rem; max-width: 100%; }
 .ha-subnav, .ha-actions, .ha-heading, .ha-progress { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
 .ha-subnav { padding-block: .5rem; }

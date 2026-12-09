@@ -643,7 +643,15 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           root.querySelector('.ha-truth-table').textContent.includes('חניך חסר') &&
           root.querySelector('.ha-truth-table').textContent.includes('טרם עודכן במשו״ב'),
           'Truth view did not summarize and display open reports correctly');
+        assert(root.querySelector('[data-ha-action="report"]').getAttribute('aria-pressed') === 'false',
+          'Report toggle should initially be unpressed');
+        root.querySelector('.ha-class-panel').scrollTop = 100;
         root.querySelector('[data-ha-action="report"]').click();
+        assert(root.querySelector('[data-ha-action="report"]').getAttribute('aria-pressed') === 'true' &&
+          root.querySelector('[data-ha-action="report-back"]')?.classList.contains('nav-back') &&
+          root.querySelector('[data-ha-action="report-back"]').textContent.includes('חזרה לכיתה') &&
+          root.querySelector('.ha-class-panel').scrollTop === 0,
+          'Report does not indicate its active state or provide a visible back action');
         const screenRows = [...root.querySelectorAll('.ha-table-wrap tbody tr')].map(row =>
           [...row.querySelectorAll('td')].map(cell => cell.textContent));
         assert(screenRows.length === 3 && screenRows.every(row => row.length === 7) &&
@@ -667,9 +675,19 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
             [3, '', 'Two', 'Missing', 'י', '1', '', 'להוסיף לכיתה']],
           'Sheets export did not contain the roster and pending actions');
         assert(!root.querySelector('[data-ha-action="csv"]'), 'CSV export button is still present');
+        root.querySelector('[data-ha-action="report-back"]').click();
+        assert(root.querySelector('.ha-truth-table') &&
+          root.querySelector('[data-ha-action="report"]').getAttribute('aria-pressed') === 'false' &&
+          document.activeElement === root.querySelector('[data-ha-action="report"]'),
+          'Back from report lost the selected class view or did not restore focus');
         root.querySelector('[data-ha-action="report"]').click();
-        assert(root.querySelector('.ha-truth-table'), 'Returning from report lost the selected class view');
+        root.querySelector('[data-ha-action="report"]').click();
+        assert(root.querySelector('.ha-truth-table'), 'Report toggle no longer closes the report');
         root.querySelector('[data-ha-action="work"]').click();
+        root.querySelector('[data-ha-action="report"]').click();
+        root.querySelector('[data-ha-action="report-back"]').click();
+        assert(root.querySelector('[data-ha-action="work"]').getAttribute('aria-pressed') === 'true',
+          'Returning from report lost the work view');
         deferRemoval = true;
         root.querySelector('.ha-pending [data-ha-action="undo-pending"]').click(); await flush();
         assert(calls[calls.length - 1].payload.removePendingStudentId &&
