@@ -1,8 +1,9 @@
 html.homeroom-mobile-mode #sidebar, html.homeroom-mobile-mode #appShell,
 html.homeroom-mobile-mode #appSplash, html.homeroom-mobile-mode #navScrim { display: none !important; }
-html.homeroom-mobile-mode body { overflow: auto; height: auto; background: #f5f3ee; color: #303e39; }
-#homeroomMobile { min-height: 100vh; font-family: Rubik, sans-serif; }
-#homeroomMobile .hm-content { max-width: 700px; margin: auto; padding: 28px 18px 200px; }
+html.homeroom-mobile-mode { overflow-y: auto !important; overflow-x: hidden !important; height: auto !important; }
+html.homeroom-mobile-mode body { overflow: visible !important; height: auto !important; min-height: 100vh !important; min-height: 100dvh !important; background: #f5f3ee; color: #303e39; }
+#homeroomMobile { min-height: 100vh; min-height: 100dvh; font-family: Rubik, sans-serif; }
+#homeroomMobile .hm-content { max-width: 700px; margin: auto; padding: 28px 18px calc(160px + env(safe-area-inset-bottom, 0px)); }
 #homeroomMobile h1 { font-size: 1.7rem; font-weight: 700; margin: 0 0 .4rem; }
 #homeroomMobile p { color: #6b7872; margin: .4rem 0 1.2rem; }
 #homeroomMobile button { cursor: pointer; border: 0; font: inherit; }
@@ -33,6 +34,7 @@ html.homeroom-mobile-mode body { overflow: auto; height: auto; background: #f5f3
 #homeroomMobile input, #homeroomMobile select { width: 100%; padding: .7rem; border: 0; border-radius: 12px; background: #f2f5f1; font: inherit; color: #303e39; }
 #homeroomMobile .hm-primary { padding: .85rem 1rem; border-radius: 14px; background: #5a9073; color: #fff; font-weight: 700; }
 #homeroomMobile .hm-bar { position: fixed; z-index: 20; bottom: 0; right: 0; left: 0; display: grid; grid-template-columns: minmax(140px, 240px) minmax(180px, 1fr); align-items: end; gap: .8rem; padding: .9rem max(18px, calc((100vw - 700px) / 2)); padding-bottom: max(.9rem, env(safe-area-inset-bottom)); background: #fffcf8; box-shadow: 0 -5px 25px #324b3718; }
+#homeroomMobile .hm-bar input { background: #ffffff; border: 1px solid rgba(34, 58, 44, .22); }
 #homeroomMobile .hm-error { color: #a53d3d; margin-top: 1rem; }
 #homeroomMobile .hm-thanks { text-align: center; padding: 3rem 1rem; }
 @media (max-width: 480px) { #homeroomMobile .hm-bar { grid-template-columns: 1fr; gap: .5rem; } }

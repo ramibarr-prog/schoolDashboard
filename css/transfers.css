@@ -1,6 +1,7 @@
 html.transfer-mode #sidebar, html.transfer-mode #appShell, html.transfer-mode #appSplash,
 html.transfer-mode #navScrim { display: none !important; }
-html.transfer-mode body { overflow: auto; height: auto; background: #f1f5f3; }
+html.transfer-mode { overflow-y: auto !important; overflow-x: hidden !important; height: auto !important; }
+html.transfer-mode body { overflow: visible !important; height: auto !important; min-height: 100vh !important; min-height: 100dvh !important; background: #f1f5f3; }
 #transferMobile { max-width: 640px; margin: auto; padding: 18px 14px; }
 .transfer-wizard { background: #f7f9f8; border-radius: 24px; padding: 22px; box-shadow: 8px 8px 24px #dce5e0, -8px -8px 24px #fff; }
 .transfer-wizard h1, .transfer-desktop h1 { font-size: 1.5rem; font-weight: 700; margin-bottom: 12px; }
