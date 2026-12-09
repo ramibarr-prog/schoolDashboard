@@ -372,11 +372,14 @@ class FirebaseTransport {
         overrideWrites.push({ id, next: Object.prototype.hasOwnProperty.call(nextOverrides, id) ? next : null });
       });
       const signoffWrites = [];
+      let closedRequests = 0;
       signoffs.forEach((doc, i) => {
         if (!doc.exists) return;
         const old = doc.data(), rows = data.rosterData.data;
         const pendingStudents = HomeroomAudit.pendingOpen(old.pendingStudents || [], rows);
         const decisions = HomeroomAudit.decisionsOpen(signoffIds[i], old.decisions || {}, rows);
+        closedRequests += Object.keys(old.decisions || {}).length - Object.keys(decisions).length +
+          (old.pendingStudents || []).length - pendingStudents.length;
         if (SyncMerge.canon(decisions) !== SyncMerge.canon(old.decisions || {}) ||
             pendingStudents.length !== (old.pendingStudents || []).length)
           signoffWrites.push({ id: signoffIds[i], pendingStudents, decisions, decisionRev: (old.decisionRev || 0) + 1,
@@ -398,7 +401,11 @@ class FirebaseTransport {
         });
       }
       tx.set(metaRef, { snapshotId, chunkCount: chunks.length, rev: baseRev + 1, updatedAt,
-        ...(!tracking ? { rosterSnapshotId: rosterChanged ? snapshotId : (current.rosterSnapshotId || current.snapshotId || snapshotId) } : {}) });
+        ...(!tracking ? {
+          rosterSnapshotId: rosterChanged ? snapshotId : (current.rosterSnapshotId || current.snapshotId || snapshotId),
+          ...(reconcileRoster ? { homeroomReconciliation: { at: updatedAt, closed: closedRequests } } :
+            !rosterChanged && current.homeroomReconciliation ? { homeroomReconciliation: current.homeroomReconciliation } : {})
+        } : {}) });
       return { rev: baseRev + 1, updatedAt };
     });
     if (!tracking && !result.conflict) this.rosterData = data.rosterData;
@@ -1550,15 +1557,21 @@ const CloudSync = {
       window.dispatchEvent(new CustomEvent('sd:accommodations-sheet'));
     return settings;
   },
+  _applySecretaryEmail(email) {
+    if (this._secretaryEmail !== email) {
+      this._secretaryEmail = email;
+      window.dispatchEvent(new CustomEvent('sd:secretary-email'));
+    }
+  },
   _watchAccommodationsSheet(generation) {
     this._accommodationsSheetUnsubscribe = this._firebase.db.collection('config').doc('rules').onSnapshot(
       { includeMetadataChanges: true }, snapshot => {
         if (generation !== this._authGeneration || this._wiping || snapshot.metadata?.fromCache) return;
         const data = snapshot.exists ? snapshot.data() : {};
         if (!snapshot.metadata?.hasPendingWrites) {
-          try { this._secretaryEmail = this._normalizeSecretaryEmail(data.secretaryEmail === undefined ? '' : data.secretaryEmail); }
+          try { this._applySecretaryEmail(this._normalizeSecretaryEmail(data.secretaryEmail === undefined ? '' : data.secretaryEmail)); }
           catch (error) {
-            this._secretaryEmail = null;
+            this._applySecretaryEmail(null);
             this._sheetsWarning('קריאת מייל המזכירה נכשלה', error);
           }
         }
@@ -1567,7 +1580,7 @@ const CloudSync = {
         catch (error) { this._sheetsWarning('קריאת הגדרת גיליון ההתאמות נכשלה', error); return; }
         this._applyAccommodationsSheet(settings);
       }, error => {
-        this._secretaryEmail = null;
+        this._applySecretaryEmail(null);
         this._sheetsWarning('סנכרון הגדרות הענן נכשל', error);
       });
   },
@@ -1588,14 +1601,14 @@ const CloudSync = {
     let doc;
     try { doc = await this._firebase.db.collection('config').doc('rules').get({ source: 'server' }); }
     catch (error) {
-      if (identity === this.identity() && revision === this._settingsRevision) this._secretaryEmail = null;
+      if (identity === this.identity() && revision === this._settingsRevision) this._applySecretaryEmail(null);
       throw error;
     }
     if (identity !== this.identity() || revision !== this._settingsRevision || this._wiping)
       throw new Error('החיבור השתנה במהלך קריאת מייל המזכירה');
     const value = doc.exists ? doc.data().secretaryEmail : undefined;
-    try { this._secretaryEmail = this._normalizeSecretaryEmail(value === undefined ? '' : value); }
-    catch (error) { this._secretaryEmail = null; throw error; }
+    try { this._applySecretaryEmail(this._normalizeSecretaryEmail(value === undefined ? '' : value)); }
+    catch (error) { this._applySecretaryEmail(null); throw error; }
     return this._secretaryEmail;
   },
   async setSecretaryEmail(value) {
@@ -1605,7 +1618,7 @@ const CloudSync = {
     await this._firebase.db.collection('config').doc('rules').set({ secretaryEmail: email }, { merge: true });
     if (identity !== this.identity() || revision !== this._settingsRevision || this._wiping)
       throw new Error('החיבור השתנה במהלך שמירת מייל המזכירה');
-    this._secretaryEmail = email;
+    this._applySecretaryEmail(email);
     return email;
   },
   async getAccommodationsSheetSettings() {
@@ -1856,6 +1869,7 @@ const CloudSync = {
         if (name === 'meta') {
           state.snapshotId = snapshot.exists ? snapshot.data().rosterSnapshotId || snapshot.data().snapshotId : '';
           state.rev = snapshot.exists ? snapshot.data().rev : 0;
+          state.reconciliation = snapshot.exists ? snapshot.data().homeroomReconciliation || null : null;
           if (this._ready && state.rev > this._engine.main.rev)
             this.checkCloudMeta().catch(error => this._recordFailure(error));
         } else {

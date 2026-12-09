@@ -14,7 +14,7 @@
 .ha-progress .ha-report-toggle[aria-pressed="true"] { background: #d3e6d5; border-color: #75977d; }
 .ha-progress .ha-report-toggle:hover:not(:disabled) { background: #355747; border-color: #355747; color: #fff; }
 .ha-progress .ha-report-toggle:active:not(:disabled) { background: #243f30; border-color: #243f30; color: #fff; }
-.ha-secretary-share { width: 14rem; max-width: 100%; }
+.ha-secretary-share { width: 15rem; max-width: 100%; min-height: 2.5rem; }
 .ha-subnav, .ha-actions, .ha-heading, .ha-progress { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
 .ha-subnav { padding-block: .5rem; }
 .ha-subnav [aria-pressed="true"] { background: #dce9dc; color: #355747; }
@@ -24,12 +24,13 @@
 .ha-progress progress::-webkit-progress-bar { background: #ecefe9; }
 .ha-progress progress::-webkit-progress-value { background: var(--accent); }
 .ha-progress progress::-moz-progress-bar { background: var(--accent); }
+.ha-sync-pulse { padding-inline: .5rem; color: #647d69; font-size: .78rem; }
 .ha-class-strip { display: flex; flex-wrap: nowrap; gap: .5rem; overflow-x: auto; padding: .25rem; }
 .ha-class { flex: 0 0 12rem; min-width: 0; display: grid; grid-template-rows: auto 1.2em auto; gap: .2rem; min-height: 5.5rem; padding: .6rem .8rem; border: 0; border-radius: 1rem; text-align: right; color: #355747; }
 .ha-class strong, .ha-class-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ha-class-name { font-size: .8rem; }
 .ha-class small { font-size: .7rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ha-class .ha-roster-change { color: #647d69; }
+.ha-class .ha-roster-change { color: #647d69; white-space: normal; overflow-wrap: anywhere; }
 .ha-approved { background: #e0efdf; }
 .ha-waiting { background: #f7eddb; }
 .ha-class[aria-pressed="true"] { box-shadow: 0 0 0 2px #83a88a; }
@@ -49,6 +50,8 @@
 .ha-truth-title { margin-block: .7rem; font-size: 1rem; font-weight: 700; }
 .ha-export-success { margin-block: .6rem; padding: .6rem .8rem; border-radius: .6rem; background: #eaf3e9; font-size: .82rem; }
 .ha-export-success a { color: #295f3d; text-decoration: underline; font-weight: 600; }
+.ha-share-error { margin-block: .6rem; color: #886742; font-size: .82rem; }
+.ha-new-student { display: inline-block; margin-inline-start: .4rem; padding: .12rem .45rem; border-radius: 999px; background: #eaf3e9; color: #416d4d; font-size: .72rem; white-space: nowrap; }
 .ha-truth-table { min-width: 36rem; }
 .ha-truth-matched { color: #296342; }
 .ha-truth-waiting { color: #855b25; }

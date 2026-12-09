@@ -394,19 +394,44 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         assert(root.querySelector('.ha-progress').textContent.includes('אושרו 4 מתוך 4') &&
           ['י1', 'י2', 'י3', 'י4'].every(cls => card(cls)?.classList.contains('ha-approved')),
           'Import invalidated an approval or hid an empty approved class');
-        assert(card('י1').textContent.includes('+1 / -1') && card('י4').textContent.includes('+0 / -1') &&
+        assert(card('י1').textContent.includes('שינוי ממשו״ב: נוספו 1, ירדו 1 — לבדיקתך') &&
+          card('י4').textContent.includes('ירד תלמיד ממשו״ב — לבדיקתך') &&
           !card('י2').querySelector('.ha-roster-change') && !card('י3').querySelector('.ha-roster-change'),
           'Changed, unchanged or legacy class indicator is incorrect');
+        const approvedIds = CloudSync.homeroomAudit.signoffs['י1'].approvedIds;
+        CloudSync.homeroomAudit.signoffs['י1'].approvedIds = ['000000001'];
+        HomeroomAuditView.render(app);
+        assert(card('י1').textContent.includes('נוסף תלמיד ממשו״ב — לבדיקתך'), 'Single addition wording is incorrect');
+        CloudSync.homeroomAudit.signoffs['י1'].approvedIds = [];
+        CloudSync.homeroomAudit.signoffs['י4'].approvedIds = ['000000005', '000000006'];
+        HomeroomAuditView.render(app);
+        assert(card('י1').textContent.includes('נוספו 2 תלמידים ממשו״ב — לבדיקתך') &&
+          card('י4').textContent.includes('ירדו 2 תלמידים ממשו״ב — לבדיקתך'),
+          'Plural addition or removal wording is incorrect');
+        CloudSync.homeroomAudit.signoffs['י1'].approvedIds = approvedIds;
+        CloudSync.homeroomAudit.signoffs['י4'].approvedIds = ['000000005'];
+        HomeroomAuditView.render(app);
         card('י2').click();
         assert(root.querySelector('.ha-heading').textContent.includes('תואם למצבת'), 'Unchanged class is not marked matching');
         card('י3').click();
-        assert(!root.querySelector('.ha-heading').textContent.includes('תואם למצבת'), 'Legacy approval claimed a roster match');
+        assert(!root.querySelector('.ha-heading').textContent.includes('תואם למצבת') && !root.querySelector('.ha-new-student'),
+          'Legacy approval claimed a roster match or marked students as new');
         card('י1').click();
+        assert(root.querySelectorAll('.ha-new-student').length === 1 &&
+          root.querySelector('.ha-new-student').parentElement.textContent.includes('Added') &&
+          root.querySelector('[data-ha-action="report"]').textContent.includes('(0)'),
+          'Truth view did not mark only the newly added raw-roster student');
         root.querySelector('[data-ha-action="work"]').click();
+        assert(root.querySelectorAll('.ha-new-student').length === 1 &&
+          root.querySelector('.ha-new-student').parentElement.textContent.includes('Added') &&
+          root.querySelector('[data-ha-action="work"]').textContent === 'דיווח שינויים' &&
+          root.querySelector('[data-ha-action="inquiry"]').title.includes('יישלח למזכירות'),
+          'Work view lost the new student marker or inquiry hint');
         root.querySelector('[data-ha-action="approve"]').click(); await flush();
         same(store.docs.get('homeroomSignoffs/י1').approvedIds, ['000000001', '000000009'],
           'Reapproval did not refresh the raw roster snapshot');
-        assert(!card('י1').querySelector('.ha-roster-change') && card('י1').classList.contains('ha-approved') &&
+        assert(!card('י1').querySelector('.ha-roster-change') && !root.querySelector('.ha-new-student') &&
+          card('י1').classList.contains('ha-approved') &&
           root.querySelector('.ha-progress').textContent.includes('אושרו 4 מתוך 4'),
           'Reapproval did not clear the indicator while preserving approvals');
         same(store.docs.get('overrides/000000001').value, before.payload.rosterOverrides['000000001'],
@@ -542,8 +567,8 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
       } finally { Config.getRosterEntry = savedRoster; CloudSync._sheetsRequest = savedRequest; }
     });
     await run('Homeroom audit supports cancellation, canonical combo targets and pending entry', async () => {
-      const savedCloud = Object.fromEntries(['homeroomAudit', '_ready', '_engine', 'configured', 'identity',
-        'saveHomeroomSignoff', 'exportHomeroomAuditToSheet', 'exportTrueRosterToSheet'].map(key => [key, CloudSync[key]]));
+      const savedCloud = Object.fromEntries(['homeroomAudit', '_ready', '_engine', 'configured', 'identity', '_secretaryEmail',
+        'saveHomeroomSignoff', 'exportHomeroomAuditToSheet', 'shareSpreadsheetWithSecretary', 'exportTrueRosterToSheet'].map(key => [key, CloudSync[key]]));
       const savedConfig = { getRosterEntry: Config.getRosterEntry, getRosterAll: Config.getRosterAll };
       const savedXlsx = window.XLSX, createUrl = URL.createObjectURL, anchorClick = HTMLAnchorElement.prototype.click;
       const rows = [
@@ -661,9 +686,11 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         CloudSync.exportHomeroomAuditToSheet = async sheets => {
           sheetReport = clone(sheets); return { spreadsheetId: 'test', url: 'https://docs.google.com/spreadsheets/d/test/edit' };
         };
+        CloudSync._secretaryEmail = 'secretary@example.test';
+        CloudSync.shareSpreadsheetWithSecretary = async () => ({ id: 'permission' });
         URL.createObjectURL = blob => { excelBlob = blob; return createUrl.call(URL, blob); };
         HTMLAnchorElement.prototype.click = function () { resolveDownload(); };
-        root.querySelector('[data-ha-action="sheets"]').click(); await flush();
+        root.querySelector('[data-ha-action="send-secretary"]').click(); await flush();
         root.querySelector('[data-ha-action="excel"]').click();
         await Promise.race([downloaded, new Promise((_, reject) => setTimeout(() => reject(new Error('Excel download timed out')), 5000))]);
         const excelBook = new ExcelJS.Workbook();
@@ -736,7 +763,7 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
       const savedCloud = Object.fromEntries(['homeroomAudit', '_ready', '_engine', 'configured', '_sheetsRequest',
         '_secretaryEmail', 'requestSheetsAccessToken'].map(key => [key, CloudSync[key]]));
       const savedRoster = Config.getRosterEntry, createUrl = URL.createObjectURL, anchorClick = HTMLAnchorElement.prototype.click,
-        savedExcelJS = window.ExcelJS, savedFetch = window.fetch;
+        savedExcelJS = window.ExcelJS, savedFetch = window.fetch, savedConsoleError = console.error;
       const root = document.createElement('div'); root.id = 'homeroom-audit-root'; document.body.appendChild(root);
       const rows = [
         { tz: '000000001', firstName: 'אביב', lastName: 'אלף', homeroom: 'י1', className: 'לוטרה' },
@@ -781,10 +808,71 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           title: 'כיתה י1', rows: [['כיתה י1'], [], Array(8).fill('כותרת'), [1, '1', '', '', '', '', '', 'פעולה']]
         }]), { spreadsheetId: 'test', url: 'https://docs.google.com/spreadsheets/d/test/edit' },
         'Secretary export did not return both spreadsheet ID and URL');
+        const driveCalls = [], sheetCalls = [];
+        let finishShare, failSheets = false;
+        CloudSync._sheetsRequest = savedCloud._sheetsRequest;
+        CloudSync.requestSheetsAccessToken = async () => 'drive-test-token';
+        window.fetch = (url, options) => {
+          if (url.startsWith('https://sheets.googleapis.com/')) {
+            if (failSheets) throw new Error('Sheets failed');
+            payload = JSON.parse(options.body); sheetCalls.push({ url, options });
+            const id = sheetCalls.length === 1 ? 'test' : 'second';
+            return Promise.resolve({ ok: true, status: 200, json: async () => ({
+              spreadsheetId: id, spreadsheetUrl: `https://docs.google.com/spreadsheets/d/${id}/edit`
+            }) });
+          }
+          driveCalls.push({ url, options });
+          return new Promise(resolve => { finishShare = resolve; });
+        };
         HomeroomAuditView.render(app);
         root.querySelector('[data-ha-action="report"]').click();
-        root.querySelector('[data-ha-action="sheets"]').click();
-        for (let i = 0; i < 10; i++) await Promise.resolve();
+        const sendButton = () => root.querySelector('[data-ha-action="send-secretary"]');
+        assert(sendButton().textContent.includes('שלח עדכון למזכירה') &&
+          sendButton().title.includes('בפעם הראשונה') &&
+          root.querySelector('[data-ha-action="report"]').textContent.includes('עדכונים למזכירות') &&
+          root.querySelector('[data-ha-action="excel"]').textContent === 'הורד לאקסל' &&
+          !root.querySelector('[data-ha-action="sheets"]'),
+          'Report does not offer a single primary send action with an authorization hint');
+        CloudSync._secretaryEmail = null;
+        sendButton().click();
+        assert(!sheetCalls.length && toasts.some(item => item.kind === 'error' && item.message.includes('טרם נטען')),
+          'Unavailable email setting did not block creation');
+        CloudSync._secretaryEmail = '';
+        sendButton().click();
+        assert(!sheetCalls.length && toasts.some(item => item.kind === 'error' && item.message.includes('הגדרות המערכת')),
+          'Empty email did not direct the user to settings before creation');
+        CloudSync._secretaryEmail = 'invalid-email';
+        sendButton().click();
+        assert(!sheetCalls.length && !driveCalls.length &&
+          toasts.some(item => item.kind === 'error' && item.message.includes('אינו תקין')),
+          'Invalid email was not rejected before creation');
+        CloudSync._secretaryEmail = 'secretary@example.test';
+        sendButton().click();
+        assert(sendButton().disabled && sendButton().textContent.includes('מכין ושולח למזכירה'),
+          'Sending did not show a disabled loading state');
+        sendButton().click();
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+        const driveUrl = new URL(driveCalls[0].url);
+        assert(sheetCalls.length === 1 && driveUrl.origin === 'https://www.googleapis.com' &&
+          driveUrl.pathname === '/drive/v3/files/test/permissions' &&
+          driveUrl.searchParams.get('sendNotificationEmail') === 'true' &&
+          driveUrl.searchParams.get('emailMessage').includes('3 כיתות ו-8 בקשות') &&
+          driveUrl.searchParams.get('emailMessage').includes(new Date().toLocaleDateString('he-IL')) &&
+          driveCalls[0].options.method === 'POST' && driveCalls[0].options.headers.Authorization === 'Bearer drive-test-token',
+          'Single action did not create and share with the correct token, ID and plural message');
+        same(JSON.parse(driveCalls[0].options.body),
+          { type: 'user', role: 'writer', emailAddress: 'secretary@example.test' }, 'Wrong Drive permission');
+        finishShare({ ok: true, status: 200, json: async () => ({ id: 'permission' }) });
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+        assert(sendButton().disabled && sendButton().textContent.includes('נשלח למזכירה ✓') &&
+          root.querySelector('a[href="https://docs.google.com/spreadsheets/d/test/edit"]'),
+          'Successful sharing did not show confirmation and the sheet link');
+        CloudSync._applySecretaryEmail('other-secretary@example.test');
+        assert(!sendButton().disabled && sendButton().textContent.includes('שלח עדכון למזכירה'),
+          'Changing the secretary email did not make sending available again');
+        CloudSync._applySecretaryEmail('secretary@example.test');
+        assert(sendButton().disabled && sendButton().textContent.includes('נשלח למזכירה ✓'),
+          'Restoring the original secretary did not restore the confirmation');
         root.querySelector('[data-ha-action="excel"]').click();
         await Promise.race([downloaded, new Promise((_, reject) => setTimeout(() => reject(new Error('Excel download timed out')), 5000))]);
         const bytes = await blob.arrayBuffer(), book = new ExcelJS.Workbook();
@@ -806,7 +894,7 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         same(values.slice(4, 9).map(row => row[1]), ['000000001', '000000002', '000000003', '000000004', '000000010'],
           'Roster and existing out-of-class decision are not sorted by family name');
         assert(byId['000000001'][7] === 'להעביר לברקודה' &&
-          byId['000000002'][7] === 'להוציא מהכיתה' && byId['000000003'][7] === 'עזב את ביס' &&
+          byId['000000002'][7] === 'להוציא מהכיתה' && byId['000000003'][7] === 'עזב את ביה"ס' &&
           byId['000000004'][7] === '' && byId['000000099'][7] === 'להעביר ליב1' &&
           byId['000000010'][3] === 'אחרת' && byId['000000010'][7] === 'להעביר ליב1' &&
           byId['000000008'][7] === 'להוסיף לכיתה' && !byId['000000005'], 'Open actions or pending filtering failed');
@@ -839,84 +927,70 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
             if (r === 2) assert(cell.userEnteredFormat.textFormat.bold, 'Sheets header bold missing');
           }));
         });
-        const driveCalls = [];
-        CloudSync._sheetsRequest = savedCloud._sheetsRequest;
-        CloudSync.requestSheetsAccessToken = async () => 'drive-test-token';
-        let finishShare;
-        window.fetch = (url, options) => {
-          driveCalls.push({ url, options });
-          return new Promise(resolve => { finishShare = resolve; });
-        };
-        CloudSync._secretaryEmail = null;
-        root.querySelector('[data-ha-action="send-secretary"]').click();
-        assert(!driveCalls.length && toasts.some(item => item.kind === 'error' && item.message.includes('טרם נטען')),
-          'Unavailable email setting did not block sharing');
-        CloudSync._secretaryEmail = '';
-        root.querySelector('[data-ha-action="send-secretary"]').click();
-        assert(!driveCalls.length && toasts.some(item => item.kind === 'error' && item.message.includes('הגדרות המערכת')),
-          'Empty email did not direct the user to settings');
-        CloudSync._secretaryEmail = 'invalid-email';
-        root.querySelector('[data-ha-action="send-secretary"]').click();
-        for (let i = 0; i < 10; i++) await Promise.resolve();
-        assert(!driveCalls.length && toasts.some(item => item.kind === 'error' && item.message.includes('אינו תקין')),
-          'Invalid email was not rejected before the Drive request');
-        CloudSync.homeroomAudit.signoffs = {};
-        CloudSync._secretaryEmail = 'secretary@example.test';
-        root.querySelector('[data-ha-action="send-secretary"]').click();
-        for (let i = 0; i < 4; i++) await Promise.resolve();
-        assert(root.querySelector('[data-ha-action="send-secretary"]').disabled &&
-          root.querySelector('[data-ha-action="send-secretary"]').textContent.includes('שולח ומשתף'),
-          'Sharing did not show a disabled loading state');
-        const driveUrl = new URL(driveCalls[0].url);
-        assert(driveUrl.origin === 'https://www.googleapis.com' &&
-          driveUrl.pathname === '/drive/v3/files/test/permissions' &&
-          driveUrl.searchParams.get('sendNotificationEmail') === 'true' &&
-          driveUrl.searchParams.get('emailMessage').includes('3 כיתות ו-8 בקשות') &&
-          driveUrl.searchParams.get('emailMessage').includes(new Date().toLocaleDateString('he-IL')) &&
-          driveCalls[0].options.method === 'POST' && driveCalls[0].options.headers.Authorization === 'Bearer drive-test-token',
-          'Drive request did not use the exported ID, token or plural message');
-        same(JSON.parse(driveCalls[0].options.body),
-          { type: 'user', role: 'writer', emailAddress: 'secretary@example.test' }, 'Wrong Drive permission');
-        finishShare({ ok: true, status: 200, json: async () => ({ id: 'permission' }) });
-        for (let i = 0; i < 10; i++) await Promise.resolve();
-        assert(root.querySelector('[data-ha-action="send-secretary"]').disabled &&
-          root.querySelector('[data-ha-action="send-secretary"]').textContent.includes('נשלח ושותף'),
-          'Successful sharing was not shown');
         CloudSync.homeroomAudit.signoffs = { 'י1': { decisions: {
           '000000001': { action: 'transfer', targetClass: 'י2' }
         } } };
-        CloudSync._sheetsRequest = async () => ({ spreadsheetId: 'second', spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/second/edit' });
         HomeroomAuditView.render(app);
-        root.querySelector('[data-ha-action="sheets"]').click();
-        for (let i = 0; i < 10; i++) await Promise.resolve();
-        assert(!root.querySelector('[data-ha-action="send-secretary"]').disabled,
-          'New sheet retained the previous sharing status');
-        CloudSync._sheetsRequest = savedCloud._sheetsRequest;
-        root.querySelector('[data-ha-action="send-secretary"]').click();
-        for (let i = 0; i < 4; i++) await Promise.resolve();
+        assert(!sendButton().disabled && root.textContent.includes('גיליון מעדכון קודם'),
+          'Changed report retained the previous sharing status');
+        sendButton().click();
+        for (let i = 0; i < 20; i++) await Promise.resolve();
         const singularUrl = new URL(driveCalls[1].url);
-        assert(singularUrl.pathname === '/drive/v3/files/second/permissions' &&
+        assert(sheetCalls.length === 2 && singularUrl.pathname === '/drive/v3/files/second/permissions' &&
           singularUrl.searchParams.get('emailMessage').includes('כיתה אחת ובקשה אחת'),
           'New spreadsheet ID or singular Hebrew message was incorrect');
+        const technicalErrors = [];
+        console.error = (...args) => technicalErrors.push(args);
         finishShare({ ok: false, status: 403 });
-        for (let i = 0; i < 10; i++) await Promise.resolve();
-        assert(toasts.some(item => item.kind === 'error' && item.message.includes('Drive API')) &&
-          !root.querySelector('[data-ha-action="send-secretary"]').disabled,
-          'Drive permission failure was hidden or prevented retry');
-        CloudSync._sheetsRequest = async () => { throw new Error('Sheets failed'); };
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+        assert(technicalErrors.some(args => String(args[1]).includes('Drive API')) &&
+          root.querySelector('.ha-share-error')?.textContent.includes('הגיליון נוצר, אך לא הצלחנו לשתף אותו אוטומטית') &&
+          root.querySelector('a[href="https://docs.google.com/spreadsheets/d/second/edit"]') &&
+          !sendButton().disabled && sendButton().textContent.includes('נסה שוב') &&
+          !root.textContent.includes('Drive API'),
+          'Share failure did not show a human message, the created sheet and retry');
+        console.error = savedConsoleError;
+        sendButton().click();
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+        assert(sheetCalls.length === 2 && driveCalls.length === 3 &&
+          new URL(driveCalls[2].url).pathname === '/drive/v3/files/second/permissions',
+          'Retry created another sheet or shared the wrong sheet');
+        finishShare({ ok: false, status: 403 });
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+        const singularSignoffs = CloudSync.homeroomAudit.signoffs;
+        CloudSync.homeroomAudit.signoffs = {};
         HomeroomAuditView.render(app);
-        root.querySelector('[data-ha-action="sheets"]').click();
-        for (let i = 0; i < 10; i++) await Promise.resolve();
-        assert(!root.querySelector('a[href^="https://docs.google.com/spreadsheets/"]') &&
+        assert(!sendButton().disabled && sendButton().textContent.includes('הגיליון הקודם') &&
+          root.textContent.includes('גיליון מעדכון קודם'),
+          'A failed previous sheet cannot be retried after all requests are resolved');
+        sendButton().click();
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+        assert(sheetCalls.length === 2 && driveCalls.length === 4 &&
+          new URL(driveCalls[3].url).pathname === '/drive/v3/files/second/permissions',
+          'Retry of the explicitly labelled previous sheet created another file');
+        finishShare({ ok: true, status: 200, json: async () => ({ id: 'permission' }) });
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+        assert(!root.querySelector('.ha-share-error') && root.querySelector('a[href="https://docs.google.com/spreadsheets/d/second/edit"]'),
+          'Retry did not complete successfully');
+        CloudSync.homeroomAudit.signoffs = singularSignoffs;
+        HomeroomAuditView.render(app);
+        assert(sendButton().disabled && sendButton().textContent.includes('נשלח למזכירה ✓'),
+          'Successful retry did not record the shared report');
+        CloudSync.homeroomAudit.signoffs['י1'].pendingStudents = [{ id: 'new', name: 'Another Student' }];
+        failSheets = true;
+        HomeroomAuditView.render(app);
+        sendButton().click();
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+        assert(root.querySelector('a[href="https://docs.google.com/spreadsheets/d/second/edit"]') &&
           toasts.some(item => item.kind === 'error' && item.message === 'Sheets failed'),
-          'Sheets failure was hidden or retained the previous export link');
+          'Sheets failure was hidden or lost the previous export link');
         window.ExcelJS = undefined;
         root.querySelector('[data-ha-action="excel"]').click();
         for (let i = 0; i < 10; i++) await Promise.resolve();
         assert(toasts.some(item => item.kind === 'error' && item.message.includes('ספריית ייצוא Excel אינה זמינה')),
           'Missing Excel library was not reported');
       } finally {
-        window.ExcelJS = savedExcelJS; window.fetch = savedFetch; URL.createObjectURL = createUrl;
+        console.error = savedConsoleError; window.ExcelJS = savedExcelJS; window.fetch = savedFetch; URL.createObjectURL = createUrl;
         HTMLAnchorElement.prototype.click = anchorClick; Config.getRosterEntry = savedRoster;
         Object.assign(CloudSync, savedCloud);
         window.dispatchEvent(new Event('sd:cloud-signedout')); root.remove();
@@ -1316,6 +1390,63 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
       const gaps = HomeroomAudit.report(final.payload.rosterData.data, { 'י1': signoff });
       assert(gaps.length === 4 && gaps.filter(row => row[0] === 'חניך חדש').length === 2,
         'Report included closed gaps or omitted open gaps');
+      const summary = clone(store.docs.get('snapshots/meta').homeroomReconciliation);
+      assert(summary.closed === 6 && summary.at === store.docs.get('snapshots/meta').updatedAt && summary.at > 0,
+        'Atomic roster import did not record all six automatically closed requests and its time');
+      assert((await transport.writeStream(next, remote.rev, 'admin@example.test')).conflict,
+        'Stale roster write should conflict');
+      same(store.docs.get('snapshots/meta').homeroomReconciliation, summary, 'Conflicting write changed the summary');
+      await transport.writeStream({ ...final.payload, classNicknames: { 'י1': 'Name' } }, final.rev, 'admin@example.test');
+      same(store.docs.get('snapshots/meta').homeroomReconciliation, summary, 'Settings sync erased the roster summary');
+
+      const savedCloud = Object.fromEntries(['homeroomAudit', '_ready', '_engine', '_firebase', '_authGeneration',
+        '_auditUnsubscribes', 'configured'].map(key => [key, CloudSync[key]]));
+      const savedRoster = Config.getRosterEntry;
+      const root = document.createElement('div'); root.id = 'homeroom-audit-root'; document.body.appendChild(root);
+      try {
+        CloudSync._firebase = store.adapter(); CloudSync._auditUnsubscribes = [];
+        CloudSync.homeroomAudit = { signoffs: {}, snapshotId: '', ready: false, error: '' };
+        CloudSync._ready = false; CloudSync.configured = () => true;
+        Config.getRosterEntry = () => next.rosterData;
+        CloudSync._watchHomeroomAudit(CloudSync._authGeneration);
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+        same(CloudSync.homeroomAudit.reconciliation, summary, 'Audit listener did not receive the roster summary');
+        CloudSync._ready = true;
+        CloudSync._engine = { main: { rev: store.docs.get('snapshots/meta').rev, dirty: false } };
+        const app = { state: { tab: 'groups', groupsViewMode: 'audit' }, requireEdit: () => true, toast: () => {} };
+        HomeroomAuditView.render(app);
+        const pulse = () => root.querySelector('.ha-sync-pulse').textContent;
+        assert(pulse().includes(`מצבת עדכנית ל-${new Date(next.rosterData.uploadedAt).toLocaleDateString('he-IL')}`) &&
+          pulse().includes('נסגרו 6 בקשות שבוצעו במשו״ב') &&
+          pulse().includes('4 בקשות עדיין ממתינות'), 'Pulse omitted the synced roster, closed or remaining requests');
+        CloudSync.homeroomAudit.reconciliation = { ...summary, closed: 1 };
+        CloudSync.homeroomAudit.signoffs = { 'י1': { decisions: {
+          '000000789': { action: 'unassigned_inquiry' }
+        } } };
+        HomeroomAuditView.render(app);
+        assert(pulse().includes('נסגרה בקשה אחת שבוצעה במשו״ב') && pulse().includes('בקשה אחת עדיין ממתינה'),
+          'Pulse singular wording is incorrect');
+        CloudSync.homeroomAudit.reconciliation = { ...summary, closed: 0 };
+        CloudSync.homeroomAudit.signoffs = {};
+        HomeroomAuditView.render(app);
+        assert(pulse().includes('כל הבקשות טופלו') && !pulse().includes('בסנכרון האחרון'),
+          'Zero counts should show the completed state without a closed count');
+        CloudSync._engine.main.dirty = true;
+        HomeroomAuditView.render(app);
+        assert(pulse().includes('ממתינה לסנכרון') && !pulse().includes('כל הבקשות טופלו'),
+          'Unsynced roster incorrectly claimed all requests were handled');
+      } finally {
+        CloudSync._stopHomeroomAudit(); Object.assign(CloudSync, savedCloud); Config.getRosterEntry = savedRoster;
+        window.dispatchEvent(new Event('sd:cloud-signedout')); root.remove();
+      }
+      const latest = await transport.readStream();
+      await transport.writeStream({ ...latest.payload, rosterData: { ...next.rosterData, uploadedAt: 3 } }, latest.rev, 'admin@example.test');
+      assert(store.docs.get('snapshots/meta').homeroomReconciliation.closed === 0,
+        'Next roster import did not reset the closed count');
+      const beforeClear = await transport.readStream();
+      await transport.writeStream({ ...beforeClear.payload, rosterData: null }, beforeClear.rev, 'admin@example.test');
+      assert(!store.docs.get('snapshots/meta').homeroomReconciliation,
+        'Clearing the roster retained a misleading reconciliation summary');
     });
     await run('Busy retries honor retryAfterMs; timeout aborts and later requests work', async () => {
       const server = new FakeServer(), delays = [];

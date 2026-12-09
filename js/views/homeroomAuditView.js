@@ -2,7 +2,7 @@
   'use strict';
   const E = Util.esc;
   const headers = ['סוג פער', 'שם מלא', 'ת״ז', 'כיתה במשו״ב', 'כיתה בפועל', 'הערה', 'דווח על ידי'];
-  const state = { cls: '', renderedClass: '', truth: false, wasApproved: false, report: false, busy: false, truthExporting: false, excelExporting: false, sharing: false, sharedWithSecretary: false, error: '', pendingOpen: false, pendingDraft: {}, rosterDraft: {}, savedSignoffs: {}, app: null, sheetUrl: '', spreadsheetId: '', sheetSummary: null, truthSheetUrl: '', move: null, nextNameClass: '' };
+  const state = { cls: '', renderedClass: '', truth: false, wasApproved: false, report: false, busy: false, truthExporting: false, excelExporting: false, sharing: false, sharedWithSecretary: false, sharedAddress: '', shareError: '', error: '', pendingOpen: false, pendingDraft: {}, rosterDraft: {}, savedSignoffs: {}, app: null, sheetUrl: '', spreadsheetId: '', sheetSummary: null, sheetSignature: '', truthSheetUrl: '', move: null, nextNameClass: '' };
   const label = cls => {
     const parsed = Util.parseClass('', cls);
     return `${Util.gl(parsed.gradeKey)}${parsed.num}`;
@@ -43,12 +43,14 @@
       !CloudSync._engine.main.dirty && !CloudSync._batchActive &&
       m.audit.rev <= CloudSync._engine.main.rev && navigator.onLine !== false && !state.busy;
   }
-  function studentRow(row, m) {
-    return `<tr><td>${E(HomeroomAudit.name(row))}</td><td><div class="ha-row-actions">
+  const newStudentBadge = (row, approvedIds) => row && approvedIds && row.homeroom === state.cls &&
+    !approvedIds.has(Util.normId(row.tz)) ? ' <span class="ha-new-student">חדש במצבת</span>' : '';
+  function studentRow(row, m, approvedIds) {
+    return `<tr><td>${E(HomeroomAudit.name(row))}${newStudentBadge(row, approvedIds)}</td><td><div class="ha-row-actions">
       <button type="button" class="ha-btn ha-move-trigger" data-ha-action="move-menu" data-tz="${E(row.tz)}" role="combobox"
         aria-label="עבר לכיתה אחרת — ${E(HomeroomAudit.name(row))}" aria-expanded="false" aria-haspopup="listbox" aria-controls="ha-move-listbox"
         ${canWrite(m) && m.classes.some(cls => cls !== row.homeroom) ? '' : 'disabled'}>עבר לכיתה אחרת <span aria-hidden="true">⌄</span></button>
-      <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="inquiry" data-tz="${E(row.tz)}" ${canWrite(m) ? '' : 'disabled'}>לא אצלי</button>
+      <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="inquiry" data-tz="${E(row.tz)}" title="יישלח למזכירות להוצאה מהכיתה" ${canWrite(m) ? '' : 'disabled'}>לא אצלי</button>
       <button type="button" class="ha-btn ha-left-school" data-ha-action="left" data-tz="${E(row.tz)}" ${canWrite(m) ? '' : 'disabled'}>עזב בית ספר</button>
       </div></td></tr>`;
   }
@@ -207,7 +209,7 @@
         if (decision.action === 'transfer')
           return `להעביר ל${nickname(decision.targetClass) || decision.targetClass}`;
         if (decision.action === 'unassigned_inquiry') return 'להוציא מהכיתה';
-        if (decision.action === 'left_school') return 'עזב את ביס';
+        if (decision.action === 'left_school') return 'עזב את ביה"ס';
         throw new Error('החלטת מחנך לא מוכרת בייצוא');
       };
       const rows = students.map(row => [String(row.tz ?? ''), row.lastName || '', row.firstName || '', parsed.gradeKey,
@@ -224,6 +226,18 @@
     });
     if (!sheets.length) throw new Error('אין בקשות פתוחות לייצוא');
     return { sheets, missing };
+  }
+  function secretarySignature(m) {
+    return JSON.stringify({ rows: m.rows, classes: m.classes, decisions: m.openDecisions,
+      pending: m.classes.map(cls => HomeroomAudit.pendingOpen(m.audit.signoffs[cls]?.pendingStudents || [], m.rows)) });
+  }
+  function rosterChangeText(change) {
+    if (!change || (!change.added && !change.removed)) return '';
+    if (change.added && change.removed)
+      return `שינוי ממשו״ב: נוספו ${change.added}, ירדו ${change.removed} — לבדיקתך`;
+    if (change.added)
+      return `${change.added === 1 ? 'נוסף תלמיד' : `נוספו ${change.added} תלמידים`} ממשו״ב — לבדיקתך`;
+    return `${change.removed === 1 ? 'ירד תלמיד' : `ירדו ${change.removed} תלמידים`} ממשו״ב — לבדיקתך`;
   }
   function warnMissing(missing) {
     if (missing) state.app.toast(`${missing} החלטות פתוחות מתייחסות לחניכים שאינם בכיתת המקור במצבת; יש לבדוק את השורות.`, 'warn');
@@ -344,33 +358,44 @@
         CloudSync._watchHomeroomAudit(CloudSync._authGeneration);
         return;
       }
-      if (action === 'sheets') return perform(async () => {
-        state.sheetUrl = ''; state.spreadsheetId = ''; state.sheetSummary = null; state.sharedWithSecretary = false;
-        const { sheets, missing } = secretaryReport(m);
-        const result = await CloudSync.exportHomeroomAuditToSheet(sheets);
-        state.sheetUrl = result.url; state.spreadsheetId = result.spreadsheetId;
-        state.sheetSummary = { classes: sheets.length,
-          requests: sheets.reduce((count, sheet) => count + sheet.rows.slice(3).filter(row => row[7]).length, 0) };
-        warnMissing(missing);
-      }, false);
       if (action === 'send-secretary') {
         let email;
         try {
-          email = CloudSync.secretaryEmail();
+          email = CloudSync._normalizeSecretaryEmail(CloudSync.secretaryEmail());
           if (!email) throw new Error('יש להגדיר את מייל המזכירה במסך הגדרות המערכת לפני השליחה');
         } catch (error) {
           state.app.toast(error.message || 'קריאת מייל המזכירה נכשלה', 'error');
           return;
         }
-        const { classes, requests } = state.sheetSummary;
-        const classText = classes === 1 ? 'כיתה אחת' : `${classes} כיתות`;
-        const gapText = requests === 1 ? 'ובקשה אחת' : `ו-${requests} בקשות`;
-        const message = `שלום, מצורף דוח עדכון כיתות אם (${new Date().toLocaleDateString('he-IL')}) הכולל ${classText} ${gapText}. תודה!`;
-        state.sharing = true;
+        const identity = CloudSync.identity()?.email, revision = CloudSync._settingsRevision;
+        const sameSession = () => CloudSync.identity()?.email === identity && CloudSync._settingsRevision === revision;
+        const retryPrevious = !m.gaps.length && state.shareError && state.spreadsheetId;
+        state.shareError = ''; state.sharing = true;
         return perform(async () => {
           try {
-            await CloudSync.shareSpreadsheetWithSecretary(state.spreadsheetId, email, message);
-            state.sharedWithSecretary = true;
+            const signature = secretarySignature(m);
+            if (!retryPrevious && (!state.spreadsheetId || state.sharedWithSecretary || state.sheetSignature !== signature)) {
+              const { sheets, missing } = secretaryReport(m);
+              const result = await CloudSync.exportHomeroomAuditToSheet(sheets);
+              if (!sameSession()) throw new Error('החשבון השתנה במהלך יצירת הגיליון; יש לנסות שוב');
+              state.sheetUrl = result.url; state.spreadsheetId = result.spreadsheetId;
+              state.sheetSignature = signature; state.sharedWithSecretary = false;
+              state.sheetSummary = { classes: sheets.length,
+                requests: sheets.reduce((count, sheet) => count + sheet.rows.slice(3).filter(row => row[7]).length, 0) };
+              warnMissing(missing);
+            }
+            const { classes, requests } = state.sheetSummary;
+            const classText = classes === 1 ? 'כיתה אחת' : `${classes} כיתות`;
+            const gapText = requests === 1 ? 'ובקשה אחת' : `ו-${requests} בקשות`;
+            const message = `שלום, מצורף דוח עדכון כיתות אם (${new Date().toLocaleDateString('he-IL')}) הכולל ${classText} ${gapText}. תודה!`;
+            try {
+              await CloudSync.shareSpreadsheetWithSecretary(state.spreadsheetId, email, message);
+              if (sameSession()) { state.sharedWithSecretary = true; state.sharedAddress = email; }
+            } catch (error) {
+              console.error('Homeroom secretary sharing', error);
+              if (sameSession())
+                state.shareError = 'הגיליון נוצר, אך לא הצלחנו לשתף אותו אוטומטית. אפשר לפתוח אותו ולשתף ידנית, או לנסות שוב.';
+            }
           } finally { state.sharing = false; }
         }, false);
       }
@@ -495,6 +520,8 @@
     if (!m.classes.includes(state.cls)) state.cls = m.classes[0] || '';
     const classChanged = state.renderedClass !== state.cls;
     const approved = m.approved(state.cls);
+    const approvedIds = approved && Array.isArray(m.audit.signoffs[state.cls]?.approvedIds) ?
+      new Set(m.audit.signoffs[state.cls].approvedIds) : null;
     const rosterChange = approved ? HomeroomAudit.rosterChange(state.cls, m.audit.signoffs[state.cls], m.rows) : null;
     const changed = rosterChange && (rosterChange.added || rosterChange.removed);
     if (classChanged || (approved && !state.wasApproved)) state.truth = approved;
@@ -529,8 +556,8 @@
     ];
     const decisionCount = exceptions.length + pending.length;
     const truthRows = [
-      ...active.map(row => ({ name: HomeroomAudit.name(row), status: 'מאושר בכיתה', matched: true })),
-      ...exceptions.map(row => ({ name: HomeroomAudit.name(row),
+      ...active.map(row => ({ name: HomeroomAudit.name(row), student: row, status: 'מאושר בכיתה', matched: true })),
+      ...exceptions.map(row => ({ name: HomeroomAudit.name(row), student: row,
         status: row.decision.action === 'transfer' ? `עבר לכיתה ${fullLabel(row.decision.targetClass, ' — ')}` :
           row.decision.action === 'left_school' ? 'עזב בית ספר' : 'לא אצלי — טעון בירור', matched: false })),
       ...pending.map(student => ({ name: student.name, status: 'חניך חסר', matched: false }))
@@ -543,18 +570,35 @@
     const selection = focusField ? [focused.selectionStart, focused.selectionEnd] : null;
     closeMoveMenu();
     const disabled = canWrite(m) ? '' : 'disabled';
-    const canExport = m.audit.ready && CloudSync._ready && !CloudSync._engine.main.dirty &&
-      m.audit.rev <= CloudSync._engine.main.rev && m.gaps.length > 0 && !state.busy;
+    const exportReady = m.audit.ready && CloudSync._ready && !CloudSync._engine.main.dirty &&
+      m.audit.rev <= CloudSync._engine.main.rev && !state.busy;
+    const canExport = exportReady && m.gaps.length > 0;
+    const canRetryPrevious = exportReady && !m.gaps.length && state.shareError && state.spreadsheetId;
     const canExportTruth = m.audit.ready && !!m.audit.snapshotId && CloudSync.configured() && CloudSync._ready &&
       !CloudSync._engine.main.dirty && !CloudSync._batchActive && m.audit.rev <= CloudSync._engine.main.rev &&
       navigator.onLine !== false && !state.busy;
+    const synced = m.audit.ready && !!m.audit.snapshotId && CloudSync.configured() && CloudSync._ready &&
+      !CloudSync._engine.main.dirty && !CloudSync._batchActive && navigator.onLine !== false &&
+      m.audit.rev <= CloudSync._engine.main.rev;
+    const roster = Config.getRosterEntry(), uploadedAt = roster?.uploadedAt && new Date(roster.uploadedAt);
+    const pulse = [!roster ? 'טרם נקלטה מצבת' : !synced ? 'המצבת ממתינה לסנכרון' :
+      uploadedAt && !Number.isNaN(uploadedAt.getTime()) ? `מצבת עדכנית ל-${uploadedAt.toLocaleDateString('he-IL')}` : 'תאריך המצבת אינו זמין'];
+    const closed = m.audit.reconciliation?.closed;
+    if (synced && Number.isSafeInteger(closed) && closed > 0)
+      pulse.push(closed === 1 ? 'בסנכרון האחרון נסגרה בקשה אחת שבוצעה במשו״ב' :
+        `בסנכרון האחרון נסגרו ${closed} בקשות שבוצעו במשו״ב`);
+    if (synced) pulse.push(!m.gaps.length ? 'כל הבקשות טופלו' :
+      m.gaps.length === 1 ? 'בקשה אחת עדיין ממתינה' : `${m.gaps.length} בקשות עדיין ממתינות`);
+    const currentSheet = state.sheetSignature && state.sheetSignature === secretarySignature(m);
+    const sentCurrent = state.sharedWithSecretary && currentSheet && state.sharedAddress === CloudSync._secretaryEmail;
     root.innerHTML = `<div class="ha-progress"><strong>אושרו <span>${count}</span> מתוך <span>${m.classes.length}</span> כיתות אם</strong>
       <progress max="${m.classes.length || 1}" value="${count}" aria-label="התקדמות אישור כיתות אם"></progress>
-      <button type="button" class="ha-btn ha-btn-secondary ha-report-toggle" data-ha-action="report" aria-pressed="${state.report}">דוח פערים למזכירה (${m.gaps.length})</button></div>
+      <button type="button" class="ha-btn ha-btn-secondary ha-report-toggle" data-ha-action="report" aria-pressed="${state.report}">עדכונים למזכירות (${m.gaps.length})</button></div>
+      <p class="ha-sync-pulse">${E(pulse.join(' · '))}</p>
       <div class="ha-class-strip" aria-label="כיתות אם">${m.classes.map(cls => {
         const signoff = m.audit.signoffs[cls] || {}, approved = m.approved(cls);
         const change = approved ? HomeroomAudit.rosterChange(cls, signoff, m.rows) : null;
-        const changeText = change && (change.added || change.removed) ? `עודכן במצבת: +${change.added} / -${change.removed}` : '';
+        const changeText = rosterChangeText(change);
         const text = approved ? `${signoff.approvedName || signoff.approvedBy || ''} · ${new Date(signoff.approvedAt).toLocaleDateString('he-IL')}` : 'ממתין לאישור';
         const displayName = Config.getHomeroomDisplayName(cls);
         const descriptive = Util.norm(displayName) !== Util.norm(label(cls));
@@ -563,14 +607,15 @@
       }).join('')}</div>
       <div class="ha-notice" role="status" aria-live="polite">${E(state.error || m.audit.error ||
         (!CloudSync.configured() ? 'יש להתחבר עם Google כדי לטעון ולאשר מצבת' :
-          !m.audit.ready ? 'טוען אישורי כיתות מהענן…' : !canWrite(m) ? state.busy ? state.sharing ? 'שולח ומשתף…' : state.truthExporting ? 'מכין גיליון…' : state.excelExporting ? 'מכין קובץ Excel…' : 'שומר בענן…' : 'יש להשלים התחברות וסנכרון כדי לערוך ולאשר' : ''))}
+          !m.audit.ready ? 'טוען אישורי כיתות מהענן…' : !canWrite(m) ? state.busy ? state.sharing ? 'מכין ושולח למזכירה…' : state.truthExporting ? 'מכין גיליון…' : state.excelExporting ? 'מכין קובץ Excel…' : 'שומר בענן…' : 'יש להשלים התחברות וסנכרון כדי לערוך ולאשר' : ''))}
         ${m.audit.error && CloudSync.configured() ? '<button type="button" class="ha-btn ha-btn-secondary" data-ha-action="refresh">נסה שוב</button>' : ''}</div>
-      <div class="ha-class-panel">${state.report ? `<div class="ha-heading"><button type="button" class="nav-back" data-ha-action="report-back">→ חזרה לכיתה</button><h3>דוח פערים למזכירה — לעדכון בשחף</h3></div>
+      <div class="ha-class-panel">${state.report ? `<div class="ha-heading"><button type="button" class="nav-back" data-ha-action="report-back">→ חזרה לכיתה</button><h3>עדכונים למזכירות — לעדכון בשחף</h3></div>
         <p class="ha-muted">פערים פתוחים מול מצבת המשו״ב האחרונה הממתינים לעדכון בשחף.</p>
-        <div class="ha-actions"><button type="button" class="ha-btn ha-btn-secondary" data-ha-action="excel" ${canExport ? '' : 'disabled'}>ייצוא Excel</button>
-        <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="sheets" ${canExport ? '' : 'disabled'}>ייצוא ל-Google Sheets</button>
-        ${state.sheetUrl ? `<a class="ha-btn ha-btn-secondary" href="${E(state.sheetUrl)}" target="_blank" rel="noopener noreferrer">פתח גיליון</a>
-        <button type="button" class="ha-btn ha-btn-secondary ha-secretary-share" data-ha-action="send-secretary" aria-live="polite" ${state.busy || state.sharedWithSecretary ? 'disabled' : ''}>${state.sharing ? 'שולח ומשתף...' : state.sharedWithSecretary ? 'נשלח ושותף עם המזכירה ✓' : 'שלח למזכירה'}</button>` : ''}</div>
+        <div class="ha-actions"><button type="button" class="ha-btn ha-btn-primary ha-secretary-share" data-ha-action="send-secretary" aria-live="polite"
+          title="בפעם הראשונה גוגל יבקש אישור ליצור ולשתף את הגיליון מהחשבון שלך" ${(!canExport && !canRetryPrevious) || sentCurrent ? 'disabled' : ''}>${state.sharing ? 'מכין ושולח למזכירה...' : sentCurrent ? 'נשלח למזכירה ✓' : canRetryPrevious ? 'נסה לשתף את הגיליון הקודם' : state.shareError && currentSheet ? 'נסה שוב' : 'שלח עדכון למזכירה'}</button>
+        <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="excel" ${canExport ? '' : 'disabled'}>הורד לאקסל</button>
+        ${state.sheetUrl ? `<a class="ha-btn ha-btn-secondary" href="${E(state.sheetUrl)}" target="_blank" rel="noopener noreferrer">פתח גיליון</a>${currentSheet ? '' : '<span class="ha-muted">גיליון מעדכון קודם</span>'}` : ''}</div>
+        ${state.shareError ? `<p class="ha-share-error" role="status">${E(state.shareError)}</p>` : ''}
         <div class="ha-table-wrap"><table><thead><tr>${headers.map(h => `<th>${E(h)}</th>`).join('')}</tr></thead>
         <tbody>${m.gaps.map(row => `<tr>${row.map(value => `<td>${E(value)}</td>`).join('')}</tr>`).join('') ||
           '<tr><td colspan="7">אין פערים פתוחים</td></tr>'}</tbody></table></div>` :
@@ -579,7 +624,7 @@
         <span>${approved ? `הכיתה מאושרת${rosterChange && !changed ? ' · תואם למצבת' : ''}` : 'הכיתה ממתינה לאישור'}</span></div>
         <nav class="ha-subnav" aria-label="תצוגת מצבת הכיתה">
           <button type="button" class="ha-btn" data-ha-action="truth" aria-pressed="${state.truth}">רשימת אמת</button>
-          <button type="button" class="ha-btn" data-ha-action="work" aria-pressed="${!state.truth}">עריכת החלטות / עבודה</button>
+          <button type="button" class="ha-btn" data-ha-action="work" aria-pressed="${!state.truth}">דיווח שינויים</button>
         </nav>
         ${arrivals.length ? `<section class="ha-arrivals" aria-labelledby="ha-arrivals-title">
           <h4 id="ha-arrivals-title">מצטרפים לכיתה זו (${arrivals.length})</h4>
@@ -597,7 +642,7 @@
           <h4 id="ha-truth-title" class="ha-truth-title">רשימת אמת — דיווח המחנך</h4>
           ${approved ? '' : '<p class="ha-muted">הרשימה טרם אושרה לכיתה זו.</p>'}
           <div class="ha-table-wrap"><table class="ha-truth-table"><thead><tr><th>שם מלא</th><th>דיווח המחנך</th><th>מול מצבת משו״ב</th></tr></thead>
-            <tbody>${truthRows.map(row => `<tr><td>${E(row.name)}</td>
+            <tbody>${truthRows.map(row => `<tr><td>${E(row.name)}${newStudentBadge(row.student, approvedIds)}</td>
               <td>${E(row.status)}</td><td><span class="${row.matched ? 'ha-truth-matched' : 'ha-truth-waiting'}">${row.matched ? 'תואם למשו״ב' : 'טרם עודכן במשו״ב'}</span></td></tr>`).join('') ||
                 '<tr><td colspan="3">אין חניכים או דיווחים בכיתה</td></tr>'}</tbody></table></div>
         </section>` : `
@@ -606,7 +651,7 @@
         <button type="button" class="ha-btn ${approved ? 'ha-btn-secondary ha-unapprove' : 'ha-btn-primary'}"
           data-ha-action="${approved ? 'unapprove' : 'approve'}" ${disabled}>${approved ? 'בטל אישור מצבת' : 'אישור מצבת הכיתה'}</button></div>
         <div class="ha-table-wrap"><table class="ha-roster-table"><thead><tr><th>שם מלא</th><th>פעולות מחנך</th></tr></thead>
-        <tbody>${active.map(row => studentRow(row, m)).join('') || '<tr><td colspan="2">אין חניכים פעילים בכיתה</td></tr>'}</tbody></table></div>
+        <tbody>${active.map(row => studentRow(row, m, approvedIds)).join('') || '<tr><td colspan="2">אין חניכים פעילים בכיתה</td></tr>'}</tbody></table></div>
         <section class="ha-add" aria-labelledby="ha-add-title"><h4 id="ha-add-title">חניך מהמצבת שיושב בכיתה זו</h4>
         <form id="ha-roster-form" class="ha-form">
           <label class="ha-roster-picker">חיפוש במצבת
@@ -618,7 +663,7 @@
           <button type="submit" class="ha-btn ha-btn-primary" ${disabled}>שייך לכיתה זו</button>
         </form></section>
         <details id="ha-exceptions" ${exceptionsOpen ? 'open' : ''}><summary>התקבלה החלטה (${decisionCount})</summary>
-          <ul>${exceptions.map(row => `<li>${E(HomeroomAudit.name(row))}
+          <ul>${exceptions.map(row => `<li>${E(HomeroomAudit.name(row))}${newStudentBadge(row, approvedIds)}
           <span class="ha-status">${row.decision.action === 'transfer' ? `עבר לכיתה ${E(fullLabel(row.decision.targetClass, ' — '))}` :
             row.decision.action === 'left_school' ? 'עזב בית ספר' : 'לא אצלי — טעון בירור'}</span>
           <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="undo" data-tz="${E(row.tz)}" ${disabled}>ביטול החלטה</button></li>`).join('')}</ul>
@@ -661,12 +706,13 @@
     }
   }
   window.addEventListener('sd:homeroom-audit', () => { if (state.app) render(state.app); });
+  window.addEventListener('sd:secretary-email', () => { if (state.app) render(state.app); });
   window.addEventListener('sd:cloud-status', () => { if (state.app) render(state.app); });
   window.addEventListener('sd:config-changed', () => { if (state.app) render(state.app); });
   window.addEventListener('sd:roster-changed', () => { if (state.app) render(state.app); });
   window.addEventListener('sd:cloud-signedout', () => {
     closeMoveMenu();
-    state.pendingDraft = {}; state.rosterDraft = {}; state.pendingOpen = false; state.savedSignoffs = {}; state.nextNameClass = ''; state.sheetUrl = ''; state.spreadsheetId = ''; state.sheetSummary = null; state.sharedWithSecretary = false; state.truthSheetUrl = ''; state.error = '';
+    state.pendingDraft = {}; state.rosterDraft = {}; state.pendingOpen = false; state.savedSignoffs = {}; state.nextNameClass = ''; state.sheetUrl = ''; state.spreadsheetId = ''; state.sheetSummary = null; state.sheetSignature = ''; state.sharedWithSecretary = false; state.sharedAddress = ''; state.shareError = ''; state.truthSheetUrl = ''; state.error = '';
     if (state.app) render(state.app);
   });
   window.HomeroomAuditView = { render, currentSignoffs };
