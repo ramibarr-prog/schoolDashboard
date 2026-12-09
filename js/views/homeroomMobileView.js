@@ -93,8 +93,8 @@ const HomeroomMobileView = (() => {
     const action = element.dataset.hm;
     state.error = '';
     if (action === 'grade') state.grade = element.dataset.grade;
-    else if (action === 'class') chooseClass(element.dataset.class);
-    else if (action === 'classes') { state.cls = ''; state.chosen = false; state.done = false; }
+    else if (action === 'class') { chooseClass(element.dataset.class); const hm = document.getElementById('homeroomMobile'); if (hm) hm.scrollTop = 0; }
+    else if (action === 'classes') { state.cls = ''; state.chosen = false; state.done = false; const hm = document.getElementById('homeroomMobile'); if (hm) hm.scrollTop = 0; }
     else if (action === 'close') window.close();
     else if (action === 'edit') { state.editing = element.dataset.sid; state.draft = {}; }
     else if (action === 'undo') delete state.decisions[element.dataset.sid];

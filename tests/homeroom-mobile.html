@@ -191,11 +191,10 @@ App.init = () => {};
     assert(document.documentElement.classList.contains('homeroom-mobile-mode') &&
       !document.body.classList.contains('lg:h-screen') &&
       !document.body.classList.contains('lg:overflow-hidden') &&
-      hmCss.includes('html.homeroom-mobile-mode { overflow: visible !important; height: auto !important; }') &&
-      hmCss.includes('html.homeroom-mobile-mode body { overflow: visible !important; height: auto !important;') &&
+      hmCss.includes('position: fixed;') && hmCss.includes('overflow-y: auto !important;') &&
       !/#homeroomMobile[^}]*overflow\s*:\s*hidden/.test(hmCss + '\n' + styleCss) &&
       !/html\.homeroom-mobile-mode[^}]*overflow\s*:\s*hidden/.test(hmCss + '\n' + styleCss),
-      'Homeroom mode class or CSS scroll unlock mismatch');
+      'Homeroom mode class or CSS scroll container mismatch');
     passed.push('Branding and desktop scroll unlock verified across views');
     output.textContent = passed.join('\n'); document.title = 'PASS homeroom mobile';
   } catch (error) {
