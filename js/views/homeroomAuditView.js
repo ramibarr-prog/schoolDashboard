@@ -175,6 +175,69 @@
     document.body.appendChild(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+  function secretaryWorkbook(m) {
+    const workbook = XLSX.utils.book_new();
+    workbook.Workbook = { Views: [{ RTL: true }] };
+    const byId = new Map(m.rows.map(row => [Util.normId(row.tz), row]));
+    const classNames = new Map();
+    m.rows.forEach(row => {
+      if (row.className && !classNames.has(row.homeroom)) classNames.set(row.homeroom, row.className);
+    });
+    const nickname = cls => {
+      const name = classNames.get(cls) || '';
+      return name && Util.parseClass('', name).classKey !== cls ? name : '';
+    };
+    const usedNames = new Set();
+    let missing = 0;
+    m.classes.forEach(cls => {
+      const decisions = m.openDecisions[cls] || {};
+      const pending = HomeroomAudit.pendingOpen(m.audit.signoffs[cls]?.pendingStudents || [], m.rows);
+      if (!Object.keys(decisions).length && !pending.length) return;
+      const parsed = Util.parseClass('', cls), name = nickname(cls);
+      const title = `כיתה ${parsed.gradeKey}${parsed.num}${name ? ` (${name})` : ''}`;
+      const truncate = (value, limit) => value.slice(0, limit).replace(/[\uD800-\uDBFF]$/, '').replace(/'+$/g, '');
+      const base = truncate(title.replace(/[\x00-\x1f\\/?*[\]:]/g, ' ').replace(/^'+|'+$/g, '').trim(), 31);
+      let sheetName = base, suffix = 1;
+      while (usedNames.has(sheetName.toLowerCase())) {
+        const tail = ` (${++suffix})`;
+        sheetName = truncate(base, 31 - tail.length) + tail;
+      }
+      usedNames.add(sheetName.toLowerCase());
+      const students = m.rows.filter(row => row.homeroom === cls).map(row => ({ ...row }));
+      Object.keys(decisions).forEach(id => {
+        if (students.some(row => Util.normId(row.tz) === id)) return;
+        const row = byId.get(id);
+        students.push(row ? { ...row } : { tz: id, firstName: 'חניך שאינו במצבת הנוכחית', lastName: '' });
+        missing++;
+      });
+      students.sort((a, b) => String(a.lastName || '').localeCompare(String(b.lastName || ''), 'he') ||
+        String(a.firstName || '').localeCompare(String(b.firstName || ''), 'he'));
+      const action = decision => {
+        if (!decision) return '';
+        if (decision.action === 'transfer')
+          return `להעביר ל${nickname(decision.targetClass) || decision.targetClass}`;
+        if (decision.action === 'unassigned_inquiry') return 'להוציא מהכיתה';
+        if (decision.action === 'left_school') return 'עזב את ביס';
+        throw new Error('החלטת מחנך לא מוכרת בייצוא');
+      };
+      const rows = students.map(row => [row.tz, row.lastName || '', row.firstName || '', parsed.gradeKey,
+        parsed.num, name, action(decisions[Util.normId(row.tz)])]);
+      pending.forEach(student => {
+        const parts = String(student.name || '').trim().split(/\s+/).filter(Boolean);
+        rows.push([student.tz || '', parts.slice(1).join(' '), parts[0] || '', parsed.gradeKey,
+          parsed.num, name, 'להוסיף לכיתה']);
+      });
+      const sheet = XLSX.utils.aoa_to_sheet([
+        [title], [], ['מספר', 'ת.ז', 'שם משפחה', 'שם פרטי', 'כיתה', 'מקבילה', 'שם כיתה', 'פעולה'],
+        ...rows.map((row, i) => [i + 1, ...row])
+      ]);
+      rows.forEach((row, i) => { sheet[`B${i + 4}`] = { t: 's', v: String(row[0]) }; });
+      sheet['!cols'] = [8, 15, 20, 20, 9, 10, 20, 25].map(wch => ({ wch }));
+      XLSX.utils.book_append_sheet(workbook, sheet, sheetName);
+    });
+    if (!workbook.SheetNames.length) throw new Error('אין בקשות פתוחות לייצוא');
+    return { workbook, missing };
+  }
   function bind(root) {
     root.addEventListener('input', event => {
       const field = event.target.dataset.haField;
@@ -250,9 +313,9 @@
       if (action === 'excel') {
         try {
           if (!window.XLSX) throw new Error('ספריית ייצוא Excel אינה זמינה');
-          const workbook = XLSX.utils.book_new();
-          XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([headers, ...m.gaps]), 'פערי מצבת');
+          const { workbook, missing } = secretaryWorkbook(m);
           XLSX.writeFile(workbook, `פערי-מצבת-${new Date().toISOString().slice(0, 10)}.xlsx`);
+          if (missing) state.app.toast(`${missing} החלטות פתוחות מתייחסות לחניכים שאינם בכיתת המקור במצבת; יש לבדוק את השורות.`, 'warn');
         } catch (error) {
           state.error = error.message;
           state.app.toast(state.error, 'error');
