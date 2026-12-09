@@ -1514,6 +1514,102 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
       same(stored, merged, 'Work was lost across clients');
       for (const c of clients) same(c.state.tracking, stored, 'Work did not converge');
     });
+    await run('Explicit remote conflict resolution bypasses stale-base validation while local keeps it', async () => {
+      const server = new FakeServer();
+      const validationMsg = 'לא ניתן למחוק כיתת רפאים המשויכת לחניכים פעילים';
+      const state = {
+        main: { app: 'schoolDashboard', classNicknames: { a: 'local' }, ghostClasses: { 'י1': { classKey: 'י1', grade: 'י' } } },
+        tracking: emptyDoc(), conflicts: []
+      };
+      const engine = new SyncEngine({
+        transport: (body, signal) => server.request(body, signal),
+        clock: { now: () => server.now }, timers: timer, crypto: fakeCrypto,
+        onConflict: result => state.conflicts.push(result),
+        notify: () => {},
+        stateAdapter: {
+          getMain: () => state.main,
+          setMain: async next => { state.main = clone(next); return 'applied'; },
+          normalizeMain: clone,
+          validateMain: merged => (merged.ghostClasses && !merged.ghostClasses['י1'] ? validationMsg : ''),
+          getTracking: () => state.tracking,
+          setTracking: next => { state.tracking = clone(next); }
+        }
+      });
+      await seed(server, { app: 'schoolDashboard', classNicknames: { a: 'base' }, ghostClasses: { 'י1': { classKey: 'י1', grade: 'י' } } }, null);
+      await engine.syncMain();
+      state.main = { app: 'schoolDashboard', classNicknames: { a: 'local-edit' }, ghostClasses: { 'י1': { classKey: 'י1', grade: 'י' } } };
+      engine.markDirty('main');
+      server.main.payload = await fakeCrypto.seal({ app: 'schoolDashboard', classNicknames: { a: 'remote-edit' }, ghostClasses: {} });
+      server.main.rev++;
+      assert(await engine.syncMain({ push: true }) === 'kept-local' && state.conflicts.length === 1, 'Expected conflict before resolution');
+      assert(await engine.syncMain({ push: true, choice: 'local' }) === 'kept-local' && state.conflicts.length === 2,
+        'Local choice should still enforce validateMain');
+      assert(state.conflicts[1].validation === validationMsg, 'Validation reason missing from onConflict');
+      const resolved = await engine.syncMain({ choice: 'remote' });
+      assert(resolved === 'applied' && engine.conflictRev === null && state.main.classNicknames.a === 'remote-edit',
+        'Explicit remote choice did not bypass stale-base validation');
+    });
+    await run('Conflict modal buttons show loading state, surface kept-local warnings, and close on resolution', async () => {
+      const savedTrackingView = window.TrackingView;
+      window.TrackingView = { preserve: (_el, fn) => fn() };
+      const dialog = document.createElement('div');
+      dialog.id = 'cloudConflict';
+      dialog.innerHTML = '<button type="button" data-act="cloudResolveRemote">טען מהענן</button>' +
+        '<button type="button" data-act="cloudResolveLocal">שמור את השינוי שלי</button>';
+      document.body.appendChild(dialog);
+      try {
+        const toasts = [];
+        let mode = 'validation';
+        let inFlightDisabled = false;
+        let inFlightText = '';
+        const fakeCloud = {
+          status: { kind: 'conflict', validation: 'שגיאת ולידציה לדוגמה' },
+          identity: () => ({ email: 'a@example.test' }),
+          _settingsRevision: 1,
+          async pullCloudState() {
+            inFlightDisabled = dialog.querySelectorAll('button')[0].disabled && dialog.querySelectorAll('button')[1].disabled;
+            inFlightText = dialog.querySelectorAll('button')[0].textContent;
+            if (mode === 'validation') return 'kept-local';
+            if (mode === 'raced') { fakeCloud.status.validation = ''; return 'kept-local'; }
+            fakeCloud.status.kind = 'idle';
+            return 'applied';
+          },
+          async pushCloudState() {
+            inFlightDisabled = dialog.querySelectorAll('button')[0].disabled && dialog.querySelectorAll('button')[1].disabled;
+            inFlightText = dialog.querySelectorAll('button')[1].textContent;
+            return 'kept-local';
+          }
+        };
+        const app = {
+          cloudService: () => fakeCloud,
+          completeCloudAccess: () => true,
+          afterDataChange: () => {},
+          renderCloudCard: () => {},
+          renderSync: () => {},
+          renderCloudAccess: () => {},
+          toast: (msg, kind) => toasts.push({ msg, kind }),
+          cloudRefresh: RulesView.cloudRefresh
+        };
+        const remoteBtn = dialog.querySelector('[data-act="cloudResolveRemote"]');
+        const localBtn = dialog.querySelector('[data-act="cloudResolveLocal"]');
+        await RulesView.cloudResolveRemote.call(app, remoteBtn);
+        assert(inFlightDisabled && inFlightText === 'טוען מהענן...', 'Remote button did not lock/indicate loading');
+        assert(!remoteBtn.disabled && !localBtn.disabled && remoteBtn.textContent === 'טען מהענן', 'Remote button state not restored');
+        assert(!dialog.hidden && toasts[0].kind === 'warn' && toasts[0].msg === 'שגיאת ולידציה לדוגמה',
+          'kept-local with validation did not show warning toast');
+        mode = 'raced';
+        await RulesView.cloudResolveLocal.call(app, localBtn);
+        assert(inFlightDisabled && inFlightText === 'שומר...', 'Local button did not lock/indicate loading');
+        assert(!localBtn.disabled && localBtn.textContent === 'שמור את השינוי שלי', 'Local button state not restored');
+        await RulesView.cloudResolveRemote.call(app, remoteBtn);
+        assert(!dialog.hidden && toasts[2].kind === 'warn' && toasts[2].msg.includes('הענן התעדכן שוב בינתיים'),
+          'kept-local without validation did not show fallback warning toast');
+        mode = 'ok';
+        await RulesView.cloudResolveRemote.call(app, remoteBtn);
+        assert(dialog.hidden && toasts[3].kind === 'ok' && toasts[3].msg === 'הנתונים נטענו מהענן',
+          'Successful remote resolution did not hide dialog or show ok toast');
+      } finally { dialog.remove(); window.TrackingView = savedTrackingView; }
+    });
     output.textContent = passed.join('\n');
     document.title = 'PASS — Multi-user sync (' + passed.length + ')';
   } catch (error) {

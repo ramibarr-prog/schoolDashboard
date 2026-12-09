@@ -235,7 +235,7 @@ class SyncEngine {
           this.onConflict({ ...response, units: result.X });
           return 'kept-local';
         }
-        const validation = this.adapter.validateMain(result.merged, base);
+        const validation = choice === 'remote' ? '' : this.adapter.validateMain(result.merged, base);
         if (validation) {
           this.conflictRev = response.rev;
           this.onConflict({ ...response, units: result.X, validation });
@@ -858,6 +858,7 @@ const CloudSync = {
     return operation;
   },
   _conflict(remote) {
+    this._conflictValidation = remote?.validation || '';
     this._clearPushTimers();
     this.emitStatus({ text: 'משתמשת אחרת עדכנה את הנתונים' });
     window.dispatchEvent(new CustomEvent('sd:cloud-conflict', { detail: remote }));
@@ -1257,6 +1258,7 @@ const CloudSync = {
 
   emitStatus() {
     const conflict = this._engine && this._engine.conflictRev !== null;
+    if (!conflict) this._conflictValidation = '';
     const failure = this._failure;
     this.status = {
       kind: this._wiping || !this._firebase ? 'locked' : !this._identity ? 'auth' :
@@ -1264,6 +1266,7 @@ const CloudSync = {
         conflict ? 'conflict' : failure ? 'error' : this._saving ? 'saving' :
         !this._ready ? 'locked' : this.hasUnpublished() ? 'pending' : 'idle',
       text: failure?.message || '', error: failure?.message || this._authError || '',
+      validation: conflict ? (this._conflictValidation || '') : '',
       updatedAt: this._lastSavedAt, retryAt: this._retryAt
     };
     window.dispatchEvent(new CustomEvent('sd:cloud-status', { detail: this.status }));

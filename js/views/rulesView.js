@@ -1844,13 +1844,43 @@
     if (r === 'kept-local') this.toast('בוצעו שינויים בזמן המשיכה; הם נשמרו. יש לפתור את ההתנגשות לפני סנכרון.', 'warn');
     else if (r) this.toast(r === 'applied' ? 'הנתונים נטענו מהענן' : 'אין עדיין נתונים בענן', r === 'applied' ? 'ok' : 'info');
   },
-  async cloudResolveRemote() {
-    const r = await this.cloudRefresh(() => this.cloudService().pullCloudState({ force: true }), { cloudAccess: true, action: 'pull' });
-    if (r && r !== 'kept-local') $('cloudConflict').hidden = true;
+  async _resolveCloudConflict(el, { fn, action, busyLabel, successMessage }) {
+    const dialog = $('cloudConflict');
+    const buttons = dialog ? [...dialog.querySelectorAll('[data-act="cloudResolveRemote"], [data-act="cloudResolveLocal"]')] : [];
+    const target = el || buttons.find(b => b.dataset.act === (action === 'pull' ? 'cloudResolveRemote' : 'cloudResolveLocal'));
+    const originalText = target ? target.textContent : '';
+    const prevDisabled = buttons.map(b => b.disabled);
+    buttons.forEach(b => { b.disabled = true; });
+    if (target) target.textContent = busyLabel;
+    try {
+      const r = await this.cloudRefresh(fn, { cloudAccess: true, action });
+      if (r === 'kept-local') {
+        const validation = this.cloudService().status?.validation;
+        this.toast(validation || 'הענן התעדכן שוב בינתיים — יש לבחור מחדש אם לטעון מהענן או לשמור את השינוי שלך.', 'warn');
+      } else if (r) {
+        if (dialog) dialog.hidden = true;
+        this.toast(successMessage, 'ok');
+      }
+    } finally {
+      buttons.forEach((b, i) => { b.disabled = prevDisabled[i]; });
+      if (target) target.textContent = originalText;
+    }
   },
-  async cloudResolveLocal() {
-    const r = await this.cloudRefresh(() => this.cloudService().pushCloudState({ force: true }), { cloudAccess: true, action: 'force' });
-    if (r && r !== 'kept-local') $('cloudConflict').hidden = true;
+  async cloudResolveRemote(el) {
+    return RulesView._resolveCloudConflict.call(this, el, {
+      fn: () => this.cloudService().pullCloudState({ force: true }),
+      action: 'pull',
+      busyLabel: 'טוען מהענן...',
+      successMessage: 'הנתונים נטענו מהענן'
+    });
+  },
+  async cloudResolveLocal(el) {
+    return RulesView._resolveCloudConflict.call(this, el, {
+      fn: () => this.cloudService().pushCloudState({ force: true }),
+      action: 'force',
+      busyLabel: 'שומר...',
+      successMessage: 'השינויים נשמרו בענן'
+    });
   },
   async cloudJoinLink() {
     try {
