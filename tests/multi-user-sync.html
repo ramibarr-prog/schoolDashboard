@@ -422,7 +422,10 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           root.querySelector('.ha-new-student').parentElement.textContent.includes('Added') &&
           root.querySelector('[data-ha-action="report"]').textContent.includes('אין פערים פתוחים'),
           'Truth view did not mark only the newly added raw-roster student');
-        root.querySelector('[data-ha-action="approve"]').click(); await flush();
+        root.querySelector('[data-ha-action="wizard-open"]').click();
+        root.querySelector('[data-ha-action="wizard-mode"][data-mode="approve"]').click();
+        root.querySelector('#ha-wizard-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await flush();
         same(store.docs.get('homeroomSignoffs/י1').approvedIds, ['000000001', '000000009'],
           'Reapproval did not refresh the raw roster snapshot');
         assert(!card('י1').querySelector('.ha-roster-change') && !root.querySelector('.ha-new-student') &&
@@ -606,8 +609,10 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         };
         const app = { state: { tab: 'homerooms' }, requireEdit: () => true, toast: () => {} };
         HomeroomAuditView.render(app);
-        assert(root.querySelector('.hm-truth-list') && root.querySelector('[data-ha-action="unapprove"]'),
-          'Approved class should show truth list and unapprove action');
+        assert(root.querySelector('.hm-truth-list') &&
+          root.querySelector('[data-ha-action="unapprove"]')?.textContent.includes('פתיחה מחדש לבדיקה') &&
+          !root.querySelector('[data-ha-action="approve"]'),
+          'Approved class should show truth list and quiet reopen action without direct approve');
         let finishExport, exports = 0;
         CloudSync.exportTrueRosterToSheet = () => { exports++; return new Promise(resolve => { finishExport = resolve; }); };
         root.querySelector('[data-ha-action="truth-sheets"]').click();
@@ -623,7 +628,8 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           'Cancelled authorization was not quiet');
         root.querySelector('[data-ha-action="unapprove"]').click(); await flush();
         assert(calls[0].cls === 'י1' && calls[0].payload.status === 'pending' &&
-          root.querySelector('[data-ha-action="approve"]'), 'Cancel did not restore approval action');
+          !root.querySelector('[data-ha-action="unapprove"]') && !root.querySelector('[data-ha-action="approve"]'),
+          'Reopening class did not hide reopen action and keep direct approve inside wizard only');
         root.querySelector('[data-ha-action="wizard-open"]').click();
         const tzSelect = root.querySelector('[data-ha-wfield="tz"]');
         tzSelect.value = '000000123'; tzSelect.dispatchEvent(new Event('change', { bubbles: true }));
@@ -709,9 +715,13 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           !root.querySelector('.ha-truth-table').textContent.includes('Missing One'),
           'Truth view did not reflect both kinds of cancellation');
         root.querySelector('[data-ha-action="work"]').click();
-        root.querySelector('[data-ha-action="approve"]').click(); await flush();
-        assert(calls[calls.length - 1].payload.status === 'approved' && root.querySelector('.ha-truth-table'),
-          'Approving the class did not open the truth view');
+        root.querySelector('[data-ha-action="wizard-open"]').click();
+        root.querySelector('[data-ha-action="wizard-mode"][data-mode="approve"]').click();
+        root.querySelector('#ha-wizard-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await flush();
+        assert(calls[calls.length - 1].payload.status === 'approved' &&
+          root.querySelector('[data-ha-action="unapprove"]')?.textContent.includes('פתיחה מחדש לבדיקה'),
+          'Approving via wizard did not restore reopen action');
         root.querySelector('[data-ha-action="work"]').click();
         HomeroomAuditView.render(app);
         assert(root.querySelector('#ha-roster-form'), 'Rerender unexpectedly closed the chosen work view');

@@ -373,17 +373,9 @@
         state.error = 'יש להשלים התחברות וסנכרון לפני שינוי מצבת';
         return render(state.app);
       }
-      if (action === 'approve') {
-        const cls = state.cls, snapshotId = m.audit.snapshotId;
-        return perform(() => CloudSync.saveHomeroomSignoff(cls, {
-          status: 'approved', snapshotId, expectedRev: m.audit.rev,
-          expectedDecisionRev: m.audit.signoffs[cls]?.decisionRev || 0,
-          approvedName: CloudSync._firebase.auth.currentUser?.displayName || CloudSync.identity().email
-        }));
-      }
       if (action === 'unapprove') {
         const cls = state.cls;
-        return perform(() => CloudSync.saveHomeroomSignoff(cls, {
+        return perform(() => saveSignoff(cls, {
           status: 'pending', snapshotId: m.audit.snapshotId, expectedRev: m.audit.rev
         }));
       }
@@ -428,7 +420,7 @@
           await saveSignoff(cls, {
             status: 'approved', snapshotId, expectedRev,
             expectedDecisionRev: m.audit.signoffs[cls]?.decisionRev || 0,
-            approvedName: CloudSync._firebase.auth.currentUser?.displayName || CloudSync.identity().email
+            approvedName: CloudSync._firebase?.auth?.currentUser?.displayName || CloudSync.identity().email
           });
           state.cls = cls; state.wizard = false;
         });
@@ -585,9 +577,7 @@
                 <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="copy-class" data-cls="${E(state.cls)}">קישור לכיתה</button>
                 <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="copy-names">העתק רשימת שמות</button>
                 <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="truth-sheets" ${canExportTruth ? '' : 'disabled'}>${state.truthExporting ? 'מכין גיליון...' : 'ייצא לגיליון'}</button>
-                ${approved && changed ? `<button type="button" class="ha-btn ha-btn-secondary" data-ha-action="approve" ${disabled}>רענן אישור</button>` : ''}
-                <button type="button" class="ha-btn ${approved ? 'ha-btn-secondary ha-unapprove' : 'ha-btn-primary'}"
-                  data-ha-action="${approved ? 'unapprove' : 'approve'}" ${disabled}>${approved ? 'בטל אישור' : 'אשר כיתה'}</button>
+                ${approved ? `<button type="button" class="ha-btn hm-quiet-btn hm-reopen-btn" data-ha-action="unapprove" ${disabled}>פתיחה מחדש לבדיקה</button>` : ''}
               </div>
             </header>
             ${state.truthSheetUrl ? `<div class="ha-export-success" role="status">הגיליון נוצר בהצלחה · <a href="${E(state.truthSheetUrl)}" target="_blank" rel="noopener noreferrer">פתח גיליון</a></div>` : ''}
