@@ -411,11 +411,12 @@ class FirebaseTransport {
     if (!tracking && !result.conflict) this.rosterData = data.rosterData;
     return result;
   }
-  async updateSignoff(homeroomId, payload, email, displayName = '') {
+  async updateSignoff(homeroomId, payload, email, displayName = '', reportId = '') {
     const parsed = Util.parseClass('', homeroomId);
     if (parsed.classKey !== homeroomId || !Util.GRADE_KEYS.includes(parsed.gradeKey) ||
         !payload || typeof payload !== 'object' || Array.isArray(payload))
       throw new Error('פרטי אישור הכיתה אינם תקינים');
+    if (reportId) return this.applyHomeroomReport(homeroomId, reportId, email);
     if (payload.pendingStudent && (typeof payload.pendingStudent.name !== 'string' ||
         !payload.pendingStudent.name.trim() || payload.pendingStudent.name.length > 150 ||
         String(payload.pendingStudent.note || '').length > 200 ||
@@ -503,6 +504,82 @@ class FirebaseTransport {
       }
       tx.set(ref, next);
       return next;
+    });
+  }
+  async applyHomeroomReport(homeroomId, reportId, email) {
+    const stream = await this.readStream();
+    const rows = stream.payload?.rosterData?.data;
+    if (!Array.isArray(rows)) throw new Error('יש לסנכרן מצבת לפני קליטת דיווחי מחנכים');
+    const map = HomeroomMobile.buildPortal(rows, {}, '', 0).privateMap.tzMap;
+    const byId = new Map(rows.map(row => [Util.normId(row.tz), row]));
+    return this.db.runTransaction(async tx => {
+      const reportRef = this.ref('homeroomReports', reportId);
+      const ref = this.ref('homeroomSignoffs', homeroomId);
+      const [reportDoc, doc, meta] = await Promise.all([
+        tx.get(reportRef), tx.get(ref), tx.get(this.ref('snapshots', 'meta'))
+      ]);
+      if (!reportDoc.exists || reportDoc.data().status !== 'open') return { status: 'already-processed' };
+      if (!meta.exists || meta.data().rev !== stream.rev)
+        throw new Error('המצבת השתנתה בזמן קליטת דיווח; יש לנסות שוב');
+      const report = reportDoc.data(), old = doc.exists ? doc.data() : {};
+      if (report.homeroomId !== homeroomId ||
+          !rows.some(row => row.homeroom === homeroomId) ||
+          !['approve', 'changes'].includes(report.kind) || !Array.isArray(report.decisions) ||
+          !Array.isArray(report.pendingStudents) || report.decisions.length > 50 || report.pendingStudents.length > 30 ||
+          typeof report.reporterName !== 'string' || report.reporterName.trim().length < 2 ||
+          report.reporterName.length > 80 || !Number.isSafeInteger(report.createdAt) ||
+          !Number.isSafeInteger(report.decisionRev) || report.decisionRev < 0 ||
+          (report.kind === 'approve' && (report.decisions.length || report.pendingStudents.length)) ||
+          (report.kind === 'changes' && !report.decisions.length && !report.pendingStudents.length))
+        throw new Error('דיווח המחנך אינו תקין');
+      const snapshotId = meta.data().rosterSnapshotId || meta.data().snapshotId;
+      const appliedAt = Date.now();
+      if (report.kind === 'approve' &&
+          (report.decisionRev !== (old.decisionRev || 0) || report.snapshotId !== snapshotId)) {
+        tx.update(reportRef, { status: 'stale', appliedAt, appliedBy: email });
+        return { status: 'stale' };
+      }
+      const reporter = report.reporterName.trim();
+      const next = { ...old, snapshotId, updatedAt: appliedAt, updatedBy: email, updatedByName: reporter };
+      if (report.kind === 'approve') {
+        next.status = 'approved';
+        next.approvedBy = email;
+        next.approvedName = reporter;
+        next.approvedAt = report.createdAt;
+        next.approvedIds = HomeroomAudit.rosterIds(homeroomId, rows);
+      } else {
+        const decisions = { ...(old.decisions || {}) }, used = new Set();
+        for (const decision of report.decisions) {
+          const id = map[decision.sid], row = byId.get(id);
+          const target = Util.parseClass('', decision.targetClass);
+          if (!id || !row || row.homeroom !== homeroomId || used.has(id) ||
+              !['transfer', 'unassigned_inquiry', 'left_school'].includes(decision.action) ||
+              typeof decision.note !== 'string' || decision.note.length > 200 ||
+              typeof decision.targetClass !== 'string' ||
+              (decision.action === 'transfer' && (target.classKey !== decision.targetClass ||
+                target.classKey === homeroomId || !rows.some(r => r.homeroom === target.classKey))) ||
+              (decision.action !== 'transfer' && decision.targetClass !== ''))
+            throw new Error('דיווח על חניך אינו תואם למצבת הנוכחית');
+          used.add(id);
+          decisions[id] = { action: decision.action, targetClass: decision.targetClass,
+            ...(decision.note.trim() ? { note: decision.note.trim() } : {}),
+            updatedAt: report.createdAt, updatedBy: email, updatedByName: reporter };
+        }
+        const pending = report.pendingStudents.map((student, i) => {
+          if (typeof student.name !== 'string' || !student.name.trim() || student.name.length > 150 ||
+              typeof student.note !== 'string' || student.note.length > 200)
+            throw new Error('פרטי החניך החסר אינם תקינים');
+          return { id: `${reportId}-${i}`, name: student.name.trim(), tz: '', note: student.note.trim(),
+            reportedBy: email, addedByName: reporter, reportedAt: report.createdAt };
+        });
+        next.decisions = decisions;
+        next.pendingStudents = [...(old.pendingStudents || []), ...pending];
+        next.status = 'pending';
+        next.decisionRev = (old.decisionRev || 0) + 1;
+      }
+      tx.set(ref, next);
+      tx.update(reportRef, { status: 'applied', appliedAt, appliedBy: email });
+      return { status: 'applied', signoff: next };
     });
   }
   async request(body, email, displayName = '') {
@@ -686,6 +763,73 @@ const CloudSync = {
   _transferGroupsChanged: false,
   _transferRosterSource: null,
   _transferGroupsSource: null,
+  _homeroomWorkScheduled: false,
+  async refreshHomeroomPortal() {
+    if (!this.configured()) throw new Error('נדרשת התחברות לרענון אישורי הכיתות');
+    const stream = await this._transport.readStream();
+    const rows = stream.payload?.rosterData?.data;
+    if (!Array.isArray(rows)) return;
+    const ids = [...new Set(rows.map(row => row.homeroom).filter(id => {
+      const parsed = Util.parseClass('', id);
+      return parsed.classKey === id && Util.GRADE_KEYS.includes(parsed.gradeKey);
+    }))];
+    const db = this._firebase.db;
+    await db.runTransaction(async tx => {
+      const meta = await tx.get(db.collection('snapshots').doc('meta'));
+      const docs = await Promise.all(ids.map(id => tx.get(db.collection('homeroomSignoffs').doc(id))));
+      if (!meta.exists || meta.data().rev !== stream.rev)
+        throw new Error('המצבת השתנתה בזמן רענון אישורי הכיתות');
+      const signoffs = {};
+      docs.forEach((doc, i) => { if (doc.exists) signoffs[ids[i]] = doc.data(); });
+      const snapshotId = meta.data().rosterSnapshotId || meta.data().snapshotId;
+      const portal = HomeroomMobile.buildPortal(rows, signoffs, snapshotId);
+      tx.set(db.collection('homeroomPortal').doc('index'), portal.index);
+      tx.set(db.collection('homeroomPrivate').doc('tzMap'), portal.privateMap);
+    });
+  },
+  async submitHomeroomReport(data) {
+    const user = this._firebase?.auth.currentUser;
+    if (!user) throw new Error('אין חיבור לשירות אישור הכיתות');
+    return this._firebase.db.collection('homeroomReports').add(HomeroomMobile.report(data, user.uid));
+  },
+  async flushHomeroomReports() {
+    if (!this.configured() || !this._ready || this._batchActive || this._engine.main.dirty) return;
+    const identity = this.identity();
+    const snapshot = await this._firebase.db.collection('homeroomReports').where('status', '==', 'open').get({ source: 'server' });
+    for (const doc of snapshot.docs) {
+      if (identity !== this.identity()) throw new Error('החשבון השתנה בזמן קליטת דיווחי המחנכים');
+      try {
+        await this._transport.updateSignoff(doc.data().homeroomId, {}, identity.email, '', doc.id);
+      } catch (error) {
+        console.error('Homeroom report ingestion', doc.id, error);
+        window.dispatchEvent(new CustomEvent('sd:cloud-auto-error',
+          { detail: { error: `קליטת דיווח מחנך נכשלה: ${error.message}` } }));
+      }
+    }
+  },
+  _queueHomeroomWork() {
+    if (typeof HomeroomMobile === 'undefined') return;
+    if (this._homeroomWorkScheduled) { this._homeroomWorkAgain = true; return; }
+    this._homeroomWorkScheduled = true;
+    setTimeout(() => {
+      this._enqueue(async () => {
+        if (!this.configured() || !this._ready || this._batchActive || this._engine.main.dirty ||
+            navigator.onLine === false) return;
+        await this.flushHomeroomReports();
+        await this.refreshHomeroomPortal();
+      }).catch(error => {
+        console.error('Homeroom mobile synchronization', error);
+        window.dispatchEvent(new CustomEvent('sd:cloud-auto-error',
+          { detail: { error: `סנכרון אישורי כיתות נכשל: ${error.message}` } }));
+      }).finally(() => {
+        this._homeroomWorkScheduled = false;
+        if (this._homeroomWorkAgain) {
+          this._homeroomWorkAgain = false;
+          this._queueHomeroomWork();
+        }
+      });
+    }, 0);
+  },
   async refreshTransferPortal({ verify = false } = {}) {
     if (!this.configured()) throw new Error('נדרשת כניסה מורשית לרענון אינדקס המעברים');
     const roster = Config.getRosterEntry()?.data;
@@ -1070,6 +1214,7 @@ const CloudSync = {
       this._pushing = false;
       this.emitStatus();
       this._schedulePush();
+      this._queueHomeroomWork();
       try { await this.recordSyncLog(push ? 'sync' : 'pull', result === 'kept-local' ? 'conflict' : 'ok'); }
       catch (error) {
         console.error('Firebase sync log', error);
@@ -1858,6 +2003,7 @@ const CloudSync = {
     const changed = () => {
       state.ready = loaded.size === 2 && !state.error;
       window.dispatchEvent(new CustomEvent('sd:homeroom-audit'));
+      this._queueHomeroomWork();
     };
     const fail = error => {
       if (generation !== this._authGeneration) return;
@@ -1883,6 +2029,17 @@ const CloudSync = {
         loaded.add(name);
         changed();
       }, fail));
+    }
+    if (typeof HomeroomMobile !== 'undefined') {
+      const reports = this._firebase.db.collection('homeroomReports').where('status', '==', 'open');
+      this._auditUnsubscribes.push(reports.onSnapshot(snapshot => {
+        if (generation === this._authGeneration && !snapshot.metadata?.fromCache && !snapshot.metadata?.hasPendingWrites)
+          this._queueHomeroomWork();
+      }, error => {
+        console.error('Homeroom reports subscription', error);
+        window.dispatchEvent(new CustomEvent('sd:cloud-auto-error',
+          { detail: { error: `טעינת דיווחי מחנכים נכשלה: ${error.message}` } }));
+      }));
     }
   },
   async exportHomeroomAuditToSheet(sheets) {
@@ -1987,7 +2144,8 @@ const CloudSync = {
       this._transport = new FirebaseTransport(this._firebase);
       this._firebase.auth.onAuthStateChanged(user => {
         this._acceptFirebaseUser(user).catch(error => console.error('Firebase auth state', error));
-        if (!user && typeof GroupTransfers !== 'undefined' && GroupTransfers.mobile())
+        if (!user && ((typeof GroupTransfers !== 'undefined' && GroupTransfers.mobile()) ||
+            (typeof HomeroomMobile !== 'undefined' && HomeroomMobile.mobile())))
           this.signInTransfer().catch(error => console.error('Transfer anonymous authentication', error));
       }, error => {
         this._authError = error.message || 'אימות Google נכשל';
@@ -2021,11 +2179,15 @@ const CloudSync = {
     window.addEventListener('sd:roster-changed', transferImport);
     window.addEventListener('sd:dataset-changed', transferImport);
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && this.configured())
+      if (document.visibilityState === 'visible' && this.configured()) {
         this.checkCloudMeta().catch(error => console.error('Firebase refresh', error));
+        this._queueHomeroomWork();
+      }
     });
     window.addEventListener('offline', () => { this._offline = true; this.emitStatus(); });
-    window.addEventListener('online', () => { this._offline = false; this.emitStatus(); this._retryNow(); });
+    window.addEventListener('online', () => {
+      this._offline = false; this.emitStatus(); this._retryNow(); this._queueHomeroomWork();
+    });
     setInterval(() => {
       if (document.visibilityState === 'visible' && this.configured() && !this._wiping)
         this.checkCloudMeta().catch(error => console.error('Firebase polling', error));

@@ -48,11 +48,34 @@ class FakeServer {
       };
       const checkRead = (path, list = false) => {
         if (auth.currentUser && (path === 'transferPortal/index' || path === 'groupTransfers' || path.startsWith('groupTransfers/'))) return;
+        if (auth.currentUser && path === 'homeroomPortal/index') return;
+        if (auth.currentUser && !list && path.startsWith('homeroomReports/') &&
+            store.docs.get(path)?.createdByUid === auth.currentUser.uid) return;
         const user = auth.currentUser, own = user && user.emailVerified && path === 'allowedUsers/' + user.email.toLowerCase();
         if (path.startsWith('allowedUsers') ? !(own && !list) && role() !== 'admin' : !role()) deny();
       };
       const checkWrite = (path, next, old) => {
         const currentRole = role();
+        if (path.startsWith('homeroomReports/') && !currentRole && auth.currentUser && !old) {
+          const keys = (value, wanted) => value && typeof value === 'object' &&
+            Object.keys(value).sort().join(',') === [...wanted].sort().join(',');
+          if (keys(next, ['homeroomId', 'snapshotId', 'decisionRev', 'kind', 'reporterName', 'createdAt',
+            'createdByUid', 'status', 'decisions', 'pendingStudents']) &&
+            next.createdByUid === auth.currentUser.uid && next.status === 'open' &&
+            ['approve', 'changes'].includes(next.kind) && typeof next.homeroomId === 'string' && next.homeroomId.length > 0 &&
+            typeof next.snapshotId === 'string' && Number.isSafeInteger(next.decisionRev) && next.decisionRev >= 0 &&
+            typeof next.reporterName === 'string' && next.reporterName.length >= 2 && next.reporterName.length <= 80 &&
+            Number.isSafeInteger(next.createdAt) && Array.isArray(next.decisions) && next.decisions.length <= 50 &&
+            Array.isArray(next.pendingStudents) && next.pendingStudents.length <= 30 &&
+            next.decisions.every(d => keys(d, ['sid', 'action', 'targetClass', 'note']) &&
+              /^s[0-9a-f]{16}$/.test(d.sid) && ['transfer', 'unassigned_inquiry', 'left_school'].includes(d.action) &&
+              typeof d.targetClass === 'string' && typeof d.note === 'string' && d.note.length <= 200) &&
+            next.pendingStudents.every(p => keys(p, ['name', 'note']) && typeof p.name === 'string' &&
+              p.name.length > 0 && p.name.length <= 150 && typeof p.note === 'string' && p.note.length <= 200) &&
+            (next.kind === 'approve' ? !next.decisions.length && !next.pendingStudents.length :
+              next.decisions.length + next.pendingStudents.length > 0)) return;
+          deny();
+        }
         if (path.startsWith('groupTransfers/') && !currentRole && auth.currentUser) {
           if (!old && next?.status === 'pending' && next.emailed === false &&
               next.createdByUid === auth.currentUser.uid && next.id === path.split('/')[1] &&

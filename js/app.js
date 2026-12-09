@@ -256,6 +256,10 @@ const App = {
   },
 
   async initCore() {
+    if (typeof HomeroomMobile !== 'undefined' && HomeroomMobile.mobile()) {
+      HomeroomMobileView.init();
+      return;
+    }
     if (typeof GroupTransfers !== 'undefined' && GroupTransfers.mobile()) {
       TransferView.initMobile();
       return;

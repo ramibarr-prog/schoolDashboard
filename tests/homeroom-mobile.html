@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<meta charset="utf-8">
+<title>Homeroom mobile tests</title>
+<pre id="results">Running...</pre>
+<div id="appShell"></div><div id="sidebar"></div>
+<script src="sync-fakes.js"></script>
+<script>
+const homeroomStore = new FakeFirebaseStore();
+const adminAdapter = homeroomStore.adapter();
+const anonymousAdapter = homeroomStore.adapter();
+let authCallback, anonymousCalls = 0;
+anonymousAdapter.auth.currentUser = null;
+anonymousAdapter.auth.onAuthStateChanged = callback => { authCallback = callback; Promise.resolve().then(() => callback(null)); };
+anonymousAdapter.auth.signInAnonymously = async () => {
+  anonymousCalls++;
+  anonymousAdapter.auth.currentUser = { uid: 'teacher-anonymous', isAnonymous: true };
+  authCallback(anonymousAdapter.auth.currentUser);
+};
+window.__FIREBASE_ADAPTER__ = anonymousAdapter;
+history.replaceState(null, '', '?mode=homeroom&class=' + encodeURIComponent('י1'));
+</script>
+<script src="../js/config.js"></script>
+<script src="../js/syncMerge.js"></script>
+<script src="../js/tracking.js"></script>
+<script src="../js/groupTransfers.js"></script>
+<script src="../js/homeroomMobile.js"></script>
+<script src="../js/storage.js"></script>
+<script src="../js/views/homeroomMobileView.js"></script>
+<script src="../js/app.js"></script>
+<script>
+App.init = () => {};
+(async () => {
+  const output = document.getElementById('results'), passed = [];
+  const assert = (ok, message) => { if (!ok) throw new Error(message); };
+  const wait = async predicate => {
+    const deadline = Date.now() + 3000;
+    while (!predicate()) {
+      if (Date.now() > deadline) throw new Error('Timed out waiting for UI');
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+  };
+  const click = (action, selector = '') => {
+    const target = document.querySelector(`#homeroomMobile [data-hm="${action}"]${selector}`);
+    assert(target, 'Missing action ' + action + selector); target.click();
+  };
+  const input = (selector, value, type = 'input') => {
+    const element = document.querySelector(selector);
+    assert(element, 'Missing input ' + selector);
+    element.value = value; element.dispatchEvent(new Event(type, { bubbles: true }));
+  };
+  try {
+    await Config.ready;
+    await wait(() => anonymousAdapter.auth.currentUser);
+    assert(anonymousCalls === 1 && anonymousAdapter.auth.currentUser.isAnonymous && !CloudSync.identity(),
+      'Homeroom mode did not sign in anonymously');
+    passed.push('Automatic anonymous sign-in');
+    const rows = [
+      { tz: '123', firstName: 'נועם', lastName: 'כהן', grade: 'י', homeroom: 'י1', className: 'שקד', gradeScore: 97, accommodations: ['extra'] },
+      { tz: '456', firstName: 'דנה', lastName: 'לוי', grade: 'י', homeroom: 'י1' },
+      { tz: '789', firstName: 'טל', lastName: 'כהן', grade: 'י', homeroom: 'י2' }
+    ];
+    const transport = new FirebaseTransport(adminAdapter);
+    await transport.writeStream({ app: 'schoolDashboard', rosterData: { data: rows }, rosterOverrides: {} }, 0, 'admin@example.test');
+    const snapshotId = homeroomStore.docs.get('snapshots/meta').rosterSnapshotId;
+    CloudSync._firebase = adminAdapter; CloudSync._transport = transport;
+    CloudSync._identity = { email: 'admin@example.test', uid: 'admin@example.test' };
+    await CloudSync.refreshHomeroomPortal();
+    const portal = homeroomStore.docs.get('homeroomPortal/index');
+    const text = JSON.stringify(portal);
+    assert(portal.classes.length === 2 && portal.students.length === 3 && portal.snapshotId === snapshotId,
+      'Portal must be created with roster alone');
+    assert(!text.includes('000000123') && !text.includes('"tz"') && !text.includes('gradeScore') &&
+      !text.includes('accommodations') && !text.includes('97'), 'Portal leaked private source fields');
+    assert(Object.keys(portal.students[0]).sort().join(',') === 'grade,homeroomId,name,sid',
+      'Unexpected student projection');
+    assert(homeroomStore.docs.get('homeroomPrivate/tzMap').tzMap[GroupTransfers.sid('123')] === '000000123',
+      'Private lookup missing');
+    passed.push('Roster-only private projection and mapping');
+
+    assert(HomeroomMobile.mobile('?mode=homeroom') && HomeroomMobile.mobile('?mode=homeroom&class=י1') &&
+      !GroupTransfers.mobile('?mode=homeroom', 400) && GroupTransfers.mobile('?mode=transfer', 1200) &&
+      GroupTransfers.mobile('', 400) && !GroupTransfers.mobile('?mode=full', 400), 'Routing changed');
+    CloudSync._firebase = anonymousAdapter;
+    await App.initCore();
+    await wait(() => document.querySelector('#homeroomMobile .hm-student'));
+    assert(document.querySelectorAll('#homeroomMobile .hm-student').length === 2 &&
+      document.querySelector('#homeroomMobile h1').textContent === 'שקד', 'Direct class routing failed');
+    input('[data-hm-reporter]', 'מורה לדוגמה');
+    click('send');
+    await wait(() => document.querySelector('#homeroomMobile .hm-thanks'));
+    const reports = () => [...homeroomStore.docs].filter(([key]) => key.startsWith('homeroomReports/'));
+    const [approvePath, approval] = reports()[0];
+    assert(approval.kind === 'approve' && approval.decisionRev === 0 && !JSON.stringify(approval).includes('"tz"'),
+      'Approval report invalid');
+    const approvalId = approvePath.split('/')[1];
+    const first = await transport.updateSignoff('י1', {}, 'admin@example.test', '', approvalId);
+    const second = await transport.updateSignoff('י1', {}, 'admin@example.test', '', approvalId);
+    const approved = homeroomStore.docs.get('homeroomSignoffs/י1');
+    assert(first.status === 'applied' && second.status === 'already-processed' && approved.status === 'approved' &&
+      approved.approvedName === 'מורה לדוגמה' && approved.approvedAt === approval.createdAt &&
+      approved.approvedIds.includes('000000123') && approved.approvedIds.length === 2, 'Approval ingestion failed');
+    passed.push('Direct route and idempotent approval');
+
+    await transport.updateSignoff('י1', { snapshotId, decision: {
+      studentId: '000000123', action: 'left_school'
+    } }, 'admin@example.test');
+    const stale = HomeroomMobile.report({ homeroomId: 'י1', snapshotId, decisionRev: 0,
+      reporterName: 'מורה לדוגמה', decisions: [], pendingStudents: [] }, 'teacher-anonymous');
+    const staleRef = await anonymousAdapter.db.collection('homeroomReports').add(stale);
+    assert((await transport.updateSignoff('י1', {}, 'admin@example.test', '', staleRef.id)).status === 'stale' &&
+      homeroomStore.docs.get('homeroomReports/' + staleRef.id).status === 'stale' &&
+      homeroomStore.docs.get('homeroomSignoffs/י1').status === 'pending', 'Stale approval not rejected');
+    passed.push('Stale approval is closed without approving');
+
+    CloudSync._firebase = adminAdapter;
+    await CloudSync.refreshHomeroomPortal();
+    CloudSync._firebase = anonymousAdapter;
+    click('classes'); click('grade', '[data-grade="י"]'); click('class', '[data-class="י1"]');
+    const sid = GroupTransfers.sid('456');
+    click('edit', `[data-sid="${sid}"]`);
+    input('[data-hm-field="action"]', 'transfer', 'change');
+    input('[data-hm-field="targetClass"]', 'י2', 'change');
+    input('[data-hm-field="note"]', 'עדכון');
+    click('save-decision');
+    click('pending-toggle');
+    input('[data-hm-pending="name"]', 'חניכה חדשה');
+    input('[data-hm-pending="note"]', 'מצטרפת');
+    click('add-pending'); click('send');
+    await wait(() => document.querySelector('#homeroomMobile .hm-thanks'));
+    const [changePath, change] = reports().find(([, report]) => report.kind === 'changes');
+    assert(change.decisions.length === 1 && change.pendingStudents.length === 1 &&
+      !JSON.stringify(change).includes('"tz"'), 'Changes report shape invalid');
+    await transport.updateSignoff('י1', { snapshotId, decision: {
+      studentId: '000000123', action: 'unassigned_inquiry'
+    } }, 'admin@example.test');
+    const changeId = changePath.split('/')[1];
+    await transport.updateSignoff('י1', {}, 'admin@example.test', '', changeId);
+    await transport.updateSignoff('י1', {}, 'admin@example.test', '', changeId);
+    const result = homeroomStore.docs.get('homeroomSignoffs/י1');
+    assert(result.decisions['000000456'].targetClass === 'י2' &&
+      result.decisions['000000123'].action === 'unassigned_inquiry' &&
+      result.pendingStudents.length === 1 && result.pendingStudents[0].tz === '' &&
+      result.pendingStudents[0].addedByName === 'מורה לדוגמה' && result.status === 'pending',
+      'Changes must merge once even after revision changed');
+    passed.push('Changes and missing student merge idempotently');
+    CloudSync._firebase = adminAdapter;
+    CloudSync._ready = true;
+    CloudSync._engine.main.dirty = false;
+    CloudSync._engine.main.rev = 1;
+    CloudSync._authGeneration++;
+    CloudSync._watchHomeroomAudit(CloudSync._authGeneration);
+    const liveReport = HomeroomMobile.report({ homeroomId: 'י2', snapshotId, decisionRev: 0,
+      reporterName: 'מורה אחרת', decisions: [], pendingStudents: [] }, 'teacher-anonymous');
+    const liveRef = await anonymousAdapter.db.collection('homeroomReports').add(liveReport);
+    await wait(() => homeroomStore.docs.get('homeroomReports/' + liveRef.id)?.status === 'applied');
+    await wait(() => homeroomStore.docs.get('homeroomPortal/index').classes
+      .find(cls => cls.id === 'י2')?.status === 'approved');
+    assert(CloudSync.homeroomAudit.signoffs['י2']?.approvedName === 'מורה אחרת',
+      'Live audit listener did not receive automatic ingestion');
+    CloudSync._stopHomeroomAudit();
+    passed.push('Authorized live listener ingests reports and refreshes the portal');
+    const maxDecisions = Array.from({ length: 20 }, (_, i) => ({
+      sid: GroupTransfers.sid(String(1000 + i)), action: 'left_school', targetClass: '', note: ''
+    }));
+    const maxPending = Array.from({ length: 10 }, (_, i) => ({ name: 'חניך ' + i, note: '' }));
+    const maxReport = HomeroomMobile.report({ homeroomId: 'י1', snapshotId, decisionRev: 0,
+      reporterName: 'מורה לדוגמה', decisions: maxDecisions, pendingStudents: maxPending }, 'teacher-anonymous');
+    assert(maxReport.decisions.length === 20 && maxReport.pendingStudents.length === 10, '20+10 report should succeed');
+    let overDecisionErr = '', overPendingErr = '';
+    try {
+      HomeroomMobile.report({ homeroomId: 'י1', snapshotId, decisionRev: 0, reporterName: 'מורה לדוגמה',
+        decisions: maxDecisions.concat([{ sid: GroupTransfers.sid('9999'), action: 'left_school', targetClass: '', note: '' }]),
+        pendingStudents: [] }, 'teacher-anonymous');
+    } catch (e) { overDecisionErr = e.message; }
+    try {
+      HomeroomMobile.report({ homeroomId: 'י1', snapshotId, decisionRev: 0, reporterName: 'מורה לדוגמה',
+        decisions: [], pendingStudents: maxPending.concat([{ name: 'חניך 10', note: '' }]) }, 'teacher-anonymous');
+    } catch (e) { overPendingErr = e.message; }
+    assert(overDecisionErr.includes('20') && overPendingErr.includes('10'), 'Over-limit report must throw Hebrew limit error');
+    passed.push('Enforces 20 decisions and 10 pending students limit');
+    output.textContent = passed.join('\n'); document.title = 'PASS homeroom mobile';
+  } catch (error) {
+    output.textContent = 'FAIL\n' + (error.stack || error.message); document.title = 'FAIL homeroom mobile';
+  }
+})();
+</script>

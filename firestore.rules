@@ -50,6 +50,87 @@ service cloud.firestore {
     match /homeroomSignoffs/{homeroomId} {
       allow read, write: if allowed();
     }
+    match /homeroomPortal/index {
+      allow get: if request.auth != null;
+      allow write: if allowed();
+    }
+    match /homeroomPrivate/{doc} {
+      allow read, write: if allowed();
+    }
+    function validHomeroomDecision(d) {
+      return d.size() == 4
+        && d.sid.matches('^s[0-9a-f]{16}$')
+        && d.action.matches('^(transfer|unassigned_inquiry|left_school)$')
+        && d.targetClass.matches('(?s)^.{0,80}$')
+        && d.note.matches('(?s)^.{0,200}$');
+    }
+    function validHomeroomPending(p) {
+      return p.size() == 2
+        && p.name.matches('(?s)^.{1,150}$')
+        && p.note.matches('(?s)^.{0,200}$');
+    }
+    function validHomeroomDecisions(d) {
+      let n = d.size();
+      return d is list && n <= 20
+        && (n < 1 || validHomeroomDecision(d[0]))
+        && (n < 2 || validHomeroomDecision(d[1]))
+        && (n < 3 || validHomeroomDecision(d[2]))
+        && (n < 4 || validHomeroomDecision(d[3]))
+        && (n < 5 || validHomeroomDecision(d[4]))
+        && (n < 6 || validHomeroomDecision(d[5]))
+        && (n < 7 || validHomeroomDecision(d[6]))
+        && (n < 8 || validHomeroomDecision(d[7]))
+        && (n < 9 || validHomeroomDecision(d[8]))
+        && (n < 10 || validHomeroomDecision(d[9]))
+        && (n < 11 || validHomeroomDecision(d[10]))
+        && (n < 12 || validHomeroomDecision(d[11]))
+        && (n < 13 || validHomeroomDecision(d[12]))
+        && (n < 14 || validHomeroomDecision(d[13]))
+        && (n < 15 || validHomeroomDecision(d[14]))
+        && (n < 16 || validHomeroomDecision(d[15]))
+        && (n < 17 || validHomeroomDecision(d[16]))
+        && (n < 18 || validHomeroomDecision(d[17]))
+        && (n < 19 || validHomeroomDecision(d[18]))
+        && (n < 20 || validHomeroomDecision(d[19]))
+        ;
+    }
+    function validHomeroomPendingList(p) {
+      let n = p.size();
+      return p is list && n <= 10
+        && (n < 1 || validHomeroomPending(p[0]))
+        && (n < 2 || validHomeroomPending(p[1]))
+        && (n < 3 || validHomeroomPending(p[2]))
+        && (n < 4 || validHomeroomPending(p[3]))
+        && (n < 5 || validHomeroomPending(p[4]))
+        && (n < 6 || validHomeroomPending(p[5]))
+        && (n < 7 || validHomeroomPending(p[6]))
+        && (n < 8 || validHomeroomPending(p[7]))
+        && (n < 9 || validHomeroomPending(p[8]))
+        && (n < 10 || validHomeroomPending(p[9]))
+        ;
+    }
+    function validHomeroomReport(r, uid) {
+      return r.size() == 10
+        && r.homeroomId.matches('(?s)^.{1,80}$')
+        && r.snapshotId.matches('(?s)^.{0,150}$')
+        && r.decisionRev is int && r.decisionRev >= 0
+        && r.kind.matches('^(approve|changes)$')
+        && r.reporterName.matches('(?s)^.{2,80}$')
+        && r.createdAt is int
+        && r.createdByUid == uid
+        && r.status == 'open'
+        && (r.kind == 'approve'
+          ? r.decisions.size() == 0 && r.pendingStudents.size() == 0
+          : r.decisions.size() > 0 || r.pendingStudents.size() > 0)
+        && validHomeroomDecisions(r.decisions)
+        && validHomeroomPendingList(r.pendingStudents);
+    }
+    match /homeroomReports/{reportId} {
+      allow create: if request.auth != null
+        && validHomeroomReport(request.resource.data, request.auth.uid);
+      allow get: if allowed() || (request.auth != null && resource.data.createdByUid == request.auth.uid);
+      allow list, update, delete: if allowed();
+    }
     match /transferPortal/index {
       allow get: if request.auth != null;
       allow write: if allowed();

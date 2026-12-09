@@ -15,7 +15,7 @@ const GroupTransfers = (() => {
   }
   function mobile(search = location.search, width = window.innerWidth) {
     const mode = new URLSearchParams(search).get('mode');
-    return mode !== 'full' && (mode === 'transfer' || width <= 768);
+    return mode !== 'full' && mode !== 'homeroom' && (mode === 'transfer' || width <= 768);
   }
   const classCode = 'י(?:["״\'׳”“’‘`]*[אב])?["״\'׳”“’‘`]*\\s*-?\\s*\\d+';
   const classPattern = () => new RegExp(`(^|[^\\p{L}\\p{N}])(${classCode})(?:\\s*[-–—]\\s*(${classCode}|\\d+))?(?=$|[^\\p{L}\\p{N}])`, 'gu');
