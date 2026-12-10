@@ -24,6 +24,46 @@ const HomeroomMobileView = (() => {
   function button(action, label, extra = '') {
     return `<button type="button" data-hm="${action}" ${extra} ${state.busy ? 'disabled' : ''}>${label}</button>`;
   }
+  function pendingSuggestions(query) {
+    const q = String(query || '').trim().toLocaleLowerCase('he');
+    if (q.length < 2 || !state.index?.students) return [];
+    const currentSids = new Set(state.index.students.filter(s => s.homeroomId === state.cls).map(s => s.sid));
+    const currentNames = new Set(state.index.students.filter(s => s.homeroomId === state.cls).map(s => String(s.name || '').trim()));
+    const pendingNames = new Set(state.pending.map(s => String(s.name || '').trim()));
+    const seen = new Set();
+    const matches = [];
+    for (const student of state.index.students) {
+      const name = String(student.name || '').trim();
+      if (!name || currentSids.has(student.sid) || currentNames.has(name) || pendingNames.has(name) || seen.has(name)) continue;
+      const lower = name.toLocaleLowerCase('he');
+      if (!lower.includes(q)) continue;
+      seen.add(name);
+      matches.push({ name, prefix: lower.startsWith(q) });
+    }
+    matches.sort((a, b) => (a.prefix !== b.prefix ? (a.prefix ? -1 : 1) : a.name.localeCompare(b.name, 'he')));
+    return matches.slice(0, 5).map(item => item.name);
+  }
+  function closeSuggestions() {
+    const list = root?.querySelector('.hm-suggest');
+    if (!list) return;
+    list.innerHTML = '';
+    list.hidden = true;
+  }
+  function updateSuggestions() {
+    const list = root?.querySelector('.hm-suggest');
+    if (!list) return;
+    const names = pendingSuggestions(state.pendingDraft.name);
+    if (!names.length) { closeSuggestions(); return; }
+    list.innerHTML = names.map(name => `<button type="button" class="hm-suggest-item" role="option" data-hm-suggest="${E(name)}">${E(name)}</button>`).join('');
+    list.hidden = false;
+  }
+  function pickSuggestion(item) {
+    const name = item.dataset.hmSuggest || item.textContent || '';
+    state.pendingDraft.name = name;
+    const inputEl = root?.querySelector('[data-hm-pending="name"]');
+    if (inputEl) inputEl.value = name;
+    closeSuggestions();
+  }
   function brandHeader() {
     const logo = document.querySelector('#brandBanner .brand-logo')?.outerHTML ||
       (typeof window.brandEmblem === 'function' ? window.brandEmblem('#355747', 40).outerHTML : '');
@@ -77,7 +117,7 @@ const HomeroomMobileView = (() => {
               ${button('cancel-edit', 'סגירה', 'class="hm-quiet"')}</div>` : ''}</article>`;
         }).join('') || '<p>אין חניכים ברשימה.</p>'}</div>
         <section class="hm-add">${button('pending-toggle', '+ חניך/ה שחסר/ה ברשימה', 'class="hm-quiet"')}
-          ${state.pendingOpen ? `<div class="hm-editor"><label>שם מלא<input data-hm-pending="name" maxlength="150" value="${E(state.pendingDraft.name || '')}"></label>
+          ${state.pendingOpen ? `<div class="hm-editor"><label>שם מלא<div class="hm-suggest-wrap"><input data-hm-pending="name" maxlength="150" autocomplete="off" value="${E(state.pendingDraft.name || '')}"><div class="hm-suggest" role="listbox" hidden></div></div></label>
             <label>הערה קצרה (לא חובה)<input data-hm-pending="note" maxlength="200" value="${E(state.pendingDraft.note || '')}"></label>
             ${button('add-pending', 'הוספה לרשימה', 'class="hm-primary"')}</div>` : ''}
           ${state.pending.map((student, i) => `<div class="hm-added"><span>${E(student.name)}</span>${button('remove-pending', 'הסרה', `class="hm-quiet" data-index="${i}"`)}</div>`).join('')}
@@ -145,14 +185,33 @@ const HomeroomMobileView = (() => {
     root = document.createElement('main'); root.id = 'homeroomMobile'; document.body.appendChild(root);
     try { state.reporter = localStorage.getItem('sd.homeroom.reporterName') || ''; }
     catch (error) { state.error = error.message; }
+    const handleSuggestDown = event => {
+      const item = event.target.closest('[data-hm-suggest]');
+      if (item && root.contains(item)) { event.preventDefault(); pickSuggestion(item); return; }
+      if (!event.target.closest('.hm-suggest-wrap')) closeSuggestions();
+    };
+    root.addEventListener('pointerdown', handleSuggestDown);
+    root.addEventListener('mousedown', handleSuggestDown);
+    document.addEventListener('pointerdown', event => { if (!event.target.closest('.hm-suggest-wrap')) closeSuggestions(); });
     root.addEventListener('click', event => {
+      const suggest = event.target.closest('[data-hm-suggest]');
+      if (suggest) { pickSuggestion(suggest); return; }
       const element = event.target.closest('[data-hm]');
       if (element && !state.busy) action(element).catch(error => { state.error = error.message; render(); });
     });
     root.addEventListener('input', event => {
       if (event.target.dataset.hmField) state.draft[event.target.dataset.hmField] = event.target.value;
-      if (event.target.dataset.hmPending) state.pendingDraft[event.target.dataset.hmPending] = event.target.value;
+      if (event.target.dataset.hmPending) {
+        state.pendingDraft[event.target.dataset.hmPending] = event.target.value;
+        if (event.target.dataset.hmPending === 'name') updateSuggestions();
+      }
       if (event.target.hasAttribute('data-hm-reporter')) state.reporter = event.target.value;
+    });
+    root.addEventListener('focusin', event => {
+      if (event.target.dataset.hmPending === 'name') updateSuggestions();
+    });
+    root.addEventListener('keydown', event => {
+      if (event.key === 'Escape') closeSuggestions();
     });
     root.addEventListener('change', event => {
       if (event.target.dataset.hmField === 'action') { state.draft.action = event.target.value; render(); }

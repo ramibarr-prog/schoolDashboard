@@ -134,7 +134,26 @@ App.init = () => {};
       document.querySelector('#homeroomMobile .hm-heading p').textContent === 'חניך אחד',
       'Live count did not update after marking removal/transfer');
     click('pending-toggle');
+    assert(document.querySelector('#homeroomMobile [data-hm-pending="name"]').getAttribute('autocomplete') === 'off',
+      'Pending name input must disable browser autocomplete');
+    input('[data-hm-pending="name"]', 'כהן');
+    const suggestItems = [...document.querySelectorAll('#homeroomMobile .hm-suggest-item')];
+    assert(!document.querySelector('#homeroomMobile .hm-suggest').hidden &&
+      suggestItems.length === 1 && suggestItems[0].textContent === 'טל כהן' &&
+      !suggestItems[0].textContent.includes('י2'),
+      'Autocomplete must suggest only names from other classes without class label');
+    suggestItems[0].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    assert(document.querySelector('#homeroomMobile [data-hm-pending="name"]').value === 'טל כהן' &&
+      document.querySelector('#homeroomMobile .hm-suggest').hidden,
+      'Selecting suggestion must fill exact name and close list');
+    click('add-pending');
+    assert(document.querySelector('#homeroomMobile [data-hm="send"]').textContent === 'שלח 2 עדכונים · 2 חניכים',
+      'Live count did not update after adding suggested student');
+    click('remove-pending', '[data-index="0"]');
+    click('pending-toggle');
     input('[data-hm-pending="name"]', 'חניכה חדשה');
+    assert(document.querySelector('#homeroomMobile .hm-suggest').hidden,
+      'Free-text name without matches should keep suggestion list hidden');
     input('[data-hm-pending="note"]', 'מצטרפת');
     click('add-pending');
     assert(document.querySelector('#homeroomMobile [data-hm="send"]').textContent === 'שלח 2 עדכונים · 2 חניכים' &&
