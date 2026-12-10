@@ -44,8 +44,11 @@
     window.postMessage({ type: 'SD_MASHOV_HELLO', requestId: probeId }, location.origin);
   }
 
-  function setSyncStatus(message) {
-    document.getElementById('mashovSyncStatus').textContent = message;
+  function setSyncStatus(message, { success = false } = {}) {
+    const el = document.getElementById('mashovSyncStatus');
+    if (!el) return;
+    el.classList.toggle('is-success', !!success);
+    el.textContent = message;
   }
 
   function finishSync(message) {
@@ -138,9 +141,14 @@
     await app.handleFiles('batch', files, { replaceBatch: true, autoStart });
     if (autoStart && app._batchFinished) {
       const imported = (app._batchItems || []).filter(item => item.status === 'נקלט בהצלחה').length;
-      setSyncStatus(imported
-        ? `הושלמה קליטה של ${imported} קבצים ממשו״ב.`
-        : 'הקבצים ממשו״ב לא נקלטו — בדקו את הרשימה למטה.');
+      if (imported) {
+        const trainees = typeof Store !== 'undefined' && Store.trainees ? Store.trainees.size : 0;
+        const now = new Date();
+        const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        setSyncStatus(`✓ העדכון מהמשו״ב נקלט בהצלחה · ${imported} קבצים · ${trainees} חניכים · ${hhmm}`, { success: true });
+      } else {
+        setSyncStatus('הקבצים ממשו״ב לא נקלטו — בדקו את הרשימה למטה.');
+      }
     }
   }
 

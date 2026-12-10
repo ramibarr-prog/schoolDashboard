@@ -272,32 +272,72 @@ App.init = () => {};
     }));
     passed.push('Extension error and empty payload do not trigger auto-ingest');
 
-    // Simulate valid 7-file extension payload -> auto-ingests and syncs without clicking startBatch
+    // Simulate valid 7-file extension payload -> auto-ingests and syncs without clicking startBatch or confirm()
     const endsBeforeExt = ends;
+    let extConfirmCalls = 0;
+    const prevConfirmAction = App.confirmAction;
+    App.confirmAction = () => { extConfirmCalls++; return true; };
+    App.confirmRosterImport = async () => 'replace';
     Config.data.lastMashovImportAt = 0;
     document.getElementById('mashovSyncStart').click();
     const okHello = posted.filter(m => m && m.type === 'SD_MASHOV_HELLO').pop();
     const extFiles = [
-      { name: 'roster.xlsx', buffer: makeXlsxBuffer([['שכבה יא'], [], ['מספר', 'ת.ז', 'שם משפחה', 'שם פרטי', 'כיתה', 'מקבילה', 'שם כיתה'], [1, '123', 'משפחה', 'פרטי', 'יא', 3, 'מדעים']]) },
-      { name: 'groups_10.xlsx', buffer: makeXlsxBuffer([['ת.ז', 'שכבה', 'מספר קבוצה'], ['123', 'י', '1041']]) },
-      { name: 'groups_11.xlsx', buffer: makeXlsxBuffer([['ת.ז', 'שכבה', 'מספר קבוצה'], ['123', 'יא', '1042']]) },
-      { name: 'groups_12.xlsx', buffer: makeXlsxBuffer([['ת.ז', 'שכבה', 'מספר קבוצה'], ['123', 'יב', '1043']]) },
-      { name: 'grades_10.xlsx', buffer: makeXlsxBuffer([['ת.ז', 'שכבה', 'אירוע', 'ציון', 'שיוך'], ['123', 'י', 'מבחן', 80, 'מתמטיקה [1041]']]) },
-      { name: 'grades_11.xlsx', buffer: makeXlsxBuffer([['ת.ז', 'שכבה', 'אירוע', 'ציון', 'שיוך'], ['123', 'יא', 'מבחן', 85, 'מתמטיקה [1042]']]) },
-      { name: 'bagrut.xlsx', buffer: makeXlsxBuffer([['ת.ז', 'סמל שאלון', 'ציון סופי'], ['123', '8283', 90]]) }
+      { name: 'מצבת.xlsx', buffer: makeXlsxBuffer([['שכבה יא'], [], ['מספר', 'ת.ז', 'שם משפחה', 'שם פרטי', 'כיתה', 'מקבילה', 'שם כיתה'], [1, '123', 'משפחה', 'פרטי', 'יא', 3, 'מדעים']]) },
+      { name: "קבוצות_י'.xlsx", buffer: makeXlsxBuffer([['ת.ז', 'שכבה', 'מספר קבוצה'], ['123', 'י', '1041']]) },
+      { name: 'קבוצות_יא.xlsx', buffer: makeXlsxBuffer([['ת.ז', 'שכבה', 'מספר קבוצה'], ['123', 'יא', '1042']]) },
+      { name: 'קבוצות_יב.xlsx', buffer: makeXlsxBuffer([['ת.ז', 'שכבה', 'מספר קבוצה'], ['123', 'יב', '1043']]) },
+      { name: "סדין_י'.xlsx", buffer: makeXlsxBuffer([['ת.ז', 'שכבה', 'אירוע', 'ציון', 'שיוך'], ['123', 'י', 'מבחן', 80, 'מתמטיקה [1041]']]) },
+      { name: 'סדין_יא.xlsx', buffer: makeXlsxBuffer([['ת.ז', 'שכבה', 'אירוע', 'ציון', 'שיוך'], ['123', 'יא', 'מבחן', 85, 'מתמטיקה [1042]']]) },
+      { name: 'סדין_יב.xlsx', buffer: makeXlsxBuffer([['ת.ז', 'שכבה', 'אירוע', 'ציון', 'שיוך'], ['123', 'יב', 'מבחן', 90, 'מתמטיקה [1043]']]) }
     ];
     window.dispatchEvent(new MessageEvent('message', {
       source: window, origin: location.origin,
       data: { type: 'SD_SYNC_EXTENSION_PAYLOAD', requestId: okHello.requestId, files: extFiles }
     }));
     await waitFor(() => ends === endsBeforeExt + 1 && App._batchFinished);
-    assert(shownTab === 'aiPrivacy' && Config.data.lastMashovImportAt > 0,
-      'Extension payload must auto-ingest, sync, and record lastMashovImportAt');
+    await new Promise(r => setTimeout(r, 20));
+    const syncStatusEl = document.getElementById('mashovSyncStatus');
+    assert(shownTab === 'aiPrivacy' && Config.data.lastMashovImportAt > 0 && extConfirmCalls === 0,
+      `Extension payload must auto-ingest with zero confirm calls and record lastMashovImportAt (shownTab=${shownTab}, last=${Config.data.lastMashovImportAt}, confirms=${extConfirmCalls})`);
+    assert(syncStatusEl.classList.contains('is-success') &&
+      /✓ העדכון מהמשו״ב נקלט בהצלחה · 7 קבצים · \d+ חניכים · \d{2}:\d{2}/.test(syncStatusEl.textContent),
+      'Extension auto-ingest must show green completion pill with file count, trainee count, and HH:MM');
     window.dispatchEvent(new MessageEvent('message', {
       source: window, origin: location.origin,
       data: { type: 'SD_MASHOV_DONE', requestId: okHello.requestId }
     }));
-    passed.push('Valid extension payload auto-ingests without manual startBatch click');
+    passed.push('Valid extension payload auto-ingests with zero confirm calls and green completion pill');
+
+    // Manual batch with distinct grades in filenames (including י' vs יא vs יב) -> zero overlap warnings
+    const distinctWarnings = App.batchOverlapWarnings([
+      { type: 'groups', file: { name: "קבוצות_י'.xlsx" }, grades: [], gradesComplete: false },
+      { type: 'groups', file: { name: 'קבוצות_יא.xlsx' }, grades: [], gradesComplete: false },
+      { type: 'groups', file: { name: 'קבוצות_יב.xlsx' }, grades: [], gradesComplete: false },
+      { type: 'sadin', file: { name: "סדין_י'.xlsx" }, grades: [], gradesComplete: false },
+      { type: 'sadin', file: { name: 'סדין_יא.xlsx' }, grades: [], gradesComplete: false },
+      { type: 'sadin', file: { name: 'סדין_יב.xlsx' }, grades: [], gradesComplete: false }
+    ]);
+    assert(distinctWarnings.length === 0, 'Distinct grade filenames must not trigger overlap warnings');
+
+    // Manual batch with genuinely conflicting files -> still triggers confirmAction
+    let manualConfirmMsg = '';
+    App.confirmAction = msg => { manualConfirmMsg = msg; return false; };
+    await App.prepareBatch([
+      file('קבוצות_יב_א.xlsx', [['ת.ז', 'שכבה', 'מספר קבוצה'], ['123', 'יב', '1043']]),
+      file('קבוצות_יב_ב.xlsx', [['ת.ז', 'שכבה', 'מספר קבוצה'], ['123', 'יב', '1044']])
+    ]);
+    await App.startBatch();
+    assert(manualConfirmMsg.includes('קבצים באצווה עלולים להחליף נתונים קודמים'),
+      'Conflicting same-grade manual files must still trigger confirmAction');
+    manualConfirmMsg = '';
+    await App.prepareBatch([roster, roster]);
+    await App.startBatch();
+    assert(manualConfirmMsg.includes('מצבת'),
+      'Multiple manual roster files must still trigger confirmAction');
+    App.confirmAction = prevConfirmAction;
+    App._batchItems = [];
+    App._batchFinished = true;
+    passed.push('Manual batch skips overlap warnings for distinct grades and keeps them for real conflicts');
 
     // Daily reminder logic tests
     const reminderEl = document.getElementById('mashovDailyReminder');

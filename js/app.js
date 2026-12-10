@@ -1055,9 +1055,14 @@ const App = {
           this.busy = false;
           this.renderBatchSummary();
         }
-        await this.prepareBatch(expanded, { append: !opts.replaceBatch });
-        if (opts.autoStart && !this.busy && (this._batchItems || []).some(item => BATCH_KEYS[item.type])) {
-          await this.startBatch();
+        this._batchAutoStarting = !!opts.autoStart;
+        try {
+          await this.prepareBatch(expanded, { append: !opts.replaceBatch });
+          if (opts.autoStart && !this.busy && (this._batchItems || []).some(item => BATCH_KEYS[item.type])) {
+            await this.startBatch({ skipOverlapConfirm: true });
+          }
+        } finally {
+          this._batchAutoStarting = false;
         }
         return;
       } catch (error) {
@@ -1197,9 +1202,9 @@ const App = {
       <div class="import-summary-list">${items.map((item, index) => `<div class="import-summary-item">
         <strong class="import-file-name" title="${E(item.file.name)}">${E(item.file.name)}</strong>
         ${BATCH_TYPES[item.type] ? `<span class="import-file-type">${E(BATCH_TYPES[item.type])}${item.grades.length ? ` · ${item.grades.map(g => E(Util.gl(g))).join(', ')}` : ''}</span>` :
-          `<span class="import-file-note">${item.type === 'skip' ? 'דילוג' : 'לא זוהה סוג הקובץ — בחרו ידנית'}</span>`}
+          `<span class="import-file-note">${item.type === 'skip' ? 'דילוג' : (this.busy || this._batchAutoStarting) ? 'מזהה את סוג הקובץ…' : 'לא זוהה סוג הקובץ — בחרו ידנית'}</span>`}
         ${item.status || item.detectionError ? `<span class="import-file-status">${E(item.status || item.detectionError)}</span>` : ''}
-        ${item.confidence === 0 && pending ? `<select class="inp" data-batch-type="${index}" aria-label="סוג הקובץ ${E(item.file.name)}" ${this.busy ? 'disabled' : ''}>
+        ${item.confidence === 0 && pending && !this.busy && !this._batchAutoStarting ? `<select class="inp" data-batch-type="${index}" aria-label="סוג הקובץ ${E(item.file.name)}" ${this.busy ? 'disabled' : ''}>
             ${options.map(([value, label]) => `<option value="${value}" ${item.type === value || (item.type === 'unknown' && value === 'skip') ? 'selected' : ''}>${E(label)}</option>`).join('')}
           </select>` : ''}
         ${pending ? `<button type="button" class="import-remove" data-act="removeBatchFile" data-index="${index}" aria-label="הסרת ${E(item.file.name)}" title="הסרת הקובץ" ${this.busy ? 'disabled' : ''}>×</button>` : ''}
@@ -1208,31 +1213,57 @@ const App = {
     if (list) list.scrollTop = scrollTop;
   },
 
+  batchGradesFromFilename(fileName) {
+    const base = String(fileName || '').replace(/\.[^.]+$/, '');
+    const found = [];
+    const re = /(?:^|[^א-ת])(י["״']?ב|י["״']?א|י['׳]?|ט['׳]?|ח['׳]?|ז['׳]?)(?=[^א-ת]|$)/g;
+    let match;
+    while ((match = re.exec(base)) !== null) {
+      const norm = Util.normGrade(match[1].replace(/['"׳״]/g, ''));
+      if (norm && !found.includes(norm)) found.push(norm);
+    }
+    return found;
+  },
+
+  batchItemGrades(item) {
+    const contentGrades = [...new Set((item.grades || []).map(g => Util.normGrade(g)).filter(Boolean))];
+    if (contentGrades.length && item.gradesComplete !== false) return contentGrades;
+    const nameGrades = this.batchGradesFromFilename(item.file && item.file.name);
+    if (nameGrades.length) return nameGrades;
+    return contentGrades;
+  },
+
   batchOverlapWarnings(items) {
     const warnings = [];
     for (let i = 0; i < items.length; i++) {
       for (let j = i + 1; j < items.length; j++) {
         const a = items[i], b = items[j];
-        if (a.type !== b.type || !BATCH_TYPES[a.type]) continue;
-        const shared = a.grades.filter(grade => b.grades.includes(grade));
-        if (shared.length || !a.grades.length || !b.grades.length || !a.gradesComplete || !b.gradesComplete ||
-            Config.getMapping(a.type)) {
-          warnings.push(`${a.file.name} / ${b.file.name}: ${BATCH_TYPES[a.type]}, ${shared.length ? shared.map(Util.gl).join(', ') : 'ייתכן שהשכבות חופפות'}`);
+        if (a.type !== b.type || !BATCH_TYPES[a.type] || a.type === 'roster') continue;
+        const gradesA = this.batchItemGrades(a), gradesB = this.batchItemGrades(b);
+        if (gradesA.length && gradesB.length) {
+          const shared = gradesA.filter(grade => gradesB.includes(grade));
+          if (shared.length) {
+            warnings.push(`${a.file.name} / ${b.file.name}: ${BATCH_TYPES[a.type]}, ${shared.map(Util.gl).join(', ')}`);
+          }
+        } else {
+          warnings.push(`${a.file.name} / ${b.file.name}: ${BATCH_TYPES[a.type]}, ייתכן שהשכבות חופפות`);
         }
       }
     }
     return warnings;
   },
 
-  async startBatch() {
+  async startBatch(opts = {}) {
     if (this.busy || !this.requireEdit()) return;
     const items = Parser.sortImportBatch(this._batchItems || []);
     const active = items.filter(item => BATCH_KEYS[item.type]);
     if (!active.length) { this.toast('לא נבחרו קבצים לקליטה', 'warn'); return; }
-    const warnings = this.batchOverlapWarnings(active);
-    if (active.filter(item => item.type === 'roster').length > 1)
-      warnings.push('יש כמה קובצי מצבת: בהחלפה מלאה, מצבת מאוחרת תחליף מצבת קודמת.');
-    if (warnings.length && !this.confirmAction(`קבצים באצווה עלולים להחליף נתונים קודמים:\n${warnings.join('\n')}\n\nלהמשיך?`)) return;
+    if (!opts.skipOverlapConfirm) {
+      const warnings = this.batchOverlapWarnings(active);
+      if (active.filter(item => item.type === 'roster').length > 1)
+        warnings.push('יש כמה קובצי מצבת: בהחלפה מלאה, מצבת מאוחרת תחליף מצבת קודמת.');
+      if (warnings.length && !this.confirmAction(`קבצים באצווה עלולים להחליף נתונים קודמים:\n${warnings.join('\n')}\n\nלהמשיך?`)) return;
+    }
     this.busy = true;
     this._batchRunning = true;
     this._reconciliationImport = null;
