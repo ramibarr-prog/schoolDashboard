@@ -16,6 +16,7 @@
 <script src="../js/signalEngine.js"></script>
 <script src="../js/importQuarantine.js"></script>
 <script src="../js/reconciliation.js"></script>
+<script src="../js/views/importView.js"></script>
 <script src="../js/app.js"></script>
 <script>
 App.init = () => {};
@@ -111,13 +112,14 @@ App.init = () => {};
       'Cancelling must clear the list and restore the full drop zone');
     await App.handleFiles('batch', [groups]);
     let finishExpansion;
+    const origImportView = window.ImportView;
     window.ImportView = { expandFiles: () => new Promise(resolve => { finishExpansion = resolve; }) };
     const expanding = App.handleFiles('batch', [grades]);
     assert(App.busy && summary.querySelector('[data-act="startBatch"]').disabled,
       'Preparing additional files must prevent starting an incomplete update');
     finishExpansion([grades]);
     await expanding;
-    delete window.ImportView;
+    window.ImportView = origImportView;
     assert(App._batchItems.length === 2, 'Files being prepared were lost');
     await App.handleFiles('batch', [roster], { replaceBatch: true });
     assert(App._batchItems.length === 1 && App._batchItems[0].file === roster,
@@ -199,6 +201,151 @@ App.init = () => {};
       assert(document.getElementById(target).textContent.includes(tab), 'Cloud rebase did not refresh ' + tab);
     }
     passed.push('Cloud rebase refreshes the active groups and import summaries');
+
+    // Extension auto-ingest and daily Mashov reminder tests
+    const makeXlsxBuffer = rows => {
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), 'נתונים');
+      const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+      return out instanceof ArrayBuffer ? out : out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
+    };
+    const endsBeforeManual = ends;
+    await App.handleFiles('batch', [groups]);
+    assert(ends === endsBeforeManual && !App._batchFinished, 'Manual file add must not auto-start batch');
+    App._batchItems = [];
+    App._batchFinished = true;
+    passed.push('Manual batch file selection waits for explicit start');
+
+    document.body.insertAdjacentHTML('beforeend',
+      '<div id="mashovDailyReminder" hidden></div>' +
+      '<button id="mashovSyncStart"></button>' +
+      '<button id="mashovSyncLoad" hidden></button>' +
+      '<p id="mashovSyncStatus"></p>');
+    let shownTab = '';
+    App.showTab = tab => { shownTab = tab; App.state.tab = tab; };
+    App.canEdit = () => true;
+    App.busy = false;
+    App.renderChrome = () => App.renderMashovReminder();
+    const posted = [];
+    const origPostMessage = window.postMessage.bind(window);
+    window.postMessage = (msg, origin) => {
+      posted.push(msg);
+      return origPostMessage(msg, origin);
+    };
+    ImportView.init(App);
+
+    // Simulate extension hello response
+    const helloMsg = posted.find(m => m && m.type === 'SD_MASHOV_HELLO');
+    assert(helloMsg, 'ImportView.init must probe extension');
+    window.dispatchEvent(new MessageEvent('message', {
+      source: window,
+      origin: location.origin,
+      data: { type: 'SD_MASHOV_HELLO_RESULT', requestId: helloMsg.requestId, protocol: 2, version: '1.1.0' }
+    }));
+    assert(ImportView.hasExtension(), 'Extension probe result must mark extension available');
+
+    // Simulate extension error -> must NOT trigger batch import
+    const endsBeforeErr = ends;
+    document.getElementById('mashovSyncStart').click();
+    const errHello = posted.filter(m => m && m.type === 'SD_MASHOV_HELLO').pop();
+    window.dispatchEvent(new MessageEvent('message', {
+      source: window, origin: location.origin,
+      data: { type: 'SD_MASHOV_ERROR', requestId: errHello.requestId, message: 'שגיאת משו״ב לבדיקה' }
+    }));
+    assert(ends === endsBeforeErr && document.getElementById('mashovSyncStatus').textContent.includes('שגיאת משו״ב לבדיקה'),
+      'Extension error must not trigger import');
+
+    // Simulate empty extension payload -> must NOT trigger batch import
+    document.getElementById('mashovSyncStart').click();
+    const emptyHello = posted.filter(m => m && m.type === 'SD_MASHOV_HELLO').pop();
+    window.dispatchEvent(new MessageEvent('message', {
+      source: window, origin: location.origin,
+      data: { type: 'SD_SYNC_EXTENSION_PAYLOAD', requestId: emptyHello.requestId, files: [] }
+    }));
+    await new Promise(r => setTimeout(r, 20));
+    const receivedFail = posted.filter(m => m && m.type === 'SD_MASHOV_RECEIVED').pop();
+    assert(ends === endsBeforeErr && receivedFail && receivedFail.ok === false,
+      'Empty extension payload must fail without importing');
+    window.dispatchEvent(new MessageEvent('message', {
+      source: window, origin: location.origin,
+      data: { type: 'SD_MASHOV_DONE', requestId: emptyHello.requestId }
+    }));
+    passed.push('Extension error and empty payload do not trigger auto-ingest');
+
+    // Simulate valid 7-file extension payload -> auto-ingests and syncs without clicking startBatch
+    const endsBeforeExt = ends;
+    Config.data.lastMashovImportAt = 0;
+    document.getElementById('mashovSyncStart').click();
+    const okHello = posted.filter(m => m && m.type === 'SD_MASHOV_HELLO').pop();
+    const extFiles = [
+      { name: 'roster.xlsx', buffer: makeXlsxBuffer([['שכבה יא'], [], ['מספר', 'ת.ז', 'שם משפחה', 'שם פרטי', 'כיתה', 'מקבילה', 'שם כיתה'], [1, '123', 'משפחה', 'פרטי', 'יא', 3, 'מדעים']]) },
+      { name: 'groups_10.xlsx', buffer: makeXlsxBuffer([['ת.ז', 'שכבה', 'מספר קבוצה'], ['123', 'י', '1041']]) },
+      { name: 'groups_11.xlsx', buffer: makeXlsxBuffer([['ת.ז', 'שכבה', 'מספר קבוצה'], ['123', 'יא', '1042']]) },
+      { name: 'groups_12.xlsx', buffer: makeXlsxBuffer([['ת.ז', 'שכבה', 'מספר קבוצה'], ['123', 'יב', '1043']]) },
+      { name: 'grades_10.xlsx', buffer: makeXlsxBuffer([['ת.ז', 'שכבה', 'אירוע', 'ציון', 'שיוך'], ['123', 'י', 'מבחן', 80, 'מתמטיקה [1041]']]) },
+      { name: 'grades_11.xlsx', buffer: makeXlsxBuffer([['ת.ז', 'שכבה', 'אירוע', 'ציון', 'שיוך'], ['123', 'יא', 'מבחן', 85, 'מתמטיקה [1042]']]) },
+      { name: 'bagrut.xlsx', buffer: makeXlsxBuffer([['ת.ז', 'סמל שאלון', 'ציון סופי'], ['123', '8283', 90]]) }
+    ];
+    window.dispatchEvent(new MessageEvent('message', {
+      source: window, origin: location.origin,
+      data: { type: 'SD_SYNC_EXTENSION_PAYLOAD', requestId: okHello.requestId, files: extFiles }
+    }));
+    await waitFor(() => ends === endsBeforeExt + 1 && App._batchFinished);
+    assert(shownTab === 'aiPrivacy' && Config.data.lastMashovImportAt > 0,
+      'Extension payload must auto-ingest, sync, and record lastMashovImportAt');
+    window.dispatchEvent(new MessageEvent('message', {
+      source: window, origin: location.origin,
+      data: { type: 'SD_MASHOV_DONE', requestId: okHello.requestId }
+    }));
+    passed.push('Valid extension payload auto-ingests without manual startBatch click');
+
+    // Daily reminder logic tests
+    const reminderEl = document.getElementById('mashovDailyReminder');
+    const baseNow = Config.getLastImportAt();
+    const tomorrow = baseNow + 86400000;
+    const twoDaysLater = baseNow + 2 * 86400000;
+    App.state.tab = 'overview';
+    Store.hasData = () => true;
+    localStorage.removeItem('sd.mashovReminderDismissedDate.v1');
+    App._mashovReminderDismissedDate = '';
+
+    // Hidden when updated today
+    App.renderMashovReminder(baseNow);
+    assert(reminderEl.hidden === true, 'Reminder must be hidden when updated today');
+
+    // Visible when last update was yesterday
+    App.renderMashovReminder(tomorrow);
+    assert(reminderEl.hidden === false && reminderEl.textContent.includes('אתמול') && reminderEl.textContent.includes('עדכון מהמשו״ב'),
+      'Reminder must appear for yesterday update with extension action');
+
+    // Hidden when dismissed for today
+    App.dismissMashovReminder(tomorrow);
+    assert(reminderEl.hidden === true && localStorage.getItem('sd.mashovReminderDismissedDate.v1') === App.localDateKey(tomorrow),
+      'Reminder must hide after dismiss for today');
+
+    // Visible again on a new day (2 days later -> DD.MM format)
+    App.renderMashovReminder(twoDaysLater);
+    assert(reminderEl.hidden === false && reminderEl.textContent.includes('עדכון אחרון מהמשו״ב:'),
+      'Reminder must reappear on a subsequent day');
+
+    // Hidden when user has no edit/import permission (view-only)
+    App.canEdit = () => false;
+    App.renderMashovReminder(twoDaysLater);
+    assert(reminderEl.hidden === true, 'Reminder must be hidden for view-only users');
+    App.canEdit = () => true;
+
+    // Hidden in ?mode=homeroom
+    window.HomeroomMobile = { mobile: () => true };
+    App.renderMashovReminder(twoDaysLater);
+    assert(reminderEl.hidden === true, 'Reminder must be hidden in homeroom mode');
+    delete window.HomeroomMobile;
+
+    // Hidden on import tab
+    App.state.tab = 'aiPrivacy';
+    App.renderMashovReminder(twoDaysLater);
+    assert(reminderEl.hidden === true, 'Reminder must be hidden on import tab');
+
+    passed.push('Daily Mashov reminder respects date, dismiss, permissions, homeroom mode, and import tab');
     output.textContent = passed.map(name => 'PASS ' + name).join('\n');
     document.title = 'PASS - Batch import tests';
   } catch (error) {

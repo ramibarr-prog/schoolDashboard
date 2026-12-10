@@ -5,8 +5,8 @@
   const REQUIRED_EXTENSION_VERSION = '1.1.0';
   const mashovOrigin = 'https://web.mashov.info';
   const maxFileBytes = 50 * 1024 * 1024;
-  let app = null, pending = null, received = false, starting = false, startTimer, requestId;
-  let probeId, reloadRequired = false;
+  let app = null, pending = null, pendingSource = '', received = false, starting = false, startTimer, requestId;
+  let probeId, reloadRequired = false, extensionDetected = false;
 
   function needsExtensionUpdate(version) {
     if (typeof version !== 'string' || !/^\d+\.\d+\.\d+(?:\.\d+)?$/.test(version)) return true;
@@ -128,10 +128,20 @@
     if (app._batchItems && app._batchItems.length && !app._batchFinished &&
         !app.confirmAction('קיימת רשימת קבצים שטרם נקלטה. להחליף אותה בקבצים ממשו״ב?')) return;
     const files = pending;
+    const autoStart = pendingSource === 'extension';
     pending = null;
+    pendingSource = '';
     document.getElementById('mashovSyncLoad').hidden = true;
-    setSyncStatus('הקבצים הגיעו ממשו"ב — בדקו את הרשימה למטה ולחצו "עדכן את הנתונים".');
-    await app.handleFiles('batch', files, { replaceBatch: true });
+    setSyncStatus(autoStart
+      ? 'הקבצים התקבלו ממשו״ב — קולט נתונים…'
+      : 'הקבצים הגיעו ממשו"ב — בדקו את הרשימה למטה ולחצו "עדכן את הנתונים".');
+    await app.handleFiles('batch', files, { replaceBatch: true, autoStart });
+    if (autoStart && app._batchFinished) {
+      const imported = (app._batchItems || []).filter(item => item.status === 'נקלט בהצלחה').length;
+      setSyncStatus(imported
+        ? `הושלמה קליטה של ${imported} קבצים ממשו״ב.`
+        : 'הקבצים ממשו״ב לא נקלטו — בדקו את הרשימה למטה.');
+    }
   }
 
   window.addEventListener('message', event => {
@@ -144,6 +154,8 @@
         return;
       }
       if (data.type === 'SD_MASHOV_HELLO_RESULT') {
+        extensionDetected = true;
+        if (app && typeof app.renderMashovReminder === 'function') app.renderMashovReminder();
         const outdated = showExtensionVersion(data.version);
         if (data.requestId === probeId) return;
         if (outdated) { finishSync(''); setSyncStatus(''); return; }
@@ -167,10 +179,12 @@
         try {
           if (pending) throw new Error('קיימים קבצים ממתינים לקליטה. יש לטפל בהם לפני סנכרון נוסף.');
           pending = makeFiles(data.files);
+          pendingSource = 'extension';
           showPending();
           window.postMessage({ type: 'SD_MASHOV_RECEIVED', requestId, ok: true }, location.origin);
         } catch (error) {
           console.error('Mashov extension payload', error);
+          setSyncStatus(error.message || 'קבלת הקבצים ממשו״ב נכשלה.');
           window.postMessage({ type: 'SD_MASHOV_RECEIVED', requestId, ok: false, message: error.message }, location.origin);
         }
       }
@@ -180,6 +194,7 @@
         event.origin !== mashovOrigin || !event.data || event.data.type !== 'SD_SYNC_PAYLOAD' || received) return;
     try {
       pending = makeFiles(event.data.files);
+      pendingSource = 'popup';
       received = true;
       event.source.postMessage({ type: 'SD_SYNC_RECEIVED' }, mashovOrigin);
       showPending();
@@ -191,20 +206,23 @@
   if (location.hash === '#mashov-sync' && window.opener)
     window.opener.postMessage({ type: 'SD_SYNC_READY' }, mashovOrigin);
 
+  function startSync() {
+    if (starting || reloadRequired) return;
+    const start = document.getElementById('mashovSyncStart');
+    starting = true;
+    requestId = Date.now() + '-' + Math.random().toString(36).slice(2);
+    if (start) start.disabled = true;
+    setSyncStatus('מפעיל את תוסף כרום…');
+    window.postMessage({ type: 'SD_MASHOV_HELLO', requestId }, location.origin);
+    armWatchdog(4000);
+  }
+
   function init(instance) {
     app = instance;
     const start = document.getElementById('mashovSyncStart');
     const load = document.getElementById('mashovSyncLoad');
     if (!start || !load) return;
-    start.addEventListener('click', () => {
-      if (starting || reloadRequired) return;
-      starting = true;
-      requestId = Date.now() + '-' + Math.random().toString(36).slice(2);
-      start.disabled = true;
-      setSyncStatus('מפעיל את תוסף כרום…');
-      window.postMessage({ type: 'SD_MASHOV_HELLO', requestId }, location.origin);
-      armWatchdog(4000);
-    });
+    start.addEventListener('click', startSync);
     load.addEventListener('click', loadPending);
     for (const id of ['mashovCopyExtensions', 'mashovCopyUpdateExtensions']) {
       const copyAddress = document.getElementById(id);
@@ -227,5 +245,5 @@
     showPending();
   }
 
-  window.ImportView = { init, expandFiles };
+  window.ImportView = { init, expandFiles, hasExtension: () => extensionDetected, startSync };
 })();

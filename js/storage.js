@@ -14,6 +14,7 @@ function sanitizeState(s) {
     return v === null || ['string', 'boolean'].includes(typeof v) || (typeof v === 'number' && Number.isFinite(v)) ? v : null;
   };
   const result = clean(s);
+  result.lastMashovImportAt = typeof s.lastMashovImportAt === 'number' && Number.isFinite(s.lastMashovImportAt) && s.lastMashovImportAt > 0 ? s.lastMashovImportAt : 0;
   if (s.reconciliationDiff == null) result.reconciliationDiff = null;
   else {
     const diff = s.reconciliationDiff;
@@ -1063,6 +1064,7 @@ const CloudSync = {
       rosterMismatchDismissed: Config.data.rosterMismatchDismissed,
       dismissedGroupAnomalies: Config.data.dismissedGroupAnomalies,
       reconciliationDiff: Config.data.reconciliationDiff ?? null,
+      lastMashovImportAt: Config.data.lastMashovImportAt || 0,
       fileTimestamps: Object.fromEntries(['masterRoster', ...Config.DATASET_KEYS].map(k => {
         const e = k === 'masterRoster' ? Config.getRosterEntry() : ds(k);
         return [k, e ? { uploadedAt: e.uploadedAt || 0, fileName: e.fileName || '' } : null];
@@ -1120,6 +1122,7 @@ const CloudSync = {
         if (s.rosterMismatchDismissed !== undefined) d.rosterMismatchDismissed = s.rosterMismatchDismissed;
         if (s.dismissedGroupAnomalies !== undefined) d.dismissedGroupAnomalies = s.dismissedGroupAnomalies;
         d.reconciliationDiff = s.reconciliationDiff;
+        if (s.lastMashovImportAt !== undefined) d.lastMashovImportAt = s.lastMashovImportAt || 0;
         Config.applyCohortState(s.cohortProfiles, s.gradeCohortMap, s.customQuestionnaires);
         Config._syncQuestionnaires();
         const saved = Config._write(Config.KEYS.config, Config.data);
@@ -2229,6 +2232,7 @@ const CloudSync = {
         accommodationClusters: Config.data.accommodationClusters,
         rosterMismatchDismissed: {}, dismissedGroupAnomalies: {},
         reconciliationDiff: null,
+        lastMashovImportAt: 0,
         fileTimestamps: { masterRoster: null, groupsData: null, sadinData: null, bagrutData: null }
       };
       const [mainMeta, trackMeta] = await Promise.all([
@@ -2271,6 +2275,7 @@ const CloudSync = {
       Config.data.rosterMismatchDismissed = {};
       Config.data.dismissedGroupAnomalies = {};
       Config.data.reconciliationDiff = null;
+      Config.data.lastMashovImportAt = 0;
       Config._ignoredCache = null;
       Config._invalidateRoster();
       if (typeof Config._save === 'function') Config._save();

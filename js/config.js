@@ -369,7 +369,7 @@ const Config = {
       version: 2, classNicknames: {}, specialEdClasses: {}, accommodationClusters: {},
       cohortProfiles: defaultCohortProfiles(defaultBagrutRules()), gradeCohortMap: defaultGradeCohortMap(),
       traineeExceptions: {}, rosterOverrides: {}, rosterMismatchDismissed: {}, dismissedGroupAnomalies: {},
-      ghostClasses: {}, classReviews: {}, reconciliationDiff: null
+      ghostClasses: {}, classReviews: {}, reconciliationDiff: null, lastMashovImportAt: 0
     };
   },
 
@@ -421,6 +421,7 @@ const Config = {
       d.classReviews = stored.classReviews && typeof stored.classReviews === 'object'
         ? Object.fromEntries(Object.entries(stored.classReviews).filter(([k, v]) => k && typeof v === 'boolean')) : {};
       d.reconciliationDiff = stored.reconciliationDiff ?? null;
+      d.lastMashovImportAt = Number.isFinite(stored.lastMashovImportAt) && stored.lastMashovImportAt > 0 ? stored.lastMashovImportAt : 0;
       const cohorts = this.normalizeCohorts(stored.cohortProfiles, stored.gradeCohortMap, stored.bagrutRules);
       d.cohortProfiles = cohorts.profiles;
       d.gradeCohortMap = cohorts.map;
@@ -1209,6 +1210,21 @@ const Config = {
 
   dismissStale(key) { this._staleDismissed[key] = true; },
   isStaleDismissed(key) { return !!this._staleDismissed[key]; },
+
+  setLastMashovImportAt(ts = Date.now()) {
+    const denied = this.requireEdit(); if (denied) return denied;
+    this.data.lastMashovImportAt = Number.isFinite(ts) && ts > 0 ? ts : Date.now();
+    return this.save();
+  },
+
+  getLastImportAt() {
+    const stored = this.data && Number.isFinite(this.data.lastMashovImportAt) ? this.data.lastMashovImportAt : 0;
+    const files = ['masterRoster', ...this.DATASET_KEYS].map(k => {
+      const e = k === 'masterRoster' ? this.getRosterEntry() : this.getDataset(k);
+      return e && Number.isFinite(e.uploadedAt) ? e.uploadedAt : 0;
+    });
+    return Math.max(stored, ...files);
+  },
 
   /**
    * התאמת קובץ משנה מול המצבת: המצבת קובעת מי פעיל.

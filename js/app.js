@@ -160,6 +160,7 @@ const App = {
       button.innerHTML = '';
       if (!identity) cloud.renderGoogleButton(button);
     }
+    this.renderMashovReminder();
   },
 
   openCloudAccess() {
@@ -878,6 +879,62 @@ const App = {
     ['bagrut', 'groups', 'sadin', 'roster'].forEach(p => this.renderFreshnessBar(p));
     RulesView.renderDataStatus.call(this);
     if (this.state.tab === 'settings') RulesView.renderQualityCard.call(this);
+    this.renderMashovReminder();
+  },
+
+  localDateKey(ts = Date.now()) {
+    const d = new Date(ts);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  },
+
+  _readReminderDismissedDate() {
+    try { return localStorage.getItem('sd.mashovReminderDismissedDate.v1') || this._mashovReminderDismissedDate || ''; }
+    catch (e) { return this._mashovReminderDismissedDate || ''; }
+  },
+
+  dismissMashovReminder(now = Date.now()) {
+    const today = this.localDateKey(now);
+    this._mashovReminderDismissedDate = today;
+    try { localStorage.setItem('sd.mashovReminderDismissedDate.v1', today); } catch (e) {}
+    this.renderMashovReminder(now);
+  },
+
+  mashovReminderState(now = Date.now()) {
+    if (!this.canEdit()) return { visible: false };
+    if ((typeof HomeroomMobile !== 'undefined' && HomeroomMobile.mobile()) ||
+        (typeof GroupTransfers !== 'undefined' && GroupTransfers.mobile())) return { visible: false };
+    if (this.state.tab === 'aiPrivacy') return { visible: false };
+    if (typeof Store === 'undefined' || !Store.hasData()) return { visible: false };
+    const today = this.localDateKey(now);
+    if (this._readReminderDismissedDate() === today) return { visible: false };
+    const lastAt = typeof Config !== 'undefined' && typeof Config.getLastImportAt === 'function' ? Config.getLastImportAt() : 0;
+    if (lastAt > 0 && this.localDateKey(lastAt) === today) return { visible: false };
+    let label = 'טרם בוצע עדכון מהמשו״ב היום';
+    if (lastAt > 0) {
+      const startDay = ts => { const d = new Date(ts); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
+      const days = Math.round((startDay(now) - startDay(lastAt)) / 86400000);
+      const d = new Date(lastAt);
+      const ddmm = `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}`;
+      label = days === 1 ? 'עדכון אחרון מהמשו״ב: אתמול' : `עדכון אחרון מהמשו״ב: ${ddmm}`;
+    }
+    const hasExtension = !!(typeof ImportView !== 'undefined' && ImportView.hasExtension && ImportView.hasExtension());
+    return {
+      visible: true,
+      label,
+      hasExtension,
+      actionLabel: hasExtension ? 'עדכון מהמשו״ב' : 'לייבוא נתונים'
+    };
+  },
+
+  renderMashovReminder(now = Date.now()) {
+    const el = $('mashovDailyReminder');
+    if (!el) return;
+    const state = this.mashovReminderState(now);
+    el.hidden = !state.visible;
+    if (!state.visible) { el.innerHTML = ''; return; }
+    el.innerHTML = `<span class="mashov-reminder-text">${E(state.label)}</span>` +
+      `<button type="button" class="mashov-reminder-action" data-act="mashovReminderAction">${E(state.actionLabel)}</button>` +
+      `<button type="button" class="mashov-reminder-close" data-act="mashovReminderDismiss" aria-label="הסתר להיום" title="הסתר להיום">×</button>`;
   },
 
   /** כלים טכניים בלשונית ההגדרות: מיפוי עמודות וניקוי נתונים לכל קובץ משנה (כולל הסרת סדין לפי שכבה) */
@@ -998,7 +1055,11 @@ const App = {
           this.busy = false;
           this.renderBatchSummary();
         }
-        return await this.prepareBatch(expanded, { append: !opts.replaceBatch });
+        await this.prepareBatch(expanded, { append: !opts.replaceBatch });
+        if (opts.autoStart && !this.busy && (this._batchItems || []).some(item => BATCH_KEYS[item.type])) {
+          await this.startBatch();
+        }
+        return;
       } catch (error) {
         console.error('batch preparation', error);
         this.toast('הכנת הקבצים נכשלה: ' + error.message, 'error');
@@ -1011,17 +1072,17 @@ const App = {
     this.busy = true;
     this._batchRunning = true;
     this._reconciliationImport = null;
-    let begun = false;
+    let begun = false, importedAny = false;
     try {
       await this.cloudService().beginBatch();
       begun = true;
       if (key === 'masterRoster') {
-        if (await this.importRoster(list[0], { ...opts, deferRefresh: true })) this.lastFiles[key] = list[0];
+        if (await this.importRoster(list[0], { ...opts, deferRefresh: true })) { this.lastFiles[key] = list[0]; importedAny = true; }
       } else if (DATASETS[key]) {
         let imported = 0;
         for (const file of list) {
           try {
-            if (await this.importDataset(key, file, opts)) { imported++; this.lastFiles[key] = file; }
+            if (await this.importDataset(key, file, opts)) { imported++; importedAny = true; this.lastFiles[key] = file; }
           } catch (err) {
             console.error(err);
             this.toast(`${file.name}: ${err.message || 'שגיאה בקריאת הקובץ'}`, 'error');
@@ -1034,6 +1095,7 @@ const App = {
       this.toast(err.message || 'שגיאה בקריאת הקובץ', 'error');
     } finally {
       if (begun) {
+        if (importedAny && typeof Config.setLastMashovImportAt === 'function') Config.setLastMashovImportAt(Date.now());
         this.finishImportReconciliation();
         try {
           const result = await this.cloudService().endBatch();
@@ -1177,7 +1239,7 @@ const App = {
     this._batchFinished = false;
     items.filter(item => !BATCH_KEYS[item.type]).forEach(item => { item.status = 'דולג'; });
     this.renderBatchSummary();
-    let begun = false;
+    let begun = false, importedAny = false;
     try {
       await this.cloudService().beginBatch();
       begun = true;
@@ -1190,7 +1252,7 @@ const App = {
             ? await this.importRoster(item.file, { deferRefresh: true })
             : await this.importDataset(key, item.file);
           item.status = ok ? 'נקלט בהצלחה' : 'לא נקלט או בוטל';
-          if (ok) this.lastFiles[key] = item.file;
+          if (ok) { this.lastFiles[key] = item.file; importedAny = true; }
           if (!ok && item.type === 'roster' && i + 1 < active.length &&
               !this.confirmAction('המצבת לא נקלטה. להמשיך עם שאר הקבצים מול המצבת הקיימת?')) {
             active.slice(i + 1).forEach(next => { next.status = 'בוטל בעקבות אי-קליטת המצבת'; });
@@ -1211,6 +1273,7 @@ const App = {
       this.toast(`קליטת האצווה נכשלה: ${error.message}`, 'error');
     } finally {
       if (begun) {
+        if (importedAny && typeof Config.setLastMashovImportAt === 'function') Config.setLastMashovImportAt(Date.now());
         this.finishImportReconciliation();
         try {
           const result = await this.cloudService().endBatch();
@@ -2203,6 +2266,14 @@ const App = {
     cohortAdd(...args) { return RulesView.cohortAdd.apply(this, args); },
 
     dismissStale(el) { Config.dismissStale(el.dataset.key); this.renderChrome(); },
+    mashovReminderAction() {
+      const state = this.mashovReminderState();
+      this.showTab('aiPrivacy');
+      if (state.hasExtension && typeof ImportView !== 'undefined' && typeof ImportView.startSync === 'function') {
+        ImportView.startSync();
+      }
+    },
+    mashovReminderDismiss() { this.dismissMashovReminder(); },
     showUnknown(el) {
       const rc = Config.reconcile(el.dataset.key);
       this.openModal(`

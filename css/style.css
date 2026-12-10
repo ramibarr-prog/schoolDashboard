@@ -420,6 +420,25 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 .cloud-status[data-kind="error"], .cloud-status[data-kind="fatal"] { background: #fbedeb; color: #8a3c35; }
 .cloud-status[data-kind="offline"], .cloud-status[data-kind="auth"], .cloud-status[data-kind="conflict"] { background: #fbf3e5; color: #805a24; }
 .cloud-read-only { padding: .45rem .8rem; border-radius: .75rem; background: #fbf3e5; color: #805a24; font-size: .875rem; }
+.mashov-daily-reminder {
+  display: inline-flex; align-items: center; gap: .5rem; margin-inline-start: auto; max-width: 100%;
+  padding: .24rem .4rem .24rem .75rem; border: 0; border-radius: 999px;
+  background: #f6efe0; color: #5b4a26; font-size: .8125rem; line-height: 1.25;
+}
+.mashov-daily-reminder[hidden] { display: none; }
+.mashov-reminder-text { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mashov-reminder-action {
+  flex: 0 0 auto; border: 0; border-radius: 999px; padding: .24rem .68rem;
+  background: #e8b95f; color: #2f4337; font-size: .78rem; font-weight: 600; cursor: pointer;
+}
+.mashov-reminder-action:hover { background: #dfb050; }
+.mashov-reminder-close {
+  flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+  width: 1.45rem; height: 1.45rem; border: 0; border-radius: 999px;
+  background: transparent; color: #6f6246; font-size: 1rem; line-height: 1; cursor: pointer;
+}
+.mashov-reminder-close:hover { background: rgba(91, 74, 38, .09); }
+.mashov-reminder-action:focus-visible, .mashov-reminder-close:focus-visible { outline: 2px solid #75977d; outline-offset: 2px; }
 .cloud-dialog { position: fixed; inset: 0; z-index: 11000; display: grid; place-items: center; padding: 1rem; background: rgba(31, 47, 39, .38); }
 .cloud-dialog[hidden] { display: none; }
 .cloud-dialog-card { width: min(100%, 32rem); padding: 1.5rem; border-radius: 1.25rem; background: white; box-shadow: 0 16px 48px rgba(31, 47, 39, .2); }
