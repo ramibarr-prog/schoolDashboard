@@ -367,7 +367,6 @@ const App = {
   },
 
   openModal(html, wide = false) {
-    if (this._rosterImportResolve) { this._rosterImportResolve(null); this._rosterImportResolve = null; }
     let root = $('modal-root');
     if (!root) { root = document.createElement('div'); root.id = 'modal-root'; document.body.appendChild(root); }
     root.innerHTML = `
@@ -377,7 +376,6 @@ const App = {
     this.icons();
   },
   closeModal() {
-    if (this._rosterImportResolve) { this._rosterImportResolve(null); this._rosterImportResolve = null; }
     setHtml('modal-root', '');
     this.formCtx = null;
   },
@@ -1339,23 +1337,6 @@ const App = {
     inp.click();
   },
 
-  confirmRosterImport(diff, fileName) {
-    this.openModal(`
-      <h3 class="text-lg font-semibold mb-3">אישור עדכון מצבת: ${E(fileName)}</h3>
-      <table class="mb-3"><thead><tr><th>שכבה</th><th>כיום</th><th>בקובץ החדש</th></tr></thead>
-        <tbody>${diff.grades.map(g => `<tr><td>${E(Util.gl(g.grade))}</td><td>${g.current}</td><td>${g.incoming}</td></tr>`).join('')}</tbody></table>
-      <p class="text-sm mb-3">בהחלפה מלאה: ${diff.added} חניכים יתווספו, ${diff.removed} יוסרו, ${diff.changed} יעברו כיתה או שכבה.</p>
-      ${diff.missingGrades.length ? `<p class="fresh-red border rounded-lg p-3 font-bold mb-3" role="alert">אזהרה: שכבות ${diff.missingGrades.map(g => E(Util.gl(g))).join(', ')} חסרות לחלוטין בקובץ החדש. החלפה מלאה תמחק את חניכיהן מהמצבת.</p>` : ''}
-      <p class="text-sm mb-3">השינוי יישמר מקומית ויסונכרן לענן אם הוגדר. שינויי שיוך ידניים קיימים ימשיכו לחול.</p>
-      <div class="flex flex-wrap gap-2">
-        ${diff.missingGrades.length ? '<button type="button" class="btn btn-primary" data-act="rosterImportChoice" data-choice="merge">מזג רק את השכבות שבקובץ (שמור שכבות אחרות)</button>' : ''}
-        <button type="button" class="btn ${diff.missingGrades.length ? 'btn-danger' : 'btn-primary'}" data-act="rosterImportChoice" data-choice="replace">${diff.missingGrades.length ? 'החלף את כל המצבת' : 'אשר החלפת מצבת'}</button>
-        <button type="button" class="btn btn-ghost" data-act="closeModal">ביטול</button>
-      </div>`);
-    document.querySelector('#modal-root [data-act="closeModal"]')?.focus();
-    return new Promise(resolve => { this._rosterImportResolve = resolve; });
-  },
-
   async reportImportQuarantine(key, file, result, options) {
     if (!window.ImportQuarantine) {
       this.toast('דוח הסגר הקליטה אינו זמין.', 'warn');
@@ -1388,16 +1369,7 @@ const App = {
       this.toast('לא נמצאו חניכים תקינים בקובץ. המצבת לא הוחלפה.', 'error');
       return false;
     }
-    let rows = diff.incoming, merged = false;
-    if (previous) {
-      const choice = await this.confirmRosterImport(diff, file.name);
-      if (!choice) { this.toast('הייבוא בוטל', 'info'); return false; }
-      if (Config.getRosterEntry() !== previous) {
-        this.toast('המצבת השתנתה בזמן האישור. יש לטעון שוב את הקובץ ולבדוק את ההבדלים העדכניים.', 'warn');
-        return false;
-      }
-      if (choice === 'merge') { rows = Config.mergeRosterGrades(rows); merged = true; }
-    }
+    const rows = diff.incoming;
     this.captureImportReconciliation();
     const saved = Config.setRoster(rows, file.name, res.ignoredIds);
     if (!saved.ok) { this.toast(saved.error, 'error'); return false; }
@@ -1427,7 +1399,7 @@ const App = {
     const overrides = Object.keys(Config.getRosterOverrides()).length;
     if (overrides) this.rosterReport.warnings.push(`${overrides} התאמות שיוך ידניות ממשיכות לחול על הקובץ החדש.`);
     await this.reportImportQuarantine('masterRoster', file, res, {
-      replaceAll: !merged, grades: [...new Set(diff.incoming.map(r => r.grade).filter(Boolean))]
+      replaceAll: true, grades: [...new Set(diff.incoming.map(r => r.grade).filter(Boolean))]
     });
     if (!opts.deferRefresh) this.afterDataChange();
     return true;
@@ -2033,12 +2005,6 @@ const App = {
     aipPrompt() { return AiPrivacyView.copyPrompt.call(this); },
     aipCopy() { return AiPrivacyView.copyNames.call(this); },
     aipClear() { return AiPrivacyView.clear.call(this); },
-    rosterImportChoice(el) {
-      const resolve = this._rosterImportResolve;
-      this._rosterImportResolve = null;
-      this.closeModal();
-      if (resolve) resolve(el.dataset.choice);
-    },
     cloudSave(...args) { return RulesView.cloudSave.apply(this, args); },
     cloudPull(...args) { return RulesView.cloudPull.apply(this, args); },
     cloudResolveRemote(...args) { return RulesView.cloudResolveRemote.apply(this, args); },

@@ -748,23 +748,14 @@ window.CloudSync = {
         Config.setRosterOverride(T(4), { hidden: true, note: 'עזב' });
         const overrides = JSON.stringify(Config.getRosterOverrides());
         check(Object.keys(Config.getRosterOverrides()).length === 3, 'Precondition: three overrides');
-        const importWith = async (rows, choice) => {
+        const importWith = async rows => {
           parsed.roster = { rows, ignoredIds: [], warnings: [], sheets: ['Sheet'], skipped: 0, duplicates: 0 };
-          const done = app.importRoster({ name: 'roster.xlsx' });
-          await tick();
-          check(!!document.querySelector(`#modal-root [data-choice="${choice}"]`), `The confirmation must offer "${choice}"`);
-          app.acts.rosterImportChoice.call(app, { dataset: { choice } });
-          return done;
+          return app.importRoster({ name: 'roster.xlsx' });
         };
-        check(await importWith([row(1, 'יב', 'יב1'), row(2, 'יב', 'יב1'), row(3, 'יא', 'יא1'), row(4, 'י', 'י1'), row(5, 'יב', 'יב2')], 'replace'), 'Full replacement failed');
+        check(await importWith([row(1, 'יב', 'יב1'), row(2, 'יב', 'יב1'), row(3, 'יא', 'יא1'), row(4, 'י', 'י1'), row(5, 'יב', 'יב2')]), 'Full replacement failed');
         const afterReplace = Store.trainees;
         check(JSON.stringify(Config.getRosterOverrides()) === overrides, 'Replace: the overrides must be unchanged');
         check(afterReplace.has(T(5)) && afterReplace.get(T(2)).gradeKey === 'יא' && afterReplace.get(T(2)).classKey === 'יא2' && app.trackOf(afterReplace.get(T(1))) === 'אתגר' && !afterReplace.has(T(4)), 'Replace: overrides must still apply on the new file (moved class, track, hidden student)');
-        check(await importWith([row(3, 'יא', 'יא1'), row(6, 'יא', 'יא1')], 'merge'), 'Merge failed');
-        check(JSON.stringify(Config.getRosterOverrides()) === overrides, 'Merge: the overrides must be unchanged');
-        const merged = Store.trainees;
-        check(merged.has(T(6)) && merged.has(T(1)) && merged.has(T(5)) && merged.get(T(2)).classKey === 'יא2', 'Merge: other grades must be preserved and overrides applied');
-        check(Config.getRosterEntry().data.some(r => r.tz === T(4)), 'Merge: the hidden student must stay in the stored roster');
       });
 
       await part('Roster mismatches use groups and current grades, never bagrut', async () => {
@@ -1065,10 +1056,7 @@ window.CloudSync = {
           ],
           ignoredIds: [], warnings: [], sheets: ['Sheet'], skipped: 0, duplicates: 0
         };
-        const importing = app.importRoster({ name: 'roster-reconcile.xlsx' });
-        await tick();
-        app.acts.rosterImportChoice.call(app, { dataset: { choice: 'replace' } });
-        check(await importing, 'Reconciling roster import succeeded');
+        check(await app.importRoster({ name: 'roster-reconcile.xlsx' }), 'Reconciling roster import succeeded');
 
         const ovAfter = Config.getRosterOverrides();
         check(!ovAfter[T(2)], 'Matching class override on T(2) was auto-cleaned');

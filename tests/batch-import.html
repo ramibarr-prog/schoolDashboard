@@ -74,7 +74,6 @@ App.init = () => {};
     const capture = Reconciliation.capture, finish = Reconciliation.finish;
     Reconciliation.capture = (...args) => { snapshots++; return capture(...args); };
     Reconciliation.finish = (...args) => { comparisons++; return finish(...args); };
-    App.confirmRosterImport = async () => 'replace';
     const roster = file('roster.xlsx', [
       ['שכבה יא'], [], ['מספר', 'ת.ז', 'שם משפחה', 'שם פרטי', 'כיתה', 'מקבילה', 'שם כיתה'],
       [1, '123', 'משפחה', 'פרטי', 'יא', 3, 'מדעים']
@@ -160,7 +159,8 @@ App.init = () => {};
 
     await App.prepareBatch([groups, roster]);
     assert(!App._batchFinished && document.querySelector('[data-act="startBatch"]'), 'A second batch cannot be started');
-    App.confirmRosterImport = async () => null;
+    const origImportRoster = App.importRoster;
+    App.importRoster = async () => false;
     App.confirmAction = () => false;
     await App.startBatch();
     assert(App._batchItems.find(item => item.file === groups).status.includes('בוטל') && begins === 2 && ends === 2 && refreshes === 2,
@@ -171,6 +171,7 @@ App.init = () => {};
     await App.prepareBatch([groups, roster]);
     App.confirmAction = () => true;
     await App.startBatch();
+    App.importRoster = origImportRoster;
     assert(App._batchItems.find(item => item.file === groups).status === 'נקלט בהצלחה' &&
       begins === 3 && ends === 3 && refreshes === 3, 'Continuing after a cancelled roster failed');
     passed.push('Cancelled roster can continue against the existing roster');
@@ -277,7 +278,6 @@ App.init = () => {};
     let extConfirmCalls = 0;
     const prevConfirmAction = App.confirmAction;
     App.confirmAction = () => { extConfirmCalls++; return true; };
-    App.confirmRosterImport = async () => 'replace';
     Config.data.lastMashovImportAt = 0;
     document.getElementById('mashovSyncStart').click();
     const okHello = posted.filter(m => m && m.type === 'SD_MASHOV_HELLO').pop();
@@ -338,6 +338,18 @@ App.init = () => {};
     App._batchItems = [];
     App._batchFinished = true;
     passed.push('Manual batch skips overlap warnings for distinct grades and keeps them for real conflicts');
+
+    // Manual roster import over existing roster runs directly with zero confirmAction or modal
+    let manualRosterConfirms = 0, manualRosterModals = 0;
+    const prevOpenModal = App.openModal;
+    App.confirmAction = () => { manualRosterConfirms++; return false; };
+    App.openModal = () => { manualRosterModals++; };
+    await App.handleFiles('masterRoster', [roster]);
+    assert(manualRosterConfirms === 0 && manualRosterModals === 0 && Config.getRosterEntry().data.length === 1,
+      'Manual roster import over existing roster must run directly without modal or confirm');
+    App.confirmAction = prevConfirmAction;
+    App.openModal = prevOpenModal;
+    passed.push('Manual roster import over existing roster runs directly without confirmation modal');
 
     // Daily reminder logic tests
     const reminderEl = document.getElementById('mashovDailyReminder');
