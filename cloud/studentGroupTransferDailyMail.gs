@@ -1,20 +1,10 @@
-/**
- * תיכון אתגרי העתיד — ריכוז יומי במייל למזכירה על מעברי קבוצות לשחף
- * פרויקט Apps Script עצמאי: studentGroupTransferDailyMail
- * הפעלה מומלצת: טריגר מונחה־זמן יומי בין 06:00 ל-07:00 בבוקר על sendDailyGroupTransfersDigest.
- * כתובת המזכירה נמשכת אוטומטית מהגדרות הדשבורד ב-Firestore (config/rules.secretaryEmail).
- * אופציונלי: ניתן להגדיר כתובת גיבוי ב-Project Settings -> Script Properties תחת המפתח FALLBACK_SECRETARY_EMAIL.
- */
-
 const PROJECT_ID = 'atgarei-haatid-dashboard';
-const REMINDER_AFTER_DAYS = 3; // שליחת תזכורת חד-פעמית לבקשה פתוחה שלא נקלטה אחרי X ימים
+const FALLBACK_SECRETARY_EMAIL = 'YOUR_FALLBACK_EMAIL@example.com'; // גיבוי רק אם לא הוגדר מייל בדשבורד (להחליף בעותק ה-Apps Script)
 const CLOSED_RETENTION_DAYS = 180; // ניקוי אוטומטי של רשומות סגורות ישנות (יומן ביצוע)
 const BASE_URL = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
 
 function sendDailyGroupTransfersDigest() {
   const token = ScriptApp.getOAuthToken();
-  const nowMs = Date.now();
-  const reminderThresholdMs = REMINDER_AFTER_DAYS * 24 * 60 * 60 * 1000;
 
   // 1. שליפת מפת ת"ז הפרטית
   const tzMap = {};
@@ -32,7 +22,7 @@ function sendDailyGroupTransfersDigest() {
     throw new Error(`Failed reading transferPrivate/tzMap (${tzRes.getResponseCode()}): ${tzRes.getContentText()}`);
   }
 
-  // 2א. שליפת בקשות חדשות שטרם נשלחו במייל (emailed == false)
+  // 2. שליפת בקשות חדשות שטרם נשלחו במייל (emailed == false)
   const unemailedDocs = runFirestoreQuery_(token, {
     from: [{ collectionId: 'groupTransfers' }],
     where: {
@@ -57,81 +47,32 @@ function sendDailyGroupTransfersDigest() {
 
   silentMark.forEach(row => markEmailed(row.name, token));
 
-  // 2ב. שליפת בקשות פתוחות שכבר נשלחו בעבר לצורך תזכורת חד-פעמית
-  const openDocs = runFirestoreQuery_(token, {
-    from: [{ collectionId: 'groupTransfers' }],
-    where: {
-      fieldFilter: {
-        field: { fieldPath: 'status' },
-        op: 'IN',
-        value: {
-          arrayValue: {
-            values: [
-              { stringValue: 'pending' },
-              { stringValue: 'partial' }
-            ]
-          }
-        }
-      }
-    }
-  });
-
-  const remindersToEmail = [];
-  openDocs.forEach(row => {
-    if (!getBool(row.f, 'emailed') || getBool(row.f, 'reminded')) return;
-    const sentMs = getTimestampMs(row.f, 'emailedAt') || getTimestampMs(row.f, 'createdAt');
-    if (sentMs > 0 && (nowMs - sentMs) >= reminderThresholdMs) {
-      remindersToEmail.push(row);
-    }
-  });
-
-  if (!newToEmail.length && !remindersToEmail.length) {
+  if (!newToEmail.length) {
     safeCleanupOldClosedTransfers_(token);
     return;
   }
 
-  const secretaryEmail = getSecretaryEmail_(token);
-  if (!secretaryEmail) {
-    throw new Error('לא הוגדרה כתובת מייל למזכירה ב-config/rules.secretaryEmail או ב-Script Properties (FALLBACK_SECRETARY_EMAIL)');
-  }
-
   const today = Utilities.formatDate(new Date(), 'Asia/Jerusalem', 'dd/MM/yyyy');
   const newGrouped = groupRowsByGroupNumber_(newToEmail, tzMap);
-  const remGrouped = groupRowsByGroupNumber_(remindersToEmail, tzMap);
 
-  const summaryParts = [];
-  if (newToEmail.length) summaryParts.push(`${newToEmail.length} עדכונים ב-${newGrouped.length} קבוצות`);
-  if (remindersToEmail.length) summaryParts.push(`${remindersToEmail.length} תזכורות`);
+  const updatesLabel = newToEmail.length === 1 ? 'עדכון אחד' : `${newToEmail.length} עדכונים`;
+  const groupsPhrase = newGrouped.length === 1 ? 'בקבוצה אחת' : `ב-${newGrouped.length} קבוצות`;
+  const summaryText = `${updatesLabel} ${groupsPhrase}`;
 
-  let sectionsHtml = '';
-
-  if (newGrouped.length) {
-    sectionsHtml += buildGroupedCardsHtml_(newGrouped, '#edf3ef', '#1e3a2c', '#cfdcd4');
-  }
-
-  if (remGrouped.length) {
-    sectionsHtml += `
-      <div style="margin-top:${newGrouped.length ? '24px' : '0'}">
-        <div style="background:#fef7ec;border-right:4px solid #d97706;padding:8px 12px;border-radius:6px;margin-bottom:12px;font-size:13px;color:#78350f">
-          <strong>תזכורת חד־פעמית:</strong> העדכונים הבאים נשלחו לפני ${REMINDER_AFTER_DAYS} ימים או יותר וטרם נקלטו בקובץ המשו"ב.
-        </div>
-        ${buildGroupedCardsHtml_(remGrouped, '#fdf6eb', '#78350f', '#f3dfc1')}
-      </div>`;
-  }
+  const sectionsHtml = buildGroupedCardsHtml_(newGrouped, '#edf3ef', '#1e3a2c', '#cfdcd4');
 
   const html = `
     <div dir="rtl" style="font-family:Arial,Helvetica,sans-serif;color:#1f2933;max-width:720px">
       <div style="background:#edf3ef;padding:12px 16px;border-radius:10px;margin-bottom:16px">
-        <div style="font-size:12px;color:#4a6b59;font-weight:600">תיכון אתגרי העתיד · ריכוז יומי לשחף</div>
-        <h3 style="margin:4px 0 0;font-size:17px;color:#1e3a2c">עדכון קבוצות לימוד — ${today} (${summaryParts.join(' · ')})</h3>
+        <div style="font-size:12px;color:#4a6b59;font-weight:600">תיכון אתגרי העתיד · ריכוז יומי</div>
+        <h3 style="margin:4px 0 0;font-size:17px;color:#1e3a2c">עדכון קבוצות לימוד — ${today} (${summaryText})</h3>
       </div>
       ${sectionsHtml}
     </div>`;
 
-  const subject = newToEmail.length
-    ? `תיכון אתגרי העתיד — עדכון קבוצות לימוד בשחף (${today}) · ${summaryParts.join(' · ')}`
-    : `תיכון אתגרי העתיד — תזכורת: בקשות פתוחות בשחף (${today}) · ${remindersToEmail.length} עדכונים`;
+  const subject = `תיכון אתגרי העתיד — עדכון קבוצות לימוד (${today}) · ${summaryText}`;
 
+  const secretaryEmail = getSecretaryEmail_(token);
   Logger.log(`שולח ריכוז מעברי קבוצות אל: ${secretaryEmail}`);
   MailApp.sendEmail({
     to: secretaryEmail,
@@ -140,24 +81,7 @@ function sendDailyGroupTransfersDigest() {
   });
 
   newToEmail.forEach(row => markEmailed(row.name, token));
-  remindersToEmail.forEach(row => markReminded(row.name, token));
-
   safeCleanupOldClosedTransfers_(token);
-}
-
-function getSecretaryEmail_(token) {
-  const res = UrlFetchApp.fetch(`${BASE_URL}/config/rules`, {
-    method: 'get',
-    headers: { Authorization: `Bearer ${token}` },
-    muteHttpExceptions: true
-  });
-  if (res.getResponseCode() === 200) {
-    const email = (JSON.parse(res.getContentText()).fields?.secretaryEmail?.stringValue || '').trim();
-    if (email) return email;
-  } else if (res.getResponseCode() !== 404) {
-    Logger.log(`אזהרה בקריאת config/rules (${res.getResponseCode()}), מנסה כתובת גיבוי`);
-  }
-  return (PropertiesService.getScriptProperties().getProperty('FALLBACK_SECRETARY_EMAIL') || '').trim();
 }
 
 function safeCleanupOldClosedTransfers_(token) {
@@ -390,35 +314,11 @@ function markEmailed(docName, token) {
   }
 }
 
-function markReminded(docName, token) {
-  const nowIso = new Date().toISOString();
-  const patchUrl = `https://firestore.googleapis.com/v1/${docName}?updateMask.fieldPaths=reminded&updateMask.fieldPaths=remindedAt`;
-  const res = UrlFetchApp.fetch(patchUrl, {
-    method: 'patch',
-    contentType: 'application/json',
-    headers: { Authorization: `Bearer ${token}` },
-    payload: JSON.stringify({
-      fields: {
-        reminded: { booleanValue: true },
-        remindedAt: { stringValue: nowIso }
-      }
-    }),
-    muteHttpExceptions: true
-  });
-  if (res.getResponseCode() >= 300) {
-    throw new Error(`Failed marking reminded (${res.getResponseCode()}): ${res.getContentText()}`);
-  }
-}
-
 function getStr(fields, key) {
   if (!fields || !fields[key]) return '';
   if (fields[key].stringValue !== undefined) return String(fields[key].stringValue);
   if (fields[key].integerValue !== undefined) return String(fields[key].integerValue);
   return '';
-}
-
-function getBool(fields, key) {
-  return Boolean(fields && fields[key] && fields[key].booleanValue === true);
 }
 
 function getTimestampMs(fields, key) {
@@ -441,4 +341,19 @@ function escapeHtml(str) {
     .replace(/>/g, amp + 'gt;')
     .replace(/"/g, amp + 'quot;')
     .replace(/'/g, amp + '#39;');
+}
+
+function getSecretaryEmail_(token) {
+  const res = UrlFetchApp.fetch(`${BASE_URL}/config/rules`, {
+    method: 'get',
+    headers: { Authorization: `Bearer ${token}` },
+    muteHttpExceptions: true
+  });
+  if (res.getResponseCode() === 200) {
+    const email = (JSON.parse(res.getContentText()).fields?.secretaryEmail?.stringValue || '').trim();
+    if (email) return email;
+  } else if (res.getResponseCode() !== 404) {
+    Logger.log(`אזהרה בקריאת config/rules (${res.getResponseCode()}), משתמש בכתובת גיבוי`);
+  }
+  return FALLBACK_SECRETARY_EMAIL;
 }
