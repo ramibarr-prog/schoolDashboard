@@ -86,6 +86,11 @@ App.init = () => {};
     await wait(() => document.querySelector('#homeroomMobile .hm-student'));
     assert(document.querySelectorAll('#homeroomMobile .hm-student').length === 2 &&
       document.querySelector('#homeroomMobile .hm-heading h2').textContent === 'שקד', 'Direct class routing failed');
+    assert([...document.querySelectorAll('#homeroomMobile .hm-idx')].map(el => el.textContent).join(',') === '1,2' &&
+      [...document.querySelectorAll('#homeroomMobile .hm-student-head strong')].map(el => el.textContent).join(',') === 'דנה לוי,נועם כהן',
+      'Sequential student numbering or Hebrew sort order mismatch');
+    assert(document.querySelector('#homeroomMobile [data-hm="send"]').textContent === '✓ אשר רשימה · 2 חניכים',
+      'Initial send button count mismatch');
     assert(document.querySelector('#homeroomMobile .hm-brand h1')?.textContent === 'תיכון אתגרי העתיד' &&
       document.querySelector('#homeroomMobile .hm-brand .brand-logo'), 'Branding missing in direct class view');
     input('[data-hm-reporter]', 'מורה לדוגמה');
@@ -125,10 +130,17 @@ App.init = () => {};
     input('[data-hm-field="targetClass"]', 'י2', 'change');
     input('[data-hm-field="note"]', 'עדכון');
     click('save-decision');
+    assert(document.querySelector('#homeroomMobile [data-hm="send"]').textContent === 'שלח עדכון אחד · חניך אחד' &&
+      document.querySelector('#homeroomMobile .hm-heading p').textContent === 'חניך אחד',
+      'Live count did not update after marking removal/transfer');
     click('pending-toggle');
     input('[data-hm-pending="name"]', 'חניכה חדשה');
     input('[data-hm-pending="note"]', 'מצטרפת');
-    click('add-pending'); click('send');
+    click('add-pending');
+    assert(document.querySelector('#homeroomMobile [data-hm="send"]').textContent === 'שלח 2 עדכונים · 2 חניכים' &&
+      document.querySelector('#homeroomMobile .hm-heading p').textContent === '2 חניכים',
+      'Live count did not update after adding missing student');
+    click('send');
     await wait(() => document.querySelector('#homeroomMobile .hm-thanks'));
     const [changePath, change] = reports().find(([, report]) => report.kind === 'changes');
     assert(change.decisions.length === 1 && change.pendingStudents.length === 1 &&

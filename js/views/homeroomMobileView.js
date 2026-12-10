@@ -48,14 +48,21 @@ const HomeroomMobileView = (() => {
         <div class="hm-classes">${classes.map(item => `<button type="button" class="hm-class" data-hm="class" data-class="${E(item.id)}">
           <strong>${E(item.label)}</strong><span>${item.studentCount} חניכים</span>${status(item)}</button>`).join('') || '<p>אין כיתות בשכבה זו.</p>'}</div>`;
     } else {
-      const students = index.students.filter(student => student.homeroomId === cls.id);
+      const students = index.students
+        .filter(student => student.homeroomId === cls.id)
+        .sort((a, b) => a.name.localeCompare(b.name, 'he') || a.sid.localeCompare(b.sid));
       const count = Object.keys(state.decisions).length + state.pending.length;
+      const removedCount = students.filter(student => state.decisions[student.sid]).length;
+      const effectiveCount = students.length - removedCount + state.pending.length;
+      const studentCountText = effectiveCount === 1 ? 'חניך אחד' : `${effectiveCount} חניכים`;
+      const updatesText = count === 1 ? 'עדכון אחד' : `${count} עדכונים`;
+      const sendLabel = count ? `שלח ${updatesText} · ${studentCountText}` : `✓ אשר רשימה · ${studentCountText}`;
       const targets = index.classes.filter(item => item.grade === cls.grade && item.id !== cls.id);
       body = `${button('classes', '← כל הכיתות', 'class="hm-back"')}
-        <header class="hm-heading"><h2>${E(cls.label)}</h2><p>${cls.studentCount} חניכים</p>${status(cls)}</header>
-        <div class="hm-students">${students.map(student => {
+        <header class="hm-heading"><h2>${E(cls.label)}</h2><p>${studentCountText}</p>${status(cls)}</header>
+        <div class="hm-students">${students.map((student, idx) => {
           const decision = state.decisions[student.sid], editing = state.editing === student.sid;
-          return `<article class="hm-student"><div class="hm-student-head"><strong>${E(student.name)}</strong>
+          return `<article class="hm-student"><div class="hm-student-head"><span class="hm-student-name"><span class="hm-idx">${idx + 1}</span><strong>${E(student.name)}</strong></span>
             ${decision ? button('undo', 'ביטול', `class="hm-quiet" data-sid="${E(student.sid)}"`) :
               button('edit', 'דווח שינוי', `class="hm-quiet" data-sid="${E(student.sid)}"` )}</div>
             ${decision ? `<span class="hm-status hm-change">${E(labels[decision.action])}${decision.targetClass ?
@@ -76,7 +83,7 @@ const HomeroomMobileView = (() => {
           ${state.pending.map((student, i) => `<div class="hm-added"><span>${E(student.name)}</span>${button('remove-pending', 'הסרה', `class="hm-quiet" data-index="${i}"`)}</div>`).join('')}
         </section>
         <div class="hm-bar"><label>שם המחנך/ת<input data-hm-reporter maxlength="80" autocomplete="name" value="${E(state.reporter)}"></label>
-          ${button('send', count ? `שלח ${count} עדכונים לרכזת השכבה` : '✓ הרשימה מדויקת — שלח אישור', 'class="hm-primary"')}</div>`;
+          ${button('send', sendLabel, 'class="hm-primary"')}</div>`;
     }
     root.innerHTML = `<div class="hm-content" dir="rtl">${brandHeader()}${body}<p class="hm-error" role="alert">${E(state.error)}</p></div>`;
   }
