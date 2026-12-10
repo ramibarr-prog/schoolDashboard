@@ -185,13 +185,9 @@ const HomeroomMobileView = (() => {
     root = document.createElement('main'); root.id = 'homeroomMobile'; document.body.appendChild(root);
     try { state.reporter = localStorage.getItem('sd.homeroom.reporterName') || ''; }
     catch (error) { state.error = error.message; }
-    const handleSuggestDown = event => {
-      const item = event.target.closest('[data-hm-suggest]');
-      if (item && root.contains(item)) { event.preventDefault(); pickSuggestion(item); return; }
-      if (!event.target.closest('.hm-suggest-wrap')) closeSuggestions();
-    };
-    root.addEventListener('pointerdown', handleSuggestDown);
-    root.addEventListener('mousedown', handleSuggestDown);
+    root.addEventListener('mousedown', event => {
+      if (event.target.closest('[data-hm-suggest]')) event.preventDefault();
+    });
     document.addEventListener('pointerdown', event => { if (!event.target.closest('.hm-suggest-wrap')) closeSuggestions(); });
     root.addEventListener('click', event => {
       const suggest = event.target.closest('[data-hm-suggest]');

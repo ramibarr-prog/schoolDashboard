@@ -142,10 +142,15 @@ App.init = () => {};
       suggestItems.length === 1 && suggestItems[0].textContent === 'טל כהן' &&
       !suggestItems[0].textContent.includes('י2'),
       'Autocomplete must suggest only names from other classes without class label');
+    suggestItems[0].dispatchEvent(new Event('pointerdown', { bubbles: true, cancelable: true }));
     suggestItems[0].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    assert(document.querySelector('#homeroomMobile [data-hm-pending="name"]').value === 'כהן' &&
+      !document.querySelector('#homeroomMobile .hm-suggest').hidden,
+      'pointerdown/mousedown must not select suggestion before click');
+    suggestItems[0].click();
     assert(document.querySelector('#homeroomMobile [data-hm-pending="name"]').value === 'טל כהן' &&
       document.querySelector('#homeroomMobile .hm-suggest').hidden,
-      'Selecting suggestion must fill exact name and close list');
+      'Click on suggestion must fill exact name and close list');
     click('add-pending');
     assert(document.querySelector('#homeroomMobile [data-hm="send"]').textContent === 'שלח 2 עדכונים · 2 חניכים',
       'Live count did not update after adding suggested student');
