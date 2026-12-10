@@ -713,6 +713,7 @@ const HomeroomAudit = {
   }
 };
 
+const EXPORTS_FOLDER_NAME = 'לוח בקרה פדגוגי — קבצי מערכת';
 const GOOGLE_SHEETS_SCOPES = [
   'https://www.googleapis.com/auth/spreadsheets',
   'https://www.googleapis.com/auth/drive.file'
@@ -720,6 +721,7 @@ const GOOGLE_SHEETS_SCOPES = [
 
 const CloudSync = {
   _meta: {},
+  _exportsFolderCache: new Map(),
   status: { kind: 'locked', text: '', updatedAt: 0 },
   _suppress: 0,
   _timer: null,
@@ -1680,15 +1682,75 @@ const CloudSync = {
       if (response.status === 401 && attempt === 0) {
         continue;
       }
-      if (response.status === 403) throw new Error(service === 'drive' ?
-        'שיתוף הגיליון נדחה. יש לוודא ש-Drive API מופעל בפרויקט Google ושיש הרשאה לשתף את הגיליון.' :
-        'אין הרשאת גישה לגיליון Google. יש לוודא שהגיליון משותף עם החשבון המחובר ושהרשאת Sheets אושרה.');
-      if (!response.ok) throw new Error(service === 'drive' ?
-        `שיתוף הגיליון נכשל (${response.status}). יש לבדוק את כתובת המזכירה ואת הרשאות השיתוף.` :
-        `הבקשה ל-Google Sheets נכשלה (${response.status})`);
+      if (response.status === 403) {
+        const err = new Error(service === 'drive' ?
+          'שיתוף הגיליון נדחה. יש לוודא ש-Drive API מופעל בפרויקט Google ושיש הרשאה לשתף את הגיליון.' :
+          'אין הרשאת גישה לגיליון Google. יש לוודא שהגיליון משותף עם החשבון המחובר ושהרשאת Sheets אושרה.');
+        err.status = 403; throw err;
+      }
+      if (!response.ok) {
+        const err = new Error(service === 'drive' ?
+          `שיתוף הגיליון נכשל (${response.status}). יש לבדוק את כתובת המזכירה ואת הרשאות השיתוף.` :
+          `הבקשה ל-Google Sheets נכשלה (${response.status})`);
+        err.status = response.status; throw err;
+      }
       return response.json();
     }
     throw new Error('אישור הגישה ל-Google Sheets פג. יש לנסות שוב.');
+  },
+  async _ensureExportsFolder(forceRefresh = false) {
+    const userKey = this.identity()?.email || this.identity()?.uid || '';
+    if (!forceRefresh && userKey && this._exportsFolderCache.has(userKey)) {
+      return this._exportsFolderCache.get(userKey);
+    }
+    const q = "mimeType='application/vnd.google-apps.folder' and trashed=false and appProperties has { key='sdRole' and value='exportsFolder' }";
+    const searchUrl = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=${encodeURIComponent('files(id,name)')}&pageSize=1`;
+    const found = await this._sheetsRequest(searchUrl, { method: 'GET' }, 'drive');
+    let folderId = found?.files?.[0]?.id || '';
+    if (!folderId) {
+      const created = await this._sheetsRequest('https://www.googleapis.com/drive/v3/files?fields=id,name', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: EXPORTS_FOLDER_NAME,
+          mimeType: 'application/vnd.google-apps.folder',
+          appProperties: { sdRole: 'exportsFolder' }
+        })
+      }, 'drive');
+      folderId = created?.id || '';
+    }
+    if (folderId && userKey) this._exportsFolderCache.set(userKey, folderId);
+    return folderId;
+  },
+  async _moveFileToExportsFolder(fileId) {
+    if (!fileId) return;
+    try {
+      const userKey = this.identity()?.email || this.identity()?.uid || '';
+      const meta = await this._sheetsRequest(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=parents`,
+        { method: 'GET' },
+        'drive'
+      );
+      const parents = Array.isArray(meta?.parents) && meta.parents.length ? meta.parents : ['root'];
+      let folderId = await this._ensureExportsFolder(false);
+      if (!folderId || parents.includes(folderId)) return;
+      const move = async targetFolderId => {
+        const prevParents = parents.join(',');
+        const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?addParents=${encodeURIComponent(targetFolderId)}&removeParents=${encodeURIComponent(prevParents)}&fields=id,parents`;
+        await this._sheetsRequest(url, { method: 'PATCH' }, 'drive');
+      };
+      try {
+        await move(folderId);
+      } catch (error) {
+        if (error?.status !== 404) throw error;
+        if (userKey) this._exportsFolderCache.delete(userKey);
+        folderId = await this._ensureExportsFolder(true);
+        if (!folderId || parents.includes(folderId)) return;
+        await move(folderId);
+      }
+    } catch (error) {
+      console.warn('העברת הגיליון לתיקיית המערכת בדרייב נכשלה:', error);
+    }
   },
   _normalizeAccommodationsSheet(id, sheetName) {
     if (typeof id !== 'string' || (id && !/^[a-zA-Z0-9_-]+$/.test(id)) ||
@@ -1892,6 +1954,7 @@ const CloudSync = {
     const created = await this._sheetsRequest('https://sheets.googleapis.com/v4/spreadsheets', options({ properties: { title }, sheets }));
     if (!created.spreadsheetId || !/^https:\/\/docs\.google\.com\/spreadsheets\/d\//.test(created.spreadsheetUrl || ''))
       throw new Error('תשובת יצירת הגיליון אינה תקינה');
+    await this._moveFileToExportsFolder(created.spreadsheetId);
     const dimensions = (sheetId, startIndex, endIndex) => ({ sheetId, dimension: 'COLUMNS', startIndex, endIndex });
     const requests = [
       { autoResizeDimensions: { dimensions: dimensions(0, 0, width) } },
@@ -1935,6 +1998,7 @@ const CloudSync = {
     const created = await this._sheetsRequest('https://sheets.googleapis.com/v4/spreadsheets', options({ properties: { title }, sheets }));
     if (!created.spreadsheetId || !/^https:\/\/docs\.google\.com\/spreadsheets\/d\//.test(created.spreadsheetUrl || ''))
       throw new Error('תשובת יצירת הגיליון אינה תקינה');
+    await this._moveFileToExportsFolder(created.spreadsheetId);
     const requests = sheets.map(sheet => ({ autoResizeDimensions: { dimensions: {
       sheetId: sheet.properties.sheetId, dimension: 'COLUMNS', startIndex: 0, endIndex: 3
     } } }));
@@ -2087,6 +2151,7 @@ const CloudSync = {
     });
     if (!created.spreadsheetId || !/^https:\/\/docs\.google\.com\/spreadsheets\/d\//.test(created.spreadsheetUrl || ''))
       throw new Error('תשובת יצירת הגיליון אינה תקינה');
+    await this._moveFileToExportsFolder(created.spreadsheetId);
     return { spreadsheetId: created.spreadsheetId, url: created.spreadsheetUrl };
   },
   async shareSpreadsheetWithSecretary(spreadsheetId, email, message) {

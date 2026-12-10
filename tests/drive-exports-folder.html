@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<meta charset="utf-8">
+<title>Drive exports folder tests</title>
+<pre id="results">Running...</pre>
+<script src="sync-fakes.js"></script>
+<script>window.__FIREBASE_ADAPTER__ = new FakeFirebaseStore().adapter('teacher@example.test');</script>
+<script src="../js/config.js"></script>
+<script src="../js/storage.js"></script>
+<script>
+(async () => {
+  const output = document.getElementById('results'), passed = [];
+  const assert = (ok, message) => { if (!ok) throw new Error(message); };
+  const saved = {
+    configured: CloudSync.configured,
+    identity: CloudSync.identity,
+    requestSheetsAccessToken: CloudSync.requestSheetsAccessToken,
+    fetch: window.fetch,
+    warn: console.warn
+  };
+  try {
+    await Config.ready;
+    const stableIdentity = { email: 'teacher@example.test', uid: 'u1' };
+    CloudSync.configured = () => true;
+    CloudSync.identity = () => stableIdentity;
+    CloudSync.requestSheetsAccessToken = async () => 'test-token';
+    CloudSync._exportsFolderCache.clear();
+
+    // 1. No folder exists -> creates one folder with appProperties.sdRole === 'exportsFolder' and moves file
+    const calls1 = [];
+    window.fetch = async (url, options = {}) => {
+      calls1.push({ url, method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : null });
+      if (url === 'https://sheets.googleapis.com/v4/spreadsheets') {
+        return { ok: true, status: 200, json: async () => ({ spreadsheetId: 'sheet1', spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/sheet1/edit' }) };
+      }
+      if (url.includes(':batchUpdate')) return { ok: true, status: 200, json: async () => ({}) };
+      if (url === 'https://www.googleapis.com/drive/v3/files/sheet1?fields=parents') {
+        return { ok: true, status: 200, json: async () => ({ parents: ['root'] }) };
+      }
+      if (url.startsWith('https://www.googleapis.com/drive/v3/files?q=')) {
+        return { ok: true, status: 200, json: async () => ({ files: [] }) };
+      }
+      if (url.startsWith('https://www.googleapis.com/drive/v3/files?fields=')) {
+        return { ok: true, status: 200, json: async () => ({ id: 'folder-new', name: EXPORTS_FOLDER_NAME }) };
+      }
+      if (url.startsWith('https://www.googleapis.com/drive/v3/files/sheet1?addParents=')) {
+        return { ok: true, status: 200, json: async () => ({ id: 'sheet1', parents: ['folder-new'] }) };
+      }
+      throw new Error('Unexpected fetch: ' + url);
+    };
+    const res1 = await CloudSync.exportAnomaliesToSheet({
+      title: 'דוח חריגות',
+      headers: ['שכבה', 'שם'],
+      rows: [['י', 'דנה']],
+      groupReference: [],
+      aiPrompt: 'הנחיה'
+    });
+    assert(res1.url === 'https://docs.google.com/spreadsheets/d/sheet1/edit', 'exportAnomaliesToSheet did not return URL');
+    const folderCreate = calls1.find(c => c.method === 'POST' && c.url.startsWith('https://www.googleapis.com/drive/v3/files?fields='));
+    const moveCall1 = calls1.find(c => c.method === 'PATCH' && c.url.includes('/files/sheet1?'));
+    assert(folderCreate && folderCreate.body.appProperties?.sdRole === 'exportsFolder' &&
+      folderCreate.body.mimeType === 'application/vnd.google-apps.folder',
+      'Folder creation missing appProperties.sdRole=exportsFolder');
+    assert(moveCall1 && new URL(moveCall1.url).searchParams.get('addParents') === 'folder-new' &&
+      new URL(moveCall1.url).searchParams.get('removeParents') === 'root',
+      'Spreadsheet was not moved with addParents/removeParents');
+    passed.push('Creates exports folder once with appProperties and moves new spreadsheet');
+
+    // 2. Existing renamed folder -> reuses it without creating a duplicate
+    CloudSync._exportsFolderCache.clear();
+    const calls2 = [];
+    window.fetch = async (url, options = {}) => {
+      calls2.push({ url, method: options.method || 'GET' });
+      if (url === 'https://sheets.googleapis.com/v4/spreadsheets') {
+        return { ok: true, status: 200, json: async () => ({ spreadsheetId: 'sheet2', spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/sheet2/edit' }) };
+      }
+      if (url.includes(':batchUpdate')) return { ok: true, status: 200, json: async () => ({}) };
+      if (url === 'https://www.googleapis.com/drive/v3/files/sheet2?fields=parents') {
+        return { ok: true, status: 200, json: async () => ({ parents: ['root'] }) };
+      }
+      if (url.startsWith('https://www.googleapis.com/drive/v3/files?q=')) {
+        return { ok: true, status: 200, json: async () => ({ files: [{ id: 'folder-renamed', name: 'שם מותאם אישית' }] }) };
+      }
+      if (url.startsWith('https://www.googleapis.com/drive/v3/files/sheet2?addParents=')) {
+        return { ok: true, status: 200, json: async () => ({ id: 'sheet2', parents: ['folder-renamed'] }) };
+      }
+      throw new Error('Unexpected fetch: ' + url);
+    };
+    const res2 = await CloudSync.exportTrueRosterToSheet([{ title: 'שכבה י', rows: [['י1', 'דנה', 'מאושר']] }]);
+    assert(res2 === 'https://docs.google.com/spreadsheets/d/sheet2/edit', 'exportTrueRosterToSheet did not return URL');
+    assert(!calls2.some(c => c.method === 'POST' && c.url.startsWith('https://www.googleapis.com/drive/v3/files')),
+      'Duplicate folder created when existing renamed folder matched sdRole');
+    const moveCall2 = calls2.find(c => c.method === 'PATCH');
+    assert(moveCall2 && new URL(moveCall2.url).searchParams.get('addParents') === 'folder-renamed',
+      'Did not move spreadsheet to existing renamed folder');
+    passed.push('Reuses existing folder even if renamed without creating duplicate');
+
+    // 3. Move failure is non-blocking (best-effort) and export still succeeds
+    const warnings = [];
+    console.warn = (...args) => warnings.push(args.join(' '));
+    window.fetch = async (url) => {
+      if (url === 'https://sheets.googleapis.com/v4/spreadsheets') {
+        return { ok: true, status: 200, json: async () => ({ spreadsheetId: 'sheet3', spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/sheet3/edit' }) };
+      }
+      if (url.startsWith('https://www.googleapis.com/drive/v3/files')) {
+        return { ok: false, status: 500, json: async () => ({}) };
+      }
+      throw new Error('Unexpected fetch: ' + url);
+    };
+    const res3 = await CloudSync.exportHomeroomAuditToSheet([{
+      title: 'כיתה י1',
+      rows: [['כיתה י1'], [], Array(8).fill('כותרת'), [1, '1', '', '', '', '', '', 'פעולה']]
+    }]);
+    assert(res3.spreadsheetId === 'sheet3' && res3.url === 'https://docs.google.com/spreadsheets/d/sheet3/edit' && warnings.length >= 1,
+      'Move failure must warn and not block spreadsheet creation');
+    passed.push('Move failure is non-blocking and still returns created spreadsheet');
+
+    output.textContent = passed.join('\n');
+    document.title = 'PASS drive exports folder';
+  } catch (error) {
+    output.textContent = 'FAIL\n' + (error.stack || error.message);
+    document.title = 'FAIL drive exports folder';
+  } finally {
+    CloudSync.configured = saved.configured;
+    CloudSync.identity = saved.identity;
+    CloudSync.requestSheetsAccessToken = saved.requestSheetsAccessToken;
+    window.fetch = saved.fetch;
+    console.warn = saved.warn;
+  }
+})();
+</script>

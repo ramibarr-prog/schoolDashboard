@@ -802,6 +802,15 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
               spreadsheetId: id, spreadsheetUrl: `https://docs.google.com/spreadsheets/d/${id}/edit`
             }) });
           }
+          if (url.includes('/permissions')) {
+            driveCalls.push({ url, options });
+            return new Promise(resolve => { finishShare = resolve; });
+          }
+          if (url.startsWith('https://www.googleapis.com/drive/v3/files')) {
+            if (url.includes('?q=')) return Promise.resolve({ ok: true, status: 200, json: async () => ({ files: [{ id: 'exports-folder', name: 'לוח בקרה פדגוגי — קבצי מערכת' }] }) });
+            if (url.includes('fields=parents')) return Promise.resolve({ ok: true, status: 200, json: async () => ({ parents: ['root'] }) });
+            return Promise.resolve({ ok: true, status: 200, json: async () => ({ id: 'test', parents: ['exports-folder'] }) });
+          }
           driveCalls.push({ url, options });
           return new Promise(resolve => { finishShare = resolve; });
         };
