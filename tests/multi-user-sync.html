@@ -1582,6 +1582,71 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           'Successful remote resolution did not hide dialog or show ok toast');
       } finally { dialog.remove(); window.TrackingView = savedTrackingView; }
     });
+    await run('resetForNewYear writes valid tracking doc, heals legacy empty {} or deleted tracking, and still rejects corrupted docs', async () => {
+      const saved = Object.fromEntries(['_firebase', '_transport', '_identity', '_isAdmin', '_engine', '_work', '_ready',
+        '_tabRev', '_failure', '_saving', '_pushing'].map(key => [key, CloudSync[key]]));
+      const savedConfig = Util.clone(Config.data);
+      const savedTracking = Util.clone(Tracking.data);
+      const store = new FakeFirebaseStore();
+      const adapter = store.adapter('admin@example.test');
+      const transport = new FirebaseTransport(adapter);
+      try {
+        await transport.writeStream({ app: 'schoolDashboard', classNicknames: { 'י1': 'אלון' },
+          rosterData: { data: [{ tz: '123', firstName: 'A', lastName: 'B', grade: 'י', homeroom: 'י1' }], uploadedAt: 1 } },
+          0, 'admin@example.test', false);
+        await transport.writeStream({ app: 'schoolDashboardTracking', v: 1,
+          tracking: { '123': { ...record(), status: 'red', statusUpdatedAt: '2024-01-01T00:00:00.000Z', statusUpdatedBy: 'admin@example.test' } },
+          work: { 'admin@example.test': { pins: { '123': { on: true, at: 1 } }, deferred: {} } } },
+          0, 'admin@example.test', true);
+        CloudSync._firebase = adapter;
+        CloudSync._transport = transport;
+        CloudSync._identity = { email: 'admin@example.test' };
+        CloudSync._isAdmin = true;
+        CloudSync._engine = CloudSync._createEngine();
+        Config.data.classNicknames = { 'י1': 'אלון' };
+        Tracking.data = { '123': { ...record(), status: 'red', statusUpdatedAt: '2024-01-01T00:00:00.000Z', statusUpdatedBy: 'admin@example.test' } };
+        CloudSync._work = { 'admin@example.test': { pins: { '123': { on: true, at: 1 } }, deferred: {} } };
+
+        await CloudSync.resetForNewYear();
+        const afterReset = await transport.readStream(true);
+        same(afterReset.payload, emptyDoc(), 'resetForNewYear did not write a valid empty tracking doc');
+        assert(!CloudSync._engine.main.dirty && !CloudSync._engine.tracking.dirty, 'resetForNewYear left dirty flags set');
+        assert(Config.data.classNicknames['י1'] === 'אלון', 'resetForNewYear cleared classNicknames setting');
+
+        await CloudSync.pushCloudState({ force: true });
+        same(await transport.readStream(true), { rev: afterReset.rev, updatedAt: afterReset.updatedAt, payload: emptyDoc() },
+          'Immediate push after resetForNewYear failed or altered empty tracking');
+
+        // Simulate pre-fix stuck state: cloud tracking doc is {} at rev > 0
+        const stuck = await transport.writeStream({}, afterReset.rev, 'admin@example.test', true);
+        await CloudSync.pushCloudState({ force: true });
+        assert(CloudSync._engine.tracking.rev === stuck.rev, 'pushCloudState did not recover from legacy {} tracking doc');
+        Tracking.data['456'] = { ...record(), status: 'green', statusUpdatedAt: '2024-01-02T00:00:00.000Z', statusUpdatedBy: 'admin@example.test' };
+        CloudSync.markDirty({ tracking: true });
+        await CloudSync.pushCloudState();
+        const healed = await transport.readStream(true);
+        assert(healed.payload.app === 'schoolDashboardTracking' && healed.payload.v === 1 &&
+          healed.payload.tracking['456'].status === 'green', 'Follow-up save after {} recovery did not persist valid tracking doc');
+
+        // Simulate deleted tracking_meta in Firestore
+        store.docs.delete('snapshots/tracking_meta');
+        await CloudSync.pushCloudState({ force: true });
+        const recreated = await transport.readStream(true);
+        assert(recreated.rev === 1 && recreated.payload.tracking['456'].status === 'green',
+          'Sync did not recover when tracking_meta was deleted');
+
+        // Corrupted tracking docs must still be rejected
+        for (const bad of [null, undefined, 'corrupt', 123, [], { bad: 1 }, { app: 'other', v: 1 }, { app: 'schoolDashboardTracking', v: 2 }]) {
+          let threw = false;
+          try { SyncMerge.normalizeTrackingDoc(bad); } catch (e) { threw = e.message === 'קובץ המעקב אינו תקין'; }
+          assert(threw, 'Corrupted tracking doc was not rejected: ' + JSON.stringify(bad));
+        }
+      } finally {
+        Object.assign(CloudSync, saved);
+        Config.data = savedConfig;
+        Tracking.data = savedTracking;
+      }
+    });
     output.textContent = passed.join('\n');
     document.title = 'PASS — Multi-user sync (' + passed.length + ')';
   } catch (error) {

@@ -83,6 +83,8 @@ const SyncMerge = (() => {
     return out;
   }
   function normalizeTrackingDoc(doc) {
+    if (object(doc) && !Object.keys(doc).length)
+      return { app: 'schoolDashboardTracking', v: 1, tracking: {}, work: {} };
     if (!object(doc) || doc.app !== 'schoolDashboardTracking' || doc.v !== 1)
       throw new Error('קובץ המעקב אינו תקין');
     return { app: 'schoolDashboardTracking', v: 1, tracking: normalizeTracking(doc.tracking), work: normalizeWork(doc.work) };

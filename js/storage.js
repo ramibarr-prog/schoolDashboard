@@ -2237,8 +2237,9 @@ const CloudSync = {
       ]);
       const mainRev = mainMeta.exists ? (mainMeta.data().rev || 0) : (this._engine.main.rev || 0);
       const trackRev = trackMeta.exists ? (trackMeta.data().rev || 0) : (this._engine.tracking.rev || 0);
+      const emptyTracking = { app: 'schoolDashboardTracking', v: 1, tracking: {}, work: {} };
       const mainRes = await this._transport.writeStream(cleanState, mainRev, email, false);
-      const trackRes = await this._transport.writeStream({}, trackRev, email, true);
+      const trackRes = await this._transport.writeStream(emptyTracking, trackRev, email, true);
       if (mainRes?.conflict || trackRes?.conflict) throw new Error('זוהתה התנגשות סנכרון בזמן האיפוס; יש לנסות שוב');
       this._transport.overrides = {};
       this._transport.rosterData = null;
@@ -2246,7 +2247,7 @@ const CloudSync = {
       this._engine.main.base = cleanState;
       this._engine.main.dirty = false;
       this._engine.tracking.rev = trackRes.rev;
-      this._engine.tracking.base = {};
+      this._engine.tracking.base = emptyTracking;
       this._engine.tracking.dirty = false;
       this._tabRev = mainRes.rev;
       this._persistDirty();
@@ -2274,6 +2275,7 @@ const CloudSync = {
       Config._invalidateRoster();
       if (typeof Config._save === 'function') Config._save();
       Tracking.data = {};
+      this._work = {};
       if (typeof Accommodations !== 'undefined') Accommodations.clear();
       this.homeroomAudit = { signoffs: {}, snapshotId: '', ready: true, error: '', rev: mainRes.rev };
       this._homeroomPortalEnsuredSnapshot = '';
@@ -2281,7 +2283,10 @@ const CloudSync = {
       try { await this.recordSyncLog('import', 'ok'); } catch (e) {}
       this.emitStatus();
       window.dispatchEvent(new CustomEvent('sd:homeroom-audit'));
-      window.dispatchEvent(new CustomEvent('sd:roster-changed'));
+      this._suppress++;
+      try {
+        window.dispatchEvent(new CustomEvent('sd:roster-changed'));
+      } finally { this._suppress--; }
       window.dispatchEvent(new CustomEvent('sd:cloud-rebased'));
     });
   },
