@@ -708,13 +708,12 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         deferRemoval = false;
         root.querySelector('[data-ha-action="report"]').click();
         root.querySelector('.hm-truth-list [data-ha-action="undo"]').click(); await flush();
-        assert(!root.querySelector('.hm-truth-list .hm-row-tag'),
+        assert(!root.querySelector('.ha-class-panel > .hm-truth-list .hm-row-tag'),
           'Undo did not restore the raw-roster student');
-        assert(root.querySelectorAll('.ha-truth-table tbody tr').length === 2 &&
-          root.querySelectorAll('.ha-truth-matched').length === 1 &&
-          !root.querySelector('.ha-truth-table').textContent.includes('Missing One'),
+        assert(root.querySelectorAll('.ha-class-panel > .hm-truth-list .hm-truth-row').length === 1 &&
+          root.querySelectorAll('.hm-extras .hm-row-tag-add').length === 1 &&
+          !root.querySelector('.hm-extras').textContent.includes('Missing One'),
           'Truth view did not reflect both kinds of cancellation');
-        root.querySelector('[data-ha-action="work"]').click();
         root.querySelector('[data-ha-action="wizard-open"]').click();
         root.querySelector('[data-ha-action="wizard-mode"][data-mode="approve"]').click();
         root.querySelector('#ha-wizard-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
@@ -722,16 +721,17 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         assert(calls[calls.length - 1].payload.status === 'approved' &&
           root.querySelector('[data-ha-action="unapprove"]')?.textContent.includes('פתיחה מחדש לבדיקה'),
           'Approving via wizard did not restore reopen action');
-        root.querySelector('[data-ha-action="work"]').click();
         HomeroomAuditView.render(app);
-        assert(root.querySelector('#ha-roster-form'), 'Rerender unexpectedly closed the chosen work view');
+        assert(root.querySelector('.ha-class-panel > .hm-truth-list'), 'Rerender unexpectedly closed the class truth list');
         CloudSync.saveHomeroomSignoff = async () => { throw new Error('save failed'); };
-        const failedInput = root.querySelector('[data-ha-field="name"]');
+        root.querySelector('[data-ha-action="wizard-open"]').click();
+        root.querySelector('[data-ha-action="wizard-mode"][data-mode="pending"]').click();
+        const failedInput = root.querySelector('[data-ha-wfield="name"]');
         failedInput.value = 'Failed Student'; failedInput.dispatchEvent(new Event('input', { bubbles: true }));
-        root.querySelector('#ha-pending-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        root.querySelector('#ha-wizard-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
         await flush();
-        assert(root.querySelector('[data-ha-field="name"]').value === 'Failed Student' &&
-          root.querySelectorAll('.ha-pending li').length === 1 && root.querySelector('.ha-notice').textContent.includes('save failed'),
+        assert(root.querySelector('[data-ha-wfield="name"]')?.value === 'Failed Student' &&
+          root.querySelectorAll('.hm-extras .hm-row-tag-add').length === 1 && root.querySelector('.ha-notice').textContent.includes('save failed'),
           'Failed addition cleared the draft, added an unsaved student or hid the error');
       } finally {
         Object.assign(CloudSync, savedCloud);
@@ -818,11 +818,10 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         root.querySelector('[data-ha-action="report"]').click();
         const sendButton = () => root.querySelector('[data-ha-action="send-secretary"]');
         assert(sendButton().textContent.includes('שלח עדכון למזכירה') &&
-          sendButton().title.includes('בפעם הראשונה') &&
-          root.querySelector('[data-ha-action="report"]').textContent.includes('עדכונים למזכירות') &&
+          root.querySelector('[data-ha-action="report"]').textContent.includes('עדכונים למזכירה') &&
           root.querySelector('[data-ha-action="excel"]').textContent === 'הורד לאקסל' &&
           !root.querySelector('[data-ha-action="sheets"]'),
-          'Report does not offer a single primary send action with an authorization hint');
+          'Report does not offer a single primary send action');
         CloudSync._secretaryEmail = null;
         sendButton().click();
         assert(!sheetCalls.length && toasts.some(item => item.kind === 'error' && item.message.includes('טרם נטען')),
@@ -841,7 +840,7 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         assert(sendButton().disabled && sendButton().textContent.includes('מכין ושולח למזכירה'),
           'Sending did not show a disabled loading state');
         sendButton().click();
-        for (let i = 0; i < 20; i++) await Promise.resolve();
+        for (let i = 0; i < 50 && !driveCalls.length; i++) await Promise.resolve();
         const driveUrl = new URL(driveCalls[0].url);
         assert(sheetCalls.length === 1 && driveUrl.origin === 'https://www.googleapis.com' &&
           driveUrl.pathname === '/drive/v3/files/test/permissions' &&
@@ -921,10 +920,10 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           '000000001': { action: 'transfer', targetClass: 'י2' }
         } } };
         HomeroomAuditView.render(app);
-        assert(!sendButton().disabled && root.textContent.includes('גיליון מעדכון קודם'),
+        assert(!sendButton().disabled && sendButton().textContent.includes('שלח עדכון למזכירה'),
           'Changed report retained the previous sharing status');
         sendButton().click();
-        for (let i = 0; i < 20; i++) await Promise.resolve();
+        for (let i = 0; i < 50 && driveCalls.length < 2; i++) await Promise.resolve();
         const singularUrl = new URL(driveCalls[1].url);
         assert(sheetCalls.length === 2 && singularUrl.pathname === '/drive/v3/files/second/permissions' &&
           singularUrl.searchParams.get('emailMessage').includes('כיתה אחת ובקשה אחת'),
@@ -934,9 +933,9 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         finishShare({ ok: false, status: 403 });
         for (let i = 0; i < 20; i++) await Promise.resolve();
         assert(technicalErrors.some(args => String(args[1]).includes('Drive API')) &&
-          root.querySelector('.ha-share-error')?.textContent.includes('הגיליון נוצר, אך לא הצלחנו לשתף אותו אוטומטית') &&
+          root.querySelector('.ha-notice')?.textContent.includes('הגיליון נוצר, אך לא הצלחנו לשתף אותו אוטומטית') &&
           root.querySelector('a[href="https://docs.google.com/spreadsheets/d/second/edit"]') &&
-          !sendButton().disabled && sendButton().textContent.includes('נסה שוב') &&
+          !sendButton().disabled &&
           !root.textContent.includes('Drive API'),
           'Share failure did not show a human message, the created sheet and retry');
         console.error = savedConsoleError;
@@ -950,8 +949,7 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         const singularSignoffs = CloudSync.homeroomAudit.signoffs;
         CloudSync.homeroomAudit.signoffs = {};
         HomeroomAuditView.render(app);
-        assert(!sendButton().disabled && sendButton().textContent.includes('הגיליון הקודם') &&
-          root.textContent.includes('גיליון מעדכון קודם'),
+        assert(!sendButton().disabled && sendButton().textContent.includes('נסה לשתף שוב'),
           'A failed previous sheet cannot be retried after all requests are resolved');
         sendButton().click();
         for (let i = 0; i < 20; i++) await Promise.resolve();
@@ -1020,30 +1018,23 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         const app = { state: { tab: 'groups', groupsViewMode: 'audit' }, requireEdit: () => true, toast: () => {} };
         HomeroomAuditView.render(app);
         root.querySelector('[data-ha-action="class"][data-cls="י2"]').click();
-        const search = root.querySelector('#ha-roster-search');
-        search.value = 'First'; search.dispatchEvent(new Event('input', { bubbles: true }));
-        const option = root.querySelector('#ha-roster-list [role="option"]');
-        assert(option && option.textContent.includes('First Student') && option.textContent.includes('קואלה') &&
-          option.textContent.includes('000000123') && search.getAttribute('aria-expanded') === 'true',
-          'Roster search omitted name, source class or ID');
-        root.querySelector('#ha-roster-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        assert(!root.querySelector('#ha-wizard-form'), 'Wizard was not initially closed');
+        root.querySelector('[data-ha-action="wizard-open"]').click();
+        const clsSelect = root.querySelector('[data-ha-wfield="cls"]');
+        clsSelect.value = 'י1'; clsSelect.dispatchEvent(new Event('change', { bubbles: true }));
+        root.querySelector('#ha-wizard-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
         await flush();
         assert(writes === 0 && root.querySelector('.ha-notice').textContent.includes('לבחור'),
-          'Free text was accepted as a roster selection');
-        const searchAgain = root.querySelector('#ha-roster-search');
-        searchAgain.dispatchEvent(new Event('input', { bubbles: true }));
-        searchAgain.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
-        searchAgain.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-        searchAgain.value = 'First changed'; searchAgain.dispatchEvent(new Event('input', { bubbles: true }));
-        root.querySelector('#ha-roster-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-        await flush();
-        assert(writes === 0, 'Editing the selected text did not invalidate the selection');
-        const searchSelected = root.querySelector('#ha-roster-search');
-        searchSelected.value = 'First'; searchSelected.dispatchEvent(new Event('input', { bubbles: true }));
-        root.querySelector('#ha-roster-list [role="option"]').click();
-        const note = root.querySelector('#ha-roster-form [data-ha-field="note"]');
+          'Empty student selection was accepted');
+        const tzSelect = root.querySelector('[data-ha-wfield="tz"]');
+        assert([...tzSelect.options].some(o => o.value === '000000123' && o.textContent.includes('First Student')),
+          'Wizard student list omitted First Student');
+        tzSelect.value = '000000123'; tzSelect.dispatchEvent(new Event('change', { bubbles: true }));
+        const targetSelect = root.querySelector('[data-ha-wfield="targetClass"]');
+        targetSelect.value = 'י2'; targetSelect.dispatchEvent(new Event('change', { bubbles: true }));
+        const note = root.querySelector('[data-ha-wfield="note"]');
         note.value = 'Verified'; note.dispatchEvent(new Event('input', { bubbles: true }));
-        root.querySelector('#ha-roster-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        root.querySelector('#ha-wizard-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
         await flush();
         const decision = store.docs.get('homeroomSignoffs/י1').decisions['000000123'];
         assert(decision.action === 'transfer' && decision.targetClass === 'י2' && decision.note === 'Verified',
@@ -1054,31 +1045,34 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           gaps.some(row => row[0] === 'העברת כיתה' && row[1] === 'First Student' && row[2] === '000000123' &&
             row[3].includes('קואלה') && row[4].includes('זיקית') && row[5] === 'Verified') &&
           gaps.some(row => row[1] === 'Legacy Missing'), 'Report did not merge inquiry or retain legacy pending report');
-        root.querySelector('[data-ha-action="class"][data-cls="י3"]').click();
-        const secondSearch = root.querySelector('#ha-roster-search');
-        secondSearch.value = '000000123'; secondSearch.dispatchEvent(new Event('input', { bubbles: true }));
-        root.querySelector('#ha-roster-list [role="option"]').click();
-        root.querySelector('#ha-roster-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        root.querySelector('[data-ha-action="wizard-open"]').click();
+        root.querySelector('[data-ha-wfield="cls"]').value = 'י1';
+        root.querySelector('[data-ha-wfield="cls"]').dispatchEvent(new Event('change', { bubbles: true }));
+        root.querySelector('[data-ha-wfield="tz"]').value = '000000123';
+        root.querySelector('[data-ha-wfield="tz"]').dispatchEvent(new Event('change', { bubbles: true }));
+        root.querySelector('[data-ha-wfield="targetClass"]').value = 'י3';
+        root.querySelector('[data-ha-wfield="targetClass"]').dispatchEvent(new Event('change', { bubbles: true }));
+        root.querySelector('#ha-wizard-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
         await flush();
         assert(store.docs.get('homeroomSignoffs/י1').decisions['000000123'].targetClass === 'י3' &&
           HomeroomAudit.report(rows, CloudSync.homeroomAudit.signoffs).filter(row => row[2] === '000000123').length === 1,
           'A previous transfer was not replaced');
         root.querySelector('[data-ha-action="class"][data-cls="י2"]').click();
         root.querySelector('[data-ha-action="report"]').click();
-        assert(root.querySelector('#ha-pending-area').hidden, 'Secondary form was not initially closed');
-        root.querySelector('[data-ha-action="pending-toggle"]').click();
-        const select = root.querySelector('#ha-pending-class');
+        root.querySelector('[data-ha-action="wizard-open"]').click();
+        root.querySelector('[data-ha-action="wizard-mode"][data-mode="pending"]').click();
+        const select = root.querySelector('[data-ha-wfield="cls"]');
         assert(select.value === 'י2', 'Pending form did not default to the open class');
         select.value = 'י1'; select.dispatchEvent(new Event('change', { bubbles: true }));
-        const name = root.querySelector('#ha-pending-form [data-ha-field="name"]');
+        const name = root.querySelector('[data-ha-wfield="name"]');
         name.value = 'New Student'; name.dispatchEvent(new Event('input', { bubbles: true }));
-        root.querySelector('#ha-pending-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        root.querySelector('#ha-wizard-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
         await flush();
         assert(store.docs.get('homeroomSignoffs/י1').pendingStudents.some(student => student.name === 'New Student') &&
           root.querySelector('.ha-class-panel').textContent.includes('New Student'),
           'Pending student did not persist under the selected class or appear in the report');
         root.querySelector('[data-ha-action="class"][data-cls="י1"]').click();
-        root.querySelector('#ha-exceptions [data-pending-id="legacy"]').click(); await flush();
+        root.querySelector('.hm-extras [data-pending-id="legacy"]').click(); await flush();
         assert(!store.docs.get('homeroomSignoffs/י1').pendingStudents.some(student => student.id === 'legacy'),
           'Legacy pending report could not be removed');
       } finally {
@@ -1138,7 +1132,7 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         HomeroomAuditView.render(app);
         openClass('י1');
         assert(root.querySelector('.hm-truth-list').textContent.includes('Moved Student') &&
-          root.querySelector('.hm-row-tag').textContent.includes('נמר'),
+          [...root.querySelectorAll('.hm-row-tag')].some(el => el.textContent.includes('נמר')),
           'Source class did not show the outgoing decision');
         openClass('י3');
         assert(root.querySelector('.hm-extras').textContent.includes('Moved Student') &&
@@ -1645,6 +1639,123 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         Object.assign(CloudSync, saved);
         Config.data = savedConfig;
         Tracking.data = savedTracking;
+      }
+    });
+    await run('Single-class secretary send, sentToSecretaryAt badge, reconcileRoster auto-approve, and grade round reset', async () => {
+      const wait = async predicate => {
+        const end = Date.now() + 3000;
+        while (!predicate()) { if (Date.now() > end) throw new Error('Timed out'); await new Promise(r => setTimeout(r, 5)); }
+      };
+      const store = new FakeFirebaseStore();
+      const adapter = store.adapter();
+      const savedCloud = Object.fromEntries([
+        '_firebase', '_identity', '_ready', '_engine', 'homeroomAudit', '_secretaryEmail',
+        '_auditUnsubscribes', 'configured', 'exportHomeroomAuditToSheet', 'shareSpreadsheetWithSecretary',
+        'refreshHomeroomPortal', '_batchActive', '_authGeneration'
+      ].map(k => [k, CloudSync[k]]));
+      const savedRoster = Config.getRosterEntry;
+      const savedEdit = Config.requireEdit;
+      const root = document.createElement('div'); root.id = 'homeroom-audit-root'; document.body.appendChild(root);
+      try {
+        const transport = new FirebaseTransport(adapter);
+        const rosterBefore = [
+          { tz: '000000101', firstName: 'נועם', lastName: 'כהן', homeroom: 'י1', className: 'זברה' },
+          { tz: '000000102', firstName: 'דנה', lastName: 'לוי', homeroom: 'י2', className: 'יעל' },
+          { tz: '000000103', firstName: 'אורי', lastName: 'שחר', homeroom: 'יא1', className: 'נשר' }
+        ];
+        const rosterAfter = [
+          { tz: '000000101', firstName: 'נועם', lastName: 'כהן', homeroom: 'י2', className: 'יעל' },
+          { tz: '000000102', firstName: 'דנה', lastName: 'לוי', homeroom: 'י2', className: 'יעל' },
+          { tz: '000000103', firstName: 'אורי', lastName: 'שחר', homeroom: 'יא1', className: 'נשר' }
+        ];
+        const v1 = await transport.writeStream({ rosterData: { uploadedAt: 1, data: rosterBefore } }, 0, 'admin@example.test');
+        const snap1 = store.docs.get('snapshots/meta').snapshotId;
+        await transport.updateSignoff('י1', {
+          status: 'pending', snapshotId: snap1,
+          decision: { studentId: '000000101', action: 'transfer', targetClass: 'י2' }
+        }, 'admin@example.test', 'רכזת');
+        await transport.updateSignoff('י2', {
+          status: 'pending', snapshotId: snap1,
+          pendingStudent: { id: 'p1', name: 'תלמיד חסר', tz: '000000199', note: '' }
+        }, 'admin@example.test', 'רכזת');
+        await transport.updateSignoff('יא1', { status: 'approved', snapshotId: snap1 }, 'admin@example.test', 'מחנכת יא');
+        store.docs.set('homeroomSignoffs/י3', { status: 'pending', decisions: {}, pendingStudents: [] });
+        store.docs.set('groupTransfers/req1', { id: 'req1', status: 'pending' });
+
+        CloudSync._firebase = adapter;
+        CloudSync._identity = { email: 'admin@example.test' };
+        CloudSync._ready = true;
+        CloudSync._batchActive = false;
+        CloudSync._secretaryEmail = 'sec@example.test';
+        CloudSync.configured = () => true;
+        CloudSync.refreshHomeroomPortal = async () => {};
+        Config.requireEdit = () => null;
+        const exports = [];
+        CloudSync.exportHomeroomAuditToSheet = async (sheets, opts) => {
+          exports.push({ sheets, opts });
+          return { url: 'https://sheets.test/' + exports.length, spreadsheetId: 'ss-' + exports.length };
+        };
+        const shares = [];
+        CloudSync.shareSpreadsheetWithSecretary = async (id, email, msg) => { shares.push({ id, email, msg }); };
+        CloudSync._auditUnsubscribes = [];
+        CloudSync.homeroomAudit = { signoffs: {}, snapshotId: '', ready: false, error: '' };
+        CloudSync._engine = { main: { rev: v1.rev, dirty: false } };
+        Config.getRosterEntry = () => ({ uploadedAt: 1, data: rosterBefore });
+        CloudSync._watchHomeroomAudit(CloudSync._authGeneration);
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+
+        const app = { state: { tab: 'homerooms' }, requireEdit: () => true, toast: () => {} };
+        HomeroomAuditView.render(app);
+        const singleBtn = root.querySelector('[data-ha-action="send-secretary-class"]');
+        assert(singleBtn && singleBtn.dataset.cls === 'י1', 'Single-class send button must appear for class with open gaps');
+        singleBtn.click();
+        await wait(() => exports.length === 1 && shares.length === 1 && store.docs.get('homeroomSignoffs/י1')?.sentToSecretaryAt);
+        assert(exports[0].sheets.length === 1 && exports[0].opts?.title?.includes('זברה') && shares[0].msg.includes('זברה'),
+          'Single-class send must export only that class with class-specific title');
+        assert(!store.docs.get('homeroomSignoffs/י2')?.sentToSecretaryAt,
+          'Single-class send must not mark other classes as sent');
+        assert(root.querySelector('.hm-pill-sent')?.textContent.includes('נשלח ב־'),
+          'Class card and header must display sentToSecretaryAt badge');
+
+        const globalBtn = root.querySelector('[data-ha-action="send-secretary"]');
+        assert(!globalBtn.disabled, 'Global send must stay enabled even after single-class send');
+        globalBtn.click();
+        await wait(() => exports.length === 2 && shares.length === 2 && store.docs.get('homeroomSignoffs/י2')?.sentToSecretaryAt);
+        assert(exports[1].sheets.length === 2 && !exports[1].opts?.title,
+          'Global send must include all classes with open gaps using default title');
+        assert(!root.querySelector('[data-ha-action="send-secretary"]').disabled ||
+          root.querySelector('[data-ha-action="send-secretary-class"]'),
+          'Informative sentToSecretaryAt must never disable single-class resend');
+
+        // Test reconcileRoster auto-approve for י1 (all gaps closed), keep י2 pending (p1 still open), keep י3 pending (never checked)
+        const v2 = await transport.writeStream({ rosterData: { uploadedAt: 2, data: rosterAfter } }, v1.rev, 'admin@example.test');
+        const y1 = store.docs.get('homeroomSignoffs/י1');
+        const y2 = store.docs.get('homeroomSignoffs/י2');
+        const y3 = store.docs.get('homeroomSignoffs/י3');
+        assert(y1.status === 'approved' && Array.isArray(y1.approvedIds) && !y1.approvedIds.includes('000000101'),
+          'reconcileRoster must auto-approve class and refresh approvedIds when all reported gaps close');
+        assert(y2.status === 'pending' && y2.pendingStudents.length === 1,
+          'Class with remaining open gaps must stay pending');
+        assert(y3.status === 'pending', 'Never-checked class must stay pending');
+
+        // Test grade round reset for grade י only
+        CloudSync._engine.main.rev = v2.rev;
+        root.querySelector('[data-ha-action="grade"][data-grade="י"]').click();
+        assert(root.querySelector('[data-ha-action="reset-round-open"]')?.textContent.includes('י'),
+          'Grade reset button must appear when a specific grade is selected');
+        root.querySelector('[data-ha-action="reset-round-open"]').click();
+        assert(root.querySelector('#haResetTitle')?.textContent.includes('י'), 'Reset confirmation modal must name the active grade');
+        root.querySelector('[data-ha-action="reset-round-confirm"]').click();
+        await wait(() => !store.docs.has('homeroomSignoffs/י1') && !store.docs.has('homeroomSignoffs/י2'));
+        assert(store.docs.get('homeroomSignoffs/יא1')?.status === 'approved' &&
+          store.docs.get('groupTransfers/req1')?.status === 'pending',
+          'Grade round reset must delete only the selected grade signoffs without touching other grades or groupTransfers');
+      } finally {
+        CloudSync._stopHomeroomAudit();
+        Object.assign(CloudSync, savedCloud);
+        Config.getRosterEntry = savedRoster;
+        Config.requireEdit = savedEdit;
+        root.remove();
       }
     });
     output.textContent = passed.join('\n');
