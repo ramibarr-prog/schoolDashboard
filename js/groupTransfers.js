@@ -116,7 +116,7 @@ const GroupTransfers = (() => {
       const parsed = Parser.parseGroupString(r.groupName || r.rawGroupName || '', { useConfiguredSubjects: false });
       let group = groups.get(key);
       if (!group) {
-        group = { key, groupNum: '', name: '', subject: '', teacher: '', grade: '', displayLabel: '' };
+        group = { key, groupNum: '', name: '', subject: '', teacher: '', grade: '', displayLabel: '', studentSids: [] };
         groups.set(key, group);
       }
       group.groupNum ||= explicitGroupNumber(r);
@@ -128,6 +128,7 @@ const GroupTransfers = (() => {
       group.grade ||= Util.normGrade(r.gradeKey || r.grade) || student?.grade ||
         Util.parseClass('', parsed.targetClasses.split(/[-,]/)[0]).gradeKey;
       if (student && !student.groupKeys.includes(key)) student.groupKeys.push(key);
+      if (student && !group.studentSids.includes(student.sid)) group.studentSids.push(student.sid);
     }
     for (const group of groups.values()) {
       group.groupNum = resolveGroupNumber(group);
