@@ -777,6 +777,8 @@ const CloudSync = {
   _transferDigest: null,
   homeroomAudit: { signoffs: {}, snapshotId: '', ready: false, error: '' },
   _auditUnsubscribes: [],
+  transferRequests: [],
+  _transferWatchStop: null,
   _teamNames: {},
   _transferImport: false,
   _transferGroupsChanged: false,
@@ -1490,6 +1492,7 @@ const CloudSync = {
     this._transferDigest = null;
     if (this._authUnsubscribe) { this._authUnsubscribe(); this._authUnsubscribe = null; }
     this._stopHomeroomAudit();
+    this._stopGroupTransfers();
     this._teamNames = {};
     this._identity = null;
     this._setAdmin(false);
@@ -1523,6 +1526,7 @@ const CloudSync = {
       this._identity = { email, uid: user.uid };
       this._teamNames[email] = String(user.displayName || doc.data().displayName || doc.data().name || '').trim();
       this._watchHomeroomAudit(generation);
+      this._watchGroupTransfers(generation);
       this._watchAccommodationsSheet(generation);
       this._authError = '';
       this._failure = null;
@@ -1558,6 +1562,7 @@ const CloudSync = {
     this._transferDigest = null;
     if (this._authUnsubscribe) { this._authUnsubscribe(); this._authUnsubscribe = null; }
     this._stopHomeroomAudit();
+    this._stopGroupTransfers();
     this._teamNames = {};
     this._clearPushTimers();
     this._clearRetry();
@@ -2174,6 +2179,26 @@ const CloudSync = {
       }
       await this.refreshHomeroomPortal().catch(err => console.warn('Homeroom portal refresh after round reset', err));
       return { resetCount: targets.length };
+    });
+  },
+  _stopGroupTransfers() {
+    if (this._transferWatchStop) { this._transferWatchStop(); this._transferWatchStop = null; }
+    this.transferRequests = [];
+    window.dispatchEvent(new CustomEvent('sd:group-transfers'));
+  },
+  _watchGroupTransfers(generation) {
+    this._stopGroupTransfers();
+    if ((typeof GroupTransfers !== 'undefined' && GroupTransfers.mobile?.()) ||
+        (typeof HomeroomMobile !== 'undefined' && HomeroomMobile.mobile?.())) return;
+    const db = this._firebase?.db;
+    if (!db || typeof GroupTransfers === 'undefined' || !GroupTransfers.watchTransferRequests) return;
+    this._transferWatchStop = GroupTransfers.watchTransferRequests(db, requests => {
+      if (generation !== this._authGeneration) return;
+      this.transferRequests = Array.isArray(requests) ? requests : [];
+      window.dispatchEvent(new CustomEvent('sd:group-transfers'));
+    }, error => {
+      if (generation !== this._authGeneration) return;
+      console.error('Group transfers subscription', error);
     });
   },
   _stopHomeroomAudit() {

@@ -156,6 +156,7 @@ App.init = () => {};
     click('edit', `[data-sid="${sid}"]`);
     assert(document.querySelector('#homeroomMobile .hm-sheet') &&
       document.querySelectorAll('#homeroomMobile [data-hm="sheet-action"]').length === 3 &&
+      !document.querySelector('#homeroomMobile .hm-sheet').textContent.includes('לבירור') &&
       !document.querySelector('#homeroomMobile [data-hm-field="note"]'),
       'Quick decision bottom sheet must show 3 options without free-text note');
     document.getElementById('homeroomMobile').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));

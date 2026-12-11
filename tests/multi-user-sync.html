@@ -1226,7 +1226,8 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         root.querySelector('[data-ha-action="class"][data-cls="י1"]').click();
         const list = root.querySelector('.hm-truth-list');
         assert(list.querySelectorAll('.hm-truth-row').length === 4 &&
-          ['ממתין להעברה', 'לבירור', 'ממתין לעזיבה'].every(text => list.textContent.includes(text)) &&
+          ['ממתין להעברה', 'ממתין להסרה מהכיתה', 'ממתין להסרה מהכיתה - עזב את ביס'].every(text => list.textContent.includes(text)) &&
+          !list.textContent.includes('לבירור') &&
           root.querySelectorAll('.hm-extras .hm-row-tag-add').length === 2 &&
           !/000000\d+|לא נמסרה|ת״ז/.test(root.querySelector('.ha-class-panel').textContent),
           'Truth rows or indicators are incorrect');
@@ -1745,11 +1746,19 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           'Grade reset button must appear when a specific grade is selected');
         root.querySelector('[data-ha-action="reset-round-open"]').click();
         assert(root.querySelector('#haResetTitle')?.textContent.includes('י'), 'Reset confirmation modal must name the active grade');
+        root.querySelector('.hm-modal')?.click();
+        assert(root.querySelector('#haResetTitle'), 'Clicking inside reset modal must not close it');
+        root.querySelector('[data-ha-action="wizard-open"]').click();
+        assert(!root.querySelector('#ha-wizard-form')?.textContent.includes('לבירור'),
+          'Desktop wizard form must not contain לבירור');
+        root.querySelector('[data-ha-action="wizard-close"]').click();
         root.querySelector('[data-ha-action="reset-round-confirm"]').click();
         await wait(() => !store.docs.has('homeroomSignoffs/י1') && !store.docs.has('homeroomSignoffs/י2'));
         assert(store.docs.get('homeroomSignoffs/יא1')?.status === 'approved' &&
           store.docs.get('groupTransfers/req1')?.status === 'pending',
           'Grade round reset must delete only the selected grade signoffs without touching other grades or groupTransfers');
+        assert(typeof CloudSync._watchGroupTransfers === 'function' && typeof CloudSync._stopGroupTransfers === 'function',
+          'CloudSync must expose live group transfer watcher for sidebar badge');
       } finally {
         CloudSync._stopHomeroomAudit();
         Object.assign(CloudSync, savedCloud);

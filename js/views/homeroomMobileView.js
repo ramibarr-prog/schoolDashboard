@@ -4,7 +4,7 @@ const HomeroomMobileView = (() => {
   const labels = {
     transfer: 'עבר',
     left_school: 'עזב',
-    unassigned_inquiry: 'לבירור'
+    unassigned_inquiry: 'לא בכיתה'
   };
   const state = {
     step: 1,
@@ -139,7 +139,7 @@ const HomeroomMobileView = (() => {
         ` : `
           <div class="hm-sheet-actions">
             <button type="button" class="hm-sheet-option" data-hm="sheet-action" data-action="left_school">עזב את בית הספר</button>
-            <button type="button" class="hm-sheet-option" data-hm="sheet-action" data-action="unassigned_inquiry">לא בכיתה שלי — לבירור</button>
+            <button type="button" class="hm-sheet-option" data-hm="sheet-action" data-action="unassigned_inquiry">לא בכיתה שלי</button>
             <button type="button" class="hm-sheet-option" data-hm="sheet-action" data-action="transfer">עבר לכיתה אחרת</button>
           </div>
         `}

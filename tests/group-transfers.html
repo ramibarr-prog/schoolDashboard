@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="../css/transfers.css">
 <link rel="stylesheet" href="../css/style.css">
 <pre id="results">Running...</pre>
-<div id="appShell"><header id="brandBanner"><img class="brand-logo" src="../school_logo.png" alt="תיכון אתגרי העתיד"></header></div><div id="sidebar"></div><div id="panel-transfers"></div>
+<div id="appShell"><header id="brandBanner"><img class="brand-logo" src="../school_logo.png" alt="תיכון אתגרי העתיד"></header></div><div id="sidebar"><span id="transfersBadge" class="hm-nav-badge" hidden></span></div><div id="panel-transfers"></div>
 <script src="sync-fakes.js"></script>
 <script>
 const transferStore = new FakeFirebaseStore();
@@ -665,6 +665,22 @@ App.init = () => {};
     history.replaceState(null, '', '?mode=transfer');
     assert(GroupTransfers.mobile('?mode=transfer', 1400), 'Transfer mode must override wide viewport');
     passed.push('Routing: explicit transfer and full override');
+    const transfersBadge = document.getElementById('transfersBadge');
+    CloudSync.transferRequests = [
+      { id: 'r1', status: 'pending' },
+      { id: 'r2', status: 'partial' },
+      { id: 'r3', status: 'pending' },
+      { id: 'r4', status: 'applied' },
+      { id: 'r5', status: 'cancelled' }
+    ];
+    App.renderTransfersBadge();
+    assert(!transfersBadge.hidden && transfersBadge.textContent === '3',
+      'Sidebar transfers badge must count pending and partial requests');
+    CloudSync.transferRequests = [];
+    App.renderTransfersBadge();
+    assert(transfersBadge.hidden && transfersBadge.textContent === '',
+      'Sidebar transfers badge must hide when there are 0 open requests');
+    passed.push('Sidebar transfers badge live count and zero-hiding');
     output.textContent = 'PASS\n' + passed.join('\n');
     document.title = 'PASS group transfers';
   } catch (error) {

@@ -307,13 +307,18 @@ const App = {
       GroupsView.anomalyRetry.call(this);
       this.renderCloudAuth(); this.renderCloudAccess();
       this.renderHomeroomsBadge();
+      this.renderTransfersBadge();
     });
     window.addEventListener('sd:homeroom-audit', () => {
       this.renderHomeroomsBadge();
       if (this.state.tab === 'homerooms' && typeof HomeroomAuditView !== 'undefined') HomeroomAuditView.render(this);
     });
+    window.addEventListener('sd:group-transfers', () => {
+      this.renderTransfersBadge();
+    });
     window.addEventListener('sd:roster-changed', () => {
       this.renderHomeroomsBadge();
+      this.renderTransfersBadge();
     });
     window.addEventListener('sd:transfer-auth', () => {
       GroupsView.anomalyRetry.call(this);
@@ -599,6 +604,7 @@ const App = {
     FILTERED_TABS.forEach(tab => this.dirty.add(tab));
     this.renderSearchChrome();
     this.renderHomeroomsBadge();
+    this.renderTransfersBadge();
   },
 
   renderHomeroomsBadge() {
@@ -610,6 +616,17 @@ const App = {
     const rows = Config.getRosterEntry()?.data || [];
     const signoffs = HomeroomAuditView.currentSignoffs ? HomeroomAuditView.currentSignoffs() : (CloudSync.homeroomAudit?.signoffs || {});
     const count = HomeroomAudit.report(rows, signoffs, CloudSync._teamNames || {}).length;
+    badge.textContent = count > 0 ? String(count) : '';
+    badge.hidden = count <= 0;
+  },
+
+  renderTransfersBadge() {
+    const badge = $('transfersBadge');
+    if (!badge) return;
+    const requests = (typeof CloudSync !== 'undefined' && Array.isArray(CloudSync.transferRequests))
+      ? CloudSync.transferRequests
+      : [];
+    const count = requests.filter(r => r && (r.status === 'pending' || r.status === 'partial')).length;
     badge.textContent = count > 0 ? String(count) : '';
     badge.hidden = count <= 0;
   },
@@ -635,19 +652,7 @@ const App = {
     setVal('globalSearch', this.state.selectedSearchTz ? locked.name : f.q);
     this.renderSearchChrome();
     this.renderHomeroomsBadge();
-  },
-
-  renderHomeroomsBadge() {
-    const badge = $('homeroomsBadge');
-    if (!badge) return;
-    if (typeof HomeroomAudit === 'undefined' || typeof HomeroomAuditView === 'undefined' || typeof CloudSync === 'undefined') {
-      badge.textContent = ''; badge.hidden = true; return;
-    }
-    const rows = Config.getRosterEntry()?.data || [];
-    const signoffs = HomeroomAuditView.currentSignoffs ? HomeroomAuditView.currentSignoffs() : (CloudSync.homeroomAudit?.signoffs || {});
-    const count = HomeroomAudit.report(rows, signoffs, CloudSync._teamNames || {}).length;
-    badge.textContent = count > 0 ? String(count) : '';
-    badge.hidden = count <= 0;
+    this.renderTransfersBadge();
   },
 
   /* ------------------------------------------------------------------

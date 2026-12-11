@@ -193,7 +193,7 @@
     if (!decision) return '';
     if (decision.action === 'transfer')
       return `ממתין להעברה ל${fullLabel(decision.targetClass, ' — ')}`;
-    return decision.action === 'left_school' ? 'ממתין לעזיבה' : 'לבירור';
+    return decision.action === 'left_school' ? 'ממתין להסרה מהכיתה - עזב את ביס' : 'ממתין להסרה מהכיתה';
   }
   function openWizard(m) {
     state.wizard = true;
@@ -236,7 +236,7 @@
               <select data-ha-wfield="action" ${disabled}>
                 <option value="transfer" ${d.action === 'transfer' ? 'selected' : ''}>עבר/ה כיתה</option>
                 <option value="left_school" ${d.action === 'left_school' ? 'selected' : ''}>עזב/ה את בית הספר</option>
-                <option value="unassigned_inquiry" ${d.action === 'unassigned_inquiry' ? 'selected' : ''}>לא שייך/ת לכיתה (לבירור)</option>
+                <option value="unassigned_inquiry" ${d.action === 'unassigned_inquiry' ? 'selected' : ''}>לא שייך/ת לכיתה</option>
               </select>
             </label>
             ${d.action === 'transfer' ? `<label>כיתת יעד
@@ -387,6 +387,7 @@
       if (!el || el.disabled) return;
       const action = el.dataset.haAction, m = model();
       if (action === 'wizard-backdrop' && event.target !== el) return;
+      if (action === 'reset-round-backdrop' && event.target !== el) return;
       if (action === 'copy-portal') return copyText(homeroomUrl(), 'הקישור למחנכים הועתק ללוח');
       if (action === 'qr-portal') {
         return window.QrShare?.openModal({

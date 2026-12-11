@@ -374,7 +374,7 @@ const TransferView = (() => {
       <td><span class="transfer-route-tag transfer-route-${actions[normalized.action] ? normalized.action : 'unknown'}">${E(actions[normalized.action] || normalized.action)}</span></td>
       ${group(normalized.fromGroupKey, normalized.fromGroupName)}${group(normalized.toGroupKey, normalized.toGroupName)}
       <td class="transfer-report" title="${E(normalized.teacherName)}">${E(normalized.teacherName)} · ${timestamp(normalized.createdAt)}</td>
-      <td><div class="transfer-status-cell"><span class="transfer-status transfer-status-${E(status)}" title="${E(labels[status] || status)}" aria-label="${E(labels[status] || status)}">${E(labels[status] || status)}</span>${reminderBadge}</div></td>
+      <td class="transfer-status-td"><div class="transfer-status-cell"><span class="transfer-status transfer-status-${E(status)}" title="${E(labels[status] || status)}" aria-label="${E(labels[status] || status)}">${E(labels[status] || status)}</span>${reminderBadge}</div></td>
       <td>${open(normalized) ? `<button type="button" class="transfer-cancel" data-cancel="${E(normalized.id)}" aria-label="ביטול בקשה עבור ${E(normalized.studentName)}">ביטול</button>` : timestamp(normalized.appliedAt)}</td>
     </tr>`;
   }
@@ -588,6 +588,8 @@ const TransferView = (() => {
     unsubscribes.push(GroupTransfers.watchTransferRequests(db, requests => {
       if (current !== generation) return;
       state.requests = requests;
+      if (typeof CloudSync !== 'undefined' && !CloudSync._transferWatchStop) CloudSync.transferRequests = requests;
+      if (typeof App !== 'undefined' && typeof App.renderTransfersBadge === 'function') App.renderTransfersBadge();
       state.requestsReady = true; state.requestsError = '';
       renderTracking();
     }, e => {
