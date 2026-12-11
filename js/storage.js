@@ -2181,6 +2181,13 @@ const CloudSync = {
       return { resetCount: targets.length };
     });
   },
+  waitForAuthReady() {
+    const auth = this._firebase?.auth;
+    if (auth && typeof auth.authStateReady === 'function') {
+      return auth.authStateReady();
+    }
+    return this._authInitializedPromise || Promise.resolve();
+  },
   _stopGroupTransfers() {
     if (this._transferWatchStop) { this._transferWatchStop(); this._transferWatchStop = null; }
     this.transferRequests = [];
@@ -2428,6 +2435,8 @@ const CloudSync = {
   init() {
     this._authGeneration = 0;
     this._migrationReady = Promise.resolve();
+    this._authInitialized = false;
+    this._authInitializedPromise = new Promise(resolve => { this._authInitializedResolve = resolve; });
     this._engine = this._createEngine();
     if (typeof BroadcastChannel !== 'undefined') {
       this._channel = new BroadcastChannel('school-dashboard-firebase');
@@ -2445,11 +2454,19 @@ const CloudSync = {
       this._firebase = window.__FIREBASE_ADAPTER__ || (() => {
         if (!window.firebase || !window.FIREBASE_CONFIG) throw new Error('טעינת Firebase נכשלה');
         const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(window.FIREBASE_CONFIG);
-        return { auth: app.auth(), db: app.firestore(), createGoogleProvider: () => new firebase.auth.GoogleAuthProvider(),
+        const auth = app.auth();
+        if (firebase.auth?.Auth?.Persistence?.LOCAL && typeof auth.setPersistence === 'function') {
+          auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
+        }
+        return { auth, db: app.firestore(), createGoogleProvider: () => new firebase.auth.GoogleAuthProvider(),
           serverTimestamp: () => firebase.firestore.FieldValue.serverTimestamp() };
       })();
       this._transport = new FirebaseTransport(this._firebase);
       this._firebase.auth.onAuthStateChanged(user => {
+        if (!this._authInitialized) {
+          this._authInitialized = true;
+          this._authInitializedResolve?.(user || null);
+        }
         this._acceptFirebaseUser(user).catch(error => console.error('Firebase auth state', error));
         if (!user && ((typeof GroupTransfers !== 'undefined' && GroupTransfers.mobile()) ||
             (typeof HomeroomMobile !== 'undefined' && HomeroomMobile.mobile())))

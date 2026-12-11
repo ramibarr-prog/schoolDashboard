@@ -1,0 +1,175 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const root = path.resolve(__dirname, '..');
+const workerMod = require(path.join(root, 'js', 'mashovExtensionWorker.js'));
+
+test('manifest.json and extension package files are complete and exist on disk', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+  assert.ok(manifest.permissions.includes('storage'), 'manifest must include storage permission');
+  assert.ok(manifest.permissions.includes('alarms'), 'manifest must include alarms permission');
+  assert.ok(manifest.permissions.includes('scripting'), 'manifest must include scripting permission');
+  assert.ok(manifest.permissions.includes('tabs'), 'manifest must include tabs permission');
+  assert.equal(manifest.background.service_worker, 'js/mashovExtensionWorker.js');
+  assert.ok(fs.existsSync(path.join(root, manifest.background.service_worker)), 'worker file must exist');
+  const mashovScript = manifest.content_scripts.find(cs => cs.matches.includes('https://web.mashov.info/*'));
+  assert.ok(mashovScript && mashovScript.js.includes('js/mashovPromptContent.js'), 'Mashov prompt content script must be registered');
+  for (const cs of manifest.content_scripts) {
+    for (const file of cs.js) {
+      assert.ok(fs.existsSync(path.join(root, file)), `content script ${file} must exist on disk`);
+    }
+  }
+  assert.ok(fs.existsSync(path.join(root, 'js', 'mashovConnector.js')), 'mashovConnector.js must exist');
+});
+
+test('localDateKey formats local YYYY-MM-DD without UTC shift', () => {
+  const d = new Date(2026, 11, 11, 0, 15, 0); // Dec 11 00:15 local time
+  assert.equal(workerMod.localDateKey(d.getTime()), '2026-12-11');
+});
+
+test('shouldShowMashovPrompt enforces lastDoneDate, snoozeUntil, and 5-minute isRunning TTL', () => {
+  const now = new Date(2026, 11, 11, 10, 0, 0).getTime();
+  const today = workerMod.localDateKey(now);
+  assert.equal(workerMod.shouldShowMashovPrompt({}, now), true);
+  assert.equal(workerMod.shouldShowMashovPrompt({ lastDoneDate: today }, now), false);
+  assert.equal(workerMod.shouldShowMashovPrompt({ lastDoneDate: '2026-12-10' }, now), true);
+  assert.equal(workerMod.shouldShowMashovPrompt({ snoozeUntil: now + 60000 }, now), false);
+  assert.equal(workerMod.shouldShowMashovPrompt({ snoozeUntil: now }, now), true);
+  assert.equal(workerMod.shouldShowMashovPrompt({ isRunning: { active: true, startedAt: now - 60000 } }, now), false);
+  assert.equal(workerMod.shouldShowMashovPrompt({ isRunning: { active: true, startedAt: now - workerMod.RUNNING_TTL_MS } }, now), true);
+});
+
+test('Worker cancels handshake timeout on AUTH_REQUIRED, focuses dashboard, and finishes on IMPORT_DONE', async () => {
+  const source = fs.readFileSync(path.join(root, 'js', 'mashovExtensionWorker.js'), 'utf8');
+  const storage = {};
+  const alarms = new Map();
+  const alarmListeners = [];
+  const msgListeners = [];
+  const connectListeners = [];
+  const sentTabMessages = [];
+  const removedTabs = [];
+  const focusedTabs = [];
+  let createdTab = null;
+
+  const chromeMock = {
+    storage: {
+      local: {
+        get: (keys, cb) => cb(Object.fromEntries(keys.map(k => [k, storage[k]]))),
+        set: (patch, cb) => { Object.assign(storage, patch); if (cb) cb(); }
+      }
+    },
+    alarms: {
+      create: async (name, info) => { alarms.set(name, info); },
+      clear: async name => alarms.delete(name),
+      onAlarm: { addListener: fn => alarmListeners.push(fn) }
+    },
+    runtime: {
+      onInstalled: { addListener: () => {} },
+      onStartup: { addListener: () => {} },
+      onMessage: { addListener: fn => msgListeners.push(fn) },
+      onConnect: { addListener: fn => connectListeners.push(fn) }
+    },
+    scripting: {
+      executeScript: async () => []
+    },
+    tabs: {
+      query: async ({ url }) => {
+        if (url.includes('web.mashov.info')) return [{ id: 10, windowId: 1, url: 'https://web.mashov.info/students' }];
+        return [];
+      },
+      create: async opts => {
+        createdTab = { id: 20, windowId: 1, url: opts.url, active: opts.active };
+        return createdTab;
+      },
+      update: async (id, opts) => { focusedTabs.push({ id, opts }); return { id }; },
+      remove: async id => { removedTabs.push(id); },
+      sendMessage: async (id, msg) => { sentTabMessages.push({ id, msg }); }
+    },
+    windows: {
+      update: async () => {}
+    }
+  };
+
+  const ctx = {
+    chrome: chromeMock,
+    console,
+    URL,
+    Date,
+    Promise,
+    Set,
+    Map,
+    Number,
+    String,
+    Object,
+    Array,
+    Error,
+    setTimeout,
+    clearTimeout
+  };
+  vm.createContext(ctx);
+  vm.runInContext(source, ctx);
+
+  // 1. User clicks Accept on Mashov card
+  const acceptRes = await new Promise(resolve => {
+    msgListeners[0](
+      { type: 'SD_PROMPT_ACCEPT' },
+      { tab: { id: 10, windowId: 1, url: 'https://web.mashov.info/students' } },
+      resolve
+    );
+  });
+  assert.equal(acceptRes.ok, true);
+  assert.equal(storage.isRunning.active, true);
+
+  // 2. Mashov bridge connects & sends files-end
+  const mashovPortMsgListeners = [];
+  const mashovPort = {
+    name: 'sd-mashov',
+    sender: { tab: { id: 10, windowId: 1, url: 'https://web.mashov.info/students' }, frameId: 0, url: 'https://web.mashov.info/students' },
+    onMessage: { addListener: fn => mashovPortMsgListeners.push(fn) },
+    onDisconnect: { addListener: () => {} },
+    postMessage: () => {},
+    disconnect: () => {}
+  };
+  connectListeners.forEach(fn => fn(mashovPort));
+  mashovPortMsgListeners.forEach(fn => fn({ type: 'files-end' }));
+  await new Promise(r => setTimeout(r, 20));
+
+  assert.ok(createdTab && createdTab.active === false && createdTab.url.includes('autoSync=1'),
+    'Must open background dashboard tab with ?autoSync=1');
+  assert.ok(alarms.has(workerMod.HANDSHAKE_ALARM), 'Must arm 45s handshake timeout alarm');
+
+  // 3. Dashboard auto-sync port connects & sends AUTH_REQUIRED
+  const dashPortMsgListeners = [];
+  const dashPort = {
+    name: 'sd-auto-sync',
+    sender: { tab: { id: 20, windowId: 1, url: createdTab.url }, frameId: 0, url: createdTab.url },
+    onMessage: { addListener: fn => dashPortMsgListeners.push(fn) },
+    onDisconnect: { addListener: () => {} },
+    postMessage: () => {},
+    disconnect: () => {}
+  };
+  connectListeners.forEach(fn => fn(dashPort));
+  dashPortMsgListeners.forEach(fn => fn({ type: 'AUTH_REQUIRED' }));
+  await new Promise(r => setTimeout(r, 20));
+
+  assert.equal(alarms.has(workerMod.HANDSHAKE_ALARM), false, 'AUTH_REQUIRED must immediately cancel handshake timeout alarm');
+  assert.equal(removedTabs.length, 0, 'Dashboard tab must NOT be closed on AUTH_REQUIRED');
+  assert.ok(focusedTabs.some(f => f.id === 20 && f.opts.active === true), 'Dashboard tab must be brought to front on AUTH_REQUIRED');
+  assert.ok(sentTabMessages.some(m => m.id === 10 && m.msg.type === 'SD_OVERLAY_AUTH_REQUIRED'),
+    'Mashov overlay must release with auth notice');
+
+  // 4. User finishes signing in, dashboard sends IMPORT_DONE
+  dashPortMsgListeners.forEach(fn => fn({ type: 'IMPORT_DONE' }));
+  await new Promise(r => setTimeout(r, 20));
+
+  assert.ok(removedTabs.includes(20), 'Extension-opened dashboard tab must close after IMPORT_DONE');
+  assert.equal(storage.isRunning.active, false, 'isRunning must unlock after IMPORT_DONE');
+  assert.equal(storage.lastDoneDate, workerMod.localDateKey(), 'lastDoneDate must update to today after IMPORT_DONE');
+  assert.ok(sentTabMessages.some(m => m.id === 10 && m.msg.type === 'SD_OVERLAY_DONE'),
+    'Mashov tab must receive SD_OVERLAY_DONE');
+});

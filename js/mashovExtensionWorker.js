@@ -1,115 +1,405 @@
 'use strict';
 
-let active = null;
+const RUNNING_TTL_MS = 5 * 60 * 1000;
+const SNOOZE_MS = 60 * 60 * 1000;
+const HANDSHAKE_TIMEOUT_MS = 45 * 1000;
+const SNOOZE_ALARM = 'sd-mashov-snooze';
+const HANDSHAKE_ALARM = 'sd-mashov-handshake-timeout';
+const STORAGE_KEYS = ['lastDoneDate', 'snoozeUntil', 'isRunning'];
 const dashboardUrl = /^https:\/\/ramibarr-prog\.github\.io\/schoolDashboard\/(?:index\.html)?(?:[?#]|$)/;
 
-function withTimeout(promise, message) {
-  let timer;
-  return Promise.race([
-    promise,
-    new Promise((resolve, reject) => { timer = setTimeout(() => reject(new Error(message)), 10000); })
-  ]).finally(() => clearTimeout(timer));
+function localDateKey(ts = Date.now()) {
+  const d = new Date(ts);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
-async function focusDashboard(run) {
-  try {
-    await chrome.tabs.update(run.dashboardTab.id, { active: true });
-    await chrome.windows.update(run.dashboardTab.windowId, { focused: true });
-  } catch (error) {
-    console.error('Mashov dashboard focus', error);
-  }
+function isRunningActive(isRunning, now = Date.now()) {
+  if (!isRunning || !isRunning.active) return false;
+  const startedAt = Number(isRunning.startedAt);
+  if (!Number.isFinite(startedAt)) return false;
+  const elapsed = now - startedAt;
+  return elapsed < RUNNING_TTL_MS && elapsed >= -60000;
 }
 
-function finish(run, error) {
-  if (active !== run) return;
-  active = null;
-  clearTimeout(run.connectTimer);
-  clearTimeout(run.transferTimer);
-  if (error && run.mashov) {
-    try { run.mashov.postMessage({ type: 'cancel' }); } catch (e) { console.error('Mashov cancellation', e); }
-  }
-  if (run.mashov) {
-    try { run.mashov.disconnect(); } catch (e) { console.error('Mashov bridge disconnect', e); }
-  }
-  try {
-    run.dashboard.postMessage(error ? { type: 'error', message: error } : { type: 'done' });
-  } catch (e) { console.error('Mashov dashboard disconnected', e); }
-  focusDashboard(run);
+function shouldShowMashovPrompt(state = {}, now = Date.now()) {
+  if (!state) return true;
+  if (state.lastDoneDate === localDateKey(now)) return false;
+  if (now < (Number(state.snoozeUntil) || 0)) return false;
+  if (isRunningActive(state.isRunning, now)) return false;
+  return true;
 }
 
-async function start(run) {
-  try {
-    const tabs = await withTimeout(chrome.tabs.query({ url: 'https://web.mashov.info/*' }), 'איתור לשונית משו״ב נכשל: פג הזמן.');
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    RUNNING_TTL_MS,
+    SNOOZE_MS,
+    HANDSHAKE_TIMEOUT_MS,
+    SNOOZE_ALARM,
+    HANDSHAKE_ALARM,
+    localDateKey,
+    isRunningActive,
+    shouldShowMashovPrompt
+  };
+}
+
+if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect) {
+  let active = null;
+
+  function getSyncState() {
+    if (!chrome.storage || !chrome.storage.local) return Promise.resolve({});
+    return new Promise(resolve => {
+      chrome.storage.local.get(STORAGE_KEYS, data => resolve(data || {}));
+    });
+  }
+
+  function setSyncState(patch) {
+    if (!chrome.storage || !chrome.storage.local) return Promise.resolve();
+    return new Promise(resolve => {
+      chrome.storage.local.set(patch, () => resolve());
+    });
+  }
+
+  function withTimeout(promise, message) {
+    let timer;
+    return Promise.race([
+      promise,
+      new Promise((resolve, reject) => { timer = setTimeout(() => reject(new Error(message)), 10000); })
+    ]).finally(() => clearTimeout(timer));
+  }
+
+  function sendTabMessage(tabId, message) {
+    if (!tabId) return Promise.resolve();
+    return chrome.tabs.sendMessage(tabId, message).catch(() => {});
+  }
+
+  async function broadcastMashov(message) {
+    try {
+      const tabs = await chrome.tabs.query({ url: 'https://web.mashov.info/*' });
+      await Promise.all(tabs.map(t => sendTabMessage(t.id, message)));
+    } catch (e) {}
+  }
+
+  async function focusTab(tab) {
+    if (!tab || !tab.id) return;
+    try {
+      await chrome.tabs.update(tab.id, { active: true });
+      if (tab.windowId) await chrome.windows.update(tab.windowId, { focused: true });
+    } catch (error) {
+      console.error('Mashov tab focus', error);
+    }
+  }
+
+  async function unlockRunning(extra = {}) {
+    await setSyncState(Object.assign({ isRunning: { active: false, startedAt: 0 } }, extra));
+  }
+
+  function finishDashboardRun(run, error) {
     if (active !== run) return;
-    if (tabs.length !== 1)
-      throw new Error(tabs.length ? 'יש להשאיר לשונית משו״ב אחת פתוחה בלבד.' : 'יש לפתוח את משו״ב ולהתחבר לפני הסנכרון.');
-    run.mashovTab = tabs[0];
+    active = null;
+    clearTimeout(run.connectTimer);
+    clearTimeout(run.transferTimer);
+    if (error && run.mashov) {
+      try { run.mashov.postMessage({ type: 'cancel' }); } catch (e) { console.error('Mashov cancellation', e); }
+    }
+    if (run.mashov) {
+      try { run.mashov.disconnect(); } catch (e) { console.error('Mashov bridge disconnect', e); }
+    }
+    try {
+      run.dashboard.postMessage(error ? { type: 'error', message: error } : { type: 'done' });
+    } catch (e) { console.error('Mashov dashboard disconnected', e); }
+    unlockRunning(error ? {} : { lastDoneDate: localDateKey() });
+    focusTab(run.dashboardTab);
+  }
+
+  async function finishPromptRun(run, status, errorMsg) {
+    if (active !== run) return;
+    active = null;
+    clearTimeout(run.connectTimer);
+    await chrome.alarms?.clear(HANDSHAKE_ALARM)?.catch(() => {});
+    if (status !== 'done' && run.mashov) {
+      try { run.mashov.postMessage({ type: 'cancel' }); } catch (e) {}
+    }
+    if (run.mashov) {
+      try { run.mashov.disconnect(); } catch (e) {}
+    }
+    if (run.dashboard) {
+      try { run.dashboard.disconnect(); } catch (e) {}
+    }
+    await unlockRunning({ lastDoneDate: localDateKey() });
+    if (run.openedByExtension && run.dashboardTab && run.dashboardTab.id) {
+      await chrome.tabs.remove(run.dashboardTab.id).catch(() => {});
+      await focusTab(run.mashovTab);
+    }
+    if (run.mashovTab && run.mashovTab.id) {
+      const msgType = status === 'done' ? 'SD_OVERLAY_DONE' : 'SD_OVERLAY_ERROR';
+      await sendTabMessage(run.mashovTab.id, { type: msgType, message: errorMsg || '' });
+    }
+  }
+
+  async function startMashovScrape(run, tab) {
+    run.mashovTab = tab;
     const connected = new Promise((resolve, reject) => {
       run.connected = resolve;
       run.connectTimer = setTimeout(() => reject(new Error('החיבור ללשונית משו״ב לא נוצר.')), 4000);
     });
     await withTimeout(Promise.all([
-      chrome.scripting.executeScript({ target: { tabId: tabs[0].id }, files: ['js/mashovExtensionBridge.js'] }),
+      chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['js/mashovExtensionBridge.js'] }),
       connected
     ]), 'הפעלת החיבור למשוב נכשלה: פג הזמן.');
     clearTimeout(run.connectTimer);
     if (active !== run) return;
-    await withTimeout(chrome.tabs.update(tabs[0].id, { active: true }), 'המעבר ללשונית משו״ב נכשל: פג הזמן.');
+    await withTimeout(chrome.tabs.update(tab.id, { active: true }), 'המעבר ללשונית משו״ב נכשל: פג הזמן.');
     if (active !== run) return;
-    await withTimeout(chrome.windows.update(tabs[0].windowId, { focused: true }), 'המעבר לחלון משו״ב נכשל: פג הזמן.');
+    await withTimeout(chrome.windows.update(tab.windowId, { focused: true }), 'המעבר לחלון משו״ב נכשל: פג הזמן.');
     if (active !== run) return;
-    await withTimeout(chrome.scripting.executeScript({ target: { tabId: tabs[0].id }, world: 'MAIN', files: ['js/mashovConnector.js'] }),
+    await withTimeout(chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', files: ['js/mashovConnector.js'] }),
       'הפעלת הסנכרון במשו״ב נכשלה: פג הזמן.');
-  } catch (error) {
-    console.error('Mashov sync start', error);
-    finish(run, error.message || 'לא ניתן להתחיל את הסנכרון.');
   }
-}
 
-chrome.runtime.onConnect.addListener(port => {
-  const sender = port.sender;
-  if (!sender || !sender.tab || sender.frameId !== 0 || !sender.url) { port.disconnect(); return; }
-  if (port.name === 'sd-dashboard' && dashboardUrl.test(sender.url)) {
-    let run = null;
-    port.onMessage.addListener(message => {
-      if (!message) return;
-      if (message.type === 'start') {
-        if (active || run) {
-          port.postMessage({ type: 'error', message: 'סנכרון אחר כבר פועל. המתינו לסיומו.' });
+  async function startDashboardRun(run) {
+    try {
+      const tabs = await withTimeout(chrome.tabs.query({ url: 'https://web.mashov.info/*' }), 'איתור לשונית משו״ב נכשל: פג הזמן.');
+      if (active !== run) return;
+      if (tabs.length !== 1)
+        throw new Error(tabs.length ? 'יש להשאיר לשונית משו״ב אחת פתוחה בלבד.' : 'יש לפתוח את משו״ב ולהתחבר לפני הסנכרון.');
+      await startMashovScrape(run, tabs[0]);
+    } catch (error) {
+      console.error('Mashov sync start', error);
+      finishDashboardRun(run, error.message || 'לא ניתן להתחיל את הסנכרון.');
+    }
+  }
+
+  async function deliverPromptFiles(run) {
+    if (active !== run) return;
+    try {
+      if (run.mashov) {
+        try { run.mashov.disconnect(); } catch (e) {}
+        run.mashov = null;
+      }
+      const tabs = await chrome.tabs.query({ url: 'https://ramibarr-prog.github.io/schoolDashboard/*' });
+      const existing = tabs.find(t => t.url && dashboardUrl.test(t.url));
+      if (existing) {
+        run.dashboardTab = existing;
+        run.openedByExtension = false;
+      } else {
+        run.dashboardTab = await chrome.tabs.create({
+          url: 'https://ramibarr-prog.github.io/schoolDashboard/?autoSync=1',
+          active: false
+        });
+        run.openedByExtension = true;
+      }
+      run.waitingHandshake = true;
+      await chrome.alarms.create(HANDSHAKE_ALARM, { when: Date.now() + HANDSHAKE_TIMEOUT_MS });
+      await sendTabMessage(run.dashboardTab.id, { type: 'SD_AUTO_SYNC_PING' });
+    } catch (error) {
+      console.error('Mashov dashboard delivery', error);
+      await finishPromptRun(run, 'error', error.message);
+    }
+  }
+
+  chrome.runtime.onInstalled?.addListener(() => {
+    unlockRunning();
+  });
+
+  chrome.runtime.onStartup?.addListener(() => {
+    unlockRunning();
+  });
+
+  chrome.alarms?.onAlarm?.addListener(alarm => {
+    if (!alarm) return;
+    if (alarm.name === SNOOZE_ALARM) {
+      broadcastMashov({ type: 'SD_PROMPT_CHECK' });
+    } else if (alarm.name === HANDSHAKE_ALARM) {
+      if (active && active.mode === 'prompt' && active.waitingHandshake) {
+        finishPromptRun(active, 'error', 'פג הזמן להשלמת הקליטה בדשבורד.');
+      }
+    }
+  });
+
+  chrome.runtime.onMessage?.addListener((message, sender, sendResponse) => {
+    if (!message || !message.type) return;
+    const isMashovSender = sender && sender.tab && sender.tab.url && new URL(sender.tab.url).origin === 'https://web.mashov.info';
+    if (!isMashovSender) return;
+
+    if (message.type === 'SD_PROMPT_SHOULD_SHOW') {
+      getSyncState().then(state => {
+        sendResponse({ show: !active && shouldShowMashovPrompt(state, Date.now()) });
+      });
+      return true;
+    }
+
+    if (message.type === 'SD_PROMPT_SNOOZE') {
+      const snoozeUntil = Date.now() + SNOOZE_MS;
+      setSyncState({ snoozeUntil }).then(() => {
+        chrome.alarms.create(SNOOZE_ALARM, { delayInMinutes: 60 });
+        sendResponse({ ok: true, snoozeUntil });
+      });
+      return true;
+    }
+
+    if (message.type === 'SD_PROMPT_DISMISS_TODAY') {
+      setSyncState({ lastDoneDate: localDateKey() }).then(() => {
+        chrome.alarms.clear(SNOOZE_ALARM).catch(() => {});
+        sendResponse({ ok: true });
+      });
+      return true;
+    }
+
+    if (message.type === 'SD_PROMPT_CANCEL') {
+      if (active && active.mode === 'prompt') {
+        finishPromptRun(active, 'cancelled', 'התהליך נעצר ידנית');
+      } else {
+        setSyncState({ lastDoneDate: localDateKey(), isRunning: { active: false, startedAt: 0 } });
+      }
+      sendResponse({ ok: true });
+      return true;
+    }
+
+    if (message.type === 'SD_PROMPT_ACCEPT') {
+      (async () => {
+        const state = await getSyncState();
+        if (active || isRunningActive(state.isRunning, Date.now())) {
+          sendResponse({ ok: false, reason: 'busy' });
           return;
         }
-        run = { dashboard: port, dashboardTab: sender.tab, mashov: null };
+        await setSyncState({ isRunning: { active: true, startedAt: Date.now() } });
+        await chrome.alarms.clear(SNOOZE_ALARM).catch(() => {});
+        const run = {
+          mode: 'prompt',
+          mashovTab: sender.tab,
+          mashov: null,
+          dashboardTab: null,
+          dashboard: null,
+          openedByExtension: false,
+          bufferedMessages: [],
+          waitingHandshake: false,
+          authPending: false
+        };
         active = run;
-        start(run);
-      } else if (active === run && run) {
-        if (message.type === 'cancel') finish(run, message.message || 'הסנכרון בוטל.');
-        else if (message.type === 'received') finish(run, message.ok ? null : (message.message || 'קליטת הקבצים נכשלה.'));
+        sendResponse({ ok: true });
+        try {
+          await startMashovScrape(run, sender.tab);
+        } catch (error) {
+          console.error('Mashov prompt sync start', error);
+          await finishPromptRun(run, 'error', error.message);
+        }
+      })();
+      return true;
+    }
+  });
+
+  chrome.runtime.onConnect.addListener(port => {
+    const sender = port.sender;
+    if (!sender || !sender.tab || sender.frameId !== 0 || !sender.url) { port.disconnect(); return; }
+
+    if (port.name === 'sd-dashboard' && dashboardUrl.test(sender.url)) {
+      let run = null;
+      port.onMessage.addListener(async message => {
+        if (!message) return;
+        if (message.type === 'start') {
+          const state = await getSyncState();
+          if (active || run || isRunningActive(state.isRunning, Date.now())) {
+            port.postMessage({ type: 'error', message: 'סנכרון אחר כבר פועל. המתינו לסיומו.' });
+            return;
+          }
+          await setSyncState({ isRunning: { active: true, startedAt: Date.now() } });
+          await broadcastMashov({ type: 'SD_PROMPT_HIDE' });
+          run = { mode: 'dashboard', dashboard: port, dashboardTab: sender.tab, mashov: null };
+          active = run;
+          startDashboardRun(run);
+        } else if (active === run && run) {
+          if (message.type === 'cancel') finishDashboardRun(run, message.message || 'הסנכרון בוטל.');
+          else if (message.type === 'received') finishDashboardRun(run, message.ok ? null : (message.message || 'קליטת הקבצים נכשלה.'));
+        }
+      });
+      port.onDisconnect.addListener(() => {
+        if (active === run && run) finishDashboardRun(run, 'החיבור ללוח הבקרה נותק.');
+      });
+      return;
+    }
+
+    if (port.name === 'sd-auto-sync' && dashboardUrl.test(sender.url) &&
+        active && active.mode === 'prompt' && active.dashboardTab && sender.tab.id === active.dashboardTab.id && !active.dashboard) {
+      const run = active;
+      run.dashboard = port;
+      try {
+        for (const msg of run.bufferedMessages) {
+          port.postMessage(msg);
+        }
+      } catch (error) {
+        finishPromptRun(run, 'error', 'העברת הנתונים ללוח הבקרה נכשלה.');
+        return;
       }
-    });
-    port.onDisconnect.addListener(() => {
-      if (active === run && run) finish(run, 'החיבור ללוח הבקרה נותק.');
-    });
-    return;
-  }
-  if (port.name === 'sd-mashov' && new URL(sender.url).origin === 'https://web.mashov.info' &&
-      active && active.mashovTab && sender.tab.id === active.mashovTab.id && !active.mashov) {
-    const run = active;
-    run.mashov = port;
-    run.connected();
-    port.onMessage.addListener(message => {
-      if (active !== run || !message) return;
-      if (message.type === 'error') { finish(run, message.message || 'הסנכרון במשו״ב נכשל.'); return; }
-      if (!['progress', 'file-start', 'file-chunk', 'files-end'].includes(message.type)) return;
-      try { run.dashboard.postMessage(message); }
-      catch (error) { finish(run, 'החיבור ללוח הבקרה נותק.'); return; }
-      if (message.type === 'files-end') {
-        run.transferTimer = setTimeout(() => finish(run, 'לוח הבקרה לא אישר את קבלת הקבצים.'), 30000);
-      }
-    });
-    port.onDisconnect.addListener(() => {
-      if (active === run) finish(run, 'החיבור ללשונית משו״ב נותק. ודאו שהלשונית פתוחה ונסו שוב.');
-    });
-    return;
-  }
-  port.disconnect();
-});
+      port.onMessage.addListener(message => {
+        if (active !== run || !message) return;
+        if (message.type === 'IMPORT_DONE') {
+          finishPromptRun(run, 'done');
+        } else if (message.type === 'IMPORT_FAILED') {
+          finishPromptRun(run, 'error', message.message || 'קליטת הקבצים נכשלה.');
+        } else if (message.type === 'AUTH_REQUIRED') {
+          chrome.alarms.clear(HANDSHAKE_ALARM).catch(() => {});
+          run.waitingHandshake = false;
+          run.authPending = true;
+          focusTab(run.dashboardTab);
+          if (run.mashovTab && run.mashovTab.id) {
+            sendTabMessage(run.mashovTab.id, { type: 'SD_OVERLAY_AUTH_REQUIRED' });
+          }
+        }
+      });
+      port.onDisconnect.addListener(() => {
+        if (active === run) {
+          finishPromptRun(run, 'error', 'לשונית לוח הבקרה נסגרה לפני סיום הסנכרון.');
+        }
+      });
+      return;
+    }
+
+    if (port.name === 'sd-mashov' && new URL(sender.url).origin === 'https://web.mashov.info' &&
+        active && active.mashovTab && sender.tab.id === active.mashovTab.id && !active.mashov) {
+      const run = active;
+      run.mashov = port;
+      run.connected();
+      port.onMessage.addListener(message => {
+        if (active !== run || !message) return;
+        if (message.type === 'error') {
+          if (run.mode === 'prompt') finishPromptRun(run, 'error', message.message || 'הסנכרון במשו״ב נכשל.');
+          else finishDashboardRun(run, message.message || 'הסנכרון במשו״ב נכשל.');
+          return;
+        }
+        if (!['progress', 'file-start', 'file-chunk', 'files-end'].includes(message.type)) return;
+
+        if (run.mode === 'prompt') {
+          if (message.type === 'progress') {
+            sendTabMessage(run.mashovTab.id, { type: 'SD_OVERLAY_PROGRESS', message: message.message || '' });
+            return;
+          }
+          run.bufferedMessages.push(message);
+          if (message.type === 'files-end') {
+            sendTabMessage(run.mashovTab.id, { type: 'SD_OVERLAY_PROGRESS', message: 'שומר נתונים לצוות בלוח הבקרה...' });
+            deliverPromptFiles(run);
+          }
+          return;
+        }
+
+        try { run.dashboard.postMessage(message); }
+        catch (error) { finishDashboardRun(run, 'החיבור ללוח הבקרה נותק.'); return; }
+        if (message.type === 'files-end') {
+          run.transferTimer = setTimeout(() => finishDashboardRun(run, 'לוח הבקרה לא אישר את קבלת הקבצים.'), 30000);
+        }
+      });
+      port.onDisconnect.addListener(() => {
+        if (active === run) {
+          if (run.mode === 'prompt' && run.waitingHandshake) return;
+          if (run.mode === 'prompt') finishPromptRun(run, 'error', 'החיבור ללשונית משו״ב נותק.');
+          else finishDashboardRun(run, 'החיבור ללשונית משו״ב נותק. ודאו שהלשונית פתוחה ונסו שוב.');
+        }
+      });
+      return;
+    }
+
+    port.disconnect();
+  });
+}

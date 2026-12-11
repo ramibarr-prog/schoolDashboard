@@ -2,11 +2,12 @@
   'use strict';
 
   // Bump this and manifest.json only when extension files change, independently of asset ?v= cache versions.
-  const REQUIRED_EXTENSION_VERSION = '1.1.0';
+  const REQUIRED_EXTENSION_VERSION = '1.2.0';
   const mashovOrigin = 'https://web.mashov.info';
   const maxFileBytes = 50 * 1024 * 1024;
   let app = null, pending = null, pendingSource = '', received = false, starting = false, startTimer, requestId;
   let probeId, reloadRequired = false, extensionDetected = false;
+  let pendingExtensionImport = null, pendingExtensionRequestId = '', autoSyncBusy = false;
 
   function needsExtensionUpdate(version) {
     if (typeof version !== 'string' || !/^\d+\.\d+\.\d+(?:\.\d+)?$/.test(version)) return true;
@@ -117,7 +118,87 @@
     maybeLoadPending();
   }
 
+  function showAutoSyncAuthBanner(show) {
+    const el = document.getElementById('mashovAutoSyncAuthBanner');
+    if (!el) return;
+    el.hidden = !show;
+    if (!show) { el.innerHTML = ''; return; }
+    el.innerHTML = '<span class="mashov-reminder-text">נדרשת לחיצה חד־פעמית על התחברות לגוגל כדי להשלים את העברת הנתונים לצוות</span>' +
+      '<button type="button" class="mashov-reminder-action" data-act="autoSyncSignIn">התחברות לגוגל</button>';
+    const btn = el.querySelector('[data-act="autoSyncSignIn"]');
+    if (btn) btn.addEventListener('click', () => {
+      if (typeof CloudSync !== 'undefined' && typeof CloudSync.signInGoogle === 'function') {
+        CloudSync.signInGoogle().catch(err => {
+          console.error('Auto-sync sign-in', err);
+          if (app) app.toast('ההתחברות נכשלה: ' + (err.message || ''), 'error');
+        });
+      }
+    });
+  }
+
+  function postAutoSyncResult(status, reqId, message = '') {
+    if (!reqId) return;
+    window.postMessage({ type: 'SD_AUTO_SYNC_RESULT', status, requestId: reqId, message }, location.origin);
+  }
+
+  async function completeAutoSyncImport(files, reqId) {
+    if (autoSyncBusy || !app || !files) return;
+    autoSyncBusy = true;
+    try {
+      showAutoSyncAuthBanner(false);
+      await app.handleFiles('batch', files, { replaceBatch: true, autoStart: true });
+      if (app._lastBatchSucceeded) {
+        postAutoSyncResult('IMPORT_DONE', reqId);
+      } else {
+        postAutoSyncResult('IMPORT_FAILED', reqId, 'לא כל הקבצים נקלטו או סונכרנו בהצלחה.');
+      }
+    } catch (error) {
+      console.error('Auto-sync import failed', error);
+      postAutoSyncResult('IMPORT_FAILED', reqId, error.message || 'הייבוא נכשל');
+    } finally {
+      autoSyncBusy = false;
+    }
+  }
+
+  async function handleAutoSyncPayload(rawFiles, reqId) {
+    let files;
+    try {
+      files = makeFiles(rawFiles);
+    } catch (error) {
+      postAutoSyncResult('IMPORT_FAILED', reqId, error.message);
+      return;
+    }
+    try {
+      if (typeof Config !== 'undefined' && Config.ready) await Config.ready;
+      if (typeof CloudSync !== 'undefined' && typeof CloudSync.waitForAuthReady === 'function') {
+        await CloudSync.waitForAuthReady();
+      }
+      if (typeof CloudSync !== 'undefined' && CloudSync.identity() && !CloudSync._ready && app && typeof app.syncCloudAccess === 'function') {
+        await app.syncCloudAccess();
+      }
+      if (!app || !app.canEdit() || (typeof CloudSync !== 'undefined' && !CloudSync._ready)) {
+        pendingExtensionImport = files;
+        pendingExtensionRequestId = reqId;
+        showAutoSyncAuthBanner(true);
+        postAutoSyncResult('AUTH_REQUIRED', reqId);
+        return;
+      }
+      await completeAutoSyncImport(files, reqId);
+    } catch (error) {
+      console.error('Auto-sync handshake failed', error);
+      postAutoSyncResult('IMPORT_FAILED', reqId, error.message || 'שגיאה בקליטת הנתונים');
+    }
+  }
+
   function maybeLoadPending() {
+    if (pendingExtensionImport && app && app.canEdit() && typeof CloudSync !== 'undefined' && CloudSync._ready && !app.busy && !autoSyncBusy) {
+      const files = pendingExtensionImport;
+      const reqId = pendingExtensionRequestId;
+      pendingExtensionImport = null;
+      pendingExtensionRequestId = '';
+      completeAutoSyncImport(files, reqId);
+      return;
+    }
     if (pending && app && app.canEdit() && !app.busy &&
         (!app._batchItems || !app._batchItems.length || app._batchFinished))
       loadPending().catch(error => {
@@ -153,6 +234,11 @@
   }
 
   window.addEventListener('message', event => {
+    if (event.source === window && event.origin === location.origin && event.data &&
+        event.data.type === 'SD_SYNC_EXTENSION_PAYLOAD' && event.data.autoSync) {
+      handleAutoSyncPayload(event.data.files, event.data.requestId);
+      return;
+    }
     if (event.source === window && event.origin === location.origin && event.data &&
         ((probeId && event.data.requestId === probeId) || (starting && event.data.requestId === requestId))) {
       const data = event.data;
@@ -253,5 +339,5 @@
     showPending();
   }
 
-  window.ImportView = { init, expandFiles, hasExtension: () => extensionDetected, startSync };
+  window.ImportView = { init, expandFiles, hasExtension: () => extensionDetected, startSync, handleAutoSyncPayload };
 })();

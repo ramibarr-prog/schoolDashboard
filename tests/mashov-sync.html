@@ -7,12 +7,15 @@
 <button id="mashovSyncLoad" hidden></button>
 <button id="mashovCopyExtensions">העתק</button>
 <div id="mashovSyncStatus"></div>
+<div id="mashovAutoSyncAuthBanner" hidden></div>
 <div id="mashovExtensionUpdate" hidden><small id="mashovExtensionVersions"></small></div>
 <div id="mashovExtensionReload" hidden></div>
 <script>
 location.hash = 'mashov-sync';
 window.sentMessages = [];
-window.opener = { postMessage: (message, origin) => sentMessages.push({ message, origin }) };
+const fakeOpener = new MessageChannel().port1;
+fakeOpener.postMessage = (message, origin) => sentMessages.push({ message, origin });
+window.opener = fakeOpener;
 </script>
 <script src="../js/views/importView.js"></script>
 <script>
@@ -58,7 +61,7 @@ window.opener = { postMessage: (message, origin) => sentMessages.push({ message,
     assert(!document.getElementById('mashovExtensionUpdate').hidden &&
       document.getElementById('mashovExtensionVersions').textContent.includes('1.0.1'),
       'Initial probe must show update guidance for the installed old version');
-    probe('1.1.0');
+    probe('1.2.0');
     assert(document.getElementById('mashovExtensionUpdate').hidden,
       'Initial probe must hide update guidance for the matching version');
     const copy = document.getElementById('mashovCopyExtensions');
@@ -120,14 +123,14 @@ window.opener = { postMessage: (message, origin) => sentMessages.push({ message,
     let id = posted.at(-1).requestId;
     assert(posted.at(-1).type === 'SD_MASHOV_HELLO' && start.disabled, 'Must check updated extension before starting');
     const update = document.getElementById('mashovExtensionUpdate');
-    for (const version of ['1.0.9', undefined]) {
+    for (const version of ['1.1.0', undefined]) {
       local({ type: 'SD_MASHOV_HELLO_RESULT', requestId: id, protocol: 2, version });
       assert(!update.hidden && !start.disabled && posted.at(-1).type === 'SD_MASHOV_HELLO' && timers.size === 0,
         'Old or missing extension version must show update guidance and block sync');
       start.click();
       id = posted.at(-1).requestId;
     }
-    local({ type: 'SD_MASHOV_HELLO_RESULT', requestId: id, protocol: 2, version: '1.1.0' });
+    local({ type: 'SD_MASHOV_HELLO_RESULT', requestId: id, protocol: 2, version: '1.2.0' });
     assert(update.hidden, 'Matching extension must not show update guidance');
     assert(posted.at(-1).type === 'SD_MASHOV_START', 'Extension start not sent after handshake');
     assert([...timers.values()].some(timer => timer.delay === 60000), '60-second watchdog not armed');
@@ -145,7 +148,7 @@ window.opener = { postMessage: (message, origin) => sentMessages.push({ message,
       'Watchdog must cancel and allow a retry');
     start.click();
     id = posted.at(-1).requestId;
-    local({ type: 'SD_MASHOV_HELLO_RESULT', requestId: id, protocol: 2, version: '1.1.0' });
+    local({ type: 'SD_MASHOV_HELLO_RESULT', requestId: id, protocol: 2, version: '1.2.0' });
     imported = null;
     app._batchItems = [{}];
     app.confirmAction = () => false;
@@ -168,6 +171,41 @@ window.opener = { postMessage: (message, origin) => sentMessages.push({ message,
     assert(!document.getElementById('mashovExtensionReload').hidden && update.hidden &&
       status.textContent === '' && start.disabled && timers.size === 0,
       'Refreshed extension must show one reload notice, stop waiting and block further sync');
+
+    // Auto-sync AUTH_REQUIRED -> pendingExtensionImport -> login -> IMPORT_DONE flow
+    const autoPosted = [];
+    window.postMessage = message => autoPosted.push(message);
+    window.CloudSync = {
+      _ready: false,
+      identity: () => null,
+      waitForAuthReady: async () => {},
+      signInGoogle: async () => {}
+    };
+    let canEditFlag = false;
+    app.canEdit = () => canEditFlag;
+    app._lastBatchSucceeded = false;
+    app.handleFiles = async (_mode, files) => {
+      imported = files;
+      app._lastBatchSucceeded = true;
+    };
+    const autoReqId = 'auto-test-1';
+    await ImportView.handleAutoSyncPayload(entries, autoReqId);
+    const authBanner = document.getElementById('mashovAutoSyncAuthBanner');
+    assert(!authBanner.hidden && authBanner.textContent.includes('נדרשת לחיצה חד־פעמית על התחברות לגוגל'),
+      'Unauthenticated auto-sync must show one-click Google sign-in banner');
+    assert(autoPosted.some(m => m.type === 'SD_AUTO_SYNC_RESULT' && m.status === 'AUTH_REQUIRED' && m.requestId === autoReqId),
+      'Unauthenticated auto-sync must immediately emit AUTH_REQUIRED');
+    imported = null;
+    canEditFlag = true;
+    window.CloudSync._ready = true;
+    window.CloudSync.identity = () => ({ email: 'admin@example.test' });
+    window.dispatchEvent(new CustomEvent('sd:cloud-status'));
+    await new Promise(r => realSetTimeout(r, 20));
+    assert(authBanner.hidden && imported && imported.length === 7,
+      'Completing sign-in must auto-run pendingExtensionImport and hide banner');
+    assert(autoPosted.some(m => m.type === 'SD_AUTO_SYNC_RESULT' && m.status === 'IMPORT_DONE' && m.requestId === autoReqId),
+      'Successful pendingExtensionImport completion must emit IMPORT_DONE');
+
     window.postMessage = realPost; window.setTimeout = realSetTimeout; window.clearTimeout = realClearTimeout;
     output.textContent = 'PASS trusted transfer, delayed authorization, package validation, version gating, reload notice, progress, errors, watchdog and automatic receipt';
     document.title = 'PASS - Mashov sync tests';

@@ -1,13 +1,20 @@
 {
   "manifest_version": 3,
   "name": "מחבר משו״ב ללוח הבקרה הפדגוגי",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "מעביר ייצוא משו״ב ללוח הבקרה ללא הורדת קובצי Excel.",
-  "permissions": ["scripting", "tabs"],
+  "permissions": ["scripting", "tabs", "storage", "alarms"],
   "host_permissions": ["https://web.mashov.info/*", "https://ramibarr-prog.github.io/schoolDashboard/*"],
   "background": { "service_worker": "js/mashovExtensionWorker.js" },
-  "content_scripts": [{
-    "matches": ["https://ramibarr-prog.github.io/schoolDashboard/*"],
-    "js": ["js/mashovExtensionBridge.js"]
-  }]
+  "content_scripts": [
+    {
+      "matches": ["https://ramibarr-prog.github.io/schoolDashboard/*"],
+      "js": ["js/mashovExtensionBridge.js"]
+    },
+    {
+      "matches": ["https://web.mashov.info/*"],
+      "js": ["js/mashovPromptContent.js"],
+      "run_at": "document_idle"
+    }
+  ]
 }

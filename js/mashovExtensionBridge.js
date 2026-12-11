@@ -3,6 +3,10 @@
 if (location.origin === 'https://ramibarr-prog.github.io' &&
     /^\/schoolDashboard\/(?:index\.html)?$/.test(location.pathname)) {
   let session = null;
+  let autoSyncPort = null;
+  let autoSyncFiles = [];
+  let autoSyncRequestId = '';
+
   function reportFailure(error, requestId) {
     console.error('Mashov extension bridge', error);
     const invalidated = /Extension context invalidated/i.test(error.message || '');
@@ -33,9 +37,76 @@ if (location.origin === 'https://ramibarr-prog.github.io' &&
     try { port.disconnect(); }
     catch (error) { reportFailure(error, requestId); }
   }
+
+  function connectAutoSync() {
+    if (autoSyncPort) return;
+    let port;
+    try {
+      port = chrome.runtime.connect({ name: 'sd-auto-sync' });
+    } catch (error) {
+      console.error('Mashov auto-sync connect', error);
+      return;
+    }
+    autoSyncPort = port;
+    autoSyncFiles = [];
+    autoSyncRequestId = 'auto-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+    port.onMessage.addListener(message => {
+      if (autoSyncPort !== port || !message) return;
+      try {
+        if (message.type === 'file-start') {
+          if (message.index !== autoSyncFiles.length || message.index >= 7 ||
+              !Number.isInteger(message.size) || message.size < 1 || message.size > 50 * 1024 * 1024)
+            throw new Error('פרטי הקובץ שהתקבלו אינם תקינים.');
+          autoSyncFiles.push({ name: message.name, bytes: new Uint8Array(message.size), offset: 0 });
+        } else if (message.type === 'file-chunk') {
+          const file = autoSyncFiles[message.index], binary = atob(message.data);
+          if (!file || file.offset + binary.length > file.bytes.length) throw new Error('תוכן הקובץ שהתקבל אינו תקין.');
+          for (let i = 0; i < binary.length; i++) file.bytes[file.offset++] = binary.charCodeAt(i);
+        } else if (message.type === 'files-end') {
+          if (autoSyncFiles.length !== 7 || autoSyncFiles.some(file => file.offset !== file.bytes.length))
+            throw new Error('העברת הקבצים לא הושלמה.');
+          window.postMessage({
+            type: 'SD_SYNC_EXTENSION_PAYLOAD',
+            requestId: autoSyncRequestId,
+            autoSync: true,
+            files: autoSyncFiles.map(file => ({ name: file.name, buffer: file.bytes.buffer }))
+          }, location.origin);
+        }
+      } catch (error) {
+        console.error('Mashov auto-sync payload', error);
+        try { port.postMessage({ type: 'IMPORT_FAILED', message: error.message }); } catch (e) {}
+      }
+    });
+    port.onDisconnect.addListener(() => {
+      if (autoSyncPort === port) {
+        autoSyncPort = null;
+        autoSyncFiles = [];
+      }
+    });
+  }
+
+  if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
+    chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+      if (message && message.type === 'SD_AUTO_SYNC_PING') {
+        connectAutoSync();
+        sendResponse({ ok: true });
+      }
+    });
+  }
+  if (/[?&]autoSync=1(?:&|$)/.test(location.search || '')) {
+    connectAutoSync();
+  }
+
   window.addEventListener('message', event => {
     if (event.source !== window || event.origin !== location.origin || !event.data) return;
     const data = event.data;
+    if (data.type === 'SD_AUTO_SYNC_RESULT' && autoSyncPort && data.requestId === autoSyncRequestId) {
+      if (['IMPORT_DONE', 'AUTH_REQUIRED', 'IMPORT_FAILED'].includes(data.status)) {
+        try { autoSyncPort.postMessage({ type: data.status, message: data.message || '' }); }
+        catch (e) { console.error('Mashov auto-sync result', e); }
+      }
+      return;
+    }
     if (data.type === 'SD_MASHOV_HELLO') {
       try {
         window.postMessage({

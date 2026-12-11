@@ -902,6 +902,21 @@ const App = {
     this.renderMashovReminder(now);
   },
 
+  mashovWeekdayHoursSince(lastAt, now = Date.now()) {
+    if (!Number.isFinite(lastAt) || lastAt <= 0 || now <= lastAt) return 0;
+    let cursor = lastAt;
+    let weekdayMs = 0;
+    while (cursor < now) {
+      const d = new Date(cursor);
+      const nextMidnight = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+      const end = Math.min(now, nextMidnight);
+      const day = d.getDay();
+      if (day !== 5 && day !== 6) weekdayMs += (end - cursor);
+      cursor = nextMidnight;
+    }
+    return weekdayMs / 3600000;
+  },
+
   mashovReminderState(now = Date.now()) {
     if (!this.canEdit()) return { visible: false };
     if ((typeof HomeroomMobile !== 'undefined' && HomeroomMobile.mobile()) ||
@@ -909,11 +924,16 @@ const App = {
     if (this.state.tab === 'aiPrivacy') return { visible: false };
     if (typeof Store === 'undefined' || !Store.hasData()) return { visible: false };
     const today = this.localDateKey(now);
-    if (this._readReminderDismissedDate() === today) return { visible: false };
     const lastAt = typeof Config !== 'undefined' && typeof Config.getLastImportAt === 'function' ? Config.getLastImportAt() : 0;
     if (lastAt > 0 && this.localDateKey(lastAt) === today) return { visible: false };
+    const weekdayHours = lastAt > 0 ? this.mashovWeekdayHoursSince(lastAt, now) : 0;
+    const stale = weekdayHours >= 36;
+    if (!stale && this._readReminderDismissedDate() === today) return { visible: false };
     let label = 'טרם בוצע עדכון מהמשו״ב היום';
-    if (lastAt > 0) {
+    if (stale) {
+      const hoursLabel = weekdayHours >= 48 ? '48' : '36';
+      label = `עברו מעל ${hoursLabel} שעות (בימי חול) ללא סנכרון מוצלח מהמשו״ב`;
+    } else if (lastAt > 0) {
       const startDay = ts => { const d = new Date(ts); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
       const days = Math.round((startDay(now) - startDay(lastAt)) / 86400000);
       const d = new Date(lastAt);
@@ -923,6 +943,7 @@ const App = {
     const hasExtension = !!(typeof ImportView !== 'undefined' && ImportView.hasExtension && ImportView.hasExtension());
     return {
       visible: true,
+      stale,
       label,
       hasExtension,
       actionLabel: hasExtension ? 'עדכון מהמשו״ב' : 'לייבוא נתונים'
@@ -1080,14 +1101,13 @@ const App = {
     this.busy = true;
     this._batchRunning = true;
     this._reconciliationImport = null;
-    let begun = false, importedAny = false;
+    let begun = false, importedAny = false, imported = 0;
     try {
       await this.cloudService().beginBatch();
       begun = true;
       if (key === 'masterRoster') {
-        if (await this.importRoster(list[0], { ...opts, deferRefresh: true })) { this.lastFiles[key] = list[0]; importedAny = true; }
+        if (await this.importRoster(list[0], { ...opts, deferRefresh: true })) { this.lastFiles[key] = list[0]; imported = 1; importedAny = true; }
       } else if (DATASETS[key]) {
-        let imported = 0;
         for (const file of list) {
           try {
             if (await this.importDataset(key, file, opts)) { imported++; importedAny = true; this.lastFiles[key] = file; }
@@ -1103,11 +1123,12 @@ const App = {
       this.toast(err.message || 'שגיאה בקריאת הקובץ', 'error');
     } finally {
       if (begun) {
-        if (importedAny && typeof Config.setLastMashovImportAt === 'function') Config.setLastMashovImportAt(Date.now());
+        const allImported = importedAny && (!Array.isArray(files) || imported === files.length);
         this.finishImportReconciliation();
         try {
           const result = await this.cloudService().endBatch();
           if (result === 'deferred') this.toast('הנתונים נשמרו מקומית וממתינים לסנכרון הענן.', 'warn');
+          else if (allImported && typeof Config.setLastMashovImportAt === 'function') Config.setLastMashovImportAt(Date.now());
         } catch (error) {
           console.error('import sync', error);
           this.toast(`הנתונים נשמרו מקומית; הסנכרון לענן נכשל: ${error.message}`, 'error');
@@ -1271,6 +1292,7 @@ const App = {
     this._batchRunning = true;
     this._reconciliationImport = null;
     this._batchFinished = false;
+    this._lastBatchSucceeded = false;
     items.filter(item => !BATCH_KEYS[item.type]).forEach(item => { item.status = 'דולג'; });
     this.renderBatchSummary();
     let begun = false, importedAny = false;
@@ -1307,11 +1329,16 @@ const App = {
       this.toast(`קליטת האצווה נכשלה: ${error.message}`, 'error');
     } finally {
       if (begun) {
-        if (importedAny && typeof Config.setLastMashovImportAt === 'function') Config.setLastMashovImportAt(Date.now());
+        const allActiveSucceeded = importedAny && active.length > 0 && active.every(item => item.status === 'נקלט בהצלחה');
         this.finishImportReconciliation();
         try {
           const result = await this.cloudService().endBatch();
-          if (result === 'deferred') this.toast('הנתונים נשמרו מקומית וממתינים לסנכרון הענן.', 'warn');
+          if (result === 'deferred') {
+            this.toast('הנתונים נשמרו מקומית וממתינים לסנכרון הענן.', 'warn');
+          } else if (allActiveSucceeded) {
+            if (typeof Config.setLastMashovImportAt === 'function') Config.setLastMashovImportAt(Date.now());
+            this._lastBatchSucceeded = true;
+          }
         }
         catch (error) {
           console.error('batch sync', error);
