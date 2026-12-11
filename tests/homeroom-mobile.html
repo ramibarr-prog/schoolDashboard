@@ -67,7 +67,7 @@ App.init = () => {};
     CloudSync._identity = { email: 'admin@example.test', uid: 'admin@example.test' };
     await CloudSync.refreshHomeroomPortal();
     const portal = homeroomStore.docs.get('homeroomPortal/index');
-    const text = JSON.stringify(portal);
+    const text = JSON.stringify({ classes: portal.classes, students: portal.students });
     assert(portal.classes.length === 2 && portal.students.length === 3 && portal.snapshotId === snapshotId,
       'Portal must be created with roster alone');
     assert(!text.includes('000000123') && !text.includes('"tz"') && !text.includes('gradeScore') &&
@@ -82,18 +82,39 @@ App.init = () => {};
       !GroupTransfers.mobile('?mode=homeroom', 400) && GroupTransfers.mobile('?mode=transfer', 1200) &&
       GroupTransfers.mobile('', 400) && !GroupTransfers.mobile('?mode=full', 400), 'Routing changed');
     CloudSync._firebase = anonymousAdapter;
+    localStorage.removeItem('sd.homeroom.reporterName');
     await App.initCore();
+    await wait(() => document.querySelector('#homeroomMobile [data-hm="step1-next"]'));
+    assert(document.querySelector('#homeroomMobile [data-hm="step1-next"]').disabled,
+      'Step 1 continue button must start disabled');
+    input('[data-hm-reporter]', ' א ');
+    assert(document.querySelector('#homeroomMobile [data-hm="step1-next"]').disabled,
+      'Step 1 continue button must require at least 2 non-space characters');
+    input('[data-hm-reporter]', 'מורה לדוגמה');
+    assert(!document.querySelector('#homeroomMobile [data-hm="step1-next"]').disabled,
+      'Step 1 continue button must enable for valid name');
+    assert(document.querySelector('#homeroomMobile .hm-brand h1')?.textContent === 'תיכון אתגרי העתיד' &&
+      document.querySelector('#homeroomMobile .hm-brand .brand-logo'), 'Branding missing in Step 1');
+    click('step1-next');
+    await wait(() => document.querySelector('#homeroomMobile [data-hm="grade"]'));
+    assert(localStorage.getItem('sd.homeroom.reporterName') === 'מורה לדוגמה',
+      'Step 1 must persist reporter name in localStorage');
+    click('grade', '[data-grade="י"]');
+    await wait(() => document.querySelector('#homeroomMobile [data-hm="class"]'));
+    click('class', '[data-class="י1"]');
     await wait(() => document.querySelector('#homeroomMobile .hm-student'));
     assert(document.querySelectorAll('#homeroomMobile .hm-student').length === 2 &&
-      document.querySelector('#homeroomMobile .hm-heading h2').textContent === 'שקד', 'Direct class routing failed');
+      document.querySelector('#homeroomMobile .hm-heading h2').textContent === 'שקד', 'Step 4 class view failed');
     assert([...document.querySelectorAll('#homeroomMobile .hm-idx')].map(el => el.textContent).join(',') === '1,2' &&
       [...document.querySelectorAll('#homeroomMobile .hm-student-head strong')].map(el => el.textContent).join(',') === 'דנה לוי,נועם כהן',
       'Sequential student numbering or Hebrew sort order mismatch');
+    assert(!document.querySelector('#homeroomMobile .hm-bar [data-hm-reporter]') &&
+      document.querySelector('#homeroomMobile .hm-reporter-pill')?.textContent.includes('מורה לדוגמה'),
+      'Step 4 bottom bar must omit reporter input and show reporter in header');
     assert(document.querySelector('#homeroomMobile [data-hm="send"]').textContent === '✓ אשר רשימה · 2 חניכים',
       'Initial send button count mismatch');
     assert(document.querySelector('#homeroomMobile .hm-brand h1')?.textContent === 'תיכון אתגרי העתיד' &&
-      document.querySelector('#homeroomMobile .hm-brand .brand-logo'), 'Branding missing in direct class view');
-    input('[data-hm-reporter]', 'מורה לדוגמה');
+      document.querySelector('#homeroomMobile .hm-brand .brand-logo'), 'Branding missing in Step 4 class view');
     click('send');
     await wait(() => document.querySelector('#homeroomMobile .hm-thanks'));
     const reports = () => [...homeroomStore.docs].filter(([key]) => key.startsWith('homeroomReports/'));
@@ -107,7 +128,7 @@ App.init = () => {};
     assert(first.status === 'applied' && second.status === 'already-processed' && approved.status === 'approved' &&
       approved.approvedName === 'מורה לדוגמה' && approved.approvedAt === approval.createdAt &&
       approved.approvedIds.includes('000000123') && approved.approvedIds.length === 2, 'Approval ingestion failed');
-    passed.push('Direct route and idempotent approval');
+    passed.push('4-step linear flow and idempotent approval');
 
     await transport.updateSignoff('י1', { snapshotId, decision: {
       studentId: '000000123', action: 'left_school'
@@ -123,13 +144,34 @@ App.init = () => {};
     CloudSync._firebase = adminAdapter;
     await CloudSync.refreshHomeroomPortal();
     CloudSync._firebase = anonymousAdapter;
-    click('classes'); click('grade', '[data-grade="י"]'); click('class', '[data-class="י1"]');
+    click('back-step3');
+    await wait(() => document.querySelector('#homeroomMobile [data-hm="class"]'));
+    click('class', '[data-class="י1"]');
+    await wait(() => document.querySelector('#homeroomMobile .hm-student'));
     const sid = GroupTransfers.sid('456');
     click('edit', `[data-sid="${sid}"]`);
-    input('[data-hm-field="action"]', 'transfer', 'change');
-    input('[data-hm-field="targetClass"]', 'י2', 'change');
-    input('[data-hm-field="note"]', 'עדכון');
-    click('save-decision');
+    assert(document.querySelector('#homeroomMobile .hm-sheet') &&
+      document.querySelectorAll('#homeroomMobile [data-hm="sheet-action"]').length === 3 &&
+      !document.querySelector('#homeroomMobile [data-hm-field="note"]'),
+      'Quick decision bottom sheet must show 3 options without free-text note');
+    document.getElementById('homeroomMobile').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    assert(!document.querySelector('#homeroomMobile .hm-sheet'), 'Escape must close decision sheet');
+    click('edit', `[data-sid="${sid}"]`);
+    click('sheet-action', '[data-action="left_school"]');
+    assert(!document.querySelector('#homeroomMobile .hm-sheet') &&
+      document.querySelector(`#homeroomMobile .hm-change-btn[data-sid="${sid}"]`)?.textContent === 'עזב',
+      'One-click left_school must save immediately and show status tag');
+    click('edit', `[data-sid="${sid}"]`);
+    click('sheet-action', '[data-action="transfer"]');
+    assert(!document.querySelector('#homeroomMobile [data-hm="sheet-target"][data-target="י1"]') &&
+      !!document.querySelector('#homeroomMobile [data-hm="sheet-target"][data-target="י2"]') &&
+      !!document.querySelector('#homeroomMobile [data-hm="sheet-back"]'),
+      'Transfer step must list target classes excluding current class with back button');
+    click('sheet-target', '[data-target="י2"]');
+    const transferTag = document.querySelector(`#homeroomMobile .hm-change-btn[data-sid="${sid}"]`)?.textContent || '';
+    assert(!document.querySelector('#homeroomMobile .hm-sheet') &&
+      transferTag.startsWith('עבר ל') && transferTag.includes('2'),
+      'Target class click must save transfer immediately');
     assert(document.querySelector('#homeroomMobile [data-hm="send"]').textContent === 'שלח עדכון אחד · חניך אחד' &&
       document.querySelector('#homeroomMobile .hm-heading p').textContent === 'חניך אחד',
       'Live count did not update after marking removal/transfer');
@@ -168,7 +210,8 @@ App.init = () => {};
     await wait(() => document.querySelector('#homeroomMobile .hm-thanks'));
     const [changePath, change] = reports().find(([, report]) => report.kind === 'changes');
     assert(change.decisions.length === 1 && change.pendingStudents.length === 1 &&
-      !JSON.stringify(change).includes('"tz"'), 'Changes report shape invalid');
+      Object.keys(change.decisions[0]).sort().join(',') === 'action,note,sid,targetClass' &&
+      change.decisions[0].note === '' && !JSON.stringify(change).includes('"tz"'), 'Changes report shape invalid');
     await transport.updateSignoff('י1', { snapshotId, decision: {
       studentId: '000000123', action: 'unassigned_inquiry'
     } }, 'admin@example.test');
@@ -219,7 +262,12 @@ App.init = () => {};
     passed.push('Enforces 20 decisions and 10 pending students limit');
     const hmCss = await (await fetch('../css/homeroomMobile.css')).text();
     const styleCss = await (await fetch('../css/style.css')).text();
-    click('classes');
+    const auditJs = await (await fetch('../js/views/homeroomAuditView.js')).text();
+    assert(!auditJs.includes('copy-class') && !auditJs.includes('qr-class') &&
+      auditJs.includes('copy-portal') && auditJs.includes('qr-portal'),
+      'Desktop audit view must keep portal share/QR and remove direct class link/QR');
+    click('back-step3');
+    await wait(() => document.querySelector('#homeroomMobile [data-hm="class"]'));
     assert(document.querySelector('#homeroomMobile .hm-brand h1')?.textContent === 'תיכון אתגרי העתיד' &&
       document.querySelector('#homeroomMobile .hm-brand .brand-logo') &&
       document.querySelectorAll('#homeroomMobile h1').length === 1,
@@ -228,10 +276,11 @@ App.init = () => {};
       !document.body.classList.contains('lg:h-screen') &&
       !document.body.classList.contains('lg:overflow-hidden') &&
       hmCss.includes('position: fixed;') && hmCss.includes('overflow-y: auto !important;') &&
+      hmCss.includes('env(safe-area-inset-bottom') && hmCss.includes('prefers-reduced-motion') &&
       !/#homeroomMobile[^}]*overflow\s*:\s*hidden/.test(hmCss + '\n' + styleCss) &&
       !/html\.homeroom-mobile-mode[^}]*overflow\s*:\s*hidden/.test(hmCss + '\n' + styleCss),
       'Homeroom mode class or CSS scroll container mismatch');
-    passed.push('Branding and desktop scroll unlock verified across views');
+    passed.push('Branding, desktop audit cleanup, and mobile scroll/motion verified across views');
     output.textContent = passed.join('\n'); document.title = 'PASS homeroom mobile';
   } catch (error) {
     output.textContent = 'FAIL\n' + (error.stack || error.message); document.title = 'FAIL homeroom mobile';

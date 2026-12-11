@@ -3,8 +3,8 @@ html.homeroom-mobile-mode #appSplash, html.homeroom-mobile-mode #navScrim { disp
 html.homeroom-mobile-mode { overflow: visible !important; height: auto !important; }
 html.homeroom-mobile-mode body { overflow: visible !important; height: auto !important; min-height: 100vh !important; min-height: 100dvh !important; background: #f5f3ee; color: #303e39; }
 #homeroomMobile { position: fixed; inset: 0; width: 100%; height: 100vh; height: 100dvh; overflow-y: auto !important; overflow-x: hidden !important; -webkit-overflow-scrolling: touch; z-index: 10; font-family: Rubik, sans-serif; }
-#homeroomMobile .hm-content { max-width: 700px; margin: auto; padding: 20px 18px calc(160px + env(safe-area-inset-bottom, 0px)); }
-#homeroomMobile .hm-brand { display: flex; align-items: center; justify-content: flex-start; gap: 10px; margin-bottom: 14px; }
+#homeroomMobile .hm-content { max-width: 700px; margin: auto; padding: 20px 18px calc(120px + env(safe-area-inset-bottom, 0px)); }
+#homeroomMobile .hm-brand { display: flex; align-items: center; justify-content: flex-start; gap: 10px; margin-bottom: 18px; }
 #homeroomMobile .hm-brand-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
 #homeroomMobile .hm-brand .brand-logo { width: 40px !important; height: 40px !important; aspect-ratio: 1 / 1; object-fit: contain; flex-shrink: 0; }
 #homeroomMobile .hm-brand-copy { min-width: 0; }
@@ -13,12 +13,52 @@ html.homeroom-mobile-mode body { overflow: visible !important; height: auto !imp
 #homeroomMobile h2 { font-size: 1.55rem; font-weight: 700; margin: 0 0 .4rem; color: #355747; }
 #homeroomMobile p { color: #6b7872; margin: .4rem 0 1.2rem; }
 #homeroomMobile button { cursor: pointer; border: 0; font: inherit; }
-#homeroomMobile button:disabled { opacity: .6; cursor: default; }
-#homeroomMobile button:focus-visible, #homeroomMobile input:focus-visible,
-#homeroomMobile select:focus-visible { outline: 3px solid #6da990; outline-offset: 2px; }
-#homeroomMobile .hm-grades { display: flex; gap: .6rem; margin: 1.4rem 0; }
-#homeroomMobile .hm-grades button { flex: 1; padding: .8rem; border-radius: 16px; background: #fff; box-shadow: 0 4px 16px #324b3710; }
-#homeroomMobile .hm-grades button[aria-pressed="true"] { background: #cee7d9; color: #315a46; font-weight: 700; }
+#homeroomMobile button:disabled { opacity: .55; cursor: default; }
+#homeroomMobile button:focus-visible, #homeroomMobile input:focus-visible { outline: 3px solid #6da990; outline-offset: 2px; }
+
+#homeroomMobile .hm-stage {
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1), transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+#homeroomMobile .hm-stage.is-leaving {
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1), transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+#homeroomMobile .hm-stage.is-entering {
+  opacity: 0;
+  transform: translateY(8px);
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  #homeroomMobile .hm-stage,
+  #homeroomMobile .hm-stage.is-leaving,
+  #homeroomMobile .hm-stage.is-entering {
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+#homeroomMobile .hm-step-card, #homeroomMobile .hm-student, #homeroomMobile .hm-add, #homeroomMobile .hm-thanks {
+  background: #fff; border-radius: 18px; padding: 1.2rem 1.1rem; box-shadow: 0 5px 20px #324b3710;
+}
+#homeroomMobile .hm-step-card { display: grid; gap: .9rem; padding: 1.5rem 1.25rem; }
+#homeroomMobile .hm-step-card p { margin: 0; }
+#homeroomMobile .hm-field-lg { display: grid; gap: .45rem; font-size: .95rem; font-weight: 600; color: #355747; }
+#homeroomMobile .hm-field-lg input { padding: .85rem .95rem; font-size: 1.05rem; border-radius: 14px; background: #f2f5f1; }
+#homeroomMobile .hm-full { width: 100%; }
+
+#homeroomMobile .hm-grade-cards { display: grid; gap: .85rem; margin-top: 1rem; }
+#homeroomMobile .hm-grade-card {
+  display: flex; align-items: center; justify-content: space-between; width: 100%;
+  min-height: 76px; padding: 1.1rem 1.25rem; border-radius: 20px; background: #fff;
+  box-shadow: 0 5px 20px #324b3710; text-align: right; color: #303e39;
+}
+#homeroomMobile .hm-grade-card strong { font-size: 1.28rem; color: #355747; }
+#homeroomMobile .hm-grade-card span { color: #6b7872; font-size: .92rem; }
+
 #homeroomMobile .hm-classes { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .8rem; }
 #homeroomMobile .hm-class { display: flex; flex-direction: column; align-items: flex-start; gap: .45rem; text-align: right; min-height: 125px; padding: 1rem; border-radius: 20px; background: #fff; box-shadow: 0 5px 20px #324b3710; }
 #homeroomMobile .hm-class strong { font-size: 1.2rem; }
@@ -26,16 +66,24 @@ html.homeroom-mobile-mode body { overflow: visible !important; height: auto !imp
 #homeroomMobile .hm-status { display: inline-block; border-radius: 100px; padding: .3rem .65rem; font-size: .8rem; line-height: 1.4; }
 #homeroomMobile .hm-approved { background: #dcefe1; color: #38664b; }
 #homeroomMobile .hm-waiting { background: #f9edd7; color: #886528; }
-#homeroomMobile .hm-change { background: #f6e8df; color: #875b45; margin-top: .6rem; }
+#homeroomMobile .hm-change { background: #f6e8df; color: #875b45; }
 #homeroomMobile .hm-back, #homeroomMobile .hm-quiet { background: transparent; color: #587d6b; padding: .6rem .4rem; }
-#homeroomMobile .hm-heading { margin: 1rem 0 1.4rem; }
+#homeroomMobile .hm-heading { margin: .6rem 0 1.2rem; }
+#homeroomMobile .hm-heading-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+#homeroomMobile .hm-reporter-pill { display: inline-block; border-radius: 100px; padding: .3rem .7rem; font-size: .8rem; background: #eaf0ec; color: #446052; }
+
 #homeroomMobile .hm-students { display: grid; gap: .65rem; }
-#homeroomMobile .hm-student, #homeroomMobile .hm-add, #homeroomMobile .hm-thanks {
-  background: #fff; border-radius: 18px; padding: .9rem 1rem; box-shadow: 0 5px 20px #324b3710;
-}
-#homeroomMobile .hm-student-head, #homeroomMobile .hm-added { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+#homeroomMobile .hm-student { padding: .85rem 1rem; }
+#homeroomMobile .hm-student-head, #homeroomMobile .hm-added { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
 #homeroomMobile .hm-student-name { display: flex; align-items: baseline; gap: .4rem; min-width: 0; }
 #homeroomMobile .hm-idx { color: rgba(44, 62, 51, .45); font-size: 12.5px; font-weight: 400; font-variant-numeric: tabular-nums; min-width: 1.8em; text-align: right; flex-shrink: 0; }
+#homeroomMobile .hm-decision-wrap { display: inline-flex; align-items: center; gap: .3rem; flex-shrink: 0; }
+#homeroomMobile .hm-change-btn { padding: .3rem .7rem; font-weight: 600; }
+#homeroomMobile .hm-undo-x {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border-radius: 999px; background: #f2ece7; color: #7a523e; font-size: 1rem; line-height: 1;
+}
+
 #homeroomMobile .hm-add { margin-top: 1rem; }
 #homeroomMobile .hm-suggest-wrap { position: relative; }
 #homeroomMobile .hm-suggest { position: absolute; right: 0; left: 0; bottom: calc(100% + 6px); z-index: 30; background: #fff; border-radius: 14px; box-shadow: 0 10px 28px rgba(34, 58, 44, .16); padding: .3rem; display: grid; gap: .15rem; max-height: 240px; overflow-y: auto; }
@@ -44,10 +92,43 @@ html.homeroom-mobile-mode body { overflow: visible !important; height: auto !imp
 #homeroomMobile .hm-suggest-item:hover, #homeroomMobile .hm-suggest-item:focus-visible { background: #f2f5f1; }
 #homeroomMobile .hm-editor { display: grid; gap: .7rem; padding-top: .8rem; }
 #homeroomMobile label { display: grid; gap: .3rem; font-size: .9rem; }
-#homeroomMobile input, #homeroomMobile select { width: 100%; padding: .7rem; border: 0; border-radius: 12px; background: #f2f5f1; font: inherit; color: #303e39; }
+#homeroomMobile input { width: 100%; padding: .7rem; border: 0; border-radius: 12px; background: #f2f5f1; font: inherit; color: #303e39; }
 #homeroomMobile .hm-primary { padding: .85rem 1rem; border-radius: 14px; background: #5a9073; color: #fff; font-weight: 700; }
-#homeroomMobile .hm-bar { position: fixed; z-index: 20; bottom: 0; right: 0; left: 0; display: grid; grid-template-columns: minmax(140px, 240px) minmax(180px, 1fr); align-items: end; gap: .8rem; padding: .9rem max(18px, calc((100vw - 700px) / 2)); padding-bottom: max(.9rem, env(safe-area-inset-bottom)); background: #fffcf8; box-shadow: 0 -5px 25px #324b3718; }
-#homeroomMobile .hm-bar input { background: #ffffff; border: 1px solid rgba(34, 58, 44, .22); }
+
+#homeroomMobile .hm-bar {
+  position: fixed; z-index: 20; bottom: 0; right: 0; left: 0;
+  padding: .9rem max(18px, calc((100vw - 700px) / 2));
+  padding-bottom: max(.9rem, env(safe-area-inset-bottom));
+  background: #fffcf8; box-shadow: 0 -5px 25px #324b3718;
+}
+#homeroomMobile .hm-send-full { width: 100%; display: block; }
 #homeroomMobile .hm-error { color: #a53d3d; margin-top: 1rem; }
-#homeroomMobile .hm-thanks { text-align: center; padding: 3rem 1rem; }
-@media (max-width: 480px) { #homeroomMobile .hm-bar { grid-template-columns: 1fr; gap: .5rem; } }
+#homeroomMobile .hm-thanks { text-align: center; padding: 2.5rem 1.25rem; }
+#homeroomMobile .hm-thanks-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .6rem; margin-top: 1.2rem; }
+
+#homeroomMobile .hm-sheet-backdrop {
+  position: fixed; inset: 0; z-index: 40; display: flex; align-items: flex-end; justify-content: center;
+  background: rgba(24, 38, 30, .42); padding: 0;
+}
+#homeroomMobile .hm-sheet {
+  width: 100%; max-width: 700px; max-height: 82vh; overflow-y: auto;
+  background: #fffcf8; border-radius: 22px 22px 0 0;
+  padding: 1.1rem 1.1rem calc(1.25rem + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -10px 32px rgba(24, 38, 30, .2);
+}
+#homeroomMobile .hm-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .9rem; }
+#homeroomMobile .hm-sheet-kicker { display: block; font-size: .78rem; color: #6b7872; }
+#homeroomMobile .hm-sheet-head h3 { margin: .1rem 0 0; font-size: 1.15rem; font-weight: 700; color: #355747; }
+#homeroomMobile .hm-sheet-close {
+  width: 36px; height: 36px; border-radius: 999px; background: #eef2ee; color: #355747;
+  font-size: 1.25rem; line-height: 1; display: inline-flex; align-items: center; justify-content: center;
+}
+#homeroomMobile .hm-sheet-subhead { display: flex; align-items: center; gap: .6rem; margin-bottom: .75rem; color: #587d6b; font-size: .92rem; }
+#homeroomMobile .hm-sheet-actions, #homeroomMobile .hm-sheet-targets { display: grid; gap: .6rem; }
+#homeroomMobile .hm-sheet-option {
+  width: 100%; min-height: 52px; padding: .9rem 1rem; border-radius: 14px;
+  background: #fff; color: #303e39; text-align: right; font-weight: 600;
+  box-shadow: 0 3px 12px rgba(50, 75, 55, .08);
+}
+#homeroomMobile .hm-sheet-option:hover, #homeroomMobile .hm-sheet-option:focus-visible { background: #e8f2eb; color: #2b4f3d; }
+#homeroomMobile .hm-sheet-empty { margin: .5rem 0; color: #6b7872; }

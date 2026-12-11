@@ -68,10 +68,8 @@
     /* סרגל צד ימני (RTL) */
     #sidebar { position: fixed; top: 0; right: 0; bottom: 0; width: var(--sidebar-w); z-index: 50; display: flex; flex-direction: column; overflow-y: auto; background: linear-gradient(180deg, #2F4F3F 0%, #355747 55%, #2C4A3B 100%); color: var(--cream-bg); transition: transform .2s ease; }
     /* גלים בראש הסרגל ועלים בתחתיתו */
-    #sidebar .side-head { position: relative; flex-shrink: 0; overflow: hidden; z-index: 1; }
+    #sidebar .side-head { position: relative; flex-shrink: 0; height: 56px; overflow: hidden; z-index: 1; }
     #sidebar .side-waves { position: absolute; inset: 0 0 auto 0; width: 100%; height: 70px; pointer-events: none; }
-    #sidebar .side-head > div { position: relative; }
-    #sidebar .side-brand { display: flex; justify-content: center; }
     #sidebar nav { position: relative; z-index: 1; }
     #sidebar .side-leaves { position: sticky; bottom: 0; margin-top: auto; flex-shrink: 0; height: 230px; margin-bottom: -1px; pointer-events: none; }
     #sidebar .side-leaves svg { position: absolute; inset: auto 0 0 0; width: 100%; height: 100%; }
@@ -504,15 +502,12 @@
 
   <!-- סרגל צד ימני: כותרת, סטטוס סנכרון וניווט ראשי -->
   <aside id="sidebar" aria-label="תפריט ראשי">
-    <div class="side-head px-4 pt-6 pb-4 border-b border-white/10">
+    <div class="side-head" aria-hidden="true">
       <svg class="side-waves" viewBox="0 0 250 70" preserveAspectRatio="none" aria-hidden="true">
         <path d="M0 0H250V30C210 52 170 14 125 32S45 50 0 26Z" fill="#75977D" opacity=".38"/>
         <path d="M0 0H250V16C205 36 165 4 120 18S40 34 0 12Z" fill="#E8B95F" opacity=".5"/>
         <path d="M0 0H250V6C200 20 150 -2 105 8S35 18 0 4Z" fill="#F3A16F" opacity=".55"/>
       </svg>
-      <div class="side-brand">
-        <img src="school_logo.png?v=20261210e" alt="תיכון אתגרי העתיד" width="48" height="48" class="brand-logo" style="filter:url(#recolor-cream)" onerror="this.onerror=null;this.replaceWith(brandEmblem('#FAF7EF',48))">
-      </div>
     </div>
     <nav id="tabs" class="p-3 flex flex-col gap-1" role="tablist" aria-orientation="vertical" aria-label="תצוגות ראשיות">
       <button class="side-tab" role="tab" id="tab-overview" data-tab="overview" aria-controls="panel-overview" aria-selected="true">🏠 היום</button>

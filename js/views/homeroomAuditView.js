@@ -71,9 +71,9 @@
       state.app?.toast('לא ניתן להעתיק ללוח', 'error');
     }
   }
-  function homeroomUrl(cls = '') {
+  function homeroomUrl() {
     const url = new URL(location.href);
-    url.search = cls ? `?mode=homeroom&class=${encodeURIComponent(cls)}` : '?mode=homeroom';
+    url.search = '?mode=homeroom';
     url.hash = '';
     return url.href;
   }
@@ -279,20 +279,6 @@
           title: 'אישור כיתות אם',
           message: 'אשמח לעדכון ואישור רשימת הכיתה:',
           url: homeroomUrl()
-        });
-      }
-      if (action === 'copy-class') {
-        event.stopPropagation();
-        const cls = el.dataset.cls || state.cls;
-        return copyText(homeroomUrl(cls), `הקישור לכיתה ${label(cls)} הועתק ללוח`);
-      }
-      if (action === 'qr-class') {
-        event.stopPropagation();
-        const cls = el.dataset.cls || state.cls;
-        return window.QrShare?.openModal({
-          title: fullLabel(cls),
-          message: `אשמח לאישור רשימת כיתה ${fullLabel(cls)}:`,
-          url: homeroomUrl(cls)
         });
       }
       if (action === 'copy-names') {
@@ -593,11 +579,6 @@
                 <p class="ha-muted">${selected.length} חניכים במצבת · ${approved ? `מאושרת${rosterChange && !changed ? ' · תואמת למצבת' : ''}` : 'ממתינה לאישור מחנך'}</p>
               </div>
               <div class="hm-detail-actions">
-                <div class="sd-share-pill sd-share-pill-compact" role="group" aria-label="שיתוף קישור לכיתה">
-                  <button type="button" data-ha-action="copy-class" data-cls="${E(state.cls)}" title="העתקת קישור ישיר לכיתה"><span aria-hidden="true">🔗</span> קישור לכיתה</button>
-                  <span class="sd-share-pill-sep" aria-hidden="true"></span>
-                  <button type="button" data-ha-action="qr-class" data-cls="${E(state.cls)}" title="קוד QR לשיתוף בוואטסאפ"><span aria-hidden="true">⊞</span> QR</button>
-                </div>
                 <button type="button" class="ha-btn hm-text-btn" data-ha-action="copy-names">העתק שמות</button>
                 <button type="button" class="ha-btn hm-text-btn" data-ha-action="truth-sheets" ${canExportTruth ? '' : 'disabled'}>${state.truthExporting ? 'מכין גיליון...' : 'ייצא לגיליון'}</button>
                 ${approved ? `<button type="button" class="ha-btn hm-text-btn hm-reopen-btn" data-ha-action="unapprove" ${disabled}>פתיחה מחדש לבדיקה</button>` : ''}
