@@ -26,6 +26,7 @@ history.replaceState(null, '', '?mode=homeroom&class=' + encodeURIComponent('י1
 <script src="../js/groupTransfers.js"></script>
 <script src="../js/homeroomMobile.js"></script>
 <script src="../js/storage.js"></script>
+<script src="../js/views/homeroomAuditView.js"></script>
 <script src="../js/views/homeroomMobileView.js"></script>
 <script src="../js/app.js"></script>
 <script>
@@ -319,6 +320,117 @@ App.init = () => {};
       !/html\.homeroom-mobile-mode[^}]*overflow\s*:\s*hidden/.test(hmCss + '\n' + styleCss),
       'Homeroom mode class or CSS scroll container mismatch');
     passed.push('Branding, desktop audit cleanup, and mobile scroll/motion verified across views');
+
+    // Desktop homeroom audit: single-class send, sentToSecretaryAt badge, reconcileRoster auto-approve, and grade round reset
+    const auditStore = new FakeFirebaseStore();
+    const auditAdapter = auditStore.adapter();
+    const auditTransport = new FirebaseTransport(auditAdapter);
+    const auditSaved = Object.fromEntries([
+      '_firebase', '_identity', '_ready', '_engine', 'homeroomAudit', '_secretaryEmail',
+      '_auditUnsubscribes', 'configured', 'exportHomeroomAuditToSheet', 'shareSpreadsheetWithSecretary',
+      'refreshHomeroomPortal', '_batchActive', '_authGeneration'
+    ].map(k => [k, CloudSync[k]]));
+    const auditSavedRoster = Config.getRosterEntry;
+    const auditSavedEdit = Config.requireEdit;
+    const auditRoot = document.createElement('div'); auditRoot.id = 'homeroom-audit-root'; document.body.appendChild(auditRoot);
+    try {
+      const rBefore = [
+        { tz: '000000101', firstName: 'נועם', lastName: 'כהן', homeroom: 'י1', className: 'זברה' },
+        { tz: '000000102', firstName: 'דנה', lastName: 'לוי', homeroom: 'י2', className: 'יעל' },
+        { tz: '000000103', firstName: 'אורי', lastName: 'שחר', homeroom: 'יא1', className: 'נשר' }
+      ];
+      const rAfter = [
+        { tz: '000000101', firstName: 'נועם', lastName: 'כהן', homeroom: 'י2', className: 'יעל' },
+        { tz: '000000102', firstName: 'דנה', lastName: 'לוי', homeroom: 'י2', className: 'יעל' },
+        { tz: '000000103', firstName: 'אורי', lastName: 'שחר', homeroom: 'יא1', className: 'נשר' }
+      ];
+      const v1 = await auditTransport.writeStream({ rosterData: { uploadedAt: 1, data: rBefore } }, 0, 'admin@example.test');
+      const snap1 = auditStore.docs.get('snapshots/meta').snapshotId;
+      await auditTransport.updateSignoff('י1', {
+        status: 'pending', snapshotId: snap1,
+        decision: { studentId: '000000101', action: 'transfer', targetClass: 'י2' }
+      }, 'admin@example.test', 'רכזת');
+      await auditTransport.updateSignoff('י2', {
+        status: 'pending', snapshotId: snap1,
+        pendingStudent: { id: 'p1', name: 'תלמיד חסר', tz: '000000199', note: '' }
+      }, 'admin@example.test', 'רכזת');
+      await auditTransport.updateSignoff('יא1', { status: 'approved', snapshotId: snap1 }, 'admin@example.test', 'מחנכת יא');
+      auditStore.docs.set('homeroomSignoffs/י3', { status: 'pending', decisions: {}, pendingStudents: [] });
+      auditStore.docs.set('groupTransfers/req1', { id: 'req1', status: 'pending' });
+
+      CloudSync._firebase = auditAdapter;
+      CloudSync._identity = { email: 'admin@example.test' };
+      CloudSync._ready = true;
+      CloudSync._batchActive = false;
+      CloudSync._secretaryEmail = 'sec@example.test';
+      CloudSync.configured = () => true;
+      CloudSync.refreshHomeroomPortal = async () => {};
+      Config.requireEdit = () => null;
+      const sheetExports = [];
+      CloudSync.exportHomeroomAuditToSheet = async (sheets, opts) => {
+        sheetExports.push({ sheets, opts });
+        return { url: 'https://sheets.test/' + sheetExports.length, spreadsheetId: 'ss-' + sheetExports.length };
+      };
+      const sheetShares = [];
+      CloudSync.shareSpreadsheetWithSecretary = async (id, email, msg) => { sheetShares.push({ id, email, msg }); };
+      CloudSync._auditUnsubscribes = [];
+      CloudSync.homeroomAudit = { signoffs: {}, snapshotId: '', ready: false, error: '' };
+      CloudSync._engine = { main: { rev: v1.rev, dirty: false } };
+      Config.getRosterEntry = () => ({ uploadedAt: 1, data: rBefore });
+      CloudSync._watchHomeroomAudit(CloudSync._authGeneration);
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+
+      const app = { state: { tab: 'homerooms' }, requireEdit: () => true, toast: () => {} };
+      HomeroomAuditView.render(app);
+      const singleBtn = auditRoot.querySelector('[data-ha-action="send-secretary-class"]');
+      assert(singleBtn && singleBtn.dataset.cls === 'י1', 'Single-class send button must appear for class with open gaps');
+      singleBtn.click();
+      await wait(() => sheetExports.length === 1 && sheetShares.length === 1 && auditStore.docs.get('homeroomSignoffs/י1')?.sentToSecretaryAt);
+      assert(sheetExports[0].sheets.length === 1 && sheetExports[0].opts?.title?.includes('זברה') && sheetShares[0].msg.includes('זברה'),
+        'Single-class send must export only that class with class-specific title');
+      assert(!auditStore.docs.get('homeroomSignoffs/י2')?.sentToSecretaryAt,
+        'Single-class send must not mark other classes as sent');
+      assert(auditRoot.querySelector('.hm-pill-sent')?.textContent.includes('נשלח ב־'),
+        'Class card and header must display sentToSecretaryAt badge');
+
+      const globalBtn = auditRoot.querySelector('[data-ha-action="send-secretary"]');
+      assert(!globalBtn.disabled, 'Global send must stay enabled even after single-class send');
+      globalBtn.click();
+      await wait(() => sheetExports.length === 2 && sheetShares.length === 2 && auditStore.docs.get('homeroomSignoffs/י2')?.sentToSecretaryAt);
+      assert(sheetExports[1].sheets.length === 2 && !sheetExports[1].opts?.title,
+        'Global send mismatch: len=' + sheetExports[1]?.sheets?.length + ' opts=' + JSON.stringify(sheetExports[1]?.opts));
+      assert(auditRoot.querySelector('[data-ha-action="send-secretary-class"]'),
+        'Informative sentToSecretaryAt must never disable single-class resend');
+
+      const v2 = await auditTransport.writeStream({ rosterData: { uploadedAt: 2, data: rAfter } }, v1.rev, 'admin@example.test');
+      const y1 = auditStore.docs.get('homeroomSignoffs/י1');
+      const y2 = auditStore.docs.get('homeroomSignoffs/י2');
+      const y3 = auditStore.docs.get('homeroomSignoffs/י3');
+      assert(y1.status === 'approved' && Array.isArray(y1.approvedIds) && !y1.approvedIds.includes('000000101'),
+        'reconcileRoster must auto-approve class and refresh approvedIds when all reported gaps close');
+      assert(y2.status === 'pending' && y2.pendingStudents.length === 1,
+        'Class with remaining open gaps must stay pending');
+      assert(y3.status === 'pending', 'Never-checked class must stay pending');
+
+      CloudSync._engine.main.rev = v2.rev;
+      auditRoot.querySelector('[data-ha-action="grade"][data-grade="י"]').click();
+      assert(auditRoot.querySelector('[data-ha-action="reset-round-open"]')?.textContent.includes('י'),
+        'Grade reset button must appear when a specific grade is selected');
+      auditRoot.querySelector('[data-ha-action="reset-round-open"]').click();
+      assert(auditRoot.querySelector('#haResetTitle')?.textContent.includes('י'), 'Reset confirmation modal must name the active grade');
+      auditRoot.querySelector('[data-ha-action="reset-round-confirm"]').click();
+      await wait(() => !auditStore.docs.has('homeroomSignoffs/י1') && !auditStore.docs.has('homeroomSignoffs/י2'));
+      assert(auditStore.docs.get('homeroomSignoffs/יא1')?.status === 'approved' &&
+        auditStore.docs.get('groupTransfers/req1')?.status === 'pending',
+        'Grade round reset must delete only the selected grade signoffs without touching other grades or groupTransfers');
+      passed.push('Single-class secretary send, sentToSecretaryAt badge, reconcileRoster auto-approve, and grade round reset');
+    } finally {
+      CloudSync._stopHomeroomAudit();
+      Object.assign(CloudSync, auditSaved);
+      Config.getRosterEntry = auditSavedRoster;
+      Config.requireEdit = auditSavedEdit;
+      auditRoot.remove();
+    }
     output.textContent = passed.join('\n'); document.title = 'PASS homeroom mobile';
   } catch (error) {
     output.textContent = 'FAIL\n' + (error.stack || error.message); document.title = 'FAIL homeroom mobile';

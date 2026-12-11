@@ -194,10 +194,14 @@ class FakeServer {
         batch() {
           const writes = [];
           return {
-            set: (ref, value) => writes.push([ref.path, value]),
+            set: (ref, value, options) => writes.push([ref.path, value, Boolean(options && options.merge)]),
+            delete: ref => writes.push([ref.path, undefined, false]),
             commit: async () => {
-              for (const [path, value] of writes) checkWrite(path, value, store.docs.get(path));
-              for (const [path, value] of writes) write(path, value, false);
+              for (const [path, value, merge] of writes) {
+                const old = store.docs.get(path);
+                checkWrite(path, merge ? { ...old, ...value } : value, old);
+              }
+              for (const [path, value, merge] of writes) write(path, value, merge);
             }
           };
         },

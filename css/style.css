@@ -117,6 +117,13 @@
 .hm-st-approved { background: #c5e3c6; color: #1a472a; }
 .hm-st-waiting { background: #efd9b4; color: #66410d; }
 .hm-st-updates { background: #f5cdb5; color: #7e300b; }
+.hm-pill-sent { display: inline-flex; width: fit-content; max-width: 100%; padding: .16rem .55rem; border-radius: 999px; background: #e8f0eb; color: #3d5d4e; font-size: .72rem; font-weight: 600; }
+.hm-detail-head .hm-pill-sent { margin-top: .3rem; }
+.hm-send-class-btn { background: #eaf3ec; color: #244a36; border-color: rgba(53, 87, 71, .18); }
+.hm-send-class-btn:hover:not(:disabled) { background: #d9ebdd; }
+.hm-reset-round-btn { color: #6a4c3b; border-color: rgba(121, 96, 81, .22); }
+.hm-reset-round-btn:hover:not(:disabled) { background: #f7efe9; border-color: rgba(121, 96, 81, .35); }
+.hm-reset-summary { margin: 0 0 .5rem; font-size: .95rem; color: #243f32; }
 .hm-card-copy { align-self: center; border: 0; border-radius: 999px; padding: .28rem .6rem; background: rgba(255, 255, 255, .75); color: #355747; font-size: .72rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .hm-card-copy:hover { background: #fff; }
 .hm-detail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .9rem; padding-bottom: .75rem; border-bottom: 1px solid rgba(34, 58, 44, .12); }

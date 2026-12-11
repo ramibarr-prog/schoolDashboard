@@ -6,7 +6,8 @@
     cls: '', grade: 'all', report: false, busy: false, truthExporting: false, excelExporting: false,
     sharing: false, sharedWithSecretary: false, sharedAddress: '', shareError: '', error: '',
     savedSignoffs: {}, app: null, sheetUrl: '', spreadsheetId: '', sheetSummary: null, sheetSignature: '',
-    truthSheetUrl: '', wizard: false, wizardMode: 'decision', wizardDraft: {}
+    sheetClasses: [], truthSheetUrl: '', wizard: false, wizardMode: 'decision', wizardDraft: {},
+    resetModalGrade: ''
   };
   const label = cls => {
     const parsed = Util.parseClass('', cls);
@@ -77,8 +78,19 @@
     url.hash = '';
     return url.href;
   }
-  function secretaryReport(m) {
+  function sentBadgeHtml(signoff) {
+    if (!signoff?.sentToSecretaryAt) return '';
+    const date = new Date(signoff.sentToSecretaryAt);
+    if (Number.isNaN(date.getTime())) return '';
+    const shortDate = date.toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit' });
+    const fullDate = date.toLocaleString('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    return `<span class="hm-pill-sent" title="נשלח למזכירה: ${E(fullDate)}">נשלח ב־${E(shortDate)}</span>`;
+  }
+  function secretaryReport(m, options = {}) {
     const sheets = [];
+    const classKeys = [];
+    const onlyClass = options.classKey || '';
+    const targetClasses = onlyClass ? m.classes.filter(cls => cls === onlyClass) : m.classes;
     const byId = new Map(m.rows.map(row => [Util.normId(row.tz), row]));
     const classNames = new Map();
     m.rows.forEach(row => {
@@ -90,10 +102,11 @@
     };
     const usedNames = new Set();
     let missing = 0;
-    m.classes.forEach(cls => {
+    targetClasses.forEach(cls => {
       const decisions = m.openDecisions[cls] || {};
       const pending = HomeroomAudit.pendingOpen(m.audit.signoffs[cls]?.pendingStudents || [], m.rows);
       if (!Object.keys(decisions).length && !pending.length) return;
+      classKeys.push(cls);
       const parsed = Util.parseClass('', cls), name = nickname(cls);
       const title = `כיתה ${parsed.gradeKey}${parsed.num}${name ? ` (${name})` : ''}`;
       const truncate = (value, limit) => value.slice(0, limit).replace(/[\uD800-\uDBFF]$/, '').replace(/'+$/g, '');
@@ -134,7 +147,7 @@
       ] });
     });
     if (!sheets.length) throw new Error('אין בקשות פתוחות לייצוא');
-    return { sheets, missing };
+    return { sheets, missing, classKeys };
   }
   function secretarySignature(m) {
     return JSON.stringify({ rows: m.rows, classes: m.classes, decisions: m.openDecisions,
@@ -256,6 +269,107 @@
       </section>
     </div>`;
   }
+  function resetModalHtml(m) {
+    const grade = state.resetModalGrade;
+    if (!grade) return '';
+    const gradeClasses = m.classes.filter(cls => Util.parseClass('', cls).gradeKey === grade);
+    const affected = gradeClasses.filter(cls => {
+      const s = m.audit.signoffs[cls];
+      return s && (s.status === 'approved' || Object.keys(s.decisions || {}).length || (s.pendingStudents || []).length);
+    }).length;
+    const affectedText = affected === 1 ? 'כיתה אחת תאופס' : `${affected} כיתות יאופסו`;
+    return `<div class="hm-modal-backdrop" data-ha-action="reset-round-backdrop">
+      <div class="hm-modal" role="dialog" aria-modal="true" aria-labelledby="haResetTitle">
+        <div class="hm-modal-head">
+          <h3 id="haResetTitle">סבב אישורים חדש — שכבה ${E(Util.gl(grade))}</h3>
+          <button type="button" class="hm-modal-close" data-ha-action="reset-round-close" aria-label="סגירה">×</button>
+        </div>
+        <div class="hm-modal-body">
+          <p class="hm-reset-summary"><strong>${E(affectedText)}</strong> לסטטוס &quot;טרם אושר&quot; (מתוך ${gradeClasses.length} כיתות בשכבה ${E(Util.gl(grade))}).</p>
+          <p class="ha-muted">הפעולה מאפסת את סטטוס האישורים של כיתות שכבה ${E(Util.gl(grade))} בלבד, ואינה מוחקת נתוני משו״ב, ציונים, כללים או מעברי קבוצות.</p>
+          <div class="hm-modal-actions">
+            <button type="button" class="ha-btn ha-btn-primary" data-ha-action="reset-round-confirm" ${state.busy ? 'disabled' : ''}>אפס אישורים לשכבה</button>
+            <button type="button" class="ha-btn ha-btn-secondary" data-ha-action="reset-round-close" ${state.busy ? 'disabled' : ''}>ביטול</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }
+  async function sendToSecretary(m, classKey = '') {
+    let email;
+    try {
+      email = CloudSync._normalizeSecretaryEmail(CloudSync.secretaryEmail());
+      if (!email) throw new Error('יש להגדיר את מייל המזכירה במסך הגדרות המערכת לפני השליחה');
+    } catch (error) {
+      state.app.toast(error.message || 'קריאת מייל המזכירה נכשלה', 'error');
+      return;
+    }
+    const identity = CloudSync.identity()?.email, revision = CloudSync._settingsRevision;
+    const sameSession = () => CloudSync.identity()?.email === identity && CloudSync._settingsRevision === revision;
+    const retryPrevious = !classKey && !m.gaps.length && state.shareError && state.spreadsheetId;
+    state.shareError = ''; state.sharing = true;
+    return perform(async () => {
+      try {
+        if (classKey) {
+          const { sheets, missing, classKeys } = secretaryReport(m, { classKey });
+          const classLabel = fullLabel(classKey, ' — ');
+          const dateShort = new Date().toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit' });
+          const sheetTitle = `עדכון כיתת אם — ${classLabel} (${dateShort})`;
+          const result = await CloudSync.exportHomeroomAuditToSheet(sheets, { title: sheetTitle });
+          if (!sameSession()) throw new Error('החשבון השתנה במהלך יצירת הגיליון; יש לנסות שוב');
+          state.sheetUrl = result.url;
+          warnMissing(missing);
+          const requests = sheets.reduce((count, sheet) => count + sheet.rows.slice(3).filter(row => row[7]).length, 0);
+          const gapText = requests === 1 ? 'בקשה אחת' : `${requests} בקשות`;
+          const message = `שלום, מצורף דוח עדכון כיתת אם — ${classLabel} (${dateShort}) הכולל ${gapText}. תודה!`;
+          try {
+            await CloudSync.shareSpreadsheetWithSecretary(result.spreadsheetId, email, message);
+            const sentAt = new Date().toISOString();
+            await CloudSync.markHomeroomSent(classKeys, sentAt);
+            classKeys.forEach(cls => {
+              if (state.savedSignoffs[cls]) state.savedSignoffs[cls] = { ...state.savedSignoffs[cls], sentToSecretaryAt: sentAt };
+            });
+            state.app?.toast(`כיתה ${classLabel} נשלחה למזכירה ✓`, 'ok');
+          } catch (error) {
+            console.error('Homeroom class secretary sharing', error);
+            if (sameSession())
+              state.shareError = 'הגיליון נוצר, אך לא הצלחנו לשתף אותו אוטומטית. אפשר לפתוח אותו ולשתף ידנית, או לנסות שוב.';
+          }
+          return;
+        }
+        const signature = secretarySignature(m);
+        if (!retryPrevious && (!state.spreadsheetId || state.sharedWithSecretary || state.sheetSignature !== signature)) {
+          const { sheets, missing, classKeys } = secretaryReport(m);
+          const result = await CloudSync.exportHomeroomAuditToSheet(sheets);
+          if (!sameSession()) throw new Error('החשבון השתנה במהלך יצירת הגיליון; יש לנסות שוב');
+          state.sheetUrl = result.url; state.spreadsheetId = result.spreadsheetId;
+          state.sheetSignature = signature; state.sharedWithSecretary = false;
+          state.sheetClasses = classKeys;
+          state.sheetSummary = { classes: sheets.length,
+            requests: sheets.reduce((count, sheet) => count + sheet.rows.slice(3).filter(row => row[7]).length, 0) };
+          warnMissing(missing);
+        }
+        const { classes, requests } = state.sheetSummary;
+        const classText = classes === 1 ? 'כיתה אחת' : `${classes} כיתות`;
+        const gapText = requests === 1 ? 'ובקשה אחת' : `ו-${requests} בקשות`;
+        const message = `שלום, מצורף דוח עדכון כיתות אם (${new Date().toLocaleDateString('he-IL')}) הכולל ${classText} ${gapText}. תודה!`;
+        try {
+          await CloudSync.shareSpreadsheetWithSecretary(state.spreadsheetId, email, message);
+          if (sameSession()) { state.sharedWithSecretary = true; state.sharedAddress = email; }
+          const sentAt = new Date().toISOString();
+          const sentClasses = state.sheetClasses?.length ? state.sheetClasses : secretaryReport(m).classKeys;
+          await CloudSync.markHomeroomSent(sentClasses, sentAt);
+          sentClasses.forEach(cls => {
+            if (state.savedSignoffs[cls]) state.savedSignoffs[cls] = { ...state.savedSignoffs[cls], sentToSecretaryAt: sentAt };
+          });
+        } catch (error) {
+          console.error('Homeroom secretary sharing', error);
+          if (sameSession())
+            state.shareError = 'הגיליון נוצר, אך לא הצלחנו לשתף אותו אוטומטית. אפשר לפתוח אותו ולשתף ידנית, או לנסות שוב.';
+        }
+      } finally { state.sharing = false; }
+    }, false);
+  }
   function bind(root) {
     root.addEventListener('input', event => {
       const wfield = event.target.dataset.haWfield;
@@ -310,46 +424,26 @@
         CloudSync._watchHomeroomAudit(CloudSync._authGeneration);
         return;
       }
-      if (action === 'send-secretary') {
-        let email;
-        try {
-          email = CloudSync._normalizeSecretaryEmail(CloudSync.secretaryEmail());
-          if (!email) throw new Error('יש להגדיר את מייל המזכירה במסך הגדרות המערכת לפני השליחה');
-        } catch (error) {
-          state.app.toast(error.message || 'קריאת מייל המזכירה נכשלה', 'error');
-          return;
-        }
-        const identity = CloudSync.identity()?.email, revision = CloudSync._settingsRevision;
-        const sameSession = () => CloudSync.identity()?.email === identity && CloudSync._settingsRevision === revision;
-        const retryPrevious = !m.gaps.length && state.shareError && state.spreadsheetId;
-        state.shareError = ''; state.sharing = true;
+      if (action === 'send-secretary') return sendToSecretary(m);
+      if (action === 'send-secretary-class') return sendToSecretary(m, el.dataset.cls || state.cls);
+      if (action === 'reset-round-open') {
+        if (state.grade !== 'all') { state.resetModalGrade = state.grade; render(state.app); }
+        return;
+      }
+      if (action === 'reset-round-close' || action === 'reset-round-backdrop') {
+        state.resetModalGrade = ''; render(state.app); return;
+      }
+      if (action === 'reset-round-confirm') {
+        const grade = state.resetModalGrade;
+        if (!grade || !Util.GRADE_KEYS.includes(grade)) return;
         return perform(async () => {
-          try {
-            const signature = secretarySignature(m);
-            if (!retryPrevious && (!state.spreadsheetId || state.sharedWithSecretary || state.sheetSignature !== signature)) {
-              const { sheets, missing } = secretaryReport(m);
-              const result = await CloudSync.exportHomeroomAuditToSheet(sheets);
-              if (!sameSession()) throw new Error('החשבון השתנה במהלך יצירת הגיליון; יש לנסות שוב');
-              state.sheetUrl = result.url; state.spreadsheetId = result.spreadsheetId;
-              state.sheetSignature = signature; state.sharedWithSecretary = false;
-              state.sheetSummary = { classes: sheets.length,
-                requests: sheets.reduce((count, sheet) => count + sheet.rows.slice(3).filter(row => row[7]).length, 0) };
-              warnMissing(missing);
-            }
-            const { classes, requests } = state.sheetSummary;
-            const classText = classes === 1 ? 'כיתה אחת' : `${classes} כיתות`;
-            const gapText = requests === 1 ? 'ובקשה אחת' : `ו-${requests} בקשות`;
-            const message = `שלום, מצורף דוח עדכון כיתות אם (${new Date().toLocaleDateString('he-IL')}) הכולל ${classText} ${gapText}. תודה!`;
-            try {
-              await CloudSync.shareSpreadsheetWithSecretary(state.spreadsheetId, email, message);
-              if (sameSession()) { state.sharedWithSecretary = true; state.sharedAddress = email; }
-            } catch (error) {
-              console.error('Homeroom secretary sharing', error);
-              if (sameSession())
-                state.shareError = 'הגיליון נוצר, אך לא הצלחנו לשתף אותו אוטומטית. אפשר לפתוח אותו ולשתף ידנית, או לנסות שוב.';
-            }
-          } finally { state.sharing = false; }
-        }, false);
+          await CloudSync.resetHomeroomGradeRound(grade);
+          Object.keys(state.savedSignoffs).forEach(cls => {
+            if (Util.parseClass('', cls).gradeKey === grade) delete state.savedSignoffs[cls];
+          });
+          state.resetModalGrade = '';
+          state.app?.toast(`סבב האישורים אופס לשכבה ${Util.gl(grade)}`, 'ok');
+        });
       }
       if (action === 'truth-sheets') {
         if (state.busy) return;
@@ -456,6 +550,11 @@
         state.cls = cls; state.wizard = false;
       });
     });
+    root.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && (state.wizard || state.resetModalGrade)) {
+        state.wizard = false; state.resetModalGrade = ''; render(state.app);
+      }
+    });
   }
   function render(app) {
     state.app = app;
@@ -527,6 +626,7 @@
             <button type="button" data-ha-action="qr-portal" title="קוד QR לשיתוף בוואטסאפ"><span aria-hidden="true">⊞</span> QR</button>
           </div>
           <button type="button" class="ha-btn hm-quiet-btn" data-ha-action="wizard-open" ${disabled}>+ דיווח ידני</button>
+          ${state.grade !== 'all' ? `<button type="button" class="ha-btn hm-quiet-btn hm-reset-round-btn" data-ha-action="reset-round-open" ${disabled}>סבב אישורים חדש לשכבה ${E(Util.gl(state.grade))}</button>` : ''}
         </div>
       </header>
       <p class="ha-sync-pulse">${E(pulse.join(' · '))}</p>
@@ -558,6 +658,7 @@
                 <div class="hm-card-top"><strong>${E(label(cls))}${descriptive ? ` <span class="hm-card-sub">${E(displayName)}</span>` : ''}</strong>
                   <span class="hm-card-count">${!isApproved && !clsUpdates ? '<span class="hm-dot-waiting" aria-hidden="true"></span> ' : ''}${clsCount} חניכים</span></div>
                 ${statusPill}
+                ${sentBadgeHtml(signoff)}
                 ${changeText ? `<small class="ha-roster-change">${E(changeText)}</small>` : ''}
               </button>
             </div>`;
@@ -577,8 +678,10 @@
               <div>
                 <h3>${E(fullLabel(state.cls))}</h3>
                 <p class="ha-muted">${selected.length} חניכים במצבת · ${approved ? `מאושרת${rosterChange && !changed ? ' · תואמת למצבת' : ''}` : 'ממתינה לאישור מחנך'}</p>
+                ${sentBadgeHtml(m.audit.signoffs[state.cls])}
               </div>
               <div class="hm-detail-actions">
+                ${Object.keys(decisions).length + pending.length > 0 ? `<button type="button" class="ha-btn hm-text-btn hm-send-class-btn" data-ha-action="send-secretary-class" data-cls="${E(state.cls)}" ${!exportReady ? 'disabled' : ''}>שלח כיתה למזכירה</button>` : ''}
                 <button type="button" class="ha-btn hm-text-btn" data-ha-action="copy-names">העתק שמות</button>
                 <button type="button" class="ha-btn hm-text-btn" data-ha-action="truth-sheets" ${canExportTruth ? '' : 'disabled'}>${state.truthExporting ? 'מכין גיליון...' : 'ייצא לגיליון'}</button>
                 ${approved ? `<button type="button" class="ha-btn hm-text-btn hm-reopen-btn" data-ha-action="unapprove" ${disabled}>פתיחה מחדש לבדיקה</button>` : ''}
@@ -613,7 +716,8 @@
           `}
         </section>
       </div>
-      ${wizardHtml(m)}`;
+      ${wizardHtml(m)}
+      ${resetModalHtml(m)}`;
     if (typeof App !== 'undefined' && typeof App.renderHomeroomsBadge === 'function') App.renderHomeroomsBadge();
   }
   window.addEventListener('sd:homeroom-audit', () => { if (state.app) render(state.app); });
@@ -623,8 +727,8 @@
   window.addEventListener('sd:roster-changed', () => { if (state.app) render(state.app); });
   window.addEventListener('sd:cloud-signedout', () => {
     state.savedSignoffs = {}; state.sheetUrl = ''; state.spreadsheetId = ''; state.sheetSummary = null;
-    state.sheetSignature = ''; state.sharedWithSecretary = false; state.sharedAddress = ''; state.shareError = '';
-    state.truthSheetUrl = ''; state.error = ''; state.wizard = false; state.wizardDraft = {};
+    state.sheetSignature = ''; state.sheetClasses = []; state.sharedWithSecretary = false; state.sharedAddress = ''; state.shareError = '';
+    state.truthSheetUrl = ''; state.error = ''; state.wizard = false; state.wizardDraft = {}; state.resetModalGrade = '';
     if (state.app) render(state.app);
   });
   window.HomeroomAuditView = { render, currentSignoffs };

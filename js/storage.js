@@ -379,12 +379,25 @@ class FirebaseTransport {
         const old = doc.data(), rows = data.rosterData.data;
         const pendingStudents = HomeroomAudit.pendingOpen(old.pendingStudents || [], rows);
         const decisions = HomeroomAudit.decisionsOpen(signoffIds[i], old.decisions || {}, rows);
-        closedRequests += Object.keys(old.decisions || {}).length - Object.keys(decisions).length +
+        const closedInClass = Object.keys(old.decisions || {}).length - Object.keys(decisions).length +
           (old.pendingStudents || []).length - pendingStudents.length;
+        closedRequests += closedInClass;
         if (SyncMerge.canon(decisions) !== SyncMerge.canon(old.decisions || {}) ||
-            pendingStudents.length !== (old.pendingStudents || []).length)
-          signoffWrites.push({ id: signoffIds[i], pendingStudents, decisions, decisionRev: (old.decisionRev || 0) + 1,
-            updatedByName: displayName || (old.updatedBy === email ? old.updatedByName || '' : '') });
+            pendingStudents.length !== (old.pendingStudents || []).length) {
+          const allResolved = closedInClass > 0 && !Object.keys(decisions).length && !pendingStudents.length;
+          signoffWrites.push({
+            id: signoffIds[i], pendingStudents, decisions, decisionRev: (old.decisionRev || 0) + 1,
+            updatedByName: displayName || (old.updatedBy === email ? old.updatedByName || '' : ''),
+            ...(allResolved ? {
+              status: 'approved',
+              approvedIds: HomeroomAudit.rosterIds(signoffIds[i], rows),
+              approvedAt: updatedAt,
+              approvedBy: email,
+              approvedName: old.approvedName || displayName || old.updatedByName || email,
+              snapshotId
+            } : {})
+          });
+        }
       });
       if (!Number.isSafeInteger(current.chunkCount) || current.chunkCount < 0 || current.chunkCount > 400 ||
           chunks.length + Math.max(0, current.chunkCount - chunks.length) + overrideWrites.length + signoffWrites.length + 2 > 500)
@@ -397,8 +410,10 @@ class FirebaseTransport {
           const ref = this.ref('overrides', id);
           if (next) tx.set(ref, next); else tx.delete(ref);
         });
-        signoffWrites.forEach(({ id, pendingStudents, decisions, decisionRev, updatedByName }) => {
-          tx.update(this.ref('homeroomSignoffs', id), { pendingStudents, decisions, decisionRev, updatedAt, updatedBy: email, updatedByName });
+        signoffWrites.forEach(({ id, pendingStudents, decisions, decisionRev, updatedByName, ...resolved }) => {
+          tx.update(this.ref('homeroomSignoffs', id), {
+            pendingStudents, decisions, decisionRev, updatedAt, updatedBy: email, updatedByName, ...resolved
+          });
         });
       }
       tx.set(metaRef, { snapshotId, chunkCount: chunks.length, rev: baseRev + 1, updatedAt,
@@ -2112,6 +2127,55 @@ const CloudSync = {
       return this._transport.updateSignoff(homeroomId, payload, identity.email, this.currentUserDisplayName());
     });
   },
+  async markHomeroomSent(homeroomIds, sentAt = new Date().toISOString()) {
+    if (!this.configured()) throw new Error('יש להתחבר כדי לעדכן את מועד השליחה למזכירה');
+    const ids = [...new Set((homeroomIds || []).filter(Boolean))];
+    if (!ids.length) return sentAt;
+    if (this._firebase?.db) {
+      const db = this._firebase.db;
+      const batch = db.batch();
+      for (const id of ids) {
+        batch.set(db.collection('homeroomSignoffs').doc(id), { sentToSecretaryAt: sentAt }, { merge: true });
+      }
+      await batch.commit();
+    }
+    if (this.homeroomAudit?.signoffs) {
+      for (const id of ids) {
+        this.homeroomAudit.signoffs[id] = { ...(this.homeroomAudit.signoffs[id] || {}), sentToSecretaryAt: sentAt };
+      }
+      window.dispatchEvent(new CustomEvent('sd:homeroom-audit'));
+    }
+    return sentAt;
+  },
+  async resetHomeroomGradeRound(gradeKey) {
+    if (!Util.GRADE_KEYS.includes(gradeKey)) throw new Error('שכבה לא תקינה לאיפוס');
+    if (!this.configured()) throw new Error('יש להתחבר כדי לאפס סבב אישורים');
+    const identity = this.identity();
+    return this._enqueue(async () => {
+      const denied = Config.requireEdit();
+      if (denied) throw new Error(denied.error);
+      if (!this.configured() || identity !== this.identity()) throw new Error('החשבון השתנה במהלך האיפוס');
+      if (this._batchActive || this._engine.main.dirty || !this._ready || !this.homeroomAudit.ready ||
+          this.homeroomAudit.rev > this._engine.main.rev || navigator.onLine === false)
+        throw new Error('יש להשלים סנכרון לפני איפוס סבב האישורים');
+      const db = this._firebase.db;
+      const snapshot = await db.collection('homeroomSignoffs').get({ source: 'server' });
+      const targets = snapshot.docs.filter(doc => Util.parseClass('', doc.id).gradeKey === gradeKey);
+      if (targets.length) {
+        const batch = db.batch();
+        targets.forEach(doc => batch.delete(doc.ref));
+        await batch.commit();
+      }
+      if (this.homeroomAudit?.signoffs) {
+        for (const key of Object.keys(this.homeroomAudit.signoffs)) {
+          if (Util.parseClass('', key).gradeKey === gradeKey) delete this.homeroomAudit.signoffs[key];
+        }
+        window.dispatchEvent(new CustomEvent('sd:homeroom-audit'));
+      }
+      await this.refreshHomeroomPortal().catch(err => console.warn('Homeroom portal refresh after round reset', err));
+      return { resetCount: targets.length };
+    });
+  },
   _stopHomeroomAudit() {
     this._auditUnsubscribes.forEach(unsubscribe => unsubscribe());
     this._auditUnsubscribes = [];
@@ -2163,7 +2227,7 @@ const CloudSync = {
       }));
     }
   },
-  async exportHomeroomAuditToSheet(sheets) {
+  async exportHomeroomAuditToSheet(sheets, options = {}) {
     if (!Array.isArray(sheets) || !sheets.length || sheets.some(sheet =>
       !sheet || typeof sheet.title !== 'string' || !sheet.title || !Array.isArray(sheet.rows) ||
       sheet.rows.length < 4 || sheet.rows.some((row, i) => !Array.isArray(row) ||
@@ -2172,7 +2236,8 @@ const CloudSync = {
       sheet.rows.slice(3).some(row => typeof row[1] !== 'string')) ||
       new Set(sheets.map(sheet => sheet.title.toLowerCase())).size !== sheets.length)
       throw new Error('אין פערים לייצוא או שמבנה הדוח אינו תקין');
-    const title = `פערי מצבת למזכירה ${new Date().toISOString().slice(0, 10)}`;
+    const title = (typeof options?.title === 'string' && options.title.trim()) ||
+      `פערי מצבת למזכירה ${new Date().toISOString().slice(0, 10)}`;
     const border = { style: 'SOLID', color: { red: 0, green: 0, blue: 0 } };
     const widths = [8, 15, 20, 20, 9, 10, 20, 25];
     const created = await this._sheetsRequest('https://sheets.googleapis.com/v4/spreadsheets', {
