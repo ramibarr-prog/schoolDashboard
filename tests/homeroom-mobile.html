@@ -112,8 +112,8 @@ App.init = () => {};
       document.querySelector('#homeroomMobile .hm-reporter-pill')?.textContent.includes('מורה לדוגמה') &&
       !document.querySelector('#homeroomMobile .hm-stage .hm-bar') &&
       !!document.querySelector('#homeroomMobile > .hm-bar') &&
-      !!document.querySelector('#homeroomMobile .hm-add [data-hm="pending-toggle"]'),
-      'Step 4 bottom bar must sit outside .hm-stage and keep .hm-add accessible');
+      document.querySelector('#homeroomMobile [data-hm="pending-open"]')?.textContent.trim() === '+ הוספת חניך חסר',
+      'Step 4 bottom bar must sit outside .hm-stage and show + הוספת חניך חסר');
     assert(document.querySelector('#homeroomMobile [data-hm="send"]').textContent === '✓ אשר רשימה · 2 חניכים',
       'Initial send button count mismatch');
     assert(document.querySelector('#homeroomMobile .hm-brand h1')?.textContent === 'תיכון אתגרי העתיד' &&
@@ -178,10 +178,27 @@ App.init = () => {};
     assert(document.querySelector('#homeroomMobile [data-hm="send"]').textContent === 'שלח עדכון אחד · חניך אחד' &&
       document.querySelector('#homeroomMobile .hm-heading p').textContent === 'חניך אחד',
       'Live count did not update after marking removal/transfer');
-    click('pending-toggle');
+    click('pending-open');
+    assert(document.querySelector('#homeroomMobile > .hm-modal-backdrop .hm-modal') &&
+      !document.querySelector('#homeroomMobile .hm-stage .hm-modal') &&
+      !document.querySelector('#homeroomMobile [data-hm-pending="note"]') &&
+      document.querySelector('#homeroomMobile [data-hm="add-pending"]').disabled,
+      'Pending modal must render outside .hm-stage without note input and start with disabled submit');
+    // Close via Cancel button, X button, and backdrop click
+    document.querySelector('#homeroomMobile .hm-modal-actions [data-hm="pending-close"]').click();
+    assert(!document.querySelector('#homeroomMobile .hm-modal'), 'Cancel button must close pending modal');
+    click('pending-open');
+    document.querySelector('#homeroomMobile .hm-modal .hm-sheet-close').click();
+    assert(!document.querySelector('#homeroomMobile .hm-modal'), 'X button must close pending modal');
+    click('pending-open');
+    document.querySelector('#homeroomMobile .hm-modal-backdrop').click();
+    assert(!document.querySelector('#homeroomMobile .hm-modal'), 'Backdrop click must close pending modal');
+    click('pending-open');
     assert(document.querySelector('#homeroomMobile [data-hm-pending="name"]').getAttribute('autocomplete') === 'off',
       'Pending name input must disable browser autocomplete');
     input('[data-hm-pending="name"]', 'כהן');
+    assert(!document.querySelector('#homeroomMobile [data-hm="add-pending"]').disabled,
+      'Add pending button must enable once a name is entered');
     const suggestItems = [...document.querySelectorAll('#homeroomMobile .hm-suggest-item')];
     assert(!document.querySelector('#homeroomMobile .hm-suggest').hidden &&
       suggestItems.length === 1 && suggestItems[0].textContent === 'טל כהן' &&
@@ -197,14 +214,30 @@ App.init = () => {};
       document.querySelector('#homeroomMobile .hm-suggest').hidden,
       'Click on suggestion must fill exact name and close list');
     click('add-pending');
+    assert(!document.querySelector('#homeroomMobile .hm-modal') &&
+      document.querySelector('#homeroomMobile .hm-pending-card')?.textContent.includes('טל כהן') &&
+      document.querySelector('#homeroomMobile .hm-pending-card')?.textContent.includes('חניך חסר שנוסף') &&
+      document.querySelector('#homeroomMobile [data-hm="pending-open"]')?.textContent.trim() === '+ הוספת חניך חסר',
+      'Adding pending student must close modal, show card, and keep + הוספת חניך חסר button');
     assert(document.querySelector('#homeroomMobile [data-hm="send"]').textContent === 'שלח 2 עדכונים · 2 חניכים',
       'Live count did not update after adding suggested student');
     click('remove-pending', '[data-index="0"]');
-    click('pending-toggle');
+    assert(!document.querySelector('#homeroomMobile .hm-pending-card'), 'Remove button must delete pending card');
+    // Verify 10-student limit replaces button with quiet message
+    for (let i = 1; i <= 10; i++) {
+      click('pending-open');
+      input('[data-hm-pending="name"]', 'חניך בדיקה ' + i);
+      click('add-pending');
+    }
+    assert(document.querySelectorAll('#homeroomMobile .hm-pending-card').length === 10 &&
+      !document.querySelector('#homeroomMobile [data-hm="pending-open"]') &&
+      document.querySelector('#homeroomMobile .hm-pending-limit')?.textContent.includes('10'),
+      'Reaching 10 pending students must replace button with quiet limit message');
+    for (let i = 0; i < 10; i++) click('remove-pending', '[data-index="0"]');
+    click('pending-open');
     input('[data-hm-pending="name"]', 'חניכה חדשה');
     assert(document.querySelector('#homeroomMobile .hm-suggest').hidden,
       'Free-text name without matches should keep suggestion list hidden');
-    input('[data-hm-pending="note"]', 'מצטרפת');
     click('add-pending');
     assert(document.querySelector('#homeroomMobile [data-hm="send"]').textContent === 'שלח 2 עדכונים · 2 חניכים' &&
       document.querySelector('#homeroomMobile .hm-heading p').textContent === '2 חניכים',

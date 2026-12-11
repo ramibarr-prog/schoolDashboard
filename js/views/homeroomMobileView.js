@@ -103,6 +103,8 @@ const HomeroomMobileView = (() => {
     state.pendingDraft.name = name;
     const inputEl = root?.querySelector('[data-hm-pending="name"]');
     if (inputEl) inputEl.value = name;
+    const addBtn = root?.querySelector('[data-hm="add-pending"]');
+    if (addBtn) addBtn.disabled = !String(name).trim() || state.busy;
     closeSuggestions();
   }
 
@@ -141,6 +143,29 @@ const HomeroomMobileView = (() => {
             <button type="button" class="hm-sheet-option" data-hm="sheet-action" data-action="transfer">עבר לכיתה אחרת</button>
           </div>
         `}
+      </section>
+    </div>`;
+  }
+
+  function pendingModalHtml(cls) {
+    if (!state.pendingOpen || !cls) return '';
+    const hasName = String(state.pendingDraft.name || '').trim().length > 0;
+    return `<div class="hm-sheet-backdrop hm-modal-backdrop" data-hm="pending-close">
+      <section class="hm-modal" role="dialog" aria-modal="true" aria-labelledby="hmPendingTitle">
+        <div class="hm-sheet-head">
+          <h3 id="hmPendingTitle">הוספת חניך חסר</h3>
+          <button type="button" class="hm-sheet-close" data-hm="pending-close" aria-label="סגירה">×</button>
+        </div>
+        <label class="hm-modal-field">שם מלא של החניך
+          <div class="hm-suggest-wrap">
+            <input data-hm-pending="name" maxlength="150" autocomplete="off" placeholder="שם פרטי ושם משפחה" value="${E(state.pendingDraft.name || '')}">
+            <div class="hm-suggest" role="listbox" hidden></div>
+          </div>
+        </label>
+        <div class="hm-modal-actions">
+          <button type="button" class="hm-primary" data-hm="add-pending" ${hasName && !state.busy ? '' : 'disabled'}>הוסף לרשימה</button>
+          <button type="button" class="hm-secondary" data-hm="pending-close" ${state.busy ? 'disabled' : ''}>ביטול</button>
+        </div>
       </section>
     </div>`;
   }
@@ -218,11 +243,18 @@ const HomeroomMobileView = (() => {
             : button('edit', 'דווח שינוי', `class="hm-quiet" data-sid="${E(student.sid)}"`)}
         </div></article>`;
       }).join('') || '<p>אין חניכים ברשימה.</p>'}</div>
-      <section class="hm-add">${button('pending-toggle', '+ חניך/ה שחסר/ה ברשימה', 'class="hm-quiet"')}
-        ${state.pendingOpen ? `<div class="hm-editor"><label>שם מלא<div class="hm-suggest-wrap"><input data-hm-pending="name" maxlength="150" autocomplete="off" value="${E(state.pendingDraft.name || '')}"><div class="hm-suggest" role="listbox" hidden></div></div></label>
-          <label>הערה קצרה (לא חובה)<input data-hm-pending="note" maxlength="200" value="${E(state.pendingDraft.note || '')}"></label>
-          ${button('add-pending', 'הוספה לרשימה', 'class="hm-primary"')}</div>` : ''}
-        ${state.pending.map((student, i) => `<div class="hm-added"><span>${E(student.name)}</span>${button('remove-pending', 'הסרה', `class="hm-quiet" data-index="${i}"`)}</div>`).join('')}
+      ${state.pending.length ? `<section class="hm-pending-list" aria-label="חניכים חסרים שנוספו">${state.pending.map((student, i) => `
+        <article class="hm-pending-card">
+          <div class="hm-pending-info">
+            <strong>${E(student.name)}</strong>
+            <span class="hm-status hm-pending-tag">חניך חסר שנוסף</span>
+          </div>
+          <button type="button" class="hm-undo-x" data-hm="remove-pending" data-index="${i}" aria-label="הסרת ${E(student.name)}" ${state.busy ? 'disabled' : ''}>×</button>
+        </article>`).join('')}</section>` : ''}
+      <section class="hm-add-wrap">
+        ${state.pending.length >= 10
+          ? '<p class="hm-pending-limit">ניתן להוסיף עד 10 חניכים בדיווח אחד.</p>'
+          : `<button type="button" class="hm-add-btn" data-hm="pending-open" ${state.busy ? 'disabled' : ''}>+ הוספת חניך חסר</button>`}
       </section>`;
   }
 
@@ -242,7 +274,7 @@ const HomeroomMobileView = (() => {
     if (!root) return;
     const cls = state.step === 4 && !state.done ? state.index?.classes.find(item => item.id === state.cls) : null;
     const stageClass = extraStageClass ? `hm-stage ${extraStageClass}` : 'hm-stage';
-    root.innerHTML = `<div class="hm-content" dir="rtl">${brandHeader()}<div class="${stageClass}">${renderStepBody()}</div><p class="hm-error" role="alert">${E(state.error)}</p></div>${barHtml(cls)}${sheetHtml(cls)}`;
+    root.innerHTML = `<div class="hm-content" dir="rtl">${brandHeader()}<div class="${stageClass}">${renderStepBody()}</div><p class="hm-error" role="alert">${E(state.error)}</p></div>${barHtml(cls)}${sheetHtml(cls)}${pendingModalHtml(cls)}`;
   }
 
   function transitionTo(applyChange) {
@@ -297,7 +329,7 @@ const HomeroomMobileView = (() => {
     unsubscribe = CloudSync._firebase.db.collection('homeroomPortal').doc('index').onSnapshot(doc => {
       state.index = doc.exists ? doc.data() : null;
       state.error = doc.exists ? '' : 'רשימת הכיתות עדיין אינה זמינה. יש לפנות לרכזת.';
-      if (document.activeElement && document.activeElement.hasAttribute('data-hm-reporter')) return;
+      if (document.activeElement && (document.activeElement.hasAttribute('data-hm-reporter') || document.activeElement.dataset.hmPending)) return;
       render();
     }, error => { state.error = error.message || 'טעינת הכיתות נכשלה'; render(); });
   }
@@ -349,15 +381,29 @@ const HomeroomMobileView = (() => {
       return;
     }
     if (act === 'undo') { delete state.decisions[element.dataset.sid]; render(); return; }
-    if (act === 'pending-toggle') { state.pendingOpen = !state.pendingOpen; render(); return; }
+    if (act === 'pending-open') {
+      if (state.pending.length >= 10) throw new Error('ניתן להוסיף עד 10 חניכים חסרים');
+      state.pendingDraft = {};
+      state.pendingOpen = true;
+      render();
+      root?.querySelector('[data-hm-pending="name"]')?.focus();
+      return;
+    }
+    if (act === 'pending-close') {
+      state.pendingOpen = false;
+      state.pendingDraft = {};
+      closeSuggestions();
+      render();
+      return;
+    }
     if (act === 'add-pending') {
       const name = String(state.pendingDraft.name || '').trim();
-      const note = String(state.pendingDraft.note || '').trim();
       if (!name) throw new Error('יש להזין שם מלא');
       if (state.pending.length >= 10) throw new Error('ניתן להוסיף עד 10 חניכים חסרים');
-      state.pending.push({ name, note });
+      state.pending.push({ name, note: '' });
       state.pendingDraft = {};
       state.pendingOpen = false;
+      closeSuggestions();
       render();
       return;
     }
@@ -405,13 +451,18 @@ const HomeroomMobileView = (() => {
       if (suggest) { pickSuggestion(suggest); return; }
       const element = event.target.closest('[data-hm]');
       if (!element) return;
-      if (element.dataset.hm === 'sheet-close' && element.classList.contains('hm-sheet-backdrop') && event.target !== element) return;
+      if ((element.dataset.hm === 'sheet-close' || element.dataset.hm === 'pending-close') &&
+          element.classList.contains('hm-sheet-backdrop') && event.target !== element) return;
       if (!state.busy) action(element).catch(error => { state.error = error.message; render(); });
     });
     root.addEventListener('input', event => {
       if (event.target.dataset.hmPending) {
         state.pendingDraft[event.target.dataset.hmPending] = event.target.value;
-        if (event.target.dataset.hmPending === 'name') updateSuggestions();
+        if (event.target.dataset.hmPending === 'name') {
+          updateSuggestions();
+          const addBtn = root.querySelector('[data-hm="add-pending"]');
+          if (addBtn) addBtn.disabled = !String(event.target.value || '').trim() || state.busy;
+        }
       }
       if (event.target.hasAttribute('data-hm-reporter')) {
         state.reporter = event.target.value;
@@ -425,10 +476,14 @@ const HomeroomMobileView = (() => {
     root.addEventListener('keydown', event => {
       if (event.key === 'Escape') {
         closeSuggestions();
-        if (state.sheet) { state.sheet = null; render(); }
+        if (state.sheet || state.pendingOpen) { state.sheet = null; state.pendingOpen = false; render(); }
       } else if (event.key === 'Enter' && event.target.hasAttribute('data-hm-reporter') && validReporter(state.reporter) && !state.busy && !state.transitioning) {
         const nextBtn = root.querySelector('[data-hm="step1-next"]');
         if (nextBtn) action(nextBtn).catch(error => { state.error = error.message; render(); });
+      } else if (event.key === 'Enter' && event.target.dataset.hmPending === 'name' && String(state.pendingDraft.name || '').trim() && !state.busy) {
+        event.preventDefault();
+        const addBtn = root.querySelector('[data-hm="add-pending"]');
+        if (addBtn) action(addBtn).catch(error => { state.error = error.message; render(); });
       }
     });
     window.addEventListener('sd:transfer-auth', subscribe);
