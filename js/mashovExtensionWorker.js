@@ -71,7 +71,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
   }
 
   function sendTabMessage(tabId, message) {
-    if (!tabId) return Promise.resolve();
+    if (!tabId || !chrome.tabs || typeof chrome.tabs.sendMessage !== 'function') return Promise.resolve();
     return chrome.tabs.sendMessage(tabId, message).catch(() => {});
   }
 
@@ -111,6 +111,9 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
       run.dashboard.postMessage(error ? { type: 'error', message: error } : { type: 'done' });
     } catch (e) { console.error('Mashov dashboard disconnected', e); }
     unlockRunning(error ? {} : { lastDoneDate: localDateKey() });
+    if (run.mashovTab && run.mashovTab.id) {
+      sendTabMessage(run.mashovTab.id, { type: 'SD_OVERLAY_CLOSE' });
+    }
     focusTab(run.dashboardTab);
   }
 
@@ -166,14 +169,6 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
     if (active !== run) return;
     await withTimeout(chrome.windows.update(tab.windowId, { focused: true }), 'המעבר לחלון משו״ב נכשל: פג הזמן.');
     if (active !== run) return;
-    if (run.mode === 'prompt') {
-      await withTimeout(chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        world: 'MAIN',
-        func: () => { window.__sdMashovHideBox = true; }
-      }), 'הגדרת מצב התצוגה במשו״ב נכשלה: פג הזמן.');
-      if (active !== run) return;
-    }
     await withTimeout(chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', files: ['js/mashovConnector.js'] }),
       'הפעלת הסנכרון במשו״ב נכשלה: פג הזמן.');
   }
@@ -184,6 +179,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
       if (active !== run) return;
       if (tabs.length !== 1)
         throw new Error(tabs.length ? 'יש להשאיר לשונית משו״ב אחת פתוחה בלבד.' : 'יש לפתוח את משו״ב ולהתחבר לפני הסנכרון.');
+      await sendTabMessage(tabs[0].id, { type: 'SD_OVERLAY_START', message: 'מתחיל ייצוא 7 קבצים...' });
       await startMashovScrape(run, tabs[0]);
     } catch (error) {
       console.error('Mashov sync start', error);
@@ -268,15 +264,18 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
     }
 
     if (message.type === 'SD_PROMPT_CANCEL') {
+      const cancelledMode = active ? active.mode : 'prompt';
       if (active && active.mode === 'prompt') {
         finishPromptRun(active, 'cancelled', 'התהליך נעצר ידנית');
+      } else if (active && active.mode === 'dashboard') {
+        finishDashboardRun(active, 'הסנכרון נעצר ידנית.');
       } else {
         const snoozeUntil = Date.now() + SNOOZE_MS;
         setSyncState({ snoozeUntil, isRunning: { active: false, startedAt: 0 } }).then(() => {
           chrome.alarms?.create(SNOOZE_ALARM, { delayInMinutes: 60 });
         });
       }
-      sendResponse({ ok: true });
+      sendResponse({ ok: true, mode: cancelledMode });
       return true;
     }
 
@@ -406,6 +405,9 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
           return;
         }
 
+        if (message.type === 'progress' && run.mashovTab && run.mashovTab.id) {
+          sendTabMessage(run.mashovTab.id, { type: 'SD_OVERLAY_PROGRESS', message: message.message || '' });
+        }
         try { run.dashboard.postMessage(message); }
         catch (error) { finishDashboardRun(run, 'החיבור ללוח הבקרה נותק.'); return; }
         if (message.type === 'files-end') {

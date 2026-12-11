@@ -272,8 +272,11 @@
     if (prog && progressText) prog.textContent = progressText;
     root.querySelector('[data-sd-act="cancel"]').addEventListener('click', async () => {
       window.postMessage({ type: 'SD_MASHOV_CANCEL' }, location.origin);
-      showToast('העברת העדכון נעצרה — נציע שוב בעוד שעה', 'info', 4000);
-      await sendMessageSafe({ type: 'SD_PROMPT_CANCEL' });
+      clearUi();
+      const res = await sendMessageSafe({ type: 'SD_PROMPT_CANCEL' });
+      if (res && res.mode === 'prompt') {
+        showToast('העברת העדכון נעצרה — נציע שוב בעוד שעה', 'info', 4000);
+      }
     });
   }
 
@@ -324,8 +327,12 @@
       } else if (message.type === 'SD_PROMPT_HIDE') {
         if (mode === 'prompt') clearUi();
         sendResponse({ ok: true });
+      } else if (message.type === 'SD_OVERLAY_START') {
+        showOverlay(message.message || '');
       } else if (message.type === 'SD_OVERLAY_PROGRESS') {
         updateOverlayProgress(message.message || '');
+      } else if (message.type === 'SD_OVERLAY_CLOSE') {
+        clearUi();
       } else if (message.type === 'SD_OVERLAY_DONE') {
         showToast('העדכון הועבר לצוות בהצלחה ✓', 'ok', 3000);
       } else if (message.type === 'SD_OVERLAY_AUTH_REQUIRED') {

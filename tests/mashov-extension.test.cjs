@@ -280,3 +280,103 @@ test('mashovConnector suppresses green status box when __sdMashovHideBox is true
   assert.equal(appended.length, 0, 'Green status box must NOT be appended to DOM when __sdMashovHideBox is true');
   assert.equal(ctx.__sdMashovHideBox, false, '__sdMashovHideBox flag must reset after read');
 });
+
+test('Manual dashboard launch uses unified Mashov Overlay, hides green box, and cancels without snooze', async () => {
+  const source = fs.readFileSync(path.join(root, 'js', 'mashovExtensionWorker.js'), 'utf8');
+  const storage = {};
+  const alarms = new Map();
+  const msgListeners = [];
+  const connectListeners = [];
+  const sentTabMessages = [];
+  const executedFuncs = [];
+  const dashMessages = [];
+
+  const chromeMock = {
+    storage: {
+      local: {
+        get: (keys, cb) => cb(Object.fromEntries(keys.map(k => [k, storage[k]]))),
+        set: (patch, cb) => { Object.assign(storage, patch); if (cb) cb(); }
+      }
+    },
+    alarms: {
+      create: async (name, info) => { alarms.set(name, info); },
+      clear: async name => alarms.delete(name),
+      onAlarm: { addListener: () => {} }
+    },
+    runtime: {
+      onInstalled: { addListener: () => {} },
+      onStartup: { addListener: () => {} },
+      onMessage: { addListener: fn => msgListeners.push(fn) },
+      onConnect: { addListener: fn => connectListeners.push(fn) }
+    },
+    scripting: {
+      executeScript: async opts => {
+        if (typeof opts.func === 'function') executedFuncs.push(opts.func);
+        if (opts.files && opts.files.includes('js/mashovExtensionBridge.js')) {
+          const mashovPortMsgListeners = [];
+          const mashovPort = {
+            name: 'sd-mashov',
+            sender: { tab: { id: 10, windowId: 1, url: 'https://web.mashov.info/students' }, frameId: 0, url: 'https://web.mashov.info/students' },
+            onMessage: { addListener: fn => mashovPortMsgListeners.push(fn) },
+            onDisconnect: { addListener: () => {} },
+            postMessage: () => {},
+            disconnect: () => {}
+          };
+          connectListeners.forEach(fn => fn(mashovPort));
+          setTimeout(() => mashovPortMsgListeners.forEach(fn => fn({ type: 'progress', message: '2/7: סדין' })), 10);
+        }
+        return [];
+      }
+    },
+    tabs: {
+      query: async () => [{ id: 10, windowId: 1, url: 'https://web.mashov.info/students' }],
+      update: async () => ({}),
+      remove: async () => {},
+      sendMessage: async (id, msg) => { sentTabMessages.push({ id, msg }); }
+    },
+    windows: { update: async () => {} }
+  };
+
+  const ctx = {
+    chrome: chromeMock, console, URL, Date, Promise, Set, Map, Number, String, Object, Array, Error, setTimeout, clearTimeout
+  };
+  vm.createContext(ctx);
+  vm.runInContext(source, ctx);
+
+  const dashPortMsgListeners = [];
+  const dashPort = {
+    name: 'sd-dashboard',
+    sender: { tab: { id: 30, windowId: 1, url: 'https://ramibarr-prog.github.io/schoolDashboard/' }, frameId: 0, url: 'https://ramibarr-prog.github.io/schoolDashboard/' },
+    onMessage: { addListener: fn => dashPortMsgListeners.push(fn) },
+    onDisconnect: { addListener: () => {} },
+    postMessage: msg => dashMessages.push(msg),
+    disconnect: () => {}
+  };
+  connectListeners.forEach(fn => fn(dashPort));
+  dashPortMsgListeners.forEach(fn => fn({ type: 'start' }));
+  await new Promise(r => setTimeout(r, 40));
+
+  assert.ok(sentTabMessages.some(m => m.id === 10 && m.msg.type === 'SD_OVERLAY_START'),
+    'Manual launch must open unified Overlay on Mashov tab');
+  assert.ok(sentTabMessages.some(m => m.id === 10 && m.msg.type === 'SD_OVERLAY_PROGRESS' && m.msg.message === '2/7: סדין'),
+    'Manual launch must forward progress to Mashov Overlay');
+  assert.ok(dashMessages.some(m => m.type === 'progress' && m.message === '2/7: סדין'),
+    'Manual launch must still forward progress to dashboard');
+
+  const cancelRes = await new Promise(resolve => {
+    msgListeners[0](
+      { type: 'SD_PROMPT_CANCEL' },
+      { tab: { id: 10, windowId: 1, url: 'https://web.mashov.info/students' } },
+      resolve
+    );
+  });
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(cancelRes.mode, 'dashboard');
+  assert.equal(storage.isRunning.active, false, 'Manual cancel must unlock isRunning');
+  assert.equal(storage.snoozeUntil, undefined, 'Manual cancel must NOT set snoozeUntil');
+  assert.equal(alarms.has(workerMod.SNOOZE_ALARM), false, 'Manual cancel must NOT arm snooze alarm');
+  assert.ok(sentTabMessages.some(m => m.id === 10 && m.msg.type === 'SD_OVERLAY_CLOSE'),
+    'Manual cancel must close Mashov Overlay');
+  assert.ok(dashMessages.some(m => m.type === 'error'),
+    'Manual cancel must notify dashboard port');
+});

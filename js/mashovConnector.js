@@ -10,7 +10,7 @@
   var dashboard = 'https://ramibarr-prog.github.io/schoolDashboard/';
   var files = [];
   var names = ['סדין_י.xlsx', 'סדין_יא.xlsx', 'סדין_יב.xlsx', 'קבוצות_יב.xlsx', 'קבוצות_יא.xlsx', 'קבוצות_י.xlsx', 'מצבת_י_יא_יב.xlsx'];
-  var hideBox = !!window.__sdMashovHideBox;
+  var hideBox = !!window.__sdMashovHideBox || !!(document.getElementById && document.getElementById('sd-mashov-prompt-host'));
   window.__sdMashovHideBox = false;
   var stop = false;
   var box = document.createElement('div');
