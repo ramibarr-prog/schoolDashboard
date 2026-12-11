@@ -172,14 +172,22 @@ window.opener = fakeOpener;
       status.textContent === '' && start.disabled && timers.size === 0,
       'Refreshed extension must show one reload notice, stop waiting and block further sync');
 
-    // Auto-sync AUTH_REQUIRED -> pendingExtensionImport -> login -> IMPORT_DONE flow
+    // Auto-sync AUTH_REQUIRED -> pendingExtensionImport -> login -> flushPendingSync -> IMPORT_DONE flow
     const autoPosted = [];
+    let flushed = false;
     window.postMessage = message => autoPosted.push(message);
     window.CloudSync = {
       _ready: false,
+      _pushing: true,
       identity: () => null,
       waitForAuthReady: async () => {},
-      signInGoogle: async () => {}
+      signInGoogle: async () => {},
+      hasUnpublished: () => !flushed,
+      flushPendingSync: async () => {
+        await new Promise(r => realSetTimeout(r, 15));
+        flushed = true;
+        window.CloudSync._pushing = false;
+      }
     };
     let canEditFlag = false;
     app.canEdit = () => canEditFlag;
@@ -200,9 +208,11 @@ window.opener = fakeOpener;
     window.CloudSync._ready = true;
     window.CloudSync.identity = () => ({ email: 'admin@example.test' });
     window.dispatchEvent(new CustomEvent('sd:cloud-status'));
-    await new Promise(r => realSetTimeout(r, 20));
+    await new Promise(r => realSetTimeout(r, 40));
     assert(authBanner.hidden && imported && imported.length === 7,
       'Completing sign-in must auto-run pendingExtensionImport and hide banner');
+    assert(flushed && !window.CloudSync._pushing && !window.CloudSync.hasUnpublished(),
+      'IMPORT_DONE must wait for CloudSync.flushPendingSync and clear dirty/pushing state');
     assert(autoPosted.some(m => m.type === 'SD_AUTO_SYNC_RESULT' && m.status === 'IMPORT_DONE' && m.requestId === autoReqId),
       'Successful pendingExtensionImport completion must emit IMPORT_DONE');
 

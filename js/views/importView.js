@@ -148,6 +148,9 @@
       showAutoSyncAuthBanner(false);
       await app.handleFiles('batch', files, { replaceBatch: true, autoStart: true });
       if (app._lastBatchSucceeded) {
+        if (typeof CloudSync !== 'undefined' && typeof CloudSync.flushPendingSync === 'function') {
+          await CloudSync.flushPendingSync();
+        }
         postAutoSyncResult('IMPORT_DONE', reqId);
       } else {
         postAutoSyncResult('IMPORT_FAILED', reqId, 'לא כל הקבצים נקלטו או סונכרנו בהצלחה.');

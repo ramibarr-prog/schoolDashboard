@@ -55,42 +55,48 @@
   const BASE_CSS = `
     :host { all: initial; font-family: 'Rubik', 'Segoe UI', Arial, sans-serif; direction: rtl; }
     * { box-sizing: border-box; font-family: inherit; }
+    @keyframes sd-slide-up {
+      from { opacity: 0; transform: translateY(14px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
     .sd-card {
       pointer-events: auto;
       position: fixed;
       bottom: 20px;
       left: 20px;
-      width: min(360px, calc(100vw - 32px));
-      background: #fffdf9;
-      color: #22332b;
-      border: 1px solid #c3d1c7;
-      border-radius: 16px;
-      box-shadow: 0 14px 36px rgba(34, 51, 43, 0.22);
+      width: min(372px, calc(100vw - 32px));
+      background: #ffffff;
+      color: #0f172a;
+      border: 2px solid #0f766e;
+      border-top: 5px solid #0f766e;
+      border-radius: 14px;
+      box-shadow: 0 18px 44px rgba(15, 23, 42, 0.28);
       padding: 16px 18px;
       display: flex;
       flex-direction: column;
       gap: 12px;
       direction: rtl;
       text-align: right;
+      animation: sd-slide-up 0.25s ease-out;
     }
     .sd-badge {
       display: inline-flex;
       align-items: center;
       gap: 6px;
       font-size: 12px;
-      font-weight: 600;
-      color: #355747;
-      background: #e5efe7;
+      font-weight: 700;
+      color: #ffffff;
+      background: #0f766e;
       padding: 3px 10px;
       border-radius: 999px;
       width: fit-content;
     }
     .sd-title {
       margin: 0;
-      font-size: 15px;
+      font-size: 15.5px;
       font-weight: 700;
       line-height: 1.45;
-      color: #22332b;
+      color: #0f172a;
     }
     .sd-actions {
       display: flex;
@@ -109,21 +115,24 @@
       font-size: 13.5px;
       font-weight: 600;
       cursor: pointer;
-      transition: background 0.15s ease, transform 0.08s ease;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
     }
     button:active { transform: scale(0.99); }
     .sd-btn-primary {
-      background: #355747;
-      color: #faf7ef;
-      font-size: 14px;
-      padding: 10px 14px;
+      background: #0f766e;
+      color: #ffffff;
+      font-size: 14.5px;
+      font-weight: 700;
+      padding: 11px 14px;
+      box-shadow: 0 4px 12px rgba(15, 118, 110, 0.28);
     }
-    .sd-btn-primary:hover { background: #2b473a; }
+    .sd-btn-primary:hover { background: #115e59; }
     .sd-btn-secondary {
-      background: #edf3ee;
-      color: #355747;
+      background: #f8fafc;
+      color: #1e293b;
+      border: 1px solid #94a3b8;
     }
-    .sd-btn-secondary:hover { background: #dce8de; }
+    .sd-btn-secondary:hover { background: #f1f5f9; border-color: #64748b; }
     .sd-overlay {
       pointer-events: auto;
       position: fixed;
@@ -262,7 +271,7 @@
     if (prog && progressText) prog.textContent = progressText;
     root.querySelector('[data-sd-act="cancel"]').addEventListener('click', async () => {
       window.postMessage({ type: 'SD_MASHOV_CANCEL' }, location.origin);
-      clearUi();
+      showToast('העברת העדכון נעצרה — נציע שוב בעוד שעה', 'info', 4000);
       await sendMessageSafe({ type: 'SD_PROMPT_CANCEL' });
     });
   }
@@ -320,6 +329,8 @@
         showToast('העדכון הועבר לצוות בהצלחה ✓', 'ok', 3000);
       } else if (message.type === 'SD_OVERLAY_AUTH_REQUIRED') {
         showToast('נדרשת התחברות לגוגל בלשונית לוח הבקרה שנפתחה', 'info', 5000);
+      } else if (message.type === 'SD_OVERLAY_CANCELLED') {
+        showToast('העברת העדכון נעצרה — נציע שוב בעוד שעה', 'info', 4000);
       } else if (message.type === 'SD_OVERLAY_ERROR') {
         showToast('העדכון לא הושלם, אין צורך לעשות דבר', 'info', 4000);
       }

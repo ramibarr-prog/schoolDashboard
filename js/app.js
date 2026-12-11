@@ -1124,11 +1124,11 @@ const App = {
     } finally {
       if (begun) {
         const allImported = importedAny && (!Array.isArray(files) || imported === files.length);
+        if (allImported && typeof Config.setLastMashovImportAt === 'function') Config.setLastMashovImportAt(Date.now());
         this.finishImportReconciliation();
         try {
           const result = await this.cloudService().endBatch();
           if (result === 'deferred') this.toast('הנתונים נשמרו מקומית וממתינים לסנכרון הענן.', 'warn');
-          else if (allImported && typeof Config.setLastMashovImportAt === 'function') Config.setLastMashovImportAt(Date.now());
         } catch (error) {
           console.error('import sync', error);
           this.toast(`הנתונים נשמרו מקומית; הסנכרון לענן נכשל: ${error.message}`, 'error');
@@ -1330,13 +1330,13 @@ const App = {
     } finally {
       if (begun) {
         const allActiveSucceeded = importedAny && active.length > 0 && active.every(item => item.status === 'נקלט בהצלחה');
+        if (allActiveSucceeded && typeof Config.setLastMashovImportAt === 'function') Config.setLastMashovImportAt(Date.now());
         this.finishImportReconciliation();
         try {
           const result = await this.cloudService().endBatch();
           if (result === 'deferred') {
             this.toast('הנתונים נשמרו מקומית וממתינים לסנכרון הענן.', 'warn');
-          } else if (allActiveSucceeded) {
-            if (typeof Config.setLastMashovImportAt === 'function') Config.setLastMashovImportAt(Date.now());
+          } else if (allActiveSucceeded && result !== 'kept-local') {
             this._lastBatchSucceeded = true;
           }
         }

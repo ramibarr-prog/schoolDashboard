@@ -128,14 +128,25 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
     if (run.dashboard) {
       try { run.dashboard.disconnect(); } catch (e) {}
     }
-    await unlockRunning({ lastDoneDate: localDateKey() });
+    if (status === 'cancelled') {
+      const snoozeUntil = Date.now() + SNOOZE_MS;
+      await unlockRunning({ snoozeUntil });
+      await chrome.alarms?.create(SNOOZE_ALARM, { delayInMinutes: 60 });
+    } else {
+      await unlockRunning({ lastDoneDate: localDateKey() });
+    }
     if (run.openedByExtension && run.dashboardTab && run.dashboardTab.id) {
+      if (status === 'done') await new Promise(resolve => setTimeout(resolve, 400));
       await chrome.tabs.remove(run.dashboardTab.id).catch(() => {});
       await focusTab(run.mashovTab);
     }
     if (run.mashovTab && run.mashovTab.id) {
-      const msgType = status === 'done' ? 'SD_OVERLAY_DONE' : 'SD_OVERLAY_ERROR';
-      await sendTabMessage(run.mashovTab.id, { type: msgType, message: errorMsg || '' });
+      if (status === 'cancelled') {
+        await sendTabMessage(run.mashovTab.id, { type: 'SD_OVERLAY_CANCELLED', message: errorMsg || '' });
+      } else {
+        const msgType = status === 'done' ? 'SD_OVERLAY_DONE' : 'SD_OVERLAY_ERROR';
+        await sendTabMessage(run.mashovTab.id, { type: msgType, message: errorMsg || '' });
+      }
     }
   }
 
@@ -252,7 +263,10 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
       if (active && active.mode === 'prompt') {
         finishPromptRun(active, 'cancelled', 'התהליך נעצר ידנית');
       } else {
-        setSyncState({ lastDoneDate: localDateKey(), isRunning: { active: false, startedAt: 0 } });
+        const snoozeUntil = Date.now() + SNOOZE_MS;
+        setSyncState({ snoozeUntil, isRunning: { active: false, startedAt: 0 } }).then(() => {
+          chrome.alarms?.create(SNOOZE_ALARM, { delayInMinutes: 60 });
+        });
       }
       sendResponse({ ok: true });
       return true;

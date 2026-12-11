@@ -1006,6 +1006,24 @@ const CloudSync = {
       await this.flushTransferImports();
     }
   },
+  async flushPendingSync() {
+    this._clearPushTimers();
+    this._clearRetry();
+    await this._queue;
+    if (this._transferImport) await this._enqueue(() => this.flushTransferImports());
+    if (this.hasUnpublished()) {
+      const res = await this.pushCloudState({ auto: true });
+      if (res === 'deferred' || res === 'kept-local') {
+        throw new Error('הסנכרון לענן טרם הושלם');
+      }
+    }
+    await this._queue;
+    if (this.hasUnpublished() || this._pushing || this._transferImport) {
+      throw new Error('נותרו נתונים הממתינים לשמירה בענן');
+    }
+    this.emitStatus();
+    return true;
+  },
 
   markDirty({ tracking = false } = {}) {
     if (this._suppress) return;

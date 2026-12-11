@@ -165,11 +165,85 @@ test('Worker cancels handshake timeout on AUTH_REQUIRED, focuses dashboard, and 
 
   // 4. User finishes signing in, dashboard sends IMPORT_DONE
   dashPortMsgListeners.forEach(fn => fn({ type: 'IMPORT_DONE' }));
-  await new Promise(r => setTimeout(r, 20));
+  await new Promise(r => setTimeout(r, 450));
 
   assert.ok(removedTabs.includes(20), 'Extension-opened dashboard tab must close after IMPORT_DONE');
   assert.equal(storage.isRunning.active, false, 'isRunning must unlock after IMPORT_DONE');
   assert.equal(storage.lastDoneDate, workerMod.localDateKey(), 'lastDoneDate must update to today after IMPORT_DONE');
   assert.ok(sentTabMessages.some(m => m.id === 10 && m.msg.type === 'SD_OVERLAY_DONE'),
     'Mashov tab must receive SD_OVERLAY_DONE');
+});
+
+test('Worker cancel during scraping snoozes for 1 hour instead of setting lastDoneDate', async () => {
+  const source = fs.readFileSync(path.join(root, 'js', 'mashovExtensionWorker.js'), 'utf8');
+  const storage = {};
+  const alarms = new Map();
+  const msgListeners = [];
+  const connectListeners = [];
+  const sentTabMessages = [];
+
+  const chromeMock = {
+    storage: {
+      local: {
+        get: (keys, cb) => cb(Object.fromEntries(keys.map(k => [k, storage[k]]))),
+        set: (patch, cb) => { Object.assign(storage, patch); if (cb) cb(); }
+      }
+    },
+    alarms: {
+      create: async (name, info) => { alarms.set(name, info); },
+      clear: async name => alarms.delete(name),
+      onAlarm: { addListener: () => {} }
+    },
+    runtime: {
+      onInstalled: { addListener: () => {} },
+      onStartup: { addListener: () => {} },
+      onMessage: { addListener: fn => msgListeners.push(fn) },
+      onConnect: { addListener: fn => connectListeners.push(fn) }
+    },
+    scripting: { executeScript: async () => [] },
+    tabs: {
+      query: async () => [],
+      update: async () => ({}),
+      remove: async () => {},
+      sendMessage: async (id, msg) => { sentTabMessages.push({ id, msg }); }
+    },
+    windows: { update: async () => {} }
+  };
+
+  const ctx = {
+    chrome: chromeMock, console, URL, Date, Promise, Set, Map, Number, String, Object, Array, Error, setTimeout, clearTimeout
+  };
+  vm.createContext(ctx);
+  vm.runInContext(source, ctx);
+
+  await new Promise(resolve => {
+    msgListeners[0](
+      { type: 'SD_PROMPT_ACCEPT' },
+      { tab: { id: 10, windowId: 1, url: 'https://web.mashov.info/students' } },
+      resolve
+    );
+  });
+  await new Promise(resolve => {
+    msgListeners[0](
+      { type: 'SD_PROMPT_CANCEL' },
+      { tab: { id: 10, windowId: 1, url: 'https://web.mashov.info/students' } },
+      resolve
+    );
+  });
+  await new Promise(r => setTimeout(r, 20));
+
+  assert.equal(storage.isRunning.active, false, 'isRunning must unlock on cancel');
+  assert.equal(storage.lastDoneDate, undefined, 'Cancel must NOT set lastDoneDate');
+  assert.ok(storage.snoozeUntil > Date.now() + 50 * 60 * 1000, 'Cancel must set snoozeUntil ~1 hour ahead');
+  assert.ok(alarms.has(workerMod.SNOOZE_ALARM), 'Cancel must arm 60-minute snooze alarm');
+  assert.ok(sentTabMessages.some(m => m.id === 10 && m.msg.type === 'SD_OVERLAY_CANCELLED'),
+    'Mashov tab must receive SD_OVERLAY_CANCELLED');
+});
+
+test('index.html extension download links point directly to main.zip with download attribute', () => {
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  assert.ok(!/href="https:\/\/github\.com\/ramibarr-prog\/schoolDashboard"/.test(html),
+    'index.html must not link to the repo root page instead of ZIP download');
+  const zipMatches = html.match(/href="https:\/\/github\.com\/ramibarr-prog\/schoolDashboard\/archive\/refs\/heads\/main\.zip"[^>]*download=/g) || [];
+  assert.ok(zipMatches.length >= 2, 'Both update and first-install links must point to main.zip with download attribute');
 });
