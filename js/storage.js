@@ -759,6 +759,7 @@ const CloudSync = {
   _accommodationsSheet: null,
   _accommodationsSheetUnsubscribe: null,
   _secretaryEmail: null,
+  _transferDigest: null,
   homeroomAudit: { signoffs: {}, snapshotId: '', ready: false, error: '' },
   _auditUnsubscribes: [],
   _teamNames: {},
@@ -851,8 +852,15 @@ const CloudSync = {
     const roster = Config.getRosterEntry()?.data;
     if (!roster?.length) throw new Error('יש לייבא מצבת לפני רענון אינדקס המעברים');
     const groups = Config.getRows('groupsData');
-    const portal = GroupTransfers.buildPortal(roster, groups);
-    const db = this._firebase.db, batch = db.batch();
+    const db = this._firebase.db;
+    let lastImport = typeof Config.getLastImportAt === 'function' ? Config.getLastImportAt() : 0;
+    if (!(lastImport > 0)) {
+      const ref = db.collection('transferPrivate').doc('tzMap');
+      const saved = typeof ref.get === 'function' ? await ref.get().catch(() => null) : null;
+      if (saved?.exists) lastImport = saved.data()?.lastMashovImportAt || null;
+    }
+    const portal = GroupTransfers.buildPortal(roster, groups, Date.now(), lastImport || null);
+    const batch = db.batch();
     batch.set(db.collection('transferPortal').doc('index'), portal.index);
     batch.set(db.collection('transferPrivate').doc('tzMap'), portal.privateMap);
     await batch.commit();
@@ -1464,6 +1472,7 @@ const CloudSync = {
     if (this._accommodationsSheetUnsubscribe) { this._accommodationsSheetUnsubscribe(); this._accommodationsSheetUnsubscribe = null; }
     this._accommodationsSheet = null;
     this._secretaryEmail = null;
+    this._transferDigest = null;
     if (this._authUnsubscribe) { this._authUnsubscribe(); this._authUnsubscribe = null; }
     this._stopHomeroomAudit();
     this._teamNames = {};
@@ -1531,6 +1540,7 @@ const CloudSync = {
     this._sheetsTokenPending = null;
     if (this._accommodationsSheetUnsubscribe) { this._accommodationsSheetUnsubscribe(); this._accommodationsSheetUnsubscribe = null; }
     this._secretaryEmail = null;
+    this._transferDigest = null;
     if (this._authUnsubscribe) { this._authUnsubscribe(); this._authUnsubscribe = null; }
     this._stopHomeroomAudit();
     this._teamNames = {};
@@ -1789,6 +1799,13 @@ const CloudSync = {
       window.dispatchEvent(new CustomEvent('sd:secretary-email'));
     }
   },
+  _applyTransferDigest(digest) {
+    const normalized = typeof GroupTransfers !== 'undefined' ? GroupTransfers.normalizeDigest(digest) : digest;
+    if (JSON.stringify(this._transferDigest) !== JSON.stringify(normalized)) {
+      this._transferDigest = normalized;
+      window.dispatchEvent(new CustomEvent('sd:transfer-digest'));
+    }
+  },
   _watchAccommodationsSheet(generation) {
     this._accommodationsSheetUnsubscribe = this._firebase.db.collection('config').doc('rules').onSnapshot(
       { includeMetadataChanges: true }, snapshot => {
@@ -1800,6 +1817,7 @@ const CloudSync = {
             this._applySecretaryEmail(null);
             this._sheetsWarning('קריאת מייל המזכירה נכשלה', error);
           }
+          if (typeof GroupTransfers !== 'undefined') this._applyTransferDigest(data.transferDigest);
         }
         let settings;
         try { settings = this._normalizeAccommodationsSheet(data.accommodationsSheetId ?? '', data.accommodationsSheetName); }
@@ -1846,6 +1864,28 @@ const CloudSync = {
       throw new Error('החיבור השתנה במהלך שמירת מייל המזכירה');
     this._applySecretaryEmail(email);
     return email;
+  },
+  transferDigest() {
+    if (typeof GroupTransfers === 'undefined') return null;
+    return GroupTransfers.normalizeDigest(this._transferDigest || {});
+  },
+  async getTransferDigest() {
+    if (!this.configured()) throw new Error('יש להתחבר כדי לקרוא את הגדרות המייל האוטומטי');
+    const doc = await this._firebase.db.collection('config').doc('rules').get({ source: 'server' });
+    const digest = GroupTransfers.normalizeDigest(doc.exists ? doc.data().transferDigest : {});
+    this._applyTransferDigest(digest);
+    return digest;
+  },
+  async setTransferDigest(patch) {
+    if (!this.configured()) throw new Error('נדרשת כניסה מורשית לעדכון הגדרות המייל האוטומטי');
+    const current = this.transferDigest();
+    const next = GroupTransfers.normalizeDigest({ ...current, ...(patch || {}) });
+    const identity = this.identity(), revision = this._settingsRevision;
+    await this._firebase.db.collection('config').doc('rules').set({ transferDigest: next }, { merge: true });
+    if (identity !== this.identity() || revision !== this._settingsRevision || this._wiping)
+      throw new Error('החיבור השתנה במהלך שמירת הגדרות המייל האוטומטי');
+    this._applyTransferDigest(next);
+    return next;
   },
   async getAccommodationsSheetSettings() {
     const identity = this.identity(), revision = this._settingsRevision;

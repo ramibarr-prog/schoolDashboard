@@ -450,5 +450,21 @@ docs.set('groupTransfers/legacy', { ...request, id: 'legacy', status: 'partial' 
   cloud._firebase.auth.currentUser = null;
   assert.equal(api.findOpenRequestFor(anomaly.sid, 'מתמטיקה'), null, 'Signing out must hide the previous user cache');
   await assert.rejects(api.createFromAnomaly(anomaly), /אין חיבור/);
+  assert.deepEqual({ ...api.normalizeDigest() }, { ...api.DEFAULT_DIGEST }, 'Default transferDigest must match Firestore contract');
+  assert.deepEqual({ ...api.normalizeDigest({ autoEmailEnabled: false, remindersEnabled: false,
+    reminderWorkdays: 99, maxReminders: 0, requireNewerMashovImport: false }) },
+  { autoEmailEnabled: false, remindersEnabled: false, reminderWorkdays: 10, maxReminders: 1, requireNewerMashovImport: false },
+  'transferDigest must clamp workdays (1-10) and maxReminders (1-5)');
+  assert.deepEqual({ ...api.normalizeRequest({ id: 'r1', status: 'pending' }) },
+    { id: 'r1', status: 'pending', reminderCount: 0, lastRemindedAt: null },
+    'normalizeRequest must default reminderCount and lastRemindedAt');
+  assert.equal(api.normalizeRequest({ reminderCount: 2, lastRemindedAt: '2026-12-10T08:00:00.000Z' }).reminderCount, 2,
+    'normalizeRequest must preserve existing reminderCount');
+  const withImport = api.buildPortal(roster, rows, 1234, Date.UTC(2026, 11, 10, 7, 30, 0));
+  assert.equal(withImport.privateMap.lastMashovImportAt, '2026-12-10T07:30:00.000Z',
+    'privateMap must store real Mashov import ISO timestamp');
+  assert(!('lastMashovImportAt' in withImport.index), 'Public index must not expose lastMashovImportAt');
+  assert.equal(api.buildPortal(roster, rows, 1234).privateMap.lastMashovImportAt, null,
+    'privateMap must not invent page-load timestamp when no Mashov import exists');
   console.log('PASS: transfer index/privacy, group numbers and persistence, add/remove/swap pairing, verification writes, routing');
 })().catch(error => { console.error(error); process.exitCode = 1; });

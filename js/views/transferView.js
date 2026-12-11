@@ -8,9 +8,10 @@ const TransferView = (() => {
     busy: false, error: '', message: '', wizard: false, route: '', targetPhase: false,
     done: false, transitioning: false, choosingTeacher: false,
     teacherQuery: '', groupKey: '', removals: new Set(), additions: [],
-    addOpen: false, addQuery: '', addAllGrades: false, lastSummary: null
+    addOpen: false, addQuery: '', addAllGrades: false, lastSummary: null,
+    digestExpanded: false, digestSaved: false, digestBusy: false
   };
-  let root, mobile = false, unsubscribes = [], generation = 0, portalRefreshStarted = false, leaveTimer = null;
+  let root, mobile = false, unsubscribes = [], generation = 0, portalRefreshStarted = false, leaveTimer = null, digestSavedTimer = null;
   const routes = {
     swap: { label: 'החלפת קבוצה', description: 'יציאה מקבוצה קיימת וכניסה לקבוצה חלופית' },
     add: { label: 'הוספה לקבוצה', description: 'שיבוץ לקבוצה חדשה, ללא יציאה מקבוצה קיימת' },
@@ -273,18 +274,23 @@ const TransferView = (() => {
           <button type="button" class="${marked ? 'transfer-undo-btn' : 'transfer-remove-btn'}" data-toggle-remove="${E(s.sid)}"${state.busy ? ' disabled' : ''}>${marked ? 'בטל' : 'הסר'}</button>
         </article>`;
       }).join('') || '<p class="transfer-empty-msg">אין חניכים רשומים בקבוצה זו.</p>'}</div>
-      ${state.additions.length ? `<section class="transfer-pending-list" aria-label="חניכים שסומנו להוספה">${state.additions.map(sid => {
-        const s = studentsBySid.get(sid);
-        if (!s) return '';
-        return `<article class="transfer-pending-card">
-          <div class="transfer-pending-info">
-            <strong>${E(s.name)}</strong>
-            <small>${E(s.homeroomLabel)}</small>
-            <span class="transfer-status transfer-pending-tag">להוספה לקבוצה</span>
-          </div>
-          <button type="button" class="transfer-undo-x" data-remove-add="${E(s.sid)}" aria-label="הסרת ${E(s.name)}"${state.busy ? ' disabled' : ''}>×</button>
-        </article>`;
-      }).join('')}</section>` : ''}
+      ${state.additions.length ? `<section class="transfer-pending-section" aria-label="חניכים שסומנו להוספה">
+        <h3 class="transfer-pending-heading">יתווספו לקבוצה (${state.additions.length})</h3>
+        <div class="transfer-pending-list">${state.additions.map(sid => {
+          const s = studentsBySid.get(sid);
+          if (!s) return '';
+          return `<article class="transfer-pending-card">
+            <span class="transfer-pending-main">
+              <span class="transfer-add-badge" aria-hidden="true">+</span>
+              <span class="transfer-student-copy"><strong>${E(s.name)}</strong><small>${E(s.homeroomLabel)}</small></span>
+            </span>
+            <span class="transfer-pending-actions">
+              <span class="transfer-status transfer-pending-tag">להוספה לקבוצה</span>
+              <button type="button" class="transfer-undo-x" data-remove-add="${E(s.sid)}" aria-label="הסרת ${E(s.name)}"${state.busy ? ' disabled' : ''}>×</button>
+            </span>
+          </article>`;
+        }).join('')}</div>
+      </section>` : ''}
       <section class="transfer-add-wrap">
         <button type="button" class="transfer-add-btn" data-transfer="open-add"${state.busy ? ' disabled' : ''}>+ הוספת חניך</button>
       </section>`;
@@ -337,21 +343,39 @@ const TransferView = (() => {
     return date ? `<bdi dir="ltr">${E(`${date.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })}, ${date.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', hour12: false })}`)}</bdi>` : '—';
   }
 
+  function formatDateOnly(value) {
+    if (!value) return '';
+    const date = typeof value?.toDate === 'function' ? value.toDate() : new Date(value);
+    if (!(date instanceof Date) || !Number.isFinite(date.getTime())) return '';
+    return date.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' });
+  }
+
   function requestRow(request) {
-    const status = request.status === 'partial' ? 'pending' : request.status;
+    const normalized = GroupTransfers.normalizeRequest(request);
+    const status = normalized.status === 'partial' ? 'pending' : normalized.status;
     const labels = { pending: 'ממתין לקליטה', applied: 'נקלט במשו"ב', cancelled: 'בוטל' };
     const actions = { swap: 'החלפה', add: 'הוספה', remove: 'הסרה' };
     const group = (key, name) => {
       const label = key ? GroupTransfers.formatGroupHumanLabel(name) : '—';
       return `<td class="transfer-group-cell" title="${E(label)}">${E(label)}</td>`;
     };
-    return `<tr class="transfer-row" data-transfer-id="${E(request.id)}">
-      <td><div class="transfer-student"><strong title="${E(request.studentName)}">${E(request.studentName)}</strong><span class="transfer-homeroom">${E(GroupTransfers.formatClassLabels(request.homeroomLabel))}</span></div></td>
-      <td><span class="transfer-route-tag transfer-route-${actions[request.action] ? request.action : 'unknown'}">${E(actions[request.action] || request.action)}</span></td>
-      ${group(request.fromGroupKey, request.fromGroupName)}${group(request.toGroupKey, request.toGroupName)}
-      <td class="transfer-report" title="${E(request.teacherName)}">${E(request.teacherName)} · ${timestamp(request.createdAt)}</td>
-      <td><span class="transfer-status transfer-status-${E(status)}" title="${E(labels[status] || status)}" aria-label="${E(labels[status] || status)}">${E(labels[status] || status)}</span></td>
-      <td>${open(request) ? `<button type="button" class="transfer-cancel" data-cancel="${E(request.id)}" aria-label="ביטול בקשה עבור ${E(request.studentName)}">ביטול</button>` : timestamp(request.appliedAt)}</td>
+    const maxReminders = CloudSync.transferDigest?.()?.maxReminders ?? GroupTransfers.DEFAULT_DIGEST.maxReminders;
+    const reminderCount = normalized.reminderCount;
+    const lastReminded = formatDateOnly(normalized.lastRemindedAt);
+    const reminderTip = lastReminded ? `תזכורת אחרונה: ${lastReminded}` : '';
+    let reminderBadge = '';
+    if (open(normalized) && reminderCount >= maxReminders) {
+      reminderBadge = `<span class="transfer-reminder-pill is-due" title="${E(reminderTip || `נשלחו ${reminderCount} תזכורות`)}">ממתין לבדיקה · ${reminderCount} תזכורות</span>`;
+    } else if (open(normalized) && reminderCount >= 1) {
+      reminderBadge = `<span class="transfer-reminder-meta" title="${E(reminderTip)}">${reminderCount === 1 ? 'תזכורת 1' : `${reminderCount} תזכורות`}${lastReminded ? ` · ${E(lastReminded)}` : ''}</span>`;
+    }
+    return `<tr class="transfer-row" data-transfer-id="${E(normalized.id)}">
+      <td><div class="transfer-student"><strong title="${E(normalized.studentName)}">${E(normalized.studentName)}</strong><span class="transfer-homeroom">${E(GroupTransfers.formatClassLabels(normalized.homeroomLabel))}</span></div></td>
+      <td><span class="transfer-route-tag transfer-route-${actions[normalized.action] ? normalized.action : 'unknown'}">${E(actions[normalized.action] || normalized.action)}</span></td>
+      ${group(normalized.fromGroupKey, normalized.fromGroupName)}${group(normalized.toGroupKey, normalized.toGroupName)}
+      <td class="transfer-report" title="${E(normalized.teacherName)}">${E(normalized.teacherName)} · ${timestamp(normalized.createdAt)}</td>
+      <td><div class="transfer-status-cell"><span class="transfer-status transfer-status-${E(status)}" title="${E(labels[status] || status)}" aria-label="${E(labels[status] || status)}">${E(labels[status] || status)}</span>${reminderBadge}</div></td>
+      <td>${open(normalized) ? `<button type="button" class="transfer-cancel" data-cancel="${E(normalized.id)}" aria-label="ביטול בקשה עבור ${E(normalized.studentName)}">ביטול</button>` : timestamp(normalized.appliedAt)}</td>
     </tr>`;
   }
 
@@ -373,11 +397,95 @@ const TransferView = (() => {
       <details><summary>יומן ביצוע (${sorted.filter(r => !open(r)).length})</summary>${requestTable(sorted.filter(r => !open(r)), 'יומן ביצוע', 'אין רשומות ביומן הביצוע')}</details>`}`;
   }
 
+  function digestBarHtml() {
+    const digest = CloudSync.transferDigest?.() || GroupTransfers.DEFAULT_DIGEST;
+    const email = CloudSync._secretaryEmail || '';
+    const disabled = state.digestBusy || !CloudSync.configured?.();
+    let summaryText = 'השליחה היומית למזכירה מושהית';
+    if (digest.autoEmailEnabled) {
+      if (!digest.remindersEnabled) {
+        summaryText = 'תזכורות כבויות';
+      } else {
+        const daysText = digest.reminderWorkdays === 1 ? 'יום עבודה אחד' : `${digest.reminderWorkdays} ימי עבודה`;
+        const maxText = digest.maxReminders === 1 ? 'תזכורת אחת' : `${digest.maxReminders} תזכורות`;
+        summaryText = `תזכורת כל ${daysText}${digest.requireNewerMashovImport ? ' לאחר ייבוא משו״ב' : ''} · עד ${maxText}`;
+      }
+    }
+    const emailHtml = email
+      ? `<span class="transfer-digest-email">אל: <bdi dir="ltr">${E(email)}</bdi></span>`
+      : '<span class="transfer-digest-email is-missing">לא הוגדרה כתובת מזכירה</span>';
+    const drawerHtml = state.digestExpanded ? `<div class="transfer-digest-drawer">
+      <label class="transfer-digest-opt"><input type="checkbox" data-digest-toggle="remindersEnabled"${digest.remindersEnabled ? ' checked' : ''}${disabled ? ' disabled' : ''}><span>שליחת תזכורות לבקשות פתוחות</span></label>
+      <div class="transfer-digest-stepper">
+        <span>תזכורת כל (ימי עבודה)</span>
+        <div class="transfer-stepper-ctrl">
+          <button type="button" data-digest-step="reminderWorkdays:-1"${disabled || !digest.remindersEnabled || digest.reminderWorkdays <= 1 ? ' disabled' : ''} aria-label="הפחת ימי עבודה">-</button>
+          <span class="transfer-stepper-val">${digest.reminderWorkdays}</span>
+          <button type="button" data-digest-step="reminderWorkdays:1"${disabled || !digest.remindersEnabled || digest.reminderWorkdays >= 10 ? ' disabled' : ''} aria-label="הוסף ימי עבודה">+</button>
+        </div>
+      </div>
+      <div class="transfer-digest-stepper">
+        <span>מקסימום תזכורות</span>
+        <div class="transfer-stepper-ctrl">
+          <button type="button" data-digest-step="maxReminders:-1"${disabled || !digest.remindersEnabled || digest.maxReminders <= 1 ? ' disabled' : ''} aria-label="הפחת מקסימום תזכורות">-</button>
+          <span class="transfer-stepper-val">${digest.maxReminders}</span>
+          <button type="button" data-digest-step="maxReminders:1"${disabled || !digest.remindersEnabled || digest.maxReminders >= 5 ? ' disabled' : ''} aria-label="הוסף מקסימום תזכורות">+</button>
+        </div>
+      </div>
+      <label class="transfer-digest-opt"><input type="checkbox" data-digest-toggle="requireNewerMashovImport"${digest.requireNewerMashovImport ? ' checked' : ''}${disabled || !digest.remindersEnabled ? ' disabled' : ''}><span>תזכורת רק לאחר ייבוא משו״ב חדש יותר</span></label>
+    </div>` : '';
+    return `<section class="transfer-digest-bar" aria-label="שליטה במייל האוטומטי">
+      <div class="transfer-digest-row">
+        <span class="transfer-digest-status ${digest.autoEmailEnabled ? 'is-active' : 'is-paused'}">
+          <span class="transfer-digest-dot" aria-hidden="true"></span>
+          <strong>${digest.autoEmailEnabled ? 'מייל אוטומטי פעיל' : 'מייל אוטומטי מושהה'}</strong>
+        </span>
+        <span class="transfer-digest-summary">${E(summaryText)}</span>
+        ${emailHtml}
+        <div class="transfer-digest-controls">
+          ${state.digestSaved ? '<span class="transfer-digest-saved" role="status">נשמר</span>' : ''}
+          <label class="transfer-switch" title="הפעלה או השהיה של המייל האוטומטי">
+            <input type="checkbox" data-digest-toggle="autoEmailEnabled"${digest.autoEmailEnabled ? ' checked' : ''}${disabled ? ' disabled' : ''}>
+            <span class="transfer-switch-track" aria-hidden="true"></span>
+          </label>
+          <button type="button" class="transfer-digest-tune" data-transfer="toggle-digest" aria-expanded="${state.digestExpanded ? 'true' : 'false'}">התאמה</button>
+        </div>
+      </div>
+      ${drawerHtml}
+    </section>`;
+  }
+
+  function renderDigestBar() {
+    const target = root?.querySelector('[data-transfer-digest]');
+    if (target) target.innerHTML = digestBarHtml();
+  }
+
+  async function updateDigest(patch) {
+    if (state.digestBusy) return;
+    state.digestBusy = true;
+    state.error = '';
+    renderDigestBar();
+    try {
+      await CloudSync.setTransferDigest(patch);
+      state.digestSaved = true;
+      clearTimeout(digestSavedTimer);
+      digestSavedTimer = setTimeout(() => {
+        state.digestSaved = false;
+        renderDigestBar();
+      }, 2000);
+    } finally {
+      state.digestBusy = false;
+      renderDigestBar();
+      renderTracking();
+    }
+  }
+
   function render(extraStageClass = '') {
     if (!root) return;
     if (mobile) root.innerHTML = mobileWizard(extraStageClass);
     else {
       if (!root.querySelector('[data-transfer-tracking]')) root.innerHTML = `<div class="transfer-desktop" dir="rtl">
+        <div data-transfer-digest></div>
         <h1>מעברי קבוצות</h1><div class="transfer-actions">
           <div class="sd-share-pill" role="group" aria-label="שיתוף קישור למורים">
             <button type="button" data-transfer="copy" title="העתקת קישור לדיווח מעברי קבוצות"><span aria-hidden="true">🔗</span> קישור למורים</button>
@@ -387,6 +495,7 @@ const TransferView = (() => {
           ${button('new', 'דיווח מעבר חדש', true)}
         </div>
         <div data-transfer-wizard></div><div data-transfer-tracking></div></div>`;
+      renderDigestBar();
       root.querySelector('[data-transfer-wizard]').innerHTML = state.wizard ? desktopWizard(extraStageClass) : '';
       renderTracking();
     }
@@ -564,6 +673,10 @@ const TransferView = (() => {
         resetMobileGroup();
         state.done = true;
       });
+    } else if (name === 'toggle-digest') {
+      state.digestExpanded = !state.digestExpanded;
+      renderDigestBar();
+      return;
     } else if (name === 'save-name') {
       const value = root.querySelector('[name="teacher"]').value.trim();
       if (value.split(/\s+/).length < 2) throw new Error('יש להזין שם מלא (פרטי ומשפחה)');
@@ -710,6 +823,13 @@ const TransferView = (() => {
         });
         return;
       }
+      const digestStep = event.target.closest('[data-digest-step]');
+      if (digestStep) {
+        const [field, delta] = digestStep.dataset.digestStep.split(':');
+        const current = CloudSync.transferDigest?.() || GroupTransfers.DEFAULT_DIGEST;
+        updateDigest({ [field]: current[field] + Number(delta) }).catch(fail);
+        return;
+      }
       const target = event.target.closest('[data-transfer]');
       if (target) {
         if (target.dataset.transfer === 'close-add' &&
@@ -738,6 +858,9 @@ const TransferView = (() => {
       }
       if (event.target.matches('[data-all-grades]')) { state.allGrades = event.target.checked; refreshChoices(); }
       if (event.target.matches('[data-transfer-add-all-grades]')) { state.addAllGrades = event.target.checked; refreshAddSuggestions(); }
+      if (event.target.matches('[data-digest-toggle]')) {
+        updateDigest({ [event.target.dataset.digestToggle]: event.target.checked }).catch(fail);
+      }
     });
     root.addEventListener('keydown', event => {
       if (event.key === 'Escape' && state.addOpen) {
@@ -761,6 +884,10 @@ const TransferView = (() => {
       resetStudent(); resetMobileGroup(); render();
     });
     window.addEventListener('sd:transfer-error', event => fail(new Error(event.detail.message)));
+    if (!mobile) {
+      window.addEventListener('sd:transfer-digest', () => { renderDigestBar(); renderTracking(); });
+      window.addEventListener('sd:secretary-email', () => { renderDigestBar(); });
+    }
     subscribe().catch(fail);
   }
 

@@ -332,10 +332,14 @@ App.init = () => {};
     const pickDana = modal.querySelector(`[data-pick-add="${GroupTransfers.sid('456')}"]`);
     assert(pickDana, 'Cross-grade toggle must surface students from other grades');
     pickDana.click();
+    const pendingCard = document.querySelector('#transferMobile .transfer-pending-card');
     assert(!document.querySelector('#transferMobile .transfer-modal') &&
-      document.querySelector('#transferMobile .transfer-pending-card')?.textContent.includes('דנה') &&
+      document.querySelector('#transferMobile .transfer-pending-heading')?.textContent === 'יתווספו לקבוצה (1)' &&
+      pendingCard?.querySelector('.transfer-add-badge')?.textContent === '+' &&
+      pendingCard?.textContent.includes('דנה') &&
+      getComputedStyle(pendingCard).backgroundColor === 'rgb(234, 244, 237)' &&
       sendBtn().textContent.includes('2 שינויים'),
-      'Picking a student must close modal, add pending card, and update counter to 2 changes');
+      'Picking a student must close modal, render distinct added-student section/card, and update counter to 2 changes');
 
     click('send-group');
     await wait(() => document.querySelector('#transferMobile .transfer-done'));
@@ -428,6 +432,15 @@ App.init = () => {};
     assert(savedRequests.some(r => r.action === 'add' && r.toGroupKey === '1' && r.status === 'applied'),
       'Batch import must apply addition when student joins target group');
     assert(transferStore.docs.has('transferPrivate/tzMap'), 'Import failed to persist private map');
+    const importTs = Date.UTC(2026, 11, 10, 7, 30, 0);
+    Config.data.lastMashovImportAt = importTs;
+    await CloudSync.refreshTransferPortal();
+    assert(transferStore.docs.get('transferPrivate/tzMap').lastMashovImportAt === '2026-12-10T07:30:00.000Z',
+      'refreshTransferPortal must persist real lastMashovImportAt ISO string on tzMap');
+    Config.data.lastMashovImportAt = 0;
+    await CloudSync.refreshTransferPortal();
+    assert(transferStore.docs.get('transferPrivate/tzMap').lastMashovImportAt === '2026-12-10T07:30:00.000Z',
+      'Rewriting tzMap without a newer Mashov import must preserve existing lastMashovImportAt');
     assert(JSON.stringify(Config.data) === snapshot, 'Verification mutated management data');
     assert(JSON.stringify(transferStore.docs.get('homeroomSignoffs/יא1')) === JSON.stringify(signoff),
       'Verification mutated homeroom signoffs');
@@ -481,9 +494,22 @@ App.init = () => {};
       }
       return ref;
     };
+    await CloudSync.setSecretaryEmail('office@example.test');
+    const dueReminder = { ...legacy, id: 'due-reminder', status: 'pending', reminderCount: 2, lastRemindedAt: '2026-12-10T08:00:00.000Z' };
+    transferStore.docs.set('groupTransfers/due-reminder', dueReminder);
     TransferView.renderDesktop();
     await tick();
     const desktop = document.getElementById('panel-transfers');
+    assert(desktop.querySelector('.transfer-digest-status.is-active')?.textContent.includes('מייל אוטומטי פעיל') &&
+      desktop.querySelector('.transfer-digest-email')?.textContent.includes('office@example.test'),
+      'Desktop digest bar must show live status and read-only secretaryEmail');
+    desktop.querySelector('[data-transfer=toggle-digest]').click();
+    assert(desktop.querySelector('.transfer-digest-drawer'), 'Clicking tune must open inline digest drawer');
+    desktop.querySelector('[data-digest-step="maxReminders:-1"]').click();
+    await wait(() => transferStore.docs.get('config/rules')?.transferDigest?.maxReminders === 2 &&
+      !desktop.querySelector('[data-digest-step="maxReminders:1"]').disabled);
+    assert(transferStore.docs.get('config/rules').secretaryEmail === 'office@example.test',
+      'Saving transferDigest must never overwrite secretaryEmail in config/rules');
     assert(desktop.textContent.includes('טוען בקשות...') && !desktop.textContent.includes('אין בקשות פתוחות'),
       'Pending first request snapshot must show loading, never an empty-state assertion');
     releaseRequests([]);
@@ -539,6 +565,17 @@ App.init = () => {};
       legacyRow.querySelector('.transfer-status-pending') && legacyRow.querySelector('[data-cancel]') &&
       !desktop.querySelector('.transfer-row.partial, .transfer-status-partial') && !desktop.textContent.includes('נקלט חלקית'),
       'Legacy partial requests must remain open and look exactly like pending requests');
+    const dueRow = desktop.querySelector('[data-transfer-id="due-reminder"]');
+    assert(dueRow.querySelector('.transfer-reminder-pill.is-due')?.textContent.includes('ממתין לבדיקה · 2 תזכורות'),
+      'Open request reaching maxReminders must show warm-amber review pill');
+    const plusBtn = desktop.querySelector('[data-digest-step="maxReminders:1"]');
+    assert(plusBtn && !plusBtn.disabled, 'plusBtn missing or disabled: ' + plusBtn?.disabled + ' / val=' + desktop.querySelectorAll('.transfer-stepper-val')[1]?.textContent + ' / cfg=' + CloudSync.configured() + ' / digest=' + JSON.stringify(CloudSync.transferDigest()));
+    plusBtn.click();
+    await wait(() => transferStore.docs.get('config/rules')?.transferDigest?.maxReminders === 3);
+    await wait(() => !desktop.querySelector('[data-transfer-id="due-reminder"] .transfer-reminder-pill.is-due'));
+    assert(desktop.querySelector('[data-transfer-id="due-reminder"] .transfer-reminder-meta')?.textContent.includes('2 תזכורות'),
+      'Open request below maxReminders must show quiet secondary reminder indicator');
+    transferStore.docs.delete('groupTransfers/due-reminder');
     const completedRow = desktop.querySelector('details [data-transfer-id="completed"]');
     assert(completedRow.cells[5].textContent === 'נקלט במשו"ב' &&
       completedRow.cells[6].querySelector('bdi[dir=ltr]')?.textContent.includes('16:08'),

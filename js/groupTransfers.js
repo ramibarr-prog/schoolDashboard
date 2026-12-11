@@ -1,6 +1,52 @@
 /* Transfer data is derived only from raw Mashov roster/groups, never management overrides. */
 const GroupTransfers = (() => {
   const text = value => String(value ?? '').trim();
+  const DEFAULT_DIGEST = Object.freeze({
+    autoEmailEnabled: true,
+    remindersEnabled: true,
+    reminderWorkdays: 3,
+    maxReminders: 3,
+    requireNewerMashovImport: true
+  });
+  function normalizeDigest(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const clamp = (val, min, max, fallback) => {
+      const n = Number(val);
+      return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback;
+    };
+    return {
+      autoEmailEnabled: src.autoEmailEnabled !== false,
+      remindersEnabled: src.remindersEnabled !== false,
+      reminderWorkdays: clamp(src.reminderWorkdays, 1, 10, DEFAULT_DIGEST.reminderWorkdays),
+      maxReminders: clamp(src.maxReminders, 1, 5, DEFAULT_DIGEST.maxReminders),
+      requireNewerMashovImport: src.requireNewerMashovImport !== false
+    };
+  }
+  function normalizeRequest(raw, id = '') {
+    const base = raw && typeof raw === 'object' ? raw : {};
+    const count = Number(base.reminderCount);
+    return {
+      ...base,
+      ...(id ? { id } : {}),
+      reminderCount: Number.isFinite(count) && count > 0 ? Math.floor(count) : 0,
+      lastRemindedAt: base.lastRemindedAt ?? null
+    };
+  }
+  function toIsoOrNull(value) {
+    if (!value) return null;
+    if (typeof value === 'string') {
+      const parsed = Date.parse(value);
+      return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
+    }
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+      return new Date(value).toISOString();
+    }
+    if (typeof value?.toDate === 'function') {
+      const d = value.toDate();
+      return d instanceof Date && Number.isFinite(d.getTime()) ? d.toISOString() : null;
+    }
+    return null;
+  }
   const subjectKey = value => Util.norm(value).toLocaleLowerCase()
     .replace(/\s+[1-5]\s*(?:יחל|יחידות)(?=\s|$)|\s+רמה\s*[1-5](?=\s|$)/g, '').trim();
   function sid(tz) {
@@ -91,7 +137,7 @@ const GroupTransfers = (() => {
     const local = typeof Store === 'undefined' ? null : Store.groups?.get(key);
     return explicitGroupNumber(group) || extractGroupNumber(local) || extractGroupNumber(group);
   }
-  function buildPortal(roster, rows, updatedAt = Date.now()) {
+  function buildPortal(roster, rows, updatedAt = Date.now(), lastMashovImportAt = null) {
     const tzMap = {}, students = [], byTz = new Map(), groups = new Map();
     const classNames = new Map(roster.filter(r => r.className).map(r => [r.homeroom, text(r.className)]));
     for (const r of roster) {
@@ -138,7 +184,10 @@ const GroupTransfers = (() => {
       });
     }
     students.sort((a, b) => a.name.localeCompare(b.name, 'he'));
-    return { index: { updatedAt, students, groups: [...groups.values()] }, privateMap: { updatedAt, tzMap } };
+    return {
+      index: { updatedAt, students, groups: [...groups.values()] },
+      privateMap: { updatedAt, tzMap, lastMashovImportAt: toIsoOrNull(lastMashovImportAt) }
+    };
   }
   function normalize(student, fromKeys, toKeys, groups, teacherName, uid, createdAt = Date.now()) {
     if (!text(teacherName) || !text(uid)) throw new Error('נדרשים שם מורה וחיבור לשליחה');
@@ -192,7 +241,7 @@ const GroupTransfers = (() => {
     const unsubscribe = CloudSync._firebase.db.collection('groupTransfers').where('status', '==', 'pending')
       .onSnapshot({ includeMetadataChanges: true }, snapshot => {
         if (!active || CloudSync._firebase?.auth.currentUser?.uid !== user.uid) return;
-        openRequests = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+        openRequests = snapshot.docs.map(doc => normalizeRequest(doc.data(), doc.id));
         onChange(!snapshot.metadata?.fromCache);
       }, error => { if (active) onError(error); });
     return () => { active = false; unsubscribe(); };
@@ -216,7 +265,7 @@ const GroupTransfers = (() => {
       open.forEach(request => merged.set(request.id, request));
       onChange([...merged.values()].sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)));
     };
-    const read = snapshot => snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+    const read = snapshot => snapshot.docs.map(doc => normalizeRequest(doc.data(), doc.id));
     const attach = (query, next) => {
       const unsubscribe = query.onSnapshot(next, fail);
       if (active) unsubscribes.push(unsubscribe); else unsubscribe();
@@ -336,6 +385,7 @@ const GroupTransfers = (() => {
     return status === request.status ? null : status;
   }
   return { sid, mobile, subjectKey, formatClassLabels, formatGroupHumanLabel, buildGroupDisplayLabel, extractGroupNumber,
+    DEFAULT_DIGEST, normalizeDigest, normalizeRequest,
     buildPortal, normalize, verify, createFromAnomaly, createFromAnomalyBatch, findOpenRequestFor, watchOpenRequests,
     watchTransferRequests };
 })();
