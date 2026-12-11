@@ -2617,15 +2617,15 @@ table.grid tbody tr:hover { background: #EEF3EC; }
 .aia-send:disabled { opacity: .5; }
 
 html.transfer-mode body { background: var(--cream-bg, #FAF7EF); }
-#transferMobile { max-width: 640px; padding: 12px 14px 0; color: var(--ink, #2B3B33); }
-#transferMobile .transfer-wizard { display: flex; flex-direction: column; min-height: calc(100vh - 12px); min-height: calc(100dvh - 12px); padding: 0; background: transparent; box-shadow: none; }
+#transferMobile { max-width: 700px; margin: auto; padding: 16px 18px 0; color: var(--ink, #2B3B33); }
+#transferMobile .transfer-wizard { display: flex; flex-direction: column; min-height: calc(100vh - 16px); min-height: calc(100dvh - 16px); padding: 0; background: transparent; box-shadow: none; }
 #transferMobile .transfer-brand { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; margin-bottom: 10px; }
 #transferMobile .transfer-brand-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
 #transferMobile .transfer-brand .brand-logo { width: 40px !important; height: 40px !important; aspect-ratio: 1 / 1; object-fit: contain; flex-shrink: 0; }
 #transferMobile .transfer-brand-copy { min-width: 0; }
 #transferMobile .transfer-brand h1 { margin: 0; font-size: 1.08rem; line-height: 1.25; color: var(--forest, #355747); }
 #transferMobile .transfer-brand p { margin: 3px 0 0; font-size: .72rem; line-height: 1.5; white-space: nowrap; color: var(--muted, #5F7068); }
-#transferMobile .transfer-brand .transfer-reporter { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 44px; max-width: 7rem; margin-inline-start: auto; padding: 7px 10px; border: 0; border-radius: 999px; background: var(--sage-tint, #EBF2EC); color: var(--forest, #355747); font-size: .75rem; }
+#transferMobile .transfer-brand .transfer-reporter { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 44px; max-width: 10.5rem; margin-inline-start: auto; padding: 7px 10px; border: 0; border-radius: 999px; background: var(--sage-tint, #EBF2EC); color: var(--forest, #355747); font-size: .75rem; }
 #transferMobile .transfer-reporter span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #transferMobile .transfer-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin: 8px 0 6px; padding: 0; }
 #transferMobile .transfer-steps li { display: flex; flex-direction: column; align-items: center; position: relative; gap: 5px; font-size: .75rem; color: var(--muted, #5F7068); }
@@ -2651,12 +2651,26 @@ html.transfer-mode body { background: var(--cream-bg, #FAF7EF); }
 #transferMobile .transfer-cross { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: .8rem; color: var(--muted, #5F7068); }
 #transferMobile .transfer-cross + p { font-size: .75rem; color: var(--muted, #5F7068); }
 #transferMobile .transfer-tag { background: #F5EBD4; color: #74541B; padding: 4px 9px; border-radius: 999px; font-size: .72rem; }
+#transferMobile .transfer-stage { opacity: 1; transform: none; transition: opacity 155ms cubic-bezier(0.22, 1, 0.36, 1), transform 155ms cubic-bezier(0.22, 1, 0.36, 1); }
+#transferMobile .transfer-stage.is-leaving { opacity: 0; transform: translateY(6px); transition: opacity 120ms cubic-bezier(0.22, 1, 0.36, 1), transform 120ms cubic-bezier(0.22, 1, 0.36, 1); pointer-events: none; }
+#transferMobile .transfer-stage.is-entering { opacity: 0; transform: translateY(6px); transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  #transferMobile .transfer-stage,
+  #transferMobile .transfer-stage.is-leaving,
+  #transferMobile .transfer-stage.is-entering { transition: none !important; transform: none !important; }
+}
 #transferMobile .transfer-summary { margin: 10px 0; padding: 16px; border-radius: 20px; background: #FFFDF9; box-shadow: 0 5px 18px #3557470c; }
 #transferMobile .transfer-summary p { margin: 6px 0; font-size: .87rem; line-height: 1.6; }
+#transferMobile .transfer-done { margin: 16px 0; padding: 28px 20px; border-radius: 20px; background: #FFFDF9; box-shadow: 0 5px 18px #3557470c; }
+#transferMobile .transfer-done-icon { width: 48px; height: 48px; background: var(--sage-tint, #EBF2EC); color: var(--forest, #355747); font-size: 1.4rem; }
+#transferMobile .transfer-done h2 { margin: 4px 0 0; }
+#transferMobile .transfer-done p { margin: 0 0 6px; color: var(--muted, #5F7068); font-size: .9rem; }
+#transferMobile .transfer-done .btn-primary { width: 100%; min-height: 48px; }
 #transferMobile .transfer-wizard .btn { justify-content: center; min-height: 44px; border: 0; border-radius: 16px; }
 #transferMobile .transfer-wizard .btn-ghost { color: var(--forest, #355747); background: var(--sage-tint, #EBF2EC); }
 #transferMobile .transfer-wizard .btn-primary { background: var(--forest, #355747); color: white; box-shadow: 0 4px 14px #35574724; }
-#transferMobile .transfer-actions { position: sticky; bottom: 0; z-index: 5; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: auto -14px 0; padding: 12px 14px; padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); background: var(--cream-bg, #FAF7EF); box-shadow: 0 -8px 24px #3557470c; border-radius: 20px 20px 0 0; }
+#transferMobile .transfer-actions { position: sticky; bottom: 0; z-index: 5; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: auto -18px 0; padding: 12px 18px; padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); background: var(--cream-bg, #FAF7EF); box-shadow: 0 -8px 24px #3557470c; border-radius: 20px 20px 0 0; }
+#transferMobile .transfer-actions:empty { display: none; }
 #transferMobile .transfer-actions .btn { min-height: 48px; padding: 10px 12px; line-height: 1.5; font-size: .85rem; }
 #transferMobile .transfer-actions .btn-primary { grid-column: 1 / -1; }
 #transferMobile .transfer-wizard footer { margin: 0; padding: 12px 0 calc(12px + env(safe-area-inset-bottom, 0px)); text-align: center; font-size: .75rem; color: var(--muted, #5F7068); }
@@ -2705,6 +2719,6 @@ html.transfer-mode body { background: var(--cream-bg, #FAF7EF); }
 .transfer-cancel:focus-visible { outline: 2px solid var(--sage, #75977D); outline-offset: 3px; border-radius: 4px; }
 @media (max-width: 360px) {
   #transferMobile .transfer-brand .brand-logo { width: 34px !important; height: 34px !important; }
-  #transferMobile .transfer-brand .transfer-reporter { max-width: 5.5rem; padding-inline: 8px; }
+  #transferMobile .transfer-brand .transfer-reporter { max-width: 8.5rem; padding-inline: 8px; }
   #transferMobile .transfer-brand h1 { font-size: 1rem; }
 }

@@ -261,21 +261,44 @@ App.init = () => {};
     assert(parseFloat(getComputedStyle(document.querySelector('#transferMobile .transfer-reporter')).minHeight) >= 44,
       'Reporter quick edit must be a 44px touch target');
     click('edit-name');
+    await wait(() => document.querySelector('#transferMobile [name=teacher]'));
     assert(document.querySelector('#transferMobile [name=teacher]').value === 'שם מורה', 'Reporter quick edit failed');
     click('save-name');
+    await wait(() => document.querySelector('#transferMobile [data-student]'));
+    assert(document.querySelector('#transferMobile .transfer-stage') &&
+      !document.querySelector('#transferMobile .transfer-stage .transfer-brand') &&
+      !document.querySelector('#transferMobile .transfer-stage .transfer-steps') &&
+      !document.querySelector('#transferMobile .transfer-stage .transfer-actions'),
+      'Brand, steps and bottom actions must sit outside .transfer-stage');
+    const step1Actions = document.querySelector('#transferMobile .transfer-actions');
+    assert(step1Actions && step1Actions.innerHTML === '' && getComputedStyle(step1Actions).display === 'none',
+      'Empty .transfer-actions on step 1 must be hidden');
+    assert(sharedCss.includes('prefers-reduced-motion') &&
+      /#transferMobile\s+\.transfer-stage\s*\{[^}]*transform:\s*none/.test(sharedCss) &&
+      /#transferMobile\s+\.transfer-brand\s+\.transfer-reporter\s*\{[^}]*max-width:\s*8\.5rem/.test(sharedCss),
+      'Mobile transfer CSS must define reduced-motion, resting transform: none, and widened 360px reporter pill');
     assert(document.querySelectorAll('#transferMobile .transfer-steps li').length === 4 &&
       document.querySelector('#transferMobile .transfer-steps [aria-current=step]').textContent === '1חניך',
       'Compact step progress missing');
     assertTeacherOnly();
     assert(!document.querySelector('#transferMobile [data-transfer=google]'), 'Google UI must not appear');
     const pickStudent = () => document.querySelector(`#transferMobile [data-student="${GroupTransfers.sid('123')}"]`).click();
-    const step = number => assert(document.querySelectorAll('#transferMobile .transfer-steps li')[number - 1]?.hasAttribute('aria-current'), 'Wrong wizard step ' + number);
+    const step = async number => await wait(() => document.querySelectorAll('#transferMobile .transfer-steps li')[number - 1]?.hasAttribute('aria-current'));
     const title = text => assert(document.querySelector('#transferMobile h2')?.textContent === text &&
       !document.querySelector('#transferMobile h3.transfer-selection-title'), 'Expected one mobile action heading: ' + text);
     title('בחירת חניך/ה');
-    pickStudent(); step(2);
+    const origMatchMedia = window.matchMedia;
+    window.matchMedia = () => ({ matches: false });
+    try {
+      pickStudent();
+      assert(document.querySelector('#transferMobile .transfer-stage.is-leaving'), 'Stage transition should add .is-leaving');
+      document.querySelector(`#transferMobile [data-student="${GroupTransfers.sid('456')}"]`).click();
+      await step(2);
+      assert(document.querySelector('#transferMobile .transfer-stage p').textContent.includes('נועם'),
+        'Double-click during leaving transition must be locked');
+    } finally { window.matchMedia = origMatchMedia; }
     title('מה תרצה/י לעדכן?');
-    selectRoute('add'); step(3); assertNextDisabled();
+    selectRoute('add'); await step(3); assertNextDisabled();
     title('לאילו קבוצות להוסיף?');
     assert(!document.querySelector('#transferMobile [data-group="1"]') &&
       document.querySelector('#transferMobile [data-transfer-search]'), 'Add route must show only target search/choices');
@@ -301,13 +324,13 @@ App.init = () => {};
     choose('2');
     assert(!document.querySelector('#transferMobile [data-transfer=next]').disabled, 'Selecting target must enable continue');
     choose('2', false); assertNextDisabled();
-    choose('2'); click('next'); step(4);
+    choose('2'); click('next'); await step(4);
     title('סיכום ושליחה');
     assert(document.querySelector('.transfer-summary .transfer-route-add')?.textContent === 'הוספה לקבוצה',
       'Add summary must show the matching action tag');
-    click('back'); step(3);
+    click('back'); await step(3);
     assert(document.querySelector('#transferMobile [data-group="2"]').checked, 'Back from summary must preserve target selection');
-    click('next'); step(4);
+    click('next'); await step(4);
     transferStore.docs.set('transferPortal/index', { ...portal.index, groups: portal.index.groups.map(group => {
       if (group.key !== '2') return group;
       const { groupNum, ...legacyGroup } = group;
@@ -315,7 +338,14 @@ App.init = () => {};
     }) });
     window.Store = { groups: new Map([['2', { groupId: '2', num: 42 }]]) };
     click('send');
-    await wait(() => document.querySelector('#transferMobile [role=status]').textContent.includes('נשלחו'));
+    await wait(() => document.querySelector('#transferMobile .transfer-done'));
+    assert(document.querySelector('#transferMobile .transfer-done h2')?.textContent === 'הבקשה נשלחה למזכירה' &&
+      document.querySelector('#transferMobile .transfer-done [data-transfer=another]')?.textContent === 'דיווח נוסף',
+      'Dedicated completion screen with primary action missing');
+    click('another'); await step(1);
+    assert(localStorage.getItem('sd.transfer.teacherName') === 'שם מורה' &&
+      document.querySelector('#transferMobile .transfer-reporter')?.textContent.includes('שם מורה'),
+      'New report from completion screen must preserve reporter name');
     assert(submitted.length === 1 && submitted[0].action === 'add', 'Add route should submit add');
     assert(submitted[0].fromGroupNum === '' && submitted[0].toGroupNum === '42' &&
       [...transferStore.docs].some(([key, request]) => key.startsWith('groupTransfers/') &&
@@ -326,7 +356,7 @@ App.init = () => {};
     assertTeacherOnly();
     passed.push('Explicit add route, empty-selection disabled state, cross-grade switch and summary/back');
 
-    pickStudent(); selectRoute('remove'); step(3); assertNextDisabled();
+    pickStudent(); await step(2); selectRoute('remove'); await step(3); assertNextDisabled();
     title('מאילו קבוצות להסיר?');
     assert(!document.querySelector('#transferMobile [data-transfer-search]') &&
       !document.querySelector('#transferMobile [data-all-grades]') &&
@@ -334,41 +364,52 @@ App.init = () => {};
     assert(document.querySelector('#transferMobile [data-group="1"]').closest('label').querySelector('.transfer-group-copy strong').textContent === 'מתמטיקה · קואלה' &&
       document.querySelector('#transferMobile [data-group="1"]').closest('label').querySelector('.transfer-group-copy small').textContent.includes('מורה א · שכבת י"א'),
       'Group title and teacher/grade subtitle must be separate');
-    choose('1'); click('next'); step(4);
+    choose('1'); click('next'); await step(4);
     assert(document.querySelector('.transfer-summary .transfer-route-remove')?.textContent === 'הסרה מקבוצה',
       'Remove summary must show the matching action tag');
-    document.querySelector('#transferMobile [data-edit-draft]').click(); step(3);
+    document.querySelector('#transferMobile [data-edit-draft]').click(); await step(3);
     assert(document.querySelector('#transferMobile [data-group="1"]').checked, 'Editing must restore remove selection');
-    click('next'); step(4);
-    click('send'); await tick();
+    click('next'); await step(4);
+    click('send'); await wait(() => document.querySelector('#transferMobile .transfer-done'));
+    click('another'); await step(1);
     assert(submitted.length === 1 && submitted[0].action === 'remove', 'Remove route should submit remove');
     passed.push('Explicit remove route with no target search and editable summary');
 
-    pickStudent(); selectRoute('swap'); step(3); assertNextDisabled();
+    pickStudent(); await step(2); selectRoute('swap'); await step(3); assertNextDisabled();
     assert(document.querySelector('#transferMobile [data-transfer=next]').textContent === 'המשך לבחירת קבוצת יעד',
       'Swap source must explain the next substep');
-    choose('1'); click('next'); step(3); assertNextDisabled();
+    choose('1'); click('next');
+    await wait(() => document.querySelector('#transferMobile [data-transfer-search]'));
+    assertNextDisabled();
     title('לאילו קבוצות להוסיף?');
     assert(document.querySelector('#transferMobile .transfer-choices [data-group]').dataset.group === '2',
       'Matching subject targets must appear first');
-    click('back'); step(3);
+    click('back');
+    await wait(() => !document.querySelector('#transferMobile [data-transfer-search]'));
+    await step(3);
     assert(document.querySelector('#transferMobile [data-group="1"]').checked, 'Swap back must preserve source choices');
-    choose('3'); click('next'); assertNextDisabled();
-    choose('4'); choose('2'); click('next'); step(4);
+    choose('3'); click('next');
+    await wait(() => document.querySelector('#transferMobile [data-transfer-search]'));
+    assertNextDisabled();
+    choose('4'); choose('2'); click('next'); await step(4);
     assert(document.querySelector('.transfer-summary .transfer-route-swap')?.textContent === 'החלפת קבוצה',
       'Swap summary must show the matching action tag');
+    assert(document.querySelector('.transfer-summary .transfer-dir-from')?.textContent === 'יוצא מ־' &&
+      document.querySelector('.transfer-summary .transfer-dir-to')?.textContent === 'נכנס ל־',
+      'Swap summary must visually distinguish outgoing and incoming groups');
     assert(document.querySelector('#transferMobile [data-transfer=another]').textContent === '+ הוסף עדכון נוסף',
       'Summary must offer another update');
-    click('another'); step(1); click('same-student'); step(2);
+    click('another'); await step(1); click('same-student'); await step(2);
     assert(document.querySelector('#transferMobile h2').nextElementSibling.textContent.includes('נועם'),
       'Additional update must support the same student');
-    selectRoute('remove'); choose('1'); click('back'); step(2); selectRoute('add'); assertNextDisabled();
+    selectRoute('remove'); await step(3); choose('1'); click('back'); await step(2); selectRoute('add'); await step(3); assertNextDisabled();
     assert(!document.querySelector('#transferMobile [data-group="1"]'), 'Changing route must clear incompatible selections');
-    click('back'); step(2); click('back'); step(1);
-    document.querySelector(`#transferMobile [data-student="${GroupTransfers.sid('456')}"]`).click();
-    selectRoute('remove'); choose('5'); click('next'); step(4);
+    click('back'); await step(2); click('back'); await step(1);
+    document.querySelector(`#transferMobile [data-student="${GroupTransfers.sid('456')}"]`).click(); await step(2);
+    selectRoute('remove'); await step(3); choose('5'); click('next'); await step(4);
     assert(document.querySelectorAll('.transfer-summary').length === 2, 'Additional student summary missing');
-    click('send'); await tick();
+    click('send'); await wait(() => document.querySelector('#transferMobile .transfer-done'));
+    click('another'); await step(1);
     assert(submitted.length === 3 && submitted[0].action === 'swap' && submitted[0].toGroupKey === '2' &&
       submitted[1].action === 'swap' && submitted[1].toGroupKey === '4' && submitted[2].action === 'remove',
       'Multi-student, multi-subject pairing failed');
@@ -392,11 +433,11 @@ App.init = () => {};
     transferStore.docs.set('transferPortal/index', { ...portal.index, groups: [] });
     for (const notify of transferStore.listeners.get('transferPortal/index') || []) notify();
     await tick();
-    pickStudent(); selectRoute('add');
+    pickStudent(); await step(2); selectRoute('add'); await step(3);
     assert(document.querySelector('#transferMobile .transfer-choices').textContent.includes('עדיין אין קבוצות לימוד במערכת') &&
       !document.querySelector('#transferMobile [data-transfer=clear-search]'),
       'An empty system catalog needs an import explanation, not a search reset');
-    click('back'); click('back');
+    click('back'); await step(2); click('back'); await step(1);
     transferStore.docs.delete('transferPortal/index');
     for (const notify of transferStore.listeners.get('transferPortal/index') || []) notify();
     assert(document.querySelector('#transferMobile').textContent.includes('טוען את רשימת החניכים והקבוצות') &&
