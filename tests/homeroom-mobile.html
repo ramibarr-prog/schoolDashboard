@@ -109,8 +109,11 @@ App.init = () => {};
       [...document.querySelectorAll('#homeroomMobile .hm-student-head strong')].map(el => el.textContent).join(',') === 'דנה לוי,נועם כהן',
       'Sequential student numbering or Hebrew sort order mismatch');
     assert(!document.querySelector('#homeroomMobile .hm-bar [data-hm-reporter]') &&
-      document.querySelector('#homeroomMobile .hm-reporter-pill')?.textContent.includes('מורה לדוגמה'),
-      'Step 4 bottom bar must omit reporter input and show reporter in header');
+      document.querySelector('#homeroomMobile .hm-reporter-pill')?.textContent.includes('מורה לדוגמה') &&
+      !document.querySelector('#homeroomMobile .hm-stage .hm-bar') &&
+      !!document.querySelector('#homeroomMobile > .hm-bar') &&
+      !!document.querySelector('#homeroomMobile .hm-add [data-hm="pending-toggle"]'),
+      'Step 4 bottom bar must sit outside .hm-stage and keep .hm-add accessible');
     assert(document.querySelector('#homeroomMobile [data-hm="send"]').textContent === '✓ אשר רשימה · 2 חניכים',
       'Initial send button count mismatch');
     assert(document.querySelector('#homeroomMobile .hm-brand h1')?.textContent === 'תיכון אתגרי העתיד' &&
@@ -277,6 +280,8 @@ App.init = () => {};
       !document.body.classList.contains('lg:overflow-hidden') &&
       hmCss.includes('position: fixed;') && hmCss.includes('overflow-y: auto !important;') &&
       hmCss.includes('env(safe-area-inset-bottom') && hmCss.includes('prefers-reduced-motion') &&
+      /\.hm-content\s*\{[^}]*calc\(164px\s*\+\s*env\(safe-area-inset-bottom/.test(hmCss) &&
+      /\.hm-stage\s*\{[^}]*transform:\s*none/.test(hmCss) &&
       !/#homeroomMobile[^}]*overflow\s*:\s*hidden/.test(hmCss + '\n' + styleCss) &&
       !/html\.homeroom-mobile-mode[^}]*overflow\s*:\s*hidden/.test(hmCss + '\n' + styleCss),
       'Homeroom mode class or CSS scroll container mismatch');

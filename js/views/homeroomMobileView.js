@@ -223,15 +223,26 @@ const HomeroomMobileView = (() => {
           <label>הערה קצרה (לא חובה)<input data-hm-pending="note" maxlength="200" value="${E(state.pendingDraft.note || '')}"></label>
           ${button('add-pending', 'הוספה לרשימה', 'class="hm-primary"')}</div>` : ''}
         ${state.pending.map((student, i) => `<div class="hm-added"><span>${E(student.name)}</span>${button('remove-pending', 'הסרה', `class="hm-quiet" data-index="${i}"`)}</div>`).join('')}
-      </section>
-      <div class="hm-bar">${button('send', sendLabel, 'class="hm-primary hm-send-full"')}</div>`;
+      </section>`;
+  }
+
+  function barHtml(cls) {
+    if (!cls || state.step !== 4 || state.done) return '';
+    const students = state.index.students.filter(student => student.homeroomId === cls.id);
+    const count = Object.keys(state.decisions).length + state.pending.length;
+    const removedCount = students.filter(student => state.decisions[student.sid]).length;
+    const effectiveCount = students.length - removedCount + state.pending.length;
+    const studentCountText = effectiveCount === 1 ? 'חניך אחד' : `${effectiveCount} חניכים`;
+    const updatesText = count === 1 ? 'עדכון אחד' : `${count} עדכונים`;
+    const sendLabel = count ? `שלח ${updatesText} · ${studentCountText}` : `✓ אשר רשימה · ${studentCountText}`;
+    return `<div class="hm-bar">${button('send', sendLabel, 'class="hm-primary hm-send-full"')}</div>`;
   }
 
   function render(extraStageClass = '') {
     if (!root) return;
     const cls = state.step === 4 && !state.done ? state.index?.classes.find(item => item.id === state.cls) : null;
     const stageClass = extraStageClass ? `hm-stage ${extraStageClass}` : 'hm-stage';
-    root.innerHTML = `<div class="hm-content" dir="rtl">${brandHeader()}<div class="${stageClass}">${renderStepBody()}</div><p class="hm-error" role="alert">${E(state.error)}</p></div>${sheetHtml(cls)}`;
+    root.innerHTML = `<div class="hm-content" dir="rtl">${brandHeader()}<div class="${stageClass}">${renderStepBody()}</div><p class="hm-error" role="alert">${E(state.error)}</p></div>${barHtml(cls)}${sheetHtml(cls)}`;
   }
 
   function transitionTo(applyChange) {

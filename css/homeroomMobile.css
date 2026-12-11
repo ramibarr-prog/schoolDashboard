@@ -3,7 +3,7 @@ html.homeroom-mobile-mode #appSplash, html.homeroom-mobile-mode #navScrim { disp
 html.homeroom-mobile-mode { overflow: visible !important; height: auto !important; }
 html.homeroom-mobile-mode body { overflow: visible !important; height: auto !important; min-height: 100vh !important; min-height: 100dvh !important; background: #f5f3ee; color: #303e39; }
 #homeroomMobile { position: fixed; inset: 0; width: 100%; height: 100vh; height: 100dvh; overflow-y: auto !important; overflow-x: hidden !important; -webkit-overflow-scrolling: touch; z-index: 10; font-family: Rubik, sans-serif; }
-#homeroomMobile .hm-content { max-width: 700px; margin: auto; padding: 20px 18px calc(120px + env(safe-area-inset-bottom, 0px)); }
+#homeroomMobile .hm-content { max-width: 700px; margin: auto; padding: 20px 18px calc(164px + env(safe-area-inset-bottom, 0px)); }
 #homeroomMobile .hm-brand { display: flex; align-items: center; justify-content: flex-start; gap: 10px; margin-bottom: 18px; }
 #homeroomMobile .hm-brand-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
 #homeroomMobile .hm-brand .brand-logo { width: 40px !important; height: 40px !important; aspect-ratio: 1 / 1; object-fit: contain; flex-shrink: 0; }
@@ -18,7 +18,7 @@ html.homeroom-mobile-mode body { overflow: visible !important; height: auto !imp
 
 #homeroomMobile .hm-stage {
   opacity: 1;
-  transform: translateY(0);
+  transform: none;
   transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1), transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 #homeroomMobile .hm-stage.is-leaving {
