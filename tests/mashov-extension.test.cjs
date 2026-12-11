@@ -247,3 +247,36 @@ test('index.html extension download links point directly to main.zip with downlo
   const zipMatches = html.match(/href="https:\/\/github\.com\/ramibarr-prog\/schoolDashboard\/archive\/refs\/heads\/main\.zip"[^>]*download=/g) || [];
   assert.ok(zipMatches.length >= 2, 'Both update and first-install links must point to main.zip with download attribute');
 });
+
+test('mashovConnector suppresses green status box when __sdMashovHideBox is true', () => {
+  const source = fs.readFileSync(path.join(root, 'js', 'mashovConnector.js'), 'utf8');
+  const appended = [];
+  const doc = {
+    body: { appendChild: el => appended.push(el) },
+    createElement: tag => ({ tag, style: {}, appendChild: () => {}, remove: () => {} }),
+    querySelectorAll: () => []
+  };
+  const ctx = {
+    location: { origin: 'https://web.mashov.info', pathname: '/students' },
+    document: doc,
+    window: null,
+    URL: { createObjectURL: () => '', revokeObjectURL: () => {} },
+    HTMLAnchorElement: { prototype: { click: () => {} } },
+    EventTarget: { prototype: { dispatchEvent: () => {} } },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    postMessage: () => {},
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    Promise,
+    Set,
+    Date,
+    Error,
+    __sdMashovHideBox: true
+  };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(source, ctx);
+  assert.equal(appended.length, 0, 'Green status box must NOT be appended to DOM when __sdMashovHideBox is true');
+  assert.equal(ctx.__sdMashovHideBox, false, '__sdMashovHideBox flag must reset after read');
+});

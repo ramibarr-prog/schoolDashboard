@@ -166,6 +166,14 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
     if (active !== run) return;
     await withTimeout(chrome.windows.update(tab.windowId, { focused: true }), 'המעבר לחלון משו״ב נכשל: פג הזמן.');
     if (active !== run) return;
+    if (run.mode === 'prompt') {
+      await withTimeout(chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        world: 'MAIN',
+        func: () => { window.__sdMashovHideBox = true; }
+      }), 'הגדרת מצב התצוגה במשו״ב נכשלה: פג הזמן.');
+      if (active !== run) return;
+    }
     await withTimeout(chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', files: ['js/mashovConnector.js'] }),
       'הפעלת הסנכרון במשו״ב נכשלה: פג הזמן.');
   }

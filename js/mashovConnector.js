@@ -10,6 +10,8 @@
   var dashboard = 'https://ramibarr-prog.github.io/schoolDashboard/';
   var files = [];
   var names = ['סדין_י.xlsx', 'סדין_יא.xlsx', 'סדין_יב.xlsx', 'קבוצות_יב.xlsx', 'קבוצות_יא.xlsx', 'קבוצות_י.xlsx', 'מצבת_י_יא_יב.xlsx'];
+  var hideBox = !!window.__sdMashovHideBox;
+  window.__sdMashovHideBox = false;
   var stop = false;
   var box = document.createElement('div');
   box.dir = 'rtl';
@@ -22,7 +24,9 @@
   btn.textContent = 'עצור';
   btn.style.cssText = 'background:rgb(220,38,38);color:white;border:none;border-radius:8px;padding:4px 10px;cursor:pointer;font-weight:bold';
   btn.onclick = function () { stop = true; setStatus('עוצר...'); };
-  box.appendChild(title); box.appendChild(lbl); box.appendChild(btn); document.body.appendChild(box);
+  if (!hideBox) {
+    box.appendChild(title); box.appendChild(lbl); box.appendChild(btn); document.body.appendChild(box);
+  }
 
   function report(kind, message, resultFiles) {
     window.postMessage({ type: 'SD_MASHOV_CONNECTOR', kind: kind, message: message, files: resultFiles }, location.origin);
@@ -40,10 +44,12 @@
     window.removeEventListener('message', onCancel);
     window.__mshvBotRunning = false;
     lbl.textContent = msg;
+    if (hideBox) return;
     if (isErr) box.style.background = 'rgb(153,27,27)';
     btn.textContent = 'סגור';
     btn.style.background = 'rgb(75,85,99)';
     btn.onclick = function () { box.remove(); };
+    if (!isErr) setTimeout(function () { box.remove(); }, 2000);
   }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function curPath() { try { return decodeURIComponent(location.pathname); } catch (e) { return location.pathname; } }
