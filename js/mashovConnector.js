@@ -213,56 +213,6 @@
     }
     fireClick(item);
   }
-  function addResultButtons() {
-    var send = document.createElement('button'), download = document.createElement('button');
-    send.textContent = 'טען 7 קבצים ללוח הבקרה ←';
-    download.textContent = 'הורד חבילת סנכרון (.sdpack)';
-    [send, download].forEach(function (el) {
-      el.style.cssText = 'background:white;color:#14532d;border:0;border-radius:8px;padding:7px 10px;cursor:pointer;font-weight:bold';
-      box.appendChild(el);
-    });
-    send.onclick = function () {
-      var target, timer;
-      function onMessage(event) {
-        if (event.origin !== 'https://ramibarr-prog.github.io' || event.source !== target || !event.data) return;
-        if (event.data.type === 'SD_SYNC_READY') {
-          target.postMessage({ type: 'SD_SYNC_PAYLOAD', files: files }, 'https://ramibarr-prog.github.io');
-        } else if (event.data.type === 'SD_SYNC_RECEIVED') {
-          clearTimeout(timer);
-          window.removeEventListener('message', onMessage);
-          lbl.textContent = 'הקבצים הועברו ללוח הבקרה. המשיכו בקליטה שם.';
-        }
-      }
-      window.addEventListener('message', onMessage);
-      target = window.open(dashboard + '#mashov-sync', '_blank');
-      if (!target) {
-        window.removeEventListener('message', onMessage);
-        lbl.textContent = 'פתיחת לוח הבקרה נחסמה. אפשרו חלונות קופצים או הורידו חבילת סנכרון.';
-        return;
-      }
-      lbl.textContent = 'ממתין לאישור מלוח הבקרה...';
-      timer = setTimeout(function () {
-        window.removeEventListener('message', onMessage);
-        lbl.textContent = 'לא התקבל אישור מלוח הבקרה. נסו שוב או הורידו חבילת סנכרון.';
-      }, 4000);
-    };
-    download.onclick = function () {
-      try {
-        var packed = files.map(function (file) {
-          var bytes = new Uint8Array(file.buffer), chunks = [];
-          for (var i = 0; i < bytes.length; i += 32768) chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + 32768)));
-          return { name: file.name, data: btoa(chunks.join('')) };
-        });
-        var url = URL.createObjectURL(new Blob([JSON.stringify({ format: 'sdpack-v1', files: packed })], { type: 'application/json' }));
-        var a = document.createElement('a');
-        a.href = url; a.download = 'mashov-sync.sdpack'; a.click();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-      } catch (error) {
-        console.error('sdpack', error);
-        lbl.textContent = 'יצירת חבילת הסנכרון נכשלה: ' + error.message;
-      }
-    };
-  }
   (async function run() {
     try {
       if (curPath().indexOf('/motherClass/') === -1) {
@@ -313,8 +263,7 @@
         opt.click(); await sleep(500);
       }
       await exportCurrent('7/7: מצבת (י + יא + יב)');
-      cleanup('7 הקבצים מוכנים להעברה.', false);
-      addResultButtons();
+      cleanup('7 הקבצים הועברו ללוח הבקרה.', false);
       report('complete', 'מעביר את שבעת הקבצים ללוח הבקרה...', files);
     } catch (err) {
       var message = 'נעצר: ' + (err && err.message ? err.message : err);

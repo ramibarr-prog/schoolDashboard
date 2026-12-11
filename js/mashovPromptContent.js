@@ -65,12 +65,12 @@
       bottom: 20px;
       left: 20px;
       width: min(372px, calc(100vw - 32px));
-      background: #ffffff;
-      color: #0f172a;
-      border: 2px solid #0f766e;
-      border-top: 5px solid #0f766e;
+      background: #1f2937;
+      color: #f8fafc;
+      border: 2px solid #f59e0b;
+      border-top: 5px solid #f59e0b;
       border-radius: 14px;
-      box-shadow: 0 18px 44px rgba(15, 23, 42, 0.28);
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.35);
       padding: 16px 18px;
       display: flex;
       flex-direction: column;
@@ -85,8 +85,8 @@
       gap: 6px;
       font-size: 12px;
       font-weight: 700;
-      color: #ffffff;
-      background: #0f766e;
+      color: #111827;
+      background: #f59e0b;
       padding: 3px 10px;
       border-radius: 999px;
       width: fit-content;
@@ -96,7 +96,7 @@
       font-size: 15.5px;
       font-weight: 700;
       line-height: 1.45;
-      color: #0f172a;
+      color: #f8fafc;
     }
     .sd-actions {
       display: flex;
@@ -119,20 +119,20 @@
     }
     button:active { transform: scale(0.99); }
     .sd-btn-primary {
-      background: #0f766e;
-      color: #ffffff;
+      background: #f59e0b;
+      color: #111827;
       font-size: 14.5px;
       font-weight: 700;
       padding: 11px 14px;
-      box-shadow: 0 4px 12px rgba(15, 118, 110, 0.28);
+      box-shadow: 0 4px 12px rgba(245, 158, 11, 0.3);
     }
-    .sd-btn-primary:hover { background: #115e59; }
+    .sd-btn-primary:hover { background: #fbbf24; }
     .sd-btn-secondary {
-      background: #f8fafc;
-      color: #1e293b;
-      border: 1px solid #94a3b8;
+      background: #334155;
+      color: #f1f5f9;
+      border: 1px solid #64748b;
     }
-    .sd-btn-secondary:hover { background: #f1f5f9; border-color: #64748b; }
+    .sd-btn-secondary:hover { background: #475569; border-color: #94a3b8; }
     .sd-overlay {
       pointer-events: auto;
       position: fixed;
@@ -198,13 +198,14 @@
       padding: 12px 16px;
       border-radius: 12px;
       font-size: 14px;
-      font-weight: 600;
-      box-shadow: 0 12px 28px rgba(20, 36, 28, 0.22);
+      font-weight: 700;
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.35);
       direction: rtl;
       text-align: right;
+      animation: sd-slide-up 0.25s ease-out;
     }
-    .sd-toast-ok { background: #355747; color: #faf7ef; }
-    .sd-toast-info { background: #fffdf9; color: #22332b; border: 1px solid #c3d1c7; }
+    .sd-toast-ok { background: #1f2937; color: #f8fafc; border: 2px solid #10b981; }
+    .sd-toast-info { background: #1f2937; color: #f8fafc; border: 2px solid #f59e0b; }
   `;
 
   function sendMessageSafe(message) {
