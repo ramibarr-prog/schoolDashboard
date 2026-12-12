@@ -172,7 +172,31 @@ App.init = () => {};
       'Opening another student picker must close the previous picker');
     document.getElementById('homeroomMobile').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     assert(!document.querySelector('#homeroomMobile .hm-picker'), 'Escape must close open picker');
-    click('toggle-picker', `[data-sid="${sid}"]`);
+    // Verify auto-scroll when opened picker overlaps fixed bottom bar
+    const hmRootEl = document.getElementById('homeroomMobile');
+    const scrollCalls = [];
+    const origWinScrollBy = window.scrollBy;
+    const origElScrollBy = hmRootEl.scrollBy;
+    const origRect = Element.prototype.getBoundingClientRect;
+    window.scrollBy = opts => scrollCalls.push(opts);
+    hmRootEl.scrollBy = opts => scrollCalls.push(opts);
+    Element.prototype.getBoundingClientRect = function () {
+      if (this.classList?.contains('hm-picker')) return { top: 420, bottom: 580, left: 0, right: 320, width: 320, height: 160 };
+      if (this.classList?.contains('hm-bar')) return { top: 500, bottom: 584, left: 0, right: 320, width: 320, height: 84 };
+      return origRect.call(this);
+    };
+    try {
+      click('toggle-picker', `[data-sid="${sid}"]`);
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      assert(scrollCalls.some(c => c && c.top === 96),
+        'Opening picker overlapping fixed footer must scroll by exact overflow amount');
+    } finally {
+      window.scrollBy = origWinScrollBy;
+      hmRootEl.scrollBy = origElScrollBy;
+      Element.prototype.getBoundingClientRect = origRect;
+    }
+    assert(document.querySelector(`#homeroomMobile [data-hm="toggle-picker"][data-sid="${sid}"]`)?.classList.contains('is-open'),
+      'Active "לא אצלי" button must have is-open class while picker is open');
     click('pick-action', `[data-sid="${sid}"][data-action="left_school"]`);
     assert(!document.querySelector('#homeroomMobile .hm-picker') &&
       document.querySelector(`#homeroomMobile .hm-change-btn[data-sid="${sid}"]`)?.textContent === 'עזב',

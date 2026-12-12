@@ -209,7 +209,7 @@ const HomeroomMobileView = (() => {
                 <button type="button" class="hm-status hm-change hm-change-btn" data-hm="toggle-picker" data-sid="${E(student.sid)}" aria-expanded="${isOpen}" ${state.busy ? 'disabled' : ''}>${E(decisionTagText(decision))}</button>
                 <button type="button" class="hm-undo-x" data-hm="undo" data-sid="${E(student.sid)}" aria-label="ביטול שינוי עבור ${E(student.name)}" ${state.busy ? 'disabled' : ''}>×</button>
               </span>`
-            : `<button type="button" class="hm-quiet hm-not-here-btn" data-hm="toggle-picker" data-sid="${E(student.sid)}" aria-expanded="${isOpen}" ${state.busy ? 'disabled' : ''}>לא אצלי</button>`}
+            : `<button type="button" class="hm-quiet hm-not-here-btn${isOpen ? ' is-open' : ''}" data-hm="toggle-picker" data-sid="${E(student.sid)}" aria-expanded="${isOpen}" ${state.busy ? 'disabled' : ''}>לא אצלי</button>`}
         </div>${isOpen ? `<div class="hm-picker" role="region" aria-label="דיווח שינוי עבור ${E(student.name)}">
           <div class="hm-picker-primary">
             <span class="hm-picker-label">לאן עבר?</span>
@@ -249,6 +249,18 @@ const HomeroomMobileView = (() => {
     const updatesText = count === 1 ? 'עדכון אחד' : `${count} עדכונים`;
     const sendLabel = count ? `שלח ${updatesText} · ${studentCountText}` : `✓ אשר רשימה · ${studentCountText}`;
     return `<div class="hm-bar">${button('send', sendLabel, 'class="hm-primary hm-send-full"')}</div>`;
+  }
+
+  function ensurePickerVisible() {
+    const panel = root?.querySelector('.hm-student.is-picker-open .hm-picker');
+    const footer = root?.querySelector('.hm-bar');
+    if (!panel || !footer) return;
+    const overflow = panel.getBoundingClientRect().bottom - (footer.getBoundingClientRect().top - 16);
+    if (overflow <= 0) return;
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const behavior = reduced ? 'auto' : 'smooth';
+    const scroller = root.scrollHeight > root.clientHeight && typeof root.scrollBy === 'function' ? root : window;
+    if (typeof scroller.scrollBy === 'function') scroller.scrollBy({ top: overflow, behavior });
   }
 
   function render(extraStageClass = '') {
@@ -344,6 +356,7 @@ const HomeroomMobileView = (() => {
       const sid = element.dataset.sid;
       state.pickerSid = state.pickerSid === sid ? '' : sid;
       render();
+      if (state.pickerSid) requestAnimationFrame(ensurePickerVisible);
       return;
     }
     if (act === 'pick-transfer') {
