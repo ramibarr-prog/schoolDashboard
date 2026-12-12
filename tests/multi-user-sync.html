@@ -1713,6 +1713,8 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           'Open count badge must appear next to class name when count > 0');
         assert(!root.querySelector('[data-cls="י3"] .hm-open-count-badge'),
           'Open count badge must be hidden when class has 0 open changes');
+        assert(!root.querySelector('.hm-st-updates'),
+          'Duplicate textual updates pill must not appear in class cards');
         const summaryBefore = HomeroomAudit.openSummary(rosterBefore, HomeroomAuditView.currentSignoffs());
         const cardBadgeSumBefore = [...root.querySelectorAll('.hm-class-list .hm-open-count-badge')]
           .reduce((sum, el) => sum + Number(el.textContent || 0), 0);

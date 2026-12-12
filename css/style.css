@@ -118,7 +118,6 @@
 .hm-pill-status { display: inline-flex; width: fit-content; max-width: 100%; padding: .2rem .6rem; border-radius: 999px; font-size: .74rem; font-weight: 700; }
 .hm-st-approved { background: #c5e3c6; color: #1a472a; }
 .hm-st-waiting { background: #efd9b4; color: #66410d; }
-.hm-st-updates { background: #f5cdb5; color: #7e300b; }
 .hm-pill-sent { display: inline-flex; width: fit-content; max-width: 100%; padding: .16rem .55rem; border-radius: 999px; background: #e8f0eb; color: #3d5d4e; font-size: .72rem; font-weight: 600; }
 .hm-detail-head .hm-pill-sent { margin-top: .3rem; }
 .hm-send-class-btn { background: #eaf3ec; color: #244a36; border-color: rgba(53, 87, 71, .18); }

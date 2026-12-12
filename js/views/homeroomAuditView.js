@@ -92,8 +92,8 @@
   function openCountBadgeHtml(counts) {
     if (!counts || counts.total <= 0) return '';
     const parts = [];
-    if (counts.decisions > 0) parts.push(`${counts.decisions} הסרות`);
-    if (counts.pending > 0) parts.push(`${counts.pending} חסרים`);
+    if (counts.decisions > 0) parts.push(counts.decisions === 1 ? 'הסרה אחת' : `${counts.decisions} הסרות`);
+    if (counts.pending > 0) parts.push(counts.pending === 1 ? 'חסר אחד' : `${counts.pending} חסרים`);
     const detail = parts.length ? ` (${parts.join(', ')})` : '';
     const title = counts.total === 1 ? `שינוי פתוח אחד לטיפול${detail}` : `${counts.total} שינויים פתוחים לטיפול${detail}`;
     return `<span class="hm-open-count-badge" title="${E(title)}" aria-label="${E(title)}">${counts.total}</span>`;
@@ -628,7 +628,7 @@
         <div class="ha-progress">
           <strong><span>${count}</span> מתוך <span>${m.classes.length}</span> כיתות מאושרות</strong>
           <progress max="${m.classes.length || 1}" value="${count}" aria-label="התקדמות אישור כיתות אם"></progress>
-          ${m.gaps.length ? `<button type="button" class="hm-gap-pill" data-ha-action="report" aria-pressed="${state.report}">${m.gaps.length} עדכונים למזכירה</button>` :
+          ${m.gaps.length ? `<button type="button" class="hm-gap-pill" data-ha-action="report" aria-pressed="${state.report}">${m.gaps.length === 1 ? 'עדכון אחד למזכירה' : `${m.gaps.length} עדכונים למזכירה`}</button>` :
             `<button type="button" class="hm-gap-pill hm-gap-clear" data-ha-action="report" aria-pressed="${state.report}">אין פערים פתוחים</button>`}
         </div>
         <div class="hm-top-actions">
@@ -663,9 +663,9 @@
             const changeText = rosterChangeText(change);
             const displayName = Config.getHomeroomDisplayName(cls);
             const descriptive = Util.norm(displayName) !== Util.norm(label(cls));
-            const statusPill = clsUpdates > 0 ? `<span class="hm-pill-status hm-st-updates">${clsUpdates} בקשות שינוי פתוחות</span>` :
-              isApproved ? `<span class="hm-pill-status hm-st-approved">מאושרת${signoff.approvedName || signoff.approvedBy ? ` · ${E(signoff.approvedName || signoff.approvedBy)}` : ''}${signoff.approvedAt ? ` · ${E(new Date(signoff.approvedAt).toLocaleDateString('he-IL'))}` : ''}</span>` :
-              '';
+            const statusPill = !clsUpdates && isApproved
+              ? `<span class="hm-pill-status hm-st-approved">מאושרת${signoff.approvedName || signoff.approvedBy ? ` · ${E(signoff.approvedName || signoff.approvedBy)}` : ''}${signoff.approvedAt ? ` · ${E(new Date(signoff.approvedAt).toLocaleDateString('he-IL'))}` : ''}</span>`
+              : '';
             return `<div class="hm-class-card ${isApproved ? 'ha-approved' : 'ha-waiting'}${cls === state.cls ? ' is-selected' : ''}">
               <button type="button" class="hm-class-select" data-ha-action="class" data-cls="${E(cls)}" aria-pressed="${cls === state.cls}">
                 <div class="hm-card-top"><strong class="hm-card-title">${E(label(cls))}${descriptive ? ` <span class="hm-card-sub">${E(displayName)}</span>` : ''}${openCountBadgeHtml(clsCounts)}</strong>
