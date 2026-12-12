@@ -465,9 +465,11 @@ function formatTelemetryTime_(ms) {
 
 function firestoreFetchJson_(path, method, payloadObj) {
   try {
-    if (typeof ScriptApp === 'undefined' || typeof ScriptApp.getOAuthToken !== 'function') return null;
+    if (typeof ScriptApp === 'undefined' || typeof ScriptApp.getOAuthToken !== 'function') {
+      return { ok: false, status: 0, error: 'ScriptApp.getOAuthToken unavailable' };
+    }
     var token = ScriptApp.getOAuthToken();
-    if (!token) return null;
+    if (!token) return { ok: false, status: 0, error: 'empty_oauth_token' };
     var options = {
       method: method || 'get',
       headers: { Authorization: 'Bearer ' + token },
@@ -479,14 +481,17 @@ function firestoreFetchJson_(path, method, payloadObj) {
     }
     var res = UrlFetchApp.fetch(EXTENSION_HEALTH_BASE_URL + path, options);
     var code = res.getResponseCode();
+    var text = res.getContentText();
     if (code >= 200 && code < 300) {
-      var text = res.getContentText();
-      return text ? JSON.parse(text) : {};
+      return { ok: true, status: code, data: text ? JSON.parse(text) : {} };
     }
+    var errMsg = 'HTTP ' + code + (text ? ': ' + text.slice(0, 180) : '');
+    console.warn('Firestore telemetry HTTP error (' + path + '): ' + errMsg);
+    return { ok: false, status: code, error: errMsg };
   } catch (err) {
-    console.warn('Firestore telemetry fetch error: ' + err);
+    console.warn('Firestore telemetry fetch error (' + path + '): ' + err);
+    return { ok: false, status: 0, error: String(err && err.message || err) };
   }
-  return null;
 }
 
 function writeExtensionHealthToFirestore_(state) {
@@ -518,7 +523,7 @@ function writeExtensionHealthToFirestore_(state) {
     };
   });
   fields.installs = { mapValue: { fields: installFields } };
-  firestoreFetchJson_('/config/extensionHealth', 'patch', { fields: fields });
+  return firestoreFetchJson_('/config/extensionHealth', 'patch', { fields: fields });
 }
 
 function sendExtensionErrorAlert_(props, store, event, info) {
@@ -593,11 +598,15 @@ function handleExtensionHealth_(body, store, props) {
   }
 
   store.setProperty('EXTENSION_HEALTH_STATE', JSON.stringify(state));
-  writeExtensionHealthToFirestore_(state);
+  var fsRes = writeExtensionHealthToFirestore_(state);
   if (EXTENSION_ERROR_EVENTS.indexOf(event) !== -1) {
     sendExtensionErrorAlert_(props, store, event, state);
   }
-  return { ok: true, event: event };
+  var out = { ok: true, event: event, firestoreOk: !!(fsRes && fsRes.ok) };
+  if (!out.firestoreOk && fsRes && fsRes.error) {
+    out.firestoreErr = sanitizeTelemetryText_(fsRes.error, 200);
+  }
+  return out;
 }
 
 function checkMashovSyncHealth_() {
@@ -610,12 +619,14 @@ function checkMashovSyncHealth_() {
     if (raw) health = JSON.parse(raw) || {};
   } catch (err) { health = {}; }
 
-  var tzMapDoc = firestoreFetchJson_('/transferPrivate/tzMap', 'get');
+  var tzMapRes = firestoreFetchJson_('/transferPrivate/tzMap', 'get');
+  var tzMapDoc = tzMapRes && tzMapRes.ok ? tzMapRes.data : null;
   var tzIso = tzMapDoc && tzMapDoc.fields && tzMapDoc.fields.lastMashovImportAt && tzMapDoc.fields.lastMashovImportAt.stringValue;
   var tzImportMs = tzIso ? Date.parse(tzIso) : 0;
   if (!Number.isFinite(tzImportMs)) tzImportMs = 0;
 
-  var fsHealthDoc = firestoreFetchJson_('/config/extensionHealth', 'get');
+  var fsHealthRes = firestoreFetchJson_('/config/extensionHealth', 'get');
+  var fsHealthDoc = fsHealthRes && fsHealthRes.ok ? fsHealthRes.data : null;
   var fsFields = fsHealthDoc && fsHealthDoc.fields ? fsHealthDoc.fields : {};
   var fsSuccessMs = Number(fsFields.lastSuccessAt && fsFields.lastSuccessAt.integerValue) || 0;
   var fsHeartbeatMs = Number(fsFields.lastHeartbeatAt && fsFields.lastHeartbeatAt.integerValue) || 0;

@@ -65,6 +65,8 @@ function makeWorld() {
   };
   let cache = {};
   let aiFetch = null;
+  let firestoreFetch = null;
+  const ScriptApp = { getOAuthToken: () => 'fake-oauth-token' };
   const CacheService = { getScriptCache() { return {
     get(k) { count('cacheGet'); return Object.prototype.hasOwnProperty.call(cache, k) ? cache[k] : null; },
     put(k, v) { count('cachePut'); cache[k] = v; }
@@ -75,11 +77,15 @@ function makeWorld() {
   const Session = { getEffectiveUser: () => ({ getEmail: () => 'effective-admin@example.com' }) };
   const context = {
     PropertiesService: { getScriptProperties: () => store }, LockService, DriveApp, CacheService, ContentService,
-    MailApp, Session,
+    MailApp, Session, ScriptApp,
     Utilities: { getUuid: () => crypto.randomUUID(), formatDate: d => new Date(d).toISOString().slice(0, 16).replace('T', ' ') },
     MimeType: { PLAIN_TEXT: 'text/plain' },
     UrlFetchApp: { fetch(url, options) {
       count('urlFetch');
+      if (url.startsWith('https://firestore.googleapis.com/')) {
+        count('firestoreFetch');
+        return firestoreFetch ? firestoreFetch(url, options) : { getResponseCode: () => 200, getContentText: () => '{}' };
+      }
       if (url.startsWith('https://generativelanguage.googleapis.com/')) {
         count('aiFetch');
         assert.ok(!lockState.held, 'Gemini called while lock held');
@@ -114,7 +120,7 @@ function makeWorld() {
   };
   return { context, counters, logs, sentEmails, store, lockState, files, folder, main, root, call, DFile, Folder,
     props: () => props, setProps: p => { props = p; }, cache: () => cache, clearCache: () => { cache = {}; },
-    setAiFetch: fn => { aiFetch = fn; },
+    setAiFetch: fn => { aiFetch = fn; }, setFirestoreFetch: fn => { firestoreFetch = fn; },
     reset: () => { Object.keys(counters).forEach(k => delete counters[k]); logs.length = 0; } };
 }
 
@@ -478,12 +484,23 @@ check('Extension telemetry whitelist, 24h error throttling, and 7-day watchdog',
   assert.strictEqual(bad.ok, false);
   assert.strictEqual(bad.error, 'invalid_event');
 
-  // HEARTBEAT does not send email
+  // HEARTBEAT does not send email and surfaces firestoreOk
   const hb = JSON.parse(w.context.doPost({ postData: { contents: JSON.stringify({
     action: 'extensionHealth', event: 'HEARTBEAT', version: '1.3.0', installId: 'install-12345678'
   }) } }).text);
   assert.strictEqual(hb.ok, true);
+  assert.strictEqual(hb.firestoreOk, true);
   assert.strictEqual(w.sentEmails.length, 0);
+
+  // Firestore HTTP error is surfaced via firestoreOk=false and firestoreErr (never swallowed)
+  w.setFirestoreFetch(() => ({ getResponseCode: () => 403, getContentText: () => 'Missing datastore scope' }));
+  const hbFail = JSON.parse(w.context.doPost({ postData: { contents: JSON.stringify({
+    action: 'extensionHealth', event: 'HEARTBEAT', version: '1.3.0', installId: 'install-12345678'
+  }) } }).text);
+  assert.strictEqual(hbFail.ok, true);
+  assert.strictEqual(hbFail.firestoreOk, false);
+  assert.ok(hbFail.firestoreErr.includes('403'));
+  w.setFirestoreFetch(null);
 
   // SCRAPE_FAILED sends email to effective user fallback, throttled for 24h
   const err1 = JSON.parse(w.context.doPost({ postData: { contents: JSON.stringify({
