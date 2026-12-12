@@ -574,6 +574,8 @@
     const root = document.getElementById('homeroom-audit-root');
     if (!root) return;
     if (!root.dataset.bound) { bind(root); root.dataset.bound = 'true'; }
+    const prevList = root.querySelector('.hm-class-list');
+    const preserveListScroll = prevList && root.dataset.lastGrade === state.grade ? prevList.scrollTop : 0;
     const m = model(), count = m.classes.filter(m.approved).length;
     if (typeof CloudSync !== 'undefined' && typeof CloudSync.ensureHomeroomPortal === 'function' &&
         m.audit.ready && m.audit.snapshotId && canWrite(m)) {
@@ -731,6 +733,9 @@
       </div>
       ${wizardHtml(m)}
       ${resetModalHtml(m)}`;
+    root.dataset.lastGrade = state.grade;
+    const nextList = root.querySelector('.hm-class-list');
+    if (nextList && preserveListScroll > 0) nextList.scrollTop = preserveListScroll;
     if (typeof App !== 'undefined' && typeof App.renderHomeroomsBadge === 'function') App.renderHomeroomsBadge();
   }
   window.addEventListener('sd:homeroom-audit', () => { if (state.app) render(state.app); });
