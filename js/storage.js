@@ -773,6 +773,9 @@ const CloudSync = {
   _sheetsTokenKey: 'sd.google.sheetsToken.v1',
   _accommodationsSheet: null,
   _accommodationsSheetUnsubscribe: null,
+  _extensionHealth: null,
+  _extensionHealthUnsubscribe: null,
+  _extensionTelemetryUrl: '',
   _secretaryEmail: null,
   _transferDigest: null,
   homeroomAudit: { signoffs: {}, snapshotId: '', ready: false, error: '' },
@@ -1505,6 +1508,9 @@ const CloudSync = {
     this._sheetsToken = null;
     this._sheetsTokenPending = null;
     if (this._accommodationsSheetUnsubscribe) { this._accommodationsSheetUnsubscribe(); this._accommodationsSheetUnsubscribe = null; }
+    if (this._extensionHealthUnsubscribe) { this._extensionHealthUnsubscribe(); this._extensionHealthUnsubscribe = null; }
+    this._extensionHealth = null;
+    this._extensionTelemetryUrl = '';
     this._accommodationsSheet = null;
     this._secretaryEmail = null;
     this._transferDigest = null;
@@ -1546,6 +1552,7 @@ const CloudSync = {
       this._watchHomeroomAudit(generation);
       this._watchGroupTransfers(generation);
       this._watchAccommodationsSheet(generation);
+      this._watchExtensionHealth(generation);
       this._authError = '';
       this._failure = null;
       this._setAdmin(doc.data().role === 'admin');
@@ -1576,6 +1583,9 @@ const CloudSync = {
     this._forgetSheetsToken();
     this._sheetsTokenPending = null;
     if (this._accommodationsSheetUnsubscribe) { this._accommodationsSheetUnsubscribe(); this._accommodationsSheetUnsubscribe = null; }
+    if (this._extensionHealthUnsubscribe) { this._extensionHealthUnsubscribe(); this._extensionHealthUnsubscribe = null; }
+    this._extensionHealth = null;
+    this._extensionTelemetryUrl = '';
     this._secretaryEmail = null;
     this._transferDigest = null;
     if (this._authUnsubscribe) { this._authUnsubscribe(); this._authUnsubscribe = null; }
@@ -1856,6 +1866,11 @@ const CloudSync = {
             this._sheetsWarning('קריאת מייל המזכירה נכשלה', error);
           }
           if (typeof GroupTransfers !== 'undefined') this._applyTransferDigest(data.transferDigest);
+          const nextTelemetryUrl = typeof data.extensionTelemetryUrl === 'string' ? data.extensionTelemetryUrl.trim() : '';
+          if (this._extensionTelemetryUrl !== nextTelemetryUrl) {
+            this._extensionTelemetryUrl = nextTelemetryUrl;
+            window.dispatchEvent(new CustomEvent('sd:extension-config'));
+          }
         }
         let settings;
         try { settings = this._normalizeAccommodationsSheet(data.accommodationsSheetId ?? '', data.accommodationsSheetName); }
@@ -1924,6 +1939,26 @@ const CloudSync = {
       throw new Error('החיבור השתנה במהלך שמירת הגדרות המייל האוטומטי');
     this._applyTransferDigest(next);
     return next;
+  },
+  extensionHealth() {
+    return this._extensionHealth || null;
+  },
+  extensionTelemetryUrl() {
+    if (this._extensionTelemetryUrl) return this._extensionTelemetryUrl;
+    try { return localStorage.getItem('sd.extensionTelemetryUrl') || ''; } catch (e) { return ''; }
+  },
+  _watchExtensionHealth(generation) {
+    if (this._extensionHealthUnsubscribe) { this._extensionHealthUnsubscribe(); this._extensionHealthUnsubscribe = null; }
+    const db = this._firebase?.db;
+    if (!db) return;
+    this._extensionHealthUnsubscribe = db.collection('config').doc('extensionHealth').onSnapshot(snapshot => {
+      if (generation !== this._authGeneration || this._wiping) return;
+      this._extensionHealth = snapshot.exists ? (snapshot.data() || null) : null;
+      window.dispatchEvent(new CustomEvent('sd:extension-health'));
+    }, error => {
+      if (generation !== this._authGeneration) return;
+      console.warn('Extension health subscription', error);
+    });
   },
   async getAccommodationsSheetSettings() {
     const identity = this.identity(), revision = this._settingsRevision;

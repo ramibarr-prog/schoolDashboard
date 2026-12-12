@@ -8,6 +8,7 @@
 <button id="mashovCopyExtensions">העתק</button>
 <div id="mashovSyncStatus"></div>
 <div id="mashovAutoSyncAuthBanner" hidden></div>
+<p id="mashovExtensionHealthStatus">טרם התקבל דופק מהתוסף</p>
 <div id="mashovExtensionUpdate" hidden><small id="mashovExtensionVersions"></small></div>
 <div id="mashovExtensionReload" hidden></div>
 <script>
@@ -61,7 +62,7 @@ window.opener = fakeOpener;
     assert(!document.getElementById('mashovExtensionUpdate').hidden &&
       document.getElementById('mashovExtensionVersions').textContent.includes('1.0.1'),
       'Initial probe must show update guidance for the installed old version');
-    probe('1.2.0');
+    probe('1.3.0');
     assert(document.getElementById('mashovExtensionUpdate').hidden,
       'Initial probe must hide update guidance for the matching version');
     const copy = document.getElementById('mashovCopyExtensions');
@@ -123,14 +124,14 @@ window.opener = fakeOpener;
     let id = posted.at(-1).requestId;
     assert(posted.at(-1).type === 'SD_MASHOV_HELLO' && start.disabled, 'Must check updated extension before starting');
     const update = document.getElementById('mashovExtensionUpdate');
-    for (const version of ['1.1.0', undefined]) {
+    for (const version of ['1.2.0', undefined]) {
       local({ type: 'SD_MASHOV_HELLO_RESULT', requestId: id, protocol: 2, version });
       assert(!update.hidden && !start.disabled && posted.at(-1).type === 'SD_MASHOV_HELLO' && timers.size === 0,
         'Old or missing extension version must show update guidance and block sync');
       start.click();
       id = posted.at(-1).requestId;
     }
-    local({ type: 'SD_MASHOV_HELLO_RESULT', requestId: id, protocol: 2, version: '1.2.0' });
+    local({ type: 'SD_MASHOV_HELLO_RESULT', requestId: id, protocol: 2, version: '1.3.0' });
     assert(update.hidden, 'Matching extension must not show update guidance');
     assert(posted.at(-1).type === 'SD_MASHOV_START', 'Extension start not sent after handshake');
     assert([...timers.values()].some(timer => timer.delay === 60000), '60-second watchdog not armed');
@@ -148,7 +149,7 @@ window.opener = fakeOpener;
       'Watchdog must cancel and allow a retry');
     start.click();
     id = posted.at(-1).requestId;
-    local({ type: 'SD_MASHOV_HELLO_RESULT', requestId: id, protocol: 2, version: '1.2.0' });
+    local({ type: 'SD_MASHOV_HELLO_RESULT', requestId: id, protocol: 2, version: '1.3.0' });
     imported = null;
     app._batchItems = [{}];
     app.confirmAction = () => false;
@@ -215,6 +216,17 @@ window.opener = fakeOpener;
       'IMPORT_DONE must wait for CloudSync.flushPendingSync and clear dirty/pushing state');
     assert(autoPosted.some(m => m.type === 'SD_AUTO_SYNC_RESULT' && m.status === 'IMPORT_DONE' && m.requestId === autoReqId),
       'Successful pendingExtensionImport completion must emit IMPORT_DONE');
+
+    window.CloudSync.extensionHealth = () => ({
+      lastHeartbeatAt: Date.now(),
+      version: '1.3.0',
+      lastEvent: 'IMPORT_DONE',
+      lastSuccessAt: Date.now()
+    });
+    window.dispatchEvent(new CustomEvent('sd:extension-health'));
+    const healthText = document.getElementById('mashovExtensionHealthStatus').textContent;
+    assert(healthText.includes('דופק אחרון מהתוסף') && healthText.includes('1.3.0') && healthText.includes('IMPORT_DONE'),
+      'Extension health status line must render latest heartbeat, version and event');
 
     window.postMessage = realPost; window.setTimeout = realSetTimeout; window.clearTimeout = realClearTimeout;
     output.textContent = 'PASS trusted transfer, delayed authorization, package validation, version gating, reload notice, progress, errors, watchdog and automatic receipt';

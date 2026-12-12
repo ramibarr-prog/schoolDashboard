@@ -380,3 +380,145 @@ test('Manual dashboard launch uses unified Mashov Overlay, hides green box, and 
   assert.ok(dashMessages.some(m => m.type === 'error'),
     'Manual cancel must notify dashboard port');
 });
+
+test('Telemetry sends HEARTBEAT once per local day, reports events without PII, and survives network failure', async () => {
+  const source = fs.readFileSync(path.join(root, 'js', 'mashovExtensionWorker.js'), 'utf8');
+  const storage = { telemetryUrl: 'https://script.google.com/macros/s/test-deploy/exec' };
+  const alarms = new Map();
+  const alarmListeners = [];
+  const msgListeners = [];
+  const connectListeners = [];
+  const removedTabs = [];
+  const fetchCalls = [];
+  let failNetwork = false;
+
+  const chromeMock = {
+    storage: {
+      local: {
+        get: (keys, cb) => cb(Object.fromEntries(keys.map(k => [k, storage[k]]))),
+        set: (patch, cb) => { Object.assign(storage, patch); if (cb) cb(); }
+      }
+    },
+    alarms: {
+      create: async (name, info) => { alarms.set(name, info); },
+      clear: async name => alarms.delete(name),
+      onAlarm: { addListener: fn => alarmListeners.push(fn) }
+    },
+    runtime: {
+      getManifest: () => ({ version: '1.3.0' }),
+      onInstalled: { addListener: () => {} },
+      onStartup: { addListener: () => {} },
+      onMessage: { addListener: fn => msgListeners.push(fn) },
+      onConnect: { addListener: fn => connectListeners.push(fn) }
+    },
+    scripting: { executeScript: async () => [] },
+    tabs: {
+      query: async () => [],
+      create: async opts => ({ id: 40, windowId: 1, url: opts.url, active: opts.active }),
+      update: async () => ({}),
+      remove: async id => { removedTabs.push(id); },
+      sendMessage: async () => {}
+    },
+    windows: { update: async () => {} }
+  };
+
+  const ctx = {
+    chrome: chromeMock,
+    fetch: async (url, opts) => {
+      fetchCalls.push({ url, body: JSON.parse(opts.body) });
+      if (failNetwork) throw new Error('Network down');
+      return { ok: true, status: 200 };
+    },
+    AbortController,
+    crypto: require('node:crypto').webcrypto,
+    console, URL, Date, Promise, Set, Map, Number, String, Object, Array, Error, setTimeout, clearTimeout
+  };
+  vm.createContext(ctx);
+  vm.runInContext(source, ctx);
+
+  // 1. HEARTBEAT fires once per local day
+  await new Promise(r => msgListeners[0]({ type: 'SD_PROMPT_SHOULD_SHOW' }, { tab: { id: 10, url: 'https://web.mashov.info/students' } }, r));
+  await new Promise(r => msgListeners[0]({ type: 'SD_PROMPT_SHOULD_SHOW' }, { tab: { id: 10, url: 'https://web.mashov.info/students' } }, r));
+  await new Promise(r => setTimeout(r, 20));
+  const heartbeats = fetchCalls.filter(c => c.body.event === 'HEARTBEAT');
+  assert.equal(heartbeats.length, 1, 'HEARTBEAT must fire only once per local calendar day');
+  assert.equal(heartbeats[0].body.version, '1.3.0');
+  assert.ok(/^[0-9a-f-]{8,64}$/i.test(heartbeats[0].body.installId), 'installId must be anonymous UUID/token');
+
+  // 2. DEFERRED_TOMORROW
+  await new Promise(r => msgListeners[0]({ type: 'SD_PROMPT_DISMISS_TODAY' }, { tab: { id: 10, url: 'https://web.mashov.info/students' } }, r));
+  await new Promise(r => setTimeout(r, 20));
+  assert.ok(fetchCalls.some(c => c.body.event === 'DEFERRED_TOMORROW'));
+
+  // 3. Reset lastDoneDate & test SCRAPE_FAILED + HTML sanitization + network failure resilience
+  delete storage.lastDoneDate;
+  failNetwork = true;
+  await new Promise(r => msgListeners[0]({ type: 'SD_PROMPT_ACCEPT' }, { tab: { id: 10, url: 'https://web.mashov.info/students' } }, r));
+  const mashovPortMsgListeners = [];
+  connectListeners.forEach(fn => fn({
+    name: 'sd-mashov',
+    sender: { tab: { id: 10, windowId: 1, url: 'https://web.mashov.info/students' }, frameId: 0, url: 'https://web.mashov.info/students' },
+    onMessage: { addListener: fn2 => mashovPortMsgListeners.push(fn2) },
+    onDisconnect: { addListener: () => {} },
+    postMessage: () => {},
+    disconnect: () => {}
+  }));
+  mashovPortMsgListeners.forEach(fn => fn({ type: 'progress', message: '<b>3/7</b> סדין' }));
+  mashovPortMsgListeners.forEach(fn => fn({ type: 'error', message: '<script>alert(1)</script>timeout ' + 'x'.repeat(200) }));
+  await new Promise(r => setTimeout(r, 20));
+  const scrapeErr = fetchCalls.find(c => c.body.event === 'SCRAPE_FAILED');
+  assert.ok(scrapeErr, 'SCRAPE_FAILED must be reported');
+  assert.equal(scrapeErr.body.step, '3/7 סדין', 'HTML tags must be stripped from step');
+  assert.ok(!scrapeErr.body.error.includes('<script>') && scrapeErr.body.error.length <= 160, 'error must be sanitized and <= 160 chars');
+  assert.equal(storage.isRunning.active, false, 'Network failure in telemetry must not prevent unlocking isRunning');
+
+  // 4. Test AUTH_REQUIRED + IMPORT_TIMEOUT + IMPORT_DONE even when telemetry network fails
+  delete storage.lastDoneDate;
+  await new Promise(r => msgListeners[0]({ type: 'SD_PROMPT_ACCEPT' }, { tab: { id: 10, url: 'https://web.mashov.info/students' } }, r));
+  const mashovPortMsg2 = [];
+  connectListeners.forEach(fn => fn({
+    name: 'sd-mashov',
+    sender: { tab: { id: 10, windowId: 1, url: 'https://web.mashov.info/students' }, frameId: 0, url: 'https://web.mashov.info/students' },
+    onMessage: { addListener: fn2 => mashovPortMsg2.push(fn2) },
+    onDisconnect: { addListener: () => {} },
+    postMessage: () => {},
+    disconnect: () => {}
+  }));
+  mashovPortMsg2.forEach(fn => fn({ type: 'files-end' }));
+  await new Promise(r => setTimeout(r, 20));
+  const dashMsgs = [];
+  connectListeners.forEach(fn => fn({
+    name: 'sd-auto-sync',
+    sender: { tab: { id: 40, windowId: 1, url: 'https://ramibarr-prog.github.io/schoolDashboard/?autoSync=1' }, frameId: 0, url: 'https://ramibarr-prog.github.io/schoolDashboard/?autoSync=1' },
+    onMessage: { addListener: fn2 => dashMsgs.push(fn2) },
+    onDisconnect: { addListener: () => {} },
+    postMessage: () => {},
+    disconnect: () => {}
+  }));
+  dashMsgs.forEach(fn => fn({ type: 'AUTH_REQUIRED' }));
+  await new Promise(r => setTimeout(r, 20));
+  assert.ok(fetchCalls.some(c => c.body.event === 'AUTH_REQUIRED'), 'AUTH_REQUIRED must be reported');
+
+  dashMsgs.forEach(fn => fn({ type: 'IMPORT_DONE' }));
+  await new Promise(r => setTimeout(r, 450));
+  assert.ok(fetchCalls.some(c => c.body.event === 'IMPORT_DONE'), 'IMPORT_DONE must be reported');
+  assert.ok(removedTabs.includes(40), 'Tab must still close even when telemetry fetch fails');
+
+  // 5. IMPORT_TIMEOUT on handshake alarm
+  delete storage.lastDoneDate;
+  await new Promise(r => msgListeners[0]({ type: 'SD_PROMPT_ACCEPT' }, { tab: { id: 10, url: 'https://web.mashov.info/students' } }, r));
+  const mashovPortMsg3 = [];
+  connectListeners.forEach(fn => fn({
+    name: 'sd-mashov',
+    sender: { tab: { id: 10, windowId: 1, url: 'https://web.mashov.info/students' }, frameId: 0, url: 'https://web.mashov.info/students' },
+    onMessage: { addListener: fn2 => mashovPortMsg3.push(fn2) },
+    onDisconnect: { addListener: () => {} },
+    postMessage: () => {},
+    disconnect: () => {}
+  }));
+  mashovPortMsg3.forEach(fn => fn({ type: 'files-end' }));
+  await new Promise(r => setTimeout(r, 20));
+  alarmListeners.forEach(fn => fn({ name: workerMod.HANDSHAKE_ALARM }));
+  await new Promise(r => setTimeout(r, 20));
+  assert.ok(fetchCalls.some(c => c.body.event === 'IMPORT_TIMEOUT'), 'IMPORT_TIMEOUT must be reported when handshake alarm fires');
+});

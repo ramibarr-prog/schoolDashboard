@@ -100,6 +100,12 @@ if (location.origin === 'https://ramibarr-prog.github.io' &&
   window.addEventListener('message', event => {
     if (event.source !== window || event.origin !== location.origin || !event.data) return;
     const data = event.data;
+    if (data.type === 'SD_EXTENSION_CONFIG') {
+      try {
+        chrome.runtime.sendMessage({ type: 'SD_EXTENSION_CONFIG', telemetryUrl: data.telemetryUrl || '' }, () => { void chrome.runtime.lastError; });
+      } catch (e) {}
+      return;
+    }
     if (data.type === 'SD_AUTO_SYNC_RESULT' && autoSyncPort && data.requestId === autoSyncRequestId) {
       if (['IMPORT_DONE', 'AUTH_REQUIRED', 'IMPORT_FAILED'].includes(data.status)) {
         try { autoSyncPort.postMessage({ type: data.status, message: data.message || '' }); }

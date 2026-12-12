@@ -2,7 +2,7 @@
   'use strict';
 
   // Bump this and manifest.json only when extension files change, independently of asset ?v= cache versions.
-  const REQUIRED_EXTENSION_VERSION = '1.2.0';
+  const REQUIRED_EXTENSION_VERSION = '1.3.0';
   const mashovOrigin = 'https://web.mashov.info';
   const maxFileBytes = 50 * 1024 * 1024;
   let app = null, pending = null, pendingSource = '', received = false, starting = false, startTimer, requestId;
@@ -38,6 +38,41 @@
     if (update) update.hidden = true;
     document.getElementById('mashovExtensionReload').hidden = false;
     document.getElementById('mashovSyncStart').disabled = true;
+  }
+
+  function formatHealthTime(ts) {
+    const n = Number(ts);
+    if (!Number.isFinite(n) || n <= 0) return 'טרם התקבל';
+    const d = new Date(n);
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const hh = String(d.getHours()).padStart(2, '0');
+    const min = String(d.getMinutes()).padStart(2, '0');
+    return `${dd}.${mm} ${hh}:${min}`;
+  }
+
+  function renderExtensionHealth() {
+    const el = document.getElementById('mashovExtensionHealthStatus');
+    if (!el) return;
+    const h = typeof CloudSync !== 'undefined' && typeof CloudSync.extensionHealth === 'function' ? CloudSync.extensionHealth() : null;
+    if (!h || (!h.lastHeartbeatAt && !h.lastSuccessAt && !h.lastEvent)) {
+      el.textContent = 'טרם התקבל דופק מהתוסף';
+      return;
+    }
+    const parts = [
+      `דופק אחרון מהתוסף: ${formatHealthTime(h.lastHeartbeatAt)}`,
+      `גרסה: ${h.version || 'לא ידועה'}`,
+      `אירוע אחרון: ${h.lastEvent || 'לא ידוע'}`
+    ];
+    if (h.lastSuccessAt) parts.push(`סנכרון אחרון: ${formatHealthTime(h.lastSuccessAt)}`);
+    el.textContent = parts.join(' · ');
+  }
+
+  function syncExtensionConfig() {
+    if (typeof CloudSync === 'undefined' || typeof CloudSync.extensionTelemetryUrl !== 'function') return;
+    const telemetryUrl = CloudSync.extensionTelemetryUrl();
+    if (!telemetryUrl) return;
+    window.postMessage({ type: 'SD_EXTENSION_CONFIG', telemetryUrl }, location.origin);
   }
 
   function checkExtension() {
@@ -252,6 +287,7 @@
       }
       if (data.type === 'SD_MASHOV_HELLO_RESULT') {
         extensionDetected = true;
+        syncExtensionConfig();
         if (app && typeof app.renderMashovReminder === 'function') app.renderMashovReminder();
         const outdated = showExtensionVersion(data.version);
         if (data.requestId === probeId) return;
@@ -338,7 +374,11 @@
       if (button) button.addEventListener('click', () => location.reload());
     }
     window.addEventListener('sd:cloud-status', maybeLoadPending);
+    window.addEventListener('sd:extension-health', renderExtensionHealth);
+    window.addEventListener('sd:cloud-signedout', renderExtensionHealth);
+    window.addEventListener('sd:extension-config', syncExtensionConfig);
     checkExtension();
+    renderExtensionHealth();
     showPending();
   }
 

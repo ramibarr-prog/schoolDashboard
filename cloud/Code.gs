@@ -37,6 +37,12 @@ var DOCS = {
 };
 var TEAM_ACTIONS = ['listAllowedEmails', 'addAllowedEmails', 'removeAllowedEmail', 'setAdmin'];
 var WRITE_ACTIONS = ['push', 'pushTracking'].concat(TEAM_ACTIONS);
+var EXTENSION_HEALTH_PROJECT_ID = 'atgarei-haatid-dashboard';
+var EXTENSION_HEALTH_BASE_URL = 'https://firestore.googleapis.com/v1/projects/' + EXTENSION_HEALTH_PROJECT_ID + '/databases/(default)/documents';
+var EXTENSION_HEALTH_EVENTS = ['HEARTBEAT', 'IMPORT_DONE', 'SCRAPE_FAILED', 'IMPORT_FAILED', 'IMPORT_TIMEOUT', 'AUTH_REQUIRED', 'DEFERRED_TOMORROW'];
+var EXTENSION_ERROR_EVENTS = ['SCRAPE_FAILED', 'IMPORT_FAILED', 'IMPORT_TIMEOUT', 'AUTH_REQUIRED'];
+var EXTENSION_ERR_THROTTLE_MS = 24 * 60 * 60 * 1000;
+var WATCHDOG_STALE_MS = 7 * 24 * 60 * 60 * 1000;
 
 // One Properties read per call keeps request costs low on the Gmail quota (50,000 reads/writes a day).
 function propsSnapshot_(store) {
@@ -428,12 +434,246 @@ function exportToSheet_(body, email) {
   return { ok: true, url: ss.getUrl(), title: title };
 }
 
+function getAdminAlertEmail_(props) {
+  var configured = props && typeof props.getProperty === 'function' ? props.getProperty('ADMIN_ALERT_EMAIL') : '';
+  var email = typeof configured === 'string' ? configured.trim() : '';
+  if (email) return email;
+  try {
+    var effective = Session.getEffectiveUser().getEmail();
+    if (effective) return String(effective).trim();
+  } catch (err) {}
+  return '';
+}
+
+function sanitizeTelemetryText_(value, maxLen) {
+  var limit = maxLen || 160;
+  return String(value || '')
+    .replace(/<[^>]*>/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, limit);
+}
+
+function formatTelemetryTime_(ms) {
+  if (!Number.isFinite(ms) || ms <= 0) return 'לא ידוע';
+  try {
+    return Utilities.formatDate(new Date(ms), 'Asia/Jerusalem', 'dd/MM/yyyy HH:mm');
+  } catch (err) {
+    return new Date(ms).toISOString();
+  }
+}
+
+function firestoreFetchJson_(path, method, payloadObj) {
+  try {
+    if (typeof ScriptApp === 'undefined' || typeof ScriptApp.getOAuthToken !== 'function') return null;
+    var token = ScriptApp.getOAuthToken();
+    if (!token) return null;
+    var options = {
+      method: method || 'get',
+      headers: { Authorization: 'Bearer ' + token },
+      muteHttpExceptions: true
+    };
+    if (payloadObj !== undefined) {
+      options.contentType = 'application/json';
+      options.payload = JSON.stringify(payloadObj);
+    }
+    var res = UrlFetchApp.fetch(EXTENSION_HEALTH_BASE_URL + path, options);
+    var code = res.getResponseCode();
+    if (code >= 200 && code < 300) {
+      var text = res.getContentText();
+      return text ? JSON.parse(text) : {};
+    }
+  } catch (err) {
+    console.warn('Firestore telemetry fetch error: ' + err);
+  }
+  return null;
+}
+
+function writeExtensionHealthToFirestore_(state) {
+  var fields = {
+    lastEvent: { stringValue: state.lastEvent || '' },
+    version: { stringValue: state.version || '' },
+    lastStep: { stringValue: state.lastStep || '' },
+    lastError: { stringValue: state.lastError || '' },
+    lastHeartbeatAt: { integerValue: String(Math.round(state.lastHeartbeatAt || 0)) },
+    lastSuccessAt: { integerValue: String(Math.round(state.lastSuccessAt || 0)) },
+    updatedAt: { integerValue: String(Math.round(state.updatedAt || 0)) }
+  };
+  var installFields = {};
+  var installs = state.installs || {};
+  Object.keys(installs).forEach(function (id) {
+    var entry = installs[id] || {};
+    installFields[id] = {
+      mapValue: {
+        fields: {
+          lastEvent: { stringValue: entry.lastEvent || '' },
+          version: { stringValue: entry.version || '' },
+          lastStep: { stringValue: entry.lastStep || '' },
+          lastError: { stringValue: entry.lastError || '' },
+          lastHeartbeatAt: { integerValue: String(Math.round(entry.lastHeartbeatAt || 0)) },
+          lastSuccessAt: { integerValue: String(Math.round(entry.lastSuccessAt || 0)) },
+          updatedAt: { integerValue: String(Math.round(entry.updatedAt || 0)) }
+        }
+      }
+    };
+  });
+  fields.installs = { mapValue: { fields: installFields } };
+  firestoreFetchJson_('/config/extensionHealth', 'patch', { fields: fields });
+}
+
+function sendExtensionErrorAlert_(props, store, event, info) {
+  var recipient = getAdminAlertEmail_(props);
+  if (!recipient) return;
+  var throttleKey = 'EXTENSION_ERR_THROTTLE_' + event;
+  var now = info.updatedAt || Date.now();
+  var lastSent = Number(props.getProperty(throttleKey) || 0);
+  if (Number.isFinite(lastSent) && lastSent > 0 && (now - lastSent) < EXTENSION_ERR_THROTTLE_MS) return;
+  var bodyLines = [
+    'זוהתה תקלה בסנכרון המשו״ב מהתוסף:',
+    'אירוע: ' + event,
+    'גרסת תוסף: ' + (info.version || 'לא ידועה'),
+    'שלב: ' + (info.lastStep || 'לא צוין'),
+    'שגיאה: ' + (info.lastError || 'אין פירוט'),
+    'זמן: ' + formatTelemetryTime_(now)
+  ];
+  try {
+    MailApp.sendEmail({
+      to: recipient,
+      subject: '[לוח בקרה] תקלה בסנכרון משו״ב: ' + event,
+      body: bodyLines.join('\n')
+    });
+    store.setProperty(throttleKey, String(now));
+  } catch (err) {
+    console.warn('Extension error alert email failed: ' + err);
+  }
+}
+
+function handleExtensionHealth_(body, store, props) {
+  var event = typeof body.event === 'string' ? body.event.trim() : '';
+  if (EXTENSION_HEALTH_EVENTS.indexOf(event) === -1) return { ok: false, error: 'invalid_event' };
+  var installId = typeof body.installId === 'string' && /^[a-zA-Z0-9_-]{8,64}$/.test(body.installId) ? body.installId : 'unknown';
+  var version = sanitizeTelemetryText_(body.version, 32);
+  var step = sanitizeTelemetryText_(body.step, 160);
+  var errorText = sanitizeTelemetryText_(body.error, 160);
+  var now = Date.now();
+
+  var state = {};
+  try {
+    var raw = props.getProperty('EXTENSION_HEALTH_STATE');
+    if (raw) state = JSON.parse(raw) || {};
+  } catch (err) { state = {}; }
+  if (!state || typeof state !== 'object' || Array.isArray(state)) state = {};
+  if (!state.installs || typeof state.installs !== 'object' || Array.isArray(state.installs)) state.installs = {};
+
+  state.lastEvent = event;
+  if (version) state.version = version;
+  state.lastStep = step;
+  state.lastError = errorText;
+  state.updatedAt = now;
+  if (event === 'HEARTBEAT') state.lastHeartbeatAt = now;
+  if (event === 'IMPORT_DONE') {
+    state.lastSuccessAt = now;
+    store.setProperty('LAST_WATCHDOG_ALERT_AT', '0');
+  }
+
+  var prevInstall = state.installs[installId] || {};
+  state.installs[installId] = {
+    lastEvent: event,
+    version: version || prevInstall.version || '',
+    lastStep: step,
+    lastError: errorText,
+    lastHeartbeatAt: event === 'HEARTBEAT' ? now : (prevInstall.lastHeartbeatAt || 0),
+    lastSuccessAt: event === 'IMPORT_DONE' ? now : (prevInstall.lastSuccessAt || 0),
+    updatedAt: now
+  };
+  var installKeys = Object.keys(state.installs);
+  if (installKeys.length > 20) {
+    installKeys.sort(function (a, b) { return (state.installs[a].updatedAt || 0) - (state.installs[b].updatedAt || 0); });
+    for (var i = 0; i < installKeys.length - 20; i++) delete state.installs[installKeys[i]];
+  }
+
+  store.setProperty('EXTENSION_HEALTH_STATE', JSON.stringify(state));
+  writeExtensionHealthToFirestore_(state);
+  if (EXTENSION_ERROR_EVENTS.indexOf(event) !== -1) {
+    sendExtensionErrorAlert_(props, store, event, state);
+  }
+  return { ok: true, event: event };
+}
+
+function checkMashovSyncHealth_() {
+  var store = PropertiesService.getScriptProperties();
+  var props = propsSnapshot_(store);
+  var now = Date.now();
+  var health = {};
+  try {
+    var raw = props.getProperty('EXTENSION_HEALTH_STATE');
+    if (raw) health = JSON.parse(raw) || {};
+  } catch (err) { health = {}; }
+
+  var tzMapDoc = firestoreFetchJson_('/transferPrivate/tzMap', 'get');
+  var tzIso = tzMapDoc && tzMapDoc.fields && tzMapDoc.fields.lastMashovImportAt && tzMapDoc.fields.lastMashovImportAt.stringValue;
+  var tzImportMs = tzIso ? Date.parse(tzIso) : 0;
+  if (!Number.isFinite(tzImportMs)) tzImportMs = 0;
+
+  var fsHealthDoc = firestoreFetchJson_('/config/extensionHealth', 'get');
+  var fsFields = fsHealthDoc && fsHealthDoc.fields ? fsHealthDoc.fields : {};
+  var fsSuccessMs = Number(fsFields.lastSuccessAt && fsFields.lastSuccessAt.integerValue) || 0;
+  var fsHeartbeatMs = Number(fsFields.lastHeartbeatAt && fsFields.lastHeartbeatAt.integerValue) || 0;
+  var fsLastEvent = fsFields.lastEvent && fsFields.lastEvent.stringValue ? fsFields.lastEvent.stringValue : '';
+
+  var lastImportAt = Math.max(tzImportMs, Number(health.lastSuccessAt) || 0, fsSuccessMs);
+  var lastHeartbeatAt = Math.max(Number(health.lastHeartbeatAt) || 0, fsHeartbeatMs);
+  var lastEvent = health.lastEvent || fsLastEvent || 'לא התקבל דופק';
+
+  if (lastImportAt > 0 && (now - lastImportAt) <= WATCHDOG_STALE_MS) {
+    if (Number(props.getProperty('LAST_WATCHDOG_ALERT_AT') || 0) > 0) {
+      store.setProperty('LAST_WATCHDOG_ALERT_AT', '0');
+    }
+    return { ok: true, stale: false, lastImportAt: lastImportAt };
+  }
+  if (!lastImportAt && !lastHeartbeatAt) {
+    return { ok: true, stale: false, lastImportAt: 0 };
+  }
+  if (lastImportAt > 0 && (now - lastImportAt) > WATCHDOG_STALE_MS) {
+    var lastAlertAt = Number(props.getProperty('LAST_WATCHDOG_ALERT_AT') || 0);
+    if (Number.isFinite(lastAlertAt) && lastAlertAt > 0 && (now - lastAlertAt) < WATCHDOG_STALE_MS) {
+      return { ok: true, stale: true, throttled: true, lastImportAt: lastImportAt };
+    }
+    var recipient = getAdminAlertEmail_(props);
+    if (recipient) {
+      var days = Math.floor((now - lastImportAt) / (24 * 60 * 60 * 1000));
+      var lines = [
+        'התראת Watchdog שבועית — לא התקבל סנכרון מוצלח מהמשו״ב מעל 7 ימים (' + days + ' ימים).',
+        '',
+        'ייבוא מוצלח אחרון: ' + formatTelemetryTime_(lastImportAt),
+        'דופק אחרון מהתוסף (HEARTBEAT): ' + (lastHeartbeatAt ? formatTelemetryTime_(lastHeartbeatAt) : 'לא התקבל דופק מהתוסף'),
+        'אירוע אחרון שדווח: ' + lastEvent
+      ];
+      try {
+        MailApp.sendEmail({
+          to: recipient,
+          subject: '[לוח בקרה] לא התקבל סנכרון משו״ב מעל 7 ימים',
+          body: lines.join('\n')
+        });
+        store.setProperty('LAST_WATCHDOG_ALERT_AT', String(now));
+      } catch (err) {
+        console.warn('Watchdog alert email failed: ' + err);
+      }
+    }
+    return { ok: true, stale: true, alerted: !!recipient, lastImportAt: lastImportAt };
+  }
+  return { ok: true, stale: false, lastImportAt: lastImportAt };
+}
+
 function doPost(e) {
   var lock = null, body;
   try {
     var store = PropertiesService.getScriptProperties();
     var props = propsSnapshot_(store);
     try { body = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: deny_('unauthorized').error }); }
+    if (body && body.action === 'extensionHealth') {
+      return json_(handleExtensionHealth_(body, store, props));
+    }
     var identity = authenticate_(body, props);
     if (identity.error) return json_({ ok: false, error: identity.error });
     var writes = WRITE_ACTIONS.indexOf(body.action) !== -1;

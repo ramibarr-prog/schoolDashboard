@@ -49,6 +49,7 @@ function sendDailyGroupTransfersDigest() {
 
   if (!newToEmail.length) {
     safeCleanupOldClosedTransfers_(token);
+    if (typeof checkMashovSyncHealth_ === 'function') checkMashovSyncHealth_();
     return;
   }
 
@@ -82,6 +83,7 @@ function sendDailyGroupTransfersDigest() {
 
   newToEmail.forEach(row => markEmailed(row.name, token));
   safeCleanupOldClosedTransfers_(token);
+  if (typeof checkMashovSyncHealth_ === 'function') checkMashovSyncHealth_();
 }
 
 function safeCleanupOldClosedTransfers_(token) {

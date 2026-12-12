@@ -5,8 +5,17 @@ const SNOOZE_MS = 60 * 60 * 1000;
 const HANDSHAKE_TIMEOUT_MS = 45 * 1000;
 const SNOOZE_ALARM = 'sd-mashov-snooze';
 const HANDSHAKE_ALARM = 'sd-mashov-handshake-timeout';
-const STORAGE_KEYS = ['lastDoneDate', 'snoozeUntil', 'isRunning'];
+const STORAGE_KEYS = ['lastDoneDate', 'snoozeUntil', 'isRunning', 'lastHeartbeatDate', 'installId', 'telemetryUrl'];
+const HEALTH_EVENTS = new Set(['HEARTBEAT', 'IMPORT_DONE', 'SCRAPE_FAILED', 'IMPORT_FAILED', 'IMPORT_TIMEOUT', 'AUTH_REQUIRED', 'DEFERRED_TOMORROW']);
 const dashboardUrl = /^https:\/\/ramibarr-prog\.github\.io\/schoolDashboard\/(?:index\.html)?(?:[?#]|$)/;
+
+function sanitizeTelemetryField(value, maxLen = 160) {
+  return String(value || '')
+    .replace(/<[^>]*>/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
 
 function localDateKey(ts = Date.now()) {
   const d = new Date(ts);
@@ -39,9 +48,11 @@ if (typeof module !== 'undefined' && module.exports) {
     HANDSHAKE_TIMEOUT_MS,
     SNOOZE_ALARM,
     HANDSHAKE_ALARM,
+    HEALTH_EVENTS,
     localDateKey,
     isRunningActive,
-    shouldShowMashovPrompt
+    shouldShowMashovPrompt,
+    sanitizeTelemetryField
   };
 }
 
@@ -60,6 +71,50 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
     return new Promise(resolve => {
       chrome.storage.local.set(patch, () => resolve());
     });
+  }
+
+  async function getOrCreateInstallId(state) {
+    if (state && typeof state.installId === 'string' && /^[a-zA-Z0-9_-]{8,64}$/.test(state.installId)) {
+      return state.installId;
+    }
+    const id = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+      ? crypto.randomUUID()
+      : 'ext-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+    await setSyncState({ installId: id });
+    return id;
+  }
+
+  async function reportHealth(event, details = {}) {
+    try {
+      if (!HEALTH_EVENTS.has(event) || typeof fetch !== 'function') return;
+      const state = await getSyncState();
+      const url = typeof state.telemetryUrl === 'string' ? state.telemetryUrl.trim() : '';
+      if (!/^https:\/\/script\.google\.com\//.test(url)) return;
+      const installId = await getOrCreateInstallId(state);
+      let version = '';
+      try { version = chrome.runtime.getManifest().version || ''; } catch (e) {}
+      const payload = {
+        action: 'extensionHealth',
+        event,
+        version: sanitizeTelemetryField(version, 32),
+        installId,
+        step: sanitizeTelemetryField(details.step, 160),
+        error: sanitizeTelemetryField(details.error, 160),
+        ts: Date.now()
+      };
+      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
+      try {
+        await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload),
+          signal: controller ? controller.signal : undefined
+        });
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    } catch (e) {}
   }
 
   function withTimeout(promise, message) {
@@ -111,13 +166,18 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
       run.dashboard.postMessage(error ? { type: 'error', message: error } : { type: 'done' });
     } catch (e) { console.error('Mashov dashboard disconnected', e); }
     unlockRunning(error ? {} : { lastDoneDate: localDateKey() });
+    if (!error) {
+      reportHealth('IMPORT_DONE');
+    } else if (!run.healthReported) {
+      reportHealth(run.scrapeError ? 'SCRAPE_FAILED' : 'IMPORT_FAILED', { step: run.lastStep || '', error });
+    }
     if (run.mashovTab && run.mashovTab.id) {
       sendTabMessage(run.mashovTab.id, { type: 'SD_OVERLAY_CLOSE' });
     }
     focusTab(run.dashboardTab);
   }
 
-  async function finishPromptRun(run, status, errorMsg) {
+  async function finishPromptRun(run, status, errorMsg, healthEvent) {
     if (active !== run) return;
     active = null;
     clearTimeout(run.connectTimer);
@@ -137,6 +197,16 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
       await chrome.alarms?.create(SNOOZE_ALARM, { delayInMinutes: 60 });
     } else {
       await unlockRunning({ lastDoneDate: localDateKey() });
+    }
+    if (status === 'done') {
+      reportHealth('IMPORT_DONE');
+    } else if (status === 'timeout') {
+      reportHealth('IMPORT_TIMEOUT', { step: run.lastStep || 'handshake', error: errorMsg || '' });
+    } else if (status === 'error') {
+      reportHealth(healthEvent || (run.scrapeError ? 'SCRAPE_FAILED' : 'IMPORT_FAILED'), {
+        step: run.lastStep || '',
+        error: errorMsg || ''
+      });
     }
     if (run.openedByExtension && run.dashboardTab && run.dashboardTab.id) {
       if (status === 'done') await new Promise(resolve => setTimeout(resolve, 400));
@@ -183,6 +253,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
       await startMashovScrape(run, tabs[0]);
     } catch (error) {
       console.error('Mashov sync start', error);
+      run.scrapeError = true;
       finishDashboardRun(run, error.message || 'לא ניתן להתחיל את הסנכרון.');
     }
   }
@@ -229,18 +300,28 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
       broadcastMashov({ type: 'SD_PROMPT_CHECK' });
     } else if (alarm.name === HANDSHAKE_ALARM) {
       if (active && active.mode === 'prompt' && active.waitingHandshake) {
-        finishPromptRun(active, 'error', 'פג הזמן להשלמת הקליטה בדשבורד.');
+        finishPromptRun(active, 'timeout', 'פג הזמן להשלמת הקליטה בדשבורד.');
       }
     }
   });
 
   chrome.runtime.onMessage?.addListener((message, sender, sendResponse) => {
     if (!message || !message.type) return;
+    if (message.type === 'SD_EXTENSION_CONFIG' && sender && sender.tab && sender.tab.url && dashboardUrl.test(sender.tab.url)) {
+      const rawUrl = typeof message.telemetryUrl === 'string' ? message.telemetryUrl.trim() : '';
+      const telemetryUrl = /^https:\/\/script\.google\.com\//.test(rawUrl) ? rawUrl : '';
+      setSyncState({ telemetryUrl }).then(() => sendResponse({ ok: true }));
+      return true;
+    }
     const isMashovSender = sender && sender.tab && sender.tab.url && new URL(sender.tab.url).origin === 'https://web.mashov.info';
     if (!isMashovSender) return;
 
     if (message.type === 'SD_PROMPT_SHOULD_SHOW') {
       getSyncState().then(state => {
+        const today = localDateKey();
+        if (state.lastHeartbeatDate !== today) {
+          setSyncState({ lastHeartbeatDate: today }).then(() => reportHealth('HEARTBEAT'));
+        }
         sendResponse({ show: !active && shouldShowMashovPrompt(state, Date.now()) });
       });
       return true;
@@ -257,7 +338,8 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
 
     if (message.type === 'SD_PROMPT_DISMISS_TODAY') {
       setSyncState({ lastDoneDate: localDateKey() }).then(() => {
-        chrome.alarms.clear(SNOOZE_ALARM).catch(() => {});
+        chrome.alarms?.clear(SNOOZE_ALARM)?.catch(() => {});
+        reportHealth('DEFERRED_TOMORROW');
         sendResponse({ ok: true });
       });
       return true;
@@ -305,7 +387,8 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
           await startMashovScrape(run, sender.tab);
         } catch (error) {
           console.error('Mashov prompt sync start', error);
-          await finishPromptRun(run, 'error', error.message);
+          run.scrapeError = true;
+          await finishPromptRun(run, 'error', error.message, 'SCRAPE_FAILED');
         }
       })();
       return true;
@@ -359,11 +442,12 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
         if (message.type === 'IMPORT_DONE') {
           finishPromptRun(run, 'done');
         } else if (message.type === 'IMPORT_FAILED') {
-          finishPromptRun(run, 'error', message.message || 'קליטת הקבצים נכשלה.');
+          finishPromptRun(run, 'error', message.message || 'קליטת הקבצים נכשלה.', 'IMPORT_FAILED');
         } else if (message.type === 'AUTH_REQUIRED') {
           chrome.alarms.clear(HANDSHAKE_ALARM).catch(() => {});
           run.waitingHandshake = false;
           run.authPending = true;
+          reportHealth('AUTH_REQUIRED', { step: run.lastStep || 'auth' });
           focusTab(run.dashboardTab);
           if (run.mashovTab && run.mashovTab.id) {
             sendTabMessage(run.mashovTab.id, { type: 'SD_OVERLAY_AUTH_REQUIRED' });
@@ -386,11 +470,16 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
       port.onMessage.addListener(message => {
         if (active !== run || !message) return;
         if (message.type === 'error') {
-          if (run.mode === 'prompt') finishPromptRun(run, 'error', message.message || 'הסנכרון במשו״ב נכשל.');
+          run.scrapeError = true;
+          if (run.mode === 'prompt') finishPromptRun(run, 'error', message.message || 'הסנכרון במשו״ב נכשל.', 'SCRAPE_FAILED');
           else finishDashboardRun(run, message.message || 'הסנכרון במשו״ב נכשל.');
           return;
         }
         if (!['progress', 'file-start', 'file-chunk', 'files-end'].includes(message.type)) return;
+
+        if (message.type === 'progress') {
+          run.lastStep = sanitizeTelemetryField(message.message, 160);
+        }
 
         if (run.mode === 'prompt') {
           if (message.type === 'progress') {

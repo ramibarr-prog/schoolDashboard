@@ -2791,6 +2791,7 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 .mashov-auth-banner { background: #fdf3e1; border-color: #e8b95f; color: #5c3d0c; }
 .mashov-auth-banner .mashov-reminder-action { background: #355747; color: #faf7ef; border-radius: 999px; padding: 4px 12px; font-weight: 600; border: 0; cursor: pointer; }
 .mashov-auth-banner .mashov-reminder-action:hover { background: #2b473a; }
+.mashov-health-status { margin: 8px 0 0; font-size: 12.5px; color: var(--muted, #5F7068); }
 @media (max-width: 360px) {
   #transferMobile .transfer-brand .brand-logo { width: 34px !important; height: 34px !important; }
   #transferMobile .transfer-brand h1 { font-size: 1rem; }

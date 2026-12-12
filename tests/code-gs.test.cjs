@@ -70,9 +70,13 @@ function makeWorld() {
     put(k, v) { count('cachePut'); cache[k] = v; }
   }; } };
   const ContentService = { MimeType: { JSON: 'application/json' }, createTextOutput(text) { return { text, setMimeType() { return this; } }; } };
+  const sentEmails = [];
+  const MailApp = { sendEmail: opts => { sentEmails.push(opts); } };
+  const Session = { getEffectiveUser: () => ({ getEmail: () => 'effective-admin@example.com' }) };
   const context = {
     PropertiesService: { getScriptProperties: () => store }, LockService, DriveApp, CacheService, ContentService,
-    Utilities: { getUuid: () => crypto.randomUUID() },
+    MailApp, Session,
+    Utilities: { getUuid: () => crypto.randomUUID(), formatDate: d => new Date(d).toISOString().slice(0, 16).replace('T', ' ') },
     MimeType: { PLAIN_TEXT: 'text/plain' },
     UrlFetchApp: { fetch(url, options) {
       count('urlFetch');
@@ -108,7 +112,7 @@ function makeWorld() {
     ALLOWED_EMAILS: 'a@gmail.com\nb@gmail.com\nc@gmail.com', ADMIN_EMAILS: 'a@gmail.com',
     ALLOWED_SUBS: JSON.stringify({ 'a@gmail.com': 'sa', 'b@gmail.com': 'sb' }), FILE_ID: main.id
   };
-  return { context, counters, logs, store, lockState, files, folder, main, root, call, DFile, Folder,
+  return { context, counters, logs, sentEmails, store, lockState, files, folder, main, root, call, DFile, Folder,
     props: () => props, setProps: p => { props = p; }, cache: () => cache, clearCache: () => { cache = {}; },
     setAiFetch: fn => { aiFetch = fn; },
     reset: () => { Object.keys(counters).forEach(k => delete counters[k]); logs.length = 0; } };
@@ -466,6 +470,59 @@ check('Team management and admin-only actions unchanged (locked writes, same err
   assert.ok(!w.counters.tryLock, 'export should not hold the script lock');
   r = w.call(C, { action: 'getAccommodations' });
   assert.deepStrictEqual([r.ok, r.configured, r.rows.length], [true, false, 0]);
+});
+
+check('Extension telemetry whitelist, 24h error throttling, and 7-day watchdog', () => {
+  const w = makeWorld();
+  const bad = JSON.parse(w.context.doPost({ postData: { contents: JSON.stringify({ action: 'extensionHealth', event: 'BAD_EVENT' }) } }).text);
+  assert.strictEqual(bad.ok, false);
+  assert.strictEqual(bad.error, 'invalid_event');
+
+  // HEARTBEAT does not send email
+  const hb = JSON.parse(w.context.doPost({ postData: { contents: JSON.stringify({
+    action: 'extensionHealth', event: 'HEARTBEAT', version: '1.3.0', installId: 'install-12345678'
+  }) } }).text);
+  assert.strictEqual(hb.ok, true);
+  assert.strictEqual(w.sentEmails.length, 0);
+
+  // SCRAPE_FAILED sends email to effective user fallback, throttled for 24h
+  const err1 = JSON.parse(w.context.doPost({ postData: { contents: JSON.stringify({
+    action: 'extensionHealth', event: 'SCRAPE_FAILED', version: '1.3.0', installId: 'install-12345678',
+    step: '<b>3/7</b> סדין', error: '<script>x</script>timeout'
+  }) } }).text);
+  assert.strictEqual(err1.ok, true);
+  assert.strictEqual(w.sentEmails.length, 1);
+  assert.strictEqual(w.sentEmails[0].to, 'effective-admin@example.com');
+  assert.ok(w.sentEmails[0].subject.includes('SCRAPE_FAILED'));
+  assert.ok(!w.sentEmails[0].body.includes('<script>'));
+
+  // Second SCRAPE_FAILED within 24h is throttled
+  w.context.doPost({ postData: { contents: JSON.stringify({
+    action: 'extensionHealth', event: 'SCRAPE_FAILED', version: '1.3.0', installId: 'install-12345678', error: 'again'
+  }) } });
+  assert.strictEqual(w.sentEmails.length, 1);
+
+  // ADMIN_ALERT_EMAIL overrides fallback + 7-day watchdog
+  const staleProps = w.props();
+  staleProps.ADMIN_ALERT_EMAIL = 'admin-alert@example.com';
+  const eightDaysAgo = Date.now() - (8 * 24 * 60 * 60 * 1000);
+  staleProps.EXTENSION_HEALTH_STATE = JSON.stringify({
+    lastEvent: 'DEFERRED_TOMORROW',
+    lastSuccessAt: eightDaysAgo,
+    lastHeartbeatAt: Date.now() - 3600000
+  });
+  w.setProps(staleProps);
+  const wd1 = w.context.checkMashovSyncHealth_();
+  assert.strictEqual(wd1.stale, true);
+  assert.strictEqual(wd1.alerted, true);
+  assert.strictEqual(w.sentEmails.length, 2);
+  assert.strictEqual(w.sentEmails[1].to, 'admin-alert@example.com');
+  assert.ok(w.sentEmails[1].body.includes('DEFERRED_TOMORROW'));
+
+  // Second watchdog call within 7 days is throttled
+  const wd2 = w.context.checkMashovSyncHealth_();
+  assert.strictEqual(wd2.throttled, true);
+  assert.strictEqual(w.sentEmails.length, 2);
 });
 
 console.log(passed.map((name, i) => `PASS ${i + 1}. ${name}`).join('\n'));
