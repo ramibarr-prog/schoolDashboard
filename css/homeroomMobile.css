@@ -83,6 +83,43 @@ html.homeroom-mobile-mode body { overflow: visible !important; height: auto !imp
   display: inline-flex; align-items: center; justify-content: center;
   width: 28px; height: 28px; border-radius: 999px; background: #f2ece7; color: #7a523e; font-size: 1rem; line-height: 1;
 }
+#homeroomMobile .hm-not-here-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 36px; padding: .35rem .85rem; border-radius: 999px;
+  background: #f2f5f1; color: #355747; font-size: .86rem; font-weight: 600; flex-shrink: 0;
+}
+#homeroomMobile .hm-not-here-btn:hover, #homeroomMobile .hm-not-here-btn:focus-visible { background: #e5eee7; }
+#homeroomMobile .hm-student.is-picker-open { box-shadow: 0 8px 24px rgba(50, 75, 55, .11); }
+#homeroomMobile .hm-picker {
+  margin-top: .75rem; padding-top: .75rem; border-top: 1px solid #eef2ee;
+  display: grid; gap: .65rem; animation: hmPickerIn .18s ease-out;
+}
+#homeroomMobile .hm-picker-primary { display: grid; gap: .4rem; }
+#homeroomMobile .hm-picker-label { font-size: .8rem; font-weight: 600; color: #587063; }
+#homeroomMobile .hm-picker-pills { display: flex; flex-wrap: wrap; gap: .45rem; }
+#homeroomMobile .hm-picker-pill {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 38px; padding: .4rem .95rem; border-radius: 999px;
+  background: #eaf3ec; color: #2b4f3d; font-size: .88rem; font-weight: 700;
+}
+#homeroomMobile .hm-picker-pill:hover, #homeroomMobile .hm-picker-pill:focus-visible { background: #dbece0; }
+#homeroomMobile .hm-picker-pill.is-active { background: #355747; color: #fff; }
+#homeroomMobile .hm-picker-empty { font-size: .84rem; color: #6b7872; }
+#homeroomMobile .hm-picker-secondary {
+  display: flex; flex-wrap: wrap; gap: .45rem;
+  padding-top: .55rem; border-top: 1px dashed #e6ebe6;
+}
+#homeroomMobile .hm-picker-subpill {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 36px; padding: .35rem .85rem; border-radius: 999px;
+  background: #f3f5f3; color: #4a5b51; font-size: .84rem; font-weight: 600;
+}
+#homeroomMobile .hm-picker-subpill:hover, #homeroomMobile .hm-picker-subpill:focus-visible { background: #e8ece8; color: #303e39; }
+#homeroomMobile .hm-picker-subpill.is-active { background: #6b7872; color: #fff; }
+@keyframes hmPickerIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) {
+  #homeroomMobile .hm-picker { animation: none; }
+}
 
 #homeroomMobile .hm-pending-list { display: grid; gap: .65rem; margin-top: .85rem; }
 #homeroomMobile .hm-pending-card {

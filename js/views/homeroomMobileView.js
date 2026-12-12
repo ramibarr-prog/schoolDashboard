@@ -15,7 +15,7 @@ const HomeroomMobileView = (() => {
     snapshotId: '',
     decisions: {},
     pending: [],
-    sheet: null,
+    pickerSid: '',
     pendingOpen: false,
     pendingDraft: {},
     reporter: '',
@@ -37,7 +37,7 @@ const HomeroomMobileView = (() => {
     state.decisionRev = cls.decisionRev;
     state.decisions = {};
     state.pending = [];
-    state.sheet = null;
+    state.pickerSid = '';
     state.pendingOpen = false;
     state.error = '';
     state.done = false;
@@ -112,39 +112,6 @@ const HomeroomMobileView = (() => {
     const logo = document.querySelector('#brandBanner .brand-logo')?.outerHTML ||
       (typeof window.brandEmblem === 'function' ? window.brandEmblem('#355747', 40).outerHTML : '');
     return `<header class="hm-brand"><div class="hm-brand-main">${logo}<div class="hm-brand-copy"><h1>תיכון אתגרי העתיד</h1><p>אישור כיתות אם</p></div></div></header>`;
-  }
-
-  function sheetHtml(cls) {
-    if (!state.sheet || !cls) return '';
-    const student = state.index?.students.find(s => s.sid === state.sheet.sid);
-    const targets = state.index?.classes.filter(item => item.grade === cls.grade && item.id !== cls.id) || [];
-    return `<div class="hm-sheet-backdrop" data-hm="sheet-close">
-      <section class="hm-sheet" role="dialog" aria-modal="true" aria-label="דיווח שינוי עבור ${E(student?.name || '')}">
-        <div class="hm-sheet-head">
-          <div>
-            <span class="hm-sheet-kicker">דיווח שינוי</span>
-            <h3>${E(student?.name || '')}</h3>
-          </div>
-          <button type="button" class="hm-sheet-close" data-hm="sheet-close" aria-label="סגירה">×</button>
-        </div>
-        ${state.sheet.mode === 'transfer' ? `
-          <div class="hm-sheet-subhead">
-            <button type="button" class="hm-back" data-hm="sheet-back">→ חזרה</button>
-            <span>בחרו כיתת יעד</span>
-          </div>
-          <div class="hm-sheet-targets">
-            ${targets.map(target => `<button type="button" class="hm-sheet-option" data-hm="sheet-target" data-target="${E(target.id)}">${E(target.label)}</button>`).join('') ||
-              '<p class="hm-sheet-empty">אין כיתות יעד נוספות בשכבה זו.</p>'}
-          </div>
-        ` : `
-          <div class="hm-sheet-actions">
-            <button type="button" class="hm-sheet-option" data-hm="sheet-action" data-action="left_school">עזב את בית הספר</button>
-            <button type="button" class="hm-sheet-option" data-hm="sheet-action" data-action="unassigned_inquiry">לא בכיתה שלי</button>
-            <button type="button" class="hm-sheet-option" data-hm="sheet-action" data-action="transfer">עבר לכיתה אחרת</button>
-          </div>
-        `}
-      </section>
-    </div>`;
   }
 
   function pendingModalHtml(cls) {
@@ -225,6 +192,7 @@ const HomeroomMobileView = (() => {
     const updatesText = count === 1 ? 'עדכון אחד' : `${count} עדכונים`;
     const sendLabel = count ? `שלח ${updatesText} · ${studentCountText}` : `✓ אשר רשימה · ${studentCountText}`;
 
+    const targets = index.classes.filter(item => item.grade === cls.grade && item.id !== cls.id);
     return `${button('back-step3', '→ חזרה לרשימת הכיתות', 'class="hm-back"')}
       <header class="hm-heading">
         <h2>${E(cls.label)}</h2>
@@ -233,15 +201,28 @@ const HomeroomMobileView = (() => {
       </header>
       <div class="hm-students">${students.map((student, idx) => {
         const decision = state.decisions[student.sid];
-        return `<article class="hm-student"><div class="hm-student-head">
+        const isOpen = state.pickerSid === student.sid;
+        return `<article class="hm-student${isOpen ? ' is-picker-open' : ''}" data-student-sid="${E(student.sid)}"><div class="hm-student-head">
           <span class="hm-student-name"><span class="hm-idx">${idx + 1}</span><strong>${E(student.name)}</strong></span>
           ${decision
             ? `<span class="hm-decision-wrap">
-                <button type="button" class="hm-status hm-change hm-change-btn" data-hm="edit" data-sid="${E(student.sid)}" ${state.busy ? 'disabled' : ''}>${E(decisionTagText(decision))}</button>
+                <button type="button" class="hm-status hm-change hm-change-btn" data-hm="toggle-picker" data-sid="${E(student.sid)}" aria-expanded="${isOpen}" ${state.busy ? 'disabled' : ''}>${E(decisionTagText(decision))}</button>
                 <button type="button" class="hm-undo-x" data-hm="undo" data-sid="${E(student.sid)}" aria-label="ביטול שינוי עבור ${E(student.name)}" ${state.busy ? 'disabled' : ''}>×</button>
               </span>`
-            : button('edit', 'דווח שינוי', `class="hm-quiet" data-sid="${E(student.sid)}"`)}
-        </div></article>`;
+            : `<button type="button" class="hm-quiet hm-not-here-btn" data-hm="toggle-picker" data-sid="${E(student.sid)}" aria-expanded="${isOpen}" ${state.busy ? 'disabled' : ''}>לא אצלי</button>`}
+        </div>${isOpen ? `<div class="hm-picker" role="region" aria-label="דיווח שינוי עבור ${E(student.name)}">
+          <div class="hm-picker-primary">
+            <span class="hm-picker-label">לאן עבר?</span>
+            <div class="hm-picker-pills">
+              ${targets.map(target => `<button type="button" class="hm-picker-pill${decision?.action === 'transfer' && decision.targetClass === target.id ? ' is-active' : ''}" data-hm="pick-transfer" data-sid="${E(student.sid)}" data-target="${E(target.id)}" ${state.busy ? 'disabled' : ''}>${E(target.label)}</button>`).join('') ||
+                '<span class="hm-picker-empty">אין כיתות נוספות בשכבה</span>'}
+            </div>
+          </div>
+          <div class="hm-picker-secondary">
+            <button type="button" class="hm-picker-subpill${decision?.action === 'unassigned_inquiry' ? ' is-active' : ''}" data-hm="pick-action" data-sid="${E(student.sid)}" data-action="unassigned_inquiry" ${state.busy ? 'disabled' : ''}>לא יודע לאן</button>
+            <button type="button" class="hm-picker-subpill${decision?.action === 'left_school' ? ' is-active' : ''}" data-hm="pick-action" data-sid="${E(student.sid)}" data-action="left_school" ${state.busy ? 'disabled' : ''}>עזב את בי״ס</button>
+          </div>
+        </div>` : ''}</article>`;
       }).join('') || '<p>אין חניכים ברשימה.</p>'}</div>
       ${state.pending.length ? `<section class="hm-pending-list" aria-label="חניכים חסרים שנוספו">${state.pending.map((student, i) => `
         <article class="hm-pending-card">
@@ -274,7 +255,7 @@ const HomeroomMobileView = (() => {
     if (!root) return;
     const cls = state.step === 4 && !state.done ? state.index?.classes.find(item => item.id === state.cls) : null;
     const stageClass = extraStageClass ? `hm-stage ${extraStageClass}` : 'hm-stage';
-    root.innerHTML = `<div class="hm-content" dir="rtl">${brandHeader()}<div class="${stageClass}">${renderStepBody()}</div><p class="hm-error" role="alert">${E(state.error)}</p></div>${barHtml(cls)}${sheetHtml(cls)}${pendingModalHtml(cls)}`;
+    root.innerHTML = `<div class="hm-content" dir="rtl">${brandHeader()}<div class="${stageClass}">${renderStepBody()}</div><p class="hm-error" role="alert">${E(state.error)}</p></div>${barHtml(cls)}${pendingModalHtml(cls)}`;
   }
 
   function transitionTo(applyChange) {
@@ -311,7 +292,7 @@ const HomeroomMobileView = (() => {
       throw new Error('יש לבחור כיתת יעד מתאימה');
     }
     if (!state.decisions[sid] && Object.keys(state.decisions).length >= 20) {
-      state.sheet = null;
+      state.pickerSid = '';
       throw new Error('ניתן לדווח עד 20 שינויים בדיווח אחד');
     }
     state.decisions[sid] = {
@@ -320,7 +301,7 @@ const HomeroomMobileView = (() => {
       targetClass: actionType === 'transfer' ? targetClass : '',
       note: ''
     };
-    state.sheet = null;
+    state.pickerSid = '';
   }
 
   function subscribe() {
@@ -357,30 +338,31 @@ const HomeroomMobileView = (() => {
       transitionTo(() => { chooseClass(nextClass); state.step = 4; });
       return;
     }
-    if (act === 'back-step3') { transitionTo(() => { state.cls = ''; state.done = false; state.sheet = null; state.step = 3; }); return; }
+    if (act === 'back-step3') { transitionTo(() => { state.cls = ''; state.done = false; state.pickerSid = ''; state.step = 3; }); return; }
     if (act === 'close') { window.close(); return; }
-    if (act === 'edit') { state.sheet = { sid: element.dataset.sid, mode: 'actions' }; render(); return; }
-    if (act === 'sheet-close') { state.sheet = null; render(); return; }
-    if (act === 'sheet-back') { if (state.sheet) state.sheet.mode = 'actions'; render(); return; }
-    if (act === 'sheet-action') {
-      if (!state.sheet) return;
-      const actionType = element.dataset.action;
-      if (actionType === 'transfer') {
-        state.sheet.mode = 'transfer';
-        render();
-        return;
-      }
-      saveDecision(state.sheet.sid, actionType, '');
+    if (act === 'toggle-picker') {
+      const sid = element.dataset.sid;
+      state.pickerSid = state.pickerSid === sid ? '' : sid;
       render();
       return;
     }
-    if (act === 'sheet-target') {
-      if (!state.sheet) return;
-      saveDecision(state.sheet.sid, 'transfer', element.dataset.target);
+    if (act === 'pick-transfer') {
+      saveDecision(element.dataset.sid, 'transfer', element.dataset.target);
       render();
       return;
     }
-    if (act === 'undo') { delete state.decisions[element.dataset.sid]; render(); return; }
+    if (act === 'pick-action') {
+      saveDecision(element.dataset.sid, element.dataset.action, '');
+      render();
+      return;
+    }
+    if (act === 'undo') {
+      const sid = element.dataset.sid;
+      delete state.decisions[sid];
+      if (state.pickerSid === sid) state.pickerSid = '';
+      render();
+      return;
+    }
     if (act === 'pending-open') {
       if (state.pending.length >= 10) throw new Error('ניתן להוסיף עד 10 חניכים חסרים');
       state.pendingDraft = {};
@@ -476,7 +458,7 @@ const HomeroomMobileView = (() => {
     root.addEventListener('keydown', event => {
       if (event.key === 'Escape') {
         closeSuggestions();
-        if (state.sheet || state.pendingOpen) { state.sheet = null; state.pendingOpen = false; render(); }
+        if (state.pickerSid || state.pendingOpen) { state.pickerSid = ''; state.pendingOpen = false; render(); }
       } else if (event.key === 'Enter' && event.target.hasAttribute('data-hm-reporter') && validReporter(state.reporter) && !state.busy && !state.transitioning) {
         const nextBtn = root.querySelector('[data-hm="step1-next"]');
         if (nextBtn) action(nextBtn).catch(error => { state.error = error.message; render(); });

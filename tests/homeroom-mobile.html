@@ -153,28 +153,43 @@ App.init = () => {};
     click('class', '[data-class="י1"]');
     await wait(() => document.querySelector('#homeroomMobile .hm-student'));
     const sid = GroupTransfers.sid('456');
-    click('edit', `[data-sid="${sid}"]`);
-    assert(document.querySelector('#homeroomMobile .hm-sheet') &&
-      document.querySelectorAll('#homeroomMobile [data-hm="sheet-action"]').length === 3 &&
-      !document.querySelector('#homeroomMobile .hm-sheet').textContent.includes('לבירור') &&
+    const sid2 = GroupTransfers.sid('123');
+    const notHereBtn = document.querySelector(`#homeroomMobile [data-hm="toggle-picker"][data-sid="${sid}"]`);
+    assert(notHereBtn && notHereBtn.textContent.trim() === 'לא אצלי', 'Student row must show single "לא אצלי" button');
+    click('toggle-picker', `[data-sid="${sid}"]`);
+    assert(document.querySelectorAll('#homeroomMobile .hm-picker').length === 1 &&
+      !document.querySelector('#homeroomMobile .hm-picker [data-hm="pick-transfer"][data-target="י1"]') &&
+      !!document.querySelector('#homeroomMobile .hm-picker [data-hm="pick-transfer"][data-target="י2"]') &&
+      document.querySelector('#homeroomMobile .hm-picker [data-action="unassigned_inquiry"]')?.textContent.trim() === 'לא יודע לאן' &&
+      document.querySelector('#homeroomMobile .hm-picker [data-action="left_school"]')?.textContent.trim() === 'עזב את בי״ס' &&
+      !document.querySelector('#homeroomMobile .hm-picker').textContent.includes('לבירור') &&
       !document.querySelector('#homeroomMobile [data-hm-field="note"]'),
-      'Quick decision bottom sheet must show 3 options without free-text note');
+      'Progressive disclosure picker must show target classes (excluding current), unassigned_inquiry, and left_school without note');
+    click('toggle-picker', `[data-sid="${sid2}"]`);
+    assert(document.querySelectorAll('#homeroomMobile .hm-picker').length === 1 &&
+      document.querySelector(`#homeroomMobile [data-student-sid="${sid2}"] .hm-picker`) &&
+      !document.querySelector(`#homeroomMobile [data-student-sid="${sid}"] .hm-picker`),
+      'Opening another student picker must close the previous picker');
     document.getElementById('homeroomMobile').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    assert(!document.querySelector('#homeroomMobile .hm-sheet'), 'Escape must close decision sheet');
-    click('edit', `[data-sid="${sid}"]`);
-    click('sheet-action', '[data-action="left_school"]');
-    assert(!document.querySelector('#homeroomMobile .hm-sheet') &&
+    assert(!document.querySelector('#homeroomMobile .hm-picker'), 'Escape must close open picker');
+    click('toggle-picker', `[data-sid="${sid}"]`);
+    click('pick-action', `[data-sid="${sid}"][data-action="left_school"]`);
+    assert(!document.querySelector('#homeroomMobile .hm-picker') &&
       document.querySelector(`#homeroomMobile .hm-change-btn[data-sid="${sid}"]`)?.textContent === 'עזב',
       'One-click left_school must save immediately and show status tag');
-    click('edit', `[data-sid="${sid}"]`);
-    click('sheet-action', '[data-action="transfer"]');
-    assert(!document.querySelector('#homeroomMobile [data-hm="sheet-target"][data-target="י1"]') &&
-      !!document.querySelector('#homeroomMobile [data-hm="sheet-target"][data-target="י2"]') &&
-      !!document.querySelector('#homeroomMobile [data-hm="sheet-back"]'),
-      'Transfer step must list target classes excluding current class with back button');
-    click('sheet-target', '[data-target="י2"]');
+    click('toggle-picker', `[data-sid="${sid}"]`);
+    click('pick-action', `[data-sid="${sid}"][data-action="unassigned_inquiry"]`);
+    assert(!document.querySelector('#homeroomMobile .hm-picker') &&
+      document.querySelector(`#homeroomMobile .hm-change-btn[data-sid="${sid}"]`)?.textContent === 'לא בכיתה',
+      'One-click unassigned_inquiry must save immediately and show status tag');
+    click('undo', `[data-sid="${sid}"]`);
+    assert(!document.querySelector(`#homeroomMobile .hm-change-btn[data-sid="${sid}"]`) &&
+      document.querySelector(`#homeroomMobile [data-hm="toggle-picker"][data-sid="${sid}"]`)?.textContent.trim() === 'לא אצלי',
+      'Undo must clear decision and restore "לא אצלי" button');
+    click('toggle-picker', `[data-sid="${sid}"]`);
+    click('pick-transfer', `[data-sid="${sid}"][data-target="י2"]`);
     const transferTag = document.querySelector(`#homeroomMobile .hm-change-btn[data-sid="${sid}"]`)?.textContent || '';
-    assert(!document.querySelector('#homeroomMobile .hm-sheet') &&
+    assert(!document.querySelector('#homeroomMobile .hm-picker') &&
       transferTag.startsWith('עבר ל') && transferTag.includes('2'),
       'Target class click must save transfer immediately');
     assert(document.querySelector('#homeroomMobile [data-hm="send"]').textContent === 'שלח עדכון אחד · חניך אחד' &&
