@@ -1707,6 +1707,18 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
 
         const app = { state: { tab: 'homerooms' }, requireEdit: () => true, toast: () => {} };
         HomeroomAuditView.render(app);
+        const y1CardBadge = root.querySelector('[data-cls="י1"] .hm-open-count-badge');
+        const y1HeadBadge = root.querySelector('.hm-detail-title .hm-open-count-badge');
+        assert(y1CardBadge?.textContent === '1' && y1HeadBadge?.textContent === '1' && y1CardBadge.title.includes('שינוי פתוח'),
+          'Open count badge must appear next to class name when count > 0');
+        assert(!root.querySelector('[data-cls="י3"] .hm-open-count-badge'),
+          'Open count badge must be hidden when class has 0 open changes');
+        const summaryBefore = HomeroomAudit.openSummary(rosterBefore, HomeroomAuditView.currentSignoffs());
+        const cardBadgeSumBefore = [...root.querySelectorAll('.hm-class-list .hm-open-count-badge')]
+          .reduce((sum, el) => sum + Number(el.textContent || 0), 0);
+        assert(summaryBefore.totalOpenChanges === 2 && summaryBefore.affectedClassesCount === 2 &&
+          cardBadgeSumBefore === summaryBefore.totalOpenChanges,
+          'openSummary totalOpenChanges must match sum of class .hm-open-count-badge values');
         const singleBtn = root.querySelector('[data-ha-action="send-secretary-class"]');
         assert(singleBtn && singleBtn.dataset.cls === 'י1', 'Single-class send button must appear for class with open gaps');
         singleBtn.click();
@@ -1738,6 +1750,15 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         assert(y2.status === 'pending' && y2.pendingStudents.length === 1,
           'Class with remaining open gaps must stay pending');
         assert(y3.status === 'pending', 'Never-checked class must stay pending');
+        await wait(() => CloudSync.homeroomAudit.signoffs['י1']?.status === 'approved');
+        Config.getRosterEntry = () => ({ uploadedAt: 2, data: rosterAfter });
+        HomeroomAuditView.render(app);
+        const summaryAfterReconcile = HomeroomAudit.openSummary(rosterAfter, HomeroomAuditView.currentSignoffs());
+        const cardBadgeSumAfterReconcile = [...root.querySelectorAll('.hm-class-list .hm-open-count-badge')]
+          .reduce((sum, el) => sum + Number(el.textContent || 0), 0);
+        assert(summaryAfterReconcile.totalOpenChanges === 1 && summaryAfterReconcile.affectedClassesCount === 1 &&
+          cardBadgeSumAfterReconcile === 1,
+          'openSummary and class badges must drop to 1 after reconcileRoster closes י1');
 
         // Test grade round reset for grade י only
         CloudSync._engine.main.rev = v2.rev;
@@ -1757,6 +1778,9 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         assert(store.docs.get('homeroomSignoffs/יא1')?.status === 'approved' &&
           store.docs.get('groupTransfers/req1')?.status === 'pending',
           'Grade round reset must delete only the selected grade signoffs without touching other grades or groupTransfers');
+        const summaryAfterReset = HomeroomAudit.openSummary(rosterAfter, HomeroomAuditView.currentSignoffs());
+        assert(summaryAfterReset.totalOpenChanges === 0 && summaryAfterReset.affectedClassesCount === 0,
+          'openSummary must drop to 0 after grade round reset');
         assert(typeof CloudSync._watchGroupTransfers === 'function' && typeof CloudSync._stopGroupTransfers === 'function',
           'CloudSync must expose live group transfer watcher for sidebar badge');
       } finally {

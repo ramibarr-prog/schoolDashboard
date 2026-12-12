@@ -654,6 +654,26 @@ const HomeroomAudit = {
       throw new Error('החלטת מחנך לא מוכרת באישור הכיתה');
     }));
   },
+  classOpenCounts(classKey, signoff, rows) {
+    const decisions = Object.keys(this.decisionsOpen(classKey, signoff?.decisions || {}, rows)).length;
+    const pending = this.pendingOpen(signoff?.pendingStudents || [], rows).length;
+    return { decisions, pending, total: decisions + pending };
+  },
+  openSummary(rows, signoffs) {
+    const byClass = {};
+    let totalOpenChanges = 0;
+    let affectedClassesCount = 0;
+    Object.entries(signoffs || {}).forEach(([cls, signoff]) => {
+      if (!Util.GRADE_KEYS.includes(Util.parseClass('', cls).gradeKey)) return;
+      const counts = this.classOpenCounts(cls, signoff, rows);
+      if (counts.total > 0) {
+        byClass[cls] = counts;
+        totalOpenChanges += counts.total;
+        affectedClassesCount++;
+      }
+    });
+    return { byClass, totalOpenChanges, affectedClassesCount };
+  },
   trueRoster(rows, signoffs) {
     const groups = new Map(Util.GRADE_KEYS.map(grade => [grade, []]));
     const decisions = new Map();

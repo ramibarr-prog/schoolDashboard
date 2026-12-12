@@ -610,14 +610,28 @@ const App = {
   renderHomeroomsBadge() {
     const badge = $('homeroomsBadge');
     if (!badge) return;
-    if (typeof HomeroomAudit === 'undefined' || typeof HomeroomAuditView === 'undefined' || typeof CloudSync === 'undefined') {
-      badge.textContent = ''; badge.hidden = true; return;
+    if (typeof HomeroomAudit === 'undefined' || typeof CloudSync === 'undefined') {
+      badge.textContent = ''; badge.title = ''; badge.removeAttribute('aria-label'); badge.hidden = true; return;
     }
     const rows = Config.getRosterEntry()?.data || [];
-    const signoffs = HomeroomAuditView.currentSignoffs ? HomeroomAuditView.currentSignoffs() : (CloudSync.homeroomAudit?.signoffs || {});
-    const count = HomeroomAudit.report(rows, signoffs, CloudSync._teamNames || {}).length;
-    badge.textContent = count > 0 ? String(count) : '';
-    badge.hidden = count <= 0;
+    const signoffs = (typeof HomeroomAuditView !== 'undefined' && HomeroomAuditView.currentSignoffs)
+      ? HomeroomAuditView.currentSignoffs()
+      : (CloudSync.homeroomAudit?.signoffs || {});
+    const { totalOpenChanges, affectedClassesCount } = HomeroomAudit.openSummary(rows, signoffs);
+    if (totalOpenChanges > 0) {
+      const changesText = totalOpenChanges === 1 ? 'שינוי פתוח אחד' : `${totalOpenChanges} שינויים פתוחים`;
+      const classesText = affectedClassesCount === 1 ? 'בכיתה אחת' : `ב־${affectedClassesCount} כיתות`;
+      const title = `${changesText} ${classesText}`;
+      badge.textContent = String(totalOpenChanges);
+      badge.title = title;
+      badge.setAttribute('aria-label', title);
+      badge.hidden = false;
+    } else {
+      badge.textContent = '';
+      badge.title = '';
+      badge.removeAttribute('aria-label');
+      badge.hidden = true;
+    }
   },
 
   renderTransfersBadge() {

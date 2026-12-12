@@ -86,6 +86,18 @@
     const fullDate = date.toLocaleString('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     return `<span class="hm-pill-sent" title="נשלח למזכירה: ${E(fullDate)}">נשלח ב־${E(shortDate)}</span>`;
   }
+  function classOpenCounts(m, cls) {
+    return HomeroomAudit.classOpenCounts(cls, m.audit.signoffs[cls], m.rows);
+  }
+  function openCountBadgeHtml(counts) {
+    if (!counts || counts.total <= 0) return '';
+    const parts = [];
+    if (counts.decisions > 0) parts.push(`${counts.decisions} הסרות`);
+    if (counts.pending > 0) parts.push(`${counts.pending} חסרים`);
+    const detail = parts.length ? ` (${parts.join(', ')})` : '';
+    const title = counts.total === 1 ? `שינוי פתוח אחד לטיפול${detail}` : `${counts.total} שינויים פתוחים לטיפול${detail}`;
+    return `<span class="hm-open-count-badge" title="${E(title)}" aria-label="${E(title)}">${counts.total}</span>`;
+  }
   function secretaryReport(m, options = {}) {
     const sheets = [];
     const classKeys = [];
@@ -579,6 +591,7 @@
       .sort((a, b) => HomeroomAudit.name(a).localeCompare(HomeroomAudit.name(b), 'he'));
     const decisions = m.openDecisions[state.cls] || {};
     const pending = HomeroomAudit.pendingOpen(m.audit.signoffs[state.cls]?.pendingStudents || [], m.rows);
+    const selectedCounts = classOpenCounts(m, state.cls);
     const byId = new Map(m.rows.map(row => [Util.normId(row.tz), row]));
     const incoming = Object.entries(m.openDecisions).flatMap(([source, decs]) =>
       Object.entries(decs).filter(([, dec]) => dec.action === 'transfer' && dec.targetClass === state.cls)
@@ -643,9 +656,8 @@
         <aside class="hm-class-list" aria-label="כיתות אם">
           ${visibleClasses.map(cls => {
             const signoff = m.audit.signoffs[cls] || {}, isApproved = m.approved(cls);
-            const clsDecisions = Object.keys(m.openDecisions[cls] || {}).length;
-            const clsPending = HomeroomAudit.pendingOpen(signoff.pendingStudents || [], m.rows).length;
-            const clsUpdates = clsDecisions + clsPending;
+            const clsCounts = classOpenCounts(m, cls);
+            const clsUpdates = clsCounts.total;
             const clsCount = m.rows.filter(r => r.homeroom === cls).length;
             const change = isApproved ? HomeroomAudit.rosterChange(cls, signoff, m.rows) : null;
             const changeText = rosterChangeText(change);
@@ -656,7 +668,7 @@
               '';
             return `<div class="hm-class-card ${isApproved ? 'ha-approved' : 'ha-waiting'}${cls === state.cls ? ' is-selected' : ''}">
               <button type="button" class="hm-class-select" data-ha-action="class" data-cls="${E(cls)}" aria-pressed="${cls === state.cls}">
-                <div class="hm-card-top"><strong>${E(label(cls))}${descriptive ? ` <span class="hm-card-sub">${E(displayName)}</span>` : ''}</strong>
+                <div class="hm-card-top"><strong class="hm-card-title">${E(label(cls))}${descriptive ? ` <span class="hm-card-sub">${E(displayName)}</span>` : ''}${openCountBadgeHtml(clsCounts)}</strong>
                   <span class="hm-card-count">${!isApproved && !clsUpdates ? '<span class="hm-dot-waiting" aria-hidden="true"></span> ' : ''}${clsCount} חניכים</span></div>
                 ${statusPill}
                 ${sentBadgeHtml(signoff)}
@@ -677,12 +689,12 @@
           ` : !state.cls ? '<p class="ha-muted">יש לקלוט ולסנכרן מצבת משו״ב כדי להתחיל במעקב כיתות האם.</p>' : `
             <header class="hm-detail-head">
               <div>
-                <h3>${E(fullLabel(state.cls))}</h3>
+                <h3 class="hm-detail-title">${E(fullLabel(state.cls))}${openCountBadgeHtml(selectedCounts)}</h3>
                 <p class="ha-muted">${selected.length} חניכים במצבת · ${approved ? `מאושרת${rosterChange && !changed ? ' · תואמת למצבת' : ''}` : 'ממתינה לאישור מחנך'}</p>
                 ${sentBadgeHtml(m.audit.signoffs[state.cls])}
               </div>
               <div class="hm-detail-actions">
-                ${Object.keys(decisions).length + pending.length > 0 ? `<button type="button" class="ha-btn hm-text-btn hm-send-class-btn" data-ha-action="send-secretary-class" data-cls="${E(state.cls)}" ${!exportReady ? 'disabled' : ''}>שלח כיתה למזכירה</button>` : ''}
+                ${selectedCounts.total > 0 ? `<button type="button" class="ha-btn hm-text-btn hm-send-class-btn" data-ha-action="send-secretary-class" data-cls="${E(state.cls)}" ${!exportReady ? 'disabled' : ''}>שלח כיתה למזכירה</button>` : ''}
                 <button type="button" class="ha-btn hm-text-btn" data-ha-action="copy-names">העתק שמות</button>
                 <button type="button" class="ha-btn hm-text-btn" data-ha-action="truth-sheets" ${canExportTruth ? '' : 'disabled'}>${state.truthExporting ? 'מכין גיליון...' : 'ייצא לגיליון'}</button>
                 ${approved ? `<button type="button" class="ha-btn hm-text-btn hm-reopen-btn" data-ha-action="unapprove" ${disabled}>פתיחה מחדש לבדיקה</button>` : ''}

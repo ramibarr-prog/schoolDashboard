@@ -111,6 +111,8 @@
 .hm-class-card.is-selected { background: #eef5ee; border-color: #355747; box-shadow: 0 0 0 1px #355747, 0 4px 12px rgba(24, 46, 34, .08); }
 .hm-class-select { flex: 1 1 auto; min-width: 0; display: grid; gap: .3rem; border: 0; background: transparent; padding: 0; text-align: right; color: #22332b; cursor: pointer; }
 .hm-card-top { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
+.hm-card-title { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .35rem; min-width: 0; }
+.hm-open-count-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 1.35rem; height: 1.35rem; padding: 0 .4rem; border-radius: 999px; background: #f2e2d2; color: #6e3b16; font-size: .74rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; flex-shrink: 0; }
 .hm-card-sub { font-weight: 500; font-size: .8rem; color: #4a5b51; }
 .hm-card-count { font-size: .76rem; font-weight: 500; color: #4a5b51; white-space: nowrap; }
 .hm-pill-status { display: inline-flex; width: fit-content; max-width: 100%; padding: .2rem .6rem; border-radius: 999px; font-size: .74rem; font-weight: 700; }
@@ -128,6 +130,7 @@
 .hm-card-copy:hover { background: #fff; }
 .hm-detail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .9rem; padding-bottom: .75rem; border-bottom: 1px solid rgba(34, 58, 44, .12); }
 .hm-detail-head h3 { font-size: 1.15rem; font-weight: 700; }
+.hm-detail-title { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
 .hm-detail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
 .hm-truth-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; }
 .hm-truth-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding: .52rem .75rem; border: 1px solid rgba(34, 58, 44, .1); border-radius: .75rem; background: #f3f6f1; font-size: .88rem; transition: background .12s; }

@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="../css/transfers.css">
 <link rel="stylesheet" href="../css/style.css">
 <pre id="results">Running...</pre>
-<div id="appShell"><header id="brandBanner"><img class="brand-logo" src="../school_logo.png" alt="תיכון אתגרי העתיד"></header></div><div id="sidebar"><span id="transfersBadge" class="hm-nav-badge" hidden></span></div><div id="panel-transfers"></div>
+<div id="appShell"><header id="brandBanner"><img class="brand-logo" src="../school_logo.png" alt="תיכון אתגרי העתיד"></header></div><div id="sidebar"><span id="transfersBadge" class="hm-nav-badge" hidden></span><span id="homeroomsBadge" class="hm-nav-badge" hidden></span></div><div id="panel-transfers"></div>
 <script src="sync-fakes.js"></script>
 <script>
 const transferStore = new FakeFirebaseStore();
@@ -681,6 +681,46 @@ App.init = () => {};
     assert(transfersBadge.hidden && transfersBadge.textContent === '',
       'Sidebar transfers badge must hide when there are 0 open requests');
     passed.push('Sidebar transfers badge live count and zero-hiding');
+
+    const homeroomsBadge = document.getElementById('homeroomsBadge');
+    const savedAuditState = CloudSync.homeroomAudit;
+    const savedRosterForBadge = Config.getRosterEntry;
+    try {
+      Config.getRosterEntry = () => ({ data: [
+        { tz: '111111111', firstName: 'א', lastName: 'ב', homeroom: 'י1' },
+        { tz: '222222222', firstName: 'ג', lastName: 'ד', homeroom: 'י2' },
+        { tz: '333333333', firstName: 'ה', lastName: 'ו', homeroom: 'י3' }
+      ] });
+      CloudSync.homeroomAudit = {
+        signoffs: { י3: { status: 'pending', decisions: {}, pendingStudents: [] } },
+        ready: true, snapshotId: 's1'
+      };
+      App.renderHomeroomsBadge();
+      assert(homeroomsBadge.hidden && homeroomsBadge.textContent === '' && homeroomsBadge.title === '',
+        'Sidebar homerooms badge must stay hidden when pending classes have 0 reported changes');
+
+      CloudSync.homeroomAudit = {
+        signoffs: {
+          י1: { status: 'pending', decisions: { '111111111': { action: 'left_school', targetClass: '' } }, pendingStudents: [] },
+          י2: { status: 'pending', decisions: { '222222222': { action: 'unassigned_inquiry', targetClass: '' } }, pendingStudents: [{ id: 'p1', name: 'חניך חסר', tz: '' }] },
+          י3: { status: 'pending', decisions: {}, pendingStudents: [] }
+        },
+        ready: true, snapshotId: 's1'
+      };
+      App.renderHomeroomsBadge();
+      assert(!homeroomsBadge.hidden && homeroomsBadge.textContent === '3' &&
+        homeroomsBadge.title === '3 שינויים פתוחים ב־2 כיתות',
+        'Sidebar homerooms badge must show total open changes and Hebrew tooltip');
+
+      CloudSync.homeroomAudit = { signoffs: {}, ready: true, snapshotId: 's1' };
+      App.renderHomeroomsBadge();
+      assert(homeroomsBadge.hidden && homeroomsBadge.textContent === '' && homeroomsBadge.title === '',
+        'Sidebar homerooms badge must hide when changes are cleared or reset');
+      passed.push('Sidebar homerooms badge live count, tooltip, and zero-hiding');
+    } finally {
+      CloudSync.homeroomAudit = savedAuditState;
+      Config.getRosterEntry = savedRosterForBadge;
+    }
     output.textContent = 'PASS\n' + passed.join('\n');
     document.title = 'PASS group transfers';
   } catch (error) {
