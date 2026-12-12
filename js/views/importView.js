@@ -373,11 +373,15 @@
       const button = document.getElementById(id);
       if (button) button.addEventListener('click', () => location.reload());
     }
-    window.addEventListener('sd:cloud-status', maybeLoadPending);
+    window.addEventListener('sd:cloud-status', () => {
+      syncExtensionConfig();
+      maybeLoadPending();
+    });
     window.addEventListener('sd:extension-health', renderExtensionHealth);
     window.addEventListener('sd:cloud-signedout', renderExtensionHealth);
     window.addEventListener('sd:extension-config', syncExtensionConfig);
     checkExtension();
+    syncExtensionConfig();
     renderExtensionHealth();
     showPending();
   }

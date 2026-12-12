@@ -58,6 +58,7 @@ if (typeof module !== 'undefined' && module.exports) {
 
 if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect) {
   let active = null;
+  let heartbeatInFlight = false;
 
   function getSyncState() {
     if (!chrome.storage || !chrome.storage.local) return Promise.resolve({});
@@ -86,10 +87,10 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
 
   async function reportHealth(event, details = {}) {
     try {
-      if (!HEALTH_EVENTS.has(event) || typeof fetch !== 'function') return;
+      if (!HEALTH_EVENTS.has(event) || typeof fetch !== 'function') return false;
       const state = await getSyncState();
       const url = typeof state.telemetryUrl === 'string' ? state.telemetryUrl.trim() : '';
-      if (!/^https:\/\/script\.google\.com\//.test(url)) return;
+      if (!/^https:\/\/script\.google\.com\//.test(url)) return false;
       const installId = await getOrCreateInstallId(state);
       let version = '';
       try { version = chrome.runtime.getManifest().version || ''; } catch (e) {}
@@ -105,16 +106,34 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
       const controller = typeof AbortController === 'function' ? new AbortController() : null;
       const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
       try {
-        await fetch(url, {
+        const res = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify(payload),
           signal: controller ? controller.signal : undefined
         });
+        return !!(res && res.ok);
       } finally {
         if (timer) clearTimeout(timer);
       }
-    } catch (e) {}
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async function maybeSendHeartbeat(stateOverride) {
+    if (heartbeatInFlight) return false;
+    const state = stateOverride || await getSyncState();
+    const today = localDateKey();
+    if (state.lastHeartbeatDate === today) return false;
+    heartbeatInFlight = true;
+    try {
+      const ok = await reportHealth('HEARTBEAT');
+      if (ok) await setSyncState({ lastHeartbeatDate: today });
+      return ok;
+    } finally {
+      heartbeatInFlight = false;
+    }
   }
 
   function withTimeout(promise, message) {
@@ -310,7 +329,16 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
     if (message.type === 'SD_EXTENSION_CONFIG' && sender && sender.tab && sender.tab.url && dashboardUrl.test(sender.tab.url)) {
       const rawUrl = typeof message.telemetryUrl === 'string' ? message.telemetryUrl.trim() : '';
       const telemetryUrl = /^https:\/\/script\.google\.com\//.test(rawUrl) ? rawUrl : '';
-      setSyncState({ telemetryUrl }).then(() => sendResponse({ ok: true }));
+      (async () => {
+        const state = await getSyncState();
+        await setSyncState({ telemetryUrl });
+        await getOrCreateInstallId(state);
+        if (telemetryUrl && state.lastHeartbeatDate !== localDateKey()) {
+          const mashovTabs = await chrome.tabs.query({ url: 'https://web.mashov.info/*' }).catch(() => []);
+          if (mashovTabs.length) await maybeSendHeartbeat();
+        }
+        sendResponse({ ok: true });
+      })();
       return true;
     }
     const isMashovSender = sender && sender.tab && sender.tab.url && new URL(sender.tab.url).origin === 'https://web.mashov.info';
@@ -318,10 +346,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
 
     if (message.type === 'SD_PROMPT_SHOULD_SHOW') {
       getSyncState().then(state => {
-        const today = localDateKey();
-        if (state.lastHeartbeatDate !== today) {
-          setSyncState({ lastHeartbeatDate: today }).then(() => reportHealth('HEARTBEAT'));
-        }
+        maybeSendHeartbeat(state);
         sendResponse({ show: !active && shouldShowMashovPrompt(state, Date.now()) });
       });
       return true;

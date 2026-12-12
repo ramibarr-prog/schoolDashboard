@@ -1867,10 +1867,8 @@ const CloudSync = {
           }
           if (typeof GroupTransfers !== 'undefined') this._applyTransferDigest(data.transferDigest);
           const nextTelemetryUrl = typeof data.extensionTelemetryUrl === 'string' ? data.extensionTelemetryUrl.trim() : '';
-          if (this._extensionTelemetryUrl !== nextTelemetryUrl) {
-            this._extensionTelemetryUrl = nextTelemetryUrl;
-            window.dispatchEvent(new CustomEvent('sd:extension-config'));
-          }
+          this._extensionTelemetryUrl = nextTelemetryUrl;
+          window.dispatchEvent(new CustomEvent('sd:extension-config'));
         }
         let settings;
         try { settings = this._normalizeAccommodationsSheet(data.accommodationsSheetId ?? '', data.accommodationsSheetName); }

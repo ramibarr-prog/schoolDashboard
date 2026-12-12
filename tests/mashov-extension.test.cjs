@@ -522,3 +522,84 @@ test('Telemetry sends HEARTBEAT once per local day, reports events without PII, 
   await new Promise(r => setTimeout(r, 20));
   assert.ok(fetchCalls.some(c => c.body.event === 'IMPORT_TIMEOUT'), 'IMPORT_TIMEOUT must be reported when handshake alarm fires');
 });
+
+test('HEARTBEAT does not lock lastHeartbeatDate without telemetryUrl or on network failure, and syncs via SD_EXTENSION_CONFIG', async () => {
+  const source = fs.readFileSync(path.join(root, 'js', 'mashovExtensionWorker.js'), 'utf8');
+  const storage = {};
+  const msgListeners = [];
+  const fetchCalls = [];
+  let failNetwork = false;
+  let mashovTabsOpen = [];
+
+  const chromeMock = {
+    storage: {
+      local: {
+        get: (keys, cb) => cb(Object.fromEntries(keys.map(k => [k, storage[k]]))),
+        set: (patch, cb) => { Object.assign(storage, patch); if (cb) cb(); }
+      }
+    },
+    alarms: {
+      create: async () => {},
+      clear: async () => {},
+      onAlarm: { addListener: () => {} }
+    },
+    runtime: {
+      getManifest: () => ({ version: '1.3.0' }),
+      onInstalled: { addListener: () => {} },
+      onStartup: { addListener: () => {} },
+      onMessage: { addListener: fn => msgListeners.push(fn) },
+      onConnect: { addListener: () => {} }
+    },
+    scripting: { executeScript: async () => [] },
+    tabs: {
+      query: async () => mashovTabsOpen,
+      update: async () => ({}),
+      remove: async () => {},
+      sendMessage: async () => {}
+    },
+    windows: { update: async () => {} }
+  };
+
+  const ctx = {
+    chrome: chromeMock,
+    fetch: async (url, opts) => {
+      fetchCalls.push({ url, body: JSON.parse(opts.body) });
+      if (failNetwork) throw new Error('Network down');
+      return { ok: true, status: 200 };
+    },
+    AbortController,
+    crypto: require('node:crypto').webcrypto,
+    console, URL, Date, Promise, Set, Map, Number, String, Object, Array, Error, setTimeout, clearTimeout
+  };
+  vm.createContext(ctx);
+  vm.runInContext(source, ctx);
+
+  // (a) No telemetryUrl -> HEARTBEAT not sent and lastHeartbeatDate NOT locked
+  await new Promise(r => msgListeners[0]({ type: 'SD_PROMPT_SHOULD_SHOW' }, { tab: { id: 10, url: 'https://web.mashov.info/students' } }, r));
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(fetchCalls.length, 0);
+  assert.equal(storage.lastHeartbeatDate, undefined, 'Must not lock lastHeartbeatDate when telemetryUrl is missing');
+
+  // (b) Network failure -> lastHeartbeatDate NOT locked
+  storage.telemetryUrl = 'https://script.google.com/macros/s/test-deploy/exec';
+  failNetwork = true;
+  await new Promise(r => msgListeners[0]({ type: 'SD_PROMPT_SHOULD_SHOW' }, { tab: { id: 10, url: 'https://web.mashov.info/students' } }, r));
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(fetchCalls.length, 1);
+  assert.equal(storage.lastHeartbeatDate, undefined, 'Must not lock lastHeartbeatDate when fetch fails');
+
+  // (c) SD_EXTENSION_CONFIG with valid URL + open Mashov tab sends HEARTBEAT and saves installId + telemetryUrl + lastHeartbeatDate
+  delete storage.telemetryUrl;
+  failNetwork = false;
+  mashovTabsOpen = [{ id: 10, url: 'https://web.mashov.info/students' }];
+  await new Promise(r => msgListeners[0](
+    { type: 'SD_EXTENSION_CONFIG', telemetryUrl: 'https://script.google.com/macros/s/live-deploy/exec' },
+    { tab: { id: 20, url: 'https://ramibarr-prog.github.io/schoolDashboard/' } },
+    r
+  ));
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(storage.telemetryUrl, 'https://script.google.com/macros/s/live-deploy/exec');
+  assert.ok(/^[0-9a-f-]{8,64}$/i.test(storage.installId), 'installId must be saved on SD_EXTENSION_CONFIG');
+  assert.equal(storage.lastHeartbeatDate, workerMod.localDateKey(), 'lastHeartbeatDate must lock after successful HEARTBEAT');
+  assert.equal(fetchCalls.filter(c => c.body.event === 'HEARTBEAT').length, 2);
+});
