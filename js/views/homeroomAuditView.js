@@ -663,7 +663,7 @@
             const changeText = rosterChangeText(change);
             const displayName = Config.getHomeroomDisplayName(cls);
             const descriptive = Util.norm(displayName) !== Util.norm(label(cls));
-            const statusPill = clsUpdates > 0 ? `<span class="hm-pill-status hm-st-updates">${clsUpdates} עדכונים</span>` :
+            const statusPill = clsUpdates > 0 ? `<span class="hm-pill-status hm-st-updates">${clsUpdates} בקשות שינוי פתוחות</span>` :
               isApproved ? `<span class="hm-pill-status hm-st-approved">מאושרת${signoff.approvedName || signoff.approvedBy ? ` · ${E(signoff.approvedName || signoff.approvedBy)}` : ''}${signoff.approvedAt ? ` · ${E(new Date(signoff.approvedAt).toLocaleDateString('he-IL'))}` : ''}</span>` :
               '';
             return `<div class="hm-class-card ${isApproved ? 'ha-approved' : 'ha-waiting'}${cls === state.cls ? ' is-selected' : ''}">
