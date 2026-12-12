@@ -2,3 +2,4 @@
 *.xls
 installer/bin/
 installer/obj/
+dist/

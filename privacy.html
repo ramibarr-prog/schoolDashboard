@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>מדיניות פרטיות — מחבר משו״ב ללוח הבקרה הפדגוגי</title>
+  <style>
+    :root {
+      --forest: #355747;
+      --sage-tint: #e5efe7;
+      --cream: #faf7ef;
+      --ink: #22332b;
+      --muted: #4a5b51;
+      --border: #d5dfd8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 32px 16px;
+      background: var(--cream);
+      color: var(--ink);
+      font-family: 'Rubik', 'Segoe UI', Arial, sans-serif;
+      line-height: 1.65;
+    }
+    main {
+      max-width: 760px;
+      margin: 0 auto;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px 32px;
+      box-shadow: 0 10px 28px rgba(34, 51, 43, 0.08);
+    }
+    .badge {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: var(--sage-tint);
+      color: var(--forest);
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 24px;
+      color: var(--forest);
+    }
+    h2 {
+      margin: 22px 0 8px;
+      font-size: 17px;
+      color: var(--forest);
+    }
+    p, li { font-size: 15px; color: var(--ink); }
+    ul { padding-inline-start: 20px; margin: 8px 0; }
+    li { margin-bottom: 6px; }
+    .meta { font-size: 13px; color: var(--muted); margin-bottom: 20px; }
+    .en-box {
+      margin-top: 28px;
+      padding: 18px 20px;
+      border-radius: 12px;
+      background: #f6f9f7;
+      border: 1px solid var(--border);
+      direction: ltr;
+      text-align: left;
+    }
+    .en-box h2 { margin-top: 0; font-size: 16px; }
+    .en-box p, .en-box li { font-size: 14px; }
+    code {
+      background: #edf3ee;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 0.92em;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <span class="badge">לוח הבקרה הפדגוגי · תיכון אתגרי העתיד</span>
+    <h1>מדיניות פרטיות — תוסף הכרום "מחבר משו״ב ללוח הבקרה הפדגוגי"</h1>
+    <p class="meta">עודכן לאחרונה: דצמבר 2026</p>
+
+    <h2>1. ייעוד התוסף וקהל היעד</h2>
+    <p>התוסף מיועד אך ורק לצוות החינוכי המורשה של בית הספר. הוא נועד לחסוך הורדה ידנית של קובצי Excel ממערכת משו״ב ולהעביר אותם בצורה מאובטחת ישירות ללוח הבקרה הפדגוגי של בית הספר.</p>
+
+    <h2>2. אילו דפים ותחומים התוסף ניגש אליהם</h2>
+    <ul>
+      <li><code>https://web.mashov.info/*</code> — לצורך הצגת כרטיס האישור היומי וביצוע ייצוא הנתונים מתוך הממשק המחובר של המשתמשת.</li>
+      <li><code>https://ramibarr-prog.github.io/schoolDashboard/*</code> — לצורך העברת הנתונים המיוצאים ישירות ללשונית לוח הבקרה של בית הספר.</li>
+      <li><code>https://script.google.com/*</code> ו-<code>https://script.googleusercontent.com/*</code> — לצורך שליחת דופק תקינות טכני בלבד לשרת הניטור של בית הספר.</li>
+    </ul>
+
+    <h2>3. עיבוד ושיתוף נתונים</h2>
+    <ul>
+      <li><strong>אישור מפורש:</strong> העברת נתונים ממשו״ב מתבצעת רק לאחר לחיצה יזומה ומפורשת של המשתמשת ("כן, העבר עכשיו" או הזנקה ידנית מלוח הבקרה).</li>
+      <li><strong>העברה ישירה בלבד:</strong> הקבצים המיוצאים מועברים ישירות מהדפדפן אל לוח הבקרה הפדגוגי של בית הספר (ומסונכרנים לענן הפרטי של בית הספר תחת אימות Google מורשה).</li>
+      <li><strong>ללא מכירה או שיתוף עם צד שלישי:</strong> התוסף אינו מוכר, משכיר או משתף נתונים כלשהם עם גורמים חיצוניים, מפרסמים או שירותי ניתוח.</li>
+    </ul>
+
+    <h2>4. טלמטריה טכנית (ניטור תקינות)</h2>
+    <p>לצורך זיהוי תקלות טכניות בסנכרון היומי, התוסף שולח דיווח תקינות טכני בלבד הכולל:</p>
+    <ul>
+      <li>מזהה התקנה אקראי ואנונימי (<code>installId</code> שנוצר מקומית ב-<code>chrome.storage.local</code>).</li>
+      <li>מספר גרסת התוסף.</li>
+      <li>שם אירוע טכני (כגון <code>HEARTBEAT</code>, <code>IMPORT_DONE</code>, <code>SCRAPE_FAILED</code>) ושלב טכני קצר במקרה של תקלה.</li>
+    </ul>
+    <p><strong>הטלמטריה אינה כוללת שום מידע אישי (PII):</strong> אין בה שמות תלמידים, מספרי ת״ז, ציונים, פרטי מורים או תוכן עמודי משו״ב.</p>
+
+    <h2>5. אחסון מקומי בדפדפן</h2>
+    <p>התוסף שומר מקומית ב-<code>chrome.storage.local</code> רק הגדרות מצב תפעוליות: תאריך סנכרון/דופק אחרון, זמן דחייה (snooze), דגל ריצה למניעת כפילויות, מזהה התקנה אנונימי וכתובת שרת הניטור.</p>
+
+    <section class="en-box" lang="en" dir="ltr">
+      <h2>Privacy Policy Summary (English — for Chrome Web Store Review)</h2>
+      <p><strong>Intended Use:</strong> "Mashov to Pedagogical Dashboard Connector" is a private, unlisted tool strictly for authorized staff of Atgarei Haatid High School.</p>
+      <ul>
+        <li><strong>Scoped Access:</strong> Operates solely on <code>https://web.mashov.info/*</code> and <code>https://ramibarr-prog.github.io/schoolDashboard/*</code> (plus the school's Apps Script endpoint for technical health checks).</li>
+        <li><strong>User-Initiated Transfer Only:</strong> Data is exported from Mashov only after explicit user confirmation and transferred directly in-browser to the school's authenticated dashboard.</li>
+        <li><strong>No Third-Party Sharing:</strong> No user or student data is ever sold, rented, or shared with third parties.</li>
+        <li><strong>Zero-PII Telemetry:</strong> Operational health pings contain only a random anonymous <code>installId</code>, extension version, and technical event status — never student names, IDs, grades, or page content.</li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>

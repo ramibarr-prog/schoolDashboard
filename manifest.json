@@ -2,7 +2,12 @@
   "manifest_version": 3,
   "name": "מחבר משו״ב ללוח הבקרה הפדגוגי",
   "version": "1.3.0",
-  "description": "מעביר ייצוא משו״ב ללוח הבקרה ללא הורדת קובצי Excel.",
+  "description": "מעביר ייצוא משו״ב ללוח הבקרה הפדגוגי של בית הספר באישור המשתמשת, ללא הורדת קובצי Excel.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
   "permissions": ["scripting", "tabs", "storage", "alarms"],
   "host_permissions": [
     "https://web.mashov.info/*",
