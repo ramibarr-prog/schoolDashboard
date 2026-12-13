@@ -471,6 +471,28 @@ App.init = () => {};
       Config.requireEdit = auditSavedEdit;
       auditRoot.remove();
     }
+
+    // Regression: left_school closes when student leaves origin class (even if moved to another class like יא5)
+    const leftDecisions = {
+      '000000201': { action: 'left_school', targetClass: '', note: '' },
+      '000000202': { action: 'transfer', targetClass: 'יא2', note: '' }
+    };
+    const movedToAnotherClass = [
+      { tz: '000000201', firstName: 'דריה', lastName: 'היטס', homeroom: 'יא5' },
+      { tz: '000000202', firstName: 'נועם', lastName: 'לוי', homeroom: 'יא5' }
+    ];
+    const openAfterMove = HomeroomAudit.decisionsOpen('יא4', leftDecisions, movedToAnotherClass);
+    assert(!openAfterMove['000000201'] && !!openAfterMove['000000202'],
+      'left_school must auto-close when student moves to another homeroom, while transfer remains open until targetClass');
+    assert(HomeroomAudit.classOpenCounts('יא4', { decisions: { '000000201': leftDecisions['000000201'] }, pendingStudents: [] }, movedToAnotherClass).total === 0,
+      'classOpenCounts must become 0 when left_school student moves to another class');
+    assert(Object.keys(HomeroomAudit.decisionsOpen('יא4', { '000000201': leftDecisions['000000201'] }, [])).length === 0,
+      'left_school must auto-close when student is removed from roster');
+    const stillInOrigin = [{ tz: '000000201', firstName: 'דריה', lastName: 'היטס', homeroom: 'יא4' }];
+    assert(HomeroomAudit.classOpenCounts('יא4', { decisions: { '000000201': leftDecisions['000000201'] }, pendingStudents: [] }, stillInOrigin).total === 1,
+      'left_school must stay open while student remains in origin class');
+    passed.push('left_school auto-closes on move to another class or removal, and stays open in origin class');
+
     output.textContent = passed.join('\n'); document.title = 'PASS homeroom mobile';
   } catch (error) {
     output.textContent = 'FAIL\n' + (error.stack || error.message); document.title = 'FAIL homeroom mobile';

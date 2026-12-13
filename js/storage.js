@@ -646,11 +646,13 @@ const HomeroomAudit = {
   },
   decisionsOpen(classKey, decisions, rows) {
     const incoming = new Map(rows.map(row => [Util.normId(row.tz), row]));
+    const normClass = value => Util.parseClass('', value).classKey || Util.stripQuotes(value).replace(/\s+/g, '');
+    const originClass = normClass(classKey);
     return Object.fromEntries(Object.entries(decisions).filter(([id, decision]) => {
       const row = incoming.get(id);
       if (decision.action === 'transfer') return !row || row.homeroom !== decision.targetClass;
-      if (decision.action === 'left_school') return !!row;
-      if (decision.action === 'unassigned_inquiry') return !!row && row.homeroom === classKey;
+      if (decision.action === 'left_school') return !!row && normClass(row.homeroom) === originClass;
+      if (decision.action === 'unassigned_inquiry') return !!row && normClass(row.homeroom) === originClass;
       throw new Error('החלטת מחנך לא מוכרת באישור הכיתה');
     }));
   },
