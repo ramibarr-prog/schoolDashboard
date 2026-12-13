@@ -333,7 +333,7 @@
           warnMissing(missing);
           const requests = sheets.reduce((count, sheet) => count + sheet.rows.slice(3).filter(row => row[7]).length, 0);
           const gapText = requests === 1 ? 'בקשה אחת' : `${requests} בקשות`;
-          const message = `שלום, מצורף דוח עדכון כיתת אם — ${classLabel} (${dateShort}) הכולל ${gapText}. תודה!`;
+          const message = `שלום אתי המלכה, מצורף דוח עדכון כיתת אם — ${classLabel} (${dateShort}) הכולל ${gapText}. תודה!`;
           try {
             await CloudSync.shareSpreadsheetWithSecretary(result.spreadsheetId, email, message);
             const sentAt = new Date().toISOString();
@@ -364,7 +364,7 @@
         const { classes, requests } = state.sheetSummary;
         const classText = classes === 1 ? 'כיתה אחת' : `${classes} כיתות`;
         const gapText = requests === 1 ? 'ובקשה אחת' : `ו-${requests} בקשות`;
-        const message = `שלום, מצורף דוח עדכון כיתות אם (${new Date().toLocaleDateString('he-IL')}) הכולל ${classText} ${gapText}. תודה!`;
+        const message = `שלום אתי המלכה, מצורף דוח עדכון כיתות אם (${new Date().toLocaleDateString('he-IL')}) הכולל ${classText} ${gapText}. תודה!`;
         try {
           await CloudSync.shareSpreadsheetWithSecretary(state.spreadsheetId, email, message);
           if (sameSession()) { state.sharedWithSecretary = true; state.sharedAddress = email; }

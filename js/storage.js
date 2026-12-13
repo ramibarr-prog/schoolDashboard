@@ -2342,7 +2342,7 @@ const CloudSync = {
       new Set(sheets.map(sheet => sheet.title.toLowerCase())).size !== sheets.length)
       throw new Error('אין פערים לייצוא או שמבנה הדוח אינו תקין');
     const title = (typeof options?.title === 'string' && options.title.trim()) ||
-      `פערי מצבת למזכירה ${new Date().toISOString().slice(0, 10)}`;
+      `פערי מצבת לאתי המלכה ${new Date().toISOString().slice(0, 10)}`;
     const border = { style: 'SOLID', color: { red: 0, green: 0, blue: 0 } };
     const widths = [8, 15, 20, 20, 9, 10, 20, 25];
     const created = await this._sheetsRequest('https://sheets.googleapis.com/v4/spreadsheets', {
