@@ -351,9 +351,43 @@ App.init = () => {};
     App.openModal = prevOpenModal;
     passed.push('Manual roster import over existing roster runs directly without confirmation modal');
 
-    // Daily reminder logic tests
+    // Regression: Mashov /studentsList roster detection (including saved mapping profile & 'קבוצה' column) + no silent unknown skip
+    const savedProfile = { tz: 'מזהה מותאם', fullName: 'שם תלמיד', grade: 'שכבת לימוד', classNum: 'מספר מקבילה' };
+    const origGetMapping = Config.getMapping;
+    Config.getMapping = type => type === 'roster' ? savedProfile : origGetMapping.call(Config, type);
+    const mappedRosterFile = file('מצבת_י_יא_יב.xlsx', [
+      ['מזהה מותאם', 'שם תלמיד', 'שכבת לימוד', 'מספר מקבילה'],
+      ['123', 'פרטי משפחה', 'יא', 2]
+    ]);
+    const mappedWb = Parser.readWorkbook(await mappedRosterFile.arrayBuffer(), mappedRosterFile.name);
+    assert(Parser.detectFileType(mappedWb).type === 'roster',
+      'detectFileType must use saved Config.getMapping("roster") as fallback');
+    Config.getMapping = origGetMapping;
+
+    const studentsListRoster = file('מצבת_י_יא_יב.xlsx', [
+      ['מספר', 'ת.ז תלמיד', 'שם משפחה', 'שם פרטי', 'כיתה', 'מקבילה', 'שם כיתה', 'קבוצה'],
+      [1, '123', 'משפחה', 'פרטי', 'יא', 1, 'יא1', 'רגילה']
+    ]);
+    const slWb = Parser.readWorkbook(await studentsListRoster.arrayBuffer(), studentsListRoster.name);
+    assert(Parser.detectFileType(slWb).type === 'roster',
+      'detectFileType must classify /studentsList roster with קבוצה column as roster');
+
+    delete Config.data.rosterOverrides[Util.normId('123')];
+    Config._invalidateRoster();
+    await App.handleFiles('batch', [studentsListRoster, groups], { replaceBatch: true, autoStart: true });
+    assert(App._lastBatchSucceeded === true && Store.trainees.get(Util.normId('123')).classKey === 'יא1',
+      'startBatch must run importRoster on detected מצבת_י_יא_יב.xlsx and update homeroom');
+
+    await App.handleFiles('batch', [groups, unknown], { replaceBatch: true, autoStart: true });
+    assert(App._lastBatchSucceeded === false && App._skippedUnknownFiles.includes('unknown.xlsx'),
+      'Auto-start batch with skipped unknown file must not report full success');
+    passed.push('Mashov roster detection (saved mapping & /studentsList) and no silent unknown-file success');
+
+    // Daily reminder logic tests (pinned to Thursday so +2 days is Saturday <36 weekday hours)
     const reminderEl = document.getElementById('mashovDailyReminder');
-    const baseNow = Config.getLastImportAt();
+    const origGetLastImportAt = Config.getLastImportAt;
+    const baseNow = new Date(2026, 11, 10, 10, 0, 0).getTime();
+    Config.getLastImportAt = () => baseNow;
     const tomorrow = baseNow + 86400000;
     const twoDaysLater = baseNow + 2 * 86400000;
     App.state.tab = 'overview';
@@ -396,6 +430,7 @@ App.init = () => {};
     App.state.tab = 'aiPrivacy';
     App.renderMashovReminder(twoDaysLater);
     assert(reminderEl.hidden === true, 'Reminder must be hidden on import tab');
+    Config.getLastImportAt = origGetLastImportAt;
 
     passed.push('Daily Mashov reminder respects date, dismiss, permissions, homeroom mode, and import tab');
     output.textContent = passed.map(name => 'PASS ' + name).join('\n');

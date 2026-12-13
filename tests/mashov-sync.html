@@ -217,6 +217,17 @@ window.opener = fakeOpener;
     assert(autoPosted.some(m => m.type === 'SD_AUTO_SYNC_RESULT' && m.status === 'IMPORT_DONE' && m.requestId === autoReqId),
       'Successful pendingExtensionImport completion must emit IMPORT_DONE');
 
+    autoPosted.length = 0;
+    app.handleFiles = async () => {
+      app._lastBatchSucceeded = false;
+      app._skippedUnknownFiles = ['מצבת_י_יא_יב.xlsx'];
+    };
+    const partialReqId = 'auto-test-partial';
+    await ImportView.handleAutoSyncPayload(entries, partialReqId);
+    const failMsg = autoPosted.find(m => m.type === 'SD_AUTO_SYNC_RESULT' && m.requestId === partialReqId);
+    assert(failMsg && failMsg.status === 'IMPORT_FAILED' && failMsg.message.includes('מצבת_י_יא_יב.xlsx'),
+      'Skipped unknown file in auto-sync must emit IMPORT_FAILED with skipped file name instead of IMPORT_DONE');
+
     window.CloudSync.extensionHealth = () => ({
       lastHeartbeatAt: Date.now(),
       version: '1.3.0',

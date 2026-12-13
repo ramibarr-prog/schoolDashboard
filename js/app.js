@@ -1307,6 +1307,8 @@ const App = {
     this._reconciliationImport = null;
     this._batchFinished = false;
     this._lastBatchSucceeded = false;
+    const skippedUnknown = items.filter(item => item.type === 'unknown');
+    this._skippedUnknownFiles = skippedUnknown.map(item => item.file && item.file.name).filter(Boolean);
     items.filter(item => !BATCH_KEYS[item.type]).forEach(item => { item.status = 'דולג'; });
     this.renderBatchSummary();
     let begun = false, importedAny = false;
@@ -1343,20 +1345,25 @@ const App = {
       this.toast(`קליטת האצווה נכשלה: ${error.message}`, 'error');
     } finally {
       if (begun) {
+        const skippedUnknownCount = skippedUnknown.length;
         const allActiveSucceeded = importedAny && active.length > 0 && active.every(item => item.status === 'נקלט בהצלחה');
+        const allBatchSucceeded = allActiveSucceeded && skippedUnknownCount === 0;
         if (allActiveSucceeded && typeof Config.setLastMashovImportAt === 'function') Config.setLastMashovImportAt(Date.now());
         this.finishImportReconciliation();
         try {
           const result = await this.cloudService().endBatch();
           if (result === 'deferred') {
             this.toast('הנתונים נשמרו מקומית וממתינים לסנכרון הענן.', 'warn');
-          } else if (allActiveSucceeded && result !== 'kept-local') {
+          } else if (allBatchSucceeded && result !== 'kept-local') {
             this._lastBatchSucceeded = true;
           }
         }
         catch (error) {
           console.error('batch sync', error);
           this.toast(`הנתונים נשמרו מקומית; הסנכרון לענן נכשל: ${error.message}`, 'error');
+        }
+        if (skippedUnknownCount > 0 && opts.skipOverlapConfirm) {
+          this.toast(`הסנכרון הושלם חלקית: ${skippedUnknownCount} קבצים לא זוהו ודולגו (${this._skippedUnknownFiles.join(', ')}).`, 'warn');
         }
       }
       this._batchRunning = false;

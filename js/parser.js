@@ -191,7 +191,7 @@ const Parser = (() => {
   /* ---------- מצבת (גיליון לכל שכבה) ---------- */
   function rosterHeader(aoa) {
     const aliases = {
-      tz: ['תז', 'תעודתזהות', 'מספרזהות'],
+      tz: ['תז', 'תעודתזהות', 'מספרזהות', 'תזתלמיד', 'תזחניך', 'תזהתלמיד', 'תזהחניך'],
       firstName: ['שםפרטי'],
       lastName: ['שםמשפחה'],
       fullName: ['שםמלא', 'שםהחניך', 'שםהתלמיד', 'שםחניך', 'שםתלמיד'],
@@ -641,15 +641,18 @@ const Parser = (() => {
     return null;
   }
 
-  /** זיהוי שמרני ללא שימוש בפרופיל מיפוי שמור או שינוי נתונים. */
+  /** זיהוי שמרני, עם fallback לפרופיל המיפוי השמור למצבת. */
   function detectFileType(wb) {
     if (!wb || !Array.isArray(wb.SheetNames) || !wb.Sheets) throw new Error('חוברת Excel אינה תקינה');
+    const savedRosterMapping = (typeof Config !== 'undefined' && typeof Config.getMapping === 'function')
+      ? Config.getMapping('roster') : null;
     const kinds = new Set(), grades = new Set(), bySheet = new Map();
     let gradesComplete = true;
     wb.SheetNames.forEach(name => {
       const aoa = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: '' });
       if (!aoa.some(row => row.some(value => String(value ?? '').trim()))) return;
-      const roster = rosterHeader(aoa);
+      const detectedRoster = rosterHeader(aoa);
+      const roster = detectedRoster || rosterHeaderFromMapping(aoa, savedRosterMapping);
       const sniff = sniffHeader(aoa);
       const headers = headerNames(aoa[sniff.idx]);
       const normalized = headers.map(hn);
@@ -675,9 +678,16 @@ const Parser = (() => {
       if (current) add('grades');
       if (bagrut) add('bagrut');
       if (!wide) {
+        const rosterHeaders = roster ? headerNames(aoa[roster.rowIndex]).map(hn) : normalized;
         const explicitRoster = roster && (roster.columns.classNum !== undefined ||
-          normalized.includes('מספר') || normalized.includes('שםכיתה'));
-        if (roster && (!candidates.length || explicitRoster)) candidates.push('roster');
+          rosterHeaders.includes('מספר') || rosterHeaders.includes('שםכיתה') || !detectedRoster);
+        const explicitGroupId = ['מספרקבוצה', 'מזהקבוצה', 'קודקבוצה'].some(s => normalized.includes(s));
+        if (roster && explicitRoster && !current && !bagrut && candidates.length === 1 && candidates[0] === 'groups' && !explicitGroupId) {
+          candidates.length = 0;
+          candidates.push('roster');
+        } else if (roster && (!candidates.length || explicitRoster)) {
+          candidates.push('roster');
+        }
       }
       bySheet.set(name, candidates);
       candidates.forEach(type => kinds.add(type));

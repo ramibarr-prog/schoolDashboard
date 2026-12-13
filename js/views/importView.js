@@ -188,7 +188,10 @@
         }
         postAutoSyncResult('IMPORT_DONE', reqId);
       } else {
-        postAutoSyncResult('IMPORT_FAILED', reqId, 'לא כל הקבצים נקלטו או סונכרנו בהצלחה.');
+        const skipped = Array.isArray(app._skippedUnknownFiles) && app._skippedUnknownFiles.length
+          ? `קבצים שלא זוהו ודולגו: ${app._skippedUnknownFiles.join(', ')}`
+          : 'לא כל הקבצים נקלטו או סונכרנו בהצלחה.';
+        postAutoSyncResult('IMPORT_FAILED', reqId, skipped);
       }
     } catch (error) {
       console.error('Auto-sync import failed', error);
@@ -260,7 +263,11 @@
     await app.handleFiles('batch', files, { replaceBatch: true, autoStart });
     if (autoStart && app._batchFinished) {
       const imported = (app._batchItems || []).filter(item => item.status === 'נקלט בהצלחה').length;
-      if (imported) {
+      const skippedUnknown = (app._batchItems || []).filter(item => item.type === 'unknown');
+      if (skippedUnknown.length) {
+        const names = skippedUnknown.map(item => item.file && item.file.name).filter(Boolean).join(', ');
+        setSyncStatus(`⚠ העדכון מהמשו״ב הסתיים חלקית: ${imported} נקלטו, ${skippedUnknown.length} לא זוהו ודולגו (${names}).`);
+      } else if (imported) {
         const trainees = typeof Store !== 'undefined' && Store.trainees ? Store.trainees.size : 0;
         const now = new Date();
         const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
