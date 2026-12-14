@@ -1679,7 +1679,7 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           status: 'pending', snapshotId: snap1,
           pendingStudent: { id: 'p1', name: 'תלמיד חסר', tz: '000000199', note: '' }
         }, 'admin@example.test', 'רכזת');
-        await transport.updateSignoff('יא1', { status: 'approved', snapshotId: snap1 }, 'admin@example.test', 'מחנכת יא');
+        await transport.updateSignoff('יא1', { status: 'approved', snapshotId: snap1, approvedName: 'מחנכת יא' }, 'admin@example.test', 'מחנכת יא');
         store.docs.set('homeroomSignoffs/י3', { status: 'pending', decisions: {}, pendingStudents: [] });
         store.docs.set('groupTransfers/req1', { id: 'req1', status: 'pending' });
 
@@ -1743,15 +1743,64 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           'Informative sentToSecretaryAt must never disable single-class resend');
 
         // Test reconcileRoster auto-approve for י1 (all gaps closed), keep י2 pending (p1 still open), keep י3 pending (never checked)
-        const v2 = await transport.writeStream({ rosterData: { uploadedAt: 2, data: rosterAfter } }, v1.rev, 'admin@example.test');
+        const v2 = await transport.writeStream({ rosterData: { uploadedAt: 2, data: rosterAfter } }, v1.rev, 'admin@example.test', false, 'רכזת מחוברת');
         const y1 = store.docs.get('homeroomSignoffs/י1');
         const y2 = store.docs.get('homeroomSignoffs/י2');
         const y3 = store.docs.get('homeroomSignoffs/י3');
-        assert(y1.status === 'approved' && Array.isArray(y1.approvedIds) && !y1.approvedIds.includes('000000101'),
-          'reconcileRoster must auto-approve class and refresh approvedIds when all reported gaps close');
+        assert(y1.status === 'approved' && y1.approvedName === 'כל הבקשות טופלו' &&
+          Array.isArray(y1.approvedIds) && !y1.approvedIds.includes('000000101'),
+          'reconcileRoster must auto-approve with fixed "כל הבקשות טופלו" label and refresh approvedIds');
+        assert(store.docs.get('homeroomSignoffs/יא1')?.approvedName === 'מחנכת יא',
+          'Manual approval must keep manual approver name');
         assert(y2.status === 'pending' && y2.pendingStudents.length === 1,
           'Class with remaining open gaps must stay pending');
         assert(y3.status === 'pending', 'Never-checked class must stay pending');
+
+        // Incoming open transfer blocks auto-approval on target class until transfer closes (including normalized display names)
+        const baseSnap = store.docs.get('snapshots/meta').snapshotId;
+        store.docs.set('homeroomSignoffs/יא2', {
+          status: 'pending',
+          decisions: { '000000201': { action: 'transfer', targetClass: 'י"א4 – ברקודה' } },
+          pendingStudents: [],
+          decisionRev: 1
+        });
+        store.docs.set('homeroomSignoffs/יא4', {
+          status: 'pending',
+          decisions: { '000000401': { action: 'left_school', targetClass: '' } },
+          pendingStudents: [],
+          decisionRev: 1
+        });
+        store.docs.set('homeroomSignoffs/יא5', { status: 'pending', decisions: {}, pendingStudents: [] });
+        store.docs.set('homeroomSignoffs/יא3', {
+          status: 'pending',
+          decisions: { '000000301': { action: 'transfer', targetClass: 'יא5' } },
+          pendingStudents: [],
+          decisionRev: 1
+        });
+        const rosterTransferStep1 = [
+          ...rosterAfter,
+          { tz: '000000201', firstName: 'חניך', lastName: 'מעבר', grade: 'יא', homeroom: 'יא2', className: 'יא2' },
+          { tz: '000000301', firstName: 'חניך', lastName: 'לא_נבדקה', grade: 'יא', homeroom: 'יא3', className: 'יא3' },
+          { tz: '000000402', firstName: 'חניך', lastName: 'קבוע', grade: 'יא', homeroom: 'יא4', className: 'יא4' }
+        ];
+        const v2b = await transport.writeStream({ rosterData: { uploadedAt: 3, data: rosterTransferStep1 } }, v2.rev, 'admin@example.test', false, 'רכזת מחוברת');
+        const ya4Blocked = store.docs.get('homeroomSignoffs/יא4');
+        assert(ya4Blocked.status === 'pending' && !Object.keys(ya4Blocked.decisions).length,
+          'Target class יא4 with open incoming transfer from יא2 must NOT auto-approve even after its own gap closes');
+
+        const rosterTransferStep2 = [
+          ...rosterAfter,
+          { tz: '000000201', firstName: 'חניך', lastName: 'מעבר', grade: 'יא', homeroom: 'יא4', className: 'יא4' },
+          { tz: '000000301', firstName: 'חניך', lastName: 'לא_נבדקה', grade: 'יא', homeroom: 'יא5', className: 'יא5' },
+          { tz: '000000402', firstName: 'חניך', lastName: 'קבוע', grade: 'יא', homeroom: 'יא4', className: 'יא4' }
+        ];
+        const v2c = await transport.writeStream({ rosterData: { uploadedAt: 4, data: rosterTransferStep2 } }, v2b.rev, 'admin@example.test', false, 'רכזת מחוברת');
+        const ya4Unlocked = store.docs.get('homeroomSignoffs/יא4');
+        const ya5NeverChecked = store.docs.get('homeroomSignoffs/יא5');
+        assert(ya4Unlocked.status === 'approved' && ya4Unlocked.approvedName === 'כל הבקשות טופלו',
+          'Closing incoming transfer must unlock target class יא4 for auto-approval with "כל הבקשות טופלו"');
+        assert(ya5NeverChecked.status === 'pending',
+          'Never-checked target class יא5 must remain pending even after incoming transfer closes');
         await wait(() => CloudSync.homeroomAudit.signoffs['י1']?.status === 'approved');
         Config.getRosterEntry = () => ({ uploadedAt: 2, data: rosterAfter });
         HomeroomAuditView.render(app);
@@ -1763,7 +1812,7 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           'openSummary and class badges must drop to 1 after reconcileRoster closes י1');
 
         // Test grade round reset for grade י only
-        CloudSync._engine.main.rev = v2.rev;
+        CloudSync._engine.main.rev = v2c.rev;
         root.querySelector('[data-ha-action="grade"][data-grade="י"]').click();
         assert(root.querySelector('[data-ha-action="reset-round-open"]')?.textContent.includes('י'),
           'Grade reset button must appear when a specific grade is selected');

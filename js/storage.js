@@ -372,28 +372,48 @@ class FirebaseTransport {
           updatedByName: displayName || (old.updatedBy === email ? old.updatedByName || '' : '') };
         overrideWrites.push({ id, next: Object.prototype.hasOwnProperty.call(nextOverrides, id) ? next : null });
       });
-      const signoffWrites = [];
+      const rows = data.rosterData?.data || [];
+      const evaluated = [];
+      const openIncomingTargets = new Set();
+      const closedIncomingTargets = new Set();
       let closedRequests = 0;
       signoffs.forEach((doc, i) => {
         if (!doc.exists) return;
-        const old = doc.data(), rows = data.rosterData.data;
-        const pendingStudents = HomeroomAudit.pendingOpen(old.pendingStudents || [], rows);
-        const decisions = HomeroomAudit.decisionsOpen(signoffIds[i], old.decisions || {}, rows);
-        const closedInClass = Object.keys(old.decisions || {}).length - Object.keys(decisions).length +
-          (old.pendingStudents || []).length - pendingStudents.length;
+        const id = signoffIds[i], old = doc.data();
+        const oldDecisions = old.decisions || {}, oldPending = old.pendingStudents || [];
+        const pendingStudents = HomeroomAudit.pendingOpen(oldPending, rows);
+        const decisions = HomeroomAudit.decisionsOpen(id, oldDecisions, rows);
+        const closedInClass = Object.keys(oldDecisions).length - Object.keys(decisions).length +
+          oldPending.length - pendingStudents.length;
         closedRequests += closedInClass;
-        if (SyncMerge.canon(decisions) !== SyncMerge.canon(old.decisions || {}) ||
-            pendingStudents.length !== (old.pendingStudents || []).length) {
-          const allResolved = closedInClass > 0 && !Object.keys(decisions).length && !pendingStudents.length;
+        Object.entries(oldDecisions).forEach(([studentId, dec]) => {
+          if (dec?.action === 'transfer' && dec.targetClass) {
+            const targetKey = HomeroomAudit.normalizeClassKey(dec.targetClass);
+            if (decisions[studentId]) openIncomingTargets.add(targetKey);
+            else closedIncomingTargets.add(targetKey);
+          }
+        });
+        evaluated.push({ id, old, oldDecisions, oldPending, pendingStudents, decisions, closedInClass });
+      });
+      const signoffWrites = [];
+      evaluated.forEach(({ id, old, oldDecisions, oldPending, pendingStudents, decisions, closedInClass }) => {
+        const ownChanged = SyncMerge.canon(decisions) !== SyncMerge.canon(oldDecisions) ||
+          pendingStudents.length !== oldPending.length;
+        const normId = HomeroomAudit.normalizeClassKey(id);
+        const noOwnOpen = !Object.keys(decisions).length && !pendingStudents.length;
+        const hasIncomingTransfer = openIncomingTargets.has(normId);
+        const unlockedByIncoming = old.status !== 'approved' && (old.decisionRev || 0) > 0 && closedIncomingTargets.has(normId);
+        const allResolved = noOwnOpen && !hasIncomingTransfer && (closedInClass > 0 || unlockedByIncoming);
+        if (ownChanged || allResolved) {
           signoffWrites.push({
-            id: signoffIds[i], pendingStudents, decisions, decisionRev: (old.decisionRev || 0) + 1,
+            id, pendingStudents, decisions, decisionRev: (old.decisionRev || 0) + 1,
             updatedByName: displayName || (old.updatedBy === email ? old.updatedByName || '' : ''),
             ...(allResolved ? {
               status: 'approved',
-              approvedIds: HomeroomAudit.rosterIds(signoffIds[i], rows),
+              approvedIds: HomeroomAudit.rosterIds(id, rows),
               approvedAt: updatedAt,
               approvedBy: email,
-              approvedName: old.approvedName || displayName || old.updatedByName || email,
+              approvedName: 'כל הבקשות טופלו',
               snapshotId
             } : {})
           });
@@ -631,6 +651,14 @@ const HomeroomAudit = {
     return { added: [...current].filter(id => !approved.has(id)).length,
       removed: [...approved].filter(id => !current.has(id)).length };
   },
+  normalizeClassKey(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return '';
+    const direct = Util.parseClass('', raw);
+    if (direct.classKey) return direct.classKey;
+    const prefix = Util.stripQuotes(raw).replace(/\s+/g, '').match(/^(י[אב]?|ט|ח|ז)[-\/]?(\d+)/);
+    return prefix ? (Util.normGrade(prefix[1]) + prefix[2]) : raw;
+  },
   normalizedName(row) {
     return Util.norm(this.name(row)).replace(/[\u0591-\u05C7]/g, '').toLowerCase();
   },
@@ -650,7 +678,7 @@ const HomeroomAudit = {
     const originClass = normClass(classKey);
     return Object.fromEntries(Object.entries(decisions).filter(([id, decision]) => {
       const row = incoming.get(id);
-      if (decision.action === 'transfer') return !row || row.homeroom !== decision.targetClass;
+      if (decision.action === 'transfer') return !row || row.homeroom !== this.normalizeClassKey(decision.targetClass);
       if (decision.action === 'left_school') return !!row && normClass(row.homeroom) === originClass;
       if (decision.action === 'unassigned_inquiry') return !!row && normClass(row.homeroom) === originClass;
       throw new Error('החלטת מחנך לא מוכרת באישור הכיתה');
