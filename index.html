@@ -79,9 +79,13 @@
     .side-tab[aria-selected="true"] { background: var(--cream-bg); color: var(--forest); font-weight: 700; }
     .side-tab[aria-selected="true"]::before { content: ""; position: absolute; right: 0; top: 22%; bottom: 22%; width: 4px; border-radius: 4px 0 0 4px; background: var(--mustard); }
     .side-tab[aria-selected="true"]::after { content: ""; margin-right: auto; width: 8px; height: 8px; border-radius: 50%; background: var(--sage); }
-    .side-ext-wrap { margin: .35rem 0 .2rem; padding: .35rem 0; border-top: 1px solid rgba(255, 255, 255, .14); border-bottom: 1px solid rgba(255, 255, 255, .14); }
-    .side-ext-link { display: flex; align-items: center; gap: .6rem; width: 100%; padding: .6rem .9rem; border-radius: 10px; font-size: .9rem; font-weight: 500; color: rgba(250, 247, 239, .86); background: rgba(255, 255, 255, .04); text-align: right; text-decoration: none; transition: background .15s, color .15s; }
+    .side-ext-wrap { margin: .3rem 0 .15rem; padding: .3rem 0; border-top: 1px solid rgba(255, 255, 255, .14); border-bottom: 1px solid rgba(255, 255, 255, .14); }
+    .side-ext-link { display: flex; align-items: center; gap: .6rem; width: 100%; padding: .48rem .9rem; border-radius: 10px; color: rgba(250, 247, 239, .86); background: rgba(255, 255, 255, .04); text-align: right; text-decoration: none; transition: background .15s, color .15s; }
     .side-ext-link:hover, .side-ext-link:focus-visible { background: rgba(250, 247, 239, .12); color: #fff; }
+    .side-ext-icon { font-size: .9rem; flex-shrink: 0; opacity: .9; }
+    .side-ext-copy { display: grid; gap: .04rem; min-width: 0; }
+    .side-ext-title { font-size: .86rem; font-weight: 500; line-height: 1.22; }
+    .side-ext-sub { font-size: .7rem; line-height: 1.18; color: rgba(250, 247, 239, .58); }
     .side-ext-arrow { margin-inline-start: auto; font-size: .88rem; font-weight: 700; opacity: .78; flex-shrink: 0; }
     .brand-logo { object-fit: contain; flex-shrink: 0; }
     /* באנר מיתוג */
@@ -523,7 +527,14 @@
       <button class="side-tab" role="tab" id="tab-aiPrivacy" data-tab="aiPrivacy" aria-controls="panel-aiPrivacy" aria-selected="false">📥 יבוא נתונים</button>
       <button class="side-tab" role="tab" id="tab-settings" data-tab="settings" aria-controls="panel-settings" aria-selected="false">⚙️ הגדרות</button>
       <div class="side-ext-wrap">
-        <a class="side-ext-link" href="https://voice-exam-9e4c5.web.app" target="_blank" rel="noopener noreferrer" aria-label="הקראה ובחינה בע״פ — כלי חיצוני (נפתח בלשונית חדשה)">🔊 הקראה ובחינה בע״פ <span class="side-ext-arrow" aria-hidden="true">↗</span></a>
+        <a class="side-ext-link" href="https://voice-exam-9e4c5.web.app" target="_blank" rel="noopener noreferrer" aria-label="הקראה ובחינה בע״פ — כלי עזר למבחנים (נפתח בלשונית חדשה)">
+          <span class="side-ext-icon" aria-hidden="true">🔊</span>
+          <span class="side-ext-copy">
+            <span class="side-ext-title">הקראה ובחינה בע״פ</span>
+            <span class="side-ext-sub">כלי עזר למבחנים</span>
+          </span>
+          <span class="side-ext-arrow" aria-hidden="true">↗</span>
+        </a>
       </div>
       <div class="mt-2 flex flex-col gap-1 opacity-75">
         <button class="side-tab" role="tab" id="tab-bagrut" data-tab="bagrut" aria-controls="panel-bagrut" aria-selected="false">🎓 זכאות לבגרות</button>
