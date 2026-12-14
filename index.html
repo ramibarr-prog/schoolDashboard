@@ -806,11 +806,10 @@
         <button type="button" class="btn btn-primary" id="mashovSyncLoad" hidden>הכנת הקבצים שהתקבלו</button>
         <p id="mashovSyncStatus" role="status" aria-live="polite"></p>
         <div id="mashovExtensionUpdate" class="mashov-extension-notice" role="status" aria-live="polite" hidden>
-          <strong>יצאה גרסה חדשה של תוסף הסנכרון — יש לעדכן לפני המשיכה</strong>
+          <strong>יצאה גרסה חדשה של תוסף הסנכרון בחנות Chrome — יש לעדכן לפני המשיכה</strong>
           <small id="mashovExtensionVersions" dir="rtl"></small>
           <ol>
-            <li><a href="https://github.com/ramibarr-prog/schoolDashboard/archive/refs/heads/main.zip" download="schoolDashboard-main.zip">הורידו את קובץ ה-ZIP של התוסף המעודכן</a> וחלצו אותו על גבי התיקייה הקיימת (אם הקבצים כבר עודכנו במחשב, דלגו לשלב הבא).</li>
-            <li>פתחו את <code id="mashovUpdateExtensionsAddress" dir="ltr">chrome://extensions</code> <button type="button" id="mashovCopyUpdateExtensions" class="mashov-copy-address" aria-describedby="mashovUpdateExtensionsAddress" aria-live="polite">העתק</button> ולחצו על אייקון הרענון בכרטיס התוסף.</li>
+            <li>פתחו את <a href="https://chromewebstore.google.com/detail/idojpnkkjndfbdclgimlbogaemcbppao" target="_blank" rel="noopener noreferrer">דף התוסף בחנות Chrome</a> לעדכון, או לחצו על "עדכון" ב־<code id="mashovUpdateExtensionsAddress" dir="ltr">chrome://extensions</code> <button type="button" id="mashovCopyUpdateExtensions" class="mashov-copy-address" aria-describedby="mashovUpdateExtensionsAddress" aria-live="polite">העתק</button>.</li>
             <li>חזרו לכאן ולחצו על <button type="button" id="mashovReloadDashboard" class="btn btn-secondary">רענן את לוח הבקרה</button>.</li>
           </ol>
         </div>
@@ -821,11 +820,10 @@
         <p id="mashovExtensionHealthStatus" class="mashov-health-status" role="status" aria-live="polite">טרם התקבל דופק מהתוסף</p>
         <details class="mashov-sync-help"><summary>התקנה חד־פעמית בכרום (לשימוש ראשון בלבד)</summary>
           <ol>
-            <li>הורידו את <a href="https://github.com/ramibarr-prog/schoolDashboard/archive/refs/heads/main.zip" download="schoolDashboard-main.zip">קובץ ה-ZIP של התוסף</a> וחלצו אותו למקום קבוע במחשב.</li>
-            <li>פתחו לשונית חדשה בכרום והדביקו בשורת הכתובת: <code id="mashovExtensionsAddress" dir="ltr">chrome://extensions</code> <button type="button" id="mashovCopyExtensions" class="mashov-copy-address" aria-describedby="mashovExtensionsAddress" aria-live="polite">העתק</button></li>
-            <li>הפעילו את "מצב פיתוח" בפינה העליונה של המסך.</li>
-            <li>לחצו על "טעינת פריט לא ארוז" ובחרו בתיקייה שחילצתם.</li>
+            <li><a href="https://chromewebstore.google.com/detail/idojpnkkjndfbdclgimlbogaemcbppao" target="_blank" rel="noopener noreferrer">התקנת התוסף מחנות Chrome</a>.</li>
+            <li>לאחר ההתקנה, רעננו את לשונית לוח הבקרה.</li>
           </ol>
+          <p class="text-xs opacity-75 mt-2">אם הותקנה בעבר גרסת פיתוח ידנית, יש להסיר אותה קודם ב־<code id="mashovExtensionsAddress" dir="ltr">chrome://extensions</code> <button type="button" id="mashovCopyExtensions" class="mashov-copy-address" aria-describedby="mashovExtensionsAddress" aria-live="polite">העתק</button> כדי למנוע כפילות.</p>
         </details>
       </section>
       <div class="import-ai-layout ai-features-hidden">
