@@ -1447,9 +1447,9 @@
   },
 
   renderCloudTeam() {
-    const host = $('cloudTeam');
+    const host = $('cloudTeam'), permHost = $('cloudTeamPermissions'), isAdmin = this.cloudService().isAdmin();
     if (!host) return;
-    host.innerHTML = this.cloudService().isAdmin() ? `<section class="card p-4 space-y-3">
+    host.innerHTML = isAdmin ? `<section class="card p-4 space-y-3">
       <h3 class="font-semibold">גיליון התאמות</h3>
       <label class="flex flex-col gap-1" for="cloudAccommodationsSheet">קישור או מזהה של גיליון Google Sheets
         <input id="cloudAccommodationsSheet" class="inp" dir="ltr" autocomplete="off" disabled></label>
@@ -1465,11 +1465,14 @@
       <p class="text-xs text-slate-500">כתובת זו משמשת לשליחת עדכוני כיתות האם וכן לריכוז הבוקר היומי של מעברי הקבוצות.</p>
       <button type="button" class="btn btn-primary btn-sm" data-act="cloudSecretarySave">שמירת מייל</button>
       <p id="cloudSecretaryStatus" class="text-xs text-slate-500" role="status">טוען הגדרה...</p>
-    </section><section class="card p-4 space-y-3">
-      <h3 class="font-semibold">ניהול הרשאות צוות</h3>
-      <p class="text-xs text-slate-500">מנהלים יכולים להוסיף ולהסיר משתמשים ולשנות הרשאות מנהל. הסרה חוסמת גישה עתידית לענן, אך אינה מוחקת נתונים שכבר נשמרו במכשיר המשתמש.</p>
-      <div id="cloudTeamContent"><button type="button" class="btn btn-ghost btn-sm" data-act="cloudTeamLoad">הצגת רשימת הצוות</button></div>
     </section>` : '';
+    if (permHost) {
+      permHost.innerHTML = isAdmin ? `<section class="card p-4 space-y-3">
+        <h3 class="font-semibold">ניהול הרשאות צוות</h3>
+        <p class="text-xs text-slate-500">מנהלים יכולים להוסיף ולהסיר משתמשים ולשנות הרשאות מנהל. הסרה חוסמת גישה עתידית לענן, אך אינה מוחקת נתונים שכבר נשמרו במכשיר המשתמש.</p>
+        <div id="cloudTeamContent"><button type="button" class="btn btn-ghost btn-sm" data-act="cloudTeamLoad">הצגת רשימת הצוות</button></div>
+      </section>` : '';
+    }
     const newYearHost = $('newYearZone');
     if (newYearHost) {
       newYearHost.innerHTML = this.cloudService().isAdmin() ? `<section class="card p-4 space-y-3" style="border:1px solid #ecc6b8;background:#fdf6f2;" dir="rtl">

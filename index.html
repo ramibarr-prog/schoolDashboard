@@ -1034,13 +1034,16 @@
         </div>
       </div>
 
-      <div data-settings-pane="system" class="grid xl:grid-cols-2 gap-4" hidden>
-        <section class="card p-4 space-y-3">
-          <h3 class="font-semibold">שיתוף עם הצוות</h3>
-          <p class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800">הוסף את המייל ברשימת הצוות למטה ושלח את הקישור — ההתחברות היא באמצעות חשבון Google המורשה.</p>
-          <button type="button" class="btn btn-ghost btn-sm" data-act="cloudJoinLink">העתקת קישור למערכת</button>
-        </section>
-        <div id="cloudTeam"></div>
+      <div data-settings-pane="system" class="grid xl:grid-cols-2 gap-4 items-start" hidden>
+        <div class="space-y-4">
+          <section class="card p-4 space-y-3">
+            <h3 class="font-semibold">שיתוף עם הצוות</h3>
+            <p class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800">הוסף את המייל ברשימת הצוות למטה ושלח את הקישור — ההתחברות היא באמצעות חשבון Google המורשה.</p>
+            <button type="button" class="btn btn-ghost btn-sm" data-act="cloudJoinLink">העתקת קישור למערכת</button>
+          </section>
+          <div id="cloudTeamPermissions"></div>
+        </div>
+        <div id="cloudTeam" class="space-y-4"></div>
         <div class="xl:col-span-2 space-y-2">
           <div id="dataToolsCard" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
             <section class="card p-4 sd-source-card">
