@@ -79,10 +79,10 @@
     .side-tab[aria-selected="true"] { background: var(--cream-bg); color: var(--forest); font-weight: 700; }
     .side-tab[aria-selected="true"]::before { content: ""; position: absolute; right: 0; top: 22%; bottom: 22%; width: 4px; border-radius: 4px 0 0 4px; background: var(--mustard); }
     .side-tab[aria-selected="true"]::after { content: ""; margin-right: auto; width: 8px; height: 8px; border-radius: 50%; background: var(--sage); }
-    .side-ext-wrap { margin: .25rem 0 0; padding-top: .25rem; border-top: 1px solid rgba(255, 255, 255, .1); }
-    .side-ext-link { display: flex; align-items: center; gap: .6rem; width: 100%; padding: .6rem .9rem; border-radius: 10px; font-size: .9rem; font-weight: 500; color: rgba(250, 247, 239, .84); text-align: right; text-decoration: none; transition: background .15s, color .15s; }
-    .side-ext-link:hover, .side-ext-link:focus-visible { background: rgba(250, 247, 239, .1); color: #fff; }
-    .side-ext-arrow { margin-inline-start: auto; font-size: .75rem; opacity: .55; flex-shrink: 0; }
+    .side-ext-wrap { margin: .35rem 0 .2rem; padding: .35rem 0; border-top: 1px solid rgba(255, 255, 255, .14); border-bottom: 1px solid rgba(255, 255, 255, .14); }
+    .side-ext-link { display: flex; align-items: center; gap: .6rem; width: 100%; padding: .6rem .9rem; border-radius: 10px; font-size: .9rem; font-weight: 500; color: rgba(250, 247, 239, .86); background: rgba(255, 255, 255, .04); text-align: right; text-decoration: none; transition: background .15s, color .15s; }
+    .side-ext-link:hover, .side-ext-link:focus-visible { background: rgba(250, 247, 239, .12); color: #fff; }
+    .side-ext-arrow { margin-inline-start: auto; font-size: .88rem; font-weight: 700; opacity: .78; flex-shrink: 0; }
     .brand-logo { object-fit: contain; flex-shrink: 0; }
     /* באנר מיתוג */
     #brandBanner { position: relative; overflow: hidden; background: linear-gradient(120deg, #FFFBF0 0%, #F6F3E4 45%, #EAF2E6 100%); border-bottom: 1px solid #E2EAE0; }
@@ -520,14 +520,12 @@
       <button class="side-tab" role="tab" id="tab-homerooms" data-tab="homerooms" aria-controls="panel-homerooms" aria-selected="false">🏫 כיתות אם <span id="homeroomsBadge" class="hm-nav-badge" hidden></span></button>
       <button class="side-tab" role="tab" id="tab-groupDesk" data-tab="groupDesk" aria-controls="panel-groupDesk" aria-selected="false">🗂️ שולחן קבוצות</button>
       <button class="side-tab" role="tab" id="tab-accommodations" data-tab="accommodations" aria-controls="panel-accommodations" aria-selected="false">📝 התאמות</button>
+      <button class="side-tab" role="tab" id="tab-aiPrivacy" data-tab="aiPrivacy" aria-controls="panel-aiPrivacy" aria-selected="false">📥 יבוא נתונים</button>
+      <button class="side-tab" role="tab" id="tab-settings" data-tab="settings" aria-controls="panel-settings" aria-selected="false">⚙️ הגדרות</button>
       <div class="side-ext-wrap">
-        <a class="side-ext-link" href="https://voice-exam-9e4c5.web.app" target="_blank" rel="noopener noreferrer" aria-label="הקראה ובחינה בע״פ (נפתח בלשונית חדשה)">🔊 הקראה ובחינה בע״פ <span class="side-ext-arrow" aria-hidden="true">↗</span></a>
+        <a class="side-ext-link" href="https://voice-exam-9e4c5.web.app" target="_blank" rel="noopener noreferrer" aria-label="הקראה ובחינה בע״פ — כלי חיצוני (נפתח בלשונית חדשה)">🔊 הקראה ובחינה בע״פ <span class="side-ext-arrow" aria-hidden="true">↗</span></a>
       </div>
-      <div class="mt-1 flex flex-col gap-1">
-        <button class="side-tab" role="tab" id="tab-aiPrivacy" data-tab="aiPrivacy" aria-controls="panel-aiPrivacy" aria-selected="false">📥 יבוא נתונים</button>
-        <button class="side-tab" role="tab" id="tab-settings" data-tab="settings" aria-controls="panel-settings" aria-selected="false">⚙️ הגדרות ואיכות נתונים</button>
-      </div>
-      <div class="mt-3 flex flex-col gap-1 opacity-75">
+      <div class="mt-2 flex flex-col gap-1 opacity-75">
         <button class="side-tab" role="tab" id="tab-bagrut" data-tab="bagrut" aria-controls="panel-bagrut" aria-selected="false">🎓 זכאות לבגרות</button>
         <button class="side-tab" role="tab" id="tab-weakness" data-tab="sadin" data-sadin-mode="early" aria-controls="panel-sadin" aria-selected="false">📊 מוקדי חולשה</button>
         <button class="side-tab" role="tab" id="tab-tracking" data-tab="tracking" aria-controls="panel-tracking" aria-selected="false">🚦 מעקב ורמזור</button>
@@ -854,7 +852,7 @@
 
     <!-- 5. הגדרות ומצבת -->
     <section id="panel-settings" class="panel space-y-4" role="tabpanel" aria-labelledby="tab-settings" hidden>
-      <h2 class="text-xl font-semibold text-[#355747]">הגדרות ואיכות נתונים</h2>
+      <h2 class="text-xl font-semibold text-[#355747]">הגדרות</h2>
       <div id="ribbonStatus" class="flex flex-wrap items-center gap-2" hidden>
         <span id="syncStatus" class="brand-pill" role="status" aria-live="polite"></span>
         <span id="statusLine" class="brand-pill" role="status" aria-live="polite">0 חניכים במצבת</span>
