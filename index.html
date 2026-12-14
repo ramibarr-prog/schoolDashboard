@@ -79,7 +79,7 @@
     .side-tab[aria-selected="true"] { background: var(--cream-bg); color: var(--forest); font-weight: 700; }
     .side-tab[aria-selected="true"]::before { content: ""; position: absolute; right: 0; top: 22%; bottom: 22%; width: 4px; border-radius: 4px 0 0 4px; background: var(--mustard); }
     .side-tab[aria-selected="true"]::after { content: ""; margin-right: auto; width: 8px; height: 8px; border-radius: 50%; background: var(--sage); }
-    .side-ext-wrap { margin: .2rem 0; padding: .25rem 0; border-top: 1px solid rgba(255, 255, 255, .1); border-bottom: 1px solid rgba(255, 255, 255, .1); }
+    .side-ext-wrap { margin: .2rem 0 0; padding-top: .25rem; border-top: 1px solid rgba(255, 255, 255, .1); }
     .side-ext-link { display: flex; align-items: center; gap: .6rem; width: 100%; padding: .5rem .9rem; border-radius: 10px; color: rgba(250, 247, 239, .82); text-align: right; text-decoration: none; transition: background .15s, color .15s; }
     .side-ext-link:hover, .side-ext-link:focus-visible { background: rgba(250, 247, 239, .1); color: #fff; }
     .side-ext-icon { font-size: .9rem; flex-shrink: 0; opacity: .9; }
@@ -525,20 +525,22 @@
       <button class="side-tab" role="tab" id="tab-groupDesk" data-tab="groupDesk" aria-controls="panel-groupDesk" aria-selected="false">🗂️ שולחן קבוצות</button>
       <button class="side-tab" role="tab" id="tab-accommodations" data-tab="accommodations" aria-controls="panel-accommodations" aria-selected="false">📝 התאמות</button>
       <div class="side-ext-wrap">
-        <a class="side-ext-link" href="https://voice-exam-9e4c5.web.app" target="_blank" rel="noopener noreferrer" aria-label="הקראה ובחינה בע״פ — כלי עזר למבחנים · רמי בר (נפתח בלשונית חדשה)">
+        <a class="side-ext-link" href="https://voice-exam-9e4c5.web.app" target="_blank" rel="noopener noreferrer" aria-label="הקראה ובחינה בע״פ — כלי עזר למבחנים (נפתח בלשונית חדשה)">
           <span class="side-ext-icon" aria-hidden="true">🔊</span>
           <span class="side-ext-copy">
             <span class="side-ext-title">הקראה ובחינה בע״פ</span>
-            <span class="side-ext-sub">כלי עזר למבחנים · רמי בר</span>
+            <span class="side-ext-sub">כלי עזר למבחנים</span>
           </span>
           <span class="side-ext-arrow" aria-hidden="true">↗</span>
         </a>
       </div>
-      <button class="side-tab" role="tab" id="tab-bagrut" data-tab="bagrut" aria-controls="panel-bagrut" aria-selected="false">🎓 זכאות לבגרות</button>
-      <button class="side-tab" role="tab" id="tab-weakness" data-tab="sadin" data-sadin-mode="early" aria-controls="panel-sadin" aria-selected="false">📊 מוקדי חולשה</button>
-      <button class="side-tab" role="tab" id="tab-tracking" data-tab="tracking" aria-controls="panel-tracking" aria-selected="false">🚦 מעקב ורמזור</button>
-      <button class="side-tab hidden" hidden role="tab" id="tab-sadin" data-tab="sadin" data-sadin-mode="full" aria-controls="panel-sadin" aria-selected="false">📋 סדין ציונים שוטפים</button>
-      <button class="side-tab" hidden role="tab" id="tab-profile" data-tab="profile" aria-controls="panel-profile" aria-selected="false">👤 כרטיס חניך 360°</button>
+      <div class="border-t border-white/10 mt-6 pt-3 flex flex-col gap-1">
+        <button class="side-tab" role="tab" id="tab-bagrut" data-tab="bagrut" aria-controls="panel-bagrut" aria-selected="false">🎓 זכאות לבגרות</button>
+        <button class="side-tab" role="tab" id="tab-weakness" data-tab="sadin" data-sadin-mode="early" aria-controls="panel-sadin" aria-selected="false">📊 מוקדי חולשה</button>
+        <button class="side-tab" role="tab" id="tab-tracking" data-tab="tracking" aria-controls="panel-tracking" aria-selected="false">🚦 מעקב ורמזור</button>
+        <button class="side-tab hidden" hidden role="tab" id="tab-sadin" data-tab="sadin" data-sadin-mode="full" aria-controls="panel-sadin" aria-selected="false">📋 סדין ציונים שוטפים</button>
+        <button class="side-tab" hidden role="tab" id="tab-profile" data-tab="profile" aria-controls="panel-profile" aria-selected="false">👤 כרטיס חניך 360°</button>
+      </div>
       <div class="border-t border-white/10 mt-3 pt-3">
         <button class="side-tab" role="tab" id="tab-aiPrivacy" data-tab="aiPrivacy" aria-controls="panel-aiPrivacy" aria-selected="false">📥 יבוא נתונים</button>
         <button class="side-tab" role="tab" id="tab-settings" data-tab="settings" aria-controls="panel-settings" aria-selected="false">⚙️ הגדרות ואיכות נתונים</button>
