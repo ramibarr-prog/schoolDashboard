@@ -446,8 +446,11 @@ App.init = () => {};
       const y1 = auditStore.docs.get('homeroomSignoffs/י1');
       const y2 = auditStore.docs.get('homeroomSignoffs/י2');
       const y3 = auditStore.docs.get('homeroomSignoffs/י3');
-      assert(y1.status === 'approved' && Array.isArray(y1.approvedIds) && !y1.approvedIds.includes('000000101'),
-        'reconcileRoster must auto-approve class and refresh approvedIds when all reported gaps close');
+      assert(y1.status === 'resolved' && typeof y1.resolvedAt === 'number' && !y1.approvedName,
+        'reconcileRoster must set status="resolved" when all reported gaps close');
+      const resolvedPortal = HomeroomMobile.buildPortal([...rAfter, { tz: '000000104', firstName: 'תמר', lastName: 'אור', homeroom: 'י1', className: 'זברה' }], { י1: y1 }, 's-resolved');
+      assert(resolvedPortal.index.classes.find(c => c.id === 'י1')?.status === 'resolved',
+        'Mobile portal must preserve status="resolved" so educator can approve or report');
       assert(y2.status === 'pending' && y2.pendingStudents.length === 1,
         'Class with remaining open gaps must stay pending');
       assert(y3.status === 'pending', 'Never-checked class must stay pending');

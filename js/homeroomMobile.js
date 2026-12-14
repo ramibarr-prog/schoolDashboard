@@ -18,9 +18,10 @@ const HomeroomMobile = (() => {
         classes.set(row.homeroom, { id: row.homeroom,
           label: text(row.className) || `${Util.gl(parsed.gradeKey)}${parsed.num}`,
           grade: parsed.gradeKey, studentCount: 0,
-          status: signoff.status === 'approved' ? 'approved' : 'pending',
+          status: signoff.status === 'approved' ? 'approved' : signoff.status === 'resolved' ? 'resolved' : 'pending',
           approvedName: text(signoff.approvedName || signoff.approvedBy),
           approvedAt: typeof signoff.approvedAt === 'number' ? signoff.approvedAt : 0,
+          resolvedAt: typeof signoff.resolvedAt === 'number' ? signoff.resolvedAt : (signoff.status === 'resolved' && typeof signoff.updatedAt === 'number' ? signoff.updatedAt : 0),
           decisionRev: Number.isSafeInteger(signoff.decisionRev) ? signoff.decisionRev : 0 });
       }
       classes.get(row.homeroom).studentCount++;

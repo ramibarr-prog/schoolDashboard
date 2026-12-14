@@ -34,6 +34,7 @@
       ...Object.keys(Config.data.ghostClasses || {}).filter(cls => !Config.data.ghostClasses[cls].dormant),
       ...Object.keys(audit.signoffs).filter(cls =>
         audit.signoffs[cls].status === 'approved' ||
+        audit.signoffs[cls].status === 'resolved' ||
         HomeroomAudit.pendingOpen(audit.signoffs[cls].pendingStudents || [], rows).length ||
         Object.keys(openDecisions[cls]).length)])]
       .filter(cls => Util.GRADE_KEYS.includes(Util.parseClass('', cls).gradeKey))
@@ -287,7 +288,7 @@
     const gradeClasses = m.classes.filter(cls => Util.parseClass('', cls).gradeKey === grade);
     const affected = gradeClasses.filter(cls => {
       const s = m.audit.signoffs[cls];
-      return s && (s.status === 'approved' || Object.keys(s.decisions || {}).length || (s.pendingStudents || []).length);
+      return s && (s.status === 'approved' || s.status === 'resolved' || Object.keys(s.decisions || {}).length || (s.pendingStudents || []).length);
     }).length;
     const affectedText = affected === 1 ? 'כיתה אחת תאופס' : `${affected} כיתות יאופסו`;
     return `<div class="hm-modal-backdrop" data-ha-action="reset-round-backdrop">
@@ -660,14 +661,19 @@
             const signoff = m.audit.signoffs[cls] || {}, isApproved = m.approved(cls);
             const clsCounts = classOpenCounts(m, cls);
             const clsUpdates = clsCounts.total;
+            const isResolved = signoff.status === 'resolved' && !clsUpdates;
             const clsCount = m.rows.filter(r => r.homeroom === cls).length;
             const change = isApproved ? HomeroomAudit.rosterChange(cls, signoff, m.rows) : null;
             const changeText = rosterChangeText(change);
             const displayName = Config.getHomeroomDisplayName(cls);
             const descriptive = Util.norm(displayName) !== Util.norm(label(cls));
+            const resolvedTs = signoff.resolvedAt || signoff.updatedAt;
+            const resolvedDate = resolvedTs ? new Date(resolvedTs).toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
             const statusPill = !clsUpdates && isApproved
               ? `<span class="hm-pill-status hm-st-approved">מאושרת${signoff.approvedName || signoff.approvedBy ? ` · ${E(signoff.approvedName || signoff.approvedBy)}` : ''}${signoff.approvedAt ? ` · ${E(new Date(signoff.approvedAt).toLocaleDateString('he-IL'))}` : ''}</span>`
-              : '';
+              : isResolved
+                ? `<span class="hm-pill-status hm-st-resolved">כל הבקשות טופלו${resolvedDate ? ` • ${E(resolvedDate)}` : ''}</span>`
+                : '';
             return `<div class="hm-class-card ${isApproved ? 'ha-approved' : 'ha-waiting'}${cls === state.cls ? ' is-selected' : ''}">
               <button type="button" class="hm-class-select" data-ha-action="class" data-cls="${E(cls)}" aria-pressed="${cls === state.cls}">
                 <div class="hm-card-top"><strong class="hm-card-title">${E(label(cls))}${descriptive ? ` <span class="hm-card-sub">${E(displayName)}</span>` : ''}${openCountBadgeHtml(clsCounts)}</strong>
@@ -692,7 +698,7 @@
             <header class="hm-detail-head">
               <div>
                 <h3 class="hm-detail-title">${E(fullLabel(state.cls))}${openCountBadgeHtml(selectedCounts)}</h3>
-                <p class="ha-muted">${selected.length} חניכים במצבת · ${approved ? `מאושרת${rosterChange && !changed ? ' · תואמת למצבת' : ''}` : 'ממתינה לאישור מחנך'}</p>
+                <p class="ha-muted">${selected.length} חניכים במצבת · ${approved ? `מאושרת${rosterChange && !changed ? ' · תואמת למצבת' : ''}` : m.audit.signoffs[state.cls]?.status === 'resolved' && !selectedCounts.total ? 'כל הבקשות טופלו · ממתינה לאישור מחנך' : 'ממתינה לאישור מחנך'}</p>
                 ${sentBadgeHtml(m.audit.signoffs[state.cls])}
               </div>
               <div class="hm-detail-actions">

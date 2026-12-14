@@ -403,17 +403,14 @@ class FirebaseTransport {
         const noOwnOpen = !Object.keys(decisions).length && !pendingStudents.length;
         const hasIncomingTransfer = openIncomingTargets.has(normId);
         const unlockedByIncoming = old.status !== 'approved' && (old.decisionRev || 0) > 0 && closedIncomingTargets.has(normId);
-        const allResolved = noOwnOpen && !hasIncomingTransfer && (closedInClass > 0 || unlockedByIncoming);
+        const allResolved = old.status !== 'approved' && noOwnOpen && !hasIncomingTransfer && (closedInClass > 0 || unlockedByIncoming);
         if (ownChanged || allResolved) {
           signoffWrites.push({
             id, pendingStudents, decisions, decisionRev: (old.decisionRev || 0) + 1,
             updatedByName: displayName || (old.updatedBy === email ? old.updatedByName || '' : ''),
             ...(allResolved ? {
-              status: 'approved',
-              approvedIds: HomeroomAudit.rosterIds(id, rows),
-              approvedAt: updatedAt,
-              approvedBy: email,
-              approvedName: 'כל הבקשות טופלו',
+              status: 'resolved',
+              resolvedAt: updatedAt,
               snapshotId
             } : {})
           });

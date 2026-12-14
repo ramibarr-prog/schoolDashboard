@@ -65,6 +65,7 @@ html.homeroom-mobile-mode body { overflow: visible !important; height: auto !imp
 #homeroomMobile .hm-class > span:not(.hm-status) { color: #6b7872; font-size: .9rem; }
 #homeroomMobile .hm-status { display: inline-block; border-radius: 100px; padding: .3rem .65rem; font-size: .8rem; line-height: 1.4; }
 #homeroomMobile .hm-approved { background: #dcefe1; color: #38664b; }
+#homeroomMobile .hm-resolved { background: #dce9f5; color: #1e4970; }
 #homeroomMobile .hm-waiting { background: #f9edd7; color: #886528; }
 #homeroomMobile .hm-change { background: #f6e8df; color: #875b45; }
 #homeroomMobile .hm-back, #homeroomMobile .hm-quiet { background: transparent; color: #587d6b; padding: .6rem .4rem; }

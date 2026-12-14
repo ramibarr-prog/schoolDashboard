@@ -44,9 +44,15 @@ const HomeroomMobileView = (() => {
   }
 
   function status(cls) {
-    if (cls.status !== 'approved') return '<span class="hm-status hm-waiting">ממתינה לאישור</span>';
-    const date = cls.approvedAt ? new Date(cls.approvedAt).toLocaleDateString('he-IL') : '';
-    return `<span class="hm-status hm-approved">מאושרת${cls.approvedName ? ` · ${E(cls.approvedName)}` : ''}${date ? ` · ${E(date)}` : ''}</span>`;
+    if (cls.status === 'approved') {
+      const date = cls.approvedAt ? new Date(cls.approvedAt).toLocaleDateString('he-IL') : '';
+      return `<span class="hm-status hm-approved">מאושרת${cls.approvedName ? ` · ${E(cls.approvedName)}` : ''}${date ? ` · ${E(date)}` : ''}</span>`;
+    }
+    if (cls.status === 'resolved') {
+      const date = cls.resolvedAt ? new Date(cls.resolvedAt).toLocaleDateString('he-IL') : '';
+      return `<span class="hm-status hm-resolved">כל הבקשות הקודמות טופלו${date ? ` · ${E(date)}` : ''} — ניתן לאשר או לדווח</span>`;
+    }
+    return '<span class="hm-status hm-waiting">ממתינה לאישור</span>';
   }
 
   function button(action, label, extra = '') {

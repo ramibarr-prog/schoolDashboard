@@ -1747,9 +1747,8 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         const y1 = store.docs.get('homeroomSignoffs/י1');
         const y2 = store.docs.get('homeroomSignoffs/י2');
         const y3 = store.docs.get('homeroomSignoffs/י3');
-        assert(y1.status === 'approved' && y1.approvedName === 'כל הבקשות טופלו' &&
-          Array.isArray(y1.approvedIds) && !y1.approvedIds.includes('000000101'),
-          'reconcileRoster must auto-approve with fixed "כל הבקשות טופלו" label and refresh approvedIds');
+        assert(y1.status === 'resolved' && typeof y1.resolvedAt === 'number' && !y1.approvedName,
+          'reconcileRoster must set status="resolved" with resolvedAt and no human approvedName when all gaps close');
         assert(store.docs.get('homeroomSignoffs/יא1')?.approvedName === 'מחנכת יא',
           'Manual approval must keep manual approver name');
         assert(y2.status === 'pending' && y2.pendingStudents.length === 1,
@@ -1797,19 +1796,48 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         const v2c = await transport.writeStream({ rosterData: { uploadedAt: 4, data: rosterTransferStep2 } }, v2b.rev, 'admin@example.test', false, 'רכזת מחוברת');
         const ya4Unlocked = store.docs.get('homeroomSignoffs/יא4');
         const ya5NeverChecked = store.docs.get('homeroomSignoffs/יא5');
-        assert(ya4Unlocked.status === 'approved' && ya4Unlocked.approvedName === 'כל הבקשות טופלו',
-          'Closing incoming transfer must unlock target class יא4 for auto-approval with "כל הבקשות טופלו"');
+        assert(ya4Unlocked.status === 'resolved' && typeof ya4Unlocked.resolvedAt === 'number' && !ya4Unlocked.approvedName,
+          'Closing incoming transfer must unlock target class יא4 to status="resolved"');
         assert(ya5NeverChecked.status === 'pending',
           'Never-checked target class יא5 must remain pending even after incoming transfer closes');
-        await wait(() => CloudSync.homeroomAudit.signoffs['י1']?.status === 'approved');
-        Config.getRosterEntry = () => ({ uploadedAt: 2, data: rosterAfter });
+        await wait(() => CloudSync.homeroomAudit.signoffs['י1']?.status === 'resolved');
+        Config.getRosterEntry = () => ({ uploadedAt: 4, data: rosterTransferStep2 });
         HomeroomAuditView.render(app);
-        const summaryAfterReconcile = HomeroomAudit.openSummary(rosterAfter, HomeroomAuditView.currentSignoffs());
+        const approvedCountBeforeManual = Number(root.querySelector('.ha-progress strong span')?.textContent || -1);
+        assert(approvedCountBeforeManual === 1,
+          'Resolved classes must NOT be counted as approved in top progress bar (only יא1 is approved)');
+        const y1ResolvedPill = root.querySelector('[data-cls="י1"] .hm-st-resolved')?.textContent || '';
+        assert(y1ResolvedPill.includes('כל הבקשות טופלו • '),
+          'Resolved class card must show "כל הבקשות טופלו • DD.MM.YYYY" pill');
+        const summaryAfterReconcile = HomeroomAudit.openSummary(rosterTransferStep2, HomeroomAuditView.currentSignoffs());
         const cardBadgeSumAfterReconcile = [...root.querySelectorAll('.hm-class-list .hm-open-count-badge')]
           .reduce((sum, el) => sum + Number(el.textContent || 0), 0);
         assert(summaryAfterReconcile.totalOpenChanges === 1 && summaryAfterReconcile.affectedClassesCount === 1 &&
           cardBadgeSumAfterReconcile === 1,
           'openSummary and class badges must drop to 1 after reconcileRoster closes י1');
+
+        // Manual approval from 'resolved' transitions to 'approved' and increments counter
+        CloudSync._engine.main.rev = v2c.rev;
+        const snapNow = store.docs.get('snapshots/meta').rosterSnapshotId || store.docs.get('snapshots/meta').snapshotId;
+        await transport.updateSignoff('י1', {
+          status: 'approved', snapshotId: snapNow, expectedDecisionRev: store.docs.get('homeroomSignoffs/י1').decisionRev,
+          approvedName: 'מחנך י1'
+        }, 'teacher1@example.test', 'מחנך י1');
+        await wait(() => CloudSync.homeroomAudit.signoffs['י1']?.status === 'approved');
+        HomeroomAuditView.render(app);
+        assert(Number(root.querySelector('.ha-progress strong span')?.textContent) === 2 &&
+          store.docs.get('homeroomSignoffs/י1')?.approvedName === 'מחנך י1',
+          'Manual approval from resolved must set status="approved" with approver name and increment counter');
+
+        // Reporting a new gap from 'resolved' (יא4) moves back to 'pending'
+        await transport.updateSignoff('יא4', {
+          snapshotId: snapNow, expectedRev: v2c.rev,
+          decision: { studentId: '000000402', action: 'left_school', targetClass: '' }
+        }, 'admin@example.test', 'רכזת');
+        assert(store.docs.get('homeroomSignoffs/יא4')?.status === 'pending',
+          'Reporting a new gap from resolved must transition back to pending');
+        // Set י1 back to resolved to verify grade round reset clears resolved classes too
+        await transport.updateSignoff('י1', { status: 'resolved', snapshotId: snapNow }, 'admin@example.test');
 
         // Test grade round reset for grade י only
         CloudSync._engine.main.rev = v2c.rev;
