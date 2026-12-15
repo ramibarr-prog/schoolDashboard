@@ -241,7 +241,7 @@ const HomeroomMobileView = (() => {
       <section class="hm-add-wrap">
         ${state.pending.length >= 10
           ? '<p class="hm-pending-limit">ניתן להוסיף עד 10 חניכים בדיווח אחד.</p>'
-          : `<button type="button" class="hm-add-btn" data-hm="pending-open" ${state.busy ? 'disabled' : ''}>+ הוספת חניך חסר</button>`}
+          : `<button type="button" class="hm-add-btn" data-hm="pending-open" ${state.busy ? 'disabled' : ''}><span class="hm-add-icon" aria-hidden="true">+</span><span>הוספת חניך חסר</span></button>`}
       </section>`;
   }
 

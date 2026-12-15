@@ -73,7 +73,7 @@ html.homeroom-mobile-mode body { overflow: visible !important; height: auto !imp
 #homeroomMobile .hm-heading-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 #homeroomMobile .hm-reporter-pill { display: inline-block; border-radius: 100px; padding: .3rem .7rem; font-size: .8rem; background: #eaf0ec; color: #446052; }
 
-#homeroomMobile .hm-students { display: grid; gap: .65rem; padding-bottom: 96px; }
+#homeroomMobile .hm-students { display: grid; gap: .65rem; }
 #homeroomMobile .hm-student { padding: .85rem 1rem; }
 #homeroomMobile .hm-student-head, #homeroomMobile .hm-added { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
 #homeroomMobile .hm-student-name { display: flex; align-items: baseline; gap: .4rem; min-width: 0; }
@@ -134,20 +134,31 @@ html.homeroom-mobile-mode body { overflow: visible !important; height: auto !imp
   #homeroomMobile .hm-picker { animation: none; }
 }
 
-#homeroomMobile .hm-pending-list { display: grid; gap: .65rem; margin-top: .85rem; }
+#homeroomMobile .hm-pending-list { display: grid; gap: .65rem; margin-top: .75rem; }
 #homeroomMobile .hm-pending-card {
   display: flex; align-items: center; justify-content: space-between; gap: .75rem;
   background: #fff; border-radius: 18px; padding: .85rem 1rem; box-shadow: 0 5px 20px #324b3710;
 }
 #homeroomMobile .hm-pending-info { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-width: 0; }
 #homeroomMobile .hm-pending-tag { background: #e6f2ea; color: #356349; font-weight: 600; }
-#homeroomMobile .hm-add-wrap { margin-top: .9rem; }
+#homeroomMobile .hm-add-wrap { margin-top: .85rem; }
 #homeroomMobile .hm-add-btn {
-  display: flex; align-items: center; justify-content: center; width: 100%; min-height: 52px;
-  padding: .85rem 1rem; border-radius: 16px; background: #eaf3ec; color: #2f5741;
-  border: 1.5px dashed rgba(53, 87, 71, .35); font-weight: 700; text-align: center;
+  display: flex; align-items: center; justify-content: center; gap: .55rem;
+  width: 100%; min-height: 52px; padding: .85rem 1.1rem;
+  border-radius: 18px; background: #e3f0e7; color: #1f4732;
+  border: 1.5px solid #4d8065; font-size: .96rem; font-weight: 700; text-align: center;
+  box-shadow: 0 5px 18px rgba(50, 75, 55, .10);
+  transition: background .15s ease, border-color .15s ease, transform .1s ease, box-shadow .15s ease;
 }
-#homeroomMobile .hm-add-btn:hover, #homeroomMobile .hm-add-btn:focus-visible { background: #dfeee3; }
+#homeroomMobile .hm-add-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; border-radius: 50%;
+  background: #355747; color: #fff; font-size: 1.05rem; font-weight: 700; line-height: 1; flex-shrink: 0;
+}
+#homeroomMobile .hm-add-btn:hover, #homeroomMobile .hm-add-btn:focus-visible {
+  background: #d5e9db; border-color: #355747; box-shadow: 0 6px 20px rgba(50, 75, 55, .14);
+}
+#homeroomMobile .hm-add-btn:active { transform: scale(.99); background: #c9e2d1; }
 #homeroomMobile .hm-pending-limit { margin: 0; padding: .75rem 1rem; border-radius: 14px; background: #eef2ee; color: #587063; font-size: .88rem; text-align: center; }
 
 #homeroomMobile .hm-suggest-wrap { position: relative; }
