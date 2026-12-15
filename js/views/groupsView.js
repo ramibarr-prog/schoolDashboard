@@ -781,8 +781,11 @@
       ? `סקירת מפת השיבוצים של כיתה ${Config.classLabel(state.filters.cls)} (${ps.reviewTzs.length} חניכים עם חריגות מכל הקטגוריות)`
       : `סקירה רציפה של ${ps.reviewTzs.length} חניכים עם חריגות פתוחות מכל 4 הקטגוריות`;
     const filteredSummary = `<div class="ga-table-bar">
-      <div class="ga-table-summary">${byTrainee.size} חניכים · ${shown.length} חריגות</div>
-      ${routineToggleBtn}
+      <div class="ga-table-bar-start">
+        <div class="ga-table-summary">${byTrainee.size} חניכים</div>
+        <span class="ga-table-bar-sep" aria-hidden="true"></span>
+        ${routineToggleBtn}
+      </div>
       <button type="button" class="ga-review-btn${hasHomeroom ? ' is-featured' : ''}" data-act="studentMapReview"${canReview ? '' : ' disabled'} title="${E(reviewHint)}">${MAP_ICON_SVG}<span>סקירה עם מחנך</span>${ps.reviewTzs.length ? `<span class="ga-review-count">${ps.reviewTzs.length}</span>` : ''}</button>
     </div>`;
     const dismissed = am.dismissedRows || [];
