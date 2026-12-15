@@ -791,6 +791,7 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
   .bagrut-work-subjects thead th { position: sticky; top: 0; z-index: 20; background: var(--card-bg); }
 }
 @media (max-width: 800px) { .bagrut-work-layout { grid-template-columns: minmax(0, 1fr); } }
+#panel-groups { max-width: 1240px; width: 100%; }
 #panel-groups > #localControls { display: none; }
 #panel-groups .ga-unified-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem .8rem; }
 #panel-groups #groups-mode,
@@ -817,7 +818,8 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 .ga-duplicate-menu .ga-duplicate-option small { color: var(--muted); font-variant-numeric: tabular-nums; }
 #panel-groups .ga-duplicate-trigger:focus-visible, .ga-duplicate-menu .ga-duplicate-actions button:focus-visible, .ga-duplicate-menu .ga-duplicate-option input:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
 #panel-groups .ga-explorer { border-style: dashed; }
-#panel-groups .ga-routine { order: 3; margin-inline-start: auto; box-sizing: border-box; padding: .3rem .75rem; border: none; border-radius: 999px; background: #FFFFFF; color: var(--forest); font-size: .76rem; font-weight: 600; line-height: 1.25; white-space: nowrap; }
+#panel-groups .ga-routine { order: 3; margin-inline-start: auto; display: inline-flex; align-items: center; gap: .38rem; box-sizing: border-box; padding: .3rem .75rem; border: none; border-radius: 999px; background: #FFFFFF; color: var(--forest); font-size: .76rem; font-weight: 600; line-height: 1.25; white-space: nowrap; }
+#panel-groups .ga-routine-check { display: inline-block; width: .95rem; text-align: center; font-weight: 700; flex-shrink: 0; }
 #panel-groups .ga-routine[aria-pressed="true"] { background: #E3F1E6; color: var(--forest); }
 #panel-groups .ga-help { order: 4; flex-shrink: 0; width: 1.6rem; height: 1.6rem; border: 1px solid rgba(53, 87, 71, .18); border-radius: 50%; color: var(--forest); background: #FFFFFF; font-size: .75rem; font-weight: 700; cursor: help; }
 #panel-groups #groups-kpis.grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem; margin-top: 15px; }
@@ -849,16 +851,11 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #panel-groups .ga-map-trigger:focus-visible, #panel-groups .ga-review-btn:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
 #panel-groups .ga-finding {
   display: grid;
-  grid-template-columns: minmax(11rem, 15rem) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: start;
-  gap: .4rem 1rem;
-  padding: .36rem 0;
+  gap: .4rem 1.1rem;
+  padding: .3rem 0;
   font-size: .78rem;
-}
-#panel-groups [data-category="duplicate"] .ga-finding,
-#panel-groups [data-category="suspect"] .ga-finding {
-  grid-template-columns: minmax(15rem, 23rem) auto;
 }
 #panel-groups .ga-finding + .ga-finding { border-top: 1px solid rgba(53, 87, 71, .07); }
 #panel-groups .ga-finding-info { min-width: 0; }
@@ -868,25 +865,27 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #panel-groups [data-category="missing_major"] .ga-subject-chip, #panel-groups [data-category="duplicate"] .ga-subject-chip { background: rgba(232, 185, 95, .2); color: var(--amber-dark); }
 #panel-groups [data-category="suspect"] .ga-subject-chip { background: var(--track); color: var(--muted); }
 #panel-groups .ga-finding-details { color: var(--muted); }
-#panel-groups .ga-student { display: block; color: var(--forest); font-weight: 700; text-align: right; }
+#panel-groups .ga-student-cell { display: flex; align-items: center; gap: .45rem; min-width: 0; }
+#panel-groups .ga-student { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--forest); font-weight: 700; text-align: right; }
 #panel-groups .ga-student:hover, #panel-groups .ga-subject-chip:hover, #panel-groups .ga-major-finding:hover { text-decoration: underline; }
 #panel-groups .ga-row-button {
-  display: inline-block; margin-top: .22rem; padding: .08rem 0; border: none; border-radius: 4px;
-  background: transparent; color: var(--muted); font-size: .7rem; font-weight: 500;
-  white-space: nowrap; cursor: pointer; opacity: .35; transition: opacity .15s ease, color .15s ease;
+  flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+  width: 1.35rem; height: 1.35rem; margin: 0; padding: 0; border: none; border-radius: 999px;
+  background: transparent; color: var(--muted); font-size: .82rem; font-weight: 700; line-height: 1;
+  cursor: pointer; opacity: .35; transition: opacity .15s ease, color .15s ease, background-color .15s ease;
 }
 #panel-groups tr:hover .ga-row-button,
 #panel-groups tr:focus-within .ga-row-button,
 #panel-groups .ga-row-button:focus-visible { opacity: 1; color: var(--forest); }
-#panel-groups .ga-row-button:hover { background: transparent; text-decoration: underline; }
+#panel-groups .ga-row-button:hover { background: #E6EFE7; text-decoration: none; }
 #panel-groups #groups-table { overflow: visible; }
 #panel-groups .ga-table-scroll { max-height: min(65vh, 42rem); overflow: auto; }
-#panel-groups table.ga-anomalies-table { table-layout: fixed; min-width: 960px; border-collapse: separate; border-spacing: 0; }
+#panel-groups table.ga-anomalies-table { table-layout: fixed; width: 100%; min-width: 820px; border-collapse: separate; border-spacing: 0; }
 #panel-groups #groups-table table.ga-anomalies-table thead th { top: 0; z-index: 2; background: var(--forest); }
-#panel-groups .ga-anomalies-table th:nth-child(1) { width: 175px; }
-#panel-groups .ga-anomalies-table th:nth-child(2) { width: 96px; }
+#panel-groups .ga-anomalies-table th:nth-child(1) { width: 185px; }
+#panel-groups .ga-anomalies-table th:nth-child(2) { width: 92px; }
 #panel-groups .ga-anomalies-table th:nth-child(3) { width: 112px; }
-#panel-groups #groups-table table.ga-anomalies-table tbody td { padding: .52rem .65rem; border: 0; border-bottom: 1px solid rgba(53, 87, 71, .16); background: #fff; }
+#panel-groups #groups-table table.ga-anomalies-table tbody td { padding: .42rem .6rem; border: 0; border-bottom: 1px solid rgba(53, 87, 71, .16); background: #fff; }
 #panel-groups #groups-table table.ga-anomalies-table tbody tr.ga-striped td { background: #fafcf9; }
 #panel-groups #groups-table table.ga-anomalies-table tbody tr.ga-clickable-row:hover td { background: #f2f7f3; }
 #panel-groups #groups-table table.ga-anomalies-table tbody td:nth-child(-n+3) { vertical-align: top; }
@@ -2342,8 +2341,10 @@ table.grid tbody tr:hover { background: #EEF3EC; }
 
 /* שיבוצים לתיקון: ריכוך כרטיסי קטגוריה, חלונית מפת שיבוצים וסרגל דביק */
 #panel-groups .groups-head {
+  margin-inline: 0;
   padding: 10px 1rem 12px;
   margin-bottom: 14px;
+  border-radius: 0 0 18px 18px;
   background: rgba(250, 248, 242, .92);
   backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
   box-shadow: 0 10px 24px -16px rgba(34, 58, 42, .16);

@@ -642,7 +642,7 @@
       missing: 'סף שיבוץ כיתתי (30%): חסר במקצוע שבו לפחות 30% מהכיתה משובצים',
       missing_major: 'חניכים ללא קבוצת מגמה',
       duplicate: 'רשומים ב-2 קבוצות ויותר',
-      suspect: 'כולל פערי נתונים מול הסדין'
+      suspect: 'כולל חניכים שהוזן להם ציון בקבוצה אחרת'
     };
     const card = (id, cls, label) => {
       const items = forCategory(id), n = studentCount(items);
@@ -661,7 +661,9 @@
     const filteredRows = categoryRows.filter(r => cat === 'duplicate'
       ? subject !== 'all' ? r.subject === subject : !duplicate.excluded.has(r.subject)
       : subject === 'all' || r.subject === subject);
-    const { anomSort: sortCol, anomDir: sortDir } = state.groups;
+    const VALID_SORTS = ['', 'name', 'cls', 'count'];
+    const sortCol = VALID_SORTS.includes(state.groups.anomSort) ? state.groups.anomSort : '';
+    const sortDir = state.groups.anomDir || 1;
     const shown = this.sortAnomalyRows(filteredRows, sortCol, sortDir);
     const byTrainee = new Map();
     shown.forEach(r => {
@@ -683,12 +685,18 @@
       </div></div>` :
       `<label class="ga-subject-wrap"><span class="ga-filter-label">מקצוע</span><select class="inp ga-subject" data-chg="anSubject" aria-label="סינון לפי מקצוע"><option value="all">כל המקצועות</option>${subjects.map(s => `<option value="${E(s)}" ${s === subject ? 'selected' : ''}>${E(s)} (${categoryRows.filter(r => r.subject === s).length} חריגות)</option>`).join('')}</select></label>`;
     setHtml('groups-mode-extra', `${subjectFilter}
-      <button type="button" class="routine-toggle ga-routine" data-act="toggleRoutine" aria-pressed="${state.showRoutineDuplicates}" title="כפילות רישום במקצועות שגרתיים היא בדרך כלל תקינה">חינוך / מגדר / מפגש בוקר (${am.hiddenRoutineCount})</button>
+      <button type="button" class="routine-toggle ga-routine" data-act="toggleRoutine" aria-pressed="${state.showRoutineDuplicates}" title="כפילות רישום במקצועות שגרתיים היא בדרך כלל תקינה"><span class="ga-routine-check" aria-hidden="true">${state.showRoutineDuplicates ? '✓' : '☐'}</span><span>הצג גם חינוך / מגדר / מפגש בוקר (${am.hiddenRoutineCount})</span></button>
       <button type="button" class="ga-help" title="${E(help)}" aria-label="${E(help)}">i</button>`);
     if (cat === 'duplicate') bindDuplicateMenu(this, subjects);
 
     const groupTxt = g => `<span dir="ltr" class="font-semibold">[${E(g.groupId)}]</span> ${E(g.teacher || 'ללא מורה')}`;
     const currentText = r => {
+      if (r.kind === 'sadin') {
+        const src = r.groups.find(g => g.groupId === r.sourceGroupId) || Store.groups.get(r.sourceGroupId);
+        const enrolledPart = src ? `רשום ב־${groupTxt(src)} (ללא ציונים)` : (r.groups.length ? `רשום ב־${r.groups.map(groupTxt).join(' · ')}` : '');
+        const gradesPart = r.sadinGroups.length ? `ציונים ב־${r.sadinGroups.map(groupTxt).join(' · ')}` : '';
+        return [enrolledPart, gradesPart].filter(Boolean).join(' · ');
+      }
       const current = r.groups.map(groupTxt).join(' · ');
       const sadin = r.sadinGroups.map(g => ` · בסדין: <span dir="ltr">[${E(g.groupId)}]</span>${g.teacher ? ` ${E(g.teacher)}` : ''}`).join('');
       return `${current}${sadin}`;
@@ -701,11 +709,12 @@
       const key = item.category === 'missing_major' ? GroupAnalyzer.MAJOR_KEY : item.subject;
       const label = item.subject;
       const title = key === GroupAnalyzer.MAJOR_KEY ? 'השוואת מגמות בשכבה' : `השוואת קבוצות במקצוע ${label}`;
-      const description = item.kind === 'sadin' ? UI.signalBadge('data.sadin_not_enrolled', `איכות נתונים: ${item.kindLabel}`) :
+      const description = item.kind === 'sadin' ? UI.signalBadge('data.sadin_not_enrolled', 'הוזן ציון בקבוצה אחרת') :
         item.kind === 'outlier' ? '<span class="an-k an-k-suspect">בודד מכיתתו</span>' :
+        item.kind === 'grade' ? '<span class="an-k an-k-suspect">קבוצה משכבה אחרת</span>' :
         item.category === 'suspect' ? `<span class="an-k an-k-suspect">${E(item.kindLabel)}</span>` : '';
       const findingDetails = [description, item.isRoutineDuplicate ? '<span class="routine-tag">מקצוע מערכתי</span>' : '',
-        item.kind === 'dup' && !openAnomalyRequest(item) ? '' : currentText(item)].filter(Boolean).join(' ');
+        item.kind === 'dup' && !openAnomalyRequest(item) ? '' : currentText(item)].filter(Boolean).join(' · ');
       if (item.kind === 'nomajor' && !majorsByGrade.has(item.t.gradeKey))
         majorsByGrade.set(item.t.gradeKey, majorChoices(item));
       const labelClass = item.kind === 'nomajor' ? 'ga-major-finding' : 'ga-subject-chip';
@@ -715,10 +724,12 @@
         </div>${anomalyActions(item, transfers, majorsByGrade.get(item.t.gradeKey))}</div>`;
     }).join('');
     const renderRow = (items, index) => {
-      const r = items[0];
-      return `<tr class="ga-clickable-row${index % 2 ? ' ga-striped' : ''}${treated.has(r.tz) ? ' ga-treated' : ''}" data-act="studentMap" data-tz="${E(r.tz)}">
-        <td class="text-right"><button type="button" class="ga-student" data-act="openProfile" data-tz="${E(r.tz)}" title="ת.ז ${E(r.tz)}">${E(r.t.name)}</button>
-          <button type="button" class="ga-row-button" data-groups-treated="${E(r.tz)}" aria-pressed="${treated.has(r.tz)}">${treated.has(r.tz) ? 'החזר ↑' : 'הורד לסוף ↓'}</button></td>
+      const r = items[0], isTreated = treated.has(r.tz);
+      return `<tr class="ga-clickable-row${index % 2 ? ' ga-striped' : ''}${isTreated ? ' ga-treated' : ''}" data-act="studentMap" data-tz="${E(r.tz)}">
+        <td class="text-right"><div class="ga-student-cell">
+          <button type="button" class="ga-row-button" data-groups-treated="${E(r.tz)}" aria-pressed="${isTreated}" title="${isTreated ? 'החזר לראש הרשימה' : 'הורד לסוף הרשימה'}" aria-label="${isTreated ? `החזר את ${E(r.t.name)} לראש הרשימה` : `הורד את ${E(r.t.name)} לסוף הרשימה`}">${isTreated ? '↑' : '↓'}</button>
+          <button type="button" class="ga-student" data-act="openProfile" data-tz="${E(r.tz)}" title="ת.ז ${E(r.tz)}">${E(r.t.name)}</button>
+        </div></td>
         <td class="text-right whitespace-nowrap">${E(Config.classLabel(r.t.classKey))}${this.overrideBadge(r.tz)}</td>
         <td class="text-right whitespace-nowrap"><button type="button" class="ga-map-trigger" data-act="studentMap" data-tz="${E(r.tz)}" title="פתיחת מפת שיבוצים" aria-label="פתיחת מפת שיבוצים עבור ${E(r.t.name)}">${MAP_ICON_SVG}<span>${items.length} חריגות</span></button></td>
         <td class="text-right ga-findings">${renderFindings(items, r)}</td></tr>`;
@@ -726,8 +737,10 @@
     const renderDeferredRow = (items, index) => {
       const r = items[0], expanded = openDeferred.has(r.tz);
       const summary = `<tr class="ga-deferred-summary${index % 2 ? ' ga-striped' : ''}${expanded ? ' is-expanded' : ''}" data-groups-defer-row="${E(r.tz)}">
-        <td class="text-right"><button type="button" class="ga-student" data-act="openProfile" data-tz="${E(r.tz)}" title="ת.ז ${E(r.tz)}">${E(r.t.name)}</button>
-          <button type="button" class="ga-row-button" data-groups-treated="${E(r.tz)}" aria-pressed="true">החזר ↑</button></td>
+        <td class="text-right"><div class="ga-student-cell">
+          <button type="button" class="ga-row-button" data-groups-treated="${E(r.tz)}" aria-pressed="true" title="החזר לראש הרשימה" aria-label="החזר את ${E(r.t.name)} לראש הרשימה">↑</button>
+          <button type="button" class="ga-student" data-act="openProfile" data-tz="${E(r.tz)}" title="ת.ז ${E(r.tz)}">${E(r.t.name)}</button>
+        </div></td>
         <td class="text-right whitespace-nowrap">${E(Config.classLabel(r.t.classKey))}${this.overrideBadge(r.tz)}</td>
         <td class="text-right whitespace-nowrap"><button type="button" class="ga-map-trigger ga-deferred-count" data-act="studentMap" data-tz="${E(r.tz)}" title="פתיחת מפת שיבוצים" aria-label="פתיחת מפת שיבוצים עבור ${E(r.t.name)}">${MAP_ICON_SVG}<span>${items.length} חריגות</span></button></td>
         <td class="text-right"><button type="button" class="ga-defer-toggle" data-groups-defer-toggle="${E(r.tz)}" aria-expanded="${expanded}">${expanded ? 'הסתר ▴' : 'הצג ▾'}</button></td></tr>`;
@@ -743,10 +756,6 @@
       const active = sortCol === col;
       return `<th class="text-right cursor-pointer select-none" aria-sort="${active ? (sortDir > 0 ? 'ascending' : 'descending') : 'none'}"><button type="button" class="font-semibold cursor-pointer select-none" data-act="grpAnomSort" data-col="${col}" title="מיון לפי ${E(label)}">${E(label)}<span class="${active ? '' : 'opacity-40'}" aria-hidden="true"> ${active ? (sortDir > 0 ? '▲' : '▼') : '⇅'}</span></button></th>`;
     };
-    const sortFinding = (col, label) => {
-      const active = sortCol === col;
-      return `<button type="button" class="underline" data-act="grpAnomSort" data-col="${col}" aria-pressed="${active}" title="מיון לפי הממצא הראשון של החניך">${label}${active ? (sortDir > 0 ? ' ▲' : ' ▼') : ''}</button>`;
-    };
     const signals = signalSummary(this.filtered(), am.outside, this.state.sim, state.showRoutineDuplicates);
     const hasHomeroom = !!(state.filters.cls && state.filters.cls !== 'all');
     const canReview = ps.reviewTzs.length > 0 || (hasHomeroom && this.filtered().length > 0);
@@ -758,8 +767,9 @@
       <button type="button" class="ga-review-btn${hasHomeroom ? ' is-featured' : ''}" data-act="studentMapReview"${canReview ? '' : ' disabled'} title="${E(reviewHint)}">${MAP_ICON_SVG}<span>סקירה עם מחנך</span>${ps.reviewTzs.length ? `<span class="ga-review-count">${ps.reviewTzs.length}</span>` : ''}</button>
     </div>`;
     const dismissed = am.dismissedRows || [];
+    const displayKind = row => row.kind === 'grade' ? 'קבוצה משכבה אחרת' : row.kind === 'sadin' ? 'הוזן ציון בקבוצה אחרת' : row.kindLabel;
     const approved = dismissed.length ? `<details class="ga-approved"><summary>חריגים שאושרו כתקין (${dismissed.length})</summary>
-      <ul>${dismissed.map(row => `<li><span>${E(row.t.name)} · ${E(Config.classLabel(row.t.classKey))} · ${E(row.subject)} · ${E(row.kindLabel)}</span>
+      <ul>${dismissed.map(row => `<li><span>${E(row.t.name)} · ${E(Config.classLabel(row.t.classKey))} · ${E(row.subject)} · ${E(displayKind(row))}</span>
         <button type="button" class="ga-approve" data-act="anomalyDismiss" data-key="${E(GroupAnalyzer.anomalyKey(row))}" data-undo="true">בטל אישור</button></li>`).join('')}</ul></details>` : '';
     const transferNotice = transfers.error ? `<p role="alert" class="ga-action-note">טעינת בקשות המעבר נכשלה: ${E(transfers.error)} <button type="button" class="ga-approve" data-act="anomalyRetry">נסה שוב</button></p>` :
       !transfers.ready ? `<p class="ga-action-note" role="status">${transfers.uid ? 'טוען בקשות מעבר מהענן...' : 'יש להתחבר כדי לשלוח בקשות מעבר'}</p>` : '';
@@ -767,7 +777,7 @@
     const scrollTop = previousScroll?.scrollTop || 0, scrollLeft = previousScroll?.scrollLeft || 0;
     setHtml('groups-table', `${filteredSummary}${transferNotice}
       <div class="ga-table-scroll" role="region" aria-label="טבלת חריגי שיבוץ לטיפול" tabindex="0"><table class="grid w-full ga-anomalies-table" data-category="${E(cat)}" aria-label="טבלת חריגי שיבוץ לטיפול"><thead><tr>
-        ${th('name', 'שם החניך')}${th('cls', 'כיתת אם')}<th class="text-right">מס' חריגות</th><th class="text-right">ממצאים ופעולות <span class="text-xs font-normal">· מיון לפי ${sortFinding('subject', 'מקצוע')} / ${sortFinding('kind', 'סוג')} / ${sortFinding('current', 'קבוצה')}</span></th></tr></thead>
+        ${th('name', 'שם החניך')}${th('cls', 'כיתת אם')}${th('count', "מס' חריגות")}<th class="text-right">ממצאים ופעולות</th></tr></thead>
         <tbody>${body || `<tr><td colspan="4" class="text-center text-[#355747] py-8"><span${this.filtered().length ? ' class="feel-calm"' : ''}>לא נמצאו חריגות שיבוץ בסינון הנוכחי</span></td></tr>`}</tbody></table></div>${signals}${approved}`);
     const tableScroll = $('groups-table').querySelector('.ga-table-scroll');
     tableScroll.scrollTop = scrollTop; tableScroll.scrollLeft = scrollLeft;
@@ -806,6 +816,9 @@
     const cls = (a, b) => Util.ord(a.t.gradeKey) - Util.ord(b.t.gradeKey) || natural(a.t.classKey, b.t.classKey);
     const subject = (a, b) => natural(a.subject, b.subject);
     const kind = (a, b) => natural(a.kindLabel, b.kindLabel);
+    const countsByTz = new Map();
+    if (col === 'count') rows.forEach(r => countsByTz.set(r.tz, (countsByTz.get(r.tz) || 0) + 1));
+    const count = (a, b) => (countsByTz.get(a.tz) || 0) - (countsByTz.get(b.tz) || 0);
     const currentKey = r => {
       const ids = [...r.groups.map(g => g.groupId)].sort(natural).map(id => `[${id}]`).join('+');
       const sadin = [...r.sadinGroups.map(g => g.groupId)].sort(natural).map(id => `[${id}]`).join('+');
@@ -813,8 +826,8 @@
     };
     const current = (a, b) => natural(currentKey(a), currentKey(b));
     const chains = {
-      name: [name, subject, kind], cls: [cls, name, subject], subject: [subject, kind, cls, name],
-      kind: [kind, subject, cls, name], current: [current, subject, cls, name]
+      name: [name, subject, kind], cls: [cls, name, subject], count: [count, name, subject],
+      subject: [subject, kind, cls, name], kind: [kind, subject, cls, name], current: [current, subject, cls, name]
     };
     const chain = chains[col];
     if (!chain) return rows;
@@ -1023,7 +1036,7 @@
       return (typeof GroupTransfers !== 'undefined' && GroupTransfers.extractGroupNumber(full)) || g.groupId;
     };
     const fmtGroup = g => `${g.teacher || 'ללא מורה'} [${groupNum(g)}]`;
-    const REASON = { missing: 'אין קבוצה', nomajor: 'ללא מגמה', dup: i => `כפול (${i.count} קבוצות)`, grade: 'חריגת שכבה', outlier: 'בודד מכיתתו' };
+    const REASON = { missing: 'אין קבוצה', nomajor: 'ללא מגמה', dup: i => `כפול (${i.count} קבוצות)`, grade: 'קבוצה משכבה אחרת', outlier: 'בודד מכיתתו' };
     const reasonOf = i => typeof REASON[i.kind] === 'function' ? REASON[i.kind](i) : (REASON[i.kind] || i.text);
     const tiles = [];
     m.rows.forEach(r => {
