@@ -4754,9 +4754,19 @@ window.CloudSync = {
           'Each finding is paired with its own actions, including multiple subjects');
         check(missingFindings.every(finding => !finding.querySelector('.ga-anomaly-actions .ga-action-subject')),
           'Missing-core subject labels are not repeated in the action area');
+        const addSelect = root.querySelector('select.ga-transfer-select');
         const addButton = root.querySelector('[data-act="anomalyTransfer"]');
-        same(addButton.textContent, 'שבץ לקבוצת הכיתה', 'Missing core has a one-click add action');
-        check(addButton.title.includes('8101'), 'One-click tooltip includes the Shahaf number');
+        check(!!addSelect && !root.textContent.includes('שבץ לקבוצת הכיתה'),
+          'Single homeroom candidate must still render an explicit select instead of a shortcut button');
+        same(addSelect.value, '', 'Target group select must default to empty placeholder');
+        same(addSelect.options[0].textContent, 'בחירת קבוצה', 'First option must be explicit placeholder');
+        same(addSelect.options[1].value, '8101', 'Homeroom group must appear first in the select options');
+        check(addSelect.options[1].textContent.includes('8101'), 'Select option must include the Shahaf group number');
+        same(addButton.textContent, 'שבץ', 'Submit button must use uniform label');
+        check(addButton.disabled, 'Submit button must remain disabled until a group is explicitly selected');
+        addSelect.value = '8101';
+        addSelect.dispatchEvent(new Event('change', { bubbles: true }));
+        check(!addButton.disabled, 'Selecting a target group must enable the submit button');
         root.getBoundingClientRect = () => ({ height: 72 });
         root.closest('.ga-table-scroll').scrollTop = 73;
         root.closest('.ga-table-scroll').scrollLeft = -30;
@@ -4793,14 +4803,24 @@ window.CloudSync = {
           'Sent duplicate retains both group details beside its status and approval');
         app.state.anomalyCategoryFilter = 'suspect'; app.renderGroupsPanel();
         root = actionsFor(T(9), 'outlier', 'ספרות');
-        check(root.querySelector('[data-action="swap"]').textContent.includes('העבר לקבוצת הכיתה') &&
-          !!root.querySelector('[data-action="remove"]'), 'Outlier has direct swap and secondary remove');
+        const outlierSelect = root.querySelector('select.ga-transfer-select');
+        const outlierSwap = root.querySelector('[data-action="swap"]');
+        check(!!outlierSelect && outlierSelect.value === '' && outlierSelect.options[1].value === '8101' &&
+          !root.textContent.includes('העבר לקבוצת הכיתה') && outlierSwap.textContent === 'העבר' && outlierSwap.disabled &&
+          !!root.querySelector('[data-action="remove"]'),
+          'Outlier with a single homeroom group must use explicit select, disabled transfer button, and secondary remove');
+        outlierSelect.value = '8101';
+        outlierSelect.dispatchEvent(new Event('change', { bubbles: true }));
+        check(!outlierSwap.disabled, 'Selecting outlier target group must enable transfer button');
         failWrite = true;
-        await app.acts.anomalyTransfer.call(app, root.querySelector('[data-action="swap"]'));
+        await app.acts.anomalyTransfer.call(app, outlierSwap);
         root = actionsFor(T(9), 'outlier', 'ספרות');
         check(!!root.querySelector('[data-action="swap"]') && !root.querySelector('.ga-sent'), 'Failed write restores the send action without a success badge');
         check(app.toasts.some(toast => toast.kind === 'error' && toast.message.includes('Synthetic transfer failure')), 'Failed write surfaces an error toast');
         failWrite = false;
+        const retrySelect = root.querySelector('select.ga-transfer-select');
+        retrySelect.value = '8101';
+        retrySelect.dispatchEvent(new Event('change', { bubbles: true }));
         await app.acts.anomalyTransfer.call(app, root.querySelector('[data-action="swap"]'));
         same([submissions[3].action, submissions[3].fromGroupKey, submissions[3].toGroupKey],
           ['swap', '8102', '8101'], 'Outlier swap uses its specific outside source and own-class destination');

@@ -56,8 +56,8 @@
 
   function anomalyActions(row, st, majors) {
     const key = GroupAnalyzer.anomalyKey(row);
-    const button = (action, label, from = '', to = '', title = '') =>
-      `<button type="button" class="ga-transfer-button" data-act="anomalyTransfer" data-action="${action}" data-from="${E(from)}" data-to="${E(to)}" title="${E(title)}"${!st.ready || st.busy.has(key) ? ' disabled' : ''}>${label}</button>`;
+    const button = (action, label, from = '', to = '', title = '', extraDisabled = false) =>
+      `<button type="button" class="ga-transfer-button" data-act="anomalyTransfer" data-action="${action}" data-from="${E(from)}" data-to="${E(to)}" title="${E(title)}"${!st.ready || st.busy.has(key) || extraDisabled ? ' disabled' : ''}>${label}</button>`;
     const groupTitle = group => `${GroupTransfers.buildGroupDisplayLabel(group)}${GroupTransfers.extractGroupNumber(group) ? ` · קבוצה ${GroupTransfers.extractGroupNumber(group)}` : ''}`;
     let controls = '';
     if (openAnomalyRequest(row, majors)) controls = '<span class="ga-sent" role="status">נשלח למזכירה</span>';
@@ -79,9 +79,9 @@
     else if (['none', 'outlier', 'grade'].includes(row.kind)) {
       const { home, candidates } = GroupAnalyzer.anomalyTargets(row);
       const from = row.sourceGroupId || '', action = from ? 'swap' : 'add';
-      if (home) controls = button(action, from ? 'העבר לקבוצת הכיתה' : 'שבץ לקבוצת הכיתה', from, home.groupId, groupTitle(home));
-      else if (candidates.length) controls = `<select class="ga-transfer-select" aria-label="קבוצת יעד עבור ${E(row.t.name)} במקצוע ${E(row.subject)}"${st.busy.has(key) ? ' disabled' : ''}>
-        <option value="">בחירת קבוצה</option>${candidates.map(group => `<option value="${E(group.groupId)}">${E(groupTitle(group))}</option>`).join('')}</select>${button(action, from ? 'העבר' : 'שבץ', from)}`;
+      const ordered = home ? [home, ...candidates.filter(g => g.groupId !== home.groupId)] : candidates;
+      if (ordered.length) controls = `<select class="ga-transfer-select" aria-label="קבוצת יעד עבור ${E(row.t.name)} במקצוע ${E(row.subject)}"${st.busy.has(key) ? ' disabled' : ''}>
+        <option value="">בחירת קבוצה</option>${ordered.map(group => `<option value="${E(group.groupId)}">${E(groupTitle(group))}</option>`).join('')}</select>${button(action, from ? 'העבר' : 'שבץ', from, '', '', true)}`;
       else controls = '<span class="ga-action-note">אין קבוצת יעד בשכבה</span>';
       if (from) controls += button('remove', 'הסר', from);
     }
@@ -666,6 +666,14 @@
     $('groups-table').querySelectorAll('.ga-anomaly-actions').forEach(root => root.addEventListener('click', event => {
       if (!event.target.closest('button')) event.stopPropagation();
     }));
+    $('groups-table').querySelectorAll('.ga-transfer-select').forEach(select => {
+      const root = select.closest('[data-anomaly-key]'), key = root.dataset.anomalyKey;
+      const submit = root.querySelector('[data-act="anomalyTransfer"][data-action="add"], [data-act="anomalyTransfer"][data-action="swap"]');
+      if (!submit) return;
+      const sync = () => { submit.disabled = !transfers.ready || transfers.busy.has(key) || !select.value; };
+      sync();
+      select.addEventListener('change', sync);
+    });
     $('groups-table').querySelectorAll('.ga-major-picker').forEach(picker => {
       const root = picker.closest('[data-anomaly-key]'), key = root.dataset.anomalyKey;
       picker.querySelector('summary').addEventListener('click', () => {
