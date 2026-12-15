@@ -181,7 +181,7 @@
       else controls = '<span class="ga-action-note">אין קבוצת יעד בשכבה</span>';
       if (from) controls += button('remove', 'הסר', from);
     }
-    return `<div class="ga-anomaly-actions" data-anomaly-key="${E(key)}"${st.heights.has(key) ? ` style="min-height:${st.heights.get(key)}px"` : ''}>${controls}
+    return `<div class="ga-anomaly-actions" data-anomaly-key="${E(key)}"${st.heights.has(key) ? ` style="min-height:${st.heights.get(key)}px"` : ''}><div class="ga-action-controls">${controls}</div>
       <button type="button" class="ga-approve" data-act="anomalyDismiss" data-key="${E(key)}">תקין</button></div>`;
   }
 
@@ -744,24 +744,24 @@
     const renderRow = (items, index) => {
       const r = items[0], isTreated = treated.has(r.tz);
       return `<tr class="ga-clickable-row${index % 2 ? ' ga-striped' : ''}${isTreated ? ' ga-treated' : ''}" data-act="studentMap" data-tz="${E(r.tz)}">
-        <td class="text-right"><div class="ga-student-cell">
+        <td class="text-right"><div class="ga-cell ga-student-cell">
           <button type="button" class="ga-row-button" data-groups-treated="${E(r.tz)}" aria-pressed="${isTreated}" title="${isTreated ? 'החזר לראש הרשימה' : 'הורד לסוף הרשימה'}" aria-label="${isTreated ? `החזר את ${E(r.t.name)} לראש הרשימה` : `הורד את ${E(r.t.name)} לסוף הרשימה`}">${isTreated ? '↑' : '↓'}</button>
           <button type="button" class="ga-student" data-act="openProfile" data-tz="${E(r.tz)}" title="ת.ז ${E(r.tz)}">${E(r.t.name)}</button>
         </div></td>
-        <td class="text-right whitespace-nowrap">${E(Config.classLabel(r.t.classKey))}${this.overrideBadge(r.tz)}</td>
-        <td class="text-right whitespace-nowrap"><button type="button" class="ga-map-trigger" data-act="studentMap" data-tz="${E(r.tz)}" title="פתיחת מפת שיבוצים" aria-label="פתיחת מפת שיבוצים עבור ${E(r.t.name)}">${MAP_ICON_SVG}<span>${items.length} חריגות</span></button></td>
+        <td class="text-right whitespace-nowrap"><div class="ga-cell">${E(Config.classLabel(r.t.classKey))}${this.overrideBadge(r.tz)}</div></td>
+        <td class="text-right whitespace-nowrap"><div class="ga-cell"><button type="button" class="ga-map-trigger" data-act="studentMap" data-tz="${E(r.tz)}" title="פתיחת מפת שיבוצים" aria-label="פתיחת מפת שיבוצים עבור ${E(r.t.name)}">${MAP_ICON_SVG}<span>${items.length} חריגות</span></button></div></td>
         <td class="text-right ga-findings">${renderFindings(items, r)}</td></tr>`;
     };
     const renderDeferredRow = (items, index) => {
       const r = items[0], expanded = openDeferred.has(r.tz);
       const summary = `<tr class="ga-deferred-summary${index % 2 ? ' ga-striped' : ''}${expanded ? ' is-expanded' : ''}" data-groups-defer-row="${E(r.tz)}">
-        <td class="text-right"><div class="ga-student-cell">
+        <td class="text-right"><div class="ga-cell ga-student-cell">
           <button type="button" class="ga-row-button" data-groups-treated="${E(r.tz)}" aria-pressed="true" title="החזר לראש הרשימה" aria-label="החזר את ${E(r.t.name)} לראש הרשימה">↑</button>
           <button type="button" class="ga-student" data-act="openProfile" data-tz="${E(r.tz)}" title="ת.ז ${E(r.tz)}">${E(r.t.name)}</button>
         </div></td>
-        <td class="text-right whitespace-nowrap">${E(Config.classLabel(r.t.classKey))}${this.overrideBadge(r.tz)}</td>
-        <td class="text-right whitespace-nowrap"><button type="button" class="ga-map-trigger ga-deferred-count" data-act="studentMap" data-tz="${E(r.tz)}" title="פתיחת מפת שיבוצים" aria-label="פתיחת מפת שיבוצים עבור ${E(r.t.name)}">${MAP_ICON_SVG}<span>${items.length} חריגות</span></button></td>
-        <td class="text-right"><button type="button" class="ga-defer-toggle" data-groups-defer-toggle="${E(r.tz)}" aria-expanded="${expanded}">${expanded ? 'הסתר ▴' : 'הצג ▾'}</button></td></tr>`;
+        <td class="text-right whitespace-nowrap"><div class="ga-cell">${E(Config.classLabel(r.t.classKey))}${this.overrideBadge(r.tz)}</div></td>
+        <td class="text-right whitespace-nowrap"><div class="ga-cell"><button type="button" class="ga-map-trigger ga-deferred-count" data-act="studentMap" data-tz="${E(r.tz)}" title="פתיחת מפת שיבוצים" aria-label="פתיחת מפת שיבוצים עבור ${E(r.t.name)}">${MAP_ICON_SVG}<span>${items.length} חריגות</span></button></div></td>
+        <td class="text-right"><div class="ga-cell"><button type="button" class="ga-defer-toggle" data-groups-defer-toggle="${E(r.tz)}" aria-expanded="${expanded}">${expanded ? 'הסתר ▴' : 'הצג ▾'}</button></div></td></tr>`;
       return expanded ? `${summary}<tr class="ga-deferred-details" data-act="studentMap" data-tz="${E(r.tz)}"><td colspan="4" class="text-right ga-findings">${renderFindings(items, r)}</td></tr>` : summary;
     };
     const shownPending = pending;
