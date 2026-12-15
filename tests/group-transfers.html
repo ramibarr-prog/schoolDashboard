@@ -600,9 +600,15 @@ App.init = () => {};
     desktop.querySelector('[data-transfer=copy]').click(); await tick();
     assert(copied.endsWith('?mode=transfer'), 'Teacher link does not route to transfer mode');
     desktop.querySelector('[data-transfer=new]').click(); await tick();
-    assert(desktop.querySelector('.transfer-wizard h2').textContent.startsWith('שלב 1'), 'Desktop did not open the same wizard');
-    assert(desktop.querySelector('.transfer-steps li').textContent === '1. איתור חניך',
-      'Desktop step labels must retain their spacing');
+    assert(desktop.querySelector('.transfer-wizard.transfer-flow'),
+      'Desktop must open the unified mobile-style teacher->group->student wizard');
+    assert(desktop.querySelector('.transfer-wizard [data-pick-group]') ||
+      desktop.querySelector('.transfer-wizard [data-teacher]'),
+      'Desktop wizard must show teacher or group picker instead of legacy student-first steps');
+    assert(!desktop.querySelector('.transfer-steps'),
+      'Legacy 4-step student-first indicator must not appear on desktop');
+    desktop.querySelector('.transfer-wizard [data-transfer=close-wizard]').click(); await tick();
+    assert(!desktop.querySelector('.transfer-wizard'), 'Closing desktop wizard must hide it cleanly');
     passed.push('Unchanged compact desktop grids, execution log, timestamps, legacy pending presentation, cancellation and copied link');
     const portalRef = adapter.db.collection('transferPortal').doc('index');
     const legacyIndex = { ...portal.index, groups: portal.index.groups.map(({ groupNum, ...group }) => group) };

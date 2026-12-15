@@ -2643,85 +2643,88 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 #transferMobile .transfer-brand-copy { min-width: 0; }
 #transferMobile .transfer-brand h1 { margin: 0; font-size: 1.08rem; font-weight: 700; line-height: 1.25; color: var(--forest, #355747); }
 #transferMobile .transfer-brand p { margin: 3px 0 0; font-size: .72rem; line-height: 1.5; white-space: nowrap; color: var(--muted, #4A5B51); }
-#transferMobile button { cursor: pointer; border: 0; font: inherit; }
-#transferMobile button:disabled { opacity: .55; cursor: default; }
-#transferMobile button:focus-visible, #transferMobile input:focus-visible { outline: 3px solid #6da990; outline-offset: 2px; }
-#transferMobile .transfer-stage { opacity: 1; transform: none; transition: opacity 140ms cubic-bezier(0.22, 1, 0.36, 1), transform 140ms cubic-bezier(0.22, 1, 0.36, 1); }
-#transferMobile .transfer-stage.is-leaving { opacity: 0; transform: translateY(6px); transition: opacity 140ms cubic-bezier(0.22, 1, 0.36, 1), transform 140ms cubic-bezier(0.22, 1, 0.36, 1); pointer-events: none; }
-#transferMobile .transfer-stage.is-entering { opacity: 0; transform: translateY(6px); transition: none; }
+:is(#transferMobile, .transfer-flow) button { cursor: pointer; border: 0; font: inherit; }
+:is(#transferMobile, .transfer-flow) button:disabled { opacity: .55; cursor: default; }
+:is(#transferMobile, .transfer-flow) button:focus-visible, :is(#transferMobile, .transfer-flow) input:focus-visible { outline: 3px solid #6da990; outline-offset: 2px; }
+:is(#transferMobile, .transfer-flow) .transfer-stage { opacity: 1; transform: none; transition: opacity 140ms cubic-bezier(0.22, 1, 0.36, 1), transform 140ms cubic-bezier(0.22, 1, 0.36, 1); }
+:is(#transferMobile, .transfer-flow) .transfer-stage.is-leaving { opacity: 0; transform: translateY(6px); transition: opacity 140ms cubic-bezier(0.22, 1, 0.36, 1), transform 140ms cubic-bezier(0.22, 1, 0.36, 1); pointer-events: none; }
+:is(#transferMobile, .transfer-flow) .transfer-stage.is-entering { opacity: 0; transform: translateY(6px); transition: none; }
 @media (prefers-reduced-motion: reduce) {
-  #transferMobile .transfer-stage,
-  #transferMobile .transfer-stage.is-leaving,
-  #transferMobile .transfer-stage.is-entering { transition: none !important; transform: none !important; }
+  :is(#transferMobile, .transfer-flow) .transfer-stage,
+  :is(#transferMobile, .transfer-flow) .transfer-stage.is-leaving,
+  :is(#transferMobile, .transfer-flow) .transfer-stage.is-entering { transition: none !important; transform: none !important; }
 }
-#transferMobile .transfer-heading { margin: .4rem 0 1rem; }
-#transferMobile .transfer-heading h2 { font-size: 1.5rem; font-weight: 700; margin: 0 0 .3rem; color: #355747; }
-#transferMobile .transfer-heading p { color: #6b7872; margin: 0; font-size: .92rem; }
-#transferMobile .transfer-heading-top { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
-#transferMobile .transfer-heading-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .5rem; }
-#transferMobile .transfer-reporter-pill { display: inline-block; border-radius: 100px; padding: .3rem .75rem; font-size: .82rem; background: #eaf0ec; color: #446052; font-weight: 600; }
-#transferMobile .transfer-back, #transferMobile .transfer-quiet { background: transparent; color: #587d6b; padding: .5rem .4rem; font-weight: 600; min-height: 44px; display: inline-flex; align-items: center; }
-#transferMobile .transfer-search-field { display: block; margin-bottom: .9rem; }
-#transferMobile .transfer-search-field input, #transferMobile .transfer-modal-field input { width: 100%; min-height: 48px; padding: .75rem .95rem; border: 0; border-radius: 14px; background: #fff; color: #303e39; font: inherit; font-size: 16px; box-shadow: 0 3px 14px #324b370d; }
-#transferMobile .transfer-modal-field input { background: #f2f5f1; box-shadow: none; }
-#transferMobile .transfer-teacher-list, #transferMobile .transfer-group-list { display: grid; gap: .75rem; }
-#transferMobile .transfer-teacher-card, #transferMobile .transfer-group-card { display: flex; align-items: center; justify-content: space-between; gap: .75rem; width: 100%; min-height: 64px; padding: 1rem 1.15rem; border-radius: 20px; background: #fff; box-shadow: 0 5px 20px #324b3710; text-align: right; color: #303e39; }
-#transferMobile .transfer-group-card { flex-direction: column; align-items: flex-start; min-height: 76px; gap: .35rem; }
-#transferMobile .transfer-teacher-card strong, #transferMobile .transfer-group-card strong { font-size: 1.05rem; font-weight: 700; color: #355747; }
-#transferMobile .transfer-teacher-card span, #transferMobile .transfer-group-card span { color: #6b7872; font-size: .86rem; }
-#transferMobile .transfer-students { display: grid; gap: .65rem; }
-#transferMobile .transfer-student, #transferMobile .transfer-step-card, #transferMobile .transfer-done { background: #fff; border-radius: 18px; padding: .85rem 1rem; box-shadow: 0 5px 20px #324b3710; }
-#transferMobile .transfer-student { display: flex; align-items: center; justify-content: space-between; gap: .75rem; transition: background .15s ease; }
-#transferMobile .transfer-student.is-removing { background: #fdf5f3; }
-#transferMobile .transfer-student.is-removing .transfer-student-copy strong { color: #874b45; text-decoration: line-through; }
-#transferMobile .transfer-student-name { display: flex; align-items: center; gap: .5rem; min-width: 0; }
-#transferMobile .transfer-idx { color: rgba(44, 62, 51, .45); font-size: 12.5px; font-variant-numeric: tabular-nums; min-width: 1.8em; text-align: right; flex-shrink: 0; }
-#transferMobile .transfer-student-copy { display: grid; min-width: 0; gap: .1rem; }
-#transferMobile .transfer-student-copy strong { font-weight: 700; color: #303e39; }
-#transferMobile .transfer-student-copy small, #transferMobile .transfer-pending-info small { color: #6b7872; font-size: .8rem; }
-#transferMobile .transfer-remove-btn, #transferMobile .transfer-undo-btn { min-height: 38px; padding: .4rem .85rem; border-radius: 999px; font-size: .84rem; font-weight: 600; flex-shrink: 0; }
-#transferMobile .transfer-remove-btn { background: #f6ebe8; color: #874b45; }
-#transferMobile .transfer-undo-btn { background: #e8efe9; color: #355747; }
-#transferMobile .transfer-pending-section { margin-top: 1.35rem; }
-#transferMobile .transfer-pending-heading { margin: 0 0 .55rem; font-size: .88rem; font-weight: 700; color: #355747; }
-#transferMobile .transfer-pending-list { display: grid; gap: .65rem; }
-#transferMobile .transfer-pending-card { display: flex; align-items: center; justify-content: space-between; gap: .75rem; background: #eaf4ed; border: 1px solid rgba(53, 87, 71, 0.16); border-right: 4px solid #355747; border-radius: 18px; padding: .85rem 1rem; box-shadow: 0 5px 20px #324b3710; }
-#transferMobile .transfer-pending-main { display: flex; align-items: center; gap: .5rem; min-width: 0; }
-#transferMobile .transfer-add-badge { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: #355747; color: #fff; font-size: .95rem; font-weight: 700; line-height: 1; flex-shrink: 0; }
-#transferMobile .transfer-pending-actions { display: inline-flex; align-items: center; gap: .45rem; flex-shrink: 0; }
-#transferMobile .transfer-status { display: inline-block; border-radius: 100px; padding: .25rem .65rem; font-size: .78rem; line-height: 1.4; }
-#transferMobile .transfer-pending-tag { background: #d8eadc; color: #2b4f3d; font-weight: 600; }
-#transferMobile .transfer-undo-x { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 999px; background: #f2ece7; color: #7a523e; font-size: 1.05rem; line-height: 1; flex-shrink: 0; }
-#transferMobile .transfer-add-wrap { margin-top: .9rem; }
-#transferMobile .transfer-add-btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 52px; padding: .85rem 1rem; border-radius: 16px; background: #eaf3ec; color: #2f5741; border: 1.5px dashed rgba(53, 87, 71, .35); font-weight: 700; text-align: center; }
-#transferMobile .transfer-add-btn:hover, #transferMobile .transfer-add-btn:focus-visible { background: #dfeee3; }
+:is(#transferMobile, .transfer-flow) .transfer-heading { margin: .4rem 0 1rem; }
+:is(#transferMobile, .transfer-flow) .transfer-heading h2 { font-size: 1.5rem; font-weight: 700; margin: 0 0 .3rem; color: #355747; }
+:is(#transferMobile, .transfer-flow) .transfer-heading p { color: #6b7872; margin: 0; font-size: .92rem; }
+:is(#transferMobile, .transfer-flow) .transfer-heading-top { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+:is(#transferMobile, .transfer-flow) .transfer-heading-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .5rem; }
+:is(#transferMobile, .transfer-flow) .transfer-reporter-pill { display: inline-block; border-radius: 100px; padding: .3rem .75rem; font-size: .82rem; background: #eaf0ec; color: #446052; font-weight: 600; }
+:is(#transferMobile, .transfer-flow) .transfer-back, :is(#transferMobile, .transfer-flow) .transfer-quiet { background: transparent; color: #587d6b; padding: .5rem .4rem; font-weight: 600; min-height: 44px; display: inline-flex; align-items: center; }
+:is(#transferMobile, .transfer-flow) .transfer-search-field { display: block; margin-bottom: .9rem; }
+:is(#transferMobile, .transfer-flow) .transfer-search-field input, :is(#transferMobile, .transfer-flow) .transfer-modal-field input { width: 100%; min-height: 48px; padding: .75rem .95rem; border: 0; border-radius: 14px; background: #fff; color: #303e39; font: inherit; font-size: 16px; box-shadow: 0 3px 14px #324b370d; }
+:is(#transferMobile, .transfer-flow) .transfer-modal-field input { background: #f2f5f1; box-shadow: none; }
+:is(#transferMobile, .transfer-flow) .transfer-teacher-list, :is(#transferMobile, .transfer-flow) .transfer-group-list { display: grid; gap: .75rem; }
+:is(#transferMobile, .transfer-flow) .transfer-teacher-card, :is(#transferMobile, .transfer-flow) .transfer-group-card { display: flex; align-items: center; justify-content: space-between; gap: .75rem; width: 100%; min-height: 64px; padding: 1rem 1.15rem; border-radius: 20px; background: #fff; box-shadow: 0 5px 20px #324b3710; text-align: right; color: #303e39; }
+:is(#transferMobile, .transfer-flow) .transfer-group-card { flex-direction: column; align-items: flex-start; min-height: 76px; gap: .35rem; }
+:is(#transferMobile, .transfer-flow) .transfer-teacher-card strong, :is(#transferMobile, .transfer-flow) .transfer-group-card strong { font-size: 1.05rem; font-weight: 700; color: #355747; }
+:is(#transferMobile, .transfer-flow) .transfer-teacher-card span, :is(#transferMobile, .transfer-flow) .transfer-group-card span { color: #6b7872; font-size: .86rem; }
+:is(#transferMobile, .transfer-flow) .transfer-students { display: grid; gap: .65rem; }
+:is(#transferMobile, .transfer-flow) .transfer-student, :is(#transferMobile, .transfer-flow) .transfer-step-card, :is(#transferMobile, .transfer-flow) .transfer-done { background: #fff; border-radius: 18px; padding: .85rem 1rem; box-shadow: 0 5px 20px #324b3710; }
+:is(#transferMobile, .transfer-flow) .transfer-student { display: flex; align-items: center; justify-content: space-between; gap: .75rem; transition: background .15s ease; }
+:is(#transferMobile, .transfer-flow) .transfer-student.is-removing { background: #fdf5f3; }
+:is(#transferMobile, .transfer-flow) .transfer-student.is-removing .transfer-student-copy strong { color: #874b45; text-decoration: line-through; }
+:is(#transferMobile, .transfer-flow) .transfer-student-name { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+:is(#transferMobile, .transfer-flow) .transfer-idx { color: rgba(44, 62, 51, .45); font-size: 12.5px; font-variant-numeric: tabular-nums; min-width: 1.8em; text-align: right; flex-shrink: 0; }
+:is(#transferMobile, .transfer-flow) .transfer-student-copy { display: grid; min-width: 0; gap: .1rem; }
+:is(#transferMobile, .transfer-flow) .transfer-student-copy strong { font-weight: 700; color: #303e39; }
+:is(#transferMobile, .transfer-flow) .transfer-student-copy small, :is(#transferMobile, .transfer-flow) .transfer-pending-info small { color: #6b7872; font-size: .8rem; }
+:is(#transferMobile, .transfer-flow) .transfer-remove-btn, :is(#transferMobile, .transfer-flow) .transfer-undo-btn { min-height: 38px; padding: .4rem .85rem; border-radius: 999px; font-size: .84rem; font-weight: 600; flex-shrink: 0; }
+:is(#transferMobile, .transfer-flow) .transfer-remove-btn { background: #f6ebe8; color: #874b45; }
+:is(#transferMobile, .transfer-flow) .transfer-undo-btn { background: #e8efe9; color: #355747; }
+:is(#transferMobile, .transfer-flow) .transfer-pending-section { margin-top: 1.35rem; }
+:is(#transferMobile, .transfer-flow) .transfer-pending-heading { margin: 0 0 .55rem; font-size: .88rem; font-weight: 700; color: #355747; }
+:is(#transferMobile, .transfer-flow) .transfer-pending-list { display: grid; gap: .65rem; }
+:is(#transferMobile, .transfer-flow) .transfer-pending-card { display: flex; align-items: center; justify-content: space-between; gap: .75rem; background: #eaf4ed; border: 1px solid rgba(53, 87, 71, 0.16); border-right: 4px solid #355747; border-radius: 18px; padding: .85rem 1rem; box-shadow: 0 5px 20px #324b3710; }
+:is(#transferMobile, .transfer-flow) .transfer-pending-main { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+:is(#transferMobile, .transfer-flow) .transfer-add-badge { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: #355747; color: #fff; font-size: .95rem; font-weight: 700; line-height: 1; flex-shrink: 0; }
+:is(#transferMobile, .transfer-flow) .transfer-pending-actions { display: inline-flex; align-items: center; gap: .45rem; flex-shrink: 0; }
+:is(#transferMobile, .transfer-flow) .transfer-status { display: inline-block; border-radius: 100px; padding: .25rem .65rem; font-size: .78rem; line-height: 1.4; }
+:is(#transferMobile, .transfer-flow) .transfer-pending-tag { background: #d8eadc; color: #2b4f3d; font-weight: 600; }
+:is(#transferMobile, .transfer-flow) .transfer-undo-x { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 999px; background: #f2ece7; color: #7a523e; font-size: 1.05rem; line-height: 1; flex-shrink: 0; }
+:is(#transferMobile, .transfer-flow) .transfer-add-wrap { margin-top: .9rem; }
+:is(#transferMobile, .transfer-flow) .transfer-add-btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 52px; padding: .85rem 1rem; border-radius: 16px; background: #eaf3ec; color: #2f5741; border: 1.5px dashed rgba(53, 87, 71, .35); font-weight: 700; text-align: center; }
+:is(#transferMobile, .transfer-flow) .transfer-add-btn:hover, :is(#transferMobile, .transfer-flow) .transfer-add-btn:focus-visible { background: #dfeee3; }
 #transferMobile .transfer-bar { position: fixed; z-index: 20; bottom: 0; right: 0; left: 0; padding: .9rem max(18px, calc((100vw - 700px) / 2)); padding-bottom: max(.9rem, env(safe-area-inset-bottom)); background: #fffcf8; box-shadow: 0 -5px 25px #324b3718; }
-#transferMobile .transfer-primary { padding: .85rem 1rem; border-radius: 14px; background: #355747; color: #fff; font-weight: 700; min-height: 48px; }
-#transferMobile .transfer-primary:disabled { background: #e6e7e1; color: #747b73; opacity: .75; }
-#transferMobile .transfer-secondary { padding: .85rem 1rem; border-radius: 14px; background: #eef2ee; color: #355747; font-weight: 600; min-height: 44px; width: 100%; }
-#transferMobile .transfer-send-full { width: 100%; display: block; }
-#transferMobile .transfer-sheet-backdrop { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; background: rgba(24, 38, 30, .42); padding: 16px; }
-#transferMobile .transfer-modal { width: 100%; max-width: 460px; max-height: 86vh; background: #fffcf8; border-radius: 22px; padding: 1.25rem; box-shadow: 0 16px 40px rgba(24, 38, 30, .24); display: grid; gap: .75rem; }
-#transferMobile .transfer-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
-#transferMobile .transfer-sheet-kicker { display: block; font-size: .78rem; color: #6b7872; }
-#transferMobile .transfer-sheet-head h3 { margin: .1rem 0 0; font-size: 1.15rem; font-weight: 700; color: #355747; }
-#transferMobile .transfer-sheet-close { width: 36px; height: 36px; border-radius: 999px; background: #eef2ee; color: #355747; font-size: 1.25rem; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
-#transferMobile .transfer-modal-field { display: grid; gap: .4rem; font-size: .92rem; font-weight: 600; color: #355747; }
-#transferMobile .transfer-cross { display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: .85rem; color: #5f7068; }
-#transferMobile .transfer-cross input { width: 20px; height: 20px; accent-color: #355747; }
-#transferMobile .transfer-suggest-list { display: grid; gap: .35rem; max-height: 240px; overflow-y: auto; padding: .2rem 0; }
-#transferMobile .transfer-suggest-item { display: flex; align-items: center; justify-content: space-between; gap: .6rem; width: 100%; min-height: 46px; padding: .65rem .85rem; border-radius: 12px; background: #fff; color: #303e39; text-align: right; box-shadow: 0 2px 8px rgba(50, 75, 55, .07); }
-#transferMobile .transfer-suggest-item:hover, #transferMobile .transfer-suggest-item:focus-visible { background: #e8f2eb; }
-#transferMobile .transfer-suggest-item span { color: #6b7872; font-size: .82rem; flex-shrink: 0; }
-#transferMobile .transfer-sheet-empty, #transferMobile .transfer-empty-msg { color: #6b7872; font-size: .9rem; margin: .5rem 0; }
-#transferMobile .transfer-done { display: grid; justify-items: center; text-align: center; gap: .65rem; margin: 1rem 0; padding: 2rem 1.25rem; border-radius: 20px; }
-#transferMobile .transfer-done-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: #ebf2ec; color: #355747; font-size: 1.4rem; font-weight: 700; }
-#transferMobile .transfer-done h2 { margin: .2rem 0 0; font-size: 1.4rem; font-weight: 700; color: #355747; }
-#transferMobile .transfer-done-group { margin: 0; font-weight: 600; color: #303e39; }
-#transferMobile .transfer-done-counts { margin: 0 0 .4rem; color: #6b7872; font-size: .92rem; }
-#transferMobile .transfer-done-btn { width: 100%; }
-#transferMobile [role=alert]:empty { display: none; }
-#transferMobile [role=alert]:not(:empty) { margin: 8px 0; padding: 10px 12px; border-radius: 14px; font-size: .85rem; line-height: 1.5; background: #F9E9E4; color: #A12B27; }
+.transfer-flow .transfer-bar { margin-top: 1.1rem; }
+.transfer-flow .transfer-wizard-topbar { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .35rem; }
+.transfer-flow .transfer-wizard-kicker { font-size: .82rem; font-weight: 600; color: #6b7872; }
+:is(#transferMobile, .transfer-flow) .transfer-primary { padding: .85rem 1rem; border-radius: 14px; background: #355747; color: #fff; font-weight: 700; min-height: 48px; }
+:is(#transferMobile, .transfer-flow) .transfer-primary:disabled { background: #e6e7e1; color: #747b73; opacity: .75; }
+:is(#transferMobile, .transfer-flow) .transfer-secondary { padding: .85rem 1rem; border-radius: 14px; background: #eef2ee; color: #355747; font-weight: 600; min-height: 44px; width: 100%; }
+:is(#transferMobile, .transfer-flow) .transfer-send-full { width: 100%; display: block; }
+:is(#transferMobile, .transfer-flow) .transfer-sheet-backdrop { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; background: rgba(24, 38, 30, .42); padding: 16px; }
+:is(#transferMobile, .transfer-flow) .transfer-modal { width: 100%; max-width: 460px; max-height: 86vh; background: #fffcf8; border-radius: 22px; padding: 1.25rem; box-shadow: 0 16px 40px rgba(24, 38, 30, .24); display: grid; gap: .75rem; }
+:is(#transferMobile, .transfer-flow) .transfer-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+:is(#transferMobile, .transfer-flow) .transfer-sheet-kicker { display: block; font-size: .78rem; color: #6b7872; }
+:is(#transferMobile, .transfer-flow) .transfer-sheet-head h3 { margin: .1rem 0 0; font-size: 1.15rem; font-weight: 700; color: #355747; }
+:is(#transferMobile, .transfer-flow) .transfer-sheet-close { width: 36px; height: 36px; border-radius: 999px; background: #eef2ee; color: #355747; font-size: 1.25rem; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
+:is(#transferMobile, .transfer-flow) .transfer-modal-field { display: grid; gap: .4rem; font-size: .92rem; font-weight: 600; color: #355747; }
+:is(#transferMobile, .transfer-flow) .transfer-cross { display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: .85rem; color: #5f7068; }
+:is(#transferMobile, .transfer-flow) .transfer-cross input { width: 20px; height: 20px; accent-color: #355747; }
+:is(#transferMobile, .transfer-flow) .transfer-suggest-list { display: grid; gap: .35rem; max-height: 240px; overflow-y: auto; padding: .2rem 0; }
+:is(#transferMobile, .transfer-flow) .transfer-suggest-item { display: flex; align-items: center; justify-content: space-between; gap: .6rem; width: 100%; min-height: 46px; padding: .65rem .85rem; border-radius: 12px; background: #fff; color: #303e39; text-align: right; box-shadow: 0 2px 8px rgba(50, 75, 55, .07); }
+:is(#transferMobile, .transfer-flow) .transfer-suggest-item:hover, :is(#transferMobile, .transfer-flow) .transfer-suggest-item:focus-visible { background: #e8f2eb; }
+:is(#transferMobile, .transfer-flow) .transfer-suggest-item span { color: #6b7872; font-size: .82rem; flex-shrink: 0; }
+:is(#transferMobile, .transfer-flow) .transfer-sheet-empty, :is(#transferMobile, .transfer-flow) .transfer-empty-msg { color: #6b7872; font-size: .9rem; margin: .5rem 0; }
+:is(#transferMobile, .transfer-flow) .transfer-done { display: grid; justify-items: center; text-align: center; gap: .65rem; margin: 1rem 0; padding: 2rem 1.25rem; border-radius: 20px; }
+:is(#transferMobile, .transfer-flow) .transfer-done-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: #ebf2ec; color: #355747; font-size: 1.4rem; font-weight: 700; }
+:is(#transferMobile, .transfer-flow) .transfer-done h2 { margin: .2rem 0 0; font-size: 1.4rem; font-weight: 700; color: #355747; }
+:is(#transferMobile, .transfer-flow) .transfer-done-group { margin: 0; font-weight: 600; color: #303e39; }
+:is(#transferMobile, .transfer-flow) .transfer-done-counts { margin: 0 0 .4rem; color: #6b7872; font-size: .92rem; }
+:is(#transferMobile, .transfer-flow) .transfer-done-btn { width: 100%; }
+:is(#transferMobile, .transfer-flow) [role=alert]:empty { display: none; }
+:is(#transferMobile, .transfer-flow) [role=alert]:not(:empty) { margin: 8px 0; padding: 10px 12px; border-radius: 14px; font-size: .85rem; line-height: 1.5; background: #F9E9E4; color: #A12B27; }
 .transfer-route { display: grid; gap: 6px; width: 100%; min-height: 96px; padding: 18px 20px; border: 0; border-radius: 20px; text-align: start; color: #355747; box-shadow: 0 5px 18px #3557470c; cursor: pointer; }
 .transfer-route strong { font-size: 1.05rem; font-weight: 700; }
 .transfer-route span { font-size: .85rem; line-height: 1.6; }

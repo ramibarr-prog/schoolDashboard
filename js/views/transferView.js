@@ -3,23 +3,14 @@ const TransferView = (() => {
   const TEACHER_KEY = 'sd.transfer.teacherName';
   const state = {
     index: null, requests: [], requestsReady: false, requestsError: '',
-    step: 1, student: null, from: new Set(), to: new Set(), drafts: [],
-    query: '', allGrades: false, teacher: '', editingName: false,
-    busy: false, error: '', message: '', wizard: false, route: '', targetPhase: false,
+    step: 1, teacher: '', busy: false, error: '', message: '', wizard: false,
     done: false, transitioning: false, choosingTeacher: false,
     teacherQuery: '', groupKey: '', removals: new Set(), additions: [],
     addOpen: false, addQuery: '', addAllGrades: false, lastSummary: null,
     digestExpanded: false, digestSaved: false, digestBusy: false
   };
   let root, mobile = false, unsubscribes = [], generation = 0, portalRefreshStarted = false, leaveTimer = null, digestSavedTimer = null;
-  const routes = {
-    swap: { label: 'החלפת קבוצה', description: 'יציאה מקבוצה קיימת וכניסה לקבוצה חלופית' },
-    add: { label: 'הוספה לקבוצה', description: 'שיבוץ לקבוצה חדשה, ללא יציאה מקבוצה קיימת' },
-    remove: { label: 'הסרה מקבוצה', description: 'פרישה מקבוצה קיימת, ללא כניסה לקבוצה אחרת' }
-  };
   const button = (action, label, primary = false, disabled = false) => `<button type="button" data-transfer="${action}" class="btn ${primary ? 'btn-primary' : 'btn-ghost'}"${state.busy || disabled ? ' disabled' : ''}>${label}</button>`;
-  const selectingSource = () => state.route === 'remove' || (state.route === 'swap' && !state.targetPhase);
-  const currentSelection = () => selectingSource() ? state.from : state.to;
   const groupMap = () => new Map((state.index?.groups || []).map(g => [g.key, g]));
   const studentMap = () => new Map((state.index?.students || []).map(s => [s.sid, s]));
   const open = request => ['pending', 'partial'].includes(request.status);
@@ -59,13 +50,7 @@ const TransferView = (() => {
     render();
   }
 
-  function resetStudent() {
-    state.step = 1; state.student = null; state.from = new Set(); state.to = new Set();
-    state.query = ''; state.allGrades = false;
-    state.route = ''; state.targetPhase = false; state.done = false;
-  }
-
-  function resetMobileGroup() {
+  function resetGroupSelection() {
     state.groupKey = '';
     state.removals = new Set();
     state.additions = [];
@@ -74,91 +59,8 @@ const TransferView = (() => {
     state.addAllGrades = false;
   }
 
-  function candidates() {
-    const query = Util.norm(state.query).toLocaleLowerCase();
-    if (state.step === 1) return (state.index?.students || []).filter(s =>
-      !query || Util.norm(s.name).toLocaleLowerCase().includes(query));
-    const subjects = new Set([...state.from].map(key => GroupTransfers.subjectKey(groupMap().get(key)?.subject)));
-    return (state.index?.groups || []).filter(g =>
-      !state.student.groupKeys.includes(g.key) &&
-      (state.allGrades || g.grade === state.student.grade) &&
-      (!query || Util.norm(`${g.subject} ${g.name} ${g.teacher} ${g.displayLabel}`).toLocaleLowerCase().includes(query)))
-      .sort((a, b) => Number(subjects.has(GroupTransfers.subjectKey(b.subject))) - Number(subjects.has(GroupTransfers.subjectKey(a.subject))) ||
-        a.displayLabel.localeCompare(b.displayLabel, 'he'));
-  }
-
-  function choices() {
-    if (state.step === 2) return Object.entries(routes).map(([key, route]) =>
-      `<button type="button" class="transfer-route transfer-route-${key}" data-route="${key}"${state.busy ? ' disabled' : ''}><strong>${route.label}</strong><span>${route.description}</span></button>`).join('');
-    if (state.step === 1) return candidates().map(s => {
-      const pending = !mobile && state.requests.some(r => r.sid === s.sid && open(r));
-      return `<button type="button" class="transfer-choice" data-student="${E(s.sid)}"><strong>${E(s.name)}</strong><span>${E(s.homeroomLabel)}</span>${pending ? '<small class="transfer-tag">כבר קיימת בקשה פתוחה</small>' : ''}</button>`;
-    }).join('') || '<p>לא נמצאו חניכים.</p>';
-    const groups = selectingSource() ? state.student.groupKeys.map(key => groupMap().get(key)).filter(Boolean) : candidates();
-    if (!groups.length) {
-      if (!state.index.groups.length) return '<p>עדיין אין קבוצות לימוד במערכת. יש לבקש מההנהלה לייבא קבוצות מהמשו״ב.</p>';
-      if (selectingSource()) return '<p>אין לחניך/ה קבוצות לימוד רשומות להסרה.</p>';
-      if (state.index.groups.every(g => state.student.groupKeys.includes(g.key)))
-        return '<p>החניך/ה כבר רשום/ה לכל קבוצות הלימוד הזמינות.</p>';
-      return `<p>לא נמצאו קבוצות התואמות לחיפוש ולסינון. ניקוי החיפוש יציג קבוצות יעד מכל השכבות.</p>${button('clear-search', 'ניקוי חיפוש')}`;
-    }
-    const selected = currentSelection();
-    return groups.map(g => {
-      const title = GroupTransfers.formatGroupHumanLabel(g, { includeTeacher: false });
-      const detail = [g.teacher, g.grade ? `שכבת ${Util.gl(g.grade)}` : ''].filter(Boolean).join(' · ');
-      const copy = mobile ? `<span class="transfer-group-copy"><strong>${E(title)}</strong><small>${E(detail)}</small></span>` :
-        `<span>${E(GroupTransfers.buildGroupDisplayLabel(g))}</span>`;
-      return `<label class="transfer-choice${selected.has(g.key) ? ' selected' : ''}"><input type="checkbox" data-group="${E(g.key)}"${selected.has(g.key) ? ' checked' : ''}${state.busy ? ' disabled' : ''}>${copy}</label>`;
-    }).join('');
-  }
-
-  function summary() {
-    const groups = groupMap();
-    const label = key => groups.has(key) ? GroupTransfers.buildGroupDisplayLabel(groups.get(key)) : key;
-    return state.drafts.map((draft, i) => `<article class="transfer-summary"><h3>${E(draft.student.name)} · ${E(draft.student.homeroomLabel)}</h3>
-      <span class="transfer-route-tag transfer-route-${draft.route}">${routes[draft.route].label}</span>
-      ${draft.from.map(key => `<p class="transfer-summary-row transfer-summary-from"><span class="transfer-dir-badge transfer-dir-from">יוצא מ־</span><span>${E(label(key))}</span></p>`).join('')}
-      ${draft.to.map(key => `<p class="transfer-summary-row transfer-summary-to"><span class="transfer-dir-badge transfer-dir-to">נכנס ל־</span><span>${E(label(key))}</span></p>`).join('')}
-      <button type="button" class="btn btn-ghost" data-edit-draft="${i}"${state.busy ? ' disabled' : ''}>עריכת בחירה</button></article>`).join('');
-  }
-
-  function desktopWizard(extraStageClass = '') {
-    const nameForm = !state.teacher || state.editingName;
-    const ready = !nameForm && Boolean(state.index);
-    const names = ['איתור חניך', 'בחירת סוג העדכון', 'בחירת קבוצות', 'סיכום ושליחה'];
-    const heading = `<header><h1>מעברי קבוצות לימוד</h1><p>${E(state.teacher)}</p>${state.teacher ? button('edit-name', 'עריכת שם המורה') : ''}</header>`;
-    const stageClass = extraStageClass ? `transfer-stage ${extraStageClass}` : 'transfer-stage';
-    const stepsHtml = ready ? `<ol class="transfer-steps" aria-label="שלבי הדיווח">${names.map((name, i) => {
-      const complete = state.done || i < state.step - 1;
-      const current = !state.done && state.step === i + 1;
-      return `<li${complete ? ' class="is-complete"' : ''}${current ? ' aria-current="step"' : ''}>${i + 1}. ${name}</li>`;
-    }).join('')}</ol>` : '';
-    const stageBody = nameForm
-      ? `<form data-teacher-form><label>שם מלא של המורה<input name="teacher" autocomplete="name" value="${E(state.teacher)}" required></label>${button('save-name', 'שמירת שם', true)}</form>`
-      : !state.index
-        ? `<p>טוען את רשימת החניכים והקבוצות...</p>${button('retry', 'נסה שוב')}`
-        : state.done
-          ? `<section class="transfer-done"><div class="transfer-done-icon" aria-hidden="true">✓</div><h2>הבקשה נשלחה למזכירה</h2><p>הדיווח נקלט ויועבר לטיפול המזכירה.</p>${button('another', 'דיווח נוסף', true)}</section>`
-          : `<h2>שלב ${state.step} — ${names[state.step - 1]}</h2>
-            ${state.student && state.step !== 4 ? `<p>${E(state.student.name)} · ${E(state.student.homeroomLabel)}</p>` : ''}
-            ${state.step === 1 && state.drafts.length ? button('same-student', `עדכון נוסף עבור ${E(state.drafts[state.drafts.length - 1].student.name)}`) : ''}
-            ${state.step === 3 ? `<h3 class="transfer-selection-title"><span class="transfer-route-tag transfer-route-${state.route}">${routes[state.route].label}</span> ${selectingSource() ? 'בחירת קבוצות להוצאה' : 'בחירת קבוצות יעד להוספה'}</h3>` : ''}
-            ${state.step === 1 || (state.step === 3 && !selectingSource()) ? `<label>${state.step === 1 ? 'חיפוש לפי שם חניך' : 'חיפוש מקצוע, מורה או קבוצה'}<input type="search" data-transfer-search value="${E(state.query)}" autocomplete="off"></label>` : ''}
-            ${state.step === 3 && !selectingSource() ? `<label class="transfer-cross"><input type="checkbox" data-all-grades${state.allGrades ? ' checked' : ''}>הצג גם משכבות אחרות</label>${state.route === 'swap' ? '<p>קבוצות מאותו מקצוע מופיעות ראשונות.</p>' : ''}` : ''}
-            ${state.step < 4 ? `<div class="transfer-choices">${choices()}</div>` : summary()}`;
-    const actionsHtml = ready && !state.done ? [
-      state.step > 1 ? button('back', 'חזרה') : '',
-      state.step === 3 ? button('next', state.route === 'swap' && !state.targetPhase ? 'המשך לבחירת קבוצת יעד' : 'המשך לסיכום', true, !currentSelection().size) : '',
-      state.step === 4 ? button('another', '+ הוסף עדכון נוסף') + button('send', state.busy ? 'שומר...' : 'שמור דיווח', true) : ''
-    ].join('') : '';
-    return `<div class="transfer-wizard" dir="rtl">
-      ${heading}
-      <p class="transfer-error" role="alert">${E(state.error)}</p><p role="status">${E(state.message)}</p>
-      ${stepsHtml}
-      <div class="${stageClass}">${stageBody}</div>
-      ${ready && !state.done ? `<div class="transfer-actions">${actionsHtml}</div>` : ''}
-      ${button('close-wizard', 'סגירת האשף')}
-    </div>`;
+  function initialWizardStep() {
+    return state.teacher && catalogTeachers().includes(state.teacher) ? 2 : 1;
   }
 
   function teacherListHtml() {
@@ -225,7 +127,7 @@ const TransferView = (() => {
       if (added) parts.push(added === 1 ? 'נוסף חניך אחד' : `נוספו ${added} חניכים`);
       return `<section class="transfer-done">
         <div class="transfer-done-icon" aria-hidden="true">✓</div>
-        <h2>העדכון נשלח למזכירה</h2>
+        <h2>${mobile ? 'העדכון נשלח למזכירה' : 'הדיווח נשמר'}</h2>
         ${groupLabel ? `<p class="transfer-done-group">${E(groupLabel)}</p>` : ''}
         <p class="transfer-done-counts">${E(parts.join(' · ') || 'הבקשות נקלטו')}</p>
         <button type="button" class="transfer-primary transfer-done-btn" data-transfer="another-group"${state.busy ? ' disabled' : ''}>עדכון לקבוצה נוספת</button>
@@ -299,12 +201,14 @@ const TransferView = (() => {
   function mobileBarHtml(group) {
     if (!state.index || state.step !== 3 || state.done || !group) return '';
     const count = state.removals.size + state.additions.length;
+    const actionWord = mobile ? 'שלח עדכון' : 'שמור דיווח';
+    const busyWord = mobile ? 'שולח...' : 'שומר...';
     const label = !count
-      ? 'בחרו שינויים לשליחה'
+      ? (mobile ? 'בחרו שינויים לשליחה' : 'בחרו שינויים לשמירה')
       : count === 1
-        ? 'שלח עדכון (שינוי 1)'
-        : `שלח עדכון (${count} שינויים)`;
-    return `<div class="transfer-bar"><button type="button" class="transfer-primary transfer-send-full" data-transfer="send-group"${state.busy || !count ? ' disabled' : ''}>${state.busy ? 'שולח...' : label}</button></div>`;
+        ? `${actionWord} (שינוי 1)`
+        : `${actionWord} (${count} שינויים)`;
+    return `<div class="transfer-bar"><button type="button" class="transfer-primary transfer-send-full" data-transfer="send-group"${state.busy || !count ? ' disabled' : ''}>${state.busy ? busyWord : label}</button></div>`;
   }
 
   function mobileAddModalHtml(group) {
@@ -336,6 +240,21 @@ const TransferView = (() => {
       <p class="transfer-error" role="alert">${E(state.error)}</p>
       <div class="${stageClass}">${mobileStageBody(group)}</div>
     </div>${mobileBarHtml(group)}${mobileAddModalHtml(group)}`;
+  }
+
+  function desktopWizard(extraStageClass = '') {
+    const group = state.step === 3 && !state.done ? groupMap().get(state.groupKey) : null;
+    const stageClass = extraStageClass ? `transfer-stage ${extraStageClass}` : 'transfer-stage';
+    return `<div class="transfer-wizard transfer-flow" dir="rtl">
+      <div class="transfer-wizard-topbar">
+        <span class="transfer-wizard-kicker">דיווח מעברי קבוצות</span>
+        <button type="button" class="transfer-quiet" data-transfer="close-wizard"${state.busy ? ' disabled' : ''}>סגירת האשף</button>
+      </div>
+      <p class="transfer-error" role="alert">${E(state.error)}</p>
+      <div class="${stageClass}">${mobileStageBody(group)}</div>
+      ${mobileBarHtml(group)}
+      ${mobileAddModalHtml(group)}
+    </div>`;
   }
 
   function timestamp(value) {
@@ -506,11 +425,6 @@ const TransferView = (() => {
     }, 140);
   }
 
-  function refreshChoices() {
-    const target = root?.querySelector('.transfer-choices');
-    if (target) target.innerHTML = choices();
-  }
-
   function refreshTeacherList() {
     const target = root?.querySelector('.transfer-teacher-list');
     if (target) target.innerHTML = teacherListHtml();
@@ -551,11 +465,10 @@ const TransferView = (() => {
       if (current !== generation) return;
       state.index = doc.exists ? doc.data() : null;
       state.error = doc.exists || (!mobile && cloud.isAdmin()) ? '' : 'רשימת החניכים והקבוצות טרם נוצרה. יש לבקש מההנהלה לייבא נתונים.';
-      if (mobile && state.index && !state.choosingTeacher && !state.groupKey && !state.done) {
-        if (state.teacher && catalogTeachers().includes(state.teacher)) state.step = 2;
-        else state.step = 1;
+      if (state.index && !state.choosingTeacher && !state.groupKey && !state.done && (mobile || state.wizard)) {
+        state.step = initialWizardStep();
       }
-      if (mobile && document.activeElement &&
+      if (document.activeElement &&
           (document.activeElement.hasAttribute('data-transfer-teacher-search') ||
            document.activeElement.hasAttribute('data-transfer-add-search'))) {
         return;
@@ -579,26 +492,6 @@ const TransferView = (() => {
     }));
   }
 
-  function advance() {
-    if (state.step === 3) {
-      if (!currentSelection().size) throw new Error('יש לבחור לפחות קבוצה אחת כדי להמשיך');
-      if (state.route === 'swap' && !state.targetPhase) {
-        transitionTo(() => { state.error = ''; state.query = ''; state.targetPhase = true; });
-        return;
-      }
-      GroupTransfers.normalize(state.student, [...state.from], [...state.to], state.index.groups,
-        state.teacher, CloudSync._firebase?.auth.currentUser?.uid);
-      transitionTo(() => {
-        state.error = ''; state.query = '';
-        state.drafts.push({ student: state.student, from: [...state.from], to: [...state.to], route: state.route });
-        state.step = 4;
-      });
-      return;
-    }
-    state.error = ''; state.query = '';
-    render();
-  }
-
   async function action(name) {
     if (state.busy || state.transitioning) return;
     state.error = ''; state.message = '';
@@ -606,11 +499,11 @@ const TransferView = (() => {
       return transitionTo(() => {
         state.choosingTeacher = true;
         state.teacherQuery = '';
-        resetMobileGroup();
+        resetGroupSelection();
         state.step = 1;
       });
     } else if (name === 'back-groups') {
-      return transitionTo(() => { resetMobileGroup(); state.step = 2; });
+      return transitionTo(() => { resetGroupSelection(); state.step = 2; });
     } else if (name === 'open-add') {
       state.addOpen = true; state.addQuery = ''; state.addAllGrades = false;
       render();
@@ -619,7 +512,7 @@ const TransferView = (() => {
     } else if (name === 'close-add') {
       state.addOpen = false; state.addQuery = '';
     } else if (name === 'another-group') {
-      return transitionTo(() => { state.done = false; resetMobileGroup(); state.step = 2; });
+      return transitionTo(() => { state.done = false; resetGroupSelection(); state.step = 2; });
     } else if (name === 'send-group') {
       if (!state.removals.size && !state.additions.length) throw new Error('יש לבחור לפחות שינוי אחד לשליחה');
       state.busy = true; render();
@@ -651,37 +544,25 @@ const TransferView = (() => {
       } finally { state.busy = false; }
       return transitionTo(() => {
         state.lastSummary = summaryInfo;
-        resetMobileGroup();
+        resetGroupSelection();
         state.done = true;
       });
     } else if (name === 'toggle-digest') {
       state.digestExpanded = !state.digestExpanded;
       renderDigestBar();
       return;
-    } else if (name === 'save-name') {
-      const value = root.querySelector('[name="teacher"]').value.trim();
-      if (value.split(/\s+/).length < 2) throw new Error('יש להזין שם מלא (פרטי ומשפחה)');
-      localStorage.setItem(TEACHER_KEY, value);
-      return transitionTo(() => { state.teacher = value; state.editingName = false; });
-    } else if (name === 'edit-name') return transitionTo(() => { state.editingName = true; });
-    else if (name === 'clear-search') { state.query = ''; state.allGrades = true; }
-    else if (name === 'next') return advance();
-    else if (name === 'back') {
-      return transitionTo(() => {
-        if (state.step === 4) { state.drafts.pop(); state.step = 3; }
-        else if (state.step === 3 && state.route === 'swap' && state.targetPhase) state.targetPhase = false;
-        else state.step--;
-        state.query = '';
-      });
-    } else if (name === 'another') return transitionTo(() => { resetStudent(); });
-    else if (name === 'same-student') {
-      const previous = state.drafts[state.drafts.length - 1].student;
-      const student = state.index.students.find(s => s.sid === previous.sid);
-      if (!student) throw new Error('חניך הוסר מהמצבת. יש לדווח מחדש');
-      return transitionTo(() => { resetStudent(); state.student = student; state.step = 2; });
-    } else if (name === 'new') { state.wizard = true; resetStudent(); }
-    else if (name === 'close-wizard') state.wizard = false;
-    else if (name === 'retry') {
+    } else if (name === 'new') {
+      state.wizard = true;
+      state.done = false;
+      state.choosingTeacher = false;
+      state.teacherQuery = '';
+      resetGroupSelection();
+      state.step = initialWizardStep();
+    } else if (name === 'close-wizard') {
+      state.wizard = false;
+      state.done = false;
+      resetGroupSelection();
+    } else if (name === 'retry') {
       await CloudSync.signInTransfer();
       return subscribe();
     } else if (name === 'copy') {
@@ -696,23 +577,6 @@ const TransferView = (() => {
         url: url.href
       });
       return;
-    } else if (name === 'send') {
-      state.busy = true; render();
-      try {
-        const doc = await CloudSync._firebase.db.collection('transferPortal').doc('index').get({ source: 'server' });
-        if (!doc.exists) throw new Error('רשימת החניכים והקבוצות אינה זמינה');
-        const index = doc.data(), uid = CloudSync._firebase.auth.currentUser?.uid;
-        const items = state.drafts.flatMap(draft => {
-          const student = index.students.find(s => s.sid === draft.student.sid);
-          if (!student) throw new Error('חניך הוסר מהמצבת. יש לדווח מחדש');
-          return GroupTransfers.normalize(student, draft.from, draft.to, index.groups, state.teacher, uid);
-        });
-        await CloudSync.submitTransfers(items);
-      } finally { state.busy = false; }
-      return transitionTo(() => {
-        state.drafts = []; resetStudent();
-        state.done = true; state.message = '';
-      });
     }
     render();
   }
@@ -734,7 +598,7 @@ const TransferView = (() => {
           state.teacher = name;
           state.teacherQuery = '';
           state.choosingTeacher = false;
-          resetMobileGroup();
+          resetGroupSelection();
           state.step = 2;
         });
         return;
@@ -743,7 +607,7 @@ const TransferView = (() => {
       if (pickedGroup) {
         const key = pickedGroup.dataset.pickGroup;
         transitionTo(() => {
-          resetMobileGroup();
+          resetGroupSelection();
           state.groupKey = key;
           state.step = 3;
         });
@@ -774,36 +638,6 @@ const TransferView = (() => {
         return;
       }
 
-      const edit = event.target.closest('[data-edit-draft]');
-      if (edit) {
-        const index = Number(edit.dataset.editDraft), draft = state.drafts[index];
-        const student = state.index.students.find(s => s.sid === draft.student.sid);
-        if (!student) { fail(new Error('חניך הוסר מהמצבת. יש לדווח מחדש')); return; }
-        transitionTo(() => {
-          state.drafts.splice(index, 1);
-          state.student = student;
-          state.from = new Set(draft.from); state.to = new Set(draft.to); state.step = 3; state.query = '';
-          state.route = draft.route; state.targetPhase = false;
-          state.error = '';
-        });
-        return;
-      }
-      const selected = event.target.closest('[data-student]');
-      if (selected) {
-        const student = state.index.students.find(s => s.sid === selected.dataset.student);
-        if (!student) return;
-        transitionTo(() => { resetStudent(); state.student = student; state.step = 2; });
-        return;
-      }
-      const route = event.target.closest('[data-route]');
-      if (route) {
-        transitionTo(() => {
-          state.route = route.dataset.route; state.targetPhase = false;
-          state.from.clear(); state.to.clear(); state.query = ''; state.allGrades = false;
-          state.step = 3;
-        });
-        return;
-      }
       const target = event.target.closest('[data-transfer]');
       if (target) {
         if (target.dataset.transfer === 'close-add' &&
@@ -812,25 +646,11 @@ const TransferView = (() => {
         action(target.dataset.transfer).catch(fail);
       }
     });
-    root.addEventListener('submit', event => {
-      event.preventDefault();
-      if (state.busy || state.transitioning || mobile) return;
-      action('save-name').catch(fail);
-    });
     root.addEventListener('input', event => {
-      if (event.target.matches('[data-transfer-search]')) { state.query = event.target.value; refreshChoices(); }
       if (event.target.matches('[data-transfer-teacher-search]')) { state.teacherQuery = event.target.value; refreshTeacherList(); }
       if (event.target.matches('[data-transfer-add-search]')) { state.addQuery = event.target.value; refreshAddSuggestions(); }
     });
     root.addEventListener('change', event => {
-      if (event.target.matches('[data-group]')) {
-        const set = currentSelection(), key = event.target.dataset.group;
-        if (event.target.checked) set.add(key); else set.delete(key);
-        refreshChoices();
-        const next = root.querySelector('[data-transfer="next"]');
-        if (next) next.disabled = state.busy || !set.size;
-      }
-      if (event.target.matches('[data-all-grades]')) { state.allGrades = event.target.checked; refreshChoices(); }
       if (event.target.matches('[data-transfer-add-all-grades]')) { state.addAllGrades = event.target.checked; refreshAddSuggestions(); }
       if (event.target.matches('[data-digest-toggle]')) {
         updateDigest({ [event.target.dataset.digestToggle]: event.target.checked }).catch(fail);
@@ -854,8 +674,8 @@ const TransferView = (() => {
       clearTimeout(leaveTimer); state.transitioning = false;
       unsubscribes.forEach(fn => fn()); unsubscribes = []; generation++;
       state.index = null; state.requests = []; state.requestsReady = false; state.requestsError = '';
-      state.drafts = []; state.choosingTeacher = false;
-      resetStudent(); resetMobileGroup(); render();
+      state.choosingTeacher = false; state.done = false; state.step = 1;
+      resetGroupSelection(); render();
     });
     window.addEventListener('sd:transfer-error', event => fail(new Error(event.detail.message)));
     if (!mobile) {
