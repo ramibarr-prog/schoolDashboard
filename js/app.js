@@ -1779,7 +1779,7 @@ const App = {
         BagrutView.exportTargets30Close.call(this);
       }
       /* לחיצה מחוץ לחלונית "מפת שיבוצים" סוגרת אותה; לחיצה בתוך מודאל (השוואת קבוצות) או על כפתור הפתיחה אינה סוגרת */
-      if (this.state.studentMapTz && !(e.target.closest && e.target.closest('.student-map-popover, #modal-root, #mappingModal, [data-act="studentMap"]'))) {
+      if (this.state.studentMapTz && !(e.target.closest && e.target.closest('.student-map-popover, #modal-root, #mappingModal, [data-act="studentMap"], [data-act="studentMapReview"]'))) {
         GroupsView.closeStudentMap.call(this, false);
       }
       if (this.state.hrOpenClass && !(e.target.closest && e.target.closest('#hrClassPopover, #modal-root, #mappingModal, [data-act="hrOpenClass"], #hrBankCard'))) {
@@ -1894,8 +1894,19 @@ const App = {
     on('excTrack', 'change', e => this.saveProfileField({ trackOverride: e.target.value }));
     on('excNote', 'change', e => this.saveProfileField({ note: e.target.value.trim() }));
 
-    /* Esc בכרטיס חניך חוזר למסך המקור כשאין חלון פתוח ולא מקלידים בשדה */
+    /* דפדוף חצים ב-RTL במפת השיבוצים (חץ שמאלה = הבא, חץ ימינה = הקודם) ו-Esc לסגירה */
     document.addEventListener('keydown', e => {
+      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && this.state.studentMapTz) {
+        if (e.target.closest?.('dialog[open]')) return;
+        const mapping = $('mappingModal');
+        const modalOpen = !!($('modal-root') && $('modal-root').children.length) || !!(mapping && !mapping.classList.contains('hidden'));
+        if (modalOpen) return;
+        const tag = e.target?.tagName;
+        if (/^(INPUT|SELECT|TEXTAREA)$/.test(tag) || e.target?.isContentEditable) return;
+        e.preventDefault();
+        GroupsView.studentMapStep.call(this, e.key === 'ArrowLeft' ? 1 : -1);
+        return;
+      }
       if (e.key !== 'Escape') return;
       if (e.target.closest?.('dialog[open]')) return;
       if (this.state.sadin.weakRiskDraft) {
@@ -2367,14 +2378,12 @@ const App = {
     inspectGroups(el) { return GroupsView.inspectGroups.call(this, el); },
     sadinSort(el) { return SadinView.sadinSort.call(this, el); },
     toggleRoutine() { return GroupsView.toggleRoutine.call(this); },
-    anExCat(el) { return GroupsView.anExCat.call(this, el); },
-    anExSubject(el) { return GroupsView.anExSubject.call(this, el); },
-    anExAll() { return GroupsView.anExAll.call(this); },
-    anExNone() { return GroupsView.anExNone.call(this); },
-    anExExport() { return GroupsView.anExExport.call(this); },
-    anExCopy(el) { return GroupsView.anExCopy.call(this, el); },
     inspectOpenGroup(el) { return GroupsView.inspectOpenGroup.call(this, el); },
     studentMap(el) { return GroupsView.studentMap.call(this, el); },
+    studentMapReview(el) { return GroupsView.studentMapReview.call(this, el); },
+    studentMapNav(el) { return GroupsView.studentMapNav.call(this, el); },
+    studentMapScope(el) { return GroupsView.studentMapScope.call(this, el); },
+    studentMapTile(el) { return GroupsView.studentMapTile.call(this, el); },
     studentMapClose() { return GroupsView.closeStudentMap.call(this, true); },
     studentMapProfile(el) { GroupsView.closeStudentMap.call(this, false); this.openProfile(el.dataset.tz, el); },
     rosterSort(el) { return GroupsView.rosterSort.call(this, el); },

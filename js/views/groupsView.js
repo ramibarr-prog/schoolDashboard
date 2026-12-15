@@ -7,8 +7,68 @@
   const deferredOpenByApp = new WeakMap();
   const transfersByApp = new WeakMap();
   const duplicateSubjectsByApp = new WeakMap();
+  const popoverStateByApp = new WeakMap();
   const DUPLICATE_SUBJECTS_KEY = 'schoolDashboard.duplicateSubjectExclusions.v1';
+  const MAP_ICON_SVG = '<svg class="ga-map-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5.5 7.5 3.5 12.5 5.5 17 3.5v11L12.5 16.5 7.5 14.5 3 16.5z"/><path d="M7.5 3.5v11M12.5 5.5v11"/></svg>';
   let duplicateMenuApp = null;
+
+  const byTraineeName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'he') || natural(a.tz, b.tz);
+
+  function popoverState(app) {
+    if (!popoverStateByApp.has(app)) {
+      popoverStateByApp.set(app, { list: [], source: 'single', scope: 'anomalies', openTileKey: null, tableTzs: [], reviewTzs: [] });
+    }
+    return popoverStateByApp.get(app);
+  }
+
+  function reviewAnomalyTzs(app, am) {
+    const byTz = new Map();
+    ['missing', 'missing_major', 'duplicate', 'suspect'].forEach(c => {
+      GroupsView.anomalyCategoryRows.call(app, am, c).forEach(r => {
+        if (!byTz.has(r.tz)) byTz.set(r.tz, r.t);
+      });
+    });
+    return [...byTz.values()].sort(byTraineeName).map(t => t.tz);
+  }
+
+  function bindAnomalyActionControls(container, transfers, scrollContainer) {
+    if (!container) return;
+    container.querySelectorAll('.ga-anomaly-actions').forEach(root => root.addEventListener('click', event => {
+      if (!event.target.closest('button')) event.stopPropagation();
+    }));
+    container.querySelectorAll('.ga-transfer-select').forEach(select => {
+      const root = select.closest('[data-anomaly-key]'), key = root.dataset.anomalyKey;
+      const submit = root.querySelector('[data-act="anomalyTransfer"][data-action="add"], [data-act="anomalyTransfer"][data-action="swap"]');
+      if (!submit) return;
+      const sync = () => { submit.disabled = !transfers.ready || transfers.busy.has(key) || !select.value; };
+      sync();
+      select.addEventListener('change', sync);
+    });
+    container.querySelectorAll('.ga-major-picker').forEach(picker => {
+      const root = picker.closest('[data-anomaly-key]'), key = root.dataset.anomalyKey;
+      picker.querySelector('summary').addEventListener('click', () => {
+        if (picker.open) transfers.majorOpen.delete(key); else transfers.majorOpen.add(key);
+      });
+      picker.addEventListener('change', event => {
+        if (!event.target.matches('[data-major-group]')) return;
+        const selected = new Set([...picker.querySelectorAll('[data-major-group]:checked')].map(input => input.dataset.majorGroup));
+        transfers.majorSelections.set(key, selected);
+        picker.querySelector('.ga-major-summary').textContent = selected.size ? `נבחרו ${selected.size} קבוצות` : 'בחירת קבוצות מגמה';
+        const submit = root.querySelector('.ga-major-submit');
+        submit.textContent = selected.size ? `שבץ (${selected.size})` : 'שבץ';
+        submit.disabled = !transfers.ready || transfers.busy.has(key) || !selected.size;
+      });
+      picker.addEventListener('toggle', () => {
+        if (!picker.isConnected) return;
+        if (!picker.open) { transfers.majorOpen.delete(key); return; }
+        transfers.majorOpen.add(key);
+        if (!scrollContainer) return;
+        const list = picker.querySelector('.ga-major-list'), area = scrollContainer.getBoundingClientRect();
+        const bottom = list.getBoundingClientRect().bottom;
+        if (bottom > area.bottom) scrollContainer.scrollTop += bottom - area.bottom;
+      });
+    });
+  }
 
   function transferState(app) {
     const uid = typeof CloudSync === 'undefined' ? '' : CloudSync._firebase?.auth.currentUser?.uid || '';
@@ -321,7 +381,9 @@
     const root = el.closest('[data-anomaly-key]'), key = root.dataset.anomalyKey;
     const st = transferState(this);
     if (st.busy.has(key)) return;
-    const row = this.placementAnomaliesModel(this.filtered()).rows.find(item => GroupAnalyzer.anomalyKey(item) === key);
+    const fallbackTrainee = this.state.studentMapTz ? Store.trainees.get(this.state.studentMapTz) : null;
+    const row = this.placementAnomaliesModel(this.filtered()).rows.find(item => GroupAnalyzer.anomalyKey(item) === key) ||
+      (fallbackTrainee ? this.placementAnomaliesModel([fallbackTrainee]).rows.find(item => GroupAnalyzer.anomalyKey(item) === key) : null);
     if (!row) { this.toast('החריג השתנה. יש לרענן את הרשימה', 'warn'); return; }
     const majors = row.kind === 'nomajor' ? majorChoices(row) : [];
     const chosenIds = [...root.querySelectorAll('[data-major-group]:checked')].map(input => input.dataset.majorGroup);
@@ -659,7 +721,7 @@
         <td class="text-right"><button type="button" class="ga-student" data-act="openProfile" data-tz="${E(r.tz)}" title="ת.ז ${E(r.tz)}">${E(r.t.name)}</button>
           <button type="button" class="ga-row-button" data-groups-treated="${E(r.tz)}" aria-pressed="${treated.has(r.tz)}">${treated.has(r.tz) ? 'החזר ↑' : 'הורד לסוף ↓'}</button></td>
         <td class="text-right whitespace-nowrap">${E(Config.classLabel(r.t.classKey))}${this.overrideBadge(r.tz)}</td>
-        <td class="text-right whitespace-nowrap">${items.length} חריגות</td>
+        <td class="text-right whitespace-nowrap"><button type="button" class="ga-map-trigger" data-act="studentMap" data-tz="${E(r.tz)}" title="פתיחת מפת שיבוצים" aria-label="פתיחת מפת שיבוצים עבור ${E(r.t.name)}">${MAP_ICON_SVG}<span>${items.length} חריגות</span></button></td>
         <td class="text-right ga-findings">${renderFindings(items, r)}</td></tr>`;
     };
     const renderDeferredRow = (items, index) => {
@@ -668,11 +730,14 @@
         <td class="text-right"><button type="button" class="ga-student" data-act="openProfile" data-tz="${E(r.tz)}" title="ת.ז ${E(r.tz)}">${E(r.t.name)}</button>
           <button type="button" class="ga-row-button" data-groups-treated="${E(r.tz)}" aria-pressed="true">החזר ↑</button></td>
         <td class="text-right whitespace-nowrap">${E(Config.classLabel(r.t.classKey))}${this.overrideBadge(r.tz)}</td>
-        <td class="text-right whitespace-nowrap"><span class="ga-deferred-count">${items.length} חריגות</span></td>
+        <td class="text-right whitespace-nowrap"><button type="button" class="ga-map-trigger ga-deferred-count" data-act="studentMap" data-tz="${E(r.tz)}" title="פתיחת מפת שיבוצים" aria-label="פתיחת מפת שיבוצים עבור ${E(r.t.name)}">${MAP_ICON_SVG}<span>${items.length} חריגות</span></button></td>
         <td class="text-right"><button type="button" class="ga-defer-toggle" data-groups-defer-toggle="${E(r.tz)}" aria-expanded="${expanded}">${expanded ? 'הסתר ▴' : 'הצג ▾'}</button></td></tr>`;
       return expanded ? `${summary}<tr class="ga-deferred-details" data-act="studentMap" data-tz="${E(r.tz)}"><td colspan="4" class="text-right ga-findings">${renderFindings(items, r)}</td></tr>` : summary;
     };
     const shownPending = pending;
+    const ps = popoverState(this);
+    ps.tableTzs = [...shownPending.map(items => items[0].tz), ...completed.map(items => items[0].tz)];
+    ps.reviewTzs = reviewAnomalyTzs(this, am);
     const body = shownPending.map(renderRow).join('') +
       (completed.length ? `<tr class="ga-treated-heading"><th scope="rowgroup" colspan="4">הורדו לסוף הרשימה (${completed.length})</th></tr>${completed.map((items, index) => renderDeferredRow(items, shownPending.length + index)).join('')}` : '');
     const th = (col, label) => {
@@ -684,7 +749,15 @@
       return `<button type="button" class="underline" data-act="grpAnomSort" data-col="${col}" aria-pressed="${active}" title="מיון לפי הממצא הראשון של החניך">${label}${active ? (sortDir > 0 ? ' ▲' : ' ▼') : ''}</button>`;
     };
     const signals = signalSummary(this.filtered(), am.outside, this.state.sim, state.showRoutineDuplicates);
-    const filteredSummary = `<div class="ga-table-summary">${byTrainee.size} חניכים · ${shown.length} חריגות</div>`;
+    const hasHomeroom = !!(state.filters.cls && state.filters.cls !== 'all');
+    const canReview = ps.reviewTzs.length > 0 || (hasHomeroom && this.filtered().length > 0);
+    const reviewHint = hasHomeroom
+      ? `סקירת מפת השיבוצים של כיתה ${Config.classLabel(state.filters.cls)} (${ps.reviewTzs.length} חניכים עם חריגות מכל הקטגוריות)`
+      : `סקירה רציפה של ${ps.reviewTzs.length} חניכים עם חריגות פתוחות מכל 4 הקטגוריות`;
+    const filteredSummary = `<div class="ga-table-bar">
+      <div class="ga-table-summary">${byTrainee.size} חניכים · ${shown.length} חריגות</div>
+      <button type="button" class="ga-review-btn${hasHomeroom ? ' is-featured' : ''}" data-act="studentMapReview"${canReview ? '' : ' disabled'} title="${E(reviewHint)}">${MAP_ICON_SVG}<span>סקירה עם מחנך</span>${ps.reviewTzs.length ? `<span class="ga-review-count">${ps.reviewTzs.length}</span>` : ''}</button>
+    </div>`;
     const dismissed = am.dismissedRows || [];
     const approved = dismissed.length ? `<details class="ga-approved"><summary>חריגים שאושרו כתקין (${dismissed.length})</summary>
       <ul>${dismissed.map(row => `<li><span>${E(row.t.name)} · ${E(Config.classLabel(row.t.classKey))} · ${E(row.subject)} · ${E(row.kindLabel)}</span>
@@ -693,48 +766,14 @@
       !transfers.ready ? `<p class="ga-action-note" role="status">${transfers.uid ? 'טוען בקשות מעבר מהענן...' : 'יש להתחבר כדי לשלוח בקשות מעבר'}</p>` : '';
     const previousScroll = $('groups-table').querySelector('.ga-table-scroll');
     const scrollTop = previousScroll?.scrollTop || 0, scrollLeft = previousScroll?.scrollLeft || 0;
-    setHtml('groups-table', `<div id="an-export"></div>${filteredSummary}${transferNotice}
+    setHtml('groups-table', `${filteredSummary}${transferNotice}
       <div class="ga-table-scroll" role="region" aria-label="טבלת חריגי שיבוץ לטיפול" tabindex="0"><table class="grid w-full ga-anomalies-table" data-category="${E(cat)}" aria-label="טבלת חריגי שיבוץ לטיפול"><thead><tr>
         ${th('name', 'שם החניך')}${th('cls', 'כיתת אם')}<th class="text-right">מס' חריגות</th><th class="text-right">ממצאים ופעולות <span class="text-xs font-normal">· מיון לפי ${sortFinding('subject', 'מקצוע')} / ${sortFinding('kind', 'סוג')} / ${sortFinding('current', 'קבוצה')}</span></th></tr></thead>
         <tbody>${body || `<tr><td colspan="4" class="text-center text-[#355747] py-8"><span${this.filtered().length ? ' class="feel-calm"' : ''}>לא נמצאו חריגות שיבוץ בסינון הנוכחי</span></td></tr>`}</tbody></table></div>${signals}${approved}`);
     const tableScroll = $('groups-table').querySelector('.ga-table-scroll');
     tableScroll.scrollTop = scrollTop; tableScroll.scrollLeft = scrollLeft;
-    $('groups-table').querySelectorAll('.ga-anomaly-actions').forEach(root => root.addEventListener('click', event => {
-      if (!event.target.closest('button')) event.stopPropagation();
-    }));
-    $('groups-table').querySelectorAll('.ga-transfer-select').forEach(select => {
-      const root = select.closest('[data-anomaly-key]'), key = root.dataset.anomalyKey;
-      const submit = root.querySelector('[data-act="anomalyTransfer"][data-action="add"], [data-act="anomalyTransfer"][data-action="swap"]');
-      if (!submit) return;
-      const sync = () => { submit.disabled = !transfers.ready || transfers.busy.has(key) || !select.value; };
-      sync();
-      select.addEventListener('change', sync);
-    });
-    $('groups-table').querySelectorAll('.ga-major-picker').forEach(picker => {
-      const root = picker.closest('[data-anomaly-key]'), key = root.dataset.anomalyKey;
-      picker.querySelector('summary').addEventListener('click', () => {
-        if (picker.open) transfers.majorOpen.delete(key); else transfers.majorOpen.add(key);
-      });
-      picker.addEventListener('change', event => {
-        if (!event.target.matches('[data-major-group]')) return;
-        const selected = new Set([...picker.querySelectorAll('[data-major-group]:checked')].map(input => input.dataset.majorGroup));
-        transfers.majorSelections.set(key, selected);
-        picker.querySelector('.ga-major-summary').textContent = selected.size ? `נבחרו ${selected.size} קבוצות` : 'בחירת קבוצות מגמה';
-        const submit = root.querySelector('.ga-major-submit');
-        submit.textContent = selected.size ? `שבץ (${selected.size})` : 'שבץ';
-        submit.disabled = !transfers.ready || transfers.busy.has(key) || !selected.size;
-      });
-      picker.addEventListener('toggle', () => {
-        if (!picker.isConnected) return;
-        if (!picker.open) { transfers.majorOpen.delete(key); return; }
-        transfers.majorOpen.add(key);
-        const list = picker.querySelector('.ga-major-list'), area = tableScroll.getBoundingClientRect();
-        const bottom = list.getBoundingClientRect().bottom;
-        if (bottom > area.bottom) tableScroll.scrollTop += bottom - area.bottom;
-      });
-    });
+    bindAnomalyActionControls($('groups-table'), transfers, tableScroll);
     this._anExAm = am;
-    GroupsView.renderAnomalyExport.call(this);
     $('groups-table').querySelectorAll('[data-groups-treated]').forEach(button => button.addEventListener('click', e => {
       e.stopPropagation();
       const tz = button.dataset.groupsTreated;
@@ -825,77 +864,6 @@
     };
   },
 
-  /** סרגל ייצוא קומפקטי ומתקפל בראש "שיבוצים לתיקון"; מצבו נשמר ב-state.anomalyExport ומתרנדר בנפרד מהטבלה */
-  renderAnomalyExport() {
-    const host = $('an-export'), am = this._anExAm;
-    if (!host || !am) return;
-    const ex = this.state.anomalyExport;
-    const model = this.anomalyExportModel(am);
-    const cloud = this.cloudService();
-    const pill = (act, attrs, text, on) => `<button type="button" class="an-ex-pill" data-act="${act}" ${attrs} aria-pressed="${on}">${text}</button>`;
-    const subjectPills = ex.cat === 'missing_major' ? '' : `<div class="an-ex-row"><span class="an-ex-label">מקצועות</span>
-      ${model.subjects.map(s => pill('anExSubject', `data-subject="${E(s)}"`, E(s), model.picked.includes(s))).join('') || '<span class="an-ex-note">אין חריגות מהסוג הזה</span>'}
-      <button type="button" class="an-ex-link" data-act="anExAll">בחר הכל</button><button type="button" class="an-ex-link" data-act="anExNone">נקה בחירה</button></div>`;
-    const blocker = !model.count ? 'אין שורות מתאימות בבחירה הנוכחית.' : !cloud.configured() ? 'כדי לייצא יש להתחבר לענן עם Google (הגדרות ומצבת ← סנכרון).' : '';
-    const url = ex.result && /^https:\/\/docs\.google\.com\//.test(ex.result.url) ? ex.result.url : '';
-    host.innerHTML = `<details class="an-export"${ex.open ? ' open' : ''}>
-      <summary>ייצוא לרכז שכבה ב-Google Sheets</summary>
-      <div class="an-ex-row"><span class="an-ex-label">סוג חריגה</span>
-        ${ANOMALY_EXPORT_TYPES.map(([key, label]) => pill('anExCat', `data-cat="${key}"`, E(label), ex.cat === key)).join('')}</div>
-      ${subjectPills}
-      <div class="an-ex-row">
-        <button type="button" class="btn btn-primary btn-sm" data-act="anExExport" aria-busy="${ex.busy}" ${ex.busy || blocker ? 'disabled' : ''}>${ex.busy ? 'יוצר גיליון...' : `ייצא ל-Google Sheets (${model.count} שורות)`}</button>
-        ${blocker ? `<span class="an-ex-note">${E(blocker)}</span>` : ''}
-      </div>
-      <div role="status" aria-live="polite">
-        ${ex.error ? `<p class="an-ex-msg is-error">${E(ex.error)}</p>` : ''}
-        ${url ? `<p class="an-ex-msg">הגיליון נוצר · <a href="${E(url)}" target="_blank" rel="noopener noreferrer">${E(ex.result.title)}</a>
-          <button type="button" class="an-ex-link" data-act="anExCopy" data-url="${E(url)}">העתק קישור</button></p>` : ''}
-      </div></details>`;
-    host.querySelector('details').addEventListener('toggle', e => { ex.open = e.target.open; });
-  },
-
-  anExCat(el) {
-    const ex = this.state.anomalyExport;
-    ex.cat = el.dataset.cat; ex.excluded = []; ex.result = null; ex.error = '';
-    GroupsView.renderAnomalyExport.call(this);
-  },
-  anExSubject(el) {
-    const ex = this.state.anomalyExport, s = el.dataset.subject;
-    ex.excluded = ex.excluded.includes(s) ? ex.excluded.filter(x => x !== s) : [...ex.excluded, s];
-    ex.result = null; ex.error = '';
-    GroupsView.renderAnomalyExport.call(this);
-  },
-  anExAll() { this.state.anomalyExport.excluded = []; GroupsView.renderAnomalyExport.call(this); },
-  anExNone() {
-    const ex = this.state.anomalyExport;
-    ex.excluded = this.anomalyExportModel(this._anExAm).subjects;
-    GroupsView.renderAnomalyExport.call(this);
-  },
-  async anExCopy(el) {
-    this.toast(await this.copyText(el.dataset.url) ? 'הקישור הועתק' : 'ההעתקה נכשלה – אפשר להעתיק את הקישור ידנית מהכפתור "פתח גיליון"', 'info');
-  },
-  async anExExport() {
-    const ex = this.state.anomalyExport;
-    if (ex.busy || !this._anExAm) return;
-    const model = this.anomalyExportModel(this._anExAm);
-    if (!model.count || !this.cloudService().configured()) return;
-    const tab = window.open('', '_blank');
-    if (tab) tab.opener = null;
-    ex.busy = true; ex.result = null; ex.error = '';
-    GroupsView.renderAnomalyExport.call(this);
-    try {
-      ex.result = await this.cloudService().exportAnomaliesToSheet(model.payload);
-      if (tab && !tab.closed) tab.location.href = ex.result.url;
-    } catch (e) {
-      if (tab && !tab.closed) tab.close();
-      ex.error = `לא הצלחנו ליצור את הגיליון: ${(e && e.message) || 'שגיאה לא צפויה'}`;
-    } finally {
-      ex.busy = false;
-      GroupsView.renderAnomalyExport.call(this);
-    }
-  },
-
   /** גובה הכותרת הדביקה (סרגל + כרטיסים) נמדד ומועבר ל-CSS כדי שכותרות העמודות ידבקו מתחתיה */
   syncGroupsHeadHeight() {
     const head = $('groups-head'), table = $('groups-table');
@@ -950,15 +918,87 @@
   studentMap(el) {
     const t = Store.trainees.get(el.dataset.tz);
     if (!t) return;
+    const ps = popoverState(this);
+    const fromTable = !!(el.closest && el.closest('#groups-table'));
+    ps.source = fromTable ? 'table' : 'single';
+    ps.scope = 'anomalies';
+    ps.list = fromTable && ps.tableTzs.includes(t.tz) ? [...ps.tableTzs] : [t.tz];
+    ps.openTileKey = null;
     this.state.studentMapTz = t.tz;
     this._studentMapTrigger = el;
     GroupsView.renderStudentMapPopover.call(this, true);
+  },
+
+  studentMapReview(el) {
+    const ps = popoverState(this);
+    const list = this.filtered();
+    const am = this.placementAnomaliesModel(list);
+    const reviewTzs = reviewAnomalyTzs(this, am);
+    ps.reviewTzs = reviewTzs;
+    const hasHomeroom = !!(this.state.filters.cls && this.state.filters.cls !== 'all');
+    let queue = reviewTzs, scope = 'anomalies';
+    if (!queue.length && hasHomeroom) {
+      queue = list.slice().sort(byTraineeName).map(t => t.tz);
+      scope = 'all';
+    }
+    if (!queue.length) return;
+    ps.source = 'review';
+    ps.scope = scope;
+    ps.list = [...queue];
+    ps.openTileKey = null;
+    this.state.studentMapTz = ps.list[0];
+    this._studentMapTrigger = el;
+    GroupsView.renderStudentMapPopover.call(this, true);
+  },
+
+  studentMapNav(el) {
+    const dir = Number(el.dataset.dir) || 0;
+    if (!dir) return;
+    GroupsView.studentMapStep.call(this, dir);
+  },
+
+  studentMapStep(dir) {
+    const ps = popoverState(this);
+    const idx = ps.list.indexOf(this.state.studentMapTz);
+    const nextIdx = idx + dir;
+    if (idx < 0 || nextIdx < 0 || nextIdx >= ps.list.length) return;
+    this.state.studentMapTz = ps.list[nextIdx];
+    ps.openTileKey = null;
+    GroupsView.renderStudentMapPopover.call(this, false);
+  },
+
+  studentMapScope(el) {
+    const ps = popoverState(this);
+    const nextScope = el.dataset.scope === 'all' ? 'all' : 'anomalies';
+    if (ps.scope === nextScope) return;
+    const list = this.filtered();
+    ps.scope = nextScope;
+    ps.openTileKey = null;
+    if (nextScope === 'all') {
+      ps.list = list.slice().sort(byTraineeName).map(t => t.tz);
+    } else {
+      const am = this.placementAnomaliesModel(list);
+      ps.reviewTzs = reviewAnomalyTzs(this, am);
+      ps.list = [...ps.reviewTzs];
+    }
+    if (ps.list.length && !ps.list.includes(this.state.studentMapTz)) {
+      this.state.studentMapTz = ps.list[0];
+    }
+    GroupsView.renderStudentMapPopover.call(this, false);
+  },
+
+  studentMapTile(el) {
+    const ps = popoverState(this);
+    const key = el.dataset.tileKey || '';
+    ps.openTileKey = ps.openTileKey === key ? null : key;
+    GroupsView.renderStudentMapPopover.call(this, false);
   },
 
   /** סוגר את חלונית מפת השיבוצים; restoreFocus מחזיר את המיקוד לכפתור שפתח אותה */
   closeStudentMap(restoreFocus = true) {
     const was = this.state.studentMapTz;
     this.state.studentMapTz = null;
+    popoverState(this).openTileKey = null;
     const box = $('groups-student-map');
     if (box) { box.innerHTML = ''; box.classList.add('hidden'); }
     const trigger = this._studentMapTrigger;
@@ -975,18 +1015,47 @@
     const m = GroupAnalyzer.studentPlacementMap(tz);
     if (!m) return null;
     const showRoutine = !!this.state.showRoutineDuplicates;
+    const dismissed = Config.data.dismissedGroupAnomalies || {};
+    const rawAnomalies = GroupAnalyzer.placementAnomalies([m.t]).rows;
+    const activeAnomalies = rawAnomalies.filter(row =>
+      !dismissed[GroupAnalyzer.anomalyKey(row)] && (showRoutine || !row.isRoutineDuplicate));
+    const isDismissedIssue = (r, issue) => {
+      const kind = issue.kind === 'missing' ? 'none' : issue.kind;
+      const matches = rawAnomalies.filter(a =>
+        a.kind === kind && (kind === 'nomajor' ? r.key === 'major:none' : a.subject === r.label));
+      return matches.length > 0 && matches.every(a => !!dismissed[GroupAnalyzer.anomalyKey(a)]);
+    };
+    const groupNum = g => {
+      const full = Store.groups.get(g.groupId) || g;
+      return (typeof GroupTransfers !== 'undefined' && GroupTransfers.extractGroupNumber(full)) || g.groupId;
+    };
+    const fmtGroup = g => `${g.teacher || 'ללא מורה'} [${groupNum(g)}]`;
     const REASON = { missing: 'אין קבוצה', nomajor: 'ללא מגמה', dup: i => `כפול (${i.count} קבוצות)`, grade: 'חריגת שכבה', outlier: 'בודד מכיתתו' };
     const reasonOf = i => typeof REASON[i.kind] === 'function' ? REASON[i.kind](i) : (REASON[i.kind] || i.text);
     const tiles = [];
     m.rows.forEach(r => {
       const groups = r.enrolled.filter(g => g.inFile);
-      const issues = r.issues.filter(i => i.kind !== 'sadin' && !(i.kind === 'dup' && r.routine && !showRoutine));
+      const regularGroups = groups.filter(g => !g.reinforcement);
+      const issues = r.issues.filter(i =>
+        i.kind !== 'sadin' && !(i.kind === 'dup' && r.routine && !showRoutine) && !isDismissedIssue(r, i));
       const status = issues.some(i => i.kind === 'missing' || i.kind === 'nomajor') ? 'missing' : issues.length ? 'warn' : groups.length ? 'ok' : '';
       if (!status) return;
       const main = groups.find(g => !g.reinforcement) || groups[0];
       const teacher = (main && main.teacher) || '';
       const sub = status === 'ok' ? (teacher || 'ללא מורה') : issues.map(reasonOf).join(' · ');
-      tiles.push({ key: r.key, label: r.label, subject: r.key === 'major:none' ? GroupAnalyzer.MAJOR_KEY : r.label, status, sub, teacher, issues });
+      let meta = '';
+      if (status === 'warn') {
+        if (issues.some(i => i.kind === 'dup')) {
+          meta = (regularGroups.length ? regularGroups : groups).map(fmtGroup).join(' · ');
+        } else {
+          const flagged = groups.filter(g => g.diag?.some(d => d.kind === 'outlier' || d.kind === 'grade'));
+          const source = flagged.length ? flagged : (main ? [main] : []);
+          meta = source.map(fmtGroup).join(' · ');
+        }
+      }
+      const anomalies = activeAnomalies.filter(a =>
+        a.kind !== 'sadin' && (r.key === 'major:none' ? a.kind === 'nomajor' : a.subject === r.label));
+      tiles.push({ key: r.key, label: r.label, subject: r.key === 'major:none' ? GroupAnalyzer.MAJOR_KEY : r.label, status, sub, meta, teacher, groups, issues, anomalies });
     });
     const counts = { ok: 0, warn: 0, missing: 0 };
     tiles.forEach(x => { counts[x.status]++; });
@@ -996,25 +1065,51 @@
     return { t: m.t, tiles, counts, verdict };
   },
 
-  /** חלונית צפה קומפקטית "מפת שיבוצים": כותרת, שלושה מונים ורשת אריחי מקצועות (בסדר קבוע) */
+  /** חלונית צפה קומפקטית "מפת שיבוצים": כותרת, פס ניווט יציב, שלושה מונים ורשת אריחי מקצועות עם פעולות ישירות */
   renderStudentMapPopover(focus = false) {
     const box = $('groups-student-map');
     if (!box) return;
     const tz = this.state.studentMapTz, t = tz ? Store.trainees.get(tz) : null;
     if (!t) { this.state.studentMapTz = null; box.innerHTML = ''; box.classList.add('hidden'); return; }
+    const ps = popoverState(this);
+    if (!ps.list.includes(t.tz)) ps.list = [t.tz];
+    const transfers = transferState(this);
     const ICON = { ok: '✓', warn: '!', missing: '−' };
     const STATUS_TEXT = { ok: 'משובץ כראוי', warn: 'לבדיקה', missing: 'ללא שיבוץ' };
     const unknown = !SignalEngine.prerequisitesFor(t.gradeKey).hasGroups;
     const m = unknown ? null : GroupsView.studentMapModel.call(this, tz);
+    if (!m || !m.tiles.some(x => x.key === ps.openTileKey && x.status !== 'ok')) ps.openTileKey = null;
     let body;
     if (unknown) body = `<p class="sm-note">${UI.signalBadge('placement.unknown')}</p>`;
     else if (!m || !m.tiles.length) body = '<p class="sm-note">לא נמצאו שיבוצים לחניך זה</p>';
     else {
+      const majorsByGrade = new Map();
+      const majorsFor = row => {
+        if (row.kind !== 'nomajor') return undefined;
+        if (!majorsByGrade.has(row.t.gradeKey)) majorsByGrade.set(row.t.gradeKey, majorChoices(row));
+        return majorsByGrade.get(row.t.gradeKey);
+      };
       const tile = x => {
         const tip = x.status !== 'ok' && x.teacher ? `השוואת קבוצות במקצוע ${x.label} · מורה: ${x.teacher}` : `השוואת קבוצות במקצוע ${x.label}`;
-        return `<button type="button" class="sm-tile sm-tile-${x.status}" data-act="inspectGroups" data-tz="${E(t.tz)}" data-subject="${E(x.subject)}" title="${E(tip)}" aria-label="${E(`${x.label}: ${STATUS_TEXT[x.status]} · ${x.sub}`)}">
-          <span class="sm-tile-top"><span class="sm-tile-name">${E(x.label)}</span><span class="sm-icon sm-icon-${x.status}" aria-hidden="true">${ICON[x.status]}</span></span>
-          <span class="sm-tile-sub">${E(x.sub)}</span></button>`;
+        if (x.status === 'ok') {
+          return `<button type="button" class="sm-tile sm-tile-ok" data-act="inspectGroups" data-tz="${E(t.tz)}" data-subject="${E(x.subject)}" title="${E(tip)}" aria-label="${E(`${x.label}: ${STATUS_TEXT[x.status]} · ${x.sub}`)}">
+            <span class="sm-tile-top"><span class="sm-tile-name">${E(x.label)}</span><span class="sm-icon sm-icon-ok" aria-hidden="true">${ICON.ok}</span></span>
+            <span class="sm-tile-sub">${E(x.sub)}</span></button>`;
+        }
+        const isOpen = ps.openTileKey === x.key;
+        const sent = x.anomalies.length > 0 && x.anomalies.every(row => openAnomalyRequest(row, majorsFor(row)));
+        const actionsHtml = isOpen ? `<div class="sm-tile-body">
+          ${x.anomalies.map(row => anomalyActions(row, transfers, majorsFor(row))).join('')}
+          ${!transfers.ready ? `<p class="sm-tile-note">${transfers.uid ? 'טוען בקשות מעבר מהענן...' : 'יש להתחבר כדי לשלוח בקשות מעבר'}</p>` : ''}
+          <div class="sm-tile-foot"><button type="button" class="sm-tile-compare" data-act="inspectGroups" data-tz="${E(t.tz)}" data-subject="${E(x.subject)}">השוואת קבוצות ↗</button></div>
+        </div>` : '';
+        return `<div class="sm-tile sm-tile-${x.status}${isOpen ? ' is-open' : ''}" data-tile-key="${E(x.key)}" data-subject="${E(x.subject)}">
+          <button type="button" class="sm-tile-head" data-act="studentMapTile" data-tile-key="${E(x.key)}" aria-expanded="${isOpen}" title="${E(tip)}" aria-label="${E(`${x.label}: ${STATUS_TEXT[x.status]} · ${x.sub}`)}">
+            <span class="sm-tile-top"><span class="sm-tile-name">${E(x.label)}</span><span class="sm-icon sm-icon-${x.status}" aria-hidden="true">${ICON[x.status]}</span></span>
+            <span class="sm-tile-sub">${E(x.sub)}</span>
+            ${x.meta ? `<span class="sm-tile-meta">${E(x.meta)}</span>` : ''}
+            ${sent && !isOpen ? '<span class="sm-tile-sent" role="status">נשלח למזכירה</span>' : ''}
+          </button>${actionsHtml}</div>`;
       };
       const c = m.counts;
       body = `<div class="sm-counts" role="group" aria-label="סיכום שיבוצים">
@@ -1025,16 +1120,31 @@
         <div class="sm-grid">${m.tiles.map(tile).join('')}</div>`;
     }
     const verdict = m && m.verdict ? `<span class="sm-verdict sm-verdict-${m.verdict.cls}">${m.verdict.text}</span>` : '';
+    const hasHomeroom = !!(this.state.filters.cls && this.state.filters.cls !== 'all');
+    const hasClassAnomalies = ps.reviewTzs.length > 0;
+    const scopeToggle = hasHomeroom ? `<div class="sm-scope-toggle" role="group" aria-label="היקף דפדוף בכיתה">
+      <button type="button" class="sm-scope-btn" data-act="studentMapScope" data-scope="anomalies" aria-pressed="${ps.scope === 'anomalies'}"${hasClassAnomalies ? '' : ' disabled title="אין חריגים בכיתה"'}>חריגים בלבד</button>
+      <button type="button" class="sm-scope-btn" data-act="studentMapScope" data-scope="all" aria-pressed="${ps.scope === 'all'}">כל הכיתה</button>
+    </div>` : '';
+    const idx = ps.list.indexOf(t.tz), total = ps.list.length;
+    const navBar = `<div class="sm-nav" role="navigation" aria-label="ניווט בין חניכים">
+      <button type="button" class="sm-nav-btn" data-act="studentMapNav" data-dir="-1"${idx <= 0 ? ' disabled' : ''} title="חניך קודם (חץ ימינה)">→ הקודם</button>
+      <span class="sm-nav-counter" aria-live="polite">${idx + 1} מתוך ${total}</span>
+      <button type="button" class="sm-nav-btn" data-act="studentMapNav" data-dir="1"${idx >= total - 1 ? ' disabled' : ''} title="חניך הבא (חץ שמאלה)">הבא ←</button>
+    </div>`;
     box.innerHTML = `<div class="card student-map-popover" role="dialog" aria-label="${E(`מפת שיבוצים · ${t.name}`)}" tabindex="-1" data-tz="${E(t.tz)}">
       <header class="sm-head">
         <div class="sm-title"><h2>${E(t.name)}</h2><p>שכבה ${E(Util.gl(t.gradeKey))} · כיתת אם ${E(Config.classLabel(t.classKey))}</p></div>
         <div class="sm-head-side">${verdict}<button type="button" class="sm-close" data-act="studentMapClose" aria-label="סגירת מפת שיבוצים" title="סגירה">✕</button></div>
       </header>
+      ${scopeToggle}
+      ${navBar}
       ${body}
       <footer class="sm-foot">
         <button type="button" class="sm-link" data-act="studentMapProfile" data-tz="${E(t.tz)}">מעבר לכרטיס 360°</button>
       </footer></div>`;
     box.classList.remove('hidden');
+    bindAnomalyActionControls(box, transfers, box.firstElementChild);
     if (focus) { const pop = box.firstElementChild; if (pop) pop.focus({ preventScroll: true }); }
   },
 
