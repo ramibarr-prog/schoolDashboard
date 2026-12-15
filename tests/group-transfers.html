@@ -505,11 +505,20 @@ App.init = () => {};
       'Desktop digest bar must show live status and read-only secretaryEmail');
     desktop.querySelector('[data-transfer=toggle-digest]').click();
     assert(desktop.querySelector('.transfer-digest-drawer'), 'Clicking tune must open inline digest drawer');
-    desktop.querySelector('[data-digest-step="maxReminders:-1"]').click();
-    await wait(() => transferStore.docs.get('config/rules')?.transferDigest?.maxReminders === 2 &&
-      !desktop.querySelector('[data-digest-step="maxReminders:1"]').disabled);
+    assert(!desktop.querySelector('[data-digest-toggle="remindersEnabled"]') &&
+      !desktop.querySelector('[data-digest-step]'),
+      'Simplified digest drawer must not expose unused reminder controls');
+    const syncGateToggle = desktop.querySelector('[data-digest-toggle="requireNewerMashovImport"]');
+    assert(syncGateToggle && syncGateToggle.checked, 'requireNewerMashovImport toggle must default to checked');
+    syncGateToggle.checked = false;
+    syncGateToggle.dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(() => transferStore.docs.get('config/rules')?.transferDigest?.requireNewerMashovImport === false);
     assert(transferStore.docs.get('config/rules').secretaryEmail === 'office@example.test',
       'Saving transferDigest must never overwrite secretaryEmail in config/rules');
+    const syncGateToggleAfter = desktop.querySelector('[data-digest-toggle="requireNewerMashovImport"]');
+    syncGateToggleAfter.checked = true;
+    syncGateToggleAfter.dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(() => transferStore.docs.get('config/rules')?.transferDigest?.requireNewerMashovImport === true);
     assert(desktop.textContent.includes('טוען בקשות...') && !desktop.textContent.includes('אין בקשות פתוחות'),
       'Pending first request snapshot must show loading, never an empty-state assertion');
     releaseRequests([]);
@@ -566,15 +575,8 @@ App.init = () => {};
       !desktop.querySelector('.transfer-row.partial, .transfer-status-partial') && !desktop.textContent.includes('נקלט חלקית'),
       'Legacy partial requests must remain open and look exactly like pending requests');
     const dueRow = desktop.querySelector('[data-transfer-id="due-reminder"]');
-    assert(dueRow.querySelector('.transfer-reminder-pill.is-due')?.textContent.includes('ממתין לבדיקה · 2 תזכורות'),
-      'Open request reaching maxReminders must show warm-amber review pill');
-    const plusBtn = desktop.querySelector('[data-digest-step="maxReminders:1"]');
-    assert(plusBtn && !plusBtn.disabled, 'plusBtn missing or disabled: ' + plusBtn?.disabled + ' / val=' + desktop.querySelectorAll('.transfer-stepper-val')[1]?.textContent + ' / cfg=' + CloudSync.configured() + ' / digest=' + JSON.stringify(CloudSync.transferDigest()));
-    plusBtn.click();
-    await wait(() => transferStore.docs.get('config/rules')?.transferDigest?.maxReminders === 3);
-    await wait(() => !desktop.querySelector('[data-transfer-id="due-reminder"] .transfer-reminder-pill.is-due'));
-    assert(desktop.querySelector('[data-transfer-id="due-reminder"] .transfer-reminder-meta')?.textContent.includes('2 תזכורות'),
-      'Open request below maxReminders must show quiet secondary reminder indicator');
+    assert(dueRow.querySelector('.transfer-reminder-meta')?.textContent.includes('2 תזכורות'),
+      'Open request below default maxReminders must show quiet secondary reminder indicator');
     transferStore.docs.delete('groupTransfers/due-reminder');
     const completedRow = desktop.querySelector('details [data-transfer-id="completed"]');
     assert(completedRow.cells[5].textContent === 'נקלט במשו"ב' &&

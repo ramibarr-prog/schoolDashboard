@@ -403,36 +403,15 @@ const TransferView = (() => {
     const disabled = state.digestBusy || !CloudSync.configured?.();
     let summaryText = 'השליחה היומית למזכירה מושהית';
     if (digest.autoEmailEnabled) {
-      if (!digest.remindersEnabled) {
-        summaryText = 'תזכורות כבויות';
-      } else {
-        const daysText = digest.reminderWorkdays === 1 ? 'יום עבודה אחד' : `${digest.reminderWorkdays} ימי עבודה`;
-        const maxText = digest.maxReminders === 1 ? 'תזכורת אחת' : `${digest.maxReminders} תזכורות`;
-        summaryText = `תזכורת כל ${daysText}${digest.requireNewerMashovImport ? ' לאחר ייבוא משו״ב' : ''} · עד ${maxText}`;
-      }
+      summaryText = digest.requireNewerMashovImport
+        ? 'דף יומי של כל הבקשות הפתוחות · רק לאחר סנכרון משו״ב חדש'
+        : 'דף יומי של כל הבקשות הפתוחות · בכל יום';
     }
     const emailHtml = email
       ? `<span class="transfer-digest-email">אל: <bdi dir="ltr">${E(email)}</bdi></span>`
       : '<span class="transfer-digest-email is-missing">לא הוגדרה כתובת מזכירה</span>';
     const drawerHtml = state.digestExpanded ? `<div class="transfer-digest-drawer">
-      <label class="transfer-digest-opt"><input type="checkbox" data-digest-toggle="remindersEnabled"${digest.remindersEnabled ? ' checked' : ''}${disabled ? ' disabled' : ''}><span>שליחת תזכורות לבקשות פתוחות</span></label>
-      <div class="transfer-digest-stepper">
-        <span>תזכורת כל (ימי עבודה)</span>
-        <div class="transfer-stepper-ctrl">
-          <button type="button" data-digest-step="reminderWorkdays:-1"${disabled || !digest.remindersEnabled || digest.reminderWorkdays <= 1 ? ' disabled' : ''} aria-label="הפחת ימי עבודה">-</button>
-          <span class="transfer-stepper-val">${digest.reminderWorkdays}</span>
-          <button type="button" data-digest-step="reminderWorkdays:1"${disabled || !digest.remindersEnabled || digest.reminderWorkdays >= 10 ? ' disabled' : ''} aria-label="הוסף ימי עבודה">+</button>
-        </div>
-      </div>
-      <div class="transfer-digest-stepper">
-        <span>מקסימום תזכורות</span>
-        <div class="transfer-stepper-ctrl">
-          <button type="button" data-digest-step="maxReminders:-1"${disabled || !digest.remindersEnabled || digest.maxReminders <= 1 ? ' disabled' : ''} aria-label="הפחת מקסימום תזכורות">-</button>
-          <span class="transfer-stepper-val">${digest.maxReminders}</span>
-          <button type="button" data-digest-step="maxReminders:1"${disabled || !digest.remindersEnabled || digest.maxReminders >= 5 ? ' disabled' : ''} aria-label="הוסף מקסימום תזכורות">+</button>
-        </div>
-      </div>
-      <label class="transfer-digest-opt"><input type="checkbox" data-digest-toggle="requireNewerMashovImport"${digest.requireNewerMashovImport ? ' checked' : ''}${disabled || !digest.remindersEnabled ? ' disabled' : ''}><span>תזכורת רק לאחר ייבוא משו״ב חדש יותר</span></label>
+      <label class="transfer-digest-opt"><input type="checkbox" data-digest-toggle="requireNewerMashovImport"${digest.requireNewerMashovImport ? ' checked' : ''}${disabled || !digest.autoEmailEnabled ? ' disabled' : ''}><span>שליחה רק לאחר סנכרון משו״ב חדש</span></label>
     </div>` : '';
     return `<section class="transfer-digest-bar" aria-label="שליטה במייל האוטומטי">
       <div class="transfer-digest-row">
@@ -823,13 +802,6 @@ const TransferView = (() => {
           state.from.clear(); state.to.clear(); state.query = ''; state.allGrades = false;
           state.step = 3;
         });
-        return;
-      }
-      const digestStep = event.target.closest('[data-digest-step]');
-      if (digestStep) {
-        const [field, delta] = digestStep.dataset.digestStep.split(':');
-        const current = CloudSync.transferDigest?.() || GroupTransfers.DEFAULT_DIGEST;
-        updateDigest({ [field]: current[field] + Number(delta) }).catch(fail);
         return;
       }
       const target = event.target.closest('[data-transfer]');

@@ -1,66 +1,161 @@
 const PROJECT_ID = 'atgarei-haatid-dashboard';
 const FALLBACK_SECRETARY_EMAIL = 'YOUR_FALLBACK_EMAIL@example.com'; // גיבוי רק אם לא הוגדר מייל בדשבורד (להחליף בעותק ה-Apps Script)
 const CLOSED_RETENTION_DAYS = 180; // ניקוי אוטומטי של רשומות סגורות ישנות (יומן ביצוע)
+const LAST_DIGEST_IMPORT_PROP = 'LAST_DIGEST_MASHOV_IMPORT_AT';
 const BASE_URL = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
 
 function sendDailyGroupTransfersDigest() {
   const token = ScriptApp.getOAuthToken();
+  const mailConfig = getMailConfig_(token);
 
-  // 1. שליפת מפת ת"ז הפרטית
+  if (!mailConfig.autoEmailEnabled) {
+    Logger.log('דילוג על שליחת מייל יומי: המייל האוטומטי מושהה בהגדרות (autoEmailEnabled=false)');
+    runHousekeeping_(token);
+    return;
+  }
+
+  // 1. שליפת מפת ת"ז הפרטית ומועד ייבוא משו״ב אחרון בקריאה אחת
+  const { tzMap, lastMashovImportAt } = fetchTzMapAndImportMeta_(token);
+
+  // 2. שער סנכרון משו״ב חדש
+  const props = PropertiesService.getScriptProperties();
+  const prevImportAt = (props.getProperty(LAST_DIGEST_IMPORT_PROP) || '').trim();
+  if (mailConfig.requireNewerMashovImport && !isNewerMashovImport_(lastMashovImportAt, prevImportAt)) {
+    Logger.log(
+      `דילוג על שליחת מייל יומי: לא זוהה סנכרון משו״ב חדש יותר (אחרון: ${lastMashovImportAt || 'אין'}, נשלח לאחרונה: ${prevImportAt || 'אין'})`
+    );
+    runHousekeeping_(token);
+    return;
+  }
+
+  // 3. שליפת כל הבקשות הפתוחות (pending / partial)
+  const openDocs = fetchOpenTransfers_(token);
+  if (!openDocs.length) {
+    Logger.log('אין בקשות מעבר פתוחות לשליחה.');
+    runHousekeeping_(token);
+    return;
+  }
+
+  const digest = buildDigestEmail_(openDocs, tzMap);
+  if (!digest) {
+    Logger.log('אין פריטים פתוחים להצגה במייל.');
+    runHousekeeping_(token);
+    return;
+  }
+
+  Logger.log(`שולח ריכוז מעברי קבוצות אל: ${mailConfig.secretaryEmail}`);
+  MailApp.sendEmail({
+    to: mailConfig.secretaryEmail,
+    subject: digest.subject,
+    htmlBody: digest.html
+  });
+
+  // 4. עדכון לאחר שליחה מוצלחת
+  if (lastMashovImportAt) {
+    props.setProperty(LAST_DIGEST_IMPORT_PROP, lastMashovImportAt);
+  }
+  openDocs.forEach(row => {
+    if (!getBool(row.f, 'emailed')) {
+      markEmailed(row.name, token);
+    }
+  });
+  runHousekeeping_(token);
+}
+
+function sendDailyGroupTransfersDigestPreview() {
+  const token = ScriptApp.getOAuthToken();
+  const { tzMap } = fetchTzMapAndImportMeta_(token);
+  const openDocs = fetchOpenTransfers_(token);
+
+  if (!openDocs.length) {
+    Logger.log('תצוגה מקדימה: אין בקשות מעבר פתוחות לשליחה.');
+    return;
+  }
+
+  const digest = buildDigestEmail_(openDocs, tzMap);
+  if (!digest) {
+    Logger.log('תצוגה מקדימה: אין פריטים פתוחים להצגה במייל.');
+    return;
+  }
+
+  Logger.log(`שולח תצוגה מקדימה של ריכוז מעברי קבוצות אל: ${FALLBACK_SECRETARY_EMAIL}`);
+  MailApp.sendEmail({
+    to: FALLBACK_SECRETARY_EMAIL,
+    subject: digest.subject,
+    htmlBody: digest.html
+  });
+}
+
+function runHousekeeping_(token) {
+  safeCleanupOldClosedTransfers_(token);
+  if (typeof checkMashovSyncHealth_ === 'function') checkMashovSyncHealth_();
+}
+
+function fetchTzMapAndImportMeta_(token) {
   const tzMap = {};
+  let lastMashovImportAt = '';
   const tzRes = UrlFetchApp.fetch(`${BASE_URL}/transferPrivate/tzMap`, {
     method: 'get',
     headers: { Authorization: `Bearer ${token}` },
     muteHttpExceptions: true
   });
   if (tzRes.getResponseCode() === 200) {
-    const rawMap = JSON.parse(tzRes.getContentText()).fields?.tzMap?.mapValue?.fields || {};
+    const docFields = JSON.parse(tzRes.getContentText()).fields || {};
+    const rawMap = docFields.tzMap?.mapValue?.fields || {};
     Object.keys(rawMap).forEach(sid => {
       tzMap[sid] = rawMap[sid]?.stringValue || '';
     });
+    lastMashovImportAt = (
+      docFields.lastMashovImportAt?.stringValue ||
+      docFields.lastMashovImportAt?.timestampValue ||
+      ''
+    ).trim();
   } else if (tzRes.getResponseCode() !== 404) {
     throw new Error(`Failed reading transferPrivate/tzMap (${tzRes.getResponseCode()}): ${tzRes.getContentText()}`);
   }
+  return { tzMap, lastMashovImportAt };
+}
 
-  // 2. שליפת בקשות חדשות שטרם נשלחו במייל (emailed == false)
-  const unemailedDocs = runFirestoreQuery_(token, {
+function isNewerMashovImport_(currentIso, previousIso) {
+  if (!currentIso) return false;
+  const currentMs = Date.parse(currentIso);
+  if (!isFinite(currentMs) || currentMs <= 0) return false;
+  if (!previousIso) return true;
+  const previousMs = Date.parse(previousIso);
+  if (!isFinite(previousMs) || previousMs <= 0) return currentIso !== previousIso;
+  return currentMs > previousMs;
+}
+
+function fetchOpenTransfers_(token) {
+  return runFirestoreQuery_(token, {
     from: [{ collectionId: 'groupTransfers' }],
     where: {
       fieldFilter: {
-        field: { fieldPath: 'emailed' },
-        op: 'EQUAL',
-        value: { booleanValue: false }
+        field: { fieldPath: 'status' },
+        op: 'IN',
+        value: {
+          arrayValue: {
+            values: [
+              { stringValue: 'pending' },
+              { stringValue: 'partial' }
+            ]
+          }
+        }
       }
     }
   });
+}
 
-  const newToEmail = [];
-  const silentMark = [];
-  unemailedDocs.forEach(row => {
-    const status = getStr(row.f, 'status') || 'pending';
-    if (status === 'pending' || status === 'partial') {
-      newToEmail.push(row);
-    } else {
-      silentMark.push(row);
-    }
-  });
-
-  silentMark.forEach(row => markEmailed(row.name, token));
-
-  if (!newToEmail.length) {
-    safeCleanupOldClosedTransfers_(token);
-    if (typeof checkMashovSyncHealth_ === 'function') checkMashovSyncHealth_();
-    return;
-  }
+function buildDigestEmail_(openDocs, tzMap) {
+  const grouped = groupRowsByGroupNumber_(openDocs, tzMap);
+  if (!grouped.length) return null;
 
   const today = Utilities.formatDate(new Date(), 'Asia/Jerusalem', 'dd/MM/yyyy');
-  const newGrouped = groupRowsByGroupNumber_(newToEmail, tzMap);
-
-  const updatesLabel = newToEmail.length === 1 ? 'עדכון אחד' : `${newToEmail.length} עדכונים`;
-  const groupsPhrase = newGrouped.length === 1 ? 'בקבוצה אחת' : `ב-${newGrouped.length} קבוצות`;
+  const updatesLabel = openDocs.length === 1 ? 'עדכון אחד' : `${openDocs.length} עדכונים`;
+  const groupsPhrase = grouped.length === 1 ? 'בקבוצה אחת' : `ב-${grouped.length} קבוצות`;
   const summaryText = `${updatesLabel} ${groupsPhrase}`;
 
-  const sectionsHtml = buildGroupedCardsHtml_(newGrouped, '#edf3ef', '#1e3a2c', '#cfdcd4');
+  const sectionsHtml = buildGroupedCardsHtml_(grouped, '#edf3ef', '#1e3a2c', '#cfdcd4');
 
   const html = `
     <div dir="rtl" style="font-family:Arial,Helvetica,sans-serif;color:#1f2933;max-width:720px">
@@ -72,18 +167,7 @@ function sendDailyGroupTransfersDigest() {
     </div>`;
 
   const subject = `תיכון אתגרי העתיד — עדכון קבוצות לימוד (${today}) · ${summaryText}`;
-
-  const secretaryEmail = getSecretaryEmail_(token);
-  Logger.log(`שולח ריכוז מעברי קבוצות אל: ${secretaryEmail}`);
-  MailApp.sendEmail({
-    to: secretaryEmail,
-    subject: subject,
-    htmlBody: html
-  });
-
-  newToEmail.forEach(row => markEmailed(row.name, token));
-  safeCleanupOldClosedTransfers_(token);
-  if (typeof checkMashovSyncHealth_ === 'function') checkMashovSyncHealth_();
+  return { subject, html, grouped };
 }
 
 function safeCleanupOldClosedTransfers_(token) {
@@ -171,11 +255,26 @@ function groupRowsByGroupNumber_(rows, tzMap) {
       homeroomLabel: getStr(f, 'homeroomLabel')
     };
 
-    if (action === 'remove' || action === 'swap') {
-      pushToGroup(getStr(f, 'fromGroupNum'), getStr(f, 'fromGroupName'), getStr(f, 'fromGroupId'), 'remove', studentItem);
+    const fromDone = getBool(f, 'fromApplied') || getBool(f, 'removedApplied');
+    const toDone = getBool(f, 'toApplied') || getBool(f, 'addedApplied');
+
+    if ((action === 'remove' || action === 'swap') && !fromDone) {
+      pushToGroup(
+        getStr(f, 'fromGroupNum'),
+        getStr(f, 'fromGroupName'),
+        getStr(f, 'fromGroupId') || getStr(f, 'fromGroupKey'),
+        'remove',
+        studentItem
+      );
     }
-    if (action === 'add' || action === 'swap') {
-      pushToGroup(getStr(f, 'toGroupNum'), getStr(f, 'toGroupName'), getStr(f, 'toGroupId'), 'add', studentItem);
+    if ((action === 'add' || action === 'swap') && !toDone) {
+      pushToGroup(
+        getStr(f, 'toGroupNum'),
+        getStr(f, 'toGroupName'),
+        getStr(f, 'toGroupId') || getStr(f, 'toGroupKey'),
+        'add',
+        studentItem
+      );
     }
   });
 
@@ -316,6 +415,10 @@ function markEmailed(docName, token) {
   }
 }
 
+function getBool(fields, key) {
+  return Boolean(fields && fields[key] && fields[key].booleanValue === true);
+}
+
 function getStr(fields, key) {
   if (!fields || !fields[key]) return '';
   if (fields[key].stringValue !== undefined) return String(fields[key].stringValue);
@@ -345,17 +448,30 @@ function escapeHtml(str) {
     .replace(/'/g, amp + '#39;');
 }
 
-function getSecretaryEmail_(token) {
+function getMailConfig_(token) {
+  const config = {
+    secretaryEmail: FALLBACK_SECRETARY_EMAIL,
+    autoEmailEnabled: true,
+    requireNewerMashovImport: true
+  };
   const res = UrlFetchApp.fetch(`${BASE_URL}/config/rules`, {
     method: 'get',
     headers: { Authorization: `Bearer ${token}` },
     muteHttpExceptions: true
   });
   if (res.getResponseCode() === 200) {
-    const email = (JSON.parse(res.getContentText()).fields?.secretaryEmail?.stringValue || '').trim();
-    if (email) return email;
+    const fields = JSON.parse(res.getContentText()).fields || {};
+    const email = (fields.secretaryEmail?.stringValue || '').trim();
+    if (email) config.secretaryEmail = email;
+    const digestFields = fields.transferDigest?.mapValue?.fields || {};
+    if (digestFields.autoEmailEnabled?.booleanValue !== undefined) {
+      config.autoEmailEnabled = digestFields.autoEmailEnabled.booleanValue;
+    }
+    if (digestFields.requireNewerMashovImport?.booleanValue !== undefined) {
+      config.requireNewerMashovImport = digestFields.requireNewerMashovImport.booleanValue;
+    }
   } else if (res.getResponseCode() !== 404) {
-    Logger.log(`אזהרה בקריאת config/rules (${res.getResponseCode()}), משתמש בכתובת גיבוי`);
+    Logger.log(`אזהרה בקריאת config/rules (${res.getResponseCode()}), משתמש בברירות מחדל`);
   }
-  return FALLBACK_SECRETARY_EMAIL;
+  return config;
 }
