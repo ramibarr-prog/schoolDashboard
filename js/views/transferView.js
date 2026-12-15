@@ -149,7 +149,7 @@ const TransferView = (() => {
     const actionsHtml = ready && !state.done ? [
       state.step > 1 ? button('back', 'חזרה') : '',
       state.step === 3 ? button('next', state.route === 'swap' && !state.targetPhase ? 'המשך לבחירת קבוצת יעד' : 'המשך לסיכום', true, !currentSelection().size) : '',
-      state.step === 4 ? button('another', '+ הוסף עדכון נוסף') + button('send', state.busy ? 'שולח...' : 'שלח למזכירה', true) : ''
+      state.step === 4 ? button('another', '+ הוסף עדכון נוסף') + button('send', state.busy ? 'שומר...' : 'שמור דיווח', true) : ''
     ].join('') : '';
     return `<div class="transfer-wizard" dir="rtl">
       ${heading}
