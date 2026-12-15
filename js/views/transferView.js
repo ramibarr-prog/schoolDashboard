@@ -153,16 +153,16 @@ const TransferView = (() => {
           <div class="transfer-heading-meta"><span class="transfer-reporter-pill">מורה: ${E(state.teacher)}</span></div>
         </header>
         <div class="transfer-group-list">${myGroups.map(g => {
-          const title = GroupTransfers.formatGroupHumanLabel(g, { includeTeacher: false });
-          const count = groupStudents(g).length;
-          return `<button type="button" class="transfer-group-card" data-pick-group="${E(g.key)}"${state.busy ? ' disabled' : ''}><strong>${E(title)}</strong><span>${E(groupMeta(g, count))}</span></button>`;
+          const students = groupStudents(g);
+          const title = GroupTransfers.formatGroupCompositionLabel(g, students, { includeTeacher: false });
+          return `<button type="button" class="transfer-group-card" data-pick-group="${E(g.key)}"${state.busy ? ' disabled' : ''}><strong>${E(title)}</strong><span>${E(groupMeta(g, students.length))}</span></button>`;
         }).join('') || '<p class="transfer-empty-msg">לא נמצאו קבוצות לימוד המשויכות למורה זה.</p>'}</div>`;
     }
     if (!group) {
       return `<button type="button" class="transfer-back" data-transfer="back-groups">→ חזרה לקבוצות שלי</button><p class="transfer-empty-msg">הקבוצה שנבחרה אינה זמינה.</p>`;
     }
-    const title = GroupTransfers.formatGroupHumanLabel(group, { includeTeacher: false });
     const students = groupStudents(group);
+    const title = GroupTransfers.formatGroupCompositionLabel(group, students, { includeTeacher: false });
     const studentsBySid = studentMap();
     return `<button type="button" class="transfer-back" data-transfer="back-groups"${state.busy ? ' disabled' : ''}>→ חזרה לקבוצות שלי</button>
       <header class="transfer-heading">
@@ -213,7 +213,7 @@ const TransferView = (() => {
 
   function mobileAddModalHtml(group) {
     if (!state.addOpen || state.step !== 3 || state.done || !group) return '';
-    const title = GroupTransfers.formatGroupHumanLabel(group, { includeTeacher: false });
+    const title = GroupTransfers.formatGroupCompositionLabel(group, groupStudents(group), { includeTeacher: false });
     return `<div class="transfer-sheet-backdrop transfer-modal-backdrop" data-transfer="close-add">
       <section class="transfer-modal" role="dialog" aria-modal="true" aria-labelledby="transferAddTitle">
         <div class="transfer-sheet-head">

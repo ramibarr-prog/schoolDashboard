@@ -466,5 +466,49 @@ docs.set('groupTransfers/legacy', { ...request, id: 'legacy', status: 'partial' 
   assert(!('lastMashovImportAt' in withImport.index), 'Public index must not expose lastMashovImportAt');
   assert.equal(api.buildPortal(roster, rows, 1234).privateMap.lastMashovImportAt, null,
     'privateMap must not invent page-load timestamp when no Mashov import exists');
+
+  // Majority-based group composition labels
+  const mkMembers = specs => specs.flatMap(([classKey, classLabel, gradeKey, count]) =>
+    Array.from({ length: count }, () => ({ classKey, classLabel, gradeKey })));
+
+  // (a) Majority class >= 70%: 24 in למור, 3 in י'6, 1 in זיקית -> למור first
+  const majorityMembers = mkMembers([['י4', 'למור', 'י', 24], ['י6', "י'6", 'י', 3], ['י3', 'זיקית', 'י', 1]]);
+  const majorityComp = api.summarizeGroupComposition(majorityMembers);
+  assert.equal(majorityComp.summary, 'למור (24) +4', 'Majority >= 70% must lead with dominant class and short tail');
+  assert.equal(majorityComp.fullBreakdown, "למור: 24, י'6: 3, זיקית: 1");
+  const majorityLabel = api.formatGroupCompositionLabel(
+    { groupId: '9', name: 'אזרחות י3-י6 רמי בר [9]', subject: 'אזרחות', teacher: 'רמי בר' },
+    majorityMembers,
+    { includeTeacher: true, includeGroupNum: true }
+  );
+  assert.equal(majorityLabel, 'אזרחות · למור (24) +4 · רמי בר · קבוצה 9',
+    'Majority group label must replace raw A–B range with dominant class');
+
+  // (b) Grade-level English tracking group: 4 classes from י' (26 total) + 1 from י"ב6
+  const englishMembers = mkMembers([
+    ['י1', 'קואלה', 'י', 8],
+    ['י2', 'דביבון', 'י', 7],
+    ['י4', 'למור', 'י', 6],
+    ['י3', 'זיקית', 'י', 5],
+    ['יב6', 'י"ב6', 'יב', 1]
+  ]);
+  const englishComp = api.summarizeGroupComposition(englishMembers);
+  assert.equal(englishComp.dominantGradeKey, 'י', 'Dominant grade must ignore single outlier from another grade');
+  assert.equal(englishComp.summary, "שכבת י' (26: קואלה, דביבון, למור…) +1",
+    '4+ class tracking group must clearly show dominant grade, top 3 classes, and outlier tail');
+  const englishLabel = api.formatGroupCompositionLabel(
+    { groupId: '42', name: 'אנגלית 4 יח"ל י1-יב6 מורה ד [42]', subject: 'אנגלית 4 יח"ל', teacher: 'מורה ד' },
+    englishMembers,
+    { includeTeacher: true, includeGroupNum: true }
+  );
+  assert.equal(englishLabel, 'אנגלית 4 יח"ל · שכבת י\' (26: קואלה, דביבון, למור…) +1 · מורה ד · קבוצה 42');
+
+  // Single class and 2-3 substantial classes
+  assert.equal(api.summarizeGroupComposition(mkMembers([['י4', 'למור', 'י', 24]])).summary, 'למור (24)');
+  assert.equal(api.summarizeGroupComposition(mkMembers([['י1', 'קואלה', 'י', 12], ['י2', 'דביבון', 'י', 11]])).summary,
+    'קואלה (12), דביבון (11)');
+  assert.equal(api.summarizeGroupComposition(mkMembers([['י1', 'קואלה', 'י', 12], ['י2', 'דביבון', 'י', 11], ['י3', 'זיקית', 'י', 2]])).summary,
+    'קואלה (12), דביבון (11) +2');
+
   console.log('PASS: transfer index/privacy, group numbers and persistence, add/remove/swap pairing, verification writes, routing');
 })().catch(error => { console.error(error); process.exitCode = 1; });

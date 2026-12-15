@@ -107,6 +107,103 @@ const GroupTransfers = (() => {
   function buildGroupDisplayLabel(group) {
     return formatGroupHumanLabel(group);
   }
+  const looseClassPattern = () => /(^|[^\p{L}\p{N}])(?:י(?:["״'׳”“’‘`]*[אב])?|ט)["״'׳”“’‘`]*\s*-?\s*\d+(?:\s*[-–—]\s*(?:(?:י(?:["״'׳”“’‘`]*[אב])?|ט)["״'׳”“’‘`]*\s*-?\s*\d+|\d+))?(?=$|[^\p{L}\p{N}])/gu;
+  function extractGroupDescriptor(group, subject, teacher) {
+    const raw = normalizeClassQuotes(group?.rawGroupName || group?.name || '')
+      .replace(/\s*\[\d+\]\s*/g, ' ')
+      .replace(/\(\s*\d+\s*[^)]*\)\s*$/g, ' ');
+    let rest = removeLabelPart(removeLabelPart(raw, subject), teacher)
+      .replace(looseClassPattern(), '$1')
+      .replace(/[-–—]{1,}/g, ' ')
+      .replace(/\s+/g, ' ')
+      .replace(/^[\s·•,;]+|[\s·•,;]+$/g, '');
+    const parts = [];
+    if (rest && !Util.norm(subject).includes(Util.norm(rest))) parts.push(rest);
+    const units = Number(group?.units);
+    if (Number.isFinite(units) && units > 0 && !/יח["״'׳]?ל/.test(`${subject} ${rest}`)) {
+      parts.push(`${units} יח"ל`);
+    }
+    return parts.join(' · ');
+  }
+  function summarizeGroupComposition(members) {
+    if (!Array.isArray(members) || !members.length) return null;
+    const byClass = new Map();
+    const byGrade = new Map();
+    let total = 0;
+    for (const m of members) {
+      if (!m) continue;
+      total++;
+      const classKey = text(m.classKey || m.homeroom || m.homeroomLabel || m.classLabel) || 'ללא כיתה';
+      const label = text(m.classLabel || m.homeroomLabel) ||
+        (m.classKey ? text(classNameFromRoster(m.classKey)) : '') || classKey;
+      const gradeKey = text(m.gradeKey || m.grade) ||
+        (m.classKey ? Util.parseClass('', m.classKey).gradeKey : '');
+      const entry = byClass.get(classKey) || { classKey, label, gradeKey, count: 0 };
+      entry.count++;
+      if (!entry.gradeKey && gradeKey) entry.gradeKey = gradeKey;
+      byClass.set(classKey, entry);
+      if (gradeKey) byGrade.set(gradeKey, (byGrade.get(gradeKey) || 0) + 1);
+    }
+    if (!total) return null;
+    const classCounts = [...byClass.values()].sort((a, b) =>
+      b.count - a.count || a.label.localeCompare(b.label, 'he'));
+    const gradeCounts = [...byGrade.entries()]
+      .map(([gradeKey, count]) => ({ gradeKey, label: Util.gl(gradeKey) || gradeKey, count }))
+      .sort((a, b) => b.count - a.count || a.gradeKey.localeCompare(b.gradeKey, 'he'));
+    const dominantGradeKey = gradeCounts[0]?.gradeKey || '';
+    const fullBreakdown = classCounts.map(c => `${c.label}: ${c.count}`).join(', ');
+    let summary = '';
+    if (classCounts.length === 1) {
+      summary = `${classCounts[0].label} (${classCounts[0].count})`;
+    } else if (classCounts[0].count / total >= 0.7) {
+      summary = `${classCounts[0].label} (${classCounts[0].count}) +${total - classCounts[0].count}`;
+    } else if (classCounts.length <= 3) {
+      if (classCounts.length === 3 && classCounts[2].count <= 2 && classCounts[2].count / total < 0.12) {
+        summary = `${classCounts[0].label} (${classCounts[0].count}), ${classCounts[1].label} (${classCounts[1].count}) +${classCounts[2].count}`;
+      } else {
+        summary = classCounts.map(c => `${c.label} (${c.count})`).join(', ');
+      }
+    } else if (dominantGradeKey) {
+      const domGrade = gradeCounts[0];
+      const domClasses = classCounts.filter(c => c.gradeKey === dominantGradeKey);
+      const leadNames = domClasses.slice(0, 3).map(c => c.label).join(', ');
+      const ellipsis = domClasses.length > 3 ? '…' : '';
+      const otherGradeCount = total - domGrade.count;
+      summary = `שכבת ${domGrade.label} (${domGrade.count}: ${leadNames}${ellipsis})${otherGradeCount > 0 ? ` +${otherGradeCount}` : ''}`;
+    } else {
+      const lead = classCounts.slice(0, 3);
+      const rest = total - lead.reduce((sum, c) => sum + c.count, 0);
+      summary = `${lead.map(c => `${c.label} (${c.count})`).join(', ')}${rest > 0 ? ` +${rest}` : ''}`;
+    }
+    return { total, classCounts, gradeCounts, dominantGradeKey, summary, fullBreakdown };
+  }
+  function formatGroupCompositionLabel(group, members, { includeTeacher = true, includeGroupNum = false } = {}) {
+    const comp = summarizeGroupComposition(members);
+    const num = includeGroupNum ? extractGroupNumber(group) : '';
+    if (!comp) {
+      const fallback = formatGroupHumanLabel(group, { includeTeacher });
+      return num ? `${fallback} · קבוצה ${num}` : fallback;
+    }
+    const raw = normalizeClassQuotes(group?.rawGroupName || group?.name || group?.displayLabel || '');
+    const parsed = raw ? Parser.parseGroupString(formatClassLabels(raw, key => key), { useConfiguredSubjects: false }) : {};
+    const subject = text(group?.subject || parsed.subject);
+    const teacher = text(group?.teacher || parsed.teacher);
+    const descriptor = extractGroupDescriptor(group, subject, teacher);
+    const parts = [
+      subject,
+      descriptor,
+      comp.summary,
+      includeTeacher ? teacher : '',
+      num ? `קבוצה ${num}` : ''
+    ];
+    const seen = new Set();
+    return parts.filter(part => {
+      const key = Util.norm(part).toLocaleLowerCase();
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).join(' · ');
+  }
   function numberFromGroupId(value) {
     if (typeof value !== 'string' && typeof value !== 'number') return '';
     const id = text(value);
@@ -385,6 +482,7 @@ const GroupTransfers = (() => {
     return status === request.status ? null : status;
   }
   return { sid, mobile, subjectKey, formatClassLabels, formatGroupHumanLabel, buildGroupDisplayLabel, extractGroupNumber,
+    summarizeGroupComposition, formatGroupCompositionLabel,
     DEFAULT_DIGEST, normalizeDigest, normalizeRequest,
     buildPortal, normalize, verify, createFromAnomaly, createFromAnomalyBatch, findOpenRequestFor, watchOpenRequests,
     watchTransferRequests };

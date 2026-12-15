@@ -58,7 +58,24 @@
     const key = GroupAnalyzer.anomalyKey(row);
     const button = (action, label, from = '', to = '', title = '', extraDisabled = false) =>
       `<button type="button" class="ga-transfer-button" data-act="anomalyTransfer" data-action="${action}" data-from="${E(from)}" data-to="${E(to)}" title="${E(title)}"${!st.ready || st.busy.has(key) || extraDisabled ? ' disabled' : ''}>${label}</button>`;
-    const groupTitle = group => `${GroupTransfers.buildGroupDisplayLabel(group)}${GroupTransfers.extractGroupNumber(group) ? ` · קבוצה ${GroupTransfers.extractGroupNumber(group)}` : ''}`;
+    const groupMembers = group => {
+      if (!group?.members?.size || typeof Store === 'undefined') return [];
+      const list = [];
+      for (const tz of group.members) {
+        const trainee = Store.trainees.get(tz);
+        if (!trainee) continue;
+        list.push({
+          classKey: trainee.classKey,
+          classLabel: Config.classLabel(trainee.classKey),
+          gradeKey: trainee.gradeKey
+        });
+      }
+      return list;
+    };
+    const groupTitle = group => GroupTransfers.formatGroupCompositionLabel(group, groupMembers(group), {
+      includeTeacher: true,
+      includeGroupNum: true
+    });
     let controls = '';
     if (openAnomalyRequest(row, majors)) controls = '<span class="ga-sent" role="status">נשלח למזכירה</span>';
     else if (row.kind === 'nomajor' && majors.length) {
@@ -79,9 +96,28 @@
     else if (['none', 'outlier', 'grade'].includes(row.kind)) {
       const { home, candidates } = GroupAnalyzer.anomalyTargets(row);
       const from = row.sourceGroupId || '', action = from ? 'swap' : 'add';
-      const ordered = home ? [home, ...candidates.filter(g => g.groupId !== home.groupId)] : candidates;
-      if (ordered.length) controls = `<select class="ga-transfer-select" aria-label="קבוצת יעד עבור ${E(row.t.name)} במקצוע ${E(row.subject)}"${st.busy.has(key) ? ' disabled' : ''}>
-        <option value="">בחירת קבוצה</option>${ordered.map(group => `<option value="${E(group.groupId)}">${E(groupTitle(group))}</option>`).join('')}</select>${button(action, from ? 'העבר' : 'שבץ', from, '', '', true)}`;
+      const enriched = candidates.map(group => {
+        const members = groupMembers(group);
+        const comp = GroupTransfers.summarizeGroupComposition(members);
+        const myClassCount = comp ? (comp.classCounts.find(c => c.classKey === row.t.classKey)?.count || 0) : 0;
+        const sameDomGrade = comp ? comp.dominantGradeKey === row.t.gradeKey : (group.gradeKey === row.t.gradeKey);
+        return {
+          group,
+          comp,
+          isHome: Boolean(home && group.groupId === home.groupId),
+          myClassCount,
+          sameDomGrade,
+          label: GroupTransfers.formatGroupCompositionLabel(group, members, { includeTeacher: true, includeGroupNum: true })
+        };
+      }).sort((a, b) =>
+        (Number(b.isHome) - Number(a.isHome)) ||
+        (b.myClassCount - a.myClassCount) ||
+        (Number(b.sameDomGrade) - Number(a.sameDomGrade)) ||
+        ((b.comp?.total || 0) - (a.comp?.total || 0)) ||
+        natural(a.group.groupId, b.group.groupId)
+      );
+      if (enriched.length) controls = `<select class="ga-transfer-select" aria-label="קבוצת יעד עבור ${E(row.t.name)} במקצוע ${E(row.subject)}"${st.busy.has(key) ? ' disabled' : ''}>
+        <option value="">בחירת קבוצה</option>${enriched.map(({ group, comp, label }) => `<option value="${E(group.groupId)}"${comp?.fullBreakdown ? ` title="${E(comp.fullBreakdown)}"` : ''}>${E(label)}</option>`).join('')}</select>${button(action, from ? 'העבר' : 'שבץ', from, '', '', true)}`;
       else controls = '<span class="ga-action-note">אין קבוצת יעד בשכבה</span>';
       if (from) controls += button('remove', 'הסר', from);
     }
