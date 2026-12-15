@@ -321,7 +321,9 @@
   if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
     chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       if (!message || !message.type) return;
-      if (message.type === 'SD_PROMPT_CHECK') {
+      if (message.type === 'SD_MASHOV_SESSION_STATUS') {
+        sendResponse({ ok: true, loggedIn: isLoggedInMashov(), url: location.href });
+      } else if (message.type === 'SD_PROMPT_CHECK') {
         evaluatePrompt();
         sendResponse({ ok: true });
       } else if (message.type === 'SD_PROMPT_HIDE') {

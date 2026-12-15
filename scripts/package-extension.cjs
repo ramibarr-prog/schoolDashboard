@@ -20,6 +20,16 @@ for (const cs of manifest.content_scripts || []) {
   for (const file of cs.js || []) files.add(file);
   for (const file of cs.css || []) files.add(file);
 }
+if (manifest.action && manifest.action.default_popup) {
+  files.add(manifest.action.default_popup);
+  const popupFull = path.join(root, manifest.action.default_popup);
+  if (fs.existsSync(popupFull)) {
+    const popupHtml = fs.readFileSync(popupFull, 'utf8');
+    for (const match of popupHtml.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)) {
+      if (!/^(?:https?:)?\/\//.test(match[1])) files.add(match[1]);
+    }
+  }
+}
 if (manifest.icons) {
   for (const file of Object.values(manifest.icons)) files.add(file);
 }

@@ -5,7 +5,8 @@ const SNOOZE_MS = 60 * 60 * 1000;
 const HANDSHAKE_TIMEOUT_MS = 45 * 1000;
 const SNOOZE_ALARM = 'sd-mashov-snooze';
 const HANDSHAKE_ALARM = 'sd-mashov-handshake-timeout';
-const STORAGE_KEYS = ['lastDoneDate', 'snoozeUntil', 'isRunning', 'lastHeartbeatDate', 'installId', 'telemetryUrl'];
+const STORAGE_KEYS = ['lastDoneDate', 'lastSyncAt', 'snoozeUntil', 'isRunning', 'lastHeartbeatDate', 'installId', 'telemetryUrl'];
+const MASHOV_HOME_URL = 'https://web.mashov.info/';
 const HEALTH_EVENTS = new Set(['HEARTBEAT', 'IMPORT_DONE', 'SCRAPE_FAILED', 'IMPORT_FAILED', 'IMPORT_TIMEOUT', 'AUTH_REQUIRED', 'DEFERRED_TOMORROW']);
 const dashboardUrl = /^https:\/\/ramibarr-prog\.github\.io\/schoolDashboard\/(?:index\.html)?(?:[?#]|$)/;
 
@@ -184,7 +185,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
     try {
       run.dashboard.postMessage(error ? { type: 'error', message: error } : { type: 'done' });
     } catch (e) { console.error('Mashov dashboard disconnected', e); }
-    unlockRunning(error ? {} : { lastDoneDate: localDateKey() });
+    unlockRunning(error ? {} : { lastDoneDate: localDateKey(), lastSyncAt: Date.now() });
     if (!error) {
       reportHealth('IMPORT_DONE');
     } else if (!run.healthReported) {
@@ -214,6 +215,8 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
       const snoozeUntil = Date.now() + SNOOZE_MS;
       await unlockRunning({ snoozeUntil });
       await chrome.alarms?.create(SNOOZE_ALARM, { delayInMinutes: 60 });
+    } else if (status === 'done') {
+      await unlockRunning({ lastDoneDate: localDateKey(), lastSyncAt: Date.now() });
     } else {
       await unlockRunning({ lastDoneDate: localDateKey() });
     }
@@ -324,6 +327,90 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
     }
   });
 
+  function probeMashovTabSession(tabId) {
+    if (!tabId || !chrome.tabs || typeof chrome.tabs.sendMessage !== 'function') {
+      return Promise.resolve({ responsive: false, loggedIn: false });
+    }
+    let timer;
+    return Promise.race([
+      chrome.tabs.sendMessage(tabId, { type: 'SD_MASHOV_SESSION_STATUS' })
+        .then(res => (res && res.ok ? { responsive: true, loggedIn: Boolean(res.loggedIn) } : { responsive: false, loggedIn: false }))
+        .catch(() => ({ responsive: false, loggedIn: false })),
+      new Promise(resolve => { timer = setTimeout(() => resolve({ responsive: false, loggedIn: false }), 1500); })
+    ]).finally(() => clearTimeout(timer));
+  }
+
+  async function inspectMashovTabs(preferredTabId = null) {
+    const mashovTabs = await chrome.tabs.query({ url: 'https://web.mashov.info/*' }).catch(() => []);
+    if (!mashovTabs.length) {
+      return { loggedInTab: null, loginTab: null, unresponsiveTab: null, tabs: [] };
+    }
+    const activeTabs = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+    const currentActiveId = activeTabs && activeTabs[0] ? activeTabs[0].id : null;
+    const ordered = [...mashovTabs].sort((a, b) => {
+      if (preferredTabId != null) {
+        if (a.id === preferredTabId && b.id !== preferredTabId) return -1;
+        if (b.id === preferredTabId && a.id !== preferredTabId) return 1;
+      }
+      if (currentActiveId != null) {
+        if (a.id === currentActiveId && b.id !== currentActiveId) return -1;
+        if (b.id === currentActiveId && a.id !== currentActiveId) return 1;
+      }
+      if (Boolean(a.active) !== Boolean(b.active)) return a.active ? -1 : 1;
+      return 0;
+    });
+    let loggedInTab = null;
+    let loginTab = null;
+    let unresponsiveTab = null;
+    for (const tab of ordered) {
+      const probe = await probeMashovTabSession(tab.id);
+      if (probe.responsive && probe.loggedIn) {
+        loggedInTab = tab;
+        break;
+      }
+      if (probe.responsive && !probe.loggedIn && !loginTab) {
+        loginTab = tab;
+      } else if (!probe.responsive && !unresponsiveTab) {
+        unresponsiveTab = tab;
+      }
+    }
+    return { loggedInTab, loginTab, unresponsiveTab, tabs: ordered };
+  }
+
+  async function startPromptSyncForTab(tab, { showOverlay = false } = {}) {
+    const state = await getSyncState();
+    if (active || isRunningActive(state.isRunning, Date.now())) {
+      return { ok: false, reason: 'busy' };
+    }
+    await setSyncState({ isRunning: { active: true, startedAt: Date.now() } });
+    await chrome.alarms?.clear(SNOOZE_ALARM)?.catch(() => {});
+    const run = {
+      mode: 'prompt',
+      mashovTab: tab,
+      mashov: null,
+      dashboardTab: null,
+      dashboard: null,
+      openedByExtension: false,
+      bufferedMessages: [],
+      waitingHandshake: false,
+      authPending: false
+    };
+    active = run;
+    if (showOverlay && tab && tab.id) {
+      await sendTabMessage(tab.id, { type: 'SD_OVERLAY_START', message: 'מתחיל שאיבת נתונים...' });
+    }
+    (async () => {
+      try {
+        await startMashovScrape(run, tab);
+      } catch (error) {
+        console.error('Mashov prompt sync start', error);
+        run.scrapeError = true;
+        await finishPromptRun(run, 'error', error.message, 'SCRAPE_FAILED');
+      }
+    })();
+    return { ok: true };
+  }
+
   chrome.runtime.onMessage?.addListener((message, sender, sendResponse) => {
     if (!message || !message.type) return;
     if (message.type === 'SD_EXTENSION_CONFIG' && sender && sender.tab && sender.tab.url && dashboardUrl.test(sender.tab.url)) {
@@ -341,6 +428,69 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
       })();
       return true;
     }
+
+    const isExtensionPopup = !sender?.tab && (!chrome.runtime?.id || !sender?.id || sender.id === chrome.runtime.id);
+    if (isExtensionPopup && message.type === 'SD_POPUP_GET_STATUS') {
+      (async () => {
+        const state = await getSyncState();
+        const running = Boolean(active || isRunningActive(state.isRunning, Date.now()));
+        const lastSyncAt = Number(state.lastSyncAt) || 0;
+        const lastDoneDate = state.lastDoneDate || '';
+        if (running) {
+          sendResponse({ ok: true, running: true, status: 'running', lastSyncAt, lastDoneDate, tabId: null });
+          return;
+        }
+        const { loggedInTab, loginTab, unresponsiveTab } = await inspectMashovTabs();
+        if (loggedInTab) {
+          sendResponse({ ok: true, running: false, status: 'ready', lastSyncAt, lastDoneDate, tabId: loggedInTab.id });
+        } else if (unresponsiveTab && !loginTab) {
+          sendResponse({ ok: true, running: false, status: 'unresponsive', lastSyncAt, lastDoneDate, tabId: unresponsiveTab.id });
+        } else {
+          sendResponse({ ok: true, running: false, status: 'needs_login', lastSyncAt, lastDoneDate, tabId: loginTab ? loginTab.id : null });
+        }
+      })();
+      return true;
+    }
+
+    if (isExtensionPopup && message.type === 'SD_POPUP_START_SYNC') {
+      (async () => {
+        const state = await getSyncState();
+        if (active || isRunningActive(state.isRunning, Date.now())) {
+          sendResponse({ ok: false, reason: 'busy' });
+          return;
+        }
+        const preferredTabId = Number.isInteger(message.tabId) ? message.tabId : null;
+        const { loggedInTab, loginTab, unresponsiveTab } = await inspectMashovTabs(preferredTabId);
+        if (!loggedInTab) {
+          if (unresponsiveTab && !loginTab) {
+            sendResponse({ ok: false, reason: 'unresponsive', message: 'יש לרענן את דף המשו״ב ולנסות שוב' });
+          } else {
+            sendResponse({ ok: false, reason: 'needs_login', message: 'יש להתחבר למשו״ב כדי לסנכרן' });
+          }
+          return;
+        }
+        await focusTab(loggedInTab);
+        const result = await startPromptSyncForTab(loggedInTab, { showOverlay: true });
+        sendResponse(result);
+      })();
+      return true;
+    }
+
+    if (isExtensionPopup && message.type === 'SD_POPUP_OPEN_MASHOV') {
+      (async () => {
+        const mashovTabs = await chrome.tabs.query({ url: 'https://web.mashov.info/*' }).catch(() => []);
+        const preferredTabId = Number.isInteger(message.tabId) ? message.tabId : null;
+        const target = (preferredTabId != null && mashovTabs.find(t => t.id === preferredTabId)) || mashovTabs[0] || null;
+        if (target) {
+          await focusTab(target);
+        } else {
+          await chrome.tabs.create({ url: MASHOV_HOME_URL, active: true });
+        }
+        sendResponse({ ok: true });
+      })();
+      return true;
+    }
+
     const isMashovSender = sender && sender.tab && sender.tab.url && new URL(sender.tab.url).origin === 'https://web.mashov.info';
     if (!isMashovSender) return;
 
@@ -387,35 +537,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect)
     }
 
     if (message.type === 'SD_PROMPT_ACCEPT') {
-      (async () => {
-        const state = await getSyncState();
-        if (active || isRunningActive(state.isRunning, Date.now())) {
-          sendResponse({ ok: false, reason: 'busy' });
-          return;
-        }
-        await setSyncState({ isRunning: { active: true, startedAt: Date.now() } });
-        await chrome.alarms.clear(SNOOZE_ALARM).catch(() => {});
-        const run = {
-          mode: 'prompt',
-          mashovTab: sender.tab,
-          mashov: null,
-          dashboardTab: null,
-          dashboard: null,
-          openedByExtension: false,
-          bufferedMessages: [],
-          waitingHandshake: false,
-          authPending: false
-        };
-        active = run;
-        sendResponse({ ok: true });
-        try {
-          await startMashovScrape(run, sender.tab);
-        } catch (error) {
-          console.error('Mashov prompt sync start', error);
-          run.scrapeError = true;
-          await finishPromptRun(run, 'error', error.message, 'SCRAPE_FAILED');
-        }
-      })();
+      startPromptSyncForTab(sender.tab, { showOverlay: false }).then(sendResponse);
       return true;
     }
   });

@@ -240,12 +240,12 @@ test('Worker cancel during scraping snoozes for 1 hour instead of setting lastDo
     'Mashov tab must receive SD_OVERLAY_CANCELLED');
 });
 
-test('index.html extension download links point directly to main.zip with download attribute', () => {
+test('index.html extension install and update links point directly to Chrome Web Store', () => {
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-  assert.ok(!/href="https:\/\/github\.com\/ramibarr-prog\/schoolDashboard"/.test(html),
-    'index.html must not link to the repo root page instead of ZIP download');
-  const zipMatches = html.match(/href="https:\/\/github\.com\/ramibarr-prog\/schoolDashboard\/archive\/refs\/heads\/main\.zip"[^>]*download=/g) || [];
-  assert.ok(zipMatches.length >= 2, 'Both update and first-install links must point to main.zip with download attribute');
+  assert.ok(!/href="https:\/\/github\.com\/ramibarr-prog\/schoolDashboard\/archive\/refs\/heads\/main\.zip"/.test(html),
+    'index.html must not link to legacy GitHub ZIP download');
+  const storeMatches = html.match(/href="https:\/\/chromewebstore\.google\.com\/detail\/idojpnkkjndfbdclgimlbogaemcbppao"[^>]*target="_blank"/g) || [];
+  assert.ok(storeMatches.length >= 2, 'Both update and first-install links must point to Chrome Web Store with target="_blank"');
 });
 
 test('mashovConnector suppresses green status box when __sdMashovHideBox is true', () => {
@@ -602,4 +602,178 @@ test('HEARTBEAT does not lock lastHeartbeatDate without telemetryUrl or on netwo
   assert.ok(/^[0-9a-f-]{8,64}$/i.test(storage.installId), 'installId must be saved on SD_EXTENSION_CONFIG');
   assert.equal(storage.lastHeartbeatDate, workerMod.localDateKey(), 'lastHeartbeatDate must lock after successful HEARTBEAT');
   assert.equal(fetchCalls.filter(c => c.body.event === 'HEARTBEAT').length, 2);
+});
+
+test('manifest.json adds popup without introducing any new permissions or host_permissions', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+  assert.deepEqual([...manifest.permissions].sort(), ['alarms', 'scripting', 'storage', 'tabs']);
+  assert.deepEqual([...manifest.host_permissions].sort(), [
+    'https://ramibarr-prog.github.io/schoolDashboard/*',
+    'https://script.google.com/*',
+    'https://script.googleusercontent.com/*',
+    'https://web.mashov.info/*'
+  ]);
+  assert.equal(manifest.action && manifest.action.default_popup, 'popup.html');
+  assert.ok(fs.existsSync(path.join(root, 'popup.html')), 'popup.html must exist on disk');
+  assert.ok(fs.existsSync(path.join(root, 'js', 'mashovPopup.js')), 'js/mashovPopup.js must exist on disk');
+});
+
+test('Popup formatLastSync formats today, yesterday, older date, and empty state', () => {
+  const popupMod = require(path.join(root, 'js', 'mashovPopup.js'));
+  const now = new Date(2026, 11, 15, 14, 30, 0).getTime();
+  const todaySync = new Date(2026, 11, 15, 8, 45, 0).getTime();
+  const yestSync = new Date(2026, 11, 14, 9, 5, 0).getTime();
+  const oldSync = new Date(2026, 11, 10, 16, 20, 0).getTime();
+  assert.equal(popupMod.formatLastSync(todaySync, '', now), 'סנכרון אחרון: היום, 08:45');
+  assert.equal(popupMod.formatLastSync(yestSync, '', now), 'סנכרון אחרון: אתמול, 09:05');
+  assert.equal(popupMod.formatLastSync(oldSync, '', now), 'סנכרון אחרון: 10.12, 16:20');
+  assert.equal(popupMod.formatLastSync(0, '', now), 'טרם בוצע סנכרון');
+});
+
+test('Popup manual sync bypasses lastDoneDate/snoozeUntil, enforces isRunning lock, and updates lastSyncAt on IMPORT_DONE', async () => {
+  const source = fs.readFileSync(path.join(root, 'js', 'mashovExtensionWorker.js'), 'utf8');
+  const today = workerMod.localDateKey();
+  const storage = {
+    lastDoneDate: today,
+    snoozeUntil: Date.now() + 3600000
+  };
+  const msgListeners = [];
+  const connectListeners = [];
+  const sentTabMessages = [];
+  const focusedTabs = [];
+  let mashovTabs = [
+    { id: 10, windowId: 1, active: false, url: 'https://web.mashov.info/students' },
+    { id: 11, windowId: 1, active: true, url: 'https://web.mashov.info/teachers' }
+  ];
+  let tabSessionStatus = {
+    10: { ok: true, loggedIn: true },
+    11: { ok: true, loggedIn: true }
+  };
+
+  const chromeMock = {
+    storage: {
+      local: {
+        get: (keys, cb) => cb(Object.fromEntries(keys.map(k => [k, storage[k]]))),
+        set: (patch, cb) => { Object.assign(storage, patch); if (cb) cb(); }
+      }
+    },
+    alarms: {
+      create: async () => {},
+      clear: async () => true,
+      onAlarm: { addListener: () => {} }
+    },
+    runtime: {
+      id: 'ext-test-id',
+      getManifest: () => ({ version: '1.3.1' }),
+      onInstalled: { addListener: () => {} },
+      onStartup: { addListener: () => {} },
+      onMessage: { addListener: fn => msgListeners.push(fn) },
+      onConnect: { addListener: fn => connectListeners.push(fn) }
+    },
+    scripting: {
+      executeScript: async () => []
+    },
+    tabs: {
+      query: async (q = {}) => {
+        if (q.url && q.url.includes('web.mashov.info')) return mashovTabs;
+        if (q.active && q.currentWindow) return mashovTabs.filter(t => t.active);
+        return [];
+      },
+      create: async opts => ({ id: 30, windowId: 1, url: opts.url, active: opts.active }),
+      update: async (id, opts) => { focusedTabs.push({ id, opts }); return { id }; },
+      remove: async () => {},
+      sendMessage: async (id, msg) => {
+        sentTabMessages.push({ id, msg });
+        if (msg && msg.type === 'SD_MASHOV_SESSION_STATUS') {
+          if (tabSessionStatus[id] === 'reject') throw new Error('Receiving end does not exist');
+          return tabSessionStatus[id];
+        }
+        return { ok: true };
+      }
+    },
+    windows: { update: async () => {} }
+  };
+
+  const ctx = {
+    chrome: chromeMock,
+    console,
+    Date,
+    URL,
+    Promise,
+    Set,
+    Map,
+    Number,
+    String,
+    Object,
+    Array,
+    Math,
+    setTimeout,
+    clearTimeout,
+    module: { exports: {} }
+  };
+  vm.createContext(ctx);
+  vm.runInContext(source, ctx);
+
+  const popupSender = { id: 'ext-test-id' };
+  const sendPopup = msg => new Promise(resolve => msgListeners[0](msg, popupSender, resolve));
+
+  // 1. Active Mashov tab in current window is preferred
+  const status1 = await sendPopup({ type: 'SD_POPUP_GET_STATUS' });
+  assert.equal(status1.status, 'ready');
+  assert.equal(status1.tabId, 11, 'Must prefer active Mashov tab in current window');
+
+  // 2. Unresponsive content script reports unresponsive
+  tabSessionStatus = { 10: 'reject', 11: 'reject' };
+  const statusUnresp = await sendPopup({ type: 'SD_POPUP_GET_STATUS' });
+  assert.equal(statusUnresp.status, 'unresponsive');
+
+  // 3. Login page reports needs_login
+  tabSessionStatus = { 10: { ok: true, loggedIn: false }, 11: { ok: true, loggedIn: false } };
+  const statusLogin = await sendPopup({ type: 'SD_POPUP_GET_STATUS' });
+  assert.equal(statusLogin.status, 'needs_login');
+  assert.equal(statusLogin.tabId, 11);
+
+  // 4. Manual sync starts even though lastDoneDate === today and snoozeUntil is in the future
+  tabSessionStatus = { 10: { ok: true, loggedIn: true }, 11: { ok: true, loggedIn: true } };
+  const startRes = await sendPopup({ type: 'SD_POPUP_START_SYNC', tabId: 11 });
+  assert.equal(startRes.ok, true, 'Manual popup sync must bypass lastDoneDate and snoozeUntil');
+  assert.equal(storage.isRunning.active, true, 'isRunning must be locked during manual sync');
+  assert.ok(focusedTabs.some(f => f.id === 11), 'Must focus target Mashov tab');
+  assert.ok(sentTabMessages.some(m => m.id === 11 && m.msg.type === 'SD_OVERLAY_START'), 'Must show Mashov overlay');
+
+  // 5. Duplicate start while running is rejected as busy and status reports running
+  const dupRes = await sendPopup({ type: 'SD_POPUP_START_SYNC', tabId: 11 });
+  assert.equal(dupRes.ok, false);
+  assert.equal(dupRes.reason, 'busy');
+  const statusRunning = await sendPopup({ type: 'SD_POPUP_GET_STATUS' });
+  assert.equal(statusRunning.status, 'running');
+
+  // 6. Simulate Mashov scrape finishing and dashboard IMPORT_DONE -> unlocks and sets lastSyncAt + lastDoneDate
+  let mashovPortMsg = null;
+  connectListeners[0]({
+    name: 'sd-mashov',
+    sender: { tab: { id: 11 }, frameId: 0, url: 'https://web.mashov.info/teachers' },
+    postMessage: () => {},
+    disconnect: () => {},
+    onMessage: { addListener: fn => { mashovPortMsg = fn; } },
+    onDisconnect: { addListener: () => {} }
+  });
+  mashovPortMsg({ type: 'files-end' });
+  await new Promise(r => setTimeout(r, 30));
+
+  let dashPortMsg = null;
+  connectListeners[0]({
+    name: 'sd-auto-sync',
+    sender: { tab: { id: 30 }, frameId: 0, url: 'https://ramibarr-prog.github.io/schoolDashboard/?autoSync=1' },
+    postMessage: () => {},
+    disconnect: () => {},
+    onMessage: { addListener: fn => { dashPortMsg = fn; } },
+    onDisconnect: { addListener: () => {} }
+  });
+  dashPortMsg({ type: 'IMPORT_DONE' });
+  await new Promise(r => setTimeout(r, 450));
+
+  assert.equal(storage.isRunning.active, false, 'isRunning must unlock after IMPORT_DONE');
+  assert.equal(storage.lastDoneDate, today, 'lastDoneDate must be set to today');
+  assert.ok(Number(storage.lastSyncAt) > 0, 'lastSyncAt must be recorded on successful sync');
 });
