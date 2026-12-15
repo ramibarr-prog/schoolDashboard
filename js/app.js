@@ -507,8 +507,6 @@ const App = {
       panel.insertBefore(controls, backBar && backBar.parentElement === panel ? backBar.nextSibling : panel.firstChild);
       controls.classList.toggle('hidden', !['groups', 'bagrut', 'sadin', 'profile'].includes(name));
     }
-    const searchWrap = $('searchWrap');
-    if (searchWrap) searchWrap.classList.toggle('hidden', !['groups', 'bagrut', 'sadin'].includes(name));
     document.body.classList.toggle('sadin-active', name === 'sadin');
     const toggle = (selector, on) => document.querySelectorAll(selector).forEach(el => el.classList.toggle('hidden', !on));
     toggle('[data-groups-only]', name === 'groups');
@@ -527,8 +525,6 @@ const App = {
     this.hideSuggestions();
     this.renderSearchChrome();
     if ($('navScrim')) $('navScrim').classList.add('hidden');
-    const search = $('globalSearch');
-    if (search) search.placeholder = name === 'groups' ? 'חיפוש חניך לפי שם, ת.ז או קוד קבוצה' : 'חיפוש חניך לפי שם או ת.ז';
     document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', String(
       b.dataset.tab === name && (!b.dataset.sadinMode || b.dataset.sadinMode === this.state.sadin.mode)
     )));
@@ -563,11 +559,11 @@ const App = {
     return ['groups', 'bagrut', 'sadin'].includes(this.state.tab) || f.track === 'all' || this.trackOf(t) === f.track;
   },
 
-  /** חיפוש טקסט חי פעיל רק בלשוניות שבהן כל שורה היא חניך; בשאר הלשוניות הטקסט מזין רק את חלון ההשלמה */
-  searchQuery() { return this.LIVE_SEARCH_TABS.includes(this.state.tab) ? this.state.filters.q : ''; },
+  /** חיפוש חניך גלובלי הוסר; מחרוזת החיפוש והנעילה תמיד מאופסות ואינן מסננות אף תצוגה */
+  searchQuery() { return ''; },
   LIVE_SEARCH_TABS: ['bagrut', 'sadin'],
 
-  lockedTrainee() { return this.state.selectedSearchTz ? Store.trainees.get(this.state.selectedSearchTz) || null : null; },
+  lockedTrainee() { return null; },
 
   /** התאמת חניך לטקסט: השם והשאילתה מנורמלים (גרשיים וגרשיים כפולים), בלי תלות בסדר שם פרטי/משפחה; ת.ז לפי ספרות */
   matchTrainee(t, query, normalized = false) {
@@ -580,13 +576,7 @@ const App = {
   },
 
   filtered(includeSearch = true, ignoreClass = false) {
-    const lock = includeSearch ? this.state.selectedSearchTz : null;
-    const q = includeSearch && !lock ? Util.norm(this.searchQuery()).toLocaleLowerCase() : '';
-    return Store.sortedTrainees().filter(t => {
-      if (!this.passesFilters(t, ignoreClass)) return false;
-      if (lock) return t.tz === lock;
-      return !q || this.matchTrainee(t, q, true);
-    });
+    return Store.sortedTrainees().filter(t => this.passesFilters(t, ignoreClass));
   },
 
   /** אוכלוסיית חדר הבקרה: שכבה וכיתת אם בלבד, ללא מסלול, חיפוש או חניך נעול */
@@ -660,10 +650,8 @@ const App = {
         <label>כיתת אם <select class="inp" data-chg="screenScope" data-field="cls" aria-label="כיתת אם">${opt('all', 'כל הכיתות', f.cls)}${classes.map(c => opt(c, Config.classLabel(c), f.cls)).join('')}</select></label>`;
     });
     setVal('fTrack', f.track);
-    /* חניך נעול שנפל מחוץ לסינון (או נמחק מהמצבת) משחרר את הנעילה */
-    const locked = this.lockedTrainee();
-    if (this.state.selectedSearchTz && (!locked || !this.passesFilters(locked))) { this.state.selectedSearchTz = null; f.q = ''; }
-    setVal('globalSearch', this.state.selectedSearchTz ? locked.name : f.q);
+    this.state.selectedSearchTz = null;
+    f.q = '';
     this.renderSearchChrome();
     this.renderHomeroomsBadge();
     this.renderTransfersBadge();
@@ -750,7 +738,7 @@ const App = {
       const on = i === this._sg.active;
       el.classList.toggle('active', on);
       el.setAttribute('aria-selected', String(on));
-      if (on) { el.scrollIntoView({ block: 'nearest' }); $('globalSearch').setAttribute('aria-activedescendant', el.id); }
+      if (on) { el.scrollIntoView({ block: 'nearest' }); const gs = $('globalSearch'); if (gs) gs.setAttribute('aria-activedescendant', el.id); }
     });
   },
 
@@ -766,15 +754,8 @@ const App = {
     const t = Store.trainees.get(tz);
     if (!t) return;
     clearTimeout(this._searchTimer);
-    this.state.selectedSearchTz = tz;
+    this.state.selectedSearchTz = null;
     this.state.filters.q = '';
-    setVal('globalSearch', t.name);
-    FILTERED_TABS.forEach(tab => this.dirty.add(tab));
-    this.renderSearchChrome();
-    if (this.state.tab === 'bagrut' || (this.state.tab === 'sadin' && this.state.sadin.mode === 'full')) {
-      this.renderTab(this.state.tab);
-      return;
-    }
     this.openProfile(tz);
   },
 
@@ -787,7 +768,7 @@ const App = {
     if (!this._screenFilters) this._screenFilters = {};
     if (SCREEN_FILTER_KEYS.includes(current)) {
       this._screenFilters[current] = {
-        filters: { ...this.state.filters }, selectedSearchTz: this.state.selectedSearchTz,
+        filters: { ...this.state.filters, q: '' }, selectedSearchTz: null,
         subject: this.state.sadin.subject, teacher: this.state.sadin.teacher, strip: this.state.sadin.strip,
         groupId: this.state.sadin.groupId || '', columnFilters: JSON.parse(JSON.stringify(this.state.sadin.columnFilters || {})),
         averageFilter: this.state.sadin.averageFilter || 'all',
@@ -804,8 +785,8 @@ const App = {
     if (this.screenKey() === key && !discardCurrent) return;
     if (!discardCurrent) this.rememberScreenFilters();
     const saved = this._screenFilters && this._screenFilters[key];
-    this.state.filters = saved ? { ...saved.filters } : { grade: key === 'bagrut' ? 'יב' : 'all', cls: 'all', track: 'all', q: '' };
-    this.state.selectedSearchTz = saved ? saved.selectedSearchTz : null;
+    this.state.filters = saved ? { ...saved.filters, q: '' } : { grade: key === 'bagrut' ? 'יב' : 'all', cls: 'all', track: 'all', q: '' };
+    this.state.selectedSearchTz = null;
     if (key === 'sheet' || key === 'weakness') {
       Object.assign(this.state.sadin, { subject: saved ? saved.subject : 'all', teacher: saved ? saved.teacher : 'all', strip: saved ? saved.strip : 'all',
         groupId: saved ? saved.groupId || '' : '', columnFilters: saved ? saved.columnFilters || {} : {}, averageFilter: saved ? saved.averageFilter || 'all' : 'all' });
@@ -1842,37 +1823,6 @@ const App = {
     on('fGrade', 'change', e => this.changeGradeFilter(e.target.value));
     on('fHomeroom', 'change', e => { this.state.filters.cls = e.target.value; this.onFilterChange(); });
     on('fTrack', 'change', e => { this.state.filters.track = e.target.value; this.onFilterChange(); });
-    on('globalSearch', 'input', e => {
-      const st = this.state, hadLock = !!st.selectedSearchTz;
-      clearTimeout(this._searchTimer);
-      st.selectedSearchTz = null;
-      st.filters.q = e.target.value;
-      const live = this.LIVE_SEARCH_TABS.includes(st.tab);
-      /* הקלדה מעדכנת רק את חלון ההשלמה; הטבלאות מתעדכנות חיות רק בבגרות ובסדין, או כשמשחררים נעילה של חניך */
-      FILTERED_TABS.forEach(t => { if (t !== st.tab || live || hadLock) this.dirty.add(t); });
-      this.renderSearchChrome();
-      this.hideSuggestions();
-      this._suggestTimer = setTimeout(() => this.showSuggestions(), 100);
-      if (live) this._searchTimer = setTimeout(() => this.renderTab(st.tab), 180);
-      else if (hadLock) this.renderTab(st.tab);
-    });
-    on('globalSearch', 'focus', () => this.showSuggestions());
-    on('globalSearch', 'keydown', e => {
-      let open = !$('searchSuggestPopup').classList.contains('hidden');
-      if (e.key === 'Enter' && !open && this._suggestTimer != null) {
-        this.showSuggestions();
-        open = !$('searchSuggestPopup').classList.contains('hidden');
-      }
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        if (open) this.moveSuggestion(e.key === 'ArrowDown' ? 1 : -1); else this.showSuggestions();
-      } else if (e.key === 'Enter' && open) {
-        const idx = this._sg.active >= 0 ? this._sg.active : (this.LIVE_SEARCH_TABS.includes(this.state.tab) ? -1 : 0);
-        if (this._sg.items[idx]) { e.preventDefault(); this.pickSuggestion(idx); }
-      } else if (e.key === 'Escape' && (open || this._suggestTimer != null)) { e.stopPropagation(); this.hideSuggestions(); }
-    });
-    on('searchSuggestPopup', 'mousedown', e => e.preventDefault());
-    document.addEventListener('click', e => { if (!e.target.closest('#searchWrap')) this.hideSuggestions(); });
     on('fClear', 'click', () => this.resetFilters(this.state.tab === 'bagrut'));
     on('bagrutSubjectDrillSelect', 'change', e => BagrutView.bagrutSubjectChange.call(this, e.target.value));
     on('sadinFilterSelect', 'change', e => {

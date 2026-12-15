@@ -683,7 +683,6 @@
       </div></div>` :
       `<select class="inp ga-subject" data-chg="anSubject" aria-label="סינון לפי מקצוע"><option value="all">כל המקצועות</option>${subjects.map(s => `<option value="${E(s)}" ${s === subject ? 'selected' : ''}>${E(s)} (${categoryRows.filter(r => r.subject === s).length} חריגות)</option>`).join('')}</select>`;
     setHtml('groups-mode-extra', `${subjectFilter}
-      ${GroupsView.studentMapButton.call(this)}
       <button type="button" class="routine-toggle ga-routine" data-act="toggleRoutine" aria-pressed="${state.showRoutineDuplicates}" title="כפילות רישום במקצועות שגרתיים היא בדרך כלל תקינה">הצג גם חינוך / מגדר / מפגש בוקר (${am.hiddenRoutineCount} חריגות)</button>
       <button type="button" class="ga-help" title="${E(help)}" aria-label="${E(help)}">i</button>`);
     if (cat === 'duplicate') bindDuplicateMenu(this, subjects);
@@ -907,12 +906,6 @@
       </div>
       <div class="space-y-2 mt-3">${m.sameGrade.map(card).join('') || `<div class="text-sm text-slate-500">${m.isMajor ? 'לא נמצאו קבוצות מגמה בשכבת החניך' : 'לא נמצאו קבוצות במקצוע זה בשכבת החניך'}</div>`}</div>
       ${others}`, true);
-  },
-
-  /** כפתור קומפקטי לפתיחת "מפת שיבוצים" כשחניך נעול בחיפוש: מסך השיבוצים נשאר מוצג ומסונן לחניך */
-  studentMapButton() {
-    const lock = this.lockedTrainee();
-    return lock ? `<button type="button" class="btn btn-ghost btn-sm" data-act="studentMap" data-tz="${E(lock.tz)}">מפת שיבוצים</button>` : '';
   },
 
   studentMap(el) {

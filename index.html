@@ -313,7 +313,6 @@
     .gstat-ok { border-right-color: var(--sage); } .gstat-bad { border-right-color: var(--terracotta); }
     .gstat-violet { border-right-color: var(--sage-soft); } .gstat-amber { border-right-color: var(--mustard); }
     .panel .text-slate-400, .panel .text-slate-500, #modal-root .text-slate-400, #modal-root .text-slate-500 { color: var(--muted); }
-    #globalSearch { min-width: 210px !important; width: 210px !important; flex-shrink: 0 !important; }
     #ribbonStatus { gap: 6px; flex-shrink: 0; }
     #ribbonStatus .brand-pill { font-size: 12px; padding: 4px 10px; white-space: nowrap; }
     #gctl-explorer:not(.hidden) { display: contents; }
@@ -389,20 +388,6 @@
     .prof-kpi .v { font-size: 1.6rem; font-weight: 800; line-height: 1.2; color: var(--forest); }
     .prof-kpi .s { font-size: .75rem; color: var(--muted); }
     .txt-bad { color: var(--terracotta); } .txt-warn { color: var(--amber-dark); } .txt-ok { color: var(--forest); }
-    /* חיפוש חכם */
-    #globalSearch { padding-left: 1.6rem; }
-    #globalSearch::-webkit-search-cancel-button { display: none; }
-    #searchSuggestPopup { position: absolute; top: calc(100% + 6px); right: 0; z-index: 50; width: 24rem; max-width: 90vw; max-height: 70vh; overflow-y: auto; padding: .35rem; background: #FFFFFF; border: 1px solid var(--card-border); border-radius: 12px; box-shadow: 0 10px 28px -8px rgba(53, 87, 71, .28); }
-    .sg-head { padding: .3rem .6rem; font-size: .72rem; font-weight: 700; color: var(--muted); }
-    .sg-item { display: flex; align-items: center; gap: .5rem; padding: .45rem .6rem; border-radius: 8px; font-size: .85rem; cursor: pointer; }
-    .sg-item:hover, .sg-item.active { background: var(--sage-tint); }
-    .sg-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--ink); }
-    .sg-hit { font-weight: 800; color: #355747; }
-    .sg-badge { flex-shrink: 0; padding: .05rem .55rem; border: 1px solid var(--card-border); border-radius: 999px; background: #FAF7EF; color: #355747; font-size: .72rem; font-weight: 600; white-space: nowrap; }
-    .sg-tz { flex-shrink: 0; font-size: .75rem; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
-    .sg-empty { padding: .5rem .6rem; font-size: .8rem; color: var(--muted); }
-    .sg-x { cursor: pointer; font-weight: 800; }
-    .sg-x:hover { background: var(--sage-soft); }
     /* ניווט חזרה אחיד ב-RTL והדגשת השורה האחרונה שנצפתה */
     .nav-back { box-sizing: border-box; display: inline-flex; align-items: center; gap: .38rem; min-height: 2.5rem; padding: .32rem .9rem; border-radius: 10px; background: #E8F0E5; color: #355747; font-size: .84rem; font-weight: 700; line-height: 1.25; border: 1px solid #75977D; cursor: pointer; white-space: nowrap; transition: background .15s, color .15s, border-color .15s; }
     .nav-back:hover { background: var(--forest); color: #fff; border-color: var(--forest); }
@@ -673,19 +658,10 @@
     <section id="panel-homerooms" class="panel" role="tabpanel" aria-labelledby="tab-homerooms" hidden><div id="homeroom-audit-root" class="ha-root" dir="rtl"></div></section>
     <div id="localControls" class="flex flex-wrap items-center gap-2 text-xs mb-2">
       <div data-sadin-only class="hidden screen-scope" data-scope-controls="sheet"></div>
-      <div id="searchWrap" class="relative flex items-center gap-1"><span class="sr-only">חיפוש חניך</span>
-        <i data-lucide="search" class="w-4 h-4 text-slate-400" aria-hidden="true"></i>
-        <div class="relative">
-          <input id="globalSearch" type="search" class="inp w-44 lg:w-52 pl-7" placeholder="חיפוש חניך לפי שם או ת.ז" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="searchSuggestPopup">
-          <button type="button" id="searchClear" class="hidden absolute left-1.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full text-[#355747] hover:bg-[#EBF2EC] leading-none" data-act="searchClear" aria-label="ניקוי החיפוש">×</button>
-        </div>
-        <div id="searchSuggestPopup" class="hidden" role="listbox" aria-label="הצעות חיפוש"></div>
-      </div>
       <label hidden data-profile-exclude data-hide-overview class="items-center gap-1"><span class="text-slate-600">מסלול</span>
         <select id="fTrack" class="inp">
           <option value="all">הכל</option><option value="רגילה">רגילה</option><option value="אתגר">אתגר</option><option value="מב&quot;ר">מב"ר</option><option value="חנ&quot;מ">חנ"מ</option>
         </select></label>
-      <span data-groups-only class="hidden h-5 w-px bg-slate-300" aria-hidden="true"></span>
       <div data-groups-only class="hidden">
         <div id="gctl-explorer" class="flex flex-wrap items-center gap-2">
           <select id="groupSubjectSelect" class="inp font-bold max-w-[10rem]" aria-label="מקצוע"><option value="all">כל המקצועות</option></select>
