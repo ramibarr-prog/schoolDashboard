@@ -879,7 +879,11 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
   grid-template-columns: minmax(200px, 1fr) auto;
   justify-content: stretch;
 }
-#panel-groups .ga-finding + .ga-finding { border-top: 1px solid rgba(27, 67, 50, .06); }
+#panel-groups .ga-finding + .ga-finding {
+  min-height: 36px;
+  padding-block: 2px;
+  border-top: 1px dashed rgba(27, 67, 50, .10);
+}
 #panel-groups .ga-finding-info { min-width: 0; justify-self: start; }
 #panel-groups .ga-subject-chip { display: inline-flex; align-items: center; min-height: 28px; padding: 0 .6rem; box-sizing: border-box; border-radius: 999px; background: var(--sage-tint); color: var(--forest); font-weight: 700; text-align: right; cursor: pointer; }
 #panel-groups .ga-major-finding { display: inline-flex; align-items: center; min-height: 28px; color: var(--forest); font-weight: 600; text-align: right; cursor: pointer; }
@@ -908,10 +912,15 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #panel-groups .ga-anomalies-table th:nth-child(1) { width: 178px; }
 #panel-groups .ga-anomalies-table th:nth-child(2) { width: 84px; }
 #panel-groups .ga-anomalies-table th:nth-child(3) { width: 108px; }
-#panel-groups #groups-table table.ga-anomalies-table tbody td { padding: 0; vertical-align: top; border: 0; border-bottom: 1px solid rgba(27, 67, 50, .14); background: #fff; }
+#panel-groups #groups-table table.ga-anomalies-table tbody td { padding: 0; vertical-align: top; border: 0; border-bottom: 1px solid rgba(27, 67, 50, .18); background: #ffffff; }
 #panel-groups #groups-table table.ga-anomalies-table tbody td:not(:last-child) { border-inline-end: 1px solid rgba(27, 67, 50, .06); }
-#panel-groups #groups-table table.ga-anomalies-table tbody tr.ga-striped td { background: #fafcf9; }
-#panel-groups #groups-table table.ga-anomalies-table tbody tr.ga-clickable-row:hover td { background: #f2f7f3; }
+#panel-groups #groups-table table.ga-anomalies-table tbody tr:nth-child(odd) td { background: #ffffff; }
+#panel-groups #groups-table table.ga-anomalies-table tbody tr:nth-child(even) td,
+#panel-groups #groups-table table.ga-anomalies-table tbody tr.ga-striped td { background: #f6f8f6; }
+#panel-groups #groups-table table.ga-anomalies-table tbody tr.ga-clickable-row:hover td { background: rgba(27, 67, 50, .065); }
+#panel-groups #groups-table table.ga-anomalies-table tbody tr.ga-deferred-summary td { background: #f2f5f1; color: #5f7068; }
+#panel-groups #groups-table table.ga-anomalies-table tbody tr.ga-deferred-summary:hover td { background: #e8eee7; }
+#panel-groups #groups-table table.ga-anomalies-table tbody tr.ga-deferred-details td { background: #fafbf8; }
 #panel-groups .ga-anomaly-actions { display: grid; grid-template-columns: 278px 52px; align-items: center; gap: 10px; min-height: 29px; }
 #panel-groups [data-category="missing_major"] .ga-anomaly-actions { grid-template-columns: 348px 52px; }
 #panel-groups [data-category="duplicate"] .ga-anomaly-actions { grid-template-columns: 290px 52px; }
