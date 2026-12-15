@@ -646,8 +646,25 @@ const App = {
     setHtml('fGrade', opt('all', 'הכל', f.grade) + grades.map(g => opt(g, Util.gl(g), f.grade)).join(''));
     setHtml('fHomeroom', opt('all', 'כל הכיתות', f.cls) + classes.map(c => opt(c, Config.classLabel(c), f.cls)).join(''));
     document.querySelectorAll('[data-scope-controls]').forEach(box => {
-      box.innerHTML = `<label>שכבה <select class="inp" data-chg="screenScope" data-field="grade" aria-label="שכבה">${opt('all', 'כל השכבות', f.grade)}${grades.map(g => opt(g, Util.gl(g), f.grade)).join('')}</select></label>
-        <label>כיתת אם <select class="inp" data-chg="screenScope" data-field="cls" aria-label="כיתת אם">${opt('all', 'כל הכיתות', f.cls)}${classes.map(c => opt(c, Config.classLabel(c), f.cls)).join('')}</select></label>`;
+      const isGroups = box.dataset.scopeControls === 'groups';
+      box.innerHTML = `<label${isGroups ? ' class="ga-grade-select-wrap"' : ''}><span class="screen-scope-label">שכבה</span> <select class="inp" data-chg="screenScope" data-field="grade" aria-label="שכבה" title="סינון לפי שכבה">${opt('all', 'כל השכבות', f.grade)}${grades.map(g => opt(g, Util.gl(g), f.grade)).join('')}</select></label>
+        <label><span class="screen-scope-label">כיתת אם</span> <select class="inp" data-chg="screenScope" data-field="cls" aria-label="כיתת אם" title="סינון לפי כיתת אם">${opt('all', 'כל הכיתות', f.cls)}${classes.map(c => opt(c, Config.classLabel(c), f.cls)).join('')}</select></label>`;
+      if (isGroups) {
+        const gradeSelect = box.querySelector('select[data-field="grade"]');
+        if (gradeSelect) {
+          const pills = [...gradeSelect.options].map(o => {
+            const label = o.value === 'all' ? 'הכל' : o.textContent;
+            const active = o.value === gradeSelect.value;
+            return `<button type="button" class="ga-grade-pill" data-ga-grade="${E(o.value)}" aria-pressed="${active}" title="${E(o.value === 'all' ? 'כל השכבות' : `שכבה ${label}`)}">${E(label)}</button>`;
+          }).join('');
+          gradeSelect.closest('label').insertAdjacentHTML('afterend', `<div class="ga-grade-pills" role="group" aria-label="סינון לפי שכבה">${pills}</div>`);
+          box.querySelectorAll('[data-ga-grade]').forEach(btn => btn.addEventListener('click', () => {
+            if (gradeSelect.value === btn.dataset.gaGrade) return;
+            gradeSelect.value = btn.dataset.gaGrade;
+            gradeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+          }));
+        }
+      }
     });
     setVal('fTrack', f.track);
     this.state.selectedSearchTz = null;

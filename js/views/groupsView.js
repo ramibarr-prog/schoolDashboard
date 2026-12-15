@@ -512,7 +512,7 @@
     this.dirty.add('groups');
     this.dirty.add('overview');
     this.renderTab('groups');
-    const btn = document.querySelector('#groups-mode-extra [data-act="toggleRoutine"]');
+    const btn = document.querySelector('#panel-groups [data-act="toggleRoutine"]');
     if (btn) btn.focus();
   },
 
@@ -696,14 +696,14 @@
     if (!subjects.length && cat === 'duplicate') closeDuplicateMenu();
     const subjectFilter = cat === 'duplicate' ? `<div id="ga-duplicate-filter" class="ga-duplicate-filter ga-subject-wrap">
       <span class="ga-filter-label">מקצוע</span>
-      <button type="button" class="ga-duplicate-trigger" aria-haspopup="dialog" aria-expanded="${duplicate.open}" aria-controls="ga-duplicate-menu" ${subjects.length ? '' : 'disabled'}>${duplicateLabel}<span aria-hidden="true">⌄</span></button>
+      <button type="button" class="ga-duplicate-trigger" aria-haspopup="dialog" aria-expanded="${duplicate.open}" aria-controls="ga-duplicate-menu" title="סינון לפי מקצוע" ${subjects.length ? '' : 'disabled'}>${duplicateLabel}<span aria-hidden="true">⌄</span></button>
       <div id="ga-duplicate-menu" class="ga-duplicate-menu" role="dialog" aria-label="סינון מקצועות בכפילות קבוצה במקצוע" ${duplicate.open ? '' : 'hidden'}>
         <div class="ga-duplicate-actions"><button type="button" data-dup-action="all">בחר הכל</button><button type="button" data-dup-action="none">נקה הכל</button></div>
         <div class="ga-duplicate-list">${subjects.map(s => `<label class="ga-duplicate-option"><input type="checkbox" data-dup-subject="${E(s)}" ${duplicateSelected(s) ? 'checked' : ''}><span>${E(s)} <small>(${categoryRows.filter(r => r.subject === s).length} חריגים)</small></span></label>`).join('')}</div>
       </div></div>` :
-      `<label class="ga-subject-wrap"><span class="ga-filter-label">מקצוע</span><select class="inp ga-subject" data-chg="anSubject" aria-label="סינון לפי מקצוע"><option value="all">כל המקצועות</option>${subjects.map(s => `<option value="${E(s)}" ${s === subject ? 'selected' : ''}>${E(s)} (${categoryRows.filter(r => r.subject === s).length} חריגות)</option>`).join('')}</select></label>`;
+      `<label class="ga-subject-wrap"><span class="ga-filter-label">מקצוע</span><select class="inp ga-subject" data-chg="anSubject" aria-label="סינון לפי מקצוע" title="סינון לפי מקצוע"><option value="all">כל המקצועות</option>${subjects.map(s => `<option value="${E(s)}" ${s === subject ? 'selected' : ''}>${E(s)} (${categoryRows.filter(r => r.subject === s).length} חריגות)</option>`).join('')}</select></label>`;
+    const routineToggleBtn = `<button type="button" class="routine-toggle ga-routine" data-act="toggleRoutine" aria-pressed="${state.showRoutineDuplicates}" title="כפילות רישום במקצועות שגרתיים היא בדרך כלל תקינה"><span class="ga-routine-check" aria-hidden="true">${state.showRoutineDuplicates ? '✓' : '☐'}</span><span>הצג גם חינוך / מגדר / מפגש בוקר (${am.hiddenRoutineCount})</span></button>`;
     setHtml('groups-mode-extra', `${subjectFilter}
-      <button type="button" class="routine-toggle ga-routine" data-act="toggleRoutine" aria-pressed="${state.showRoutineDuplicates}" title="כפילות רישום במקצועות שגרתיים היא בדרך כלל תקינה"><span class="ga-routine-check" aria-hidden="true">${state.showRoutineDuplicates ? '✓' : '☐'}</span><span>הצג גם חינוך / מגדר / מפגש בוקר (${am.hiddenRoutineCount})</span></button>
       <button type="button" class="ga-help" title="${E(help)}" aria-label="${E(help)}">i</button>`);
     if (cat === 'duplicate') bindDuplicateMenu(this, subjects);
 
@@ -782,6 +782,7 @@
       : `סקירה רציפה של ${ps.reviewTzs.length} חניכים עם חריגות פתוחות מכל 4 הקטגוריות`;
     const filteredSummary = `<div class="ga-table-bar">
       <div class="ga-table-summary">${byTrainee.size} חניכים · ${shown.length} חריגות</div>
+      ${routineToggleBtn}
       <button type="button" class="ga-review-btn${hasHomeroom ? ' is-featured' : ''}" data-act="studentMapReview"${canReview ? '' : ' disabled'} title="${E(reviewHint)}">${MAP_ICON_SVG}<span>סקירה עם מחנך</span>${ps.reviewTzs.length ? `<span class="ga-review-count">${ps.reviewTzs.length}</span>` : ''}</button>
     </div>`;
     const dismissed = am.dismissedRows || [];
