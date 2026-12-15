@@ -200,9 +200,25 @@
         app.toast?.(`העדפות סינון הכפילויות לא נטענו; מוצגים כל המקצועות: ${error.message}`, 'warn');
         excluded = [];
       }
-      duplicateSubjectsByApp.set(app, { excluded: new Set(excluded), open: false, scroll: 0 });
+      duplicateSubjectsByApp.set(app, { excluded: new Set(excluded), open: false, scroll: 0, userCleared: false, groupsRef: typeof Store !== 'undefined' ? Store.groups : null });
     }
     return duplicateSubjectsByApp.get(app);
+  }
+
+  function ensureDuplicateDefaults(app, am) {
+    const st = duplicateSubjects(app);
+    if (typeof Store !== 'undefined' && st.groupsRef !== Store.groups) {
+      st.groupsRef = Store.groups;
+      st.userCleared = false;
+    }
+    if (!st.userCleared && st.excluded.size && am?.rows?.length) {
+      const dupSubjects = new Set(am.rows.filter(r => r.category === 'duplicate').map(r => r.subject));
+      if (dupSubjects.size && [...dupSubjects].every(s => st.excluded.has(s))) {
+        st.excluded.clear();
+        try { window.localStorage.removeItem(DUPLICATE_SUBJECTS_KEY); } catch (_) {}
+      }
+    }
+    return st;
   }
 
   function closeDuplicateMenu(restoreFocus = false) {
@@ -278,6 +294,7 @@
       const excluded = new Set(st.excluded);
       if (selected !== 'all') subjects.forEach(s => { if (s === selected) excluded.delete(s); else excluded.add(s); });
       if (event.target.checked) excluded.delete(subject); else excluded.add(subject);
+      st.userCleared = subjects.length > 0 && subjects.every(s => excluded.has(s));
       saveDuplicateSubjects(app, excluded, subject);
     });
     menu.querySelectorAll('[data-dup-action]').forEach(action => action.addEventListener('click', () => {
@@ -285,6 +302,7 @@
       subjects.forEach(subject => {
         if (action.dataset.dupAction === 'all') excluded.delete(subject); else excluded.add(subject);
       });
+      st.userCleared = action.dataset.dupAction !== 'all';
       const value = action.dataset.dupAction;
       saveDuplicateSubjects(app, excluded);
       $('ga-duplicate-menu')?.querySelector(`[data-dup-action="${value}"]`)?.focus({ preventScroll: true });
@@ -370,7 +388,7 @@
   },
 
   anomalyCategoryRows(am, category) {
-    const excluded = duplicateSubjects(this).excluded;
+    const excluded = ensureDuplicateDefaults(this, am).excluded;
     return am.rows.filter(r => r.category === category && (category !== 'duplicate' || !excluded.has(r.subject)));
   },
   duplicateSubjectExclusions() {
@@ -618,7 +636,7 @@
     if (!['all', 'missing', 'missing_major', 'duplicate', 'suspect'].includes(state.anomalyCategoryFilter))
       state.anomalyCategoryFilter = 'missing';
     const cat = state.anomalyCategoryFilter;
-    const duplicate = duplicateSubjects(this);
+    const duplicate = ensureDuplicateDefaults(this, am);
     if (duplicateMenuApp && duplicateMenuApp !== this) closeDuplicateMenu();
     const previousMenu = $('ga-duplicate-menu');
     if (previousMenu) duplicate.scroll = previousMenu.querySelector('.ga-duplicate-list').scrollTop;

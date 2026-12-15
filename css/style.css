@@ -791,7 +791,7 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
   .bagrut-work-subjects thead th { position: sticky; top: 0; z-index: 20; background: var(--card-bg); }
 }
 @media (max-width: 800px) { .bagrut-work-layout { grid-template-columns: minmax(0, 1fr); } }
-#panel-groups { max-width: 1240px; width: 100%; }
+#panel-groups { max-width: 1080px; margin-inline: auto; width: 100%; }
 #panel-groups > #localControls { display: none; }
 #panel-groups .ga-unified-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem .8rem; }
 #panel-groups #groups-mode,
@@ -851,11 +851,16 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #panel-groups .ga-map-trigger:focus-visible, #panel-groups .ga-review-btn:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
 #panel-groups .ga-finding {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(8.5rem, 12.5rem) auto;
   align-items: center;
-  gap: .4rem 1.1rem;
+  justify-content: start;
+  gap: .4rem 1rem;
   padding: .3rem 0;
   font-size: .78rem;
+}
+#panel-groups [data-category="suspect"] .ga-finding {
+  grid-template-columns: minmax(16rem, 24rem) auto;
+  justify-content: start;
 }
 #panel-groups .ga-finding + .ga-finding { border-top: 1px solid rgba(53, 87, 71, .07); }
 #panel-groups .ga-finding-info { min-width: 0; }
@@ -880,7 +885,7 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #panel-groups .ga-row-button:hover { background: #E6EFE7; text-decoration: none; }
 #panel-groups #groups-table { overflow: visible; }
 #panel-groups .ga-table-scroll { max-height: min(65vh, 42rem); overflow: auto; }
-#panel-groups table.ga-anomalies-table { table-layout: fixed; width: 100%; min-width: 820px; border-collapse: separate; border-spacing: 0; }
+#panel-groups table.ga-anomalies-table { table-layout: fixed; width: 100%; min-width: 760px; border-collapse: separate; border-spacing: 0; }
 #panel-groups #groups-table table.ga-anomalies-table thead th { top: 0; z-index: 2; background: var(--forest); }
 #panel-groups .ga-anomalies-table th:nth-child(1) { width: 185px; }
 #panel-groups .ga-anomalies-table th:nth-child(2) { width: 92px; }
