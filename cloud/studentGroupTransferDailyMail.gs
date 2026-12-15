@@ -148,10 +148,11 @@ function fetchOpenTransfers_(token) {
 
 function buildDigestEmail_(openDocs, tzMap) {
   const grouped = groupRowsByGroupNumber_(openDocs, tzMap);
-  if (!grouped.length) return null;
+  const totalUpdates = grouped.reduce((sum, g) => sum + g.remove.length + g.add.length, 0);
+  if (!grouped.length || !totalUpdates) return null;
 
   const today = Utilities.formatDate(new Date(), 'Asia/Jerusalem', 'dd/MM/yyyy');
-  const updatesLabel = openDocs.length === 1 ? 'עדכון אחד' : `${openDocs.length} עדכונים`;
+  const updatesLabel = totalUpdates === 1 ? 'עדכון אחד' : `${totalUpdates} עדכונים`;
   const groupsPhrase = grouped.length === 1 ? 'בקבוצה אחת' : `ב-${grouped.length} קבוצות`;
   const summaryText = `${updatesLabel} ${groupsPhrase}`;
 
@@ -227,7 +228,7 @@ function cleanupOldClosedTransfers_(token) {
 function groupRowsByGroupNumber_(rows, tzMap) {
   const map = {};
 
-  const pushToGroup = (groupNumRaw, groupNameRaw, groupIdRaw, bucket, studentItem) => {
+  const pushToGroup = (groupNumRaw, groupNameRaw, groupIdRaw, bucket, studentKey, studentItem) => {
     const num = extractGroupNumber(groupNumRaw, groupNameRaw, groupIdRaw);
     const label = cleanGroupLabel(groupNameRaw);
     const key = num ? `num:${num}` : `lbl:${label || groupIdRaw || 'כללי'}`;
@@ -237,23 +238,29 @@ function groupRowsByGroupNumber_(rows, tzMap) {
         num: num,
         label: label,
         remove: [],
-        add: []
+        add: [],
+        seen: { remove: {}, add: {} }
       };
     } else if (!map[key].label && label) {
       map[key].label = label;
     }
 
+    if (map[key].seen[bucket][studentKey]) return;
+    map[key].seen[bucket][studentKey] = true;
     map[key][bucket].push(studentItem);
   };
 
   rows.forEach(({ f }) => {
-    const sid = getStr(f, 'sid');
+    const sid = getStr(f, 'sid').trim();
     const action = getStr(f, 'action');
     const studentItem = {
       studentName: getStr(f, 'studentName'),
       tz: tzMap[sid] || '—',
       homeroomLabel: getStr(f, 'homeroomLabel')
     };
+    const studentKey = sid
+      ? `sid:${sid}`
+      : `fallback:${studentItem.studentName}|${studentItem.tz}|${studentItem.homeroomLabel}`;
 
     const fromDone = getBool(f, 'fromApplied') || getBool(f, 'removedApplied');
     const toDone = getBool(f, 'toApplied') || getBool(f, 'addedApplied');
@@ -264,6 +271,7 @@ function groupRowsByGroupNumber_(rows, tzMap) {
         getStr(f, 'fromGroupName'),
         getStr(f, 'fromGroupId') || getStr(f, 'fromGroupKey'),
         'remove',
+        studentKey,
         studentItem
       );
     }
@@ -273,6 +281,7 @@ function groupRowsByGroupNumber_(rows, tzMap) {
         getStr(f, 'toGroupName'),
         getStr(f, 'toGroupId') || getStr(f, 'toGroupKey'),
         'add',
+        studentKey,
         studentItem
       );
     }
@@ -285,7 +294,12 @@ function groupRowsByGroupNumber_(rows, tzMap) {
     .map(g => {
       g.remove.sort(byClassAndName);
       g.add.sort(byClassAndName);
-      return g;
+      return {
+        num: g.num,
+        label: g.label,
+        remove: g.remove,
+        add: g.add
+      };
     })
     .sort((a, b) => {
       if (a.num && b.num) return Number(a.num) - Number(b.num);
