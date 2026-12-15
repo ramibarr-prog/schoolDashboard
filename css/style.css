@@ -798,22 +798,13 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #panel-groups .ga-toolbar,
 #panel-groups #groups-mode-extra { display: contents; }
 #panel-groups .ga-screen-title { order: 0; margin: 0; color: var(--forest); font-size: 1.05rem; font-weight: 700; white-space: nowrap; }
-#panel-groups .ga-unified-bar > .screen-scope { order: 1; gap: .45rem .65rem; }
-#panel-groups .ga-grade-select-wrap,
+#panel-groups .ga-unified-bar > .screen-scope { order: 1; gap: .5rem; }
 #panel-groups .screen-scope-label,
-#panel-groups .ga-filter-label { display: none; }
-#panel-groups .ga-grade-pills { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-#panel-groups .ga-grade-pill {
-  padding: .3rem .78rem; border: 1px solid rgba(53, 87, 71, .16); border-radius: 999px;
-  background: #FFFDF9; color: var(--forest); font-size: .78rem; font-weight: 600; line-height: 1.25;
-  cursor: pointer; white-space: nowrap; transition: background-color .15s, border-color .15s, color .15s, box-shadow .15s;
-}
-#panel-groups .ga-grade-pill:hover { background: #EEF5EF; border-color: rgba(53, 87, 71, .3); }
-#panel-groups .ga-grade-pill[aria-pressed="true"] {
-  background: var(--forest); border-color: var(--forest); color: #FFFFFF;
-  box-shadow: 0 4px 12px -4px rgba(34, 58, 42, .42);
-}
-#panel-groups .ga-grade-pill:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
+#panel-groups .ga-filter-label,
+#panel-overview .screen-scope-label,
+[data-scope-controls="weakness"] .screen-scope-label,
+#panel-groupDesk .gd-sel-wrap > span,
+#panel-tracking .tracking-filter-label { display: none; }
 #panel-groups .ga-subject-wrap { order: 2; display: inline-flex; align-items: center; gap: .38rem; font-size: .78rem; font-weight: 600; color: var(--muted); }
 #panel-groups .ga-filter-label { white-space: nowrap; }
 #panel-groups .ga-subject { border: none; border-radius: 999px; background: #FFFFFF; box-shadow: 0 4px 14px rgba(34, 58, 42, .06); padding: .32rem .85rem; max-width: 13rem; font-size: .78rem; font-weight: 600; color: var(--forest); }
@@ -2598,11 +2589,13 @@ table.grid tbody tr:hover { background: #EEF3EC; }
 }
 .tracking-muted, .tracking-note small, .tracking-pin-name small { color:#64756c; font-size:.8rem; }
 .tracking-table th, .tracking-table td, .tracking-input, .tracking-controls input, .tracking-controls select, .tracking-light, .tracking-pop-body { box-sizing:border-box; }
-.tracking-controls { display:flex; align-items:end; flex-wrap:wrap; gap:.75rem; margin:1rem 0; }
-.tracking-controls label { display:flex; flex-direction:column; gap:.25rem; font-size:.8rem; }
+.tracking-controls { display:flex; align-items:center; flex-wrap:wrap; gap:.55rem; margin:.85rem 0 1rem; }
+.tracking-controls label { display:inline-flex; align-items:center; gap:0; font-size:.8rem; }
 .tracking-controls select, .tracking-controls input[type="search"], .tracking-input { background:#fff; border:1px solid #e4eae5; border-radius:.7rem; padding:.55rem .65rem; min-width:0; }
-.tracking-controls select, .tracking-controls input[type="search"], #trackingRoot .tracking-input { border-color:#cbd5e1; border-radius:.35rem; padding:.45rem .6rem; }
-.tracking-controls .tracking-search { flex:1; min-width:180px; }
+.tracking-controls select, .tracking-controls input[type="search"] { border:none; border-radius:999px; background:#FFFFFF; box-shadow:0 4px 14px rgba(34, 58, 42, .06); padding:.34rem .85rem; font-size:.78rem; font-weight:600; color:var(--forest); }
+#trackingRoot .tracking-input { border-color:#cbd5e1; border-radius:.35rem; padding:.45rem .6rem; }
+.tracking-controls .tracking-search { flex:1 1 14rem; min-width:180px; }
+.tracking-controls .tracking-search input[type="search"] { width:100%; font-weight:500; }
 .tracking-filters { display:flex; flex-wrap:wrap; gap:.45rem; margin-bottom:1rem; }
 .tracking-filter { display:flex; gap:.5rem; border:1px solid #cbd5e1; border-radius:.35rem; background:#f8fafc; padding:.4rem .8rem; font-size:.85rem; }
 .tracking-filter span, .tracking-pop summary { font-variant-numeric:tabular-nums; }

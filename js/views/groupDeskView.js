@@ -472,13 +472,13 @@
         <header class="gd-topbar">
           <div class="gd-topbar-filters">
             <label class="gd-sel-wrap"><span>שכבה</span>
-              <select class="inp" data-chg="gdGrade" aria-label="שכבה">${opt('all', 'כל השכבות', grade)}${grades.map(g => opt(g, Util.gl(g), grade)).join('')}</select>
+              <select class="inp" data-chg="gdGrade" aria-label="שכבה" title="שכבה">${opt('all', 'כל השכבות', grade)}${grades.map(g => opt(g, Util.gl(g), grade)).join('')}</select>
             </label>
             <label class="gd-sel-wrap"><span>מקצוע</span>
-              <select class="inp" data-chg="gdSubject" aria-label="מקצוע">${opt('all', 'כל המקצועות', st.subject)}${subjects.map(s => opt(s, s, st.subject)).join('')}</select>
+              <select class="inp" data-chg="gdSubject" aria-label="מקצוע" title="מקצוע">${opt('all', 'כל המקצועות', st.subject)}${subjects.map(s => opt(s, s, st.subject)).join('')}</select>
             </label>
             <label class="gd-sel-wrap"><span>מורה</span>
-              <select class="inp" data-chg="gdTeacher" aria-label="מורה">${opt('all', 'כל המורים', st.teacher)}${teachers.map(t => opt(t, t, st.teacher)).join('')}</select>
+              <select class="inp" data-chg="gdTeacher" aria-label="מורה" title="מורה">${opt('all', 'כל המורים', st.teacher)}${teachers.map(t => opt(t, t, st.teacher)).join('')}</select>
             </label>
           </div>
           <div class="gd-topbar-actions">

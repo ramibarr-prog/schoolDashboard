@@ -171,9 +171,9 @@
         ${app._trackingSavedColumns.length ? '<button type="button" class="tracking-reset" data-tracking-reset>איפוס סדר עמודות</button>' : ''}</div></header>
         ${Tracking.error ? `<p role="alert">${E(Tracking.error)}</p>` : ''}
         <div class="tracking-controls">
-          <label>שכבה<select data-tracking-field="grade">${option('all', 'כל השכבות', f.grade)}${Util.GRADE_KEYS.map(g => option(g, Util.gl(g), f.grade)).join('')}</select></label>
-          <label>כיתת אם<select data-tracking-field="cls">${option('all', 'כל הכיתות', f.cls)}${classes.map(c => option(c, Config.classLabel(c), f.cls)).join('')}</select></label>
-          <label class="tracking-search">חיפוש חניך<input type="search" data-tracking-field="query" value="${E(st.query)}" placeholder="חיפוש לפי שם חניך..."></label>
+          <label><span class="tracking-filter-label">שכבה</span><select data-tracking-field="grade" aria-label="שכבה" title="שכבה">${option('all', 'כל השכבות', f.grade)}${Util.GRADE_KEYS.map(g => option(g, Util.gl(g), f.grade)).join('')}</select></label>
+          <label><span class="tracking-filter-label">כיתת אם</span><select data-tracking-field="cls" aria-label="כיתת אם" title="כיתת אם">${option('all', 'כל הכיתות', f.cls)}${classes.map(c => option(c, Config.classLabel(c), f.cls)).join('')}</select></label>
+          <label class="tracking-search"><span class="tracking-filter-label">חיפוש חניך</span><input type="search" data-tracking-field="query" aria-label="חיפוש חניך" title="חיפוש חניך" value="${E(st.query)}" placeholder="חיפוש לפי שם חניך..."></label>
         </div>
         <div class="tracking-filters" role="group" aria-label="סינון רמזור">${Object.entries(labels).map(([key, label]) =>
           `<button type="button" data-tracking-filter="${key}" aria-pressed="${st.status === key}" class="tracking-filter tracking-${key}">${label} <span>${m.counts[key]}</span></button>`).join('')}</div>
