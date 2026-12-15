@@ -600,13 +600,12 @@
     return n;
   },
 
-  /** כותרת מסך שיבוצים לתיקון (ללא כפתור סייר הקבוצות הישן שהוחלף ב"שולחן קבוצות") */
+  /** כותרת תמציתית ומקום פקדי הסינון של מסך שיבוצים לתיקון (מאוחדים עם שכבה וכיתת אם בשורה אחת) */
   renderGroupsModeBar() {
     const box = $('groups-mode');
     if (!box) return;
-    const grade = this.state.filters.grade;
     box.innerHTML = `<div class="gm-row ga-toolbar">
-      <div class="ga-title"><h2>שיבוצים לתיקון</h2><span>קטגוריה אחת בכל פעם · ${grade === 'all' ? 'כל השכבות' : `שכבה ${E(Util.gl(grade))}`}</span></div>
+      <h2 class="ga-screen-title">שיבוצים לתיקון</h2>
       <div id="groups-mode-extra" class="gm-extra ga-tools"></div></div>`;
   },
 
@@ -675,15 +674,16 @@
     const duplicateLabel = !pickedCount ? 'לא נבחרו מקצועות' : pickedCount === subjects.length ?
       `כל המקצועות (${subjects.length})` : `נבחרו ${pickedCount} מתוך ${subjects.length} מקצועות`;
     if (!subjects.length && cat === 'duplicate') closeDuplicateMenu();
-    const subjectFilter = cat === 'duplicate' ? `<div id="ga-duplicate-filter" class="ga-duplicate-filter">
+    const subjectFilter = cat === 'duplicate' ? `<div id="ga-duplicate-filter" class="ga-duplicate-filter ga-subject-wrap">
+      <span class="ga-filter-label">מקצוע</span>
       <button type="button" class="ga-duplicate-trigger" aria-haspopup="dialog" aria-expanded="${duplicate.open}" aria-controls="ga-duplicate-menu" ${subjects.length ? '' : 'disabled'}>${duplicateLabel}<span aria-hidden="true">⌄</span></button>
       <div id="ga-duplicate-menu" class="ga-duplicate-menu" role="dialog" aria-label="סינון מקצועות בכפילות קבוצה במקצוע" ${duplicate.open ? '' : 'hidden'}>
         <div class="ga-duplicate-actions"><button type="button" data-dup-action="all">בחר הכל</button><button type="button" data-dup-action="none">נקה הכל</button></div>
         <div class="ga-duplicate-list">${subjects.map(s => `<label class="ga-duplicate-option"><input type="checkbox" data-dup-subject="${E(s)}" ${duplicateSelected(s) ? 'checked' : ''}><span>${E(s)} <small>(${categoryRows.filter(r => r.subject === s).length} חריגים)</small></span></label>`).join('')}</div>
       </div></div>` :
-      `<select class="inp ga-subject" data-chg="anSubject" aria-label="סינון לפי מקצוע"><option value="all">כל המקצועות</option>${subjects.map(s => `<option value="${E(s)}" ${s === subject ? 'selected' : ''}>${E(s)} (${categoryRows.filter(r => r.subject === s).length} חריגות)</option>`).join('')}</select>`;
+      `<label class="ga-subject-wrap"><span class="ga-filter-label">מקצוע</span><select class="inp ga-subject" data-chg="anSubject" aria-label="סינון לפי מקצוע"><option value="all">כל המקצועות</option>${subjects.map(s => `<option value="${E(s)}" ${s === subject ? 'selected' : ''}>${E(s)} (${categoryRows.filter(r => r.subject === s).length} חריגות)</option>`).join('')}</select></label>`;
     setHtml('groups-mode-extra', `${subjectFilter}
-      <button type="button" class="routine-toggle ga-routine" data-act="toggleRoutine" aria-pressed="${state.showRoutineDuplicates}" title="כפילות רישום במקצועות שגרתיים היא בדרך כלל תקינה">הצג גם חינוך / מגדר / מפגש בוקר (${am.hiddenRoutineCount} חריגות)</button>
+      <button type="button" class="routine-toggle ga-routine" data-act="toggleRoutine" aria-pressed="${state.showRoutineDuplicates}" title="כפילות רישום במקצועות שגרתיים היא בדרך כלל תקינה">חינוך / מגדר / מפגש בוקר (${am.hiddenRoutineCount})</button>
       <button type="button" class="ga-help" title="${E(help)}" aria-label="${E(help)}">i</button>`);
     if (cat === 'duplicate') bindDuplicateMenu(this, subjects);
 

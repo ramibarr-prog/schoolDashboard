@@ -723,13 +723,15 @@
       <div id="mxPop" class="hidden" role="tooltip"></div>
     </section>
 
-    <!-- 2. סייר קבוצות (קריאה בלבד) -->
+    <!-- 2. שיבוצים לתיקון -->
     <section id="panel-groups" class="panel space-y-2 lg:space-y-0" role="tabpanel" aria-labelledby="tab-groups" hidden>
       <div id="groups-reconciliation" dir="rtl"></div>
-      <div class="screen-scope mb-2" data-scope-controls="groups"></div>
       <div id="stale-groupsData" class="hidden card p-5 text-center" data-stale-overlay="groupsData"></div>
       <div id="groups-head" class="groups-head hidden">
-        <div id="groups-mode" aria-label="מצב תצוגה"></div>
+        <div class="ga-unified-bar">
+          <div class="screen-scope" data-scope-controls="groups"></div>
+          <div id="groups-mode" aria-label="מצב תצוגה"></div>
+        </div>
         <div id="groups-kpis" class="hidden" aria-label="קטגוריות חריגי שיבוץ"></div>
       </div>
       <div id="groups-student-map" class="student-map-layer hidden"></div>
