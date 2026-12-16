@@ -39,6 +39,8 @@ var TEAM_ACTIONS = ['listAllowedEmails', 'addAllowedEmails', 'removeAllowedEmail
 var WRITE_ACTIONS = ['push', 'pushTracking'].concat(TEAM_ACTIONS);
 var EXTENSION_HEALTH_PROJECT_ID = 'atgarei-haatid-dashboard';
 var EXTENSION_HEALTH_BASE_URL = 'https://firestore.googleapis.com/v1/projects/' + EXTENSION_HEALTH_PROJECT_ID + '/databases/(default)/documents';
+var DEFAULT_FIREBASE_API_KEY = 'AIzaSyBLq9L6mNN6msVPyDUdahXUcVFeyOU1UZM';
+var HOMEROOM_EXPORTS_FOLDER_NAME = 'לוח בקרה פדגוגי — קבצי מערכת';
 var EXTENSION_HEALTH_EVENTS = ['HEARTBEAT', 'IMPORT_DONE', 'SCRAPE_FAILED', 'IMPORT_FAILED', 'IMPORT_TIMEOUT', 'AUTH_REQUIRED', 'DEFERRED_TOMORROW'];
 var EXTENSION_ERROR_EVENTS = ['SCRAPE_FAILED', 'IMPORT_FAILED', 'IMPORT_TIMEOUT', 'AUTH_REQUIRED'];
 var EXTENSION_ERR_THROTTLE_MS = 24 * 60 * 60 * 1000;
@@ -397,6 +399,172 @@ function writeTable_(sheet, values, row) {
   range.setNumberFormat('@').setValues(values);
 }
 
+function authenticateFirebaseToken_(idToken, props) {
+  if (typeof idToken !== 'string' || !idToken.trim()) return deny_('unauthorized');
+  var apiKey = (props && props.getProperty('FIREBASE_API_KEY')) || DEFAULT_FIREBASE_API_KEY;
+  var response, data;
+  try {
+    response = UrlFetchApp.fetch(
+      'https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + encodeURIComponent(apiKey),
+      {
+        method: 'post',
+        contentType: 'application/json',
+        payload: JSON.stringify({ idToken: idToken.trim() }),
+        muteHttpExceptions: true
+      }
+    );
+    var code = response.getResponseCode();
+    if (code !== 200) return deny_(code === 400 || code === 401 ? 'unauthorized' : 'auth_unavailable');
+    data = JSON.parse(response.getContentText());
+  } catch (err) {
+    return deny_('auth_unavailable');
+  }
+  var user = data && Array.isArray(data.users) && data.users[0];
+  if (!user || !user.email || user.emailVerified !== true) return deny_('unauthorized');
+  var email = String(user.email).trim().toLowerCase();
+  if (!/^[^\s@,<>]+@[^\s@,<>]+\.[^\s@,<>]+$/.test(email)) return deny_('unauthorized');
+  var displayName = typeof user.displayName === 'string' ? user.displayName.trim() : '';
+  return { email: email, sub: String(user.localId || ''), displayName: displayName };
+}
+
+function isAllowedHomeroomSender_(email, props) {
+  if (allowedEmail_(props, email)) return true;
+  var doc = firestoreFetchJson_('/allowedUsers/' + encodeURIComponent(email), 'get');
+  if (doc.ok && doc.data && doc.data.fields) {
+    var activeField = doc.data.fields.active;
+    if (!activeField || activeField.booleanValue !== false) return true;
+  }
+  return false;
+}
+
+function moveHomeroomExportToFolder_(fileId, props) {
+  try {
+    if (typeof DriveApp === 'undefined' || !fileId) return;
+    var file = DriveApp.getFileById(fileId);
+    var folderId = props && typeof props.getProperty === 'function' ? (props.getProperty('EXPORTS_FOLDER_ID') || '').trim() : '';
+    var folder = null;
+    if (folderId && typeof DriveApp.getFolderById === 'function') {
+      try { folder = DriveApp.getFolderById(folderId); } catch (_) { folder = null; }
+    }
+    if (!folder && typeof DriveApp.getFoldersByName === 'function') {
+      var matches = DriveApp.getFoldersByName(HOMEROOM_EXPORTS_FOLDER_NAME);
+      if (matches && matches.hasNext()) folder = matches.next();
+      else if (typeof DriveApp.createFolder === 'function') folder = DriveApp.createFolder(HOMEROOM_EXPORTS_FOLDER_NAME);
+    }
+    if (folder) {
+      if (typeof file.moveTo === 'function') file.moveTo(folder);
+      else if (typeof folder.addFile === 'function') folder.addFile(file);
+    }
+  } catch (err) {
+    console.warn('moveHomeroomExportToFolder_ failed: ' + String(err && err.message || err));
+  }
+}
+
+function escapeHtmlEmail_(value) {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function sendHomeroomAuditToSecretary_(body, identity, props) {
+  var sheets = body && Array.isArray(body.sheets) ? body.sheets : null;
+  if (!sheets || !sheets.length || sheets.length > 60) return { ok: false, error: 'invalid_export' };
+  var seenTitles = {};
+  for (var s = 0; s < sheets.length; s++) {
+    var sh = sheets[s];
+    if (!sh || typeof sh.title !== 'string' || !sh.title.trim() || !Array.isArray(sh.rows) || sh.rows.length < 4 || sh.rows.length > EXPORT_LIMITS.rows)
+      return { ok: false, error: 'invalid_export' };
+    var titleKey = sh.title.trim().toLowerCase();
+    if (seenTitles[titleKey]) return { ok: false, error: 'invalid_export' };
+    seenTitles[titleKey] = true;
+    for (var r = 0; r < sh.rows.length; r++) {
+      var row = sh.rows[r];
+      if (!Array.isArray(row)) return { ok: false, error: 'invalid_export' };
+      var expectedLen = r === 0 ? 1 : r === 1 ? 0 : 8;
+      if (row.length !== expectedLen) return { ok: false, error: 'invalid_export' };
+    }
+  }
+  var secRaw = typeof body.secretaryEmail === 'string' ? body.secretaryEmail.trim().toLowerCase() : '';
+  if (!/^[^\s@,<>]+@[^\s@,<>]+\.[^\s@,<>]+$/.test(secRaw)) return { ok: false, error: 'invalid_email' };
+  var title = exportText_(body.title, EXPORT_LIMITS.title).trim();
+  if (!title) {
+    var dateStr = Utilities.formatDate(new Date(), 'Asia/Jerusalem', 'yyyy-MM-dd');
+    title = 'פערי מצבת לאתי המלכה ' + dateStr;
+  }
+  var scopeLabel = exportText_(body.scopeLabel, 80).trim() || title;
+  var senderEmail = identity.email;
+  var senderName = exportText_(body.senderName || identity.displayName || '', 80).trim();
+  var senderLabel = senderName && senderName.toLowerCase() !== senderEmail ? (senderName + ' (' + senderEmail + ')') : senderEmail;
+  var sentTime = formatTelemetryTime_(Date.now());
+  var senderLine = 'נשלח ע״י: ' + senderLabel + ' · ' + sentTime;
+  var message = exportText_(body.message, 1000).trim() || ('מצורף דוח ' + title);
+
+  var widths = [8, 15, 20, 20, 9, 10, 20, 25];
+  var ss = SpreadsheetApp.create(title);
+  var fileId = ss.getId();
+  var sheetUrl = ss.getUrl();
+
+  for (var i = 0; i < sheets.length; i++) {
+    var spec = sheets[i];
+    var sheet = i === 0 ? ss.getSheets()[0] : ss.insertSheet();
+    var tabName = exportText_(spec.title, 90).trim() || ('כיתה ' + (i + 1));
+    sheet.setName(tabName).setRightToLeft(true);
+    var table = [];
+    for (var rowIdx = 0; rowIdx < spec.rows.length; rowIdx++) {
+      var srcRow = spec.rows[rowIdx];
+      var outRow = ['', '', '', '', '', '', '', ''];
+      if (rowIdx === 0) {
+        outRow[0] = exportText_(srcRow[0], EXPORT_LIMITS.cell);
+      } else if (rowIdx === 1) {
+        outRow[0] = senderLine;
+      } else {
+        for (var col = 0; col < 8; col++) {
+          var v = srcRow[col];
+          outRow[col] = typeof v === 'number' && Number.isFinite(v) ? String(v) : exportText_(v, EXPORT_LIMITS.cell);
+        }
+      }
+      table.push(outRow);
+    }
+    var fullRange = sheet.getRange(1, 1, table.length, 8);
+    fullRange.setNumberFormat('@').setValues(table);
+    sheet.getRange(1, 1).setFontWeight('bold');
+    sheet.getRange(2, 1).setFontStyle('italic').setFontColor('#5f7068');
+    sheet.getRange(3, 1, 1, 8).setFontWeight('bold').setBackground('#eef2ef');
+    if (typeof sheet.getRange(3, 1, table.length - 2, 8).setBorder === 'function') {
+      sheet.getRange(3, 1, table.length - 2, 8).setBorder(true, true, true, true, true, true);
+    }
+    for (var c = 0; c < widths.length; c++) {
+      if (typeof sheet.setColumnWidth === 'function') sheet.setColumnWidth(c + 1, widths[c] * 7 + 5);
+    }
+  }
+  if (typeof SpreadsheetApp.flush === 'function') SpreadsheetApp.flush();
+  moveHomeroomExportToFolder_(fileId, props);
+
+  ss.addEditor(secRaw);
+  if (senderEmail !== secRaw) {
+    try { ss.addEditor(senderEmail); } catch (_) {}
+  }
+
+  var textBody = message + '\n\nקישור לגיליון:\n' + sheetUrl + '\n\n' + senderLine;
+  var htmlBody = '<div dir="rtl" style="font-family:Arial,sans-serif;line-height:1.6;color:#223a2c">' +
+    '<p style="margin:0 0 12px">' + escapeHtmlEmail_(message) + '</p>' +
+    '<p style="margin:0 0 16px"><a href="' + escapeHtmlEmail_(sheetUrl) + '" style="display:inline-block;padding:8px 16px;background:#355747;color:#ffffff;text-decoration:none;border-radius:999px;font-weight:bold">פתיחת הגיליון ב-Google Sheets</a></p>' +
+    '<p style="margin:0;font-size:12px;color:#5f7068">' + escapeHtmlEmail_(senderLine) + '</p>' +
+    '</div>';
+  MailApp.sendEmail({
+    to: secRaw,
+    replyTo: senderEmail,
+    subject: title,
+    body: textBody,
+    htmlBody: htmlBody
+  });
+
+  console.log('[sendHomeroomAuditToSecretary] scope=' + scopeLabel + ' sender=' + senderEmail + ' secretary=' + secRaw + ' fileId=' + fileId);
+  return { ok: true, sheetUrl: sheetUrl, url: sheetUrl, fileId: fileId, spreadsheetId: fileId, title: title };
+}
+
 function exportToSheet_(body, email) {
   var headers = exportTable_([body.headers], 0);
   var width = headers && headers[0].length;
@@ -684,6 +852,14 @@ function doPost(e) {
     try { body = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: deny_('unauthorized').error }); }
     if (body && body.action === 'extensionHealth') {
       return json_(handleExtensionHealth_(body, store, props));
+    }
+    if (body && body.action === 'sendHomeroomAuditToSecretary') {
+      var hrIdentity = body.firebaseIdToken
+        ? authenticateFirebaseToken_(body.firebaseIdToken, props)
+        : authenticate_(body, props);
+      if (hrIdentity.error) return json_({ ok: false, error: hrIdentity.error });
+      if (!isAllowedHomeroomSender_(hrIdentity.email, props)) return json_({ ok: false, error: deny_('forbidden').error });
+      return json_(sendHomeroomAuditToSecretary_(body, hrIdentity, props));
     }
     var identity = authenticate_(body, props);
     if (identity.error) return json_({ ok: false, error: identity.error });

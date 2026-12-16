@@ -319,7 +319,6 @@
     }
     const identity = CloudSync.identity()?.email, revision = CloudSync._settingsRevision;
     const sameSession = () => CloudSync.identity()?.email === identity && CloudSync._settingsRevision === revision;
-    const retryPrevious = !classKey && !m.gaps.length && state.shareError && state.spreadsheetId;
     state.shareError = ''; state.sharing = true;
     return perform(async () => {
       try {
@@ -328,58 +327,48 @@
           const classLabel = fullLabel(classKey, ' — ');
           const dateShort = new Date().toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit' });
           const sheetTitle = `עדכון כיתת אם — ${classLabel} (${dateShort})`;
-          const result = await CloudSync.exportHomeroomAuditToSheet(sheets, { title: sheetTitle });
-          if (!sameSession()) throw new Error('החשבון השתנה במהלך יצירת הגיליון; יש לנסות שוב');
-          state.sheetUrl = result.url;
-          warnMissing(missing);
           const requests = sheets.reduce((count, sheet) => count + sheet.rows.slice(3).filter(row => row[7]).length, 0);
           const gapText = requests === 1 ? 'בקשה אחת' : `${requests} בקשות`;
           const message = `שלום אתי המלכה, מצורף דוח עדכון כיתת אם — ${classLabel} (${dateShort}) הכולל ${gapText}. תודה!`;
-          try {
-            await CloudSync.shareSpreadsheetWithSecretary(result.spreadsheetId, email, message);
-            const sentAt = new Date().toISOString();
-            await CloudSync.markHomeroomSent(classKeys, sentAt);
-            classKeys.forEach(cls => {
-              if (state.savedSignoffs[cls]) state.savedSignoffs[cls] = { ...state.savedSignoffs[cls], sentToSecretaryAt: sentAt };
-            });
-            state.app?.toast(`כיתה ${classLabel} נשלחה למזכירה ✓`, 'ok');
-          } catch (error) {
-            console.error('Homeroom class secretary sharing', error);
-            if (sameSession())
-              state.shareError = 'הגיליון נוצר, אך לא הצלחנו לשתף אותו אוטומטית. אפשר לפתוח אותו ולשתף ידנית, או לנסות שוב.';
-          }
+          warnMissing(missing);
+          const result = await CloudSync.sendHomeroomAuditViaAppsScript({
+            sheets, title: sheetTitle, secretaryEmail: email, message, scopeLabel: classLabel
+          });
+          if (!sameSession()) throw new Error('החשבון השתנה במהלך השליחה; יש לנסות שוב');
+          state.sheetUrl = result.sheetUrl;
+          const sentAt = new Date().toISOString();
+          await CloudSync.markHomeroomSent(classKeys, sentAt);
+          classKeys.forEach(cls => {
+            if (state.savedSignoffs[cls]) state.savedSignoffs[cls] = { ...state.savedSignoffs[cls], sentToSecretaryAt: sentAt };
+          });
+          state.app?.toast(`כיתה ${classLabel} נשלחה למזכירה ✓`, 'ok');
           return;
         }
         const signature = secretarySignature(m);
-        if (!retryPrevious && (!state.spreadsheetId || state.sharedWithSecretary || state.sheetSignature !== signature)) {
-          const { sheets, missing, classKeys } = secretaryReport(m);
-          const result = await CloudSync.exportHomeroomAuditToSheet(sheets);
-          if (!sameSession()) throw new Error('החשבון השתנה במהלך יצירת הגיליון; יש לנסות שוב');
-          state.sheetUrl = result.url; state.spreadsheetId = result.spreadsheetId;
-          state.sheetSignature = signature; state.sharedWithSecretary = false;
-          state.sheetClasses = classKeys;
-          state.sheetSummary = { classes: sheets.length,
-            requests: sheets.reduce((count, sheet) => count + sheet.rows.slice(3).filter(row => row[7]).length, 0) };
-          warnMissing(missing);
-        }
-        const { classes, requests } = state.sheetSummary;
-        const classText = classes === 1 ? 'כיתה אחת' : `${classes} כיתות`;
+        const { sheets, missing, classKeys } = secretaryReport(m);
+        const requests = sheets.reduce((count, sheet) => count + sheet.rows.slice(3).filter(row => row[7]).length, 0);
+        const classText = sheets.length === 1 ? 'כיתה אחת' : `${sheets.length} כיתות`;
         const gapText = requests === 1 ? 'ובקשה אחת' : `ו-${requests} בקשות`;
         const message = `שלום אתי המלכה, מצורף דוח עדכון כיתות אם (${new Date().toLocaleDateString('he-IL')}) הכולל ${classText} ${gapText}. תודה!`;
-        try {
-          await CloudSync.shareSpreadsheetWithSecretary(state.spreadsheetId, email, message);
-          if (sameSession()) { state.sharedWithSecretary = true; state.sharedAddress = email; }
-          const sentAt = new Date().toISOString();
-          const sentClasses = state.sheetClasses?.length ? state.sheetClasses : secretaryReport(m).classKeys;
-          await CloudSync.markHomeroomSent(sentClasses, sentAt);
-          sentClasses.forEach(cls => {
-            if (state.savedSignoffs[cls]) state.savedSignoffs[cls] = { ...state.savedSignoffs[cls], sentToSecretaryAt: sentAt };
-          });
-        } catch (error) {
-          console.error('Homeroom secretary sharing', error);
-          if (sameSession())
-            state.shareError = 'הגיליון נוצר, אך לא הצלחנו לשתף אותו אוטומטית. אפשר לפתוח אותו ולשתף ידנית, או לנסות שוב.';
-        }
+        const scopeLabel = state.grade === 'all' ? 'כל הכיתות' : `שכבה ${Util.gl(state.grade)}`;
+        warnMissing(missing);
+        const result = await CloudSync.sendHomeroomAuditViaAppsScript({
+          sheets, secretaryEmail: email, message, scopeLabel
+        });
+        if (!sameSession()) throw new Error('החשבון השתנה במהלך השליחה; יש לנסות שוב');
+        state.sheetUrl = result.sheetUrl; state.spreadsheetId = result.fileId;
+        state.sheetSignature = signature; state.sharedWithSecretary = true; state.sharedAddress = email;
+        state.sheetClasses = classKeys;
+        state.sheetSummary = { classes: sheets.length, requests };
+        const sentAt = new Date().toISOString();
+        await CloudSync.markHomeroomSent(classKeys, sentAt);
+        classKeys.forEach(cls => {
+          if (state.savedSignoffs[cls]) state.savedSignoffs[cls] = { ...state.savedSignoffs[cls], sentToSecretaryAt: sentAt };
+        });
+        state.app?.toast('הדוח נשלח למזכירה ✓', 'ok');
+      } catch (error) {
+        console.error('Homeroom secretary send', error);
+        if (sameSession()) state.shareError = error.message || 'השליחה למזכירה נכשלה. יש לנסות שוב.';
       } finally { state.sharing = false; }
     }, false);
   }

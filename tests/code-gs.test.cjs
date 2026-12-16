@@ -39,10 +39,12 @@ function makeWorld() {
   let nextId = 1;
   const files = new Map();
   const iter = list => { let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; };
+  const folders = [];
   class Folder {
-    constructor(name) { this.id = 'folder' + nextId++; this.name = name; }
+    constructor(name) { this.id = 'folder' + nextId++; this.name = name; folders.push(this); }
     getFiles() { return iter([...files.values()].filter(f => f.parent === this && !f.trashed)); }
     createFile(name, content) { count('createFile'); return new DFile(name, content, this); }
+    addFile(file) { file.parent = this; }
   }
   class DFile {
     constructor(name, content, parent) { this.id = 'file' + nextId++; this.name = name; this.content = content; this.parent = parent; this.trashed = false; files.set(this.id, this); }
@@ -51,6 +53,7 @@ function makeWorld() {
     isTrashed() { return this.trashed; }
     setTrashed(v) { this.trashed = v; }
     getParents() { return iter(this.parent ? [this.parent] : []); }
+    moveTo(folder) { this.parent = folder; return this; }
     getBlob() { count('getBlob'); const c = this.content; return { getDataAsString: () => c }; }
     setContent(text) { count('setContent'); if (text.length > 10 * 1024 * 1024) throw new Error('content larger than 10MB'); this.content = text; return this; }
     makeCopy(name, folder) { count('makeCopy'); return new DFile(name, this.content, folder); }
@@ -60,6 +63,9 @@ function makeWorld() {
   const DriveApp = {
     getFileById(id) { const f = files.get(id); if (!f) throw new Error('No item with the given ID'); return f; },
     getFilesByName(name) { count('search'); return iter([...files.values()].filter(f => f.name === name)); },
+    getFoldersByName(name) { return iter(folders.filter(f => f.name === name)); },
+    getFolderById(id) { const f = folders.find(x => x.id === id); if (!f) throw new Error('No folder'); return f; },
+    createFolder(name) { return new Folder(name); },
     createFile(name, content) { return new DFile(name, content, root); },
     getRootFolder() { return root; }
   };
@@ -82,6 +88,15 @@ function makeWorld() {
     MimeType: { PLAIN_TEXT: 'text/plain' },
     UrlFetchApp: { fetch(url, options) {
       count('urlFetch');
+      if (url.startsWith('https://identitytoolkit.googleapis.com/v1/accounts:lookup')) {
+        count('firebaseAuthFetch');
+        const req = JSON.parse(options.payload || '{}');
+        if (!req.idToken || req.idToken === 'bad-fb') return { getResponseCode: () => 400, getContentText: () => '{}' };
+        const [email, displayName] = req.idToken.split('|');
+        return { getResponseCode: () => 200, getContentText: () => JSON.stringify({
+          users: [{ localId: 'uid-' + email, email, emailVerified: true, displayName: displayName || '' }]
+        }) };
+      }
       if (url.startsWith('https://firestore.googleapis.com/')) {
         count('firestoreFetch');
         return firestoreFetch ? firestoreFetch(url, options) : { getResponseCode: () => 200, getContentText: () => '{}' };
@@ -102,7 +117,46 @@ function makeWorld() {
         iss: 'https://accounts.google.com', aud: context.DEFAULT_GOOGLE_CLIENT_ID, sub, email, email_verified: true,
         exp: String(Math.floor(Date.now() / 1000) + 3600) }) };
     } },
-    SpreadsheetApp: { openById() { throw new Error('not used'); }, create() { throw new Error('not used in these tests'); } },
+    SpreadsheetApp: {
+      created: [],
+      openById() { throw new Error('not used'); },
+      flush() {},
+      create(title) {
+        const dfile = new DFile(title, '', root);
+        const makeSheet = () => {
+          const s = {
+            name: 'Sheet1', rtl: false, values: null, widths: {},
+            setName(n) { s.name = n; return s; },
+            setRightToLeft(v) { s.rtl = v; return s; },
+            setColumnWidth(c, w) { s.widths[c] = w; return s; },
+            getRange() {
+              const r = {
+                setNumberFormat() { return r; },
+                setValues(v) { s.values = v; return r; },
+                setFontWeight() { return r; },
+                setFontStyle() { return r; },
+                setFontColor() { return r; },
+                setBackground() { return r; },
+                setBorder() { return r; }
+              };
+              return r;
+            }
+          };
+          return s;
+        };
+        const ss = {
+          id: dfile.id, title, url: 'https://docs.google.com/spreadsheets/d/' + dfile.id + '/edit',
+          sheets: [makeSheet()], editors: [], file: dfile,
+          getId() { return ss.id; },
+          getUrl() { return ss.url; },
+          getSheets() { return ss.sheets; },
+          insertSheet() { const s = makeSheet(); ss.sheets.push(s); return s; },
+          addEditor(e) { ss.editors.push(e); }
+        };
+        context.SpreadsheetApp.created.push(ss);
+        return ss;
+      }
+    },
     console: { log: (...a) => logs.push(['log', a.join(' ')]), warn: (...a) => logs.push(['warn', a.join(' ')]), error: (...a) => logs.push(['error', a.join(' ')]) },
     Date, JSON, Math, Number, Object, Array, String, RegExp, Error, Set, Map
   };
@@ -540,6 +594,60 @@ check('Extension telemetry whitelist, 24h error throttling, and 7-day watchdog',
   const wd2 = w.context.checkMashovSyncHealth_();
   assert.strictEqual(wd2.throttled, true);
   assert.strictEqual(w.sentEmails.length, 2);
+});
+
+check('Homeroom audit send via Apps Script: Firebase auth, RTL sheet, sender line, sharing, email & log', () => {
+  const w = makeWorld();
+  const sampleSheets = [{
+    title: 'יב1 — רמי בר',
+    rows: [
+      ['עדכון כיתת אם — יב1'],
+      [],
+      ['סוג', 'ת.ז', 'שם', 'משפחה', 'שכבה', 'כיתה', 'הערה', 'בקשה'],
+      ['העברה', '012345678', 'דנה', 'לוי', 'יב', 'יב1', '', 'להעביר ליב2']
+    ]
+  }];
+  // Unauthorized Firebase token is rejected
+  const badRes = JSON.parse(w.context.doPost({ postData: { contents: JSON.stringify({
+    action: 'sendHomeroomAuditToSecretary', firebaseIdToken: 'bad-fb', sheets: sampleSheets,
+    secretaryEmail: 'sec@school.org.il', title: 'עדכון כיתת אם — יב1'
+  }) } }).text);
+  assert.strictEqual(badRes.ok, false);
+  assert.strictEqual(badRes.error, 'unauthorized');
+
+  // Authorized Firebase user via Firestore allowedUsers creates RTL sheet, shares, emails and logs
+  w.setFirestoreFetch(url => {
+    if (url.includes('/allowedUsers/coord%40school.org.il')) {
+      return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ fields: { active: { booleanValue: true } } }) };
+    }
+    return { getResponseCode: () => 404, getContentText: () => '{}' };
+  });
+  const okRes = JSON.parse(w.context.doPost({ postData: { contents: JSON.stringify({
+    action: 'sendHomeroomAuditToSecretary',
+    firebaseIdToken: 'coord@school.org.il|רותם רכזת',
+    sheets: sampleSheets,
+    secretaryEmail: 'sec@school.org.il',
+    title: 'עדכון כיתת אם — יב1 (16/12)',
+    scopeLabel: 'יב1 — רמי בר',
+    message: 'שלום אתי, מצורף דוח עדכון כיתת אם.'
+  }) } }).text);
+  assert.strictEqual(okRes.ok, true);
+  assert.ok(okRes.sheetUrl.startsWith('https://docs.google.com/spreadsheets/d/'));
+  assert.ok(okRes.fileId);
+  assert.strictEqual(w.context.SpreadsheetApp.created.length, 1);
+  const ss = w.context.SpreadsheetApp.created[0];
+  assert.strictEqual(ss.sheets[0].rtl, true);
+  assert.strictEqual(ss.sheets[0].name, 'יב1 — רמי בר');
+  assert.ok(ss.sheets[0].values[1][0].includes('רותם רכזת'));
+  assert.ok(ss.sheets[0].values[1][0].includes('coord@school.org.il'));
+  assert.strictEqual(ss.file.parent.name, 'לוח בקרה פדגוגי — קבצי מערכת');
+  assert.ok(ss.editors.includes('sec@school.org.il'));
+  assert.ok(ss.editors.includes('coord@school.org.il'));
+  assert.strictEqual(w.sentEmails.length, 1);
+  assert.strictEqual(w.sentEmails[0].to, 'sec@school.org.il');
+  assert.strictEqual(w.sentEmails[0].replyTo, 'coord@school.org.il');
+  assert.ok(w.sentEmails[0].htmlBody.includes(okRes.sheetUrl));
+  assert.ok(w.logs.some(([lvl, msg]) => lvl === 'log' && msg.includes('[sendHomeroomAuditToSecretary]') && msg.includes('coord@school.org.il') && msg.includes(okRes.fileId)));
 });
 
 console.log(passed.map((name, i) => `PASS ${i + 1}. ${name}`).join('\n'));

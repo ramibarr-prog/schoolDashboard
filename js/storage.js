@@ -2404,6 +2404,63 @@ const CloudSync = {
       body: JSON.stringify({ type: 'user', role: 'writer', emailAddress: address })
     }, 'drive');
   },
+  async sendHomeroomAuditViaAppsScript({ sheets, title = '', secretaryEmail, message = '', scopeLabel = '' } = {}) {
+    if (!Array.isArray(sheets) || !sheets.length || sheets.some(sheet =>
+      !sheet || typeof sheet.title !== 'string' || !sheet.title || !Array.isArray(sheet.rows) ||
+      sheet.rows.length < 4 || sheet.rows.some((row, i) => !Array.isArray(row) ||
+        (i === 0 ? row.length !== 1 : i === 1 ? row.length !== 0 : row.length !== 8) ||
+        row.some(value => typeof value !== 'string' && (typeof value !== 'number' || !Number.isFinite(value)))) ||
+      sheet.rows.slice(3).some(row => typeof row[1] !== 'string')) ||
+      new Set(sheets.map(sheet => sheet.title.toLowerCase())).size !== sheets.length)
+      throw new Error('אין פערים לייצוא או שמבנה הדוח אינו תקין');
+    const address = this._normalizeSecretaryEmail(secretaryEmail);
+    if (!address) throw new Error('יש להגדיר את מייל המזכירה בהגדרות המערכת לפני השליחה');
+    const endpoint = String(this.extensionTelemetryUrl() || '').trim();
+    if (!/^https:\/\/script\.google\.com\//.test(endpoint))
+      throw new Error('כתובת שירות השליחה (Apps Script) אינה מוגדרת בהגדרות המערכת');
+    const user = this._firebase?.auth?.currentUser;
+    if (!user || typeof user.getIdToken !== 'function')
+      throw new Error('יש להתחבר מחדש כדי לשלוח למזכירה');
+    const firebaseIdToken = await user.getIdToken();
+    const payload = {
+      action: 'sendHomeroomAuditToSecretary',
+      firebaseIdToken,
+      sheets,
+      title: typeof title === 'string' && title.trim() ? title.trim() : `פערי מצבת לאתי המלכה ${new Date().toISOString().slice(0, 10)}`,
+      secretaryEmail: address,
+      message: typeof message === 'string' ? message.trim() : '',
+      scopeLabel: typeof scopeLabel === 'string' ? scopeLabel.trim() : '',
+      senderName: typeof this.currentUserDisplayName === 'function' ? this.currentUserDisplayName() : ''
+    };
+    let response;
+    try {
+      response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload)
+      });
+    } catch (error) {
+      throw new Error('לא ניתן להתחבר לשירות השליחה. יש לבדוק את החיבור לאינטרנט ולנסות שוב.');
+    }
+    let data;
+    try { data = await response.json(); } catch (_) { data = null; }
+    if (!response.ok || !data || !data.ok) {
+      const code = data?.error || '';
+      const messages = {
+        unauthorized: 'פג תוקף ההתחברות. יש לרענן את הדף ולנסות שוב.',
+        forbidden: 'למשתמש הנוכחי אין הרשאה לשלוח דוחות למזכירה.',
+        invalid_email: 'כתובת מייל המזכירה אינה תקינה.',
+        invalid_export: 'אין פערים לייצוא או שמבנה הדוח אינו תקין.',
+        auth_unavailable: 'שירות אימות המשתמשים אינו זמין כרגע. יש לנסות שוב בעוד רגע.'
+      };
+      throw new Error(messages[code] || `שליחת הדוח למזכירה נכשלה (${code || `HTTP ${response.status}`})`);
+    }
+    const sheetUrl = data.sheetUrl || data.url || '';
+    const fileId = data.fileId || data.spreadsheetId || '';
+    if (!fileId || !/^https:\/\/docs\.google\.com\/spreadsheets\/d\//.test(sheetUrl))
+      throw new Error('תשובת שירות השליחה אינה תקינה');
+    return { fileId, spreadsheetId: fileId, sheetUrl, url: sheetUrl };
+  },
   async recordSyncLog(action, status) {
     if (!this.configured()) throw new Error('יש להתחבר כדי לרשום ביומן הסנכרון');
     const started = Date.now();
