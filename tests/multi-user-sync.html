@@ -831,8 +831,10 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           values[values.length - 1][0] === values.length - 3 &&
           typeof sheet.getCell('B4').value === 'string' && typeof sheet.getCell(`B${values.length}`).value === 'string',
           'Pending mapping, numbering or ID type failed');
-        assert(toasts.some(item => item.kind === 'warn' && item.message.includes('3 החלטות')),
-          'Missing source rows were not reported');
+        assert(!toasts.some(item => item.kind === 'warn') &&
+          root.querySelector('.ha-stale-note')?.textContent.includes('3 חניכים') &&
+          root.querySelector('.ha-stale-note')?.textContent.includes('ייתכן שטופל'),
+          'Missing source rows must show a calm inline note instead of a warning toast');
         const archive = XLSX.CFB.read(new Uint8Array(bytes), { type: 'array' });
         const paths = archive.FullPaths;
         const sheetFiles = paths.map((path, i) => ({ path, entry: archive.FileIndex[i] }))

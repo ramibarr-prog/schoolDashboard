@@ -471,8 +471,8 @@
       e.rowsCount++;
     });
     const all = [...byPair.values()]
-      .map(e => ({ category: e.category, subject: e.subject, count: e.tzs.size, rowsCount: e.rowsCount, tzs: [...e.tzs].sort() }))
-      .sort((a, b) => b.count - a.count || b.rowsCount - a.rowsCount || natural(a.subject, b.subject) || natural(a.category, b.category));
+      .map(e => ({ category: e.category, subject: e.subject, count: e.rowsCount, rowsCount: e.rowsCount, studentsCount: e.tzs.size, tzs: [...e.tzs].sort() }))
+      .sort((a, b) => b.rowsCount - a.rowsCount || b.studentsCount - a.studentsCount || natural(a.subject, b.subject) || natural(a.category, b.category));
     return { total: all.length, items: all.slice(0, limit), all };
   },
 

@@ -25,6 +25,11 @@
 .ha-progress progress::-webkit-progress-value { background: var(--accent); }
 .ha-progress progress::-moz-progress-bar { background: var(--accent); }
 .ha-sync-pulse { padding-inline: .5rem; color: #4a5b51; font-size: .8rem; font-weight: 500; }
+.ha-stale-note {
+  margin: 0 0 .5rem; padding: .42rem .75rem; border-radius: 10px;
+  background: rgba(117, 151, 125, .1); border: 1px solid rgba(117, 151, 125, .24);
+  color: #4b5e56; font-size: .78rem; line-height: 1.45;
+}
 .ha-class-strip { display: flex; flex-wrap: nowrap; gap: .5rem; overflow-x: auto; padding: .25rem; }
 .ha-class { flex: 0 0 12rem; min-width: 0; display: grid; grid-template-rows: auto 1.2em auto; gap: .2rem; min-height: 5.5rem; padding: .6rem .8rem; border: 0; border-radius: 1rem; text-align: right; color: #355747; }
 .ha-class strong, .ha-class-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

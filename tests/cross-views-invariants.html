@@ -2338,9 +2338,16 @@ window.CloudSync = {
               if (groupsReady) {
                 const parity = app.overviewParityModel(m);
                 const task = cards()[0].closest('.ov-task');
-                same(parseInt(value(cards()[0]), 10), parity.confirmedTzs.length, `${label}: placement confirmed student count excludes suspects`);
-                parity.confirmedCategories.forEach(({ category, tzs }) =>
-                  same(Number(task.querySelector(`.ov-category[data-cat="${category}"] strong`).textContent), tzs.length, `${label}: placement ${category}`));
+                const mainCount = parseInt(value(cards()[0]), 10);
+                same(mainCount, parity.confirmedCount, `${label}: placement confirmed anomaly count excludes suspects`);
+                check(value(cards()[0]).includes('חריג'), `${label}: placement headline counts anomalies, not students`);
+                let pillSum = 0;
+                parity.confirmedCategories.forEach(({ category, count }) => {
+                  const shown = Number(task.querySelector(`.ov-category[data-cat="${category}"] strong`).textContent);
+                  same(shown, count, `${label}: placement ${category} anomaly count`);
+                  pillSum += shown;
+                });
+                same(pillSum, mainCount, `${label}: missing + missing_major + duplicate === total`);
                 check(!task.querySelector('.ov-category[data-cat="suspect"]'), `${label}: suspect is excluded from primary category chips`);
                 const suspectBtn = task.querySelector('.ov-suspect-row[data-cat="suspect"]');
                 if (parity.suspectTzs.length > 0) {
@@ -2349,15 +2356,17 @@ window.CloudSync = {
                 } else {
                   check(!suspectBtn, `${label}: secondary suspect row is hidden when suspect count is 0`);
                 }
-                const pillCounts = Object.fromEntries(parity.confirmedCategories.map(({ category, tzs }) => [category, tzs.length]));
+                const pillCounts = Object.fromEntries(parity.confirmedCategories.map(({ category, count }) => [category, count]));
+                const hotspotSums = {};
                 [...$id('overview-body').querySelectorAll('.ov-pill-groups')].forEach(pill => {
                   const shown = parseInt(pill.querySelector('.ov-pill-badge').textContent, 10);
                   check(pill.dataset.cat !== 'suspect', `${label}: hotspot must never include suspect category`);
-                  const expected = new Set(GroupsView.anomalyCategoryRows.call(app, am, pill.dataset.cat)
-                    .filter(r => r.subject === pill.dataset.subject).map(r => r.tz)).size;
-                  same(shown, expected, `${label}: placement hotspot (${pill.dataset.cat}/${pill.dataset.subject}) matches groupsView unique students`);
-                  check(shown <= (pillCounts[pill.dataset.cat] || 0),
-                    `${label}: hotspot count (${shown}) must not exceed its category pill (${pillCounts[pill.dataset.cat] || 0})`);
+                  const expected = GroupsView.anomalyCategoryRows.call(app, am, pill.dataset.cat)
+                    .filter(r => r.subject === pill.dataset.subject).length;
+                  same(shown, expected, `${label}: placement hotspot (${pill.dataset.cat}/${pill.dataset.subject}) matches groupsView anomaly count`);
+                  hotspotSums[pill.dataset.cat] = (hotspotSums[pill.dataset.cat] || 0) + shown;
+                  check(shown <= (pillCounts[pill.dataset.cat] || 0) && hotspotSums[pill.dataset.cat] <= (pillCounts[pill.dataset.cat] || 0),
+                    `${label}: hotspot count (${shown}) and category sum must not exceed its category pill (${pillCounts[pill.dataset.cat] || 0})`);
                 });
               } else check(cards()[0].textContent.includes('לא ניתן לקבוע'), `${label}: incomplete groups shown as unknown`);
               app.renderGroupsPanel();
@@ -2511,7 +2520,8 @@ window.CloudSync = {
           render();
           const placement = $id('overview-body').querySelector('.ov-card[data-go="groups"]');
           const placementIds = JSON.parse(placement.dataset.sids);
-          same(parseInt(placement.querySelector('.ov-value').textContent, 10), placementIds.length, `${label}: placement total`);
+          const placementParity = app.overviewParityModel(app.overviewModel());
+          same(parseInt(placement.querySelector('.ov-value').textContent, 10), placementParity.confirmedCount, `${label}: placement total anomaly count`);
           app.acts.ovGo.call(app, placement);
           same(tzsIn($id('groups-table')), placementIds, `${label}: all placement IDs`);
 
@@ -2525,9 +2535,13 @@ window.CloudSync = {
               continue;
             }
             const ids = JSON.parse(pill.dataset.sids), count = Number(pill.querySelector('strong').textContent);
-            same(count, ids.length, `${label}/${category}: overview count and IDs`);
+            if (category === 'suspect') same(count, ids.length, `${label}/suspect: overview count and IDs`);
             app.acts.ovGo.call(app, pill);
-            same(Number($id('groups-kpis').querySelector(`[data-cat="${category}"] .n`).textContent), count, `${label}/${category}: target count`);
+            if (category === 'suspect') {
+              same(Number($id('groups-kpis').querySelector(`[data-cat="${category}"] .n`).textContent), count, `${label}/${category}: target count`);
+            } else {
+              check($id('groups-kpis').querySelector(`[data-cat="${category}"] .s`).textContent.includes(`${count} חריגות`), `${label}/${category}: target anomaly count`);
+            }
             same(tzsIn($id('groups-table')), ids, `${label}/${category}: target IDs`);
           }
           render();
@@ -2541,8 +2555,7 @@ window.CloudSync = {
             const ids = JSON.parse(current.dataset.sids);
             const shown = parseInt(current.querySelector('strong').textContent, 10);
             const catPillCount = Number($id('overview-body').querySelector(`.ov-category[data-cat="${current.dataset.cat}"] strong`).textContent);
-            same(shown, ids.length, `${label}: hotspot count matches sids`);
-            check(shown <= catPillCount, `${label}: hotspot (${current.dataset.cat}/${current.dataset.subject}) <= category pill`);
+            check(shown >= ids.length && shown <= catPillCount, `${label}: hotspot (${current.dataset.cat}/${current.dataset.subject}) within category pill`);
             if (current.dataset.cat === 'duplicate') check(shown <= dupPillCount, `${label}: duplicate hotspot <= duplicate pill`);
             app.acts.ovGo.call(app, current);
             same(tzsIn($id('groups-table')), ids, `${label}: hotspot navigation opens exact student set`);
@@ -2557,10 +2570,10 @@ window.CloudSync = {
             app.acts.anomalyDismiss.call(app, approve);
             render();
             const after = $id('overview-body').querySelector('.ov-category[data-cat="duplicate"]');
-            const ids = JSON.parse(after.dataset.sids);
+            const ids = JSON.parse(after.dataset.sids), count = Number(after.querySelector('strong').textContent);
             check(!ids.includes(approvedId), `${label}: approved duplicate is removed from the overview population`);
             app.acts.ovGo.call(app, after);
-            same(Number($id('groups-kpis').querySelector('[data-cat="duplicate"] .n').textContent), ids.length, `${label}: approved category count`);
+            check($id('groups-kpis').querySelector('[data-cat="duplicate"] .s').textContent.includes(`${count} חריגות`), `${label}: approved category anomaly count`);
             same(tzsIn($id('groups-table')), ids, `${label}: approved category IDs`);
           }
 

@@ -283,19 +283,26 @@
       const activePlacement = rawPlacement.filter(r => !Config.data.dismissedGroupAnomalies?.[GroupAnalyzer.anomalyKey(r)] &&
         (app.state.showRoutineDuplicates || !r.isRoutineDuplicate));
       summary.placement = activePlacement.length;
-      const categoryTargets = {};
+      const categoryTargets = {}, categoryCounts = {};
       ['missing', 'missing_major', 'duplicate', 'suspect'].forEach(category => {
         const source = overview.categories.find(item => item.category === category);
         const tzs = source ? source.tzs : [];
-        const target = activePlacement.filter(r => r.category === category &&
-          (category !== 'duplicate' || !excluded.has(r.subject))).map(r => r.tz);
+        const rowsForCat = activePlacement.filter(r => r.category === category &&
+          (category !== 'duplicate' || !excluded.has(r.subject)));
+        const target = rowsForCat.map(r => r.tz);
         categoryTargets[category] = ids(target);
-        if (!source || !sameIds(tzs, target))
-          issue('placement-category', 'קטגוריית השיבוץ אינה תואמת לחדר הבקרה.', { category, overview: tzs, target: categoryTargets[category] });
+        categoryCounts[category] = rowsForCat.length;
+        if (!source || !sameIds(tzs, target) || source.count !== rowsForCat.length)
+          issue('placement-category', 'קטגוריית השיבוץ אינה תואמת לחדר הבקרה.', {
+            category, overview: tzs, target: categoryTargets[category],
+            overviewCount: source?.count, targetCount: rowsForCat.length
+          });
       });
       const expectedConfirmed = ids(['missing', 'missing_major', 'duplicate'].flatMap(cat => categoryTargets[cat] || []));
-      if (!sameIds(overview.confirmedTzs || [], expectedConfirmed))
-        issue('placement-confirmed-total', 'הסכום הראשי של חריגי השיבוץ אינו תואם לחריגים הוודאיים בלבד.', {
+      const expectedConfirmedCount = (categoryCounts.missing || 0) + (categoryCounts.missing_major || 0) + (categoryCounts.duplicate || 0);
+      if (!sameIds(overview.confirmedTzs || [], expectedConfirmed) || overview.confirmedCount !== expectedConfirmedCount)
+        issue('placement-confirmed-total', 'הסכום הראשי של חריגות השיבוץ אינו תואם לחיבור שלוש הקטגוריות הוודאיות.', {
+          overviewCount: overview.confirmedCount, targetCount: expectedConfirmedCount,
           overview: overview.confirmedTzs || [], target: expectedConfirmed
         });
       if (!sameIds(overview.suspectTzs || [], categoryTargets.suspect || []))
@@ -304,11 +311,13 @@
         });
       const hotspots = typeof GroupsView.topAnomalyHotspots === 'function'
         ? GroupsView.topAnomalyHotspots.call(app, model.anomaliesModel, 3).items : [];
+      const hotspotSums = {};
       hotspots.forEach(item => {
-        const pillCount = (categoryTargets[item.category] || []).length;
-        if (item.category === 'suspect' || item.count > pillCount)
+        const pillCount = categoryCounts[item.category] || 0;
+        hotspotSums[item.category] = (hotspotSums[item.category] || 0) + item.rowsCount;
+        if (item.category === 'suspect' || item.rowsCount > pillCount || hotspotSums[item.category] > pillCount)
           issue('placement-hotspot-bound', 'מוקד שיבוץ בולט חורג מהגלולה המקבילה או כולל חשודים.', {
-            category: item.category, subject: item.subject, hotspotCount: item.count, pillCount
+            category: item.category, subject: item.subject, hotspotCount: item.rowsCount, pillCount
           });
       });
       const final = SignalEngine.computeAll({ fullMode: true, useCurrent: false, ignoreInternals: false }).byTz;

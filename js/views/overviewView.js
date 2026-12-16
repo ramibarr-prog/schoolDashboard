@@ -167,14 +167,15 @@
     const weakness = SadinView.overviewWeaknessModel.call(this, m.list);
     const categories = ['missing', 'missing_major', 'duplicate', 'suspect'].map(category => {
       const rows = GroupsView.anomalyCategoryRows.call(this, m.anomaliesModel, category);
-      return { category, tzs: [...new Set(rows.map(r => r.tz))].sort() };
+      return { category, count: rows.length, tzs: [...new Set(rows.map(r => r.tz))].sort() };
     });
     const confirmedCategories = categories.filter(c => c.category !== 'suspect');
+    const confirmedCount = confirmedCategories.reduce((sum, c) => sum + c.count, 0);
     const confirmedTzs = [...new Set(confirmedCategories.flatMap(c => c.tzs))].sort();
     const suspectTzs = (categories.find(c => c.category === 'suspect') || { tzs: [] }).tzs;
     const seniorRows = m.rows.filter(r => r.t.gradeKey === 'יב');
     const eligibility = BagrutView.eligibilitySummary.call(this, seniorRows);
-    return { weakness, categories, confirmedCategories, confirmedTzs, suspectTzs, eligibility };
+    return { weakness, categories, confirmedCategories, confirmedCount, confirmedTzs, suspectTzs, eligibility };
   },
 
   renderOverviewPanel() {
@@ -221,7 +222,7 @@
       ? GroupsView.topAnomalyHotspots.call(this, am, 3)
       : { total: 0, items: [] };
     const groupAnomalyList = groupHotspots.items.map(item =>
-      `<li><button type="button" class="ov-domain-pill ov-pill-groups" data-act="ovGo" data-go="groups" data-view="anomalies" data-cat="${E(item.category)}" data-subject="${E(item.subject)}" data-sids="${E(JSON.stringify(item.tzs || []))}"><span class="ov-pill-main">${E(item.subject || catLabel[item.category])}<small class="ov-pill-sub">${catLabel[item.category]}</small></span><strong class="ov-pill-badge">${item.count} ${item.count === 1 ? 'חניך' : 'חניכים'}</strong></button></li>`
+      `<li><button type="button" class="ov-domain-pill ov-pill-groups" data-act="ovGo" data-go="groups" data-view="anomalies" data-cat="${E(item.category)}" data-subject="${E(item.subject)}" data-sids="${E(JSON.stringify(item.tzs || []))}"><span class="ov-pill-main">${E(item.subject || catLabel[item.category])}<small class="ov-pill-sub">${catLabel[item.category]}</small></span><strong class="ov-pill-badge">${item.rowsCount === 1 ? '1 חריגה' : `${item.rowsCount} חריגות`}</strong></button></li>`
     ).join('');
 
     const hotspotList = (sadinOn ? weakness.subjects.slice(0, 3) : []).map(s =>
@@ -233,8 +234,8 @@
     const weakSubjCount = sadinOn ? weakness.subjects.length : 0;
     const weakSubjBadge = `${weakSubjCount} ${weakSubjCount === 1 ? 'מקצוע' : 'מקצועות'}`;
     const categoryLabels = { missing: 'היעדר ליבה', missing_major: 'ללא מגמה', duplicate: 'כפילות' };
-    const categoryButtons = parity.confirmedCategories.map(({ category, tzs }) =>
-      `<button type="button" class="ov-category ov-category-${category}" data-act="ovGo" data-go="groups" data-view="anomalies" data-cat="${category}" data-sids="${E(JSON.stringify(tzs))}">${categoryLabels[category]} <strong>${tzs.length}</strong></button>`
+    const categoryButtons = parity.confirmedCategories.map(({ category, count, tzs }) =>
+      `<button type="button" class="ov-category ov-category-${category}" data-act="ovGo" data-go="groups" data-view="anomalies" data-cat="${category}" data-sids="${E(JSON.stringify(tzs))}">${categoryLabels[category]} <strong>${count}</strong></button>`
     ).join('');
     const suspectRow = groupsOn && parity.suspectTzs.length > 0
       ? `<button type="button" class="ov-suspect-row" data-act="ovGo" data-go="groups" data-view="anomalies" data-cat="suspect" data-sids="${E(JSON.stringify(parity.suspectTzs))}"><span>+ <strong>${parity.suspectTzs.length}</strong> לבדיקה (חשד לאי־התאמה)</span><span aria-hidden="true">←</span></button>`
@@ -282,8 +283,8 @@
           </div>
         </section>
         <div class="ov-task-grid">
-          ${card(`data-go="groups" data-view="anomalies" data-sids="${E(JSON.stringify(parity.confirmedTzs))}"`, 'ov-domain-groups', 'שיבוצים', 'שיבוצים לתיקון', `${parity.confirmedTzs.length} חניכים`,
-            groupsOn ? 'חריגי שיבוץ פעילים' : 'לא ניתן לקבוע — חסר קובץ קבוצות לשכבה', groupsOn,
+          ${card(`data-go="groups" data-view="anomalies" data-sids="${E(JSON.stringify(parity.confirmedTzs))}"`, 'ov-domain-groups', 'שיבוצים', 'שיבוצים לתיקון', `${parity.confirmedCount === 1 ? '1 חריגה' : `${parity.confirmedCount} חריגות`}`,
+            groupsOn ? 'חריגות שיבוץ פעילות' : 'לא ניתן לקבוע — חסר קובץ קבוצות לשכבה', groupsOn,
             `${groupsOn ? `<div class="ov-task-chips">${categoryButtons}</div>${suspectRow}` : ''}<div class="ov-pond-box"><div class="ov-pond-head"><h4>מוקדי שיבוץ בולטים</h4></div><ul class="ov-task-list">${groupAnomalyList || `<li class="ov-empty-pill">${groupsOn ? 'לא נמצאו חריגות שיבוץ בסינון הנוכחי' : 'אין נתוני קבוצות זמינים'}</li>`}</ul></div>`, 'לתיקון שיבוצים')}
           ${card(`data-go="sadin" data-strip="all" data-sids="${E(JSON.stringify(weakness.edgeStudents.map(s => s.t.tz).sort()))}"`, 'ov-domain-weakness', 'מבט שכבתי', 'מוקדי חולשה', `${weakness.edgeStudents.length} חניכים`,
             weaknessDetail, sadinOn,

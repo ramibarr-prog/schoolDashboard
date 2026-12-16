@@ -6,7 +6,7 @@
     cls: '', grade: 'all', report: false, busy: false, excelExporting: false,
     sharing: false, sharedWithSecretary: false, sharedAddress: '', shareError: '', error: '',
     savedSignoffs: {}, app: null, sheetUrl: '', spreadsheetId: '', sheetSummary: null, sheetSignature: '',
-    sheetClasses: [], wizard: false, wizardMode: 'decision', wizardDraft: {},
+    sheetClasses: [], missingNoteItems: [], wizard: false, wizardMode: 'decision', wizardDraft: {},
     resetModalGrade: ''
   };
   const label = cls => {
@@ -114,7 +114,7 @@
       return name && Util.parseClass('', name).classKey !== cls ? name : '';
     };
     const usedNames = new Set();
-    let missing = 0;
+    const missingItems = [];
     targetClasses.forEach(cls => {
       const decisions = m.openDecisions[cls] || {};
       const pending = HomeroomAudit.pendingOpen(m.audit.signoffs[cls]?.pendingStudents || [], m.rows);
@@ -135,7 +135,12 @@
         if (students.some(row => Util.normId(row.tz) === id)) return;
         const row = byId.get(id);
         students.push(row ? { ...row } : { tz: id, firstName: 'חניך שאינו במצבת הנוכחית', lastName: '' });
-        missing++;
+        missingItems.push({
+          cls,
+          classLabel: fullLabel(cls, ' — '),
+          tz: id,
+          name: row ? HomeroomAudit.name(row) : id
+        });
       });
       students.sort((a, b) => String(a.lastName || '').localeCompare(String(b.lastName || ''), 'he') ||
         String(a.firstName || '').localeCompare(String(b.firstName || ''), 'he'));
@@ -160,7 +165,7 @@
       ] });
     });
     if (!sheets.length) throw new Error('אין בקשות פתוחות לייצוא');
-    return { sheets, missing, classKeys };
+    return { sheets, missing: missingItems.length, missingItems, classKeys };
   }
   function secretarySignature(m) {
     return JSON.stringify({ rows: m.rows, classes: m.classes, decisions: m.openDecisions,
@@ -173,8 +178,17 @@
     if (change.added) return change.added === 1 ? 'נוסף תלמיד ממשו״ב' : `נוספו ${change.added} ממשו״ב`;
     return change.removed === 1 ? 'ירד תלמיד ממשו״ב' : `ירדו ${change.removed} ממשו״ב`;
   }
-  function warnMissing(missing) {
-    if (missing) state.app.toast(`${missing} החלטות פתוחות מתייחסות לחניכים שאינם בכיתת המקור במצבת; יש לבדוק את השורות.`, 'warn');
+  function formatMissingNote(items) {
+    if (!Array.isArray(items) || !items.length) return '';
+    const formatOne = item => `${item.name} (${item.classLabel})`;
+    if (items.length === 1)
+      return `לידיעה: ${formatOne(items[0])} כבר לא בכיתה במשו״ב — ייתכן שטופל.`;
+    const preview = items.slice(0, 3).map(formatOne).join(' · ');
+    const more = items.length > 3 ? ` ועוד ${items.length - 3}` : '';
+    return `לידיעה: ${items.length} חניכים כבר לא בכיתת המקור במשו״ב (ייתכן שטופל) — ${preview}${more}.`;
+  }
+  function noteMissing(missingItems) {
+    state.missingNoteItems = Array.isArray(missingItems) ? missingItems : [];
   }
   async function downloadExcel(sheets) {
     if (!window.ExcelJS) throw new Error('ספריית ייצוא Excel אינה זמינה');
@@ -323,14 +337,14 @@
     return perform(async () => {
       try {
         if (classKey) {
-          const { sheets, missing, classKeys } = secretaryReport(m, { classKey });
+          const { sheets, missingItems, classKeys } = secretaryReport(m, { classKey });
           const classLabel = fullLabel(classKey, ' — ');
           const dateShort = new Date().toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit' });
           const sheetTitle = `עדכון כיתת אם — ${classLabel} (${dateShort})`;
           const requests = sheets.reduce((count, sheet) => count + sheet.rows.slice(3).filter(row => row[7]).length, 0);
           const gapText = requests === 1 ? 'בקשה אחת' : `${requests} בקשות`;
           const message = `שלום אתי המלכה, מצורף דוח עדכון כיתת אם — ${classLabel} (${dateShort}) הכולל ${gapText}. תודה!`;
-          warnMissing(missing);
+          noteMissing(missingItems);
           const result = await CloudSync.sendHomeroomAuditViaAppsScript({
             sheets, title: sheetTitle, secretaryEmail: email, message, scopeLabel: classLabel
           });
@@ -345,13 +359,13 @@
           return;
         }
         const signature = secretarySignature(m);
-        const { sheets, missing, classKeys } = secretaryReport(m);
+        const { sheets, missingItems, classKeys } = secretaryReport(m);
         const requests = sheets.reduce((count, sheet) => count + sheet.rows.slice(3).filter(row => row[7]).length, 0);
         const classText = sheets.length === 1 ? 'כיתה אחת' : `${sheets.length} כיתות`;
         const gapText = requests === 1 ? 'ובקשה אחת' : `ו-${requests} בקשות`;
         const message = `שלום אתי המלכה, מצורף דוח עדכון כיתות אם (${new Date().toLocaleDateString('he-IL')}) הכולל ${classText} ${gapText}. תודה!`;
         const scopeLabel = state.grade === 'all' ? 'כל הכיתות' : `שכבה ${Util.gl(state.grade)}`;
-        warnMissing(missing);
+        noteMissing(missingItems);
         const result = await CloudSync.sendHomeroomAuditViaAppsScript({
           sheets, secretaryEmail: email, message, scopeLabel
         });
@@ -417,9 +431,9 @@
       if (action === 'excel') {
         state.excelExporting = true;
         return perform(async () => {
-          const { sheets, missing } = secretaryReport(m);
+          const { sheets, missingItems } = secretaryReport(m);
           await downloadExcel(sheets);
-          warnMissing(missing);
+          noteMissing(missingItems);
         }, false).finally(() => { state.excelExporting = false; });
       }
       if (action === 'refresh') {
@@ -615,6 +629,7 @@
         </div>
       </header>
       <p class="ha-sync-pulse">${E(pulse.join(' · '))}</p>
+      ${state.missingNoteItems.length ? `<p class="ha-stale-note" role="status">${E(formatMissingNote(state.missingNoteItems))}</p>` : ''}
       ${statusNotice || state.shareError ? `<div class="ha-notice" role="status" aria-live="polite">${E(statusNotice || state.shareError)}
         ${m.audit.error && CloudSync.configured() ? '<button type="button" class="ha-btn ha-btn-secondary" data-ha-action="refresh">נסה שוב</button>' : ''}
         ${state.sheetUrl ? `<a class="ha-btn ha-btn-secondary" href="${E(state.sheetUrl)}" target="_blank" rel="noopener noreferrer">פתח גיליון</a>` : ''}
@@ -717,7 +732,7 @@
   window.addEventListener('sd:roster-changed', () => { if (state.app) render(state.app); });
   window.addEventListener('sd:cloud-signedout', () => {
     state.savedSignoffs = {}; state.sheetUrl = ''; state.spreadsheetId = ''; state.sheetSummary = null;
-    state.sheetSignature = ''; state.sheetClasses = []; state.sharedWithSecretary = false; state.sharedAddress = ''; state.shareError = '';
+    state.sheetSignature = ''; state.sheetClasses = []; state.missingNoteItems = []; state.sharedWithSecretary = false; state.sharedAddress = ''; state.shareError = '';
     state.error = ''; state.wizard = false; state.wizardDraft = {}; state.resetModalGrade = '';
     if (state.app) render(state.app);
   });
