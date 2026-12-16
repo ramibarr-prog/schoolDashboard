@@ -1,33 +1,19 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Firebase and Sheets tests</title>
+<title>Firebase and Apps Script tests</title>
 <pre id="results">Running...</pre>
 <script src="sync-fakes.js"></script>
 <script>
-const fakeStore = new FakeFirebaseStore(), sheets = new FakeSheets();
+const fakeStore = new FakeFirebaseStore();
 const sheetsLocalBackup = new Map(['sd.accommodations.sheet.v1', 'sd.accommodations.cache.v1']
   .map(key => [key, localStorage.getItem(key)]));
-const sheetsTokenBackup = sessionStorage.getItem('sd.google.sheetsToken.v1');
-const gis = { calls: [], requests: [], error: null, returnedScope: null };
-window.google = { accounts: { oauth2: { initTokenClient(options) {
-  gis.calls.push(options);
-  return { requestAccessToken(request) {
-    gis.requests.push(request);
-    Promise.resolve().then(() => {
-      if (gis.error) options.error_callback(gis.error);
-      else options.callback({ access_token: 'gis-token-' + gis.calls.length, expires_in: 3600,
-        scope: gis.returnedScope ?? options.scope });
-    });
-  } };
-} } } };
 window.__FIREBASE_ADAPTER__ = fakeStore.adapter();
 window.firebase = { auth: { GoogleAuthProvider: class {
   constructor() { this.scopes = []; }
   addScope(scope) { this.scopes.push(scope); }
   setCustomParameters(params) { this.params = params; }
 } } };
-window.fetch = (url, options) => sheets.fetch(url, options);
 </script>
 <script src="../js/config.js"></script>
 <script src="../js/syncMerge.js"></script>
@@ -41,19 +27,24 @@ window.fetch = (url, options) => sheets.fetch(url, options);
   const rejects = async (fn, text) => {
     let error;
     try { await fn(); } catch (e) { error = e; }
-    assert(error && error.message.includes(text), 'Expected error: ' + text);
+    assert(error && error.message.includes(text), 'Expected error: ' + text + ', got: ' + (error?.message || 'none'));
   };
   const run = async (name, fn) => { await fn(); passed.push(name); };
+  const originalFetch = window.fetch;
   try {
     await Config.ready;
-    sessionStorage.removeItem(CloudSync._sheetsTokenKey);
     await CloudSync._acceptFirebaseUser(window.__FIREBASE_ADAPTER__.auth.currentUser);
-    await run('Normal Google sign-in does not request Sheets scope', async () => {
+    CloudSync._extensionTelemetryUrl = 'https://script.google.com/macros/s/test-deploy/exec';
+
+    await run('Normal Google sign-in does not request Sheets/Drive scopes and no client OAuth exists', async () => {
       const auth = window.__FIREBASE_ADAPTER__.auth;
       await CloudSync.signInGoogle();
-      assert(auth.providers[0].scopes.length === 0, 'Regular sign-in requested Sheets scope');
+      assert(auth.providers[0].scopes.length === 0, 'Regular sign-in requested extra scopes');
       auth.providers.length = 0;
+      assert(typeof CloudSync.requestSheetsAccessToken === 'undefined' && typeof CloudSync._sheetsRequest === 'undefined',
+        'Client-side OAuth methods still present');
     });
+
     await run('Admin settings accept URLs, reject invalid URLs and retain snapshot settings', async () => {
       await fakeStore.adapter().db.collection('config').doc('rules').set({ state: '{}', snapshotId: 'snapshot' });
       assert(await CloudSync.setAccommodationsSheetId('https://docs.google.com/spreadsheets/d/sheet_123/edit#gid=0') === 'sheet_123', 'URL extraction failed');
@@ -70,6 +61,7 @@ window.fetch = (url, options) => sheets.fetch(url, options);
       assert(other.accommodationsSheetSettings().sheetName === backup.sheetName, 'Local settings did not survive reload');
       await CloudSync.setAccommodationsSheetId('sheet_123', 'יבוא נתוני משרד החינוך');
     });
+
     await run('Allowed users and admin actions enforced', async () => {
       await CloudSync.teamRequest({ action: 'addAllowedEmails', emails: 'new@example.test' });
       await CloudSync.teamRequest({ action: 'setAdmin', email: 'new@example.test', isAdmin: true });
@@ -79,6 +71,7 @@ window.fetch = (url, options) => sheets.fetch(url, options);
       await rejects(() => fakeStore.adapter('unknown@example.test').db.collection('config').doc('rules').get(), 'permission-denied');
       await rejects(() => CloudSync.teamRequest({ action: 'removeAllowedEmail', email: 'admin@example.test' }), 'לא ניתן');
     });
+
     await run('Sync log and plain JSON backup use Firebase data', async () => {
       await CloudSync.recordSyncLog('sync', 'ok');
       const entries = await CloudSync.loadSyncLog();
@@ -89,160 +82,61 @@ window.fetch = (url, options) => sheets.fetch(url, options);
       try { assert(await CloudSync.importBackup(JSON.stringify(backup)) === 'full', 'Plain JSON restore failed'); }
       finally { Config.requireEdit = originalRequireEdit; }
     });
-    await run('Public accommodations use gviz displayed columns without OAuth', async () => {
-      sheets.values = [['מקור', '', 'מתמטיקה', 'תוספת זמן', '', 'שם', '00123'], ['header', '', '', '', '', 'x', 'id'], ['S', '', 'C', 'D', '', 'N', '456']];
-      const previous = gis.calls.length;
+
+    await run('Private accommodations load via Apps Script with firebaseIdToken (no OAuth or public gviz)', async () => {
+      CloudSync._extensionTelemetryUrl = 'https://script.google.com/macros/s/test-deploy/exec';
+      const calls = [];
+      window.fetch = async (url, options = {}) => {
+        calls.push({ url, body: JSON.parse(options.body) });
+        return {
+          ok: true, status: 200,
+          json: async () => ({
+            ok: true, configured: true, sheetId: 'sheet_123', sheetName: 'יבוא נתוני משרד החינוך',
+            updatedAt: '2026-12-16T10:00:00.000Z',
+            rows: [{ id: '00123', name: 'שם', subjects: 'מתמטיקה', accommodation: 'תוספת זמן', source: 'מקור' }]
+          })
+        };
+      };
       const result = await CloudSync.fetchAccommodations();
-      assert(result.rows.length === 2 && result.rows[0].id === '00123' && result.rows[0].name === 'שם' &&
-        result.rows[0].subjects === 'מתמטיקה' && result.rows[0].accommodation === 'תוספת זמן' && result.rows[0].source === 'מקור', 'Column mapping failed');
-      const call = sheets.calls.find(entry => entry.url.includes('/gviz/tq?'));
-      const params = new URL(call.url).searchParams;
-      assert(params.get('tqx') === 'out:json' && params.get('sheet') === 'יבוא נתוני משרד החינוך' &&
-        params.get('range') === 'A:G' && call.options.credentials === 'omit' && !call.options.headers,
-        'Public request used the wrong sheet, range or credentials');
-      assert(gis.calls.length === previous && Number.isFinite(result.lastSyncedAt), 'Public reading requested OAuth or omitted its sync time');
-    });
-    await run('Permission fallback reuses GIS tokens across refreshes and renews expiry or rejected tokens', async () => {
-      sheets.publicStatus = 403;
-      await CloudSync.fetchAccommodations();
-      assert(gis.calls.length === 1 && gis.calls[0].hint === 'admin@example.test' &&
-        gis.calls[0].scope === 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file' &&
-        gis.requests[0].prompt === '' && gis.requests[0].hint === 'admin@example.test', 'GIS scope, hint or quiet prompt missing');
-      assert(sheets.calls.some(call => call.url.includes(encodeURIComponent("'יבוא נתוני משרד החינוך'!A:G"))), 'Wrong private sheet range');
-      const cached = JSON.parse(sessionStorage.getItem(CloudSync._sheetsTokenKey));
-      assert(cached.access_token && Math.abs(cached.expiresAt - Date.now() - 3540 * 1000) < 5000, 'Token safety-margin expiry was not persisted');
-      CloudSync._sheetsToken = null;
-      await CloudSync.fetchAccommodations();
-      assert(gis.calls.length === 1, 'F5-style token restoration opened a popup');
-      CloudSync._sheetsToken.expiresAt = Date.now() - 1;
-      await CloudSync.fetchAccommodations();
-      assert(gis.calls.length === 2, 'Expired token was reused');
-      sheets.status = 401;
-      await CloudSync.fetchAccommodations();
-      assert(gis.calls.length === 3, '401 did not renew token');
-      sheets.status = 403;
-      await rejects(() => CloudSync.fetchAccommodations(), 'הרשאת גישה');
-      assert(CloudSync._sheetsToken === null && sessionStorage.getItem(CloudSync._sheetsTokenKey) === null, '403 retained the rejected token');
-      const originalFetch = window.fetch;
-      window.fetch = async () => ({ status: 401, ok: false });
-      try {
-        await rejects(() => CloudSync.fetchAccommodations(), 'נכשלה (401)');
-        assert(CloudSync._sheetsToken === null, 'Repeated 401 retained the rejected token');
-      } finally { window.fetch = originalFetch; }
-      await CloudSync.setAccommodationsSheetId('');
+      assert(calls.length === 1 && calls[0].url === 'https://script.google.com/macros/s/test-deploy/exec' &&
+        calls[0].body.action === 'getAccommodations' && calls[0].body.firebaseIdToken === 'fake-fb-token-admin@example.test',
+        'fetchAccommodations did not call Apps Script with firebaseIdToken');
+      assert(result.configured && result.rows.length === 1 && result.rows[0].id === '00123' && Number.isFinite(result.lastSyncedAt),
+        'Accommodations payload mapping failed');
+
+      window.fetch = async () => ({ ok: true, status: 200, json: async () => ({ ok: true, configured: false, rows: [] }) });
       await rejects(() => CloudSync.fetchAccommodations(), 'לא הוגדר');
-      await CloudSync.setAccommodationsSheetId('sheet_123');
-      CloudSync._forgetSheetsToken();
-      gis.error = { type: 'popup_closed' };
-      await rejects(() => CloudSync.fetchAccommodations(), 'נסגר');
-      gis.error = null;
     });
-    await run('Public network, server and malformed response errors do not trigger OAuth', async () => {
-      const previous = gis.calls.length;
-      sheets.publicStatus = 500;
-      await rejects(() => CloudSync.fetchAccommodations(), 'נכשלה (500)');
-      const originalFetch = window.fetch;
-      try {
-        window.fetch = async () => { throw new TypeError('offline'); };
-        await rejects(() => CloudSync.fetchAccommodations(), 'offline');
-        window.fetch = async () => ({ ok: true, status: 200, text: async () => '<html>Sign in</html>' });
-        await rejects(() => CloudSync.fetchAccommodations(), 'JSON תקין');
-        assert(gis.calls.length === previous, 'Non-permission errors opened OAuth');
-      } finally { window.fetch = originalFetch; sheets.publicStatus = 200; }
-    });
-    await run('Concurrent OAuth requests share one popup and another account token is not reused', async () => {
-      CloudSync._forgetSheetsToken();
-      const previous = gis.calls.length;
-      const tokens = await Promise.all([CloudSync.requestSheetsAccessToken(), CloudSync.requestSheetsAccessToken()]);
-      assert(gis.calls.length === previous + 1 && tokens[0] === tokens[1], 'Concurrent requests opened multiple popups');
-      const cached = JSON.parse(sessionStorage.getItem(CloudSync._sheetsTokenKey));
-      cached.scope = 'https://www.googleapis.com/auth/spreadsheets';
-      sessionStorage.setItem(CloudSync._sheetsTokenKey, JSON.stringify(cached));
-      CloudSync._sheetsToken = null;
-      await CloudSync.requestSheetsAccessToken();
-      assert(gis.calls.length === previous + 2, 'Legacy Sheets-only token was reused');
-      CloudSync._sheetsToken.scope = 'https://www.googleapis.com/auth/spreadsheets';
-      await CloudSync.requestSheetsAccessToken();
-      assert(gis.calls.length === previous + 3, 'In-memory Sheets-only token was reused');
-      cached.scope = gis.calls[0].scope;
-      cached.email = 'other@example.test';
-      sessionStorage.setItem(CloudSync._sheetsTokenKey, JSON.stringify(cached));
-      CloudSync._sheetsToken = null;
-      await CloudSync.requestSheetsAccessToken();
-      assert(gis.calls.length === previous + 4, 'A different account token was reused');
-      CloudSync._forgetSheetsToken();
-      gis.returnedScope = 'https://www.googleapis.com/auth/spreadsheets';
-      try {
-        await rejects(() => CloudSync.requestSheetsAccessToken(), 'לא אושרו');
-        assert(!CloudSync._sheetsToken && !sessionStorage.getItem(CloudSync._sheetsTokenKey),
-          'Partially granted token was cached');
-      } finally { gis.returnedScope = null; }
-    });
-    await run('Late public permission response cannot start OAuth after the connection changes', async () => {
-      const api = Object.assign(Object.create(CloudSync), {
-        _settingsRevision: 1, getAccommodationsSheetSettings: async () => ({ id: 'sheet_123', sheetName: 'tab' }),
-        _sheetsRequest: async () => { throw new Error('Unexpected OAuth fallback'); }
-      });
-      const originalFetch = window.fetch;
-      let finish;
-      try {
-        window.fetch = () => new Promise(resolve => { finish = resolve; });
-        const pending = api.fetchAccommodations();
-        await Promise.resolve();
-        api._settingsRevision++;
-        finish({ status: 403, ok: false });
-        await rejects(() => pending, 'החיבור השתנה');
-      } finally { window.fetch = originalFetch; }
-    });
-    await run('Export creates private RTL sheets with text values and formatting', async () => {
-      const result = await CloudSync.exportAnomaliesToSheet({ title: 'דוח', headers: ['שם', 'הערה', 'תיקון'],
-        rows: [['=1+1', 'טקסט', '']], groupReference: [['1', 'מקצוע', 'קבוצה']], aiPrompt: 'הנחיה' });
-      assert(result.url === 'https://docs.google.com/spreadsheets/d/created-id/edit', 'Missing URL');
-      const request = sheets.calls.find(call => call.url === 'https://sheets.googleapis.com/v4/spreadsheets');
-      const data = JSON.parse(request.options.body), main = data.sheets[0];
-      assert(data.sheets.map(s => s.properties.title).join(',') === 'חריגות_לטיפול,הנחיה_ל_AI,מפתח_קבוצות', 'Incorrect tabs');
-      assert(main.properties.rightToLeft && main.properties.gridProperties.frozenRowCount === 1 &&
-        main.data[0].rowData[1].values[0].userEnteredValue.stringValue === '=1+1' &&
-        main.data[0].rowData[0].values[2].userEnteredFormat.backgroundColor.red === 253 / 255, 'Formatting or text protection missing');
-      assert(sheets.calls.some(call => call.url.endsWith(':batchUpdate')), 'Column sizing missing');
-      await rejects(() => CloudSync.exportAnomaliesToSheet({ headers: ['x'], rows: [], title: 'x', aiPrompt: 'x' }), 'אינם תקינים');
-    });
-    await run('True roster export shares Sheets authorization and identifies popup cancellation', async () => {
+
+    await run('True roster export posts to Apps Script with firebaseIdToken', async () => {
+      const calls = [];
+      window.fetch = async (url, options = {}) => {
+        calls.push({ url, body: JSON.parse(options.body) });
+        return {
+          ok: true, status: 200,
+          json: async () => ({ ok: true, fileId: 'roster-1', sheetUrl: 'https://docs.google.com/spreadsheets/d/roster-1/edit' })
+        };
+      };
       const groups = [{ title: 'שכבה י', rows: [["י'1", 'חניך', 'אושר']] }];
-      CloudSync._forgetSheetsToken();
-      const before = gis.calls.length;
-      await CloudSync.exportTrueRosterToSheet(groups);
-      assert(gis.calls.length === before + 1 && gis.requests[before].hint === 'admin@example.test' &&
-        gis.requests[before].prompt === '' && sessionStorage.getItem(CloudSync._sheetsTokenKey),
-        'True roster export did not use the shared OAuth token');
-      CloudSync._sheetsToken = null;
-      await CloudSync.exportTrueRosterToSheet(groups);
-      assert(gis.calls.length === before + 1, 'True roster export did not restore the session token');
-      CloudSync._forgetSheetsToken();
-      gis.error = { type: 'popup_closed' };
-      let error;
-      try { await CloudSync.exportTrueRosterToSheet(groups); } catch (e) { error = e; }
-      finally { gis.error = null; }
-      assert(error?.code === 'popup_closed' && error.message.includes('נסגר'), 'Popup cancellation was not identifiable');
+      const url = await CloudSync.exportTrueRosterToSheet(groups);
+      assert(url === 'https://docs.google.com/spreadsheets/d/roster-1/edit', 'Missing returned URL');
+      assert(calls[0].body.action === 'exportTrueRosterToSheet' && calls[0].body.firebaseIdToken === 'fake-fb-token-admin@example.test' &&
+        calls[0].body.groups.length === 1, 'Wrong Apps Script payload for true roster');
     });
-    await run('Signing out removes session Sheets authorization', async () => {
-      await CloudSync.signOutGoogle();
-      assert(!CloudSync._sheetsToken && !sessionStorage.getItem(CloudSync._sheetsTokenKey), 'Signed-out token remained reusable');
-    });
+
     output.textContent = passed.join('\n');
-    document.title = 'PASS — Firebase and Sheets';
+    document.title = 'PASS — Firebase and Apps Script';
   } catch (error) {
     output.textContent = passed.join('\n') + '\nFAIL: ' + (error.stack || error.message);
-    document.title = 'FAIL — Firebase and Sheets';
+    document.title = 'FAIL — Firebase and Apps Script';
     console.error(error);
   } finally {
+    window.fetch = originalFetch;
     clearTimeout(CloudSync._timer);
     if (CloudSync._accommodationsSheetUnsubscribe) CloudSync._accommodationsSheetUnsubscribe();
     sheetsLocalBackup.forEach((value, key) => {
       if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value);
     });
-    if (sheetsTokenBackup === null) sessionStorage.removeItem(CloudSync._sheetsTokenKey);
-    else sessionStorage.setItem(CloudSync._sheetsTokenKey, sheetsTokenBackup);
   }
 })();
 </script>

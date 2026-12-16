@@ -28,6 +28,7 @@ class FakeServer {
       const store = this;
       const auth = {
         currentUser: { email, uid: email, emailVerified: true,
+          getIdToken: async () => 'fake-fb-token-' + email,
           reauthenticateWithPopup: async provider => {
             auth.providers.push(provider);
             if (auth.popupError) throw auth.popupError;

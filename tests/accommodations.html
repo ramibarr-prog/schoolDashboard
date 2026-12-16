@@ -240,19 +240,28 @@ function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numer
       sheetId: sheet.id, sheetName: sheet.sheetName, rows };
     const api = Object.assign(Object.create(CloudSync), {
       _queue: Promise.resolve(), _settingsRevision: 1, identity: () => identity,
-      requestSheetsAccessToken: async () => 'token',
-      getAccommodationsSheetSettings: async () => sheet,
-      _sheetsRequest: async () => ({ values: [['source', marker, 'subject', 'accommodation', marker, 'name', '123']] })
+      configured: () => true,
+      extensionTelemetryUrl: () => 'https://script.google.com/macros/s/test-deploy/exec',
+      _firebase: { auth: { currentUser: { getIdToken: async () => 'fb-token' } } },
+      accommodationsSheetSettings: () => sheet
     });
     const originalFetch = window.fetch;
     try {
-      window.fetch = async () => ({ ok: false, status: 403 });
+      window.fetch = async (url, options = {}) => {
+        const req = JSON.parse(options.body || '{}');
+        assert(url === 'https://script.google.com/macros/s/test-deploy/exec' && req.action === 'getAccommodations' && req.firebaseIdToken === 'fb-token',
+          'fetchAccommodations did not call Apps Script with firebaseIdToken');
+        return { ok: true, status: 200, json: async () => ({
+          ok: true, configured: true, sheetId: sheet.id, sheetName: sheet.sheetName,
+          rows: [{ id: '123', name: 'name', accommodation: 'accommodation', subjects: 'subject', source: 'source' }]
+        }) };
+      };
       const response = await api.fetchAccommodations();
-      assert(!JSON.stringify(response).includes(marker), 'Unexpected server fields reached the accommodations model');
-      api._sheetsRequest = async () => ({ values: 'invalid' });
+      assert(!JSON.stringify(response).includes(marker) && response.rows.length === 1, 'Unexpected server fields reached the accommodations model');
+      window.fetch = async () => ({ ok: true, status: 200, json: async () => ({ ok: true, configured: true, rows: 'invalid' }) });
       let invalidRejected = false;
       try { await api.fetchAccommodations(); } catch (e) { invalidRejected = e.message.includes('אינם תקינים'); }
-      assert(invalidRejected, 'Invalid unconfigured response was accepted');
+      assert(invalidRejected, 'Invalid accommodations response was accepted');
     } finally { window.fetch = originalFetch; }
     const cloud = Object.assign(Object.create(CloudSync), {
       identity: () => identity, _settingsRevision: 1, url: () => 'https://test.invalid/exec', passcode: () => 'test-secret',

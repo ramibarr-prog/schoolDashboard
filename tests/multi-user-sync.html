@@ -502,8 +502,8 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         assert(legacy[6] === 'reporter@example.test', 'Legacy pending student was incorrectly attributed to the class approver');
       } finally { Config.data.classNicknames = previous; Config.getRosterEntry = previousRoster; }
     });
-    await run('True roster export builds sorted grade tabs and Sheets payload', async () => {
-      const savedRoster = Config.getRosterEntry, savedRequest = CloudSync._sheetsRequest;
+    await run('True roster export builds sorted grade tabs and Apps Script payload', async () => {
+      const savedRoster = Config.getRosterEntry, savedPost = CloudSync._postAppsScript;
       const rows = [
         { tz: '000000001', name: 'תמר', homeroom: 'י2' },
         { tz: '000000002', name: 'זיו', homeroom: 'י1' },
@@ -536,37 +536,23 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         ], 'Incorrect sorted roster or approval status');
         same(groups[1].rows, [['י"א1', 'יא תלמיד', 'אושר'], ['י"א1', 'עבר', 'אושר']],
           'Transferred student not placed in approved destination');
-        CloudSync._sheetsRequest = async (url, options) => {
-          calls.push({ url, body: JSON.parse(options.body) });
-          return url.endsWith(':batchUpdate') ? {} :
-            { spreadsheetId: 'test', spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/test/edit' };
+        CloudSync._postAppsScript = async (action, body) => {
+          calls.push({ action, body });
+          return { ok: true, fileId: 'test', sheetUrl: 'https://docs.google.com/spreadsheets/d/test/edit' };
         };
         assert(await CloudSync.exportTrueRosterToSheet(groups) === 'https://docs.google.com/spreadsheets/d/test/edit', 'Missing URL');
         const payload = calls[0].body;
-        assert(/^רשימת אמת תיכון — \d{2}\.\d{2}\.\d{4}$/.test(payload.properties.title), 'Wrong title');
-        payload.sheets.forEach((sheet, i) => {
-          const props = sheet.properties, range = sheet.basicFilter.range, table = sheet.data[0].rowData;
-          assert(props.title === groups[i].title && props.rightToLeft && props.gridProperties.frozenRowCount === 1 &&
-            range.sheetId === props.sheetId && range.startRowIndex === 0 && range.endRowIndex === table.length &&
-            range.startColumnIndex === 0 && range.endColumnIndex === 3, 'Wrong sheet properties or filter');
-          same(table.map(row => row.values.map(cell => cell.userEnteredValue.stringValue)),
-            [['כיתה', 'שם החניך', 'סטטוס אישור'], ...groups[i].rows], 'Incorrect exported values');
-          assert(table[0].values[0].userEnteredFormat.textFormat.bold &&
-            table[0].values[0].userEnteredFormat.backgroundColor &&
-            (table.length < 3 || table[2].values[0].userEnteredFormat.backgroundColor),
-            'Missing header or zebra formatting');
-        });
-        assert(calls[1].body.requests.length === 3 && calls[1].body.requests.every((request, i) =>
-          request.autoResizeDimensions.dimensions.sheetId === i &&
-          request.autoResizeDimensions.dimensions.endIndex === 3), 'Missing column resizing');
+        assert(calls[0].action === 'exportTrueRosterToSheet', 'Wrong Apps Script action');
+        assert(/^רשימת אמת תיכון — \d{2}\.\d{2}\.\d{4}$/.test(payload.title), 'Wrong title');
+        same(payload.groups, groups, 'Exported groups mismatch');
         assert(!JSON.stringify(payload).includes('000000'), 'Export leaked student IDs');
         same(HomeroomAudit.trueRoster(rows.filter(row => row.homeroom === 'יב1'), {}).map(group => group.title),
           ['שכבה יב'], 'Empty grades should not have tabs');
-      } finally { Config.getRosterEntry = savedRoster; CloudSync._sheetsRequest = savedRequest; }
+      } finally { Config.getRosterEntry = savedRoster; CloudSync._postAppsScript = savedPost; }
     });
     await run('Homeroom audit supports cancellation, canonical combo targets and pending entry', async () => {
       const savedCloud = Object.fromEntries(['homeroomAudit', '_ready', '_engine', 'configured', 'identity', '_secretaryEmail',
-        'saveHomeroomSignoff', 'exportHomeroomAuditToSheet', 'shareSpreadsheetWithSecretary', 'exportTrueRosterToSheet'].map(key => [key, CloudSync[key]]));
+        'saveHomeroomSignoff', 'sendHomeroomAuditViaAppsScript', 'exportTrueRosterToSheet'].map(key => [key, CloudSync[key]]));
       const savedConfig = { getRosterEntry: Config.getRosterEntry, getRosterAll: Config.getRosterAll };
       const savedXlsx = window.XLSX, createUrl = URL.createObjectURL, anchorClick = HTMLAnchorElement.prototype.click;
       const rows = [
@@ -669,11 +655,10 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           root.querySelector('thead').textContent.includes('ת״ז'), 'Secretary report lost its ID column or pending students');
         let sheetReport, excelBlob, resolveDownload;
         const downloaded = new Promise(resolve => { resolveDownload = resolve; });
-        CloudSync.exportHomeroomAuditToSheet = async sheets => {
-          sheetReport = clone(sheets); return { spreadsheetId: 'test', url: 'https://docs.google.com/spreadsheets/d/test/edit' };
+        CloudSync.sendHomeroomAuditViaAppsScript = async ({ sheets }) => {
+          sheetReport = clone(sheets); return { fileId: 'test', spreadsheetId: 'test', sheetUrl: 'https://docs.google.com/spreadsheets/d/test/edit', url: 'https://docs.google.com/spreadsheets/d/test/edit' };
         };
         CloudSync._secretaryEmail = 'secretary@example.test';
-        CloudSync.shareSpreadsheetWithSecretary = async () => ({ id: 'permission' });
         URL.createObjectURL = blob => { excelBlob = blob; return createUrl.call(URL, blob); };
         HTMLAnchorElement.prototype.click = function () { resolveDownload(); };
         root.querySelector('[data-ha-action="send-secretary"]').click(); await flush();
@@ -740,9 +725,9 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         window.dispatchEvent(new Event('sd:cloud-signedout')); root.remove();
       }
     });
-    await run('Secretary Excel exports open class requests as a real RTL workbook', async () => {
-      const savedCloud = Object.fromEntries(['homeroomAudit', '_ready', '_engine', 'configured', '_sheetsRequest',
-        '_secretaryEmail', 'requestSheetsAccessToken'].map(key => [key, CloudSync[key]]));
+    await run('Secretary Excel exports open class requests as a real RTL workbook and sends via Apps Script', async () => {
+      const savedCloud = Object.fromEntries(['homeroomAudit', '_ready', '_engine', 'configured',
+        '_secretaryEmail', '_extensionTelemetryUrl'].map(key => [key, CloudSync[key]]));
       const savedRoster = Config.getRosterEntry, createUrl = URL.createObjectURL, anchorClick = HTMLAnchorElement.prototype.click,
         savedExcelJS = window.ExcelJS, savedFetch = window.fetch, savedConsoleError = console.error;
       const root = document.createElement('div'); root.id = 'homeroom-audit-root'; document.body.appendChild(root);
@@ -781,38 +766,20 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         const downloaded = new Promise(resolve => { resolveDownload = resolve; });
         URL.createObjectURL = value => { blob = value; return createUrl.call(URL, value); };
         HTMLAnchorElement.prototype.click = function () { resolveDownload(); };
-        CloudSync._sheetsRequest = async (url, options) => {
-          payload = JSON.parse(options.body);
-          return { spreadsheetId: 'test', spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/test/edit' };
-        };
-        same(await CloudSync.exportHomeroomAuditToSheet([{
-          title: 'כיתה י1', rows: [['כיתה י1'], [], Array(8).fill('כותרת'), [1, '1', '', '', '', '', '', 'פעולה']]
-        }]), { spreadsheetId: 'test', url: 'https://docs.google.com/spreadsheets/d/test/edit' },
-        'Secretary export did not return both spreadsheet ID and URL');
-        const driveCalls = [], sheetCalls = [];
-        let finishShare, failSheets = false;
-        CloudSync._sheetsRequest = savedCloud._sheetsRequest;
-        CloudSync.requestSheetsAccessToken = async () => 'drive-test-token';
+        const scriptCalls = [];
+        let finishSend, failSend = false;
+        CloudSync._extensionTelemetryUrl = 'https://script.google.com/macros/s/test-deploy/exec';
         window.fetch = (url, options) => {
-          if (url.startsWith('https://sheets.googleapis.com/')) {
-            if (failSheets) throw new Error('Sheets failed');
-            payload = JSON.parse(options.body); sheetCalls.push({ url, options });
-            const id = sheetCalls.length === 1 ? 'test' : 'second';
-            return Promise.resolve({ ok: true, status: 200, json: async () => ({
-              spreadsheetId: id, spreadsheetUrl: `https://docs.google.com/spreadsheets/d/${id}/edit`
-            }) });
+          if (url === 'https://script.google.com/macros/s/test-deploy/exec') {
+            if (failSend) return Promise.reject(new Error('Network down'));
+            payload = JSON.parse(options.body);
+            scriptCalls.push({ url, payload });
+            const id = scriptCalls.length === 1 ? 'test' : 'second';
+            return new Promise(resolve => { finishSend = () => resolve({ ok: true, status: 200, json: async () => ({
+              ok: true, fileId: id, sheetUrl: `https://docs.google.com/spreadsheets/d/${id}/edit`
+            }) }); });
           }
-          if (url.includes('/permissions')) {
-            driveCalls.push({ url, options });
-            return new Promise(resolve => { finishShare = resolve; });
-          }
-          if (url.startsWith('https://www.googleapis.com/drive/v3/files')) {
-            if (url.includes('?q=')) return Promise.resolve({ ok: true, status: 200, json: async () => ({ files: [{ id: 'exports-folder', name: 'לוח בקרה פדגוגי — קבצי מערכת' }] }) });
-            if (url.includes('fields=parents')) return Promise.resolve({ ok: true, status: 200, json: async () => ({ parents: ['root'] }) });
-            return Promise.resolve({ ok: true, status: 200, json: async () => ({ id: 'test', parents: ['exports-folder'] }) });
-          }
-          driveCalls.push({ url, options });
-          return new Promise(resolve => { finishShare = resolve; });
+          throw new Error('Unexpected fetch: ' + url);
         };
         HomeroomAuditView.render(app);
         root.querySelector('[data-ha-action="report"]').click();
@@ -824,34 +791,28 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           'Report does not offer a single primary send action');
         CloudSync._secretaryEmail = null;
         sendButton().click();
-        assert(!sheetCalls.length && toasts.some(item => item.kind === 'error' && item.message.includes('טרם נטען')),
+        assert(!scriptCalls.length && toasts.some(item => item.kind === 'error' && item.message.includes('טרם נטען')),
           'Unavailable email setting did not block creation');
         CloudSync._secretaryEmail = '';
         sendButton().click();
-        assert(!sheetCalls.length && toasts.some(item => item.kind === 'error' && item.message.includes('הגדרות המערכת')),
+        assert(!scriptCalls.length && toasts.some(item => item.kind === 'error' && item.message.includes('הגדרות המערכת')),
           'Empty email did not direct the user to settings before creation');
         CloudSync._secretaryEmail = 'invalid-email';
         sendButton().click();
-        assert(!sheetCalls.length && !driveCalls.length &&
-          toasts.some(item => item.kind === 'error' && item.message.includes('אינו תקין')),
+        assert(!scriptCalls.length && toasts.some(item => item.kind === 'error' && item.message.includes('אינו תקין')),
           'Invalid email was not rejected before creation');
         CloudSync._secretaryEmail = 'secretary@example.test';
         sendButton().click();
         assert(sendButton().disabled && sendButton().textContent.includes('מכין ושולח למזכירה'),
           'Sending did not show a disabled loading state');
         sendButton().click();
-        for (let i = 0; i < 50 && !driveCalls.length; i++) await Promise.resolve();
-        const driveUrl = new URL(driveCalls[0].url);
-        assert(sheetCalls.length === 1 && driveUrl.origin === 'https://www.googleapis.com' &&
-          driveUrl.pathname === '/drive/v3/files/test/permissions' &&
-          driveUrl.searchParams.get('sendNotificationEmail') === 'true' &&
-          driveUrl.searchParams.get('emailMessage').includes('3 כיתות ו-8 בקשות') &&
-          driveUrl.searchParams.get('emailMessage').includes(new Date().toLocaleDateString('he-IL')) &&
-          driveCalls[0].options.method === 'POST' && driveCalls[0].options.headers.Authorization === 'Bearer drive-test-token',
-          'Single action did not create and share with the correct token, ID and plural message');
-        same(JSON.parse(driveCalls[0].options.body),
-          { type: 'user', role: 'writer', emailAddress: 'secretary@example.test' }, 'Wrong Drive permission');
-        finishShare({ ok: true, status: 200, json: async () => ({ id: 'permission' }) });
+        for (let i = 0; i < 50 && !scriptCalls.length; i++) await Promise.resolve();
+        assert(scriptCalls.length === 1 && scriptCalls[0].payload.action === 'sendHomeroomAuditToSecretary' &&
+          scriptCalls[0].payload.secretaryEmail === 'secretary@example.test' &&
+          scriptCalls[0].payload.message.includes('3 כיתות ו-8 בקשות') &&
+          scriptCalls[0].payload.message.includes(new Date().toLocaleDateString('he-IL')),
+          'Single action did not send via Apps Script with correct payload and plural message');
+        finishSend();
         for (let i = 0; i < 20; i++) await Promise.resolve();
         assert(sendButton().disabled && sendButton().textContent.includes('נשלח למזכירה ✓') &&
           root.querySelector('a[href="https://docs.google.com/spreadsheets/d/test/edit"]'),
@@ -905,17 +866,7 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         assert(sheet.getCell('A3').font.bold && sheet.getCell('H3').font.bold &&
           sheet.getCell('A3').border.top.style === 'thin' && sheet.getCell('H4').border.right.style === 'thin',
           'Serialized workbook lost header bold or table borders');
-        assert(payload.sheets.length === book.worksheets.length, 'Sheets export has a different number of tabs');
-        payload.sheets.forEach((google, i) => {
-          const excel = book.worksheets[i], data = google.data[0].rowData;
-          assert(google.properties.title === excel.name && google.properties.rightToLeft, 'Sheets title or RTL differs');
-          data.forEach((row, r) => row.values.forEach((cell, c) => {
-            const value = cell.userEnteredValue.stringValue ?? cell.userEnteredValue.numberValue;
-            assert((excel.getRow(r + 1).getCell(c + 1).value ?? '') === value, 'Sheets and Excel cell values differ');
-            if (r >= 2) assert(cell.userEnteredFormat.borders.top.style === 'SOLID', 'Sheets border missing');
-            if (r === 2) assert(cell.userEnteredFormat.textFormat.bold, 'Sheets header bold missing');
-          }));
-        });
+        assert(payload.sheets.length === book.worksheets.length, 'Apps Script export has a different number of tabs');
         CloudSync.homeroomAudit.signoffs = { 'י1': { decisions: {
           '000000001': { action: 'transfer', targetClass: 'י2' }
         } } };
@@ -923,55 +874,22 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         assert(!sendButton().disabled && sendButton().textContent.includes('שלח עדכון למזכירה'),
           'Changed report retained the previous sharing status');
         sendButton().click();
-        for (let i = 0; i < 50 && driveCalls.length < 2; i++) await Promise.resolve();
-        const singularUrl = new URL(driveCalls[1].url);
-        assert(sheetCalls.length === 2 && singularUrl.pathname === '/drive/v3/files/second/permissions' &&
-          singularUrl.searchParams.get('emailMessage').includes('כיתה אחת ובקשה אחת'),
-          'New spreadsheet ID or singular Hebrew message was incorrect');
-        const technicalErrors = [];
-        console.error = (...args) => technicalErrors.push(args);
-        finishShare({ ok: false, status: 403 });
+        for (let i = 0; i < 50 && scriptCalls.length < 2; i++) await Promise.resolve();
+        assert(scriptCalls.length === 2 && scriptCalls[1].payload.message.includes('כיתה אחת ובקשה אחת'),
+          'Singular Hebrew message was incorrect');
+        finishSend();
         for (let i = 0; i < 20; i++) await Promise.resolve();
-        assert(technicalErrors.some(args => String(args[1]).includes('Drive API')) &&
-          root.querySelector('.ha-notice')?.textContent.includes('הגיליון נוצר, אך לא הצלחנו לשתף אותו אוטומטית') &&
-          root.querySelector('a[href="https://docs.google.com/spreadsheets/d/second/edit"]') &&
-          !sendButton().disabled &&
-          !root.textContent.includes('Drive API'),
-          'Share failure did not show a human message, the created sheet and retry');
-        console.error = savedConsoleError;
-        sendButton().click();
-        for (let i = 0; i < 20; i++) await Promise.resolve();
-        assert(sheetCalls.length === 2 && driveCalls.length === 3 &&
-          new URL(driveCalls[2].url).pathname === '/drive/v3/files/second/permissions',
-          'Retry created another sheet or shared the wrong sheet');
-        finishShare({ ok: false, status: 403 });
-        for (let i = 0; i < 20; i++) await Promise.resolve();
-        const singularSignoffs = CloudSync.homeroomAudit.signoffs;
-        CloudSync.homeroomAudit.signoffs = {};
-        HomeroomAuditView.render(app);
-        assert(!sendButton().disabled && sendButton().textContent.includes('נסה לשתף שוב'),
-          'A failed previous sheet cannot be retried after all requests are resolved');
-        sendButton().click();
-        for (let i = 0; i < 20; i++) await Promise.resolve();
-        assert(sheetCalls.length === 2 && driveCalls.length === 4 &&
-          new URL(driveCalls[3].url).pathname === '/drive/v3/files/second/permissions',
-          'Retry of the explicitly labelled previous sheet created another file');
-        finishShare({ ok: true, status: 200, json: async () => ({ id: 'permission' }) });
-        for (let i = 0; i < 20; i++) await Promise.resolve();
-        assert(!root.querySelector('.ha-share-error') && root.querySelector('a[href="https://docs.google.com/spreadsheets/d/second/edit"]'),
-          'Retry did not complete successfully');
-        CloudSync.homeroomAudit.signoffs = singularSignoffs;
-        HomeroomAuditView.render(app);
-        assert(sendButton().disabled && sendButton().textContent.includes('נשלח למזכירה ✓'),
-          'Successful retry did not record the shared report');
+        assert(sendButton().disabled && sendButton().textContent.includes('נשלח למזכירה ✓') &&
+          root.querySelector('a[href="https://docs.google.com/spreadsheets/d/second/edit"]'),
+          'Second send did not record link');
         CloudSync.homeroomAudit.signoffs['י1'].pendingStudents = [{ id: 'new', name: 'Another Student' }];
-        failSheets = true;
+        failSend = true;
         HomeroomAuditView.render(app);
         sendButton().click();
         for (let i = 0; i < 20; i++) await Promise.resolve();
         assert(root.querySelector('a[href="https://docs.google.com/spreadsheets/d/second/edit"]') &&
-          toasts.some(item => item.kind === 'error' && item.message === 'Sheets failed'),
-          'Sheets failure was hidden or lost the previous export link');
+          root.querySelector('.ha-notice')?.textContent.includes('לא ניתן להתחבר'),
+          'Network failure was hidden or lost the previous export link');
         window.ExcelJS = undefined;
         root.querySelector('[data-ha-action="excel"]').click();
         for (let i = 0; i < 10; i++) await Promise.resolve();
@@ -1651,7 +1569,7 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
       const adapter = store.adapter();
       const savedCloud = Object.fromEntries([
         '_firebase', '_identity', '_ready', '_engine', 'homeroomAudit', '_secretaryEmail',
-        '_auditUnsubscribes', 'configured', 'exportHomeroomAuditToSheet', 'shareSpreadsheetWithSecretary',
+        '_auditUnsubscribes', 'configured', 'sendHomeroomAuditViaAppsScript',
         'refreshHomeroomPortal', '_batchActive', '_authGeneration'
       ].map(k => [k, CloudSync[k]]));
       const savedRoster = Config.getRosterEntry;
@@ -1692,12 +1610,11 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         CloudSync.refreshHomeroomPortal = async () => {};
         Config.requireEdit = () => null;
         const exports = [];
-        CloudSync.exportHomeroomAuditToSheet = async (sheets, opts) => {
-          exports.push({ sheets, opts });
-          return { url: 'https://sheets.test/' + exports.length, spreadsheetId: 'ss-' + exports.length };
+        CloudSync.sendHomeroomAuditViaAppsScript = async ({ sheets, title, secretaryEmail, message, scopeLabel }) => {
+          exports.push({ sheets, title, secretaryEmail, message, scopeLabel });
+          const id = 'ss-' + exports.length;
+          return { fileId: id, spreadsheetId: id, sheetUrl: 'https://docs.google.com/spreadsheets/d/' + id + '/edit', url: 'https://docs.google.com/spreadsheets/d/' + id + '/edit' };
         };
-        const shares = [];
-        CloudSync.shareSpreadsheetWithSecretary = async (id, email, msg) => { shares.push({ id, email, msg }); };
         CloudSync._auditUnsubscribes = [];
         CloudSync.homeroomAudit = { signoffs: {}, snapshotId: '', ready: false, error: '' };
         CloudSync._engine = { main: { rev: v1.rev, dirty: false } };
@@ -1724,8 +1641,8 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         const singleBtn = root.querySelector('[data-ha-action="send-secretary-class"]');
         assert(singleBtn && singleBtn.dataset.cls === 'י1', 'Single-class send button must appear for class with open gaps');
         singleBtn.click();
-        await wait(() => exports.length === 1 && shares.length === 1 && store.docs.get('homeroomSignoffs/י1')?.sentToSecretaryAt);
-        assert(exports[0].sheets.length === 1 && exports[0].opts?.title?.includes('זברה') && shares[0].msg.includes('זברה'),
+        await wait(() => exports.length === 1 && store.docs.get('homeroomSignoffs/י1')?.sentToSecretaryAt);
+        assert(exports[0].sheets.length === 1 && exports[0].title?.includes('זברה') && exports[0].message.includes('זברה'),
           'Single-class send must export only that class with class-specific title');
         assert(!store.docs.get('homeroomSignoffs/י2')?.sentToSecretaryAt,
           'Single-class send must not mark other classes as sent');
@@ -1735,8 +1652,8 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         const globalBtn = root.querySelector('[data-ha-action="send-secretary"]');
         assert(!globalBtn.disabled, 'Global send must stay enabled even after single-class send');
         globalBtn.click();
-        await wait(() => exports.length === 2 && shares.length === 2 && store.docs.get('homeroomSignoffs/י2')?.sentToSecretaryAt);
-        assert(exports[1].sheets.length === 2 && !exports[1].opts?.title,
+        await wait(() => exports.length === 2 && store.docs.get('homeroomSignoffs/י2')?.sentToSecretaryAt);
+        assert(exports[1].sheets.length === 2 && !exports[1].title,
           'Global send must include all classes with open gaps using default title');
         assert(!root.querySelector('[data-ha-action="send-secretary"]').disabled ||
           root.querySelector('[data-ha-action="send-secretary-class"]'),

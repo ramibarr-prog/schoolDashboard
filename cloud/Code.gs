@@ -354,10 +354,24 @@ function aiAsk_(body, props) {
 }
 
 function getAccommodations_(props) {
-  var id = props.getProperty('ACCOMMODATIONS_SHEET_ID');
+  var id = (props.getProperty('ACCOMMODATIONS_SHEET_ID') || '').trim();
+  var sheetName = (props.getProperty('ACCOMMODATIONS_SHEET_NAME') || '').trim();
+  if (!id) {
+    var rulesRes = firestoreFetchJson_('/config/rules', 'get');
+    var fields = rulesRes && rulesRes.ok && rulesRes.data && rulesRes.data.fields;
+    if (fields) {
+      var fsId = fields.accommodationsSheetId && typeof fields.accommodationsSheetId.stringValue === 'string'
+        ? fields.accommodationsSheetId.stringValue.trim() : '';
+      if (fsId && /^[a-zA-Z0-9_-]+$/.test(fsId)) id = fsId;
+      if (!sheetName && fields.accommodationsSheetName && typeof fields.accommodationsSheetName.stringValue === 'string') {
+        sheetName = fields.accommodationsSheetName.stringValue.trim();
+      }
+    }
+  }
+  if (!sheetName) sheetName = 'יבוא נתוני משרד החינוך';
   if (!id) return { ok: true, configured: false, rows: [], updatedAt: null };
   try {
-    var sheet = SpreadsheetApp.openById(id).getSheetByName('יבוא נתוני משרד החינוך');
+    var sheet = SpreadsheetApp.openById(id).getSheetByName(sheetName);
     if (!sheet) return { ok: false, error: 'accommodations_sheet_missing' };
     var count = sheet.getLastRow(), rows = [];
     if (count) {
@@ -369,7 +383,10 @@ function getAccommodations_(props) {
         rows.push({ id: people[i][1], name: people[i][0], accommodation: details[i][1], subjects: details[i][0], source: source[i][0] });
       }
     }
-    return { ok: true, configured: true, updatedAt: DriveApp.getFileById(id).getLastUpdated().toISOString(), rows: rows };
+    return {
+      ok: true, configured: true, sheetId: id, sheetName: sheetName,
+      updatedAt: DriveApp.getFileById(id).getLastUpdated().toISOString(), rows: rows
+    };
   } catch (err) {
     console.warn('accommodations_unavailable');
     return { ok: false, error: 'accommodations_unavailable' };
@@ -562,6 +579,64 @@ function sendHomeroomAuditToSecretary_(body, identity, props) {
   });
 
   console.log('[sendHomeroomAuditToSecretary] scope=' + scopeLabel + ' sender=' + senderEmail + ' secretary=' + secRaw + ' fileId=' + fileId);
+  return { ok: true, sheetUrl: sheetUrl, url: sheetUrl, fileId: fileId, spreadsheetId: fileId, title: title };
+}
+
+function exportTrueRosterToSheet_(body, identity, props) {
+  var allowedTitles = ['שכבה י', 'שכבה יא', 'שכבה יב'];
+  var groups = body && Array.isArray(body.groups) ? body.groups : null;
+  if (!groups || !groups.length || groups.length > allowedTitles.length) return { ok: false, error: 'invalid_export' };
+  var seenTitles = {};
+  for (var g = 0; g < groups.length; g++) {
+    var group = groups[g];
+    if (!group || typeof group.title !== 'string' || allowedTitles.indexOf(group.title) === -1 ||
+        seenTitles[group.title] || !Array.isArray(group.rows) || !group.rows.length || group.rows.length > EXPORT_LIMITS.rows)
+      return { ok: false, error: 'invalid_export' };
+    seenTitles[group.title] = true;
+    for (var r = 0; r < group.rows.length; r++) {
+      var row = group.rows[r];
+      if (!Array.isArray(row) || row.length !== 3 || row.some(function (cell) { return typeof cell !== 'string'; }))
+        return { ok: false, error: 'invalid_export' };
+    }
+  }
+  var title = exportText_(body.title, EXPORT_LIMITS.title).trim();
+  if (!title) {
+    var dateStr = Utilities.formatDate(new Date(), 'Asia/Jerusalem', 'dd.MM.yyyy');
+    title = 'רשימת אמת תיכון — ' + dateStr;
+  }
+  var ss = SpreadsheetApp.create(title);
+  var fileId = ss.getId();
+  var sheetUrl = ss.getUrl();
+
+  for (var i = 0; i < groups.length; i++) {
+    var spec = groups[i];
+    var sheet = i === 0 ? ss.getSheets()[0] : ss.insertSheet();
+    sheet.setName(spec.title).setRightToLeft(true);
+    if (typeof sheet.setFrozenRows === 'function') sheet.setFrozenRows(1);
+    var table = [['כיתה', 'שם החניך', 'סטטוס אישור']];
+    for (var rowIdx = 0; rowIdx < spec.rows.length; rowIdx++) {
+      table.push([
+        exportText_(spec.rows[rowIdx][0], EXPORT_LIMITS.cell),
+        exportText_(spec.rows[rowIdx][1], EXPORT_LIMITS.cell),
+        exportText_(spec.rows[rowIdx][2], EXPORT_LIMITS.cell)
+      ]);
+    }
+    var fullRange = sheet.getRange(1, 1, table.length, 3);
+    fullRange.setNumberFormat('@').setValues(table);
+    sheet.getRange(1, 1, 1, 3).setFontWeight('bold').setBackground('#eef2ef');
+    for (var z = 2; z < table.length; z += 2) {
+      sheet.getRange(z + 1, 1, 1, 3).setBackground('#f8faf8');
+    }
+    if (typeof fullRange.createFilter === 'function') {
+      try { fullRange.createFilter(); } catch (_) {}
+    }
+    if (typeof sheet.autoResizeColumns === 'function') sheet.autoResizeColumns(1, 3);
+  }
+  if (typeof SpreadsheetApp.flush === 'function') SpreadsheetApp.flush();
+  moveHomeroomExportToFolder_(fileId, props);
+
+  try { ss.addEditor(identity.email); } catch (err) { console.warn('exportTrueRosterToSheet_ addEditor failed'); }
+  console.log('[exportTrueRosterToSheet] sender=' + identity.email + ' fileId=' + fileId);
   return { ok: true, sheetUrl: sheetUrl, url: sheetUrl, fileId: fileId, spreadsheetId: fileId, title: title };
 }
 
@@ -861,6 +936,22 @@ function doPost(e) {
       if (!isAllowedHomeroomSender_(hrIdentity.email, props)) return json_({ ok: false, error: deny_('forbidden').error });
       return json_(sendHomeroomAuditToSecretary_(body, hrIdentity, props));
     }
+    if (body && body.action === 'exportTrueRosterToSheet') {
+      var trIdentity = body.firebaseIdToken
+        ? authenticateFirebaseToken_(body.firebaseIdToken, props)
+        : authenticate_(body, props);
+      if (trIdentity.error) return json_({ ok: false, error: trIdentity.error });
+      if (!isAllowedHomeroomSender_(trIdentity.email, props)) return json_({ ok: false, error: deny_('forbidden').error });
+      return json_(exportTrueRosterToSheet_(body, trIdentity, props));
+    }
+    if (body && body.action === 'getAccommodations') {
+      var accIdentity = body.firebaseIdToken
+        ? authenticateFirebaseToken_(body.firebaseIdToken, props)
+        : authenticate_(body, props);
+      if (accIdentity.error) return json_({ ok: false, error: accIdentity.error });
+      if (!isAllowedHomeroomSender_(accIdentity.email, props)) return json_({ ok: false, error: deny_('forbidden').error });
+      return json_(getAccommodations_(props));
+    }
     var identity = authenticate_(body, props);
     if (identity.error) return json_({ ok: false, error: identity.error });
     var writes = WRITE_ACTIONS.indexOf(body.action) !== -1;
@@ -886,7 +977,6 @@ function doPost(e) {
     if (body.action === 'aiAsk') return json_(aiAsk_(body, props));
     var admins = emailList_(props.getProperty('ADMIN_EMAILS'));
     var isAdmin = admins.indexOf(identity.email) !== -1;
-    if (body.action === 'getAccommodations') return json_(getAccommodations_(props));
     if (TEAM_ACTIONS.indexOf(body.action) !== -1) {
       if (!isAdmin) return json_({ ok: false, error: deny_('forbidden').error });
       var emails = emailList_(props.getProperty('ALLOWED_EMAILS'));
