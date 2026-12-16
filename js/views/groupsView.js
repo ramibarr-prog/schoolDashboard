@@ -391,6 +391,13 @@
     const excluded = ensureDuplicateDefaults(this, am).excluded;
     return am.rows.filter(r => r.category === category && (category !== 'duplicate' || !excluded.has(r.subject)));
   },
+  confirmedAnomalyRows(am) {
+    const excluded = ensureDuplicateDefaults(this, am).excluded;
+    return (am && am.rows ? am.rows : []).filter(r =>
+      r.category === 'missing' || r.category === 'missing_major' ||
+      (r.category === 'duplicate' && !excluded.has(r.subject))
+    );
+  },
   duplicateSubjectExclusions() {
     return new Set(duplicateSubjects(this).excluded);
   },
@@ -447,11 +454,14 @@
     if (this.state.tab === 'groups') this.renderTab('groups');
   },
 
-  /** מקור אמת יחיד למוקדי שיבוץ בולטים לפי הצמד המדויק (קטגוריית טאב, מקצוע) */
+  /** מקור אמת יחיד למוקדי שיבוץ בולטים לפי הצמד המדויק (קטגוריית טאב ודאית, מקצוע) — תואם 1:1 לגלולות ולסינוני ההחרגה */
   topAnomalyHotspots(am, limit = 3) {
-    const validCats = ['missing', 'missing_major', 'duplicate', 'suspect'];
+    const validCats = ['missing', 'missing_major', 'duplicate'];
+    const sourceRows = this && this.state && typeof GroupsView.confirmedAnomalyRows === 'function'
+      ? GroupsView.confirmedAnomalyRows.call(this, am)
+      : (am && am.rows ? am.rows : []).filter(r => validCats.includes(r.category));
     const byPair = new Map();
-    (am && am.rows ? am.rows : []).forEach(r => {
+    sourceRows.forEach(r => {
       if (!validCats.includes(r.category)) return;
       const subject = r.subject || '';
       const key = `${r.category}::${subject}`;
@@ -461,7 +471,7 @@
       e.rowsCount++;
     });
     const all = [...byPair.values()]
-      .map(e => ({ category: e.category, subject: e.subject, count: e.tzs.size, rowsCount: e.rowsCount }))
+      .map(e => ({ category: e.category, subject: e.subject, count: e.tzs.size, rowsCount: e.rowsCount, tzs: [...e.tzs].sort() }))
       .sort((a, b) => b.count - a.count || b.rowsCount - a.rowsCount || natural(a.subject, b.subject) || natural(a.category, b.category));
     return { total: all.length, items: all.slice(0, limit), all };
   },
@@ -644,7 +654,7 @@
     if (cat !== 'duplicate') closeDuplicateMenu();
     const forCategory = c => GroupsView.anomalyCategoryRows.call(this, am, c);
     const studentCount = items => new Set(items.map(r => r.tz)).size;
-    const categoryRows = cat === 'all' ? rows : rows.filter(r => r.category === cat);
+    const categoryRows = cat === 'all' ? GroupsView.confirmedAnomalyRows.call(this, am) : rows.filter(r => r.category === cat);
     const subjects = [...new Set(categoryRows.map(r => r.subject))].sort(natural);
     if (cat !== 'duplicate' && state.anomalySubject !== 'all' && !subjects.includes(state.anomalySubject)) state.anomalySubject = 'all';
     const subject = state.anomalySubject;

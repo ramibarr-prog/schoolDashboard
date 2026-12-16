@@ -283,13 +283,33 @@
       const activePlacement = rawPlacement.filter(r => !Config.data.dismissedGroupAnomalies?.[GroupAnalyzer.anomalyKey(r)] &&
         (app.state.showRoutineDuplicates || !r.isRoutineDuplicate));
       summary.placement = activePlacement.length;
+      const categoryTargets = {};
       ['missing', 'missing_major', 'duplicate', 'suspect'].forEach(category => {
         const source = overview.categories.find(item => item.category === category);
         const tzs = source ? source.tzs : [];
         const target = activePlacement.filter(r => r.category === category &&
           (category !== 'duplicate' || !excluded.has(r.subject))).map(r => r.tz);
+        categoryTargets[category] = ids(target);
         if (!source || !sameIds(tzs, target))
-          issue('placement-category', 'קטגוריית השיבוץ אינה תואמת לחדר הבקרה.', { category, overview: tzs, target: ids(target) });
+          issue('placement-category', 'קטגוריית השיבוץ אינה תואמת לחדר הבקרה.', { category, overview: tzs, target: categoryTargets[category] });
+      });
+      const expectedConfirmed = ids(['missing', 'missing_major', 'duplicate'].flatMap(cat => categoryTargets[cat] || []));
+      if (!sameIds(overview.confirmedTzs || [], expectedConfirmed))
+        issue('placement-confirmed-total', 'הסכום הראשי של חריגי השיבוץ אינו תואם לחריגים הוודאיים בלבד.', {
+          overview: overview.confirmedTzs || [], target: expectedConfirmed
+        });
+      if (!sameIds(overview.suspectTzs || [], categoryTargets.suspect || []))
+        issue('placement-suspect-total', 'מונה החשודים בחדר הבקרה אינו תואם למסך השיבוצים.', {
+          overview: overview.suspectTzs || [], target: categoryTargets.suspect || []
+        });
+      const hotspots = typeof GroupsView.topAnomalyHotspots === 'function'
+        ? GroupsView.topAnomalyHotspots.call(app, model.anomaliesModel, 3).items : [];
+      hotspots.forEach(item => {
+        const pillCount = (categoryTargets[item.category] || []).length;
+        if (item.category === 'suspect' || item.count > pillCount)
+          issue('placement-hotspot-bound', 'מוקד שיבוץ בולט חורג מהגלולה המקבילה או כולל חשודים.', {
+            category: item.category, subject: item.subject, hotspotCount: item.count, pillCount
+          });
       });
       const final = SignalEngine.computeAll({ fullMode: true, useCurrent: false, ignoreInternals: false }).byTz;
       const senior = model.list.filter(t => t.gradeKey === 'יב');

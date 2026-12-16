@@ -1191,7 +1191,16 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 }
 #overview-body .ov-task-chips .ov-category-missing_major { background: #f7ded2; }
 #overview-body .ov-task-chips .ov-category-duplicate { background: #f8ebc7; }
-#overview-body .ov-task-chips .ov-category-suspect { background: #f7e2d9; }
+#overview-body .ov-suspect-row {
+  display: inline-flex; align-items: center; justify-content: space-between; gap: .4rem;
+  width: 100%; margin: 0 0 .45rem; padding: .24rem .6rem;
+  border: 1px solid rgba(100, 116, 139, .18); border-radius: 10px;
+  background: rgba(148, 163, 184, .11); color: #52606d;
+  font-size: .72rem; font-weight: 500; text-align: right; cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+#overview-body .ov-suspect-row:hover { background: rgba(148, 163, 184, .2); color: #334155; }
+#overview-body .ov-suspect-row strong { font-weight: 700; font-variant-numeric: tabular-nums; }
 
 /* כיס פנימי חלבי (rgba 255,255,255,.52) + גלולות לבנות צפות בתוך כל אריח */
 #overview-body .ov-task-body { flex: 1; min-width: 0; margin: .68rem 0; color: var(--muted); font-size: .78rem; display: flex; flex-direction: column; }
