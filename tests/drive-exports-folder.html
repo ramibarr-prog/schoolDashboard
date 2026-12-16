@@ -24,14 +24,15 @@
     CloudSync.identity = () => stableIdentity;
     CloudSync._extensionTelemetryUrl = 'https://script.google.com/macros/s/test-deploy/exec';
 
-    // 1. Client-side Google OAuth / Drive API helpers are completely removed
+    // 1. Client-side Google OAuth / Drive API helpers and dead true-roster exporter are removed
     for (const removed of ['requestSheetsAccessToken', '_sheetsRequest', '_ensureExportsFolder',
-      '_moveFileToExportsFolder', 'exportHomeroomAuditToSheet', 'shareSpreadsheetWithSecretary', 'exportAnomaliesToSheet']) {
-      assert(CloudSync[removed] === undefined, `Removed OAuth helper still present: ${removed}`);
+      '_moveFileToExportsFolder', 'exportHomeroomAuditToSheet', 'shareSpreadsheetWithSecretary',
+      'exportAnomaliesToSheet', 'exportTrueRosterToSheet']) {
+      assert(CloudSync[removed] === undefined, `Removed helper still present: ${removed}`);
     }
-    passed.push('All client-side Google Sheets/Drive OAuth helpers are removed');
+    passed.push('All client-side Google Sheets/Drive OAuth helpers and dead exporters are removed');
 
-    // 2. exportTrueRosterToSheet routes exclusively through Apps Script with firebaseIdToken
+    // 2. sendHomeroomAuditViaAppsScript routes exclusively through Apps Script with firebaseIdToken
     const calls = [];
     window.fetch = async (url, options = {}) => {
       calls.push({ url, method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : null });
@@ -40,12 +41,16 @@
         json: async () => ({ ok: true, fileId: 'sheet2', sheetUrl: 'https://docs.google.com/spreadsheets/d/sheet2/edit' })
       };
     };
-    const res = await CloudSync.exportTrueRosterToSheet([{ title: 'שכבה י', rows: [['י1', 'דנה', 'מאושר']] }]);
-    assert(res === 'https://docs.google.com/spreadsheets/d/sheet2/edit', 'exportTrueRosterToSheet did not return URL');
+    const res = await CloudSync.sendHomeroomAuditViaAppsScript({
+      sheets: [{ title: 'כיתה י1', rows: [['כיתה י1'], [], Array(8).fill('כותרת'), [1, '1', '', '', '', '', '', 'פעולה']] }],
+      secretaryEmail: 'sec@example.test',
+      message: 'דוח עדכון'
+    });
+    assert(res.sheetUrl === 'https://docs.google.com/spreadsheets/d/sheet2/edit', 'sendHomeroomAuditViaAppsScript did not return URL');
     assert(calls.length === 1 && calls[0].url === 'https://script.google.com/macros/s/test-deploy/exec' &&
-      calls[0].body.action === 'exportTrueRosterToSheet' && calls[0].body.firebaseIdToken === 'fake-fb-token-teacher@example.test',
-      'exportTrueRosterToSheet did not post firebaseIdToken to Apps Script');
-    passed.push('exportTrueRosterToSheet posts to Apps Script with firebaseIdToken');
+      calls[0].body.action === 'sendHomeroomAuditToSecretary' && calls[0].body.firebaseIdToken === 'fake-fb-token-teacher@example.test',
+      'sendHomeroomAuditViaAppsScript did not post firebaseIdToken to Apps Script');
+    passed.push('sendHomeroomAuditViaAppsScript posts to Apps Script with firebaseIdToken');
 
     output.textContent = passed.join('\n');
     document.title = 'PASS drive exports folder';

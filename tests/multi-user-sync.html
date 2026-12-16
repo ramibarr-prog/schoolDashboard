@@ -502,8 +502,8 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         assert(legacy[6] === 'reporter@example.test', 'Legacy pending student was incorrectly attributed to the class approver');
       } finally { Config.data.classNicknames = previous; Config.getRosterEntry = previousRoster; }
     });
-    await run('True roster export builds sorted grade tabs and Apps Script payload', async () => {
-      const savedRoster = Config.getRosterEntry, savedPost = CloudSync._postAppsScript;
+    await run('True roster model builds sorted grade tabs without student IDs', async () => {
+      const savedRoster = Config.getRosterEntry;
       const rows = [
         { tz: '000000001', name: 'תמר', homeroom: 'י2' },
         { tz: '000000002', name: 'זיו', homeroom: 'י1' },
@@ -536,23 +536,14 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         ], 'Incorrect sorted roster or approval status');
         same(groups[1].rows, [['י"א1', 'יא תלמיד', 'אושר'], ['י"א1', 'עבר', 'אושר']],
           'Transferred student not placed in approved destination');
-        CloudSync._postAppsScript = async (action, body) => {
-          calls.push({ action, body });
-          return { ok: true, fileId: 'test', sheetUrl: 'https://docs.google.com/spreadsheets/d/test/edit' };
-        };
-        assert(await CloudSync.exportTrueRosterToSheet(groups) === 'https://docs.google.com/spreadsheets/d/test/edit', 'Missing URL');
-        const payload = calls[0].body;
-        assert(calls[0].action === 'exportTrueRosterToSheet', 'Wrong Apps Script action');
-        assert(/^רשימת אמת תיכון — \d{2}\.\d{2}\.\d{4}$/.test(payload.title), 'Wrong title');
-        same(payload.groups, groups, 'Exported groups mismatch');
-        assert(!JSON.stringify(payload).includes('000000'), 'Export leaked student IDs');
+        assert(!JSON.stringify(groups).includes('000000'), 'True roster leaked student IDs');
         same(HomeroomAudit.trueRoster(rows.filter(row => row.homeroom === 'יב1'), {}).map(group => group.title),
           ['שכבה יב'], 'Empty grades should not have tabs');
-      } finally { Config.getRosterEntry = savedRoster; CloudSync._postAppsScript = savedPost; }
+      } finally { Config.getRosterEntry = savedRoster; }
     });
     await run('Homeroom audit supports cancellation, canonical combo targets and pending entry', async () => {
       const savedCloud = Object.fromEntries(['homeroomAudit', '_ready', '_engine', 'configured', 'identity', '_secretaryEmail',
-        'saveHomeroomSignoff', 'sendHomeroomAuditViaAppsScript', 'exportTrueRosterToSheet'].map(key => [key, CloudSync[key]]));
+        'saveHomeroomSignoff', 'sendHomeroomAuditViaAppsScript'].map(key => [key, CloudSync[key]]));
       const savedConfig = { getRosterEntry: Config.getRosterEntry, getRosterAll: Config.getRosterAll };
       const savedXlsx = window.XLSX, createUrl = URL.createObjectURL, anchorClick = HTMLAnchorElement.prototype.click;
       const rows = [
@@ -597,21 +588,9 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
         HomeroomAuditView.render(app);
         assert(root.querySelector('.hm-truth-list') &&
           root.querySelector('[data-ha-action="unapprove"]')?.textContent.includes('פתיחה מחדש לבדיקה') &&
-          !root.querySelector('[data-ha-action="approve"]'),
-          'Approved class should show truth list and quiet reopen action without direct approve');
-        let finishExport, exports = 0;
-        CloudSync.exportTrueRosterToSheet = () => { exports++; return new Promise(resolve => { finishExport = resolve; }); };
-        root.querySelector('[data-ha-action="truth-sheets"]').click();
-        const busyButton = root.querySelector('[data-ha-action="truth-sheets"]');
-        assert(busyButton.disabled && busyButton.textContent.includes('מכין גיליון'), 'Export did not show loading state');
-        busyButton.click(); assert(exports === 1, 'Export allowed a duplicate click');
-        finishExport('https://docs.google.com/spreadsheets/d/test/edit'); await flush();
-        assert(root.querySelector('.ha-export-success a')?.href === 'https://docs.google.com/spreadsheets/d/test/edit',
-          'Export success link missing');
-        CloudSync.exportTrueRosterToSheet = async () => { const error = new Error('closed'); error.code = 'popup_closed'; throw error; };
-        root.querySelector('[data-ha-action="truth-sheets"]').click(); await flush();
-        assert(!root.querySelector('.ha-export-success') && !root.querySelector('.ha-notice')?.textContent.includes('closed'),
-          'Cancelled authorization was not quiet');
+          !root.querySelector('[data-ha-action="approve"]') &&
+          !root.querySelector('[data-ha-action="truth-sheets"]'),
+          'Approved class should show truth list and quiet reopen action without direct approve or truth-sheets export');
         root.querySelector('[data-ha-action="unapprove"]').click(); await flush();
         assert(calls[0].cls === 'י1' && calls[0].payload.status === 'pending' &&
           !root.querySelector('[data-ha-action="unapprove"]') && !root.querySelector('[data-ha-action="approve"]'),

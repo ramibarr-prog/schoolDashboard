@@ -108,22 +108,6 @@ window.firebase = { auth: { GoogleAuthProvider: class {
       await rejects(() => CloudSync.fetchAccommodations(), 'לא הוגדר');
     });
 
-    await run('True roster export posts to Apps Script with firebaseIdToken', async () => {
-      const calls = [];
-      window.fetch = async (url, options = {}) => {
-        calls.push({ url, body: JSON.parse(options.body) });
-        return {
-          ok: true, status: 200,
-          json: async () => ({ ok: true, fileId: 'roster-1', sheetUrl: 'https://docs.google.com/spreadsheets/d/roster-1/edit' })
-        };
-      };
-      const groups = [{ title: 'שכבה י', rows: [["י'1", 'חניך', 'אושר']] }];
-      const url = await CloudSync.exportTrueRosterToSheet(groups);
-      assert(url === 'https://docs.google.com/spreadsheets/d/roster-1/edit', 'Missing returned URL');
-      assert(calls[0].body.action === 'exportTrueRosterToSheet' && calls[0].body.firebaseIdToken === 'fake-fb-token-admin@example.test' &&
-        calls[0].body.groups.length === 1, 'Wrong Apps Script payload for true roster');
-    });
-
     output.textContent = passed.join('\n');
     document.title = 'PASS — Firebase and Apps Script';
   } catch (error) {

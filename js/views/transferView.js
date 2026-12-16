@@ -9,7 +9,7 @@ const TransferView = (() => {
     addOpen: false, addQuery: '', addAllGrades: false, lastSummary: null,
     digestExpanded: false, digestSaved: false, digestBusy: false
   };
-  let root, mobile = false, unsubscribes = [], generation = 0, portalRefreshStarted = false, leaveTimer = null, digestSavedTimer = null;
+  let root, mobile = false, unsubscribes = [], generation = 0, portalRefreshStarted = false, leaveTimer = null, digestSavedTimer = null, mobileToastEl = null, mobileToastTimer = null, mobileToastFadeTimer = null;
   const button = (action, label, primary = false, disabled = false) => `<button type="button" data-transfer="${action}" class="btn ${primary ? 'btn-primary' : 'btn-ghost'}"${state.busy || disabled ? ' disabled' : ''}>${label}</button>`;
   const groupMap = () => new Map((state.index?.groups || []).map(g => [g.key, g]));
   const studentMap = () => new Map((state.index?.students || []).map(s => [s.sid, s]));
@@ -109,10 +109,60 @@ const TransferView = (() => {
     }).join('');
   }
 
+  function formatFreshness(value) {
+    if (!value) return '';
+    const date = typeof value?.toDate === 'function' ? value.toDate() : new Date(value);
+    if (!(date instanceof Date) || !Number.isFinite(date.getTime()) || date.getTime() <= 0) return '';
+    const pad = n => String(n).padStart(2, '0');
+    return `${pad(date.getDate())}.${pad(date.getMonth() + 1)}, ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }
+
+  function dismissMobileToast(immediate = false) {
+    clearTimeout(mobileToastTimer);
+    clearTimeout(mobileToastFadeTimer);
+    mobileToastTimer = null;
+    mobileToastFadeTimer = null;
+    if (!mobileToastEl) return;
+    const el = mobileToastEl;
+    if (immediate) {
+      mobileToastEl = null;
+      el.remove();
+      return;
+    }
+    el.classList.add('is-leaving');
+    mobileToastFadeTimer = setTimeout(() => {
+      if (mobileToastEl === el) mobileToastEl = null;
+      el.remove();
+    }, 260);
+  }
+
+  function showMobileReceiptToast() {
+    if (!mobile || typeof document === 'undefined' || !document.body) return;
+    dismissMobileToast(true);
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'transfer-mobile-toast';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.setAttribute('aria-label', 'הבקשה נקלטה, לחצו לסגירה');
+    el.innerHTML = '<span class="transfer-mobile-toast-icon" aria-hidden="true">✓</span><span>הבקשה נקלטה ✓</span>';
+    el.addEventListener('click', () => dismissMobileToast(false));
+    document.body.appendChild(el);
+    mobileToastEl = el;
+    void el.offsetWidth;
+    el.classList.add('is-visible');
+    mobileToastTimer = setTimeout(() => dismissMobileToast(false), 5500);
+  }
+
   function mobileBrandHeader() {
     const logo = document.querySelector('#brandBanner .brand-logo')?.outerHTML || '';
+    const freshness = formatFreshness(state.index?.lastMashovImportAt || state.index?.updatedAt);
+    const metaHtml = freshness
+      ? `נתוני משו״ב מעודכנים ל־<bdi dir="ltr">${E(freshness)}</bdi> · בקשות עוברות לטיפול ומתעדכנות לאחר הסנכרון הבא.`
+      : 'בקשות עוברות לטיפול ומתעדכנות לאחר הסנכרון הבא.';
     return `<header class="transfer-brand">
       <div class="transfer-brand-main">${logo}<div class="transfer-brand-copy"><h1>תיכון אתגרי העתיד</h1><p>דיווח מעברי קבוצות</p></div></div>
+      <p class="transfer-freshness">${metaHtml}</p>
     </header>`;
   }
 
@@ -542,6 +592,7 @@ const TransferView = (() => {
           added: state.additions.length
         };
       } finally { state.busy = false; }
+      if (mobile) showMobileReceiptToast();
       return transitionTo(() => {
         state.lastSummary = summaryInfo;
         resetGroupSelection();

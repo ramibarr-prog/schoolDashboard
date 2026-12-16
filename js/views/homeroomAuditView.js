@@ -3,10 +3,10 @@
   const E = Util.esc;
   const headers = ['סוג פער', 'שם מלא', 'ת״ז', 'כיתה במשו״ב', 'כיתה בפועל', 'הערה', 'דווח על ידי'];
   const state = {
-    cls: '', grade: 'all', report: false, busy: false, truthExporting: false, excelExporting: false,
+    cls: '', grade: 'all', report: false, busy: false, excelExporting: false,
     sharing: false, sharedWithSecretary: false, sharedAddress: '', shareError: '', error: '',
     savedSignoffs: {}, app: null, sheetUrl: '', spreadsheetId: '', sheetSummary: null, sheetSignature: '',
-    sheetClasses: [], truthSheetUrl: '', wizard: false, wizardMode: 'decision', wizardDraft: {},
+    sheetClasses: [], wizard: false, wizardMode: 'decision', wizardDraft: {},
     resetModalGrade: ''
   };
   const label = cls => {
@@ -448,26 +448,6 @@
           state.app?.toast(`סבב האישורים אופס לשכבה ${Util.gl(grade)}`, 'ok');
         });
       }
-      if (action === 'truth-sheets') {
-        if (state.busy) return;
-        state.busy = true; state.truthExporting = true; state.error = ''; state.truthSheetUrl = '';
-        render(state.app);
-        (async () => {
-          try {
-            const groups = HomeroomAudit.trueRoster(m.rows, m.audit.signoffs);
-            state.truthSheetUrl = await CloudSync.exportTrueRosterToSheet(groups);
-          } catch (error) {
-            if (error.code !== 'popup_closed') {
-              console.error('True roster export', error);
-              state.error = error.message || 'יצירת הגיליון נכשלה';
-              state.app.toast(state.error, 'error');
-            }
-          } finally {
-            state.busy = false; state.truthExporting = false; render(state.app);
-          }
-        })();
-        return;
-      }
       if (!canWrite(m)) {
         state.error = 'יש להשלים התחברות וסנכרון לפני שינוי מצבת';
         return render(state.app);
@@ -593,7 +573,6 @@
       m.audit.rev <= CloudSync._engine.main.rev && !state.busy;
     const canExport = exportReady && m.gaps.length > 0;
     const canRetryPrevious = exportReady && !m.gaps.length && state.shareError && state.spreadsheetId;
-    const canExportTruth = canWrite(m);
     const synced = m.audit.ready && !!m.audit.snapshotId && CloudSync.configured() && CloudSync._ready &&
       !CloudSync._engine.main.dirty && !CloudSync._batchActive && navigator.onLine !== false &&
       m.audit.rev <= CloudSync._engine.main.rev;
@@ -612,7 +591,7 @@
     const statusNotice = state.error || m.audit.error ||
       (!CloudSync.configured() ? 'יש להתחבר עם Google כדי לטעון ולאשר מצבת' :
         !m.audit.ready ? 'טוען אישורי כיתות מהענן…' : !canWrite(m) ? state.busy ?
-          (state.sharing ? 'מכין ושולח למזכירה…' : state.truthExporting ? 'מכין גיליון…' : state.excelExporting ? 'מכין קובץ Excel…' : 'שומר בענן…') :
+          (state.sharing ? 'מכין ושולח למזכירה…' : state.excelExporting ? 'מכין קובץ Excel…' : 'שומר בענן…') :
           'יש להשלים התחברות וסנכרון כדי לעדכן ולאשר' : '');
 
     root.innerHTML = `
@@ -693,11 +672,9 @@
               <div class="hm-detail-actions">
                 ${selectedCounts.total > 0 ? `<button type="button" class="ha-btn hm-text-btn hm-send-class-btn" data-ha-action="send-secretary-class" data-cls="${E(state.cls)}" ${!exportReady ? 'disabled' : ''}>שלח כיתה למזכירה</button>` : ''}
                 <button type="button" class="ha-btn hm-text-btn" data-ha-action="copy-names">העתק שמות</button>
-                <button type="button" class="ha-btn hm-text-btn" data-ha-action="truth-sheets" ${canExportTruth ? '' : 'disabled'}>${state.truthExporting ? 'מכין גיליון...' : 'ייצא לגיליון'}</button>
                 ${approved ? `<button type="button" class="ha-btn hm-text-btn hm-reopen-btn" data-ha-action="unapprove" ${disabled}>פתיחה מחדש לבדיקה</button>` : ''}
               </div>
             </header>
-            ${state.truthSheetUrl ? `<div class="ha-export-success" role="status">הגיליון נוצר בהצלחה · <a href="${E(state.truthSheetUrl)}" target="_blank" rel="noopener noreferrer">פתח גיליון</a></div>` : ''}
             <ul class="hm-truth-list">
               ${selected.map(row => {
                 const dec = decisions[row.tz];
@@ -741,7 +718,7 @@
   window.addEventListener('sd:cloud-signedout', () => {
     state.savedSignoffs = {}; state.sheetUrl = ''; state.spreadsheetId = ''; state.sheetSummary = null;
     state.sheetSignature = ''; state.sheetClasses = []; state.sharedWithSecretary = false; state.sharedAddress = ''; state.shareError = '';
-    state.truthSheetUrl = ''; state.error = ''; state.wizard = false; state.wizardDraft = {}; state.resetModalGrade = '';
+    state.error = ''; state.wizard = false; state.wizardDraft = {}; state.resetModalGrade = '';
     if (state.app) render(state.app);
   });
   window.HomeroomAuditView = { render, currentSignoffs };

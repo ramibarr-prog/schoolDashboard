@@ -582,64 +582,6 @@ function sendHomeroomAuditToSecretary_(body, identity, props) {
   return { ok: true, sheetUrl: sheetUrl, url: sheetUrl, fileId: fileId, spreadsheetId: fileId, title: title };
 }
 
-function exportTrueRosterToSheet_(body, identity, props) {
-  var allowedTitles = ['שכבה י', 'שכבה יא', 'שכבה יב'];
-  var groups = body && Array.isArray(body.groups) ? body.groups : null;
-  if (!groups || !groups.length || groups.length > allowedTitles.length) return { ok: false, error: 'invalid_export' };
-  var seenTitles = {};
-  for (var g = 0; g < groups.length; g++) {
-    var group = groups[g];
-    if (!group || typeof group.title !== 'string' || allowedTitles.indexOf(group.title) === -1 ||
-        seenTitles[group.title] || !Array.isArray(group.rows) || !group.rows.length || group.rows.length > EXPORT_LIMITS.rows)
-      return { ok: false, error: 'invalid_export' };
-    seenTitles[group.title] = true;
-    for (var r = 0; r < group.rows.length; r++) {
-      var row = group.rows[r];
-      if (!Array.isArray(row) || row.length !== 3 || row.some(function (cell) { return typeof cell !== 'string'; }))
-        return { ok: false, error: 'invalid_export' };
-    }
-  }
-  var title = exportText_(body.title, EXPORT_LIMITS.title).trim();
-  if (!title) {
-    var dateStr = Utilities.formatDate(new Date(), 'Asia/Jerusalem', 'dd.MM.yyyy');
-    title = 'רשימת אמת תיכון — ' + dateStr;
-  }
-  var ss = SpreadsheetApp.create(title);
-  var fileId = ss.getId();
-  var sheetUrl = ss.getUrl();
-
-  for (var i = 0; i < groups.length; i++) {
-    var spec = groups[i];
-    var sheet = i === 0 ? ss.getSheets()[0] : ss.insertSheet();
-    sheet.setName(spec.title).setRightToLeft(true);
-    if (typeof sheet.setFrozenRows === 'function') sheet.setFrozenRows(1);
-    var table = [['כיתה', 'שם החניך', 'סטטוס אישור']];
-    for (var rowIdx = 0; rowIdx < spec.rows.length; rowIdx++) {
-      table.push([
-        exportText_(spec.rows[rowIdx][0], EXPORT_LIMITS.cell),
-        exportText_(spec.rows[rowIdx][1], EXPORT_LIMITS.cell),
-        exportText_(spec.rows[rowIdx][2], EXPORT_LIMITS.cell)
-      ]);
-    }
-    var fullRange = sheet.getRange(1, 1, table.length, 3);
-    fullRange.setNumberFormat('@').setValues(table);
-    sheet.getRange(1, 1, 1, 3).setFontWeight('bold').setBackground('#eef2ef');
-    for (var z = 2; z < table.length; z += 2) {
-      sheet.getRange(z + 1, 1, 1, 3).setBackground('#f8faf8');
-    }
-    if (typeof fullRange.createFilter === 'function') {
-      try { fullRange.createFilter(); } catch (_) {}
-    }
-    if (typeof sheet.autoResizeColumns === 'function') sheet.autoResizeColumns(1, 3);
-  }
-  if (typeof SpreadsheetApp.flush === 'function') SpreadsheetApp.flush();
-  moveHomeroomExportToFolder_(fileId, props);
-
-  try { ss.addEditor(identity.email); } catch (err) { console.warn('exportTrueRosterToSheet_ addEditor failed'); }
-  console.log('[exportTrueRosterToSheet] sender=' + identity.email + ' fileId=' + fileId);
-  return { ok: true, sheetUrl: sheetUrl, url: sheetUrl, fileId: fileId, spreadsheetId: fileId, title: title };
-}
-
 function exportToSheet_(body, email) {
   var headers = exportTable_([body.headers], 0);
   var width = headers && headers[0].length;
@@ -935,14 +877,6 @@ function doPost(e) {
       if (hrIdentity.error) return json_({ ok: false, error: hrIdentity.error });
       if (!isAllowedHomeroomSender_(hrIdentity.email, props)) return json_({ ok: false, error: deny_('forbidden').error });
       return json_(sendHomeroomAuditToSecretary_(body, hrIdentity, props));
-    }
-    if (body && body.action === 'exportTrueRosterToSheet') {
-      var trIdentity = body.firebaseIdToken
-        ? authenticateFirebaseToken_(body.firebaseIdToken, props)
-        : authenticate_(body, props);
-      if (trIdentity.error) return json_({ ok: false, error: trIdentity.error });
-      if (!isAllowedHomeroomSender_(trIdentity.email, props)) return json_({ ok: false, error: deny_('forbidden').error });
-      return json_(exportTrueRosterToSheet_(body, trIdentity, props));
     }
     if (body && body.action === 'getAccommodations') {
       var accIdentity = body.firebaseIdToken

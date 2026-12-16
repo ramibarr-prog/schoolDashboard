@@ -1910,22 +1910,6 @@ const CloudSync = {
       updatedAt: data.updatedAt || null
     };
   },
-  async exportTrueRosterToSheet(groups) {
-    const names = Util.GRADE_KEYS.map(grade => `שכבה ${grade}`);
-    if (!Array.isArray(groups) || !groups.length || groups.some(group =>
-      !group || !names.includes(group.title) || !Array.isArray(group.rows) || !group.rows.length ||
-      group.rows.some(row => !Array.isArray(row) || row.length !== 3 || row.some(cell => typeof cell !== 'string'))) ||
-      new Set(groups.map(group => group.title)).size !== groups.length)
-      throw new Error('נתוני רשימת האמת לייצוא אינם תקינים');
-    const date = new Date();
-    const title = `רשימת אמת תיכון — ${String(date.getDate()).padStart(2, '0')}.${String(date.getMonth() + 1).padStart(2, '0')}.${date.getFullYear()}`;
-    const data = await this._postAppsScript('exportTrueRosterToSheet', { groups, title });
-    const sheetUrl = data.sheetUrl || data.url || '';
-    const fileId = data.fileId || data.spreadsheetId || '';
-    if (!fileId || !/^https:\/\/docs\.google\.com\/spreadsheets\/d\//.test(sheetUrl))
-      throw new Error('תשובת יצירת הגיליון אינה תקינה');
-    return sheetUrl;
-  },
 
   async teamRequest(body) {
     if (!this.isAdmin()) throw new Error('ניהול הצוות זמין למנהלים בלבד');

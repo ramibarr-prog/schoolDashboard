@@ -650,56 +650,6 @@ check('Homeroom audit send via Apps Script: Firebase auth, RTL sheet, sender lin
   assert.ok(w.logs.some(([lvl, msg]) => lvl === 'log' && msg.includes('[sendHomeroomAuditToSecretary]') && msg.includes('coord@school.org.il') && msg.includes(okRes.fileId)));
 });
 
-check('True roster export via Apps Script: Firebase auth, RTL tabs, zebra rows, folder move & editor sharing', () => {
-  const w = makeWorld();
-  const groups = [
-    { title: 'שכבה י', rows: [["י'1", 'אבי כהן', 'אושר'], ["י'1", 'דנה לוי', 'אושר'], ["י'2", 'תמר מזרחי', 'ממתין']] },
-    { title: 'שכבה יב', rows: [['י"ב1', 'יואב שלום', 'אושר']] }
-  ];
-  const badToken = JSON.parse(w.context.doPost({ postData: { contents: JSON.stringify({
-    action: 'exportTrueRosterToSheet', firebaseIdToken: 'bad-fb', groups
-  }) } }).text);
-  assert.strictEqual(badToken.ok, false);
-  assert.strictEqual(badToken.error, 'unauthorized');
-
-  const outsider = JSON.parse(w.context.doPost({ postData: { contents: JSON.stringify({
-    action: 'exportTrueRosterToSheet', firebaseIdToken: 'outsider@school.org.il|זר', groups
-  }) } }).text);
-  assert.strictEqual(outsider.ok, false);
-  assert.strictEqual(outsider.error, 'forbidden');
-
-  w.setFirestoreFetch(url => {
-    if (url.includes('/allowedUsers/coord%40school.org.il')) {
-      return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ fields: { active: { booleanValue: true } } }) };
-    }
-    return { getResponseCode: () => 404, getContentText: () => '{}' };
-  });
-  const badGroups = JSON.parse(w.context.doPost({ postData: { contents: JSON.stringify({
-    action: 'exportTrueRosterToSheet', firebaseIdToken: 'coord@school.org.il|רכזת',
-    groups: [{ title: 'שכבה לא קיימת', rows: [['י1', 'שם', 'אושר']] }]
-  }) } }).text);
-  assert.strictEqual(badGroups.ok, false);
-  assert.strictEqual(badGroups.error, 'invalid_export');
-
-  const okRes = JSON.parse(w.context.doPost({ postData: { contents: JSON.stringify({
-    action: 'exportTrueRosterToSheet', firebaseIdToken: 'coord@school.org.il|רכזת',
-    groups, title: 'רשימת אמת תיכון — 16.12.2026'
-  }) } }).text);
-  assert.strictEqual(okRes.ok, true);
-  assert.ok(okRes.sheetUrl.startsWith('https://docs.google.com/spreadsheets/d/'));
-  assert.ok(okRes.fileId);
-  assert.strictEqual(w.context.SpreadsheetApp.created.length, 1);
-  const ss = w.context.SpreadsheetApp.created[0];
-  assert.strictEqual(ss.sheets.length, 2);
-  assert.strictEqual(ss.sheets[0].name, 'שכבה י');
-  assert.strictEqual(ss.sheets[0].rtl, true);
-  assert.deepStrictEqual(Array.from(ss.sheets[0].values[0]), ['כיתה', 'שם החניך', 'סטטוס אישור']);
-  assert.deepStrictEqual(Array.from(ss.sheets[0].values[1]), ["י'1", 'אבי כהן', 'אושר']);
-  assert.strictEqual(ss.sheets[1].name, 'שכבה יב');
-  assert.strictEqual(ss.file.parent.name, 'לוח בקרה פדגוגי — קבצי מערכת');
-  assert.ok(ss.editors.includes('coord@school.org.il'));
-});
-
 check('Accommodations via Apps Script: Firebase auth, private Sheet reading via Script Property or Firestore config', () => {
   const w = makeWorld();
   const accomFile = new w.DFile('accommodations', '', w.root);
