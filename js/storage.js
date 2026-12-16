@@ -743,6 +743,26 @@ const HomeroomAudit = {
   reporterName(email, savedName, teamNames) {
     return String(savedName || '').trim() || teamNames[String(email || '').trim().toLowerCase()] || email || '';
   },
+  UNASSIGNED_LABEL: 'ממתין להסרה מהכיתה',
+  decisionLabel(action) {
+    if (action === 'transfer') return 'העברת כיתה';
+    if (action === 'left_school') return 'עזב בית ספר';
+    return this.UNASSIGNED_LABEL;
+  },
+  normalizeLegacyLabel(text) {
+    const value = String(text || '');
+    if (!value) return value;
+    if (/לא אצלי\s*[—–-]\s*טעון בי?רור|לא ידוע\s*[—–-]\s*טעון בי?רור|טעון בי?רור/.test(value)) {
+      return value
+        .replace(/לא אצלי\s*[—–-]\s*טעון בי?רור/g, this.UNASSIGNED_LABEL)
+        .replace(/לא ידוע\s*[—–-]\s*טעון בי?רור/g, this.UNASSIGNED_LABEL)
+        .replace(/טעון בי?רור/g, this.UNASSIGNED_LABEL);
+    }
+    if (/·\s*לא אצלי ב־.+/.test(value)) {
+      return value.replace(/·\s*לא אצלי ב־.+$/, `· ${this.UNASSIGNED_LABEL}`);
+    }
+    return value;
+  },
   report(rows, signoffs, teamNames = {}) {
     const result = [];
     const names = { ...teamNames };
@@ -760,10 +780,9 @@ const HomeroomAudit = {
     Object.entries(signoffs).forEach(([cls, signoff]) => {
       Object.entries(this.decisionsOpen(cls, signoff.decisions || {}, rows)).forEach(([id, decision]) => {
         const row = byId.get(id) || { tz: id, name: id, homeroom: cls };
-        const type = decision.action === 'transfer' ? 'העברת כיתה' :
-          decision.action === 'left_school' ? 'עזב בית ספר' : 'לא אצלי — טעון בירור';
+        const type = this.decisionLabel(decision.action);
         const actual = decision.action === 'transfer' ? this.reportClassLabel(decision.targetClass) :
-          decision.action === 'left_school' ? 'עזב בית ספר' : 'לא ידוע — טעון בירור';
+          this.decisionLabel(decision.action);
         result.push([type, this.name(row), row.tz, this.reportClassLabel(row.homeroom), actual, decision.note || '',
           this.reporterName(decision.updatedBy, decision.updatedByName, names)]);
       });

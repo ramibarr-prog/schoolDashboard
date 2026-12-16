@@ -116,6 +116,18 @@ reconciliation.render(app, 'summary', true);
 reconciliation.render(app, 'groups', false);
 assert.ok(elements.summary.innerHTML.includes('פער מצבת אחד עדיין ממתין'));
 assert.strictEqual(elements.groups.innerHTML, '');
+reconciliation.save(app, {
+  resolved: [],
+  remaining: [
+    { id: JSON.stringify(['homeroom', 'unassigned_inquiry', '3', 'A', '']), label: 'דנה שרון · לא אצלי ב־קואלה' },
+    { id: JSON.stringify(['homeroom', 'unassigned_inquiry', '4', 'A', '']), label: 'שחר אור · לא אצלי — טעון בירור' }
+  ],
+  timestamp: old.timestamp + 5
+});
+assert.deepStrictEqual(reconciliation.get().remaining.map(item => item.label), [
+  'דנה שרון · ממתין להסרה מהכיתה',
+  'שחר אור · ממתין להסרה מהכיתה'
+]);
 reconciliation.save(app, null);
 assert.strictEqual(reconciliation.get(), null);
 console.log('PASS reconciliation: roster gaps, report counts, names, old cloud payload and display');

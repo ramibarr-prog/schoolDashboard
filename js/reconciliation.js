@@ -46,7 +46,7 @@
         const origin = Config.getHomeroomDisplayName(cls);
         const description = decision.action === 'transfer'
           ? `עבר מ־${origin} ל־${Config.getHomeroomDisplayName(decision.targetClass)}`
-          : decision.action === 'left_school' ? 'עזב בית ספר' : `לא אצלי ב־${origin}`;
+          : HomeroomAudit.decisionLabel(decision.action);
         gaps.push({
           id: JSON.stringify(['homeroom', decision.action, id, cls, decision.targetClass || '']),
           label: `${name} · ${description}`, name, origin
@@ -143,7 +143,10 @@
     const rows = Config.getRosterEntry()?.data || [];
     const resolved = result.resolved.filter(rosterId).map(item => {
       const parts = rosterId(item), fields = item.label.split(' · ');
-      if (!['העברת כיתה', 'עזב בית ספר', 'לא אצלי — טעון בירור', 'חניך חדש'].includes(fields[0]) || !fields[1]) return item;
+      if (!['העברת כיתה', 'עזב בית ספר', 'ממתין להסרה מהכיתה', 'לא אצלי — טעון בירור', 'לא אצלי — טעון ברור', 'חניך חדש'].includes(fields[0]) || !fields[1]) {
+        const normalized = HomeroomAudit.normalizeLegacyLabel(item.label);
+        return normalized === item.label ? item : { ...item, label: normalized };
+      }
       const name = fields[1];
       if (parts[0] === 'pending') return { ...item, label: resolvedLabel({ ...item, name }, rows) };
       const origin = Config.getHomeroomDisplayName(parts[3]);
@@ -152,7 +155,11 @@
       if (parts[1] === 'left_school') return { ...item, label: `${name} · עזב בית ספר` };
       return { ...item, label: resolvedLabel({ ...item, name, origin }, rows) };
     });
-    return { ...result, resolved, remaining: result.remaining.filter(rosterId) };
+    const remaining = result.remaining.filter(rosterId).map(item => {
+      const normalized = HomeroomAudit.normalizeLegacyLabel(item.label);
+      return normalized === item.label ? item : { ...item, label: normalized };
+    });
+    return { ...result, resolved, remaining };
   }
 
   function save(app, value) {

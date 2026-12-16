@@ -220,7 +220,7 @@
     if (!decision) return '';
     if (decision.action === 'transfer')
       return `ממתין להעברה ל${fullLabel(decision.targetClass, ' — ')}`;
-    return decision.action === 'left_school' ? 'ממתין להסרה מהכיתה - עזב את ביס' : 'ממתין להסרה מהכיתה';
+    return decision.action === 'left_school' ? 'ממתין להסרה מהכיתה - עזב את ביס' : HomeroomAudit.decisionLabel(decision.action);
   }
   function openWizard(m) {
     state.wizard = true;

@@ -490,7 +490,7 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           pendingStudents: [{ name: 'New', reportedBy: 'reporter@example.test', addedByName: 'המדווחת', note: 'note' }] } };
         same(HomeroomAudit.report(rows, signoffs, { 'two@example.test': 'מורה שתיים' }), [
           ['העברת כיתה', 'Transfer', '000000001', "י'1 — קואלה", "י'3 — זיקית", '', 'מורה אחת'],
-          ['לא אצלי — טעון בירור', 'Inquiry', '000000002', "י'1 — קואלה", 'לא ידוע — טעון בירור', '', 'מורה שתיים'],
+          ['ממתין להסרה מהכיתה', 'Inquiry', '000000002', "י'1 — קואלה", 'ממתין להסרה מהכיתה', '', 'מורה שתיים'],
           ['עזב בית ספר', 'Departure', '000000003', "י'1 — קואלה", 'עזב בית ספר', '', 'unknown@example.test'],
           ['חניך חדש', 'New', '', 'טרם נקלט במשו״ב', "י'3 — זיקית", 'note', 'המדווחת']
         ], 'Secretary report has incorrect class/status/reporter columns');
