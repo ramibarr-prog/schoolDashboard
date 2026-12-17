@@ -48,6 +48,7 @@ var WATCHDOG_STALE_MS = 7 * 24 * 60 * 60 * 1000;
 var TRANSFER_DELIVERY_MODE_DEFAULT = 'sheet_realtime';
 var TRANSFER_DEFAULT_RAW_FORM_TAB = 'תגובות לטופס 1';
 var TRANSFER_DEFAULT_WORK_TAB = 'בקשות לטיפול';
+var TRANSFER_SOURCE_APP = 'תוכנה של רמי';
 var TRANSFER_LOCK_TIMEOUT_MS = 30000;
 var TRANSFER_WORK_HEADERS = [
   'חותמת זמן', 'שם המורה', 'פעולה 1', 'מספר קבוצה', 'שמות החניכים',
@@ -1125,18 +1126,18 @@ function buildAppTransferRows_(docs) {
       var addB = buckets[bucketOrder[0]].action === 'add' ? buckets[bucketOrder[0]] : buckets[bucketOrder[1]];
       batchRows.push([
         ts, teacher, 'גריעה', remB.fromG, remB.names.join('\n'),
-        'הוספה', addB.toG, addB.names.join('\n'), noteStr, 'מערכת', ''
+        'הוספה', addB.toG, addB.names.join('\n'), noteStr, TRANSFER_SOURCE_APP, ''
       ]);
     } else {
       for (var k = 0; k < bucketOrder.length; k++) {
         var bk = buckets[bucketOrder[k]];
         var namesStr = bk.names.join('\n');
         if (bk.action === 'swap') {
-          batchRows.push([ts, teacher, 'גריעה', bk.fromG, namesStr, 'הוספה', bk.toG, namesStr, noteStr, 'מערכת', '']);
+          batchRows.push([ts, teacher, 'גריעה', bk.fromG, namesStr, 'הוספה', bk.toG, namesStr, noteStr, TRANSFER_SOURCE_APP, '']);
         } else if (bk.action === 'remove') {
-          batchRows.push([ts, teacher, 'גריעה', bk.fromG, namesStr, '', '', '', noteStr, 'מערכת', '']);
+          batchRows.push([ts, teacher, 'גריעה', bk.fromG, namesStr, '', '', '', noteStr, TRANSFER_SOURCE_APP, '']);
         } else {
-          batchRows.push([ts, teacher, 'הוספה', bk.toG, namesStr, '', '', '', noteStr, 'מערכת', '']);
+          batchRows.push([ts, teacher, 'הוספה', bk.toG, namesStr, '', '', '', noteStr, TRANSFER_SOURCE_APP, '']);
         }
       }
     }
@@ -1321,11 +1322,14 @@ function setupTransferSheetTriggers() {
     .setNumberFormat('@').setValues([TRANSFER_WORK_HEADERS])
     .setFontWeight('bold').setBackground('#eef2ef');
   if (typeof workSheet.hideColumns === 'function') workSheet.hideColumns(11);
-  if (typeof workSheet.setColumnWidth === 'function') workSheet.setColumnWidth(10, 74);
+  if (typeof workSheet.setColumnWidth === 'function') {
+    workSheet.setColumnWidth(1, 130);
+    workSheet.setColumnWidth(10, 120);
+  }
   if (typeof SpreadsheetApp.newConditionalFormatRule === 'function' && typeof workSheet.setConditionalFormatRules === 'function') {
     var colJ = workSheet.getRange('J2:J1000');
     var appRule = SpreadsheetApp.newConditionalFormatRule()
-      .whenTextEqualTo('מערכת').setBackground('#e3f4ef').setFontColor('#1d594e').setRanges([colJ]).build();
+      .whenTextEqualTo(TRANSFER_SOURCE_APP).setBackground('#e3f4ef').setFontColor('#1d594e').setRanges([colJ]).build();
     var formRule = SpreadsheetApp.newConditionalFormatRule()
       .whenTextEqualTo('טופס').setBackground('#eef1f3').setFontColor('#475569').setRanges([colJ]).build();
     workSheet.setConditionalFormatRules([appRule, formRule]);

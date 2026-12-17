@@ -874,7 +874,7 @@ check('syncTransferToSheet: single, swap, batch merge, idempotency, safe row pla
   assert.strictEqual(workSheet.grid[2][2], 'גריעה');
   assert.strictEqual(workSheet.grid[2][3], '8201');
   assert.strictEqual(workSheet.grid[2][4], 'דנה לוי\nנועם כהן');
-  assert.strictEqual(workSheet.grid[2][9], 'מערכת');
+  assert.strictEqual(workSheet.grid[2][9], 'תוכנה של רמי');
   assert.strictEqual(workSheet.grid[2][10], 'app:batchA');
 
   // 2. Idempotency: re-running same batch writes 0 rows
@@ -896,7 +896,7 @@ check('syncTransferToSheet: single, swap, batch merge, idempotency, safe row pla
   assert.strictEqual(workSheet.grid[3][5], 'הוספה');
   assert.strictEqual(workSheet.grid[3][6], '8102');
   assert.strictEqual(workSheet.grid[3][7], 'אורי שחר');
-  assert.strictEqual(workSheet.grid[3][9], 'מערכת');
+  assert.strictEqual(workSheet.grid[3][9], 'תוכנה של רמי');
 });
 
 check('onTransferFormSubmit & reconcileTransferSheet: duplicate headers, pending catchup, and zero zombie rows', () => {
