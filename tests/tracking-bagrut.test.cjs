@@ -453,10 +453,11 @@ const mkSubj = (avg, missedCount) => {
 const sampleTrainee = { tz: '000000001', gradeKey: 'יב' };
 const cellNoScore1 = RealSadin.subjectCell(mkSubj(null, 1), sampleTrainee);
 assert.ok(cellNoScore1.includes('ללא ציון') && cellNoScore1.includes('1 הוחמץ'), 'No-score + 1 missed must show "ללא ציון" and "1 הוחמץ"');
+assert.ok(!cellNoScore1.includes('has-num'), 'No-score cell must stay inline-flex without has-num grid');
 assert.ok(!cellNoScore1.includes('חסר 1 הוחמצו') && !cellNoScore1.includes('>חסר<'), 'Must not render broken "חסר 1 הוחמצו"');
 const cellNoScore0 = RealSadin.subjectCell(mkSubj(null, 0), sampleTrainee);
 assert.ok(cellNoScore0.includes('>—<') && !cellNoScore0.includes('miss-grade'), 'No-score + 0 missed must remain "—"');
 const cellScore2 = RealSadin.subjectCell(mkSubj(81, 2), sampleTrainee);
-assert.ok(cellScore2.includes('sadin-cell-val has-missed') && cellScore2.includes('>81<') && cellScore2.includes('2 הוחמצו'), 'Numeric score + 2 missed must render separated score and "2 הוחמצו" pill');
+assert.ok(cellScore2.includes('sadin-cell-val has-num has-missed') && cellScore2.includes('>81<') && cellScore2.includes('2 הוחמצו'), 'Numeric score + 2 missed must render grid-aligned score and "2 הוחמצו" pill');
 
 console.log('tracking-bagrut.test.cjs: all assertions passed');

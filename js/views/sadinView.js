@@ -2012,7 +2012,7 @@
       : Config.withRulesForGrade(trainee.gradeKey, () =>
       SadinView.sadinScore(subject.avg, missed > 0, isSocial(subject.name), failingSubject(subject)));
     const missedText = formatMissedCount(missed);
-    return `<button type="button" class="w-full text-center" data-act="sadinPop" data-tip="${E(SadinView.sadinTip(subject, hasGroups, trainee.tz))}" aria-label="${E(`${subject.name}: ${subject.avg == null ? 'ללא ציון' : `ממוצע ${Util.fmt(subject.avg, 1)}`}. ${missedText ? `${missedText}. ` : ''}הצגת פירוט`)}"><span class="sadin-cell-val${missed ? ' has-missed' : ''}">${score}${missedLabel(missed)}</span></button>`;
+    return `<button type="button" class="w-full text-center" data-act="sadinPop" data-tip="${E(SadinView.sadinTip(subject, hasGroups, trainee.tz))}" aria-label="${E(`${subject.name}: ${subject.avg == null ? 'ללא ציון' : `ממוצע ${Util.fmt(subject.avg, 1)}`}. ${missedText ? `${missedText}. ` : ''}הצגת פירוט`)}"><span class="sadin-cell-val${subject.avg != null ? ' has-num' : ''}${missed ? ' has-missed' : ''}">${score}${missedLabel(missed)}</span></button>`;
   },
 
   renderSadinSheet(rows, eventsMode) {
