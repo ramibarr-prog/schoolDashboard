@@ -45,6 +45,7 @@ var EXTENSION_HEALTH_EVENTS = ['HEARTBEAT', 'IMPORT_DONE', 'SCRAPE_FAILED', 'IMP
 var EXTENSION_ERROR_EVENTS = ['SCRAPE_FAILED', 'IMPORT_FAILED', 'IMPORT_TIMEOUT', 'AUTH_REQUIRED'];
 var EXTENSION_ERR_THROTTLE_MS = 24 * 60 * 60 * 1000;
 var WATCHDOG_STALE_MS = 7 * 24 * 60 * 60 * 1000;
+// נוהל חזרה ידני למייל היומי (daily_email) מתועד בראש cloud/studentGroupTransferDailyMail.gs (מקור אמת אחד).
 var TRANSFER_DELIVERY_MODE_DEFAULT = 'sheet_realtime';
 var TRANSFER_DEFAULT_RAW_FORM_TAB = 'תגובות לטופס 1';
 var TRANSFER_DEFAULT_WORK_TAB = 'בקשות לטיפול';

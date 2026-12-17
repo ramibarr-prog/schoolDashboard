@@ -1,3 +1,21 @@
+/**
+ * נוהל חזרה ידני למייל היומי (daily_email) — פעולת מנהל/קוד בלבד
+ * -----------------------------------------------------------------
+ * 1. שינוי מצב מסירה: ב-Apps Script (Bagrut-Cloud-Sync) → הגדרות פרויקט → Script Properties,
+ *    לשנות TRANSFER_DELIVERY_MODE מ-sheet_realtime ל-daily_email.
+ *    (ערך זה גובר על ההגדרה ב-config/rules ב-Firestore.)
+ * 2. דגל השליחה ב-Firestore: ב-Firebase Console → Firestore → config/rules, לוודא ש-
+ *    transferDigest.autoEmailEnabled אינו false (אין כיום כפתור הפעלה/כיבוי בדשבורד —
+ *    אם השדה חסר או true, השליחה מאופשרת).
+ * 3. כתובת הנמען: לבדוק ש-secretaryEmail מוגדר ב-config/rules ב-Firestore.
+ *    לשים לב ש-FALLBACK_SECRETARY_EMAIL בקובץ זה הוא עדיין ramibarr@gmail.com (משמש כגיבוי בלבד).
+ * 4. טריגר: הטריגר sendDailyGroupTransfersDigest כבר קיים ופעיל (לא נמחק במעבר ל-sheet_realtime,
+ *    כי הוא ממשיך להריץ את runHousekeeping_: ניקוי רשומות סגורות מעל 180 יום ו-checkMashovSyncHealth_ Watchdog).
+ * 5. שער ייבוא משו״ב: ברירת המחדל של requireNewerMashovImport היא true — המייל הראשון יישלח רק
+ *    אחרי ייבוא משו״ב חדש יותר מ-LAST_DIGEST_MASHOV_IMPORT_AT ב-Script Properties (או אם משנים זמנית ל-false).
+ * 6. מניעת עבודה כפולה: לפני ההפעלה מחדש, לוודא מול אתי אילו שורות שכבר יושבות בטאב "בקשות לטיפול"
+ *    טופלו, כדי לא להציף אותן שוב במייל.
+ */
 const PROJECT_ID = 'atgarei-haatid-dashboard';
 const FALLBACK_SECRETARY_EMAIL = 'YOUR_FALLBACK_EMAIL@example.com'; // גיבוי רק אם לא הוגדר מייל בדשבורד (להחליף בעותק ה-Apps Script)
 const CLOSED_RETENTION_DAYS = 180; // ניקוי אוטומטי של רשומות סגורות ישנות (יומן ביצוע)
