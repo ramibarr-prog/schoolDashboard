@@ -130,12 +130,22 @@
     if (isApproved) return '';
     const ts = signoff?.lastApprovedAt || (typeof signoff?.approvedAt === 'number' ? signoff.approvedAt : 0);
     const shortDate = formatShortDate(ts);
-    if (!shortDate) return '';
+    if (!shortDate) {
+      if (incoming <= 0) return '';
+      const labelText = incomingRequestsPhrase(incoming, false);
+      const title = incoming === 1
+        ? 'נכנסה בקשת העברה אחת לכיתה שממתינה לטיפול המזכירה'
+        : `נכנסו ${incoming} בקשות העברה לכיתה שממתינות לטיפול המזכירה`;
+      return `<span class="hm-pill-approved is-past" title="${E(title)}">${E(labelText)}</span>`;
+    }
     const fullDate = formatFullDate(ts);
     const reasonText = pastApprovalReasonText(signoff, incoming);
     const labelText = reasonText ? `אושרה ב־${shortDate} · ${reasonText}` : `אושרה ב־${shortDate}`;
     const title = reasonText ? `אושרה ב־${fullDate} — ${reasonText}` : `אושרה בעבר ב־${fullDate}`;
     return `<span class="hm-pill-approved is-past" title="${E(title)}">${E(labelText)}</span>`;
+  }
+  function isClassResolved(signoff, ownOpenCount, incoming = 0) {
+    return signoff?.status === 'resolved' && !ownOpenCount && incoming === 0;
   }
   function cardBadgesHtml(signoff, isApproved, incoming = 0) {
     const approvedHtml = approvedBadgeHtml(signoff, isApproved, incoming);
@@ -153,13 +163,13 @@
     if (signoff?.status === 'approved' && incoming > 0) {
       return `${base} · לא מאושרת · ${incomingRequestsPhrase(incoming, true)}`;
     }
-    const statusBase = signoff?.status === 'resolved' && !hasOpenOwn
+    const statusBase = isClassResolved(signoff, hasOpenOwn ? 1 : 0, incoming)
       ? 'כל הבקשות טופלו · ממתינה לאישור מחנך'
       : 'ממתינה לאישור מחנך';
     const pastTs = signoff?.lastApprovedAt || (typeof signoff?.approvedAt === 'number' ? signoff.approvedAt : 0);
     const pastShort = formatShortDate(pastTs);
     if (incoming > 0) {
-      return `${base} · ${statusBase} · ${incomingRequestsPhrase(incoming, true)}`;
+      return `${base} · ${statusBase} • ${incomingRequestsPhrase(incoming, true)}`;
     }
     if (pastShort && signoff?.approvalResetReason === 'roster_changed') {
       return `${base} · ${statusBase} • ${rosterResetDetail(signoff.approvalResetAdded, signoff.approvalResetRemoved)} מאז האישור ב־${pastShort}`;
@@ -730,7 +740,7 @@
             const clsIncoming = m.incomingCount(cls);
             const clsCounts = classOpenCounts(m, cls);
             const clsUpdates = clsCounts.total;
-            const isResolved = signoff.status === 'resolved' && !clsUpdates;
+            const isResolved = isClassResolved(signoff, clsUpdates, clsIncoming);
             const clsCount = m.rows.filter(r => r.homeroom === cls).length;
             const change = isApproved ? HomeroomAudit.rosterChange(cls, signoff, m.rows) : null;
             const changeText = rosterChangeText(change);
@@ -825,5 +835,5 @@
     state.error = ''; state.wizard = false; state.wizardDraft = {}; state.resetModalGrade = '';
     if (state.app) render(state.app);
   });
-  window.HomeroomAuditView = { render, currentSignoffs, _test: { model, approvedBadgeHtml, detailSubtitleText, rosterResetDetail } };
+  window.HomeroomAuditView = { render, currentSignoffs, _test: { model, approvedBadgeHtml, detailSubtitleText, rosterResetDetail, isClassResolved } };
 })();

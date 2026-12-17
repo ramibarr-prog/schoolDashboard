@@ -378,6 +378,24 @@ const mkRow = (tz, homeroom, name) => ({ tz: String(tz), homeroom, name, firstNa
   assert.ok(HomeroomAuditView._test.approvedBadgeHtml({ lastApprovedAt: dec15, approvalResetReason: 'reopened' }, false, 0).includes('נפתחה מחדש'));
   assert.equal(read('views/homeroomAuditView.js').includes('המצבת השתנתה'), false, 'homeroomAuditView.js must not contain technical phrasing "המצבת השתנתה"');
 
+  // 10. Never-approved class with status === 'resolved' and incomingCount = 3:
+  //     blue "כל הבקשות טופלו" pill is hidden, gray pill shows "נכנסו 3 בקשות חדשות", subtitle hides "כל הבקשות טופלו" and mentions incoming requests
+  const neverApprovedResolved = { status: 'resolved', resolvedAt: dec15, decisions: {}, pendingStudents: [] };
+  assert.equal(HomeroomAuditView._test.isClassResolved(neverApprovedResolved, 0, 3), false,
+    'Blue "כל הבקשות טופלו" pill must be hidden when incomingCount > 0');
+  assert.equal(HomeroomAuditView._test.isClassResolved(neverApprovedResolved, 0, 0), true,
+    'Blue "כל הבקשות טופלו" pill must still show when incomingCount === 0');
+  const neverApprovedBadge3 = HomeroomAuditView._test.approvedBadgeHtml(neverApprovedResolved, false, 3);
+  assert.ok(neverApprovedBadge3.includes('>נכנסו 3 בקשות חדשות<'), `Unexpected never-approved 3-incoming badge: ${neverApprovedBadge3}`);
+  assert.ok(neverApprovedBadge3.includes('title="נכנסו 3 בקשות העברה לכיתה שממתינות לטיפול המזכירה"'));
+  const neverApprovedBadge1 = HomeroomAuditView._test.approvedBadgeHtml(neverApprovedResolved, false, 1);
+  assert.ok(neverApprovedBadge1.includes('>נכנסה בקשה חדשה<'), `Unexpected never-approved 1-incoming badge: ${neverApprovedBadge1}`);
+  assert.equal(HomeroomAuditView._test.approvedBadgeHtml(neverApprovedResolved, false, 0), '',
+    'Never-approved class with 0 incoming requests must not show gray badge');
+  const neverApprovedSub3 = HomeroomAuditView._test.detailSubtitleText(28, neverApprovedResolved, false, 3, false, null, false);
+  assert.ok(!neverApprovedSub3.includes('כל הבקשות טופלו'), 'Detail subtitle must hide "כל הבקשות טופלו" when incomingCount > 0');
+  assert.ok(neverApprovedSub3.includes('נכנסו 3 בקשות חדשות'), `Detail subtitle must mention incoming requests: ${neverApprovedSub3}`);
+
   console.log('PASS: homeroom signoff auto-reset, effective approval on incoming transfers, natural Hebrew badges, reopen & new round');
 })().catch(error => {
   console.error(error);
