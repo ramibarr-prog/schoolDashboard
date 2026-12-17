@@ -24,7 +24,8 @@
   };
   const confirmedEvent = (event, hasGroups, tz) => SignalEngine.isConfirmedMissed(event, hasGroups, tz);
   const confirmedMissed = (subject, hasGroups) => SignalEngine.subjectState(subject, subject.gradeKey, hasGroups).missed;
-  const missedLabel = count => count ? ` <span class="miss-grade">${count} הוחמצו</span>` : '';
+  const formatMissedCount = count => count === 1 ? '1 הוחמץ' : count > 1 ? `${count} הוחמצו` : '';
+  const missedLabel = count => count ? `<span class="miss-grade">${formatMissedCount(count)}</span>` : '';
   const prerequisitesByGrade = roster => new Map([...new Set(roster.map(t => t.gradeKey))]
     .map(grade => [grade, SignalEngine.prerequisitesFor(grade)]));
   const isSocial = name => Util.norm(name) === Util.norm('מעורבות חברתית');
@@ -2000,13 +2001,18 @@
     };
   },
 
+  formatMissedCount,
+
   subjectCell(subject, trainee) {
     if (!subject) return '<span class="text-slate-300">—</span>';
     const hasGroups = SignalEngine.prerequisitesFor(trainee.gradeKey).hasGroups;
     const missed = confirmedMissed(subject, hasGroups, trainee.tz);
-    const score = Config.withRulesForGrade(trainee.gradeKey, () =>
+    const score = subject.avg == null && missed > 0
+      ? '<span class="sadin-score sadin-score-none">ללא ציון</span>'
+      : Config.withRulesForGrade(trainee.gradeKey, () =>
       SadinView.sadinScore(subject.avg, missed > 0, isSocial(subject.name), failingSubject(subject)));
-    return `<button type="button" class="w-full text-center" data-act="sadinPop" data-tip="${E(SadinView.sadinTip(subject, hasGroups, trainee.tz))}" aria-label="${E(`${subject.name}: ממוצע ${Util.fmt(subject.avg, 1)}. ${missed ? `${missed} אירועים שהוחמצו. ` : ''}הצגת פירוט`)}">${score}${missedLabel(missed)}</button>`;
+    const missedText = formatMissedCount(missed);
+    return `<button type="button" class="w-full text-center" data-act="sadinPop" data-tip="${E(SadinView.sadinTip(subject, hasGroups, trainee.tz))}" aria-label="${E(`${subject.name}: ${subject.avg == null ? 'ללא ציון' : `ממוצע ${Util.fmt(subject.avg, 1)}`}. ${missedText ? `${missedText}. ` : ''}הצגת פירוט`)}"><span class="sadin-cell-val${missed ? ' has-missed' : ''}">${score}${missedLabel(missed)}</span></button>`;
   },
 
   renderSadinSheet(rows, eventsMode) {

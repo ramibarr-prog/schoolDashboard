@@ -422,4 +422,41 @@ const histRestored = bagrutRestored.mainCols.find(c => c.code === '22261');
 assert.strictEqual(histRestored.count, 5, 'Restoring ignored codes must restore active count to 5');
 assert.strictEqual(histRestored.relevantTotal, 7, 'Restoring ignored codes must restore denominator to 7');
 
+// 14. Current-grades (SadinView.subjectCell) missed-events Hebrew singular/plural & visual separation
+const sadinCtx = {
+  console,
+  window: {},
+  Util: context.Util,
+  Config: context.Config,
+  Store: context.Store,
+  GroupAnalyzer: context.GroupAnalyzer,
+  SignalEngine: {
+    prerequisitesFor: () => ({ hasGroups: true }),
+    isConfirmedMissed: () => true,
+    isPassingScore: v => v >= 55,
+    subjectState: subj => ({ missed: subj.missed ? subj.missed.size : 0, fail: subj.avg != null && subj.avg < 55 })
+  }
+};
+sadinCtx.window = sadinCtx;
+vm.createContext(sadinCtx);
+vm.runInContext(read('js/views/sadinView.js'), sadinCtx);
+const RealSadin = sadinCtx.SadinView;
+assert.strictEqual(RealSadin.formatMissedCount(0), '');
+assert.strictEqual(RealSadin.formatMissedCount(1), '1 הוחמץ', 'Singular missed count must be "1 הוחמץ"');
+assert.strictEqual(RealSadin.formatMissedCount(2), '2 הוחמצו', 'Plural missed count must be "2 הוחמצו"');
+
+const mkSubj = (avg, missedCount) => {
+  const missed = new Map();
+  for (let i = 1; i <= missedCount; i++) missed.set(`k${i}`, { key: `k${i}`, eventName: `בוחן ${i}`, date: '2026-03-01', weight: 10 });
+  return { name: 'היסטוריה', gradeKey: 'יב', avg, events: [], entries: [], missed };
+};
+const sampleTrainee = { tz: '000000001', gradeKey: 'יב' };
+const cellNoScore1 = RealSadin.subjectCell(mkSubj(null, 1), sampleTrainee);
+assert.ok(cellNoScore1.includes('ללא ציון') && cellNoScore1.includes('1 הוחמץ'), 'No-score + 1 missed must show "ללא ציון" and "1 הוחמץ"');
+assert.ok(!cellNoScore1.includes('חסר 1 הוחמצו') && !cellNoScore1.includes('>חסר<'), 'Must not render broken "חסר 1 הוחמצו"');
+const cellNoScore0 = RealSadin.subjectCell(mkSubj(null, 0), sampleTrainee);
+assert.ok(cellNoScore0.includes('>—<') && !cellNoScore0.includes('miss-grade'), 'No-score + 0 missed must remain "—"');
+const cellScore2 = RealSadin.subjectCell(mkSubj(81, 2), sampleTrainee);
+assert.ok(cellScore2.includes('sadin-cell-val has-missed') && cellScore2.includes('>81<') && cellScore2.includes('2 הוחמצו'), 'Numeric score + 2 missed must render separated score and "2 הוחמצו" pill');
+
 console.log('tracking-bagrut.test.cjs: all assertions passed');

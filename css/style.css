@@ -2807,7 +2807,10 @@ button.tracking-bagrut-chip:hover { filter:brightness(.95); }
 .tracking-grade button { white-space:nowrap; }
 #trackingRoot .tracking-pop summary { cursor:pointer; background:#f1f5f9; border:1px solid #cbd5e1; border-radius:.35rem; padding:.4rem; text-align:center; }
 #trackingRoot .tracking-notes-line .tracking-input, #trackingRoot .tracking-table .tracking-pop summary { box-sizing:border-box; height:26px; padding:3px 6px; font-size:12px; line-height:18px; white-space:nowrap; }
-.tracking-table .miss-grade { display:inline; padding:0; border:0; border-radius:0; background:none; color:#7A5612; font-size:11px; font-weight:400; }
+.sadin-cell-val { display:inline-flex; align-items:center; justify-content:center; gap:.38rem; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.sadin-cell-val.has-missed .sadin-score:not(.sadin-score-none) { font-weight:700; }
+.sadin-score-none { color:#64756c; font-size:.74rem; font-weight:500; }
+.sadin-cell-val .miss-grade, .tracking-table .miss-grade { display:inline-flex; align-items:center; padding:1px 6px; border:0; border-radius:999px; background:#fef3c7; color:#92400e; font-size:11px; font-weight:600; line-height:16px; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .tracking-pop-body { position:fixed; right:1rem; top:1rem; width:440px; max-width:calc(100% - 2rem); max-height:55vh; overflow:auto; z-index:60; padding:1rem; border-radius:1rem; background:#fffdf9; box-shadow:0 8px 40px #223a332f; border:1px solid #dfe7df; }
 .tracking-sheet-open .tracking-pin-notes:has(.tracking-pop[open]) { z-index:10; }
 .tracking-profile { padding:1rem; margin-top:1rem; }
