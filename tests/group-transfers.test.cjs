@@ -373,6 +373,10 @@ docs.set('groupTransfers/legacy', { ...request, id: 'legacy', status: 'partial' 
   assert.equal(added.teacherName, 'staff@example.test');
   assert.equal(added.action, 'add');
   assert.deepEqual([added.fromGroupNum, added.toGroupNum], ['', '24']);
+  cloud._teamNames = { 'staff@example.test': 'רמי בר' };
+  const byTeamName = await api.createFromAnomaly({ ...anomaly, sid: api.sid('790'), action: 'add', fromGroup: null });
+  assert.equal(byTeamName.teacherName, 'רמי בר', 'prepareAnomaly must prefer CloudSync.currentUserDisplayName() over raw email');
+  cloud._teamNames = {};
   cloud._firebase.auth.currentUser.email = '';
   const removed = await api.createFromAnomaly({ ...anomaly, subject: 'אנגלית', action: 'remove',
     fromGroup: 'third-key', toGroup: null });
@@ -513,6 +517,46 @@ docs.set('groupTransfers/legacy', { ...request, id: 'legacy', status: 'partial' 
     'קואלה (12), דביבון (11)');
   assert.equal(api.summarizeGroupComposition(mkMembers([['י1', 'קואלה', 'י', 12], ['י2', 'דביבון', 'י', 11], ['י3', 'זיקית', 'י', 2]])).summary,
     'קואלה (12), דביבון (11) +2');
+
+  // CloudSync.cancelTransfer: pending (no sheet call), synced marked, synced skipped, synced failed / missing syncUrl
+  cloud._firebase.auth.currentUser = { uid: 'staff', email: 'staff@example.test' };
+  const fetchCalls = [];
+  let nextFetchImpl = async () => ({ ok: true, json: async () => ({ ok: true, marked: true }) });
+  context.fetch = async (url, opts) => {
+    fetchCalls.push({ url, body: JSON.parse(opts.body) });
+    return nextFetchImpl(url, opts);
+  };
+  docs.set('groupTransfers/c-pending', { id: 'c-pending', status: 'pending', sheetSyncStatus: 'pending', batchId: 'b-p', studentName: 'דנה', createdByUid: 'staff' });
+  const rPending = await cloud.cancelTransfer('c-pending', { syncUrl: 'https://script.google.com/macros/s/test/exec' });
+  assert.equal(docs.get('groupTransfers/c-pending').status, 'cancelled');
+  assert.equal(rPending.sheetSync, 'not_needed');
+  assert.equal(fetchCalls.length, 0, 'Pending request cancel must not call markTransferCancelledInSheet');
+
+  docs.set('groupTransfers/c-synced-ok', { id: 'c-synced-ok', status: 'pending', sheetSyncStatus: 'synced', batchId: 'b-ok', studentName: 'נועם', createdByUid: 'staff' });
+  const rMarked = await cloud.cancelTransfer('c-synced-ok', { syncUrl: 'https://script.google.com/macros/s/test/exec' });
+  assert.equal(docs.get('groupTransfers/c-synced-ok').status, 'cancelled');
+  assert.equal(rMarked.sheetSync, 'marked');
+  assert.equal(fetchCalls.length, 1);
+  assert.deepEqual(fetchCalls[0].body, { action: 'markTransferCancelledInSheet', requestId: 'c-synced-ok', batchId: 'b-ok', studentName: 'נועם' });
+
+  nextFetchImpl = async () => ({ ok: true, json: async () => ({ ok: true, skipped: true }) });
+  docs.set('groupTransfers/c-synced-skip', { id: 'c-synced-skip', status: 'pending', sheetSyncStatus: 'synced', batchId: 'b-sk', studentName: 'תמר', createdByUid: 'staff' });
+  const rSkipped = await cloud.cancelTransfer('c-synced-skip', { syncUrl: 'https://script.google.com/macros/s/test/exec' });
+  assert.equal(rSkipped.sheetSync, 'skipped');
+
+  nextFetchImpl = async () => ({ ok: false, status: 500, json: async () => ({}) });
+  docs.set('groupTransfers/c-synced-fail', { id: 'c-synced-fail', status: 'pending', sheetSyncStatus: 'synced', batchId: 'b-fl', studentName: 'יואב', createdByUid: 'staff' });
+  const rFailed = await cloud.cancelTransfer('c-synced-fail', { syncUrl: 'https://script.google.com/macros/s/test/exec' });
+  assert.equal(docs.get('groupTransfers/c-synced-fail').status, 'cancelled', 'Sheet failure must not revert Firestore cancel');
+  assert.equal(rFailed.sheetSync, 'failed');
+
+  cloud._extensionTelemetryUrl = '';
+  docs.set('groupTransfers/c-synced-nourl', { id: 'c-synced-nourl', status: 'pending', sheetSyncStatus: 'synced', batchId: 'b-nu', studentName: 'אורי', createdByUid: 'staff' });
+  const rNoUrl = await cloud.cancelTransfer('c-synced-nourl');
+  assert.equal(docs.get('groupTransfers/c-synced-nourl').status, 'cancelled');
+  assert.equal(rNoUrl.sheetSync, 'failed');
+  assert.equal(rNoUrl.reason, 'missing_sync_url');
+  delete context.fetch;
 
   console.log('PASS: transfer index/privacy, group numbers and persistence, add/remove/swap pairing, verification writes, routing');
 })().catch(error => { console.error(error); process.exitCode = 1; });

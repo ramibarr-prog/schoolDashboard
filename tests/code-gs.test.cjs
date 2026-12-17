@@ -712,6 +712,8 @@ function makeGridSpreadsheet(id) {
       frozenRows: 0,
       hiddenCols: [],
       condRules: [],
+      backgrounds: [],
+      fontLines: [],
       grid,
       getSheetId: () => sheet.gid,
       getName: () => sheet.name,
@@ -735,7 +737,8 @@ function makeGridSpreadsheet(id) {
         const range = {
           setNumberFormat() { return range; },
           setFontWeight() { return range; },
-          setBackground() { return range; },
+          setBackground(color) { sheet.backgrounds.push({ r, c, nr, nc, color }); return range; },
+          setFontLine(line) { sheet.fontLines.push({ r, c, nr, nc, line }); return range; },
           getValues() {
             const out = [];
             for (let i = 0; i < nr; i++) {
@@ -1188,6 +1191,87 @@ check('Real 10-column form headers (col E/F/G/J) and findNextTransferRow_ skippi
   // When L2 contains a secretary note -> must skip row 2 and return 3
   ws.getRange(2, 12, 1, 1).setValues([['הערת מזכירה בעמודה L']]);
   assert.strictEqual(w.context.findNextTransferRow_(ws), 3, 'Note in L2 must be protected and next row must be 3');
+});
+
+check('markTransferCancelledInSheet: single cancel, partial batch cancel, cleared A:H skip, col L protection, idempotency', () => {
+  const w = makeWorld();
+  const ss = makeGridSpreadsheet('work-sheet-cancel');
+  const workSheet = ss.makeGridSheet('בקשות לטיפול', [
+    w.context.TRANSFER_WORK_HEADERS,
+    ['17.12.2026 10:00', 'מורה א', 'הוספה', '501', 'דנה לוי', '', '', '', 'הערה קיימת', 'תוכנה של רמי', 'app:bSingle', 'הערה פרטית של אתי'],
+    ['17.12.2026 10:05', 'מורה ב', 'הוספה', '502', 'נועם כהן\nתמר לוי', '', '', '', '', 'תוכנה של רמי', 'app:bMulti', 'לא לגעת'],
+    ['', '', '', '', '', '', '', '', '', '', 'app:bCleared', '']
+  ]);
+  workSheet.deleteRow = () => { throw new Error('deleteRow must NEVER be called'); };
+  w.context.SpreadsheetApp.openById = id => { assert.strictEqual(id, 'work-sheet-cancel'); return ss; };
+  let flushCount = 0;
+  w.context.SpreadsheetApp.flush = () => { flushCount++; };
+  w.props().TRANSFER_WORK_SHEET_ID = 'work-sheet-cancel';
+  w.props().TRANSFER_WORK_TAB_GID = String(workSheet.gid);
+
+  const batchDocsByBatch = {
+    bSingle: [
+      { name: '.../groupTransfers/reqSingle', fields: { id: { stringValue: 'reqSingle' }, batchId: { stringValue: 'bSingle' }, status: { stringValue: 'cancelled' } } }
+    ],
+    bMulti: [
+      { name: '.../groupTransfers/reqMulti1', fields: { id: { stringValue: 'reqMulti1' }, batchId: { stringValue: 'bMulti' }, status: { stringValue: 'cancelled' } } },
+      { name: '.../groupTransfers/reqMulti2', fields: { id: { stringValue: 'reqMulti2' }, batchId: { stringValue: 'bMulti' }, status: { stringValue: 'pending' } } }
+    ]
+  };
+  w.setFirestoreFetch((url, opts) => {
+    if (url.includes(':runQuery')) {
+      const q = JSON.parse(opts.payload || '{}');
+      const bId = q?.structuredQuery?.where?.fieldFilter?.value?.stringValue || '';
+      const docs = batchDocsByBatch[bId] || [];
+      return { getResponseCode: () => 200, getContentText: () => JSON.stringify(docs.map(d => ({ document: d }))) };
+    }
+    return { getResponseCode: () => 200, getContentText: () => '{}' };
+  });
+
+  const post = payload => JSON.parse(w.context.doPost({ postData: { contents: JSON.stringify(payload) } }).text);
+
+  // 1. Single request cancel -> appends note without overwriting existing note, shades A:J + strikethrough, preserves col L
+  const resSingle = post({ action: 'markTransferCancelledInSheet', requestId: 'reqSingle', batchId: 'bSingle', studentName: 'דנה לוי' });
+  assert.strictEqual(resSingle.ok, true);
+  assert.strictEqual(resSingle.marked, true);
+  assert.strictEqual(resSingle.partial, false);
+  assert.strictEqual(workSheet.grid[1][8], 'הערה קיימת · בוטל בתוכנה — לא לבצע');
+  assert.strictEqual(workSheet.grid[1][11], 'הערה פרטית של אתי', 'Column L must remain untouched');
+  assert.ok(workSheet.backgrounds.some(b => b.r === 2 && b.c === 1 && b.nr === 1 && b.nc === 10 && b.color === '#f1f3f4'));
+  assert.ok(workSheet.fontLines.some(f => f.r === 2 && f.c === 1 && f.nr === 1 && f.nc === 10 && f.line === 'line-through'));
+  assert.ok(flushCount >= 1);
+
+  // 2. Idempotency on single cancel -> second call must NOT duplicate the note
+  const resSingleDup = post({ action: 'markTransferCancelledInSheet', requestId: 'reqSingle', batchId: 'bSingle', studentName: 'דנה לוי' });
+  assert.strictEqual(resSingleDup.ok, true);
+  assert.strictEqual(workSheet.grid[1][8], 'הערה קיימת · בוטל בתוכנה — לא לבצע');
+
+  // 3. Batch with another active student -> note mentions student, NO gray background or strikethrough on row 3
+  const bgBeforeMulti = workSheet.backgrounds.length;
+  const flBeforeMulti = workSheet.fontLines.length;
+  const resMulti = post({ action: 'markTransferCancelledInSheet', requestId: 'reqMulti1', batchId: 'bMulti', studentName: 'נועם כהן' });
+  assert.strictEqual(resMulti.ok, true);
+  assert.strictEqual(resMulti.marked, true);
+  assert.strictEqual(resMulti.partial, true);
+  assert.strictEqual(workSheet.grid[2][8], 'בוטל בתוכנה: נועם כהן — לא לבצע עבורו');
+  assert.strictEqual(workSheet.grid[2][11], 'לא לגעת', 'Column L must remain untouched');
+  assert.strictEqual(workSheet.backgrounds.length, bgBeforeMulti, 'Partial batch cancel must NOT shade the row');
+  assert.strictEqual(workSheet.fontLines.length, flBeforeMulti, 'Partial batch cancel must NOT strikethrough the row');
+
+  // 4. Idempotency on partial batch cancel
+  post({ action: 'markTransferCancelledInSheet', requestId: 'reqMulti1', batchId: 'bMulti', studentName: 'נועם כהן' });
+  assert.strictEqual(workSheet.grid[2][8], 'בוטל בתוכנה: נועם כהן — לא לבצע עבורו');
+
+  // 5. Cleared A:H row with stale K _syncKey -> skipped cleanly without writing or styling
+  const resCleared = post({ action: 'markTransferCancelledInSheet', requestId: 'reqCleared', batchId: 'bCleared', studentName: 'ישן' });
+  assert.strictEqual(resCleared.ok, true);
+  assert.strictEqual(resCleared.skipped, true);
+  assert.strictEqual(workSheet.grid[3][8], '', 'Cleared row must not receive a cancellation note');
+
+  // 6. Missing row -> skipped cleanly
+  const resMissing = post({ action: 'markTransferCancelledInSheet', requestId: 'reqMissing', batchId: 'bMissing', studentName: 'לא קיים' });
+  assert.strictEqual(resMissing.ok, true);
+  assert.strictEqual(resMissing.skipped, true);
 });
 
 console.log(passed.map((name, i) => `PASS ${i + 1}. ${name}`).join('\n'));

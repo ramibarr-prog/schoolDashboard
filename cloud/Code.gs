@@ -1267,6 +1267,135 @@ function syncTransferToSheet_(body, props, store) {
   }
 }
 
+function queryBatchTransferDocs_(batchId) {
+  var docs = [];
+  var target = String(batchId || '').trim();
+  if (!target) return docs;
+  var queryPayload = {
+    structuredQuery: {
+      from: [{ collectionId: 'groupTransfers' }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath: 'batchId' },
+          op: 'EQUAL',
+          value: { stringValue: target }
+        }
+      },
+      limit: 500
+    }
+  };
+  var res = firestoreFetchJson_(':runQuery', 'post', queryPayload);
+  if (!res || !res.ok || !Array.isArray(res.data)) return docs;
+  for (var i = 0; i < res.data.length; i++) {
+    var entry = res.data[i];
+    if (!entry || !entry.document) continue;
+    var parsed = parseTransferDoc_(entry.document);
+    if (parsed) docs.push(parsed);
+  }
+  return docs;
+}
+
+function appendTransferCancelNote_(existingNote, addition) {
+  var base = String(existingNote == null ? '' : existingNote).trim();
+  var add = String(addition || '').trim();
+  if (!add) return base;
+  if (base.indexOf(add) !== -1) return base;
+  return base ? (base + ' · ' + add) : add;
+}
+
+function isTransferSyncKeyMatch_(syncKey, requestId, batchId) {
+  var k = String(syncKey || '').trim();
+  if (!k) return false;
+  if (batchId && (k === 'app:' + batchId || k.indexOf('app:' + batchId + ':') === 0)) return true;
+  if (requestId && (k === 'app:' + requestId || k.indexOf('app:' + requestId + ':') === 0)) return true;
+  return false;
+}
+
+function isTransferRowDataEmpty_(row) {
+  for (var c = 0; c < 8; c++) {
+    if (String(row[c] == null ? '' : row[c]).trim() !== '') return false;
+  }
+  return true;
+}
+
+function markTransferCancelledInSheet_(body, props, store) {
+  var requestId = String((body && body.requestId) || '').trim();
+  var batchId = String((body && body.batchId) || '').trim();
+  var studentName = String((body && body.studentName) || '').trim();
+  if (!requestId && !batchId) return { ok: true, skipped: true };
+  var sheetId = String(props.getProperty('TRANSFER_WORK_SHEET_ID') || '').trim();
+  if (!sheetId) return { ok: false, error: 'transfer_sheet_not_configured' };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(TRANSFER_LOCK_TIMEOUT_MS);
+  try {
+    var freshProps = propsSnapshot_(store);
+    var ss = SpreadsheetApp.openById(sheetId);
+    var workSheet = getTransferWorkSheet_(ss, freshProps);
+    if (!workSheet) return { ok: false, error: 'transfer_work_tab_missing' };
+    var lastRow = typeof workSheet.getLastRow === 'function' ? workSheet.getLastRow() : 1;
+    if (lastRow <= 1) return { ok: true, skipped: true };
+    // Read columns A..K (11 cols) only — never touch column L (private secretary notes).
+    var rows = workSheet.getRange(2, 1, lastRow - 1, 11).getValues();
+    var matchedRows = [];
+    for (var i = 0; i < rows.length; i++) {
+      if (isTransferSyncKeyMatch_(rows[i][10], requestId, batchId)) {
+        matchedRows.push({ rowNum: i + 2, row: rows[i] });
+      }
+    }
+    var nonEmptyMatches = [];
+    for (var m = 0; m < matchedRows.length; m++) {
+      if (!isTransferRowDataEmpty_(matchedRows[m].row)) {
+        nonEmptyMatches.push(matchedRows[m]);
+      }
+    }
+    if (!nonEmptyMatches.length) return { ok: true, skipped: true };
+    if (nonEmptyMatches.length > 1 && studentName) {
+      var byStudent = [];
+      for (var s = 0; s < nonEmptyMatches.length; s++) {
+        var r = nonEmptyMatches[s].row;
+        if (String(r[4] || '').indexOf(studentName) !== -1 || String(r[7] || '').indexOf(studentName) !== -1) {
+          byStudent.push(nonEmptyMatches[s]);
+        }
+      }
+      if (byStudent.length) nonEmptyMatches = byStudent;
+    }
+
+    var hasOtherOpen = false;
+    if (batchId) {
+      var batchDocs = queryBatchTransferDocs_(batchId);
+      for (var d = 0; d < batchDocs.length; d++) {
+        var doc = batchDocs[d];
+        if (!doc || (requestId && doc.id === requestId)) continue;
+        if (doc.status === 'pending' || doc.status === 'partial') {
+          hasOtherOpen = true;
+          break;
+        }
+      }
+    }
+
+    var noteAddition = hasOtherOpen
+      ? ('בוטל בתוכנה: ' + (studentName || 'החניך') + ' — לא לבצע עבורו')
+      : 'בוטל בתוכנה — לא לבצע';
+
+    for (var u = 0; u < nonEmptyMatches.length; u++) {
+      var target = nonEmptyMatches[u];
+      var nextNote = appendTransferCancelNote_(target.row[8], noteAddition);
+      workSheet.getRange(target.rowNum, 9, 1, 1)
+        .setNumberFormat('@')
+        .setValues([[exportText_(nextNote, EXPORT_LIMITS.cell)]]);
+      if (!hasOtherOpen) {
+        var styleRange = workSheet.getRange(target.rowNum, 1, 1, 10);
+        if (typeof styleRange.setBackground === 'function') styleRange.setBackground('#f1f3f4');
+        if (typeof styleRange.setFontLine === 'function') styleRange.setFontLine('line-through');
+      }
+    }
+    if (typeof SpreadsheetApp.flush === 'function') SpreadsheetApp.flush();
+    return { ok: true, marked: true, partial: hasOtherOpen, rowsUpdated: nonEmptyMatches.length };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function onTransferFormSubmit(e) {
   var store = PropertiesService.getScriptProperties();
   var props = propsSnapshot_(store);
@@ -1521,6 +1650,9 @@ function doPost(e) {
     }
     if (body && body.action === 'syncTransferToSheet') {
       return json_(syncTransferToSheet_(body, props, store));
+    }
+    if (body && body.action === 'markTransferCancelledInSheet') {
+      return json_(markTransferCancelledInSheet_(body, props, store));
     }
     if (body && body.action === 'sendHomeroomAuditToSecretary') {
       var hrIdentity = body.firebaseIdToken

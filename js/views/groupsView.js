@@ -107,11 +107,28 @@
 
   function openAnomalyRequest(row, majors) {
     const studentSid = GroupTransfers.sid(row.tz);
-    if (row.kind === 'nomajor') return (majors || majorChoices(row)).some(group =>
-      GroupTransfers.findOpenRequestFor(studentSid, group.subject, group.groupId, 'add'));
+    if (row.kind === 'nomajor') {
+      for (const group of (majors || majorChoices(row))) {
+        const match = GroupTransfers.findOpenRequestFor(studentSid, group.subject, group.groupId, 'add');
+        if (match) return match;
+      }
+      return null;
+    }
     const ids = row.sourceGroupId ? [row.sourceGroupId] : row.groups.map(group => group.groupId);
-    return ids.length ? ids.some(id => GroupTransfers.findOpenRequestFor(studentSid, row.subject, id)) :
-      GroupTransfers.findOpenRequestFor(studentSid, row.subject);
+    if (ids.length) {
+      for (const id of ids) {
+        const match = GroupTransfers.findOpenRequestFor(studentSid, row.subject, id);
+        if (match) return match;
+      }
+      return null;
+    }
+    return GroupTransfers.findOpenRequestFor(studentSid, row.subject);
+  }
+
+  function openRequestBadgeText(req) {
+    if (req?.sheetSyncStatus === 'synced') return 'בגיליון לטיפול';
+    if (req?.sheetSyncStatus === 'pending') return 'בדרך לגיליון…';
+    return 'נשלח למזכירה';
   }
 
   function anomalyActions(row, st, majors) {
@@ -137,7 +154,8 @@
       includeGroupNum: true
     });
     let controls = '';
-    if (openAnomalyRequest(row, majors)) controls = '<span class="ga-sent" role="status">נשלח למזכירה</span>';
+    const openReq = openAnomalyRequest(row, majors);
+    if (openReq) controls = `<span class="ga-sent" role="status">${openRequestBadgeText(openReq)}</span>`;
     else if (row.kind === 'nomajor' && majors.length) {
       const selected = st.majorSelections.get(key) || new Set();
       const count = majors.filter(group => selected.has(group.groupId)).length;
@@ -431,7 +449,7 @@
       else await GroupTransfers.createFromAnomaly({ ...base, action: el.dataset.action, subject: row.subject,
         fromGroup: el.dataset.from || null, toGroup: to || null });
       if (row.kind === 'nomajor') { st.majorSelections.delete(key); st.majorOpen.delete(key); }
-      this.toast(alreadyQueued ? 'כבר קיימת בקשה פתוחה למגמה' : 'הבקשה נוספה לתור המזכירה');
+      this.toast(alreadyQueued ? 'כבר קיימת בקשה פתוחה למגמה' : 'נשמר בתור לגיליון המזכירה');
     } catch (error) {
       console.error('Create anomaly transfer', error);
       this.toast(`שליחת הבקשה נכשלה: ${error.message}`, 'error');
@@ -1135,7 +1153,13 @@
             <span class="sm-tile-sub">${E(x.sub)}</span></button>`;
         }
         const isOpen = ps.openTileKey === x.key;
-        const sent = x.anomalies.length > 0 && x.anomalies.every(row => openAnomalyRequest(row, majorsFor(row)));
+        const openReqs = x.anomalies.map(row => openAnomalyRequest(row, majorsFor(row)));
+        const sent = x.anomalies.length > 0 && openReqs.every(Boolean);
+        const sentLabel = sent
+          ? (openReqs.some(r => r.sheetSyncStatus === 'pending') ? 'בדרך לגיליון…'
+            : openReqs.every(r => r.sheetSyncStatus === 'synced') ? 'בגיליון לטיפול'
+            : 'נשלח למזכירה')
+          : '';
         const actionsHtml = isOpen ? `<div class="sm-tile-body">
           ${x.anomalies.map(row => anomalyActions(row, transfers, majorsFor(row))).join('')}
           ${!transfers.ready ? `<p class="sm-tile-note">${transfers.uid ? 'טוען בקשות מעבר מהענן...' : 'יש להתחבר כדי לשלוח בקשות מעבר'}</p>` : ''}
@@ -1146,7 +1170,7 @@
             <span class="sm-tile-top"><span class="sm-tile-name">${E(x.label)}</span><span class="sm-icon sm-icon-${x.status}" aria-hidden="true">${ICON[x.status]}</span></span>
             <span class="sm-tile-sub">${E(x.sub)}</span>
             ${x.meta ? `<span class="sm-tile-meta">${E(x.meta)}</span>` : ''}
-            ${sent && !isOpen ? '<span class="sm-tile-sent" role="status">נשלח למזכירה</span>' : ''}
+            ${sent && !isOpen ? `<span class="sm-tile-sent" role="status">${sentLabel}</span>` : ''}
           </button>${actionsHtml}</div>`;
       };
       const c = m.counts;

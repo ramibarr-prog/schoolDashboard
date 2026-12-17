@@ -1010,17 +1010,46 @@ const CloudSync = {
     this._triggerTransferSheetSync(batchId, requestIds, options?.syncUrl || '');
     return { batchId, requestIds };
   },
-  async cancelTransfer(id) {
+  async cancelTransfer(id, options = {}) {
     const user = this._firebase?.auth.currentUser;
     if (!user) throw new Error('אין חיבור לשירות המעברים');
     const ref = this._firebase.db.collection('groupTransfers').doc(id);
+    let cancelledDoc = null;
     await this._firebase.db.runTransaction(async transaction => {
       const doc = await transaction.get(ref);
       if (!doc.exists || !['pending', 'partial'].includes(doc.data().status))
         throw new Error('הבקשה כבר נסגרה');
       if (!this.configured() && doc.data().createdByUid !== user.uid) throw new Error('אין הרשאה לבטל בקשה זו');
+      cancelledDoc = doc.data();
       transaction.update(ref, { status: 'cancelled' });
     });
+    if (cancelledDoc?.sheetSyncStatus !== 'synced') {
+      return { cancelled: true, sheetSync: 'not_needed' };
+    }
+    const endpoint = String(options?.syncUrl || (typeof this.extensionTelemetryUrl === 'function' ? this.extensionTelemetryUrl() : '') || '').trim();
+    if (!/^https:\/\/script\.google\.com\//.test(endpoint) || typeof fetch !== 'function') {
+      return { cancelled: true, sheetSync: 'failed', reason: 'missing_sync_url' };
+    }
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'markTransferCancelledInSheet',
+          requestId: String(id || ''),
+          batchId: String(cancelledDoc.batchId || ''),
+          studentName: String(cancelledDoc.studentName || '')
+        }),
+        keepalive: true
+      });
+      if (!res.ok) return { cancelled: true, sheetSync: 'failed', reason: `http_${res.status}` };
+      const data = await res.json().catch(() => null);
+      if (!data || data.ok !== true) return { cancelled: true, sheetSync: 'failed', reason: data?.error || 'invalid_response' };
+      if (data.skipped) return { cancelled: true, sheetSync: 'skipped' };
+      return { cancelled: true, sheetSync: 'marked', partial: !!data.partial };
+    } catch (err) {
+      return { cancelled: true, sheetSync: 'failed', reason: err?.message || 'network_error' };
+    }
   },
   serverNow() { return Date.now() + this.skewMs; },
   currentUserDisplayName() {

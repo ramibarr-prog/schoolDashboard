@@ -395,9 +395,12 @@ const GroupTransfers = (() => {
     const from = group(fromGroup), to = group(toGroup);
     if ((action !== 'add') !== !!from || (action !== 'remove') !== !!to || (from && from.key === to?.key))
       throw new Error('יש לבחור קבוצות מתאימות לפעולה');
+    const reporterName = (typeof CloudSync !== 'undefined' && typeof CloudSync.currentUserDisplayName === 'function'
+      ? text(CloudSync.currentUserDisplayName()) : '') ||
+      text(user.displayName) || text(user.email) || 'בקרת שיבוצים';
     return normalize({ sid: studentSid, name: text(studentName), homeroomLabel: text(homeroomLabel),
       groupKeys: from ? [from.key] : [] }, from ? [from.key] : [], to ? [to.key] : [],
-    [from, to].filter(Boolean), text(user.displayName) || text(user.email) || 'בקרת שיבוצים', user.uid)[0];
+    [from, to].filter(Boolean), reporterName, user.uid)[0];
   }
   const prepareBatch = Symbol('prepare anomaly batch');
   const groupKey = value => text(typeof value === 'string' ? value : value?.key || value?.groupId || value?.id);
@@ -427,7 +430,8 @@ const GroupTransfers = (() => {
         (!request.fromGroupKey && findOpenRequestFor(studentSid, subject));
       if (existing) return existing;
       await CloudSync.submitTransfers([request]);
-      if (!findOpenRequestFor(studentSid, subject, request.fromGroupKey || request.toGroupKey)) openRequests.push(request);
+      if (!findOpenRequestFor(studentSid, subject, request.fromGroupKey || request.toGroupKey))
+        openRequests.push({ ...request, sheetSyncStatus: 'pending' });
       return request;
     })().finally(() => sending.delete(lock));
     sending.set(lock, { kind: 'single', signature, work });
@@ -466,7 +470,8 @@ const GroupTransfers = (() => {
       if (existing) return false;
       await CloudSync.submitTransfers(requests);
       requests.forEach(request => {
-        if (!findOpenRequestFor(studentSid, subject, request.toGroupKey, 'add')) openRequests.push(request);
+        if (!findOpenRequestFor(studentSid, subject, request.toGroupKey, 'add'))
+          openRequests.push({ ...request, sheetSyncStatus: 'pending' });
       });
       return true;
     })().finally(() => sending.delete(lock));

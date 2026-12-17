@@ -657,11 +657,45 @@ const TransferView = (() => {
     render();
   }
 
+  async function handleCancelRequest(cancelBtn) {
+    const id = cancelBtn.dataset.cancel;
+    if (!id) return;
+    const req = state.requests.find(r => r.id === id);
+    const isSynced = req?.sheetSyncStatus === 'synced';
+    const prompt = isSynced
+      ? 'לבטל את בקשת המעבר? הבקשה כבר הועברה לטאב "בקשות לטיפול" בגיליון — הביטול יוסיף לה הערת ביטול בגיליון (בלי למחוק את השורה).'
+      : 'לבטל את בקשת המעבר? אם הבקשה טרם הועברה לגיליון, הביטול ימנע את שליחתה.';
+    if (!window.confirm(prompt)) return;
+    cancelBtn.disabled = true;
+    state.error = ''; state.message = '';
+    try {
+      const result = await CloudSync.cancelTransfer(id, { syncUrl: state.index?.syncUrl || '' });
+      const notify = (msg, kind) => {
+        if (typeof App !== 'undefined' && typeof App.toast === 'function') App.toast(msg, kind);
+        else { state.message = msg; renderTracking(); }
+      };
+      if (result?.sheetSync === 'marked') {
+        notify('הבקשה בוטלה וסומנה גם בגיליון של אתי');
+      } else if (result?.sheetSync === 'skipped') {
+        notify('הבקשה בוטלה (השורה לא נמצאה או שכבר נוקתה בגיליון)');
+      } else if (result?.sheetSync === 'failed') {
+        const warnMsg = 'הבקשה בוטלה בתוכנה, אך לא הצלחנו לסמן את השורה בגיליון. יש למחוק או לסמן אותה ידנית בטאב "בקשות לטיפול" או לעדכן את אתי.';
+        state.error = warnMsg;
+        renderTracking();
+        if (typeof App !== 'undefined' && typeof App.toast === 'function') App.toast(warnMsg, 'warn');
+      }
+    } catch (err) {
+      fail(err);
+    } finally {
+      if (cancelBtn.isConnected) cancelBtn.disabled = false;
+    }
+  }
+
   function bind() {
     root.addEventListener('click', event => {
       const cancel = event.target.closest('[data-cancel]');
       if (cancel) {
-        if (window.confirm('לבטל את בקשת המעבר?')) CloudSync.cancelTransfer(cancel.dataset.cancel).catch(fail);
+        if (!cancel.disabled) handleCancelRequest(cancel);
         return;
       }
       if (state.busy || state.transitioning) return;
