@@ -10,6 +10,7 @@ const read = rel => fs.readFileSync(path.join(root, rel), 'utf8');
 const storageMap = new Map();
 const context = {
   console,
+  crypto: require('crypto'),
   window: {},
   document: {
     getElementById: () => null,
@@ -27,17 +28,16 @@ const context = {
 };
 context.window = context;
 context.globalThis = context;
+let cloudDirtyCount = 0;
+context.CloudSync = {
+  identity: () => ({ email: 'tester@school.il' }),
+  markDirty: opts => { if (opts && opts.tracking) cloudDirtyCount++; },
+  serverNow: () => Date.now()
+};
 context.SadinView = {
   trackingRows: list => list.map(t => ({ t, subjects: new Map(), overall: null, failing: 0 })),
   overallCell: () => ({ html: '—', title: '' }),
   subjectCell: () => '—'
-};
-context.Tracking = {
-  data: {},
-  error: '',
-  idKey: v => String(v ?? '').replace(/\D/g, '').replace(/^0+(?=\d)/, ''),
-  get: () => ({ status: null, statusUpdatedAt: null, statusUpdatedBy: '', notes: [] }),
-  notes: () => []
 };
 // Guard: BagrutEngine.evaluate / BagrutPolicies must NEVER be called by tracking Bagrut mode.
 context.BagrutEngine = {
@@ -50,13 +50,15 @@ context.BagrutPolicies = {
 
 vm.createContext(context);
 vm.runInContext(read('js/config.js'), context);
+vm.runInContext(read('js/syncMerge.js'), context);
+vm.runInContext(read('js/tracking.js'), context);
 vm.runInContext(read('js/parser.js'), context);
 vm.runInContext(read('js/bagrutFacts.js'), context);
 vm.runInContext(read('js/groupAnalyzer.js'), context);
 vm.runInContext(read('js/views/trackingView.js'), context);
-vm.runInContext('Object.assign(window, { Util, Config, Parser, BagrutFacts, Store, GroupAnalyzer });', context);
+vm.runInContext('Object.assign(window, { Util, Config, SyncMerge, Tracking, Parser, BagrutFacts, Store, GroupAnalyzer });', context);
 
-const { Config, Store, BagrutFacts, TrackingView } = context;
+const { Config, SyncMerge, Tracking, Store, BagrutFacts, TrackingView } = context;
 Config.load();
 
 // Build synthetic 12th-grade cohort (6 students)
@@ -249,5 +251,157 @@ storageMap.set('sd.tracking.columns.v1', JSON.stringify(['subj:היסטוריה'
 const fakeApp = { state: { tracking: { columnOrder: [] } }, toast: () => { throw new Error('loadColumnOrder should accept valid current columns'); } };
 TrackingView.loadColumnOrder(fakeApp);
 assert.deepStrictEqual(Array.from(fakeApp.state.tracking.columnOrder), ['subj:היסטוריה', 'avg']);
+
+// === Stage B tests ===
+
+// 10. No "כל השכבות" option in tracking grade selector + auto-normalization of state 'all'
+const allGradeApp = {
+  state: {
+    filters: { grade: 'all', cls: 'all', track: 'all', q: '' },
+    tracking: { status: 'all', tag: '', query: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'bagrut', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: [], columnOrder: [], focusSubject: '' }
+  },
+  toast: () => {}
+};
+const allGradeModel = TrackingView.model(allGradeApp);
+assert.strictEqual(allGradeModel.grade, 'יב', 'grade "all" must normalize to first grade with data (יב)');
+assert.strictEqual(allGradeApp.state.filters.grade, 'יב', 'filters.grade must be normalized in place');
+TrackingView.render(allGradeApp);
+const gradeSelectMatch = renderedHost.innerHTML.match(/<select data-tracking-field="grade"[^>]*>([\s\S]*?)<\/select>/);
+assert.ok(gradeSelectMatch, 'Grade select must be rendered');
+assert.ok(!gradeSelectMatch[1].includes('value="all"'), 'Grade select must NOT include value="all"');
+assert.ok(!gradeSelectMatch[1].includes('כל השכבות'), 'Grade select must NOT include "כל השכבות"');
+assert.strictEqual(TrackingView.resolveGrade('all', [{ gradeKey: 'יא' }]), 'יא', 'resolveGrade must fall back to first populated grade (יא)');
+
+// 11. Tracking.normalize / SyncMerge.normalizeTracking / SyncMerge.mergeRecord (LWW for tags & ignoredCodes)
+const legacyPayload = {
+  '000000001': { status: 'red', statusUpdatedAt: '2026-05-01T10:00:00.000Z', statusUpdatedBy: 'a@b.il', notes: [] }
+};
+const normLegacy = SyncMerge.normalizeTracking(legacyPayload);
+assert.deepStrictEqual(Object.keys(normLegacy['1']).sort(), ['notes', 'status', 'statusUpdatedAt', 'statusUpdatedBy'], 'Legacy record stays clean and backward compatible');
+
+const rawExtended = {
+  '000000002': {
+    status: null, statusUpdatedAt: null, statusUpdatedBy: '', notes: [],
+    tags: ['  חנ"מ  ', '', 'חנ"מ', 'תגית ארוכה מאוד מאוד מאוד מאוד מאוד מאוד'],
+    tagsUpdatedAt: '2026-05-02T10:00:00.000Z',
+    ignoredCodes: ['0022261', '22261', '08281'],
+    ignoredCodesUpdatedAt: '2026-05-02T11:00:00.000Z'
+  }
+};
+const normExt = Tracking.normalize(rawExtended);
+assert.deepStrictEqual(Array.from(normExt['2'].tags), ['חנ"מ', 'תגית ארוכה מאוד מאוד מאוד מאוד'], 'tags trimmed, deduped, non-empty, <=30 chars');
+assert.deepStrictEqual(Array.from(normExt['2'].ignoredCodes), ['22261', '8281'], 'ignoredCodes stripped of leading zeros, deduped, sorted');
+
+// LWW merge: local has newer tags & older status; remote has newer status, older tags, newer ignoredCodes, plus a note
+const localRec = {
+  status: 'orange', statusUpdatedAt: '2026-05-01T08:00:00.000Z', statusUpdatedBy: 'local@il',
+  notes: [{ id: 'n1', text: 'הערה מקומית', author: 'local@il', createdAt: '2026-05-01T09:00:00.000Z' }],
+  tags: ['עולה חדש'], tagsUpdatedAt: '2026-05-03T12:00:00.000Z',
+  ignoredCodes: ['11281'], ignoredCodesUpdatedAt: '2026-05-01T08:00:00.000Z'
+};
+const remoteRec = {
+  status: 'green', statusUpdatedAt: '2026-05-02T08:00:00.000Z', statusUpdatedBy: 'remote@il',
+  notes: [{ id: 'n2', text: 'הערה מהענן', author: 'remote@il', createdAt: '2026-05-02T09:00:00.000Z' }],
+  tags: ['ישן'], tagsUpdatedAt: '2026-05-01T12:00:00.000Z',
+  ignoredCodes: ['22261'], ignoredCodesUpdatedAt: '2026-05-04T08:00:00.000Z'
+};
+const mergedRec = SyncMerge.mergeRecord(localRec, remoteRec);
+assert.strictEqual(mergedRec.status, 'green', 'Newer status wins');
+assert.strictEqual(mergedRec.notes.length, 2, 'Notes union preserved');
+assert.deepStrictEqual(Array.from(mergedRec.tags), ['עולה חדש'], 'Newer tags wins without clobbering status/notes');
+assert.deepStrictEqual(Array.from(mergedRec.ignoredCodes), ['22261'], 'Newer ignoredCodes wins independently');
+
+// Record with ONLY a tag or ONLY ignoredCodes is saved and triggers CloudSync.markDirty
+Tracking.data = {};
+const dirtyBefore = cloudDirtyCount;
+Tracking.addTag('000000005', 'עולה חדש');
+assert.ok(cloudDirtyCount > dirtyBefore, 'addTag must trigger CloudSync.markDirty({ tracking: true })');
+assert.deepStrictEqual(Array.from(Tracking.tags('000000005')), ['עולה חדש']);
+assert.ok(Tracking.data['5'] && Tracking.data['5'].tagsUpdatedAt, 'Tag-only record must be stored in Tracking.data');
+
+// 12. Auto-detection of חנ"מ & 12 שנות לימוד + manual tags without duplication + tag filter
+Config.data.specialEdClasses = { 'יב2': true };
+Config.data.traineeExceptions = {
+  '000000004': { isException: true, overrideStatus: 'twelve', reason: 'מסלול אישי', trackOverride: '', note: '' }
+};
+// Add a special-ed class student and rebuild roster
+const traineesWithSpec = [
+  ...trainees,
+  { tz: '000000007', firstName: 'יואב', lastName: 'ז', grade: 'יב', homeroom: 'יב2', className: 'יב חנמ', track: 'רגילה' }
+];
+Store.raw = { roster: traineesWithSpec, groups, grades: [], bagrut };
+Store.rebuild();
+const updatedList = Store.sortedTrainees();
+const s4 = updatedList.find(t => t.tz === '000000004');
+const s7 = updatedList.find(t => t.tz === '000000007');
+const s6 = updatedList.find(t => t.tz === '000000006');
+assert.deepStrictEqual(Array.from(Config.autoTagsForTrainee(s7)), ['חנ"מ'], 'Special-ed homeroom student auto-detected as חנ"מ');
+assert.deepStrictEqual(Array.from(Config.autoTagsForTrainee(s4)), ['12 שנות לימוד'], 'Exception overrideStatus=twelve auto-detected as 12 שנות לימוד');
+// Even if manual חנ"מ is added on auto-detected student 7, it must NOT duplicate
+Tracking.addTag('000000007', 'חנ"מ');
+const s7Tags = TrackingView.traineeTags(s7);
+assert.deepStrictEqual(Array.from(s7Tags.auto), ['חנ"מ']);
+assert.deepStrictEqual(Array.from(s7Tags.manual), [], 'Auto-detected חנ"מ must not duplicate in manual list');
+assert.deepStrictEqual(Array.from(s7Tags.all), ['חנ"מ']);
+// Manual חנ"מ on integrated student 6 in regular class
+Tracking.addTag('000000006', 'חנ"מ');
+const gradeSummary = Tracking.tagsForGrade(updatedList, t => Config.autoTagsForTrainee(t));
+const specEntry = gradeSummary.find(x => x.tag === 'חנ"מ');
+assert.strictEqual(specEntry.count, 2, 'חנ"מ count must include auto (s7, counted once) + manual (s6) = 2');
+// Filter by tag חנ"מ must catch BOTH s6 (manual) and s7 (auto)
+const tagFilterApp = {
+  state: {
+    filters: { grade: 'יב', cls: 'all', track: 'all', q: '' },
+    tracking: { status: 'all', tag: 'חנ"מ', query: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: [], columnOrder: [], focusSubject: '' }
+  },
+  toast: () => {}
+};
+const tagFilteredModel = TrackingView.model(tagFilterApp);
+assert.deepStrictEqual(Array.from(tagFilteredModel.students.map(t => t.tz)).sort(), ['000000006', '000000007'], 'Tag filter must return both manual and auto-detected students');
+// Render check: no hardcoded default tags like אתגר / מב"ר in tag editor quick picks
+TrackingView.render(tagFilterApp);
+assert.ok(!renderedHost.innerHTML.includes('data-tracking-tag-add="אתגר"'), 'Must not hardcode default tag אתגר');
+assert.ok(!renderedHost.innerHTML.includes('data-tracking-tag-add="מב&quot;ר"'), 'Must not hardcode default tag מב"ר');
+assert.ok(renderedHost.innerHTML.includes('data-tracking-tag-add="12 שנות לימוד"'), 'Quick-pick for 12 שנות לימוד must be available');
+assert.ok(renderedHost.innerHTML.includes('data-tracking-tag-add="עולה חדש"'), 'Existing grade free tag must appear as quick-pick');
+assert.ok(renderedHost.innerHTML.includes('זוהה אוטומטית מהכיתה / מסלול'), 'Auto tag must include explanatory tooltip');
+// removeTag works
+Tracking.removeTag('000000006', 'חנ"מ');
+assert.deepStrictEqual(Array.from(Tracking.tags('000000006')), []);
+
+// 13. Ignored questionnaire codes in Bagrut mode: dimmed, not red/fail, excluded from column active count
+const bagrutBeforeIgnore = TrackingView.buildBagrutModel(updatedList, 'יב', { bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: [] });
+const histColBefore = bagrutBeforeIgnore.mainCols.find(c => c.code === '22261');
+assert.strictEqual(histColBefore.count, 5, 'History 22261 active count before ignore = 5');
+
+// Mark student 3's failing History 22261 (score 43) and student 1's extra Literature 8281 as ignored
+Tracking.toggleIgnoredCode('000000003', '022261');
+Tracking.toggleIgnoredCode('000000001', '8281');
+assert.strictEqual(Tracking.isCodeIgnored('000000003', '22261'), true);
+const bagrutAfterIgnore = TrackingView.buildBagrutModel(updatedList, 'יב', { bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: ['22261'] });
+const histColAfter = bagrutAfterIgnore.mainCols.find(c => c.code === '22261');
+assert.strictEqual(histColAfter.count, 4, 'History 22261 active count after ignore must drop from 5 to 4');
+
+const bagrutRenderApp = {
+  state: {
+    filters: { grade: 'יב', cls: 'all', track: 'all', q: '' },
+    tracking: { status: 'all', tag: '', query: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'bagrut', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: [], columnOrder: [], focusSubject: '' }
+  },
+  toast: () => {}
+};
+TrackingView.render(bagrutRenderApp);
+assert.ok(renderedHost.innerHTML.includes('4/7'), 'Header active count must reflect 4/7 after ignoring 1 of 5');
+assert.ok(renderedHost.innerHTML.includes('סומן כלא רלוונטי למסלול · לחץ להחזרה'), 'Ignored cell must display exact restore tooltip');
+assert.ok(renderedHost.innerHTML.includes('tracking-bagrut-chip-ignored'), 'Ignored נוספים chip must be marked ignored');
+// Student 3's failing 43 cell must be ignored and NOT colored red (.tracking-bagrut-fail)
+const s3CellMatch = renderedHost.innerHTML.match(/<td class="([^"]*)" data-tracking-bagrut-cell="22261"[^>]*><button[^>]*data-tz="000000003"/);
+assert.ok(s3CellMatch, 'Student 3 History 22261 cell must be rendered');
+assert.ok(s3CellMatch[1].includes('tracking-bagrut-ignored'), 'Ignored failing cell must have tracking-bagrut-ignored');
+assert.ok(!s3CellMatch[1].includes('tracking-bagrut-fail'), 'Ignored failing cell must NOT have tracking-bagrut-fail');
+
+// Toggle back to restore
+Tracking.toggleIgnoredCode('000000003', '22261');
+const bagrutRestored = TrackingView.buildBagrutModel(updatedList, 'יב', { bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: [] });
+assert.strictEqual(bagrutRestored.mainCols.find(c => c.code === '22261').count, 5, 'Restoring ignored code must restore active count to 5');
 
 console.log('tracking-bagrut.test.cjs: all assertions passed');

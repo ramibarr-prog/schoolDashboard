@@ -1453,6 +1453,22 @@ const Config = {
     const rosterOverride = this.getRosterOverrides()[tz];
     return this.getException(tz).trackOverride || (rosterOverride && rosterOverride.track) || this.defaultTrack(rosterTrack, classKey);
   },
+  /** תגיות מערכת אוטומטיות (קריאה בלבד) לפי זיהוי קיים של חנ"מ ו-12 שנות לימוד */
+  autoTagsForTrainee(t) {
+    if (!t) return [];
+    const tags = [];
+    const track = this.trackFor(t.tz, t.track, t.classKey);
+    if (track === this.SPECIAL_ED) tags.push(this.SPECIAL_ED);
+    const ex = this.getException(t.tz);
+    if (ex.isException) {
+      const rawOverride = ex.overrideStatus || '';
+      const ovEntry = this.OVERRIDE_STATUSES.find(s => s.value === rawOverride || s.short === rawOverride || s.label === rawOverride);
+      if ((ovEntry && (ovEntry.value === 'twelve' || ovEntry.tier === 5)) || rawOverride === 'twelve') {
+        tags.push('12 שנות לימוד');
+      }
+    }
+    return tags;
+  },
 
   /* ---------- חריגים לפי ת.ז ---------- */
   emptyException() { return { isException: false, overrideStatus: '', reason: '', trackOverride: '', note: '' }; },

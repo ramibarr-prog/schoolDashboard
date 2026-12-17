@@ -17,7 +17,33 @@ const SyncMerge = (() => {
     if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) throw new Error('תאריך מעקב לא תקין');
     return new Date(value).toISOString();
   };
-  const empty = () => ({ status: null, statusUpdatedAt: null, statusUpdatedBy: '', notes: [] });
+  const empty = () => ({ status: null, statusUpdatedAt: null, statusUpdatedBy: '', notes: [], tags: [], tagsUpdatedAt: null, ignoredCodes: [], ignoredCodesUpdatedAt: null });
+  const normCode = value => {
+    const code = String(value ?? '').trim();
+    return /^\d+$/.test(code) ? code.replace(/^0+(?=\d)/, '') : code;
+  };
+  const normTags = value => {
+    if (value === undefined) return [];
+    if (!Array.isArray(value)) throw new Error('תגיות מעקב אינן תקינות');
+    const out = [], seen = new Set();
+    for (const item of value) {
+      if (typeof item !== 'string') throw new Error('תגיות מעקב אינן תקינות');
+      const cleaned = item.trim().slice(0, 30);
+      if (cleaned && !seen.has(cleaned)) { seen.add(cleaned); out.push(cleaned); }
+    }
+    return out;
+  };
+  const normIgnoredCodes = value => {
+    if (value === undefined) return [];
+    if (!Array.isArray(value)) throw new Error('שאלונים לא רלוונטיים אינם תקינים');
+    const out = [], seen = new Set();
+    for (const item of value) {
+      if (typeof item !== 'string' && typeof item !== 'number') throw new Error('שאלונים לא רלוונטיים אינם תקינים');
+      const code = normCode(item);
+      if (code && !seen.has(code)) { seen.add(code); out.push(code); }
+    }
+    return out.sort(compare);
+  };
   const note = value => {
     if (!object(value) || typeof value.id !== 'string' || !value.id) throw new Error('הערת מעקב אינה תקינה');
     if (value.deletedAt) return { id: value.id, deletedAt: stamp(value.deletedAt) };
@@ -38,7 +64,24 @@ const SyncMerge = (() => {
         notes.set(item.id, { id: item.id, deletedAt: [previous.deletedAt, item.deletedAt].filter(Boolean).sort().pop() });
       } else notes.set(item.id, winner(previous, item));
     }
-    return { ...status, notes: [...notes.values()].sort((x, y) => compare(x.createdAt || '', y.createdAt || '') || compare(x.id, y.id)) };
+    const tagsA = { tags: Array.isArray(a.tags) ? a.tags : [], tagsUpdatedAt: a.tagsUpdatedAt || null };
+    const tagsB = { tags: Array.isArray(b.tags) ? b.tags : [], tagsUpdatedAt: b.tagsUpdatedAt || null };
+    const tagsWin = (tagsA.tagsUpdatedAt || '') === (tagsB.tagsUpdatedAt || '') ? winner(tagsA, tagsB) :
+      (tagsA.tagsUpdatedAt || '') > (tagsB.tagsUpdatedAt || '') ? tagsA : tagsB;
+    const ignA = { ignoredCodes: Array.isArray(a.ignoredCodes) ? a.ignoredCodes : [], ignoredCodesUpdatedAt: a.ignoredCodesUpdatedAt || null };
+    const ignB = { ignoredCodes: Array.isArray(b.ignoredCodes) ? b.ignoredCodes : [], ignoredCodesUpdatedAt: b.ignoredCodesUpdatedAt || null };
+    const ignWin = (ignA.ignoredCodesUpdatedAt || '') === (ignB.ignoredCodesUpdatedAt || '') ? winner(ignA, ignB) :
+      (ignA.ignoredCodesUpdatedAt || '') > (ignB.ignoredCodesUpdatedAt || '') ? ignA : ignB;
+    const out = { ...status, notes: [...notes.values()].sort((x, y) => compare(x.createdAt || '', y.createdAt || '') || compare(x.id, y.id)) };
+    if (tagsWin.tags.length || tagsWin.tagsUpdatedAt) {
+      out.tags = tagsWin.tags;
+      out.tagsUpdatedAt = tagsWin.tagsUpdatedAt;
+    }
+    if (ignWin.ignoredCodes.length || ignWin.ignoredCodesUpdatedAt) {
+      out.ignoredCodes = ignWin.ignoredCodes;
+      out.ignoredCodesUpdatedAt = ignWin.ignoredCodesUpdatedAt;
+    }
+    return out;
   };
   function normalizeTracking(value) {
     if (!object(value)) throw new Error('מבנה נתוני המעקב אינו תקין');
@@ -49,7 +92,12 @@ const SyncMerge = (() => {
           !Array.isArray(record.notes) || typeof record.statusUpdatedBy !== 'string') throw new Error('רשומת מעקב אינה תקינה');
       const statusUpdatedAt = record.statusUpdatedAt === null ? null : stamp(record.statusUpdatedAt);
       if (!statusUpdatedAt && (record.status !== null || record.statusUpdatedBy)) throw new Error('חסרים פרטי עדכון הרמזור');
-      const next = { status: record.status, statusUpdatedAt, statusUpdatedBy: record.statusUpdatedBy, notes: record.notes.map(note) };
+      const tags = normTags(record.tags);
+      const tagsUpdatedAt = record.tagsUpdatedAt === undefined || record.tagsUpdatedAt === null ? null : stamp(record.tagsUpdatedAt);
+      const ignoredCodes = normIgnoredCodes(record.ignoredCodes);
+      const ignoredCodesUpdatedAt = record.ignoredCodesUpdatedAt === undefined || record.ignoredCodesUpdatedAt === null ? null : stamp(record.ignoredCodesUpdatedAt);
+      const next = { status: record.status, statusUpdatedAt, statusUpdatedBy: record.statusUpdatedBy, notes: record.notes.map(note),
+        tags, tagsUpdatedAt, ignoredCodes, ignoredCodesUpdatedAt };
       records.set(id, mergeRecord(records.get(id) || empty(), next));
     }
     return Object.fromEntries([...records].sort(([a], [b]) => compare(a, b)));
@@ -135,5 +183,5 @@ const SyncMerge = (() => {
     }
     return { merged, X };
   }
-  return { canon, changedUnits, mergeMain, normalizeTracking, mergeTracking, normalizeWork, normalizeTrackingDoc, mergeTrackingDoc };
+  return { canon, changedUnits, mergeMain, normalizeTracking, mergeTracking, mergeRecord, normalizeWork, normalizeTrackingDoc, mergeTrackingDoc };
 })();

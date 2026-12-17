@@ -51,7 +51,7 @@ const App = {
     anomalySubject: 'all',
     accommodations: { query: '', selectedTz: '', active: -1, open: false },
     accomReport: { mode: 'search', subject: '', scope: 'all', hideEmpty: true },
-    tracking: { status: 'all', query: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: [], columnOrder: [], focusSubject: '', origin: null, weaknessState: null },
+    tracking: { status: 'all', tag: '', query: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: [], columnOrder: [], focusSubject: '', origin: null, weaknessState: null },
     /* חריגות כפילות במקצועות שגרתיים (חינוך / מגדר / מפגש בוקר) מוסתרות כברירת מחדל */
     showRoutineDuplicates: false,
     /* מיון סדין הציונים השוטפים: class_name = כיתה ואז שם (ברירת מחדל) */
@@ -773,7 +773,7 @@ const App = {
         groupId: this.state.sadin.groupId || '', columnFilters: JSON.parse(JSON.stringify(this.state.sadin.columnFilters || {})),
         averageFilter: this.state.sadin.averageFilter || 'all',
         ...(current === 'tracking' ? { tracking: {
-          query: this.state.tracking.query, status: this.state.tracking.status, sort: this.state.tracking.sort,
+          query: this.state.tracking.query, status: this.state.tracking.status, tag: this.state.tracking.tag || '', sort: this.state.tracking.sort,
           sortDir: this.state.tracking.sortDir, sheet: this.state.tracking.sheet,
           sheetMode: this.state.tracking.sheetMode || (this.state.tracking.sheet ? 'current' : 'none'),
           bagrutLens: this.state.tracking.bagrutLens || 'core',
@@ -790,7 +790,16 @@ const App = {
     if (this.screenKey() === key && !discardCurrent) return;
     if (!discardCurrent) this.rememberScreenFilters();
     const saved = this._screenFilters && this._screenFilters[key];
-    this.state.filters = saved ? { ...saved.filters, q: '' } : { grade: key === 'bagrut' ? 'יב' : 'all', cls: 'all', track: 'all', q: '' };
+    const defaultTrackingGrade = typeof TrackingView !== 'undefined' && typeof TrackingView.resolveGrade === 'function'
+      ? TrackingView.resolveGrade('all') : 'יב';
+    this.state.filters = saved ? { ...saved.filters, q: '' } : { grade: key === 'bagrut' ? 'יב' : key === 'tracking' ? defaultTrackingGrade : 'all', cls: 'all', track: 'all', q: '' };
+    if (key === 'tracking' && typeof TrackingView !== 'undefined' && typeof TrackingView.resolveGrade === 'function') {
+      const normalizedGrade = TrackingView.resolveGrade(this.state.filters.grade);
+      if (this.state.filters.grade !== normalizedGrade) {
+        this.state.filters.grade = normalizedGrade;
+        this.state.filters.cls = 'all';
+      }
+    }
     this.state.selectedSearchTz = null;
     if (key === 'sheet' || key === 'weakness') {
       Object.assign(this.state.sadin, { subject: saved ? saved.subject : 'all', teacher: saved ? saved.teacher : 'all', strip: saved ? saved.strip : 'all',
@@ -798,7 +807,7 @@ const App = {
     }
     if (key === 'tracking') {
       Object.assign(this.state.tracking, saved && saved.tracking ? saved.tracking :
-        { query: '', status: 'all', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: [], columnOrder: [...(this._trackingSavedColumns || [])], focusSubject: '' });
+        { query: '', status: 'all', tag: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: [], columnOrder: [...(this._trackingSavedColumns || [])], focusSubject: '' });
     }
     this.state.bagrutScope = this.scopeOfGrade(this.state.filters.grade);
     this.state.bagrutScopeSet = true;

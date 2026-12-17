@@ -3,8 +3,34 @@
   const KEY = 'sd.tracking.v1';
   const idKey = value => String(value ?? '').replace(/\D/g, '').replace(/^0+(?=\d)/, '');
   const colors = ['green', 'orange', 'red'];
-  const empty = () => ({ status: null, statusUpdatedAt: null, statusUpdatedBy: '', notes: [] });
+  const empty = () => ({ status: null, statusUpdatedAt: null, statusUpdatedBy: '', notes: [], tags: [], tagsUpdatedAt: null, ignoredCodes: [], ignoredCodesUpdatedAt: null });
   const object = value => value && typeof value === 'object' && !Array.isArray(value);
+  const normCode = value => {
+    const code = String(value ?? '').trim();
+    return /^\d+$/.test(code) ? code.replace(/^0+(?=\d)/, '') : code;
+  };
+  const normTags = value => {
+    if (value === undefined) return [];
+    if (!Array.isArray(value)) throw new Error('תגיות מעקב אינן תקינות');
+    const out = [], seen = new Set();
+    for (const item of value) {
+      if (typeof item !== 'string') throw new Error('תגיות מעקב אינן תקינות');
+      const cleaned = item.trim().slice(0, 30);
+      if (cleaned && !seen.has(cleaned)) { seen.add(cleaned); out.push(cleaned); }
+    }
+    return out;
+  };
+  const normIgnoredCodes = value => {
+    if (value === undefined) return [];
+    if (!Array.isArray(value)) throw new Error('שאלונים לא רלוונטיים אינם תקינים');
+    const out = [], seen = new Set();
+    for (const item of value) {
+      if (typeof item !== 'string' && typeof item !== 'number') throw new Error('שאלונים לא רלוונטיים אינם תקינים');
+      const code = normCode(item);
+      if (code && !seen.has(code)) { seen.add(code); out.push(code); }
+    }
+    return out.sort(order);
+  };
   const time = value => {
     if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) throw new Error('תאריך מעקב לא תקין');
     return new Date(value).toISOString();
@@ -27,8 +53,25 @@
         notes.set(note.id, deletedAt ? { id: note.id, deletedAt } : winner(previous, note));
       }
     });
-    return { status: status.status, statusUpdatedAt: status.statusUpdatedAt, statusUpdatedBy: status.statusUpdatedBy,
+    const tagsA = { tags: Array.isArray(a.tags) ? a.tags : [], tagsUpdatedAt: a.tagsUpdatedAt || null };
+    const tagsB = { tags: Array.isArray(b.tags) ? b.tags : [], tagsUpdatedAt: b.tagsUpdatedAt || null };
+    const tagsWin = (tagsA.tagsUpdatedAt || '') === (tagsB.tagsUpdatedAt || '') ? winner(tagsA, tagsB) :
+      (tagsA.tagsUpdatedAt || '') > (tagsB.tagsUpdatedAt || '') ? tagsA : tagsB;
+    const ignA = { ignoredCodes: Array.isArray(a.ignoredCodes) ? a.ignoredCodes : [], ignoredCodesUpdatedAt: a.ignoredCodesUpdatedAt || null };
+    const ignB = { ignoredCodes: Array.isArray(b.ignoredCodes) ? b.ignoredCodes : [], ignoredCodesUpdatedAt: b.ignoredCodesUpdatedAt || null };
+    const ignWin = (ignA.ignoredCodesUpdatedAt || '') === (ignB.ignoredCodesUpdatedAt || '') ? winner(ignA, ignB) :
+      (ignA.ignoredCodesUpdatedAt || '') > (ignB.ignoredCodesUpdatedAt || '') ? ignA : ignB;
+    const out = { status: status.status, statusUpdatedAt: status.statusUpdatedAt, statusUpdatedBy: status.statusUpdatedBy,
       notes: [...notes.values()].sort((x, y) => order(x.createdAt || '', y.createdAt || '') || order(x.id, y.id)) };
+    if (tagsWin.tags.length || tagsWin.tagsUpdatedAt) {
+      out.tags = tagsWin.tags;
+      out.tagsUpdatedAt = tagsWin.tagsUpdatedAt;
+    }
+    if (ignWin.ignoredCodes.length || ignWin.ignoredCodesUpdatedAt) {
+      out.ignoredCodes = ignWin.ignoredCodes;
+      out.ignoredCodesUpdatedAt = ignWin.ignoredCodesUpdatedAt;
+    }
+    return out;
   };
   function normalize(value) {
     if (typeof SyncMerge !== 'undefined') return SyncMerge.normalizeTracking(value);
@@ -49,7 +92,12 @@
           throw new Error('הערת מעקב אינה תקינה');
         return { id: note.id, text: note.text, author: note.author, createdAt: time(note.createdAt) };
       });
-      const next = { status: record.status, statusUpdatedAt, statusUpdatedBy: record.statusUpdatedBy, notes };
+      const tags = normTags(record.tags);
+      const tagsUpdatedAt = record.tagsUpdatedAt === undefined || record.tagsUpdatedAt === null ? null : time(record.tagsUpdatedAt);
+      const ignoredCodes = normIgnoredCodes(record.ignoredCodes);
+      const ignoredCodesUpdatedAt = record.ignoredCodesUpdatedAt === undefined || record.ignoredCodesUpdatedAt === null ? null : time(record.ignoredCodesUpdatedAt);
+      const next = { status: record.status, statusUpdatedAt, statusUpdatedBy: record.statusUpdatedBy, notes,
+        tags, tagsUpdatedAt, ignoredCodes, ignoredCodesUpdatedAt };
       records.set(id, mergeRecord(records.get(id) || empty(), next));
     });
     return Object.fromEntries([...records].sort(([a], [b]) => order(a, b)));
@@ -67,7 +115,19 @@
       this.data = {};
       this.error = '';
     },
-    get(tz) { return this.data[idKey(tz)] || empty(); },
+    get(tz) { return { ...empty(), ...(this.data[idKey(tz)] || {}) }; },
+    tags(tz) {
+      const list = this.get(tz).tags;
+      return Array.isArray(list) ? list.slice() : [];
+    },
+    ignoredCodes(tz) {
+      const list = this.get(tz).ignoredCodes;
+      return Array.isArray(list) ? list.slice() : [];
+    },
+    isCodeIgnored(tz, code) {
+      const c = normCode(code);
+      return !!c && this.ignoredCodes(tz).includes(c);
+    },
     notes(tz) {
       return this.get(tz).notes
         .filter(note => !note.deletedAt)
@@ -116,6 +176,78 @@
         if (!record.notes.some(note => note.id === id && !note.deletedAt)) throw new Error('ההערה אינה זמינה למחיקה');
         return { ...record, notes: record.notes.map(note => note.id === id
           ? { id, deletedAt: new Date(Math.max(now(), (Date.parse(note.createdAt) || 0) + 1)).toISOString() } : note) };
+      });
+    },
+    addTag(tz, tag) {
+      if (typeof tag !== 'string' || !tag.trim() || tag.trim().length > 30) throw new Error('יש להזין תגית באורך 1–30 תווים');
+      const cleaned = tag.trim();
+      if (this.tags(tz).includes(cleaned)) return;
+      this.update(tz, record => {
+        const cur = Array.isArray(record.tags) ? record.tags : [];
+        if (cur.includes(cleaned)) return record;
+        return {
+          ...record,
+          tags: [...cur, cleaned],
+          tagsUpdatedAt: new Date(Math.max(now(), (Date.parse(record.tagsUpdatedAt) || 0) + 1)).toISOString()
+        };
+      });
+    },
+    removeTag(tz, tag) {
+      const cleaned = String(tag ?? '').trim();
+      if (!cleaned || !this.tags(tz).includes(cleaned)) return;
+      this.update(tz, record => {
+        const cur = Array.isArray(record.tags) ? record.tags : [];
+        if (!cur.includes(cleaned)) return record;
+        return {
+          ...record,
+          tags: cur.filter(t => t !== cleaned),
+          tagsUpdatedAt: new Date(Math.max(now(), (Date.parse(record.tagsUpdatedAt) || 0) + 1)).toISOString()
+        };
+      });
+    },
+    toggleIgnoredCode(tz, code) {
+      const norm = normCode(code);
+      if (!norm) throw new Error('סמל שאלון לא תקין');
+      this.update(tz, record => {
+        const cur = Array.isArray(record.ignoredCodes) ? record.ignoredCodes : [];
+        const next = cur.includes(norm) ? cur.filter(c => c !== norm) : [...cur, norm].sort(order);
+        return {
+          ...record,
+          ignoredCodes: next,
+          ignoredCodesUpdatedAt: new Date(Math.max(now(), (Date.parse(record.ignoredCodesUpdatedAt) || 0) + 1)).toISOString()
+        };
+      });
+    },
+    tagsForGrade(trainees, getAutoTagsFn) {
+      const stats = new Map();
+      const bump = (tag, isAuto) => {
+        const cleaned = String(tag ?? '').trim();
+        if (!cleaned) return;
+        const entry = stats.get(cleaned) || { tag: cleaned, count: 0, autoCount: 0, manualCount: 0 };
+        entry.count++;
+        if (isAuto) entry.autoCount++;
+        else entry.manualCount++;
+        stats.set(cleaned, entry);
+      };
+      (Array.isArray(trainees) ? trainees : []).forEach(t => {
+        if (!t) return;
+        const tz = typeof t === 'string' ? t : t.tz;
+        const auto = typeof getAutoTagsFn === 'function' ? (getAutoTagsFn(t) || []) : [];
+        const seen = new Set();
+        auto.forEach(tag => {
+          const cleaned = String(tag ?? '').trim();
+          if (cleaned && !seen.has(cleaned)) { seen.add(cleaned); bump(cleaned, true); }
+        });
+        this.tags(tz).forEach(tag => {
+          const cleaned = String(tag ?? '').trim();
+          if (cleaned && !seen.has(cleaned)) { seen.add(cleaned); bump(cleaned, false); }
+        });
+      });
+      const pinned = ['חנ"מ', '12 שנות לימוד'];
+      return [...stats.values()].sort((a, b) => {
+        const pa = pinned.indexOf(a.tag), pb = pinned.indexOf(b.tag);
+        if (pa >= 0 || pb >= 0) return (pa >= 0 ? pa : 99) - (pb >= 0 ? pb : 99);
+        return b.count - a.count || a.tag.localeCompare(b.tag, 'he');
       });
     }
   };
