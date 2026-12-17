@@ -113,7 +113,7 @@
 .hm-class-list { display: grid; gap: .55rem; max-height: clamp(24rem, 62vh, 48rem); overflow-y: auto; padding: .2rem; }
 .hm-class-card { display: flex; align-items: stretch; gap: .4rem; padding: .7rem .8rem; border: 1px solid rgba(34, 58, 44, .14); border-radius: 1rem; box-shadow: 0 2px 8px rgba(24, 46, 34, .04); transition: box-shadow .15s, border-color .15s, background .15s; }
 .hm-class-card:hover { border-color: rgba(34, 58, 44, .26); }
-.hm-class-card.is-selected { background: #eef5ee; border-color: #355747; box-shadow: 0 0 0 1px #355747, 0 4px 12px rgba(24, 46, 34, .08); }
+.hm-class-card.is-selected { border-color: #355747; box-shadow: 0 0 0 1px #355747, 0 4px 12px rgba(24, 46, 34, .08); }
 .hm-class-select { flex: 1 1 auto; min-width: 0; display: grid; gap: .3rem; border: 0; background: transparent; padding: 0; text-align: right; color: #22332b; cursor: pointer; }
 .hm-card-top { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
 .hm-card-title { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .35rem; min-width: 0; }
