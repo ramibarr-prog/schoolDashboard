@@ -61,15 +61,27 @@
     const quick = QUICK_TAGS.filter(tag => !hasSet.has(tag));
     const existingFree = (gradeFreeTags || []).filter(tag => !hasSet.has(tag) && !QUICK_TAGS.includes(tag));
     const currentHtml = auto.length || manual.length
-      ? `${auto.map(tag => `<span class="tracking-tag-chip tracking-tag-auto" title="זוהה אוטומטית מהכיתה / מסלול">${E(tag)}</span>`).join('')}` +
-        `${manual.map(tag => `<span class="tracking-tag-chip tracking-tag-manual">${E(tag)}<button type="button" class="tracking-tag-rm" data-tracking-tag-remove="${E(tag)}" data-tz="${E(t.tz)}" aria-label="${E(`הסרת תגית ${tag}`)}" title="הסר תגית">×</button></span>`).join('')}`
-      : '<span class="tracking-muted">אין תגיות לחניך זה</span>';
+      ? `${auto.map(tag => `<span class="tracking-tag-chip tracking-tag-chip-assigned tracking-tag-chip-auto" title="זוהה אוטומטית מהכיתה / מסלול"><span class="tracking-tag-auto-mark" aria-hidden="true">✦</span>${E(tag)}</span>`).join('')}` +
+        `${manual.map(tag => `<span class="tracking-tag-chip tracking-tag-chip-assigned tracking-tag-chip-manual">${E(tag)}<button type="button" class="tracking-tag-rm" data-tracking-tag-remove="${E(tag)}" data-tz="${E(t.tz)}" aria-label="${E(`הסרת תגית ${tag}`)}" title="הסר תגית">×</button></span>`).join('')}`
+      : '<span class="tracking-tag-empty">אין תגיות משויכות כרגע</span>';
     const picks = [...quick, ...existingFree];
+    const title = t && t.name ? `תגיות · ${t.name}` : 'תגיות חניך';
     return `<div class="tracking-tag-editor" data-tracking-tag-editor="${E(scope)}:${E(t.tz)}">
-      <div class="tracking-tag-editor-title">תגיות חניך</div>
-      <div class="tracking-tag-current">${currentHtml}</div>
-      ${picks.length ? `<div class="tracking-tag-picks">${picks.map(tag =>
-        `<button type="button" class="tracking-tag-pick" data-tracking-tag-add="${E(tag)}" data-tz="${E(t.tz)}">+ ${E(tag)}</button>`).join('')}</div>` : ''}
+      <div class="tracking-tag-editor-head">
+        <span class="tracking-tag-editor-title">${E(title)}</span>
+        <button type="button" class="tracking-pop-close" data-tracking-pop-close aria-label="סגור" title="סגור">×</button>
+      </div>
+      <div class="tracking-tag-section" data-tracking-tag-section="assigned">
+        <div class="tracking-tag-section-label">משויכות לחניך</div>
+        <div class="tracking-tag-current">${currentHtml}</div>
+      </div>
+      <hr class="tracking-tag-divider">
+      <div class="tracking-tag-section" data-tracking-tag-section="quick">
+        <div class="tracking-tag-section-label">הוספה מהירה</div>
+        ${picks.length ? `<div class="tracking-tag-picks">${picks.map(tag =>
+          `<button type="button" class="tracking-tag-pick" data-tracking-tag-add="${E(tag)}" data-tz="${E(t.tz)}">+ ${E(tag)}</button>`).join('')}</div>`
+          : '<span class="tracking-tag-empty">כל התגיות המהירות כבר משויכות</span>'}
+      </div>
       <div class="tracking-tag-add-row">
         <input type="text" class="tracking-tag-input" data-tracking-tag-input="${E(t.tz)}" data-tracking-tag-scope="${E(scope)}" maxlength="30" placeholder="הוסף תגית חדשה..." aria-label="הוסף תגית חדשה">
         <button type="button" class="tracking-tag-add-btn" data-tracking-tag-submit="${E(t.tz)}" data-tracking-tag-scope="${E(scope)}">הוסף</button>
@@ -344,7 +356,12 @@
           grp.cols.forEach(c => { c.groupIndex = groupIndex; });
           return grp;
         });
-      const mainCols = subjectGroups.flatMap(grp => grp.cols);
+      const mainCols = subjectGroups.flatMap(grp => grp.cols).map(col => {
+        let relevantTotal = 0;
+        visibleStudents.forEach(t => { if (!isCodeIgnored(t.tz, col.code)) relevantTotal++; });
+        col.relevantTotal = relevantTotal;
+        return col;
+      });
 
       const hasMajorPeek = lens === 'core' && visibleStudents.some(t => {
         const rec = snapshot.trainees.get(t.tz);
@@ -447,24 +464,28 @@
           const item = byCode.get(col.code) || null;
           const d = bagrutScoreDisplay(item, bagrut.passGrade);
           const rawFin = bagrutRawFinal(item, bagrut.passGrade);
-          const ignored = !!item && isCodeIgnored(t.tz, col.code);
+          const ignored = isCodeIgnored(t.tz, col.code);
           const grpCls = ` tracking-bagrut-grp-${col.groupIndex % 2}`;
-          const ignCls = ignored ? ' tracking-bagrut-ignored' : '';
-          const tip = !item ? `${col.fullName || col.shortLabel}: ללא ציון`
-            : ignored ? IGNORED_TIP : `${bagrutTip(item)} · לחץ לסימון כלא רלוונטי למסלול`;
-          const wrapBtn = content => `<button type="button" class="tracking-bagrut-score-btn${ignored ? ' is-ignored' : ''}" data-tracking-ignore-code="${E(col.code)}" data-tz="${E(t.tz)}" aria-pressed="${ignored}" title="${E(tip)}">${content}</button>`;
+          const emptyIgnored = ignored && d.empty;
+          const ignCls = ignored ? ` tracking-bagrut-ignored${emptyIgnored ? ' tracking-bagrut-ignored-empty-cell' : ''}` : '';
+          const tip = ignored ? IGNORED_TIP
+            : (!item || d.empty) ? 'אין ציון · לחץ לסימון כלא רלוונטי למסלול'
+            : `${bagrutTip(item)} · לחץ לסימון כלא רלוונטי למסלול`;
+          const wrapBtn = (content, extraCls = '') => `<button type="button" class="tracking-bagrut-score-btn${ignored ? ' is-ignored' : ''}${extraCls ? ` ${extraCls}` : ''}" data-tracking-ignore-code="${E(col.code)}" data-tz="${E(t.tz)}" aria-pressed="${ignored}" title="${E(tip)}">${content}</button>`;
           if (bagrut.expanded.has(col.code)) {
             const sub = item && item.submission ? E(item.submission) : '<span class="tracking-bagrut-empty">—</span>';
             const exm = item && item.exam ? E(item.exam) : '<span class="tracking-bagrut-empty">—</span>';
-            const finText = rawFin.empty ? '<span class="tracking-bagrut-empty">—</span>' : E(rawFin.text);
+            const finText = rawFin.empty
+              ? (emptyIgnored ? '<span class="tracking-bagrut-ignored-empty">לא רלוונטי</span>' : '<span class="tracking-bagrut-empty">—</span>')
+              : E(rawFin.text);
             const moed = item && item.moed ? `<small class="tracking-bagrut-moed">${E(item.moed)}</small>` : '';
             const failCls = !ignored && rawFin.fail ? ' tracking-bagrut-fail' : '';
-            return `<td class="tracking-grade tracking-bagrut-sub${grpCls}${ignCls}" title="${E(tip)}">${item ? wrapBtn(sub) : sub}</td>` +
-              `<td class="tracking-grade tracking-bagrut-sub${grpCls}${ignCls}" title="${E(tip)}">${item ? wrapBtn(exm) : exm}</td>` +
-              `<td class="tracking-grade tracking-bagrut-sub tracking-bagrut-sub-final${grpCls}${ignCls}${failCls}" title="${E(tip)}">${item ? wrapBtn(`${finText}${moed}`) : `${finText}${moed}`}</td>`;
+            return `<td class="tracking-grade tracking-bagrut-sub${grpCls}${ignCls}" title="${E(tip)}">${wrapBtn(sub, !item ? 'is-empty' : '')}</td>` +
+              `<td class="tracking-grade tracking-bagrut-sub${grpCls}${ignCls}" title="${E(tip)}">${wrapBtn(exm, !item ? 'is-empty' : '')}</td>` +
+              `<td class="tracking-grade tracking-bagrut-sub tracking-bagrut-sub-final${grpCls}${ignCls}${failCls}" title="${E(tip)}">${wrapBtn(`${finText}${moed}`, emptyIgnored ? 'is-ignored-empty' : !item ? 'is-empty' : '')}</td>`;
           }
           const cellText = d.empty
-            ? '<span class="tracking-bagrut-empty">—</span>'
+            ? wrapBtn(ignored ? '<span class="tracking-bagrut-ignored-empty">לא רלוונטי</span>' : '<span class="tracking-bagrut-empty">—</span>', ignored ? 'is-ignored-empty' : 'is-empty')
             : wrapBtn(`${E(d.text)}${d.partialTag ? ` <small class="tracking-bagrut-subtag">${E(d.partialTag)}</small>` : ''}`);
           const failCls = !ignored && d.fail ? ' tracking-bagrut-fail' : '';
           return `<td class="tracking-grade tracking-bagrut-cell${grpCls}${ignCls}${failCls}" data-tracking-bagrut-cell="${E(col.code)}" title="${E(tip)}">${cellText}</td>`;
@@ -537,7 +558,7 @@
         return `<th class="tracking-bagrut-th${grpCls}${isExp ? ' tracking-bagrut-th-expanded' : ''}"${spanAttr} data-tracking-bagrut-col="${E(col.code)}">
           <button type="button" class="tracking-bagrut-col-btn" data-tracking-bagrut-expand="${E(col.code)}" aria-expanded="${isExp}" title="${E(tipText)}">
             <span class="tracking-bagrut-col-title">${E(col.code)}${col.roleLabel ? ` <span class="tracking-bagrut-role${col.isInternal30 ? ' tracking-bagrut-30' : ''}">${E(col.roleLabel)}</span>` : ''}</span>
-            <span class="tracking-bagrut-col-meta"><span class="tracking-bagrut-count">${col.count}/${bagrut.totalVisible}</span><span class="tracking-bagrut-caret" aria-hidden="true">${isExp ? '▾' : '▸'}</span></span>
+            <span class="tracking-bagrut-col-meta"><span class="tracking-bagrut-count">${col.count}/${col.relevantTotal}</span><span class="tracking-bagrut-caret" aria-hidden="true">${isExp ? '▾' : '▸'}</span></span>
           </button></th>`;
       }).join('')}</tr>` : '';
 
@@ -748,7 +769,7 @@
       host.id = 'trackingPrint'; host.dir = 'rtl';
       host.className = sheet ? 'tracking-print-sheet-open' : '';
       const bagrutCols = bagrutOpen ? [
-        ...bagrut.mainCols.map(c => ({ key: c.code, label: `${c.shortLabel} (${c.count}/${bagrut.totalVisible})` })),
+        ...bagrut.mainCols.map(c => ({ key: c.code, label: `${c.shortLabel} (${c.count}/${c.relevantTotal ?? bagrut.totalVisible})` })),
         ...(bagrut.hasMajorPeek ? [{ key: '__peek', label: 'מגמה' }] : []),
         ...(bagrut.hasExtras ? [{ key: '__extra', label: 'נוספים' }] : [])
       ] : [];
@@ -777,8 +798,8 @@
           }
           const item = (bagrut.mainItemsByTz.get(t.tz) || new Map()).get(col.key);
           const d = bagrutScoreDisplay(item, bagrut.passGrade);
-          const ign = item && isCodeIgnored(t.tz, col.key);
-          return `<td class="tracking-print-grade">${E(d.empty ? '—' : ign ? `${d.text} (לא רלוונטי)` : d.text)}</td>`;
+          const ign = isCodeIgnored(t.tz, col.key);
+          return `<td class="tracking-print-grade">${E(d.empty ? (ign ? 'לא רלוונטי' : '—') : ign ? `${d.text} (לא רלוונטי)` : d.text)}</td>`;
         }).join('') : '';
         return `<tr><td><span class="tracking-print-status tracking-print-status-${status}"><span class="tracking-print-status-mark" aria-hidden="true"></span>${E(labels[status])}</span></td>
           <td class="tracking-print-name">${E(t.name)} <small>${E(Config.classLabel(t.classKey))}</small></td>
@@ -836,6 +857,15 @@
         }
       });
       target.addEventListener('click', e => {
+        const closeBtn = e.target.closest('[data-tracking-pop-close]');
+        if (closeBtn) {
+          const pop = closeBtn.closest('.tracking-pop');
+          if (pop) { pop.open = false; pop.querySelector('summary')?.focus(); }
+          return;
+        }
+        document.querySelectorAll('.tracking-pop[open]').forEach(pop => {
+          if (!pop.contains(e.target)) pop.open = false;
+        });
         if (e.target.closest('.tracking-sheet-toggle')) { e.stopPropagation(); this.setSheet(app, !app.state.tracking.sheet); return; }
         if (e.target.closest('[data-tracking-drag]')) { e.stopPropagation(); return; }
         const el = e.target.closest('[data-tracking-status], [data-tracking-delete], [data-tracking-filter], [data-tracking-tag-filter], [data-tracking-tag-add], [data-tracking-tag-remove], [data-tracking-tag-submit], [data-tracking-ignore-code], [data-tracking-print], [data-tracking-sort], [data-tracking-reset], [data-tracking-mode], [data-tracking-bagrut-lens], [data-tracking-bagrut-level], [data-tracking-bagrut-expand]');

@@ -365,6 +365,12 @@ assert.ok(!renderedHost.innerHTML.includes('data-tracking-tag-add="מב&quot;ר"
 assert.ok(renderedHost.innerHTML.includes('data-tracking-tag-add="12 שנות לימוד"'), 'Quick-pick for 12 שנות לימוד must be available');
 assert.ok(renderedHost.innerHTML.includes('data-tracking-tag-add="עולה חדש"'), 'Existing grade free tag must appear as quick-pick');
 assert.ok(renderedHost.innerHTML.includes('זוהה אוטומטית מהכיתה / מסלול'), 'Auto tag must include explanatory tooltip');
+// Tag popover UI/UX: close button × + separated "משויכות לחניך" and "הוספה מהירה" sections
+assert.ok(renderedHost.innerHTML.includes('data-tracking-pop-close'), 'Tag popover must include close button');
+assert.ok(renderedHost.innerHTML.includes('aria-label="סגור"'), 'Tag popover close button must have aria-label="סגור"');
+assert.ok(renderedHost.innerHTML.includes('data-tracking-tag-section="assigned"') && renderedHost.innerHTML.includes('משויכות לחניך'), 'Tag popover must have assigned tags section');
+assert.ok(renderedHost.innerHTML.includes('data-tracking-tag-section="quick"') && renderedHost.innerHTML.includes('הוספה מהירה'), 'Tag popover must have quick-add section');
+assert.ok(renderedHost.innerHTML.includes('tracking-tag-divider'), 'Tag popover must separate assigned and quick-add sections with divider');
 // removeTag works
 Tracking.removeTag('000000006', 'חנ"מ');
 assert.deepStrictEqual(Array.from(Tracking.tags('000000006')), []);
@@ -374,13 +380,16 @@ const bagrutBeforeIgnore = TrackingView.buildBagrutModel(updatedList, 'יב', { 
 const histColBefore = bagrutBeforeIgnore.mainCols.find(c => c.code === '22261');
 assert.strictEqual(histColBefore.count, 5, 'History 22261 active count before ignore = 5');
 
-// Mark student 3's failing History 22261 (score 43) and student 1's extra Literature 8281 as ignored
+// Mark student 3's failing History 22261 (score 43), student 6's EMPTY History 22261 (no score!), and student 1's extra Literature 8281 as ignored
 Tracking.toggleIgnoredCode('000000003', '022261');
+Tracking.toggleIgnoredCode('000000006', '22261');
 Tracking.toggleIgnoredCode('000000001', '8281');
 assert.strictEqual(Tracking.isCodeIgnored('000000003', '22261'), true);
+assert.strictEqual(Tracking.isCodeIgnored('000000006', '22261'), true);
 const bagrutAfterIgnore = TrackingView.buildBagrutModel(updatedList, 'יב', { bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: ['22261'] });
 const histColAfter = bagrutAfterIgnore.mainCols.find(c => c.code === '22261');
 assert.strictEqual(histColAfter.count, 4, 'History 22261 active count after ignore must drop from 5 to 4');
+assert.strictEqual(histColAfter.relevantTotal, 5, 'History 22261 denominator must exclude both ignored students (7 - 2 = 5)');
 
 const bagrutRenderApp = {
   state: {
@@ -390,18 +399,27 @@ const bagrutRenderApp = {
   toast: () => {}
 };
 TrackingView.render(bagrutRenderApp);
-assert.ok(renderedHost.innerHTML.includes('4/7'), 'Header active count must reflect 4/7 after ignoring 1 of 5');
+assert.ok(renderedHost.innerHTML.includes('4/5'), 'Header active count must reflect 4/5 after ignoring 1 scored and 1 empty student');
 assert.ok(renderedHost.innerHTML.includes('סומן כלא רלוונטי למסלול · לחץ להחזרה'), 'Ignored cell must display exact restore tooltip');
+assert.ok(renderedHost.innerHTML.includes('אין ציון · לחץ לסימון כלא רלוונטי למסלול'), 'Non-ignored empty cell must display clickable ignore tooltip');
 assert.ok(renderedHost.innerHTML.includes('tracking-bagrut-chip-ignored'), 'Ignored נוספים chip must be marked ignored');
 // Student 3's failing 43 cell must be ignored and NOT colored red (.tracking-bagrut-fail)
 const s3CellMatch = renderedHost.innerHTML.match(/<td class="([^"]*)" data-tracking-bagrut-cell="22261"[^>]*><button[^>]*data-tz="000000003"/);
 assert.ok(s3CellMatch, 'Student 3 History 22261 cell must be rendered');
 assert.ok(s3CellMatch[1].includes('tracking-bagrut-ignored'), 'Ignored failing cell must have tracking-bagrut-ignored');
 assert.ok(!s3CellMatch[1].includes('tracking-bagrut-fail'), 'Ignored failing cell must NOT have tracking-bagrut-fail');
+// Student 6's empty cell in 22261 must show "לא רלוונטי" instead of "—"
+const s6CellMatch = renderedHost.innerHTML.match(/<td class="([^"]*)" data-tracking-bagrut-cell="22261"[^>]*><button[^>]*data-tz="000000006"[^>]*>([\s\S]*?)<\/button>/);
+assert.ok(s6CellMatch, 'Student 6 ignored empty cell in 22261 must be rendered as clickable button');
+assert.ok(s6CellMatch[1].includes('tracking-bagrut-ignored-empty-cell'), 'Ignored empty cell must have quiet gray background class');
+assert.ok(s6CellMatch[2].includes('לא רלוונטי') && !s6CellMatch[2].includes('—'), 'Ignored empty cell must display "לא רלוונטי" instead of "—"');
 
-// Toggle back to restore
+// Toggle both back to restore
 Tracking.toggleIgnoredCode('000000003', '22261');
+Tracking.toggleIgnoredCode('000000006', '22261');
 const bagrutRestored = TrackingView.buildBagrutModel(updatedList, 'יב', { bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: [] });
-assert.strictEqual(bagrutRestored.mainCols.find(c => c.code === '22261').count, 5, 'Restoring ignored code must restore active count to 5');
+const histRestored = bagrutRestored.mainCols.find(c => c.code === '22261');
+assert.strictEqual(histRestored.count, 5, 'Restoring ignored codes must restore active count to 5');
+assert.strictEqual(histRestored.relevantTotal, 7, 'Restoring ignored codes must restore denominator to 7');
 
 console.log('tracking-bagrut.test.cjs: all assertions passed');
