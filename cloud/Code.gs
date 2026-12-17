@@ -939,6 +939,9 @@ function writeTransferRowsLocked_(sheet, rowsToWrite, existingKeys) {
     for (var c = 0; c < 11; c++) {
       cleanRow.push(exportText_(row[c], EXPORT_LIMITS.cell));
     }
+    var styleRange = sheet.getRange(nextRow, 1, 1, 10);
+    if (typeof styleRange.setBackground === 'function') styleRange.setBackground(null);
+    if (typeof styleRange.setFontLine === 'function') styleRange.setFontLine('none');
     sheet.getRange(nextRow, 1, 1, 11).setNumberFormat('@').setValues([cleanRow]);
     existingKeys[syncKey] = true;
     nextRow++;

@@ -1274,5 +1274,69 @@ check('markTransferCancelledInSheet: single cancel, partial batch cancel, cleare
   assert.strictEqual(resMissing.skipped, true);
 });
 
+check('writeTransferRowsLocked_ resets A:J background/strikethrough when reusing a cleared cancelled row without touching col L', () => {
+  const w = makeWorld();
+  const ss = makeGridSpreadsheet('work-sheet-reuse');
+  const workSheet = ss.makeGridSheet('בקשות לטיפול', [
+    w.context.TRANSFER_WORK_HEADERS,
+    ['17.12.2026 09:00', 'מורה א', 'הוספה', '501', 'דנה לוי', '', '', '', '', 'תוכנה של רמי', 'app:bOldCancelled', '']
+  ]);
+  w.context.SpreadsheetApp.openById = id => { assert.strictEqual(id, 'work-sheet-reuse'); return ss; };
+  w.props().TRANSFER_WORK_SHEET_ID = 'work-sheet-reuse';
+  w.props().TRANSFER_WORK_TAB_GID = String(workSheet.gid);
+
+  const fsDocs = {
+    reqOld: { name: '.../groupTransfers/reqOld', fields: { id: { stringValue: 'reqOld' }, batchId: { stringValue: 'bOldCancelled' }, status: { stringValue: 'cancelled' } } },
+    reqNew: {
+      name: '.../groupTransfers/reqNew',
+      fields: {
+        id: { stringValue: 'reqNew' }, batchId: { stringValue: 'bFresh' }, sid: { stringValue: 's9' },
+        studentName: { stringValue: 'רועי חדש' }, action: { stringValue: 'add' },
+        toGroupNum: { stringValue: '601' }, teacherName: { stringValue: 'מורה ב' },
+        createdAt: { timestampValue: '2026-12-17T12:00:00Z' }, status: { stringValue: 'pending' },
+        sheetSyncStatus: { stringValue: 'pending' }
+      }
+    }
+  };
+  w.setFirestoreFetch((url, opts) => {
+    if (url.includes(':runQuery')) {
+      return { getResponseCode: () => 200, getContentText: () => JSON.stringify([{ document: fsDocs.reqOld }]) };
+    }
+    if ((opts.method || '').toLowerCase() === 'get' && url.includes('/groupTransfers/reqNew')) {
+      return { getResponseCode: () => 200, getContentText: () => JSON.stringify(fsDocs.reqNew) };
+    }
+    return { getResponseCode: () => 200, getContentText: () => '{}' };
+  });
+
+  const post = payload => JSON.parse(w.context.doPost({ postData: { contents: JSON.stringify(payload) } }).text);
+
+  // 1. Mark row 2 cancelled -> gets #f1f3f4 + line-through on A2:J2
+  const cancelRes = post({ action: 'markTransferCancelledInSheet', requestId: 'reqOld', batchId: 'bOldCancelled', studentName: 'דנה לוי' });
+  assert.strictEqual(cancelRes.ok, true);
+  assert.strictEqual(cancelRes.marked, true);
+  assert.strictEqual(workSheet.backgrounds.at(-1).color, '#f1f3f4');
+  assert.strictEqual(workSheet.fontLines.at(-1).line, 'line-through');
+
+  // 2. Secretary clears A2:J2 with Delete, leaving stale _syncKey in K2
+  for (let c = 0; c < 10; c++) workSheet.grid[1][c] = '';
+  assert.strictEqual(workSheet.grid[1][10], 'app:bOldCancelled');
+
+  // 3. New transfer is written via syncTransferToSheet -> reuses row 2 and resets A2:J2 styling
+  const syncRes = post({ action: 'syncTransferToSheet', batchId: 'bFresh', requestIds: ['reqNew'] });
+  assert.strictEqual(syncRes.ok, true);
+  assert.strictEqual(syncRes.written, 1);
+  assert.strictEqual(workSheet.grid[1][4], 'רועי חדש');
+  assert.strictEqual(workSheet.grid[1][9], 'תוכנה של רמי');
+  assert.strictEqual(workSheet.grid[1][10], 'app:bFresh');
+  assert.strictEqual(workSheet.grid[1][11], '', 'Column L must remain untouched');
+
+  const lastBg = workSheet.backgrounds.at(-1);
+  const lastFl = workSheet.fontLines.at(-1);
+  assert.deepStrictEqual(lastBg, { r: 2, c: 1, nr: 1, nc: 10, color: null }, 'A2:J2 background must be reset to null');
+  assert.deepStrictEqual(lastFl, { r: 2, c: 1, nr: 1, nc: 10, line: 'none' }, 'A2:J2 fontLine must be reset to none');
+  assert.ok(workSheet.backgrounds.every(b => b.c + b.nc - 1 <= 10), 'Styling must never touch columns K or L');
+  assert.ok(workSheet.fontLines.every(f => f.c + f.nc - 1 <= 10), 'Font line must never touch columns K or L');
+});
+
 console.log(passed.map((name, i) => `PASS ${i + 1}. ${name}`).join('\n'));
 console.log(`\nALL ${passed.length} CHECKS PASSED`);
