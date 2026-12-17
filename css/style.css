@@ -120,7 +120,7 @@
 .hm-open-count-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 1.35rem; height: 1.35rem; padding: 0 .4rem; border-radius: 999px; background: #f2e2d2; color: #6e3b16; font-size: .74rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; flex-shrink: 0; }
 .hm-card-sub { font-weight: 500; font-size: .8rem; color: #4a5b51; }
 .hm-card-count { font-size: .76rem; font-weight: 500; color: #4a5b51; white-space: nowrap; }
-.hm-pill-status { display: inline-flex; width: fit-content; max-width: 100%; padding: .2rem .6rem; border-radius: 999px; font-size: .74rem; font-weight: 700; }
+.hm-pill-status { display: inline-flex; width: fit-content; max-width: 100%; padding: .2rem .6rem; border-radius: 999px; font-size: .74rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .hm-st-approved { background: #c5e3c6; color: #1a472a; }
 .hm-st-resolved { background: #dce9f5; color: #1e4970; }
 .hm-st-waiting { background: #efd9b4; color: #66410d; }

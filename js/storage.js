@@ -420,6 +420,8 @@ class FirebaseTransport {
               status: 'pending',
               ...(prevApprovedAt ? { lastApprovedAt: prevApprovedAt } : {}),
               approvalResetReason: 'roster_changed',
+              approvalResetAdded: rosterDiff.added || 0,
+              approvalResetRemoved: rosterDiff.removed || 0,
               snapshotId
             } : {})
           });
@@ -545,11 +547,17 @@ class FirebaseTransport {
         next.approvedAt = approvedAt;
         next.lastApprovedAt = approvedAt;
         next.approvalResetReason = '';
+        next.approvalResetAdded = 0;
+        next.approvalResetRemoved = 0;
         next.approvedIds = HomeroomAudit.rosterIds(homeroomId, approvalRoster.payload.rosterData.data);
       } else if (next.status === 'pending') {
         const prevApprovedAt = old.lastApprovedAt || (typeof old.approvedAt === 'number' ? old.approvedAt : 0);
         if (prevApprovedAt && !next.lastApprovedAt) next.lastApprovedAt = prevApprovedAt;
-        next.approvalResetReason = '';
+        const manualReopen = payload.status === 'pending' && old.status === 'approved' &&
+          !decision && !payload.pendingStudent && removePendingId === undefined;
+        next.approvalResetReason = manualReopen ? 'reopened' : '';
+        next.approvalResetAdded = 0;
+        next.approvalResetRemoved = 0;
       }
       tx.set(ref, next);
       return next;
@@ -597,6 +605,8 @@ class FirebaseTransport {
         next.approvedAt = report.createdAt;
         next.lastApprovedAt = report.createdAt;
         next.approvalResetReason = '';
+        next.approvalResetAdded = 0;
+        next.approvalResetRemoved = 0;
         next.approvedIds = HomeroomAudit.rosterIds(homeroomId, rows);
       } else {
         const decisions = { ...(old.decisions || {}) }, used = new Set();
@@ -630,6 +640,8 @@ class FirebaseTransport {
         const prevApprovedAt = old.lastApprovedAt || (typeof old.approvedAt === 'number' ? old.approvedAt : 0);
         if (prevApprovedAt && !next.lastApprovedAt) next.lastApprovedAt = prevApprovedAt;
         next.approvalResetReason = '';
+        next.approvalResetAdded = 0;
+        next.approvalResetRemoved = 0;
       }
       tx.set(ref, next);
       tx.update(reportRef, { status: 'applied', appliedAt, appliedBy: email });
@@ -2119,6 +2131,8 @@ const CloudSync = {
               decisionRev: (data.decisionRev || 0) + 1,
               lastApprovedAt: prevApprovedAt,
               approvalResetReason: 'new_round',
+              approvalResetAdded: 0,
+              approvalResetRemoved: 0,
               updatedAt: now,
               updatedBy: identity.email,
               updatedByName
