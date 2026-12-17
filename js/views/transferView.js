@@ -389,7 +389,7 @@ const TransferView = (() => {
             <span class="transfer-digest-dot" aria-hidden="true"></span>
             <strong>סנכרון מיידי לגיליון פעיל</strong>
           </span>
-          <span class="transfer-digest-summary">בקשות עוברות מיידית לטאב &quot;בקשות לטיפול&quot; · המייל היומי מושהה</span>
+          <span class="transfer-digest-summary">הבקשות עוברות מידית לאתי</span>
         </div>
       </section>`;
     }
