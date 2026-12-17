@@ -38,6 +38,44 @@
     const summary = `<span aria-hidden="true">✎</span><span class="tracking-last-note">${E(last ? last.text : 'טרם נוספו עדכונים')}</span><span class="tracking-note-count" aria-label="${E(`${notes.length} ${notes.length === 1 ? 'עדכון' : 'עדכונים'}`)}">${notes.length}</span>`;
     return `<div class="tracking-notes-line">${notesPopover(tz, notes, summary, false, 'row-history')}${input(tz)}</div>`;
   };
+  const modeOf = st => (st && (st.sheetMode === 'current' || st.sheetMode === 'bagrut' || st.sheetMode === 'none'))
+    ? st.sheetMode : (st && st.sheet ? 'current' : 'none');
+  const bagrutScoreDisplay = (item, passGrade) => {
+    if (!item) return { text: '—', fail: false, partialTag: '', empty: true };
+    const c = item.cls || { kind: 'none' };
+    if (c.kind === 'num' && Number.isFinite(c.num)) {
+      const n = Math.round(c.num);
+      return { text: String(n), fail: n < passGrade, partialTag: '', empty: false };
+    }
+    if (c.kind === 'pass') return { text: c.exempt ? 'פטור' : 'עבר', fail: false, partialTag: '', empty: false };
+    if (c.kind === 'fail') return { text: c.block ? 'חסם' : 'נכשל', fail: true, partialTag: '', empty: false };
+    if (item.partial) {
+      const raw = item.partial === 'exam' ? item.exam : item.submission;
+      const num = Util.parseScore(raw);
+      return {
+        text: raw || item.shown || '—',
+        fail: num != null && num < passGrade,
+        partialTag: item.partial === 'exam' ? 'בחינה' : 'הגשה',
+        empty: false
+      };
+    }
+    return { text: item.shown || '—', fail: false, partialTag: '', empty: !item.shown };
+  };
+  const bagrutTip = item => {
+    if (!item) return '';
+    const parts = [item.shortLabel || `שאלון ${item.code}`];
+    if (item.submission) parts.push(`הגשה: ${item.submission}`);
+    if (item.exam) parts.push(`בחינה: ${item.exam}`);
+    if (item.final) parts.push(`סופי: ${item.final}`);
+    else if (item.derived && item.shown) parts.push(`סופי מחושב: ${item.shown}`);
+    if (item.moed) parts.push(`מועד: ${item.moed}`);
+    return parts.join(' · ');
+  };
+  const bagrutChip = (item, passGrade) => {
+    const d = bagrutScoreDisplay(item, passGrade);
+    const val = d.partialTag ? `${d.text} (${d.partialTag})` : d.text;
+    return `<span class="tracking-bagrut-chip${d.fail ? ' tracking-bagrut-chip-fail' : ''}" title="${E(bagrutTip(item))}">${E(item.code)} · ${E(val)}</span>`;
+  };
   // Keep unsent text and open histories stable when another record changes.
   function preserve(host, render) {
     if (!host) return render();
@@ -47,6 +85,11 @@
       if (el.dataset.trackingField) return `field:${el.dataset.trackingField}`;
       if (el.dataset.trackingStatus) return `${surface}:status:${el.dataset.tz}:${el.dataset.trackingStatus}`;
       if (el.dataset.trackingFilter) return `filter:${el.dataset.trackingFilter}`;
+      if (el.dataset.trackingMode) return `mode:${el.dataset.trackingMode}`;
+      if (el.dataset.trackingBagrutLens) return `blens:${el.dataset.trackingBagrutLens}`;
+      if (el.dataset.trackingBagrutLevel) return `blevel:${el.dataset.trackingBagrutLevel}`;
+      if (el.dataset.trackingBagrutMajor !== undefined) return 'bmajor';
+      if (el.dataset.trackingBagrutExpand) return `bexp:${el.dataset.trackingBagrutExpand}`;
       return '';
     };
     const drafts = new Map([...host.querySelectorAll('[data-tracking-input]')].map(el => [controlKey(el), el.value]));
@@ -60,7 +103,7 @@
     render();
     host.querySelectorAll('[data-tracking-input]').forEach(el => { if (drafts.has(controlKey(el))) el.value = drafts.get(controlKey(el)); });
     host.querySelectorAll('[data-tracking-details]').forEach(el => { el.open = opened.has(el.dataset.trackingDetails); });
-    const next = focus && [...host.querySelectorAll('[data-tracking-input], [data-tracking-field], [data-tracking-status], [data-tracking-filter]')].find(el => controlKey(el) === focus.key);
+    const next = focus && [...host.querySelectorAll('[data-tracking-input], [data-tracking-field], [data-tracking-status], [data-tracking-filter], [data-tracking-mode], [data-tracking-bagrut-lens], [data-tracking-bagrut-level], [data-tracking-bagrut-major], [data-tracking-bagrut-expand]')].find(el => controlKey(el) === focus.key);
     if (next) { next.focus({ preventScroll: true }); if (next.type === 'text' || next.type === 'search') next.setSelectionRange(focus.start, focus.end); }
     const nextScroll = host.querySelector('.tracking-scroll');
     if (nextScroll && scroll) { nextScroll.scrollLeft = scrollLeft; nextScroll.scrollTop = scrollTop; }
@@ -106,9 +149,110 @@
         ${Tracking.error ? `<p role="alert">${E(Tracking.error)}</p>` : ''}
         <div class="tracking-journal">${history(tz, Tracking.notes(tz))}</div>${input(tz)}`;
     },
+    buildBagrutModel(students, gradeKey, st) {
+      const snapshot = typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.trackingBagrutSnapshot === 'function'
+        ? BagrutFacts.trackingBagrutSnapshot(gradeKey, students)
+        : { gradeKey: gradeKey || 'יב', hasAnyBagrut: false, trainees: new Map(), availableMathLevels: [], availableEnglishLevels: [], availableMajors: [] };
+      const lens = ['core', 'math', 'english', 'majors'].includes(st.bagrutLens) ? st.bagrutLens : 'core';
+      const levelsAvailable = lens === 'math' ? snapshot.availableMathLevels : lens === 'english' ? snapshot.availableEnglishLevels : [];
+      const level = (lens === 'math' || lens === 'english') && st.bagrutLevel && levelsAvailable.includes(String(st.bagrutLevel))
+        ? String(st.bagrutLevel) : 'all';
+      const majorsAvailable = snapshot.availableMajors || [];
+      const selectedMajor = lens === 'majors'
+        ? (majorsAvailable.some(m => m.id === st.bagrutMajor) ? st.bagrutMajor : (majorsAvailable[0] ? majorsAvailable[0].id : ''))
+        : '';
+
+      const majorHasActiveGroup = selectedMajor
+        ? students.some(t => (snapshot.trainees.get(t.tz)?.activeMajors || []).some(m => m.id === selectedMajor))
+        : false;
+      const visibleStudents = students.filter(t => {
+        const rec = snapshot.trainees.get(t.tz);
+        if (!rec) return lens === 'core';
+        if (lens === 'math') return level === 'all' || rec.mathLevels.includes(level);
+        if (lens === 'english') return level === 'all' || rec.englishLevels.includes(level);
+        if (lens === 'majors' && selectedMajor) {
+          return majorHasActiveGroup
+            ? rec.activeMajors.some(m => m.id === selectedMajor)
+            : rec.majorAttemptsByMajor.has(selectedMajor);
+        }
+        return true;
+      });
+
+      const mainItemsByTz = new Map();
+      const extrasByTz = new Map();
+      const codeStats = new Map();
+      visibleStudents.forEach(t => {
+        const rec = snapshot.trainees.get(t.tz);
+        const main = [], extras = [];
+        if (rec) {
+          if (lens === 'core') {
+            main.push(...rec.core);
+            extras.push(...rec.extra);
+          } else if (lens === 'math' || lens === 'english') {
+            const list = lens === 'math' ? rec.math : rec.english;
+            if (level !== 'all') {
+              list.forEach(item => {
+                if (item.levels && item.levels.includes(level)) main.push(item);
+                else extras.push(item);
+              });
+            } else {
+              main.push(...list);
+            }
+          } else if (lens === 'majors') {
+            main.push(...(selectedMajor ? (rec.majorAttemptsByMajor.get(selectedMajor) || []) : rec.majors));
+          }
+        }
+        const byCode = new Map();
+        main.forEach(item => {
+          byCode.set(item.code, item);
+          const stat = codeStats.get(item.code) || {
+            code: item.code, subjectShort: item.subjectShort, shortLabel: item.shortLabel,
+            isInternal30: !!item.isInternal30, count: 0
+          };
+          stat.count++;
+          codeStats.set(item.code, stat);
+        });
+        mainItemsByTz.set(t.tz, byCode);
+        extrasByTz.set(t.tz, extras);
+      });
+
+      const allStats = [...codeStats.values()];
+      const hasCommon = allStats.some(c => c.count > 2);
+      const rareThreshold = visibleStudents.length >= 5 && hasCommon ? 2 : 0;
+      const rareCodes = new Set(allStats.filter(c => c.count <= rareThreshold).map(c => c.code));
+      if (rareCodes.size) {
+        visibleStudents.forEach(t => {
+          const byCode = mainItemsByTz.get(t.tz), extras = extrasByTz.get(t.tz);
+          rareCodes.forEach(code => {
+            if (byCode.has(code)) {
+              extras.push(byCode.get(code));
+              byCode.delete(code);
+            }
+          });
+        });
+      }
+      const mainCols = allStats
+        .filter(c => !rareCodes.has(c.code))
+        .sort((a, b) => b.count - a.count || natural(a.code, b.code));
+
+      const hasMajorPeek = lens === 'core' && visibleStudents.some(t => {
+        const rec = snapshot.trainees.get(t.tz);
+        return !!rec && (rec.activeMajors.length > 0 || rec.majors.length > 0);
+      });
+      const hasExtras = visibleStudents.some(t => (extrasByTz.get(t.tz) || []).length > 0);
+      const hasAnyData = mainCols.length > 0 || hasExtras || (lens === 'core' && visibleStudents.some(t => (snapshot.trainees.get(t.tz)?.majors || []).length > 0));
+      const expanded = new Set((st.bagrutExpanded || []).filter(code => mainCols.some(c => c.code === code)));
+      const passGrade = Number(Config.rulesForGrade(snapshot.gradeKey).passGrade) || 55;
+      return {
+        snapshot, lens, level, levelsAvailable, selectedMajor, majorsAvailable,
+        visibleStudents, mainCols, mainItemsByTz, extrasByTz,
+        hasMajorPeek, hasExtras, hasAnyData, expanded, passGrade, totalVisible: visibleStudents.length
+      };
+    },
     model(app) {
       this.loadColumnOrder(app);
       const st = app.state.tracking, filters = app.state.filters, all = roster();
+      const mode = modeOf(st);
       const scoped = all.filter(t => (filters.grade === 'all' || t.gradeKey === filters.grade) &&
         (filters.cls === 'all' || t.classKey === filters.cls) && (!st.query || t.name.toLocaleLowerCase().includes(st.query.trim().toLocaleLowerCase())));
       const counts = { all: scoped.length, red: 0, orange: 0, green: 0, none: 0 };
@@ -139,55 +283,169 @@
         ...subjects.map(name => [`subj:${name}`, { key: `subj:${name}`, label: name, subject: name }])]);
       const keys = [...new Set([...(st.columnOrder || []), ...available.keys()])].filter(key => available.has(key));
       const columns = keys.map(key => available.get(key));
+      const bagrut = mode === 'bagrut' ? this.buildBagrutModel(students, filters.grade, st) : null;
       const known = new Set(all.map(t => Tracking.idKey(t.tz)));
       const unmatched = Object.keys(Tracking.data).filter(id => !known.has(id) && (Tracking.get(id).status !== null || Tracking.notes(id).length));
-      return { counts, students, byId, subjects, columns, unmatched, all };
+      return { mode, counts, students: bagrut ? bagrut.visibleStudents : students, allFilteredStudents: students, byId, subjects, columns, bagrut, unmatched, all };
     },
     render(app) {
       const host = document.getElementById('trackingRoot');
       if (!host) return;
       const st = app.state.tracking, f = app.state.filters, m = this.model(app);
+      const mode = m.mode, bagrut = m.bagrut;
       const classes = [...new Set(m.all.filter(t => f.grade === 'all' || t.gradeKey === f.grade).map(t => t.classKey))].sort(natural);
-      const sheet = (st.sheet || app._trackingClosing) && m.subjects.length > 0;
+      const currentOpen = (mode === 'current' || (app._trackingClosing && app._trackingLastMode === 'current')) && m.subjects.length > 0;
+      const bagrutOpen = mode === 'bagrut' && bagrut && (bagrut.mainCols.length > 0 || bagrut.hasMajorPeek || bagrut.hasExtras);
+      const sheet = currentOpen || bagrutOpen;
       const opening = sheet && !app._trackingClosing && (!host.querySelector('.tracking-sheet-open') || app._trackingReopening);
       const sortState = key => `data-tracking-sort="${E(key)}" aria-sort="${st.sort === key ? st.sortDir === 'desc' ? 'descending' : 'ascending' : 'none'}"`;
       const sortButton = (key, label) => `<button type="button" class="tracking-sort" data-tracking-sort="${E(key)}">${E(label)} <span aria-hidden="true">${st.sort === key ? st.sortDir === 'desc' ? '▼' : '▲' : '⇅'}</span></button>`;
+
+      const renderBagrutCells = t => {
+        const rec = bagrut.snapshot.trainees.get(t.tz);
+        const byCode = bagrut.mainItemsByTz.get(t.tz) || new Map();
+        const extras = bagrut.extrasByTz.get(t.tz) || [];
+        const parts = bagrut.mainCols.map(col => {
+          const item = byCode.get(col.code) || null;
+          const d = bagrutScoreDisplay(item, bagrut.passGrade);
+          const tip = item ? bagrutTip(item) : `${col.shortLabel}: ללא ציון`;
+          if (bagrut.expanded.has(col.code)) {
+            const sub = item && item.submission ? item.submission : '—';
+            const exm = item && item.exam ? item.exam : '—';
+            const fin = d.empty ? '—' : (d.partialTag ? `${d.text} <small class="tracking-bagrut-subtag">${E(d.partialTag)}</small>` : E(d.text));
+            const moed = item && item.moed ? `<small class="tracking-bagrut-moed">${E(item.moed)}</small>` : '';
+            return `<td class="tracking-grade tracking-bagrut-sub" title="${E(tip)}">${E(sub)}</td>` +
+              `<td class="tracking-grade tracking-bagrut-sub" title="${E(tip)}">${E(exm)}</td>` +
+              `<td class="tracking-grade tracking-bagrut-sub tracking-bagrut-sub-final${d.fail ? ' tracking-bagrut-fail' : ''}" title="${E(tip)}">${fin}${moed}</td>`;
+          }
+          const cellText = d.empty
+            ? '<span class="tracking-bagrut-empty">—</span>'
+            : `${E(d.text)}${d.partialTag ? ` <small class="tracking-bagrut-subtag">${E(d.partialTag)}</small>` : ''}`;
+          return `<td class="tracking-grade tracking-bagrut-cell${d.fail ? ' tracking-bagrut-fail' : ''}" data-tracking-bagrut-cell="${E(col.code)}" title="${E(tip)}">${cellText}</td>`;
+        });
+        if (bagrut.hasMajorPeek) {
+          const activeNames = (rec?.activeMajors || []).map(x => x.shortName);
+          const attemptMajorNames = [...new Set((rec?.majors || []).map(x => x.majorName).filter(Boolean))];
+          const names = activeNames.length ? activeNames : attemptMajorNames;
+          const chips = (rec?.majors || []).map(item => bagrutChip(item, bagrut.passGrade)).join('');
+          const inner = names.length || chips
+            ? `<div class="tracking-bagrut-peek">${names.length ? `<span class="tracking-bagrut-peek-name">${E(names.join(', '))}</span>` : ''}${chips ? `<div class="tracking-bagrut-chips">${chips}</div>` : ''}</div>`
+            : '<span class="tracking-bagrut-empty">—</span>';
+          parts.push(`<td class="tracking-grade tracking-bagrut-peek-cell">${inner}</td>`);
+        }
+        if (bagrut.hasExtras) {
+          const chips = extras.map(item => bagrutChip(item, bagrut.passGrade)).join('');
+          parts.push(`<td class="tracking-grade tracking-bagrut-extra-cell">${chips ? `<div class="tracking-bagrut-chips">${chips}</div>` : '<span class="tracking-bagrut-empty">—</span>'}</td>`);
+        }
+        return parts.join('');
+      };
+
+      const bagrutSubColCount = bagrutOpen
+        ? bagrut.mainCols.reduce((n, col) => n + (bagrut.expanded.has(col.code) ? 3 : 1), 0) + (bagrut.hasMajorPeek ? 1 : 0) + (bagrut.hasExtras ? 1 : 0)
+        : 0;
+      const gradeColCount = currentOpen ? m.columns.length : bagrutOpen ? bagrutSubColCount : 0;
+
       const body = m.students.map(t => {
         const row = m.byId.get(t.tz);
+        const rec = bagrut ? bagrut.snapshot.trainees.get(t.tz) : null;
+        const dupCount = bagrut ? (bagrut.lens === 'math' ? (rec?.dupMath || 0) : bagrut.lens === 'english' ? (rec?.dupEnglish || 0) : 0) : 0;
+        const nameBadge = mode === 'bagrut'
+          ? (dupCount >= 2 ? `<span class="tracking-dup-badge" title="החניך משובץ ל-${dupCount} קבוצות פעילות במקצוע זה">כפול ב-${dupCount} קבוצות</span>` : '')
+          : (row?.failing ? `<span class="tracking-fail">${row.failing} נכשלים בשוטף</span>` : '');
         const status = Tracking.get(t.tz).status, tint = status ? ` tracking-tint tracking-${status}` : '';
         return `<tr><td class="tracking-pin tracking-pin-light${tint}">${traffic(t.tz)}</td>
           <td class="tracking-pin tracking-pin-name${tint}"><div class="tracking-person"><button type="button" class="tracking-name" data-act="openProfile" data-tz="${E(t.tz)}" title="${E(t.name)}">${E(t.name)}</button>
-            <small title="${E(Config.classLabel(t.classKey))}">${E(Config.classLabel(t.classKey))}</small>${row?.failing ? `<span class="tracking-fail">${row.failing} נכשלים בשוטף</span>` : ''}</div></td>
+            <small title="${E(Config.classLabel(t.classKey))}">${E(Config.classLabel(t.classKey))}</small>${nameBadge}</div></td>
           <td class="${sheet ? 'tracking-pin tracking-pin-notes' : 'tracking-notes-wide'}">${sheet ? notesCell(t.tz, true) : rowNotes(t.tz)}</td>
-          ${sheet ? m.columns.map(col => {
+          ${currentOpen ? m.columns.map(col => {
             const overall = col.key === 'avg' ? SadinView.overallCell(row) : null;
             return `<td class="tracking-grade${col.subject && col.subject === st.focusSubject ? ' tracking-column-focus' : ''}" data-tracking-cell="${E(col.key)}"${overall ? ` title="${E(overall.title)}"` : ''}>${overall ? overall.html : SadinView.subjectCell(row.subjects.get(col.subject), t)}</td>`;
-          }).join('') : ''}</tr>`;
+          }).join('') : bagrutOpen ? renderBagrutCells(t) : ''}</tr>`;
       }).join('');
+
+      const hasExpandedBagrut = bagrutOpen && bagrut.expanded.size > 0;
+      const pinRowSpan = hasExpandedBagrut ? ' rowspan="2"' : '';
+      const bagrutHeadRow1 = bagrutOpen ? [
+        ...bagrut.mainCols.map(col => {
+          const isExp = bagrut.expanded.has(col.code);
+          const spanAttr = isExp ? ' colspan="3"' : (hasExpandedBagrut ? ' rowspan="2"' : '');
+          const labelBase = col.subjectShort ? `${col.subjectShort}` : `שאלון`;
+          return `<th class="tracking-bagrut-th${isExp ? ' tracking-bagrut-th-expanded' : ''}"${spanAttr} data-tracking-bagrut-col="${E(col.code)}">
+            <button type="button" class="tracking-bagrut-col-btn" data-tracking-bagrut-expand="${E(col.code)}" aria-expanded="${isExp}" title="${E(`${col.shortLabel} — לחיצה ל${isExp ? 'קיפול' : 'פירוט הגשה / בחינה / סופי'}`)}">
+              <span class="tracking-bagrut-col-title">${E(labelBase)} ${E(col.code)}${col.isInternal30 ? ' <span class="tracking-bagrut-30">30%</span>' : ''}</span>
+              <span class="tracking-bagrut-col-meta"><span class="tracking-bagrut-count">${col.count}/${bagrut.totalVisible}</span><span class="tracking-bagrut-caret" aria-hidden="true">${isExp ? '▾' : '▸'}</span></span>
+            </button></th>`;
+        }),
+        ...(bagrut.hasMajorPeek ? [`<th class="tracking-bagrut-th tracking-bagrut-th-peek"${pinRowSpan}>מגמה</th>`] : []),
+        ...(bagrut.hasExtras ? [`<th class="tracking-bagrut-th tracking-bagrut-th-extra"${pinRowSpan}>נוספים</th>`] : [])
+      ].join('') : '';
+      const bagrutHeadRow2 = hasExpandedBagrut
+        ? `<tr>${bagrut.mainCols.filter(col => bagrut.expanded.has(col.code)).map(() =>
+          '<th class="tracking-bagrut-subth">הגשה</th><th class="tracking-bagrut-subth">בחינה</th><th class="tracking-bagrut-subth">סופי</th>').join('')}</tr>`
+        : '';
+
+      const bagrutColsHtml = bagrutOpen ? [
+        ...bagrut.mainCols.flatMap(col => bagrut.expanded.has(col.code)
+          ? ['<col class="tracking-bagrut-col-sub">', '<col class="tracking-bagrut-col-sub">', '<col class="tracking-bagrut-col-sub">']
+          : ['<col class="tracking-bagrut-col-main">']),
+        ...(bagrut.hasMajorPeek ? ['<col class="tracking-bagrut-col-peek">'] : []),
+        ...(bagrut.hasExtras ? ['<col class="tracking-bagrut-col-extra">'] : [])
+      ].join('') : '';
+
+      const modeButtons = [
+        ['current', 'ציונים שוטפים'],
+        ['bagrut', 'ציוני בגרות'],
+        ['none', 'ללא סדין']
+      ].map(([k, lbl]) => `<button type="button" class="tracking-mode-btn" data-tracking-mode="${k}" aria-pressed="${mode === k}">${lbl}</button>`).join('');
+
+      const bagrutBar = mode === 'bagrut' && bagrut ? `<div class="tracking-bagrut-bar" role="region" aria-label="עדשות ציוני בגרות">
+        <div class="tracking-bagrut-lenses" role="group" aria-label="בחירת עדשה">
+          ${[['core', 'ליבה'], ['math', 'מתמטיקה'], ['english', 'אנגלית'], ['majors', 'מגמות ▾']].map(([k, lbl]) =>
+            `<button type="button" class="tracking-lens-btn" data-tracking-bagrut-lens="${k}" aria-pressed="${bagrut.lens === k}">${lbl}</button>`).join('')}
+        </div>
+        ${(bagrut.lens === 'math' || bagrut.lens === 'english') && bagrut.levelsAvailable.length ? `<div class="tracking-bagrut-subfilter" role="group" aria-label="סינון רמת יח״ל">
+          <button type="button" class="tracking-level-chip" data-tracking-bagrut-level="all" aria-pressed="${bagrut.level === 'all'}">הכל</button>
+          ${bagrut.levelsAvailable.map(lv => `<button type="button" class="tracking-level-chip" data-tracking-bagrut-level="${E(lv)}" aria-pressed="${bagrut.level === lv}">${E(lv)} יח״ל</button>`).join('')}
+        </div>` : ''}
+        ${bagrut.lens === 'majors' ? `<div class="tracking-bagrut-subfilter">
+          ${bagrut.majorsAvailable.length
+            ? `<select class="tracking-major-select" data-tracking-bagrut-major aria-label="בחירת מגמה">${bagrut.majorsAvailable.map(mj =>
+              `<option value="${E(mj.id)}"${mj.id === bagrut.selectedMajor ? ' selected' : ''}>${E(mj.shortName)}${mj.count ? ` (${mj.count})` : ''}</option>`).join('')}</select>`
+            : '<span class="tracking-muted">אין מגמות משובצות בשכבה זו</span>'}
+        </div>` : ''}
+      </div>` : '';
+
+      const emptyBagrutMsg = mode === 'bagrut' && bagrut && !bagrut.hasAnyData
+        ? `<p class="tracking-bagrut-empty-state" role="status">${f.grade !== 'all' ? `טרם נקלטו ציוני בגרות לשכבת ${E(Util.gl(f.grade))}` : 'טרם נקלטו ציוני בגרות לשכבה זו'}</p>`
+        : '';
+
       replace(host, `${st.origin === 'weakness' ? '<div class="tracking-back-bar"><button type="button" class="nav-back" data-act="trackingBack">→ חזרה למוקדי חולשה</button></div>' : ''}
         <header class="tracking-heading"><div><h2>מעקב ורמזור</h2><p class="tracking-muted">סימון צוות ידני בלבד · ציוני המשוב מוצגים לעזר ואינם משנים את הרמזור</p></div>
         <div class="tracking-actions"><button type="button" class="btn btn-ghost" data-act="trackingAlerts">🔔 שליחת התראות</button>
         <button type="button" class="btn btn-ghost" data-tracking-print>הדפסת רשימת מעקב</button>
-        ${app._trackingSavedColumns.length ? '<button type="button" class="tracking-reset" data-tracking-reset>איפוס סדר עמודות</button>' : ''}</div></header>
+        ${mode === 'current' && app._trackingSavedColumns.length ? '<button type="button" class="tracking-reset" data-tracking-reset>איפוס סדר עמודות</button>' : ''}</div></header>
         ${Tracking.error ? `<p role="alert">${E(Tracking.error)}</p>` : ''}
         <div class="tracking-controls">
           <label><span class="tracking-filter-label">שכבה</span><select data-tracking-field="grade" aria-label="שכבה" title="שכבה">${option('all', 'כל השכבות', f.grade)}${Util.GRADE_KEYS.map(g => option(g, Util.gl(g), f.grade)).join('')}</select></label>
           <label><span class="tracking-filter-label">כיתת אם</span><select data-tracking-field="cls" aria-label="כיתת אם" title="כיתת אם">${option('all', 'כל הכיתות', f.cls)}${classes.map(c => option(c, Config.classLabel(c), f.cls)).join('')}</select></label>
           <label class="tracking-search"><span class="tracking-filter-label">חיפוש חניך</span><input type="search" data-tracking-field="query" aria-label="חיפוש חניך" title="חיפוש חניך" value="${E(st.query)}" placeholder="חיפוש לפי שם חניך..."></label>
         </div>
-        <div class="tracking-filters" role="group" aria-label="סינון רמזור">${Object.entries(labels).map(([key, label]) =>
-          `<button type="button" data-tracking-filter="${key}" aria-pressed="${st.status === key}" class="tracking-filter tracking-${key}">${label} <span>${m.counts[key]}</span></button>`).join('')}</div>
-        <div class="tracking-scroll${sheet ? ' tracking-sheet-open' : ''}${app._trackingClosing ? ' tracking-sheet-closing' : opening ? ' tracking-sheet-opening' : ''}" tabindex="0" role="region" aria-label="טבלת מעקב ורמזור"><table id="trackingSheetTable" class="tracking-table" style="--tracking-grade-count:${sheet ? m.columns.length : 0}">
-          <colgroup><col class="tracking-col-light"><col class="tracking-col-name"><col class="tracking-col-notes">${sheet ? m.columns.map(() => '<col>').join('') : ''}</colgroup><thead><tr>
-          <th class="tracking-pin tracking-pin-light" ${sortState('status')}>${sortButton('status', 'רמזור')}</th>
-          <th class="tracking-pin tracking-pin-name" ${sortState('class')}>${sortButton('class', 'חניך וכיתה')}</th>
-          <th class="${sheet ? 'tracking-pin tracking-pin-notes' : ''}" ${sortState('notes')}><div class="tracking-notes-head">${sortButton('notes', 'מעקב והערות')}
-            <button type="button" class="tracking-sheet-toggle" data-tracking-field="sheet" aria-expanded="${st.sheet}" aria-controls="trackingSheetTable"><span aria-hidden="true">${st.sheet ? '−' : '+'}</span><span class="tracking-sheet-label">${st.sheet ? 'הסתר סדין' : 'שלוף סדין'}</span></button>
-          </div></th>${sheet ? m.columns.map(col => `<th data-tracking-column="${E(col.key)}"${col.subject === st.focusSubject ? ' class="tracking-column-focus"' : ''} ${sortState(col.key)}>
+        <div class="tracking-toolbar">
+          <div class="tracking-filters" role="group" aria-label="סינון רמזור">${Object.entries(labels).map(([key, label]) =>
+            `<button type="button" data-tracking-filter="${key}" aria-pressed="${st.status === key}" class="tracking-filter tracking-${key}">${label} <span>${m.counts[key]}</span></button>`).join('')}</div>
+          <div class="tracking-mode-switch" role="group" aria-label="מצב הצגת ציונים">${modeButtons}</div>
+        </div>
+        ${bagrutBar}
+        <div class="tracking-scroll${sheet ? ' tracking-sheet-open' : ''}${bagrutOpen ? ' tracking-bagrut-open' : ''}${app._trackingClosing ? ' tracking-sheet-closing' : opening ? ' tracking-sheet-opening' : ''}" tabindex="0" role="region" aria-label="טבלת מעקב ורמזור"><table id="trackingSheetTable" class="tracking-table" style="--tracking-grade-count:${gradeColCount}">
+          <colgroup><col class="tracking-col-light"><col class="tracking-col-name"><col class="tracking-col-notes">${currentOpen ? m.columns.map(() => '<col>').join('') : bagrutColsHtml}</colgroup><thead><tr>
+          <th class="tracking-pin tracking-pin-light"${pinRowSpan} ${sortState('status')}>${sortButton('status', 'רמזור')}</th>
+          <th class="tracking-pin tracking-pin-name"${pinRowSpan} ${sortState('class')}>${sortButton('class', 'חניך וכיתה')}</th>
+          <th class="${sheet ? 'tracking-pin tracking-pin-notes' : ''}"${pinRowSpan} ${sortState('notes')}><div class="tracking-notes-head">${sortButton('notes', 'מעקב והערות')}</div></th>${currentOpen ? m.columns.map(col => `<th data-tracking-column="${E(col.key)}"${col.subject === st.focusSubject ? ' class="tracking-column-focus"' : ''} ${sortState(col.key)}>
             <div class="tracking-column-head"><button type="button" draggable="true" class="tracking-column-drag" data-tracking-drag="${E(col.key)}" aria-label="${E(`סידור עמודת ${col.label}`)}" title="גרור לסידור עמודות · Alt + חץ ימינה/שמאלה">⠿</button>
-            ${sortButton(col.key, col.label)}</div></th>`).join('') : ''}
-          </tr></thead><tbody>${body || `<tr><td colspan="${3 + (sheet ? m.columns.length : 0)}" class="tracking-muted">אין חניכים בסינון הנוכחי.</td></tr>`}</tbody></table></div>
-        ${st.sheet && !sheet ? '<p class="tracking-muted" role="status">אין עדיין נתוני ציונים שוטפים לשכבה/כיתה שנבחרו. המעקב זמין כרגיל.</p>' : ''}
+            ${sortButton(col.key, col.label)}</div></th>`).join('') : bagrutHeadRow1}
+          </tr>${bagrutHeadRow2}</thead><tbody>${body || `<tr><td colspan="${3 + gradeColCount}" class="tracking-muted">אין חניכים בסינון הנוכחי.</td></tr>`}</tbody></table></div>
+        ${mode === 'current' && !currentOpen ? '<p class="tracking-muted" role="status">אין עדיין נתוני ציונים שוטפים לשכבה/כיתה שנבחרו. המעקב זמין כרגיל.</p>' : ''}
+        ${emptyBagrutMsg}
         ${m.unmatched.length ? `<details class="tracking-unmatched"><summary>חניכים עם מעקב שאינם במצבת הנוכחית (${m.unmatched.length})</summary>
           ${m.unmatched.map(id => `<section><h3>ת״ז ${E(id)}</h3>${traffic(id)}${notesCell(id, false)}</section>`).join('')}</details>` : ''}`, () => this.fitViewport());
       this.positionPopovers();
@@ -207,13 +465,22 @@
         scroll.style.setProperty('--tracking-available-height', height);
       }
     },
-    setSheet(app, checked) {
+    setSheetMode(app, nextMode) {
+      if (!['current', 'bagrut', 'none'].includes(nextMode)) return;
+      const st = app.state.tracking;
+      const prevMode = modeOf(st);
       clearTimeout(app._trackingSheetTimer);
       const wasClosing = app._trackingClosing;
       const visible = !!document.querySelector('#trackingRoot .tracking-sheet-open');
-      app.state.tracking.sheet = checked;
-      app._trackingClosing = !checked && visible && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-      app._trackingReopening = checked && wasClosing;
+      app._trackingLastMode = prevMode;
+      st.sheetMode = nextMode;
+      st.sheet = nextMode !== 'none';
+      if (nextMode !== 'current' && (st.sort === 'avg' || String(st.sort || '').startsWith('subj:'))) {
+        st.sort = 'class'; st.sortDir = 'asc';
+      }
+      app._trackingClosing = nextMode === 'none' && visible && prevMode === 'current' &&
+        !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+      app._trackingReopening = nextMode !== 'none' && wasClosing;
       this.render(app);
       app._trackingReopening = false;
       if (app._trackingClosing) app._trackingSheetTimer = setTimeout(() => {
@@ -221,6 +488,9 @@
         if (app.state.tab === 'tracking') this.render(app);
         else app.dirty.add('tracking');
       }, 240);
+    },
+    setSheet(app, checked) {
+      this.setSheetMode(app, checked ? 'current' : 'none');
     },
     reorderColumn(app, from, to, side) {
       const keys = this.model(app).columns.map(col => col.key), start = keys.indexOf(from), end = keys.indexOf(to);
@@ -262,7 +532,7 @@
       app.state.selectedSearchTz = null;
       const subject = el.dataset.subject && el.dataset.subject !== 'all' ? el.dataset.subject : '';
       const st = app.state.tracking;
-      Object.assign(st, { origin: 'weakness', weaknessState: snapshot, query: '', status: 'all', sort: 'class', sortDir: 'asc', sheet: !!subject, focusSubject: subject });
+      Object.assign(st, { origin: 'weakness', weaknessState: snapshot, query: '', status: 'all', sort: 'class', sortDir: 'asc', sheet: !!subject, sheetMode: subject ? 'current' : 'none', focusSubject: subject });
       if (subject) st.columnOrder = [...new Set([`subj:${subject}`, 'avg', ...(st.columnOrder || [])])];
       clearTimeout(app._trackingSheetTimer); app._trackingClosing = false;
       app.closeModal();
@@ -302,33 +572,57 @@
     },
     print(app) {
       const m = this.model(app), f = app.state.filters, st = app.state.tracking;
-      const sheet = st.sheet && m.subjects.length > 0;
+      const mode = m.mode, bagrut = m.bagrut;
+      const currentOpen = mode === 'current' && m.subjects.length > 0;
+      const bagrutOpen = mode === 'bagrut' && bagrut && (bagrut.mainCols.length > 0 || bagrut.hasMajorPeek || bagrut.hasExtras);
+      const sheet = currentOpen || bagrutOpen;
       const old = document.getElementById('trackingPrint');
       if (old) old.remove();
       const host = document.createElement('div');
       host.id = 'trackingPrint'; host.dir = 'rtl';
       host.className = sheet ? 'tracking-print-sheet-open' : '';
-      const gradeColumns = sheet ? m.columns.map(col =>
-        `<col class="tracking-print-col-grade" style="width:${(50 / m.columns.length).toFixed(3)}%">`).join('') : '';
+      const bagrutCols = bagrutOpen ? [
+        ...bagrut.mainCols.map(c => ({ key: c.code, label: `${c.shortLabel} (${c.count}/${bagrut.totalVisible})` })),
+        ...(bagrut.hasMajorPeek ? [{ key: '__peek', label: 'מגמה' }] : []),
+        ...(bagrut.hasExtras ? [{ key: '__extra', label: 'נוספים' }] : [])
+      ] : [];
+      const printCols = currentOpen ? m.columns : bagrutCols;
+      const gradeColumns = sheet ? printCols.map(() =>
+        `<col class="tracking-print-col-grade" style="width:${(50 / printCols.length).toFixed(3)}%">`).join('') : '';
       const rows = m.students.map(t => {
         const status = Tracking.get(t.tz).status || 'none';
         const notes = Tracking.notes(t.tz).map(n =>
           `<span class="tracking-print-note">${E(n.text)} <small>(${E(date(n.createdAt))} · ${E(n.author)})</small></span>`).join('<span class="tracking-print-separator"> · </span>');
         const row = m.byId.get(t.tz);
-        const grades = sheet ? m.columns.map(col => {
+        const grades = currentOpen ? m.columns.map(col => {
           const value = col.key === 'avg' ? SadinView.overallCell(row).html
             : SadinView.subjectCell(row.subjects.get(col.subject), t).replace(/<button\b[^>]*>/g, '').replace(/<\/button>/g, '');
           return `<td class="tracking-print-grade">${value}</td>`;
+        }).join('') : bagrutOpen ? bagrutCols.map(col => {
+          const rec = bagrut.snapshot.trainees.get(t.tz);
+          if (col.key === '__peek') {
+            const names = (rec?.activeMajors || []).map(x => x.shortName).join(', ');
+            const chips = (rec?.majors || []).map(item => `${item.code}:${bagrutScoreDisplay(item, bagrut.passGrade).text}`).join(' · ');
+            return `<td class="tracking-print-grade">${E([names, chips].filter(Boolean).join(' — ') || '—')}</td>`;
+          }
+          if (col.key === '__extra') {
+            const chips = (bagrut.extrasByTz.get(t.tz) || []).map(item => `${item.code}:${bagrutScoreDisplay(item, bagrut.passGrade).text}`).join(' · ');
+            return `<td class="tracking-print-grade">${E(chips || '—')}</td>`;
+          }
+          const item = (bagrut.mainItemsByTz.get(t.tz) || new Map()).get(col.key);
+          const d = bagrutScoreDisplay(item, bagrut.passGrade);
+          return `<td class="tracking-print-grade">${E(d.empty ? '—' : d.text)}</td>`;
         }).join('') : '';
         return `<tr><td><span class="tracking-print-status tracking-print-status-${status}"><span class="tracking-print-status-mark" aria-hidden="true"></span>${E(labels[status])}</span></td>
           <td class="tracking-print-name">${E(t.name)} <small>${E(Config.classLabel(t.classKey))}</small></td>
           <td class="tracking-print-notes">${notes || '<span class="tracking-print-empty">—</span>'}</td>${grades}</tr>`;
       }).join('');
-      const colspan = 3 + (sheet ? m.columns.length : 0);
+      const colspan = 3 + (sheet ? printCols.length : 0);
+      const modeLabel = mode === 'bagrut' ? 'ציוני בגרות' : currentOpen ? 'ציונים שוטפים' : 'מוסתר';
       host.innerHTML = `<h1>מעקב ורמזור — ישיבת צוות</h1>
-        <p class="tracking-print-meta">${E(new Date().toLocaleDateString('he-IL'))} · שכבה: ${E(f.grade === 'all' ? 'הכל' : Util.gl(f.grade))} · כיתה: ${E(f.cls === 'all' ? 'הכל' : Config.classLabel(f.cls))} · רמזור: ${E(labels[st.status])} · סדין ציונים: ${sheet ? 'מוצג' : 'מוסתר'} · ${m.students.length} חניכים${st.query ? ` · חיפוש: ${E(st.query)}` : ''}</p>
+        <p class="tracking-print-meta">${E(new Date().toLocaleDateString('he-IL'))} · שכבה: ${E(f.grade === 'all' ? 'הכל' : Util.gl(f.grade))} · כיתה: ${E(f.cls === 'all' ? 'הכל' : Config.classLabel(f.cls))} · רמזור: ${E(labels[st.status])} · תצוגת ציונים: ${modeLabel} · ${m.students.length} חניכים${st.query ? ` · חיפוש: ${E(st.query)}` : ''}</p>
         <table class="tracking-print-table"><colgroup><col class="tracking-print-col-status"><col class="tracking-print-col-name"><col class="tracking-print-col-notes">${gradeColumns}</colgroup>
-          <thead><tr><th>רמזור</th><th>חניך וכיתה</th><th>עדכוני צוות</th>${sheet ? m.columns.map(col => `<th>${E(col.label)}</th>`).join('') : ''}</tr></thead>
+          <thead><tr><th>רמזור</th><th>חניך וכיתה</th><th>עדכוני צוות</th>${sheet ? printCols.map(col => `<th>${E(col.label)}</th>`).join('') : ''}</tr></thead>
           <tbody>${rows || `<tr><td class="tracking-print-empty-row" colspan="${colspan}">אין חניכים התואמים לסינון הנוכחי.</td></tr>`}</tbody></table>`;
       document.body.appendChild(host); document.body.classList.add('tracking-printing');
       window.addEventListener('afterprint', () => { document.body.classList.remove('tracking-printing'); host.remove(); }, { once: true });
@@ -361,10 +655,31 @@
       target.addEventListener('click', e => {
         if (e.target.closest('.tracking-sheet-toggle')) { e.stopPropagation(); this.setSheet(app, !app.state.tracking.sheet); return; }
         if (e.target.closest('[data-tracking-drag]')) { e.stopPropagation(); return; }
-        const el = e.target.closest('[data-tracking-status], [data-tracking-delete], [data-tracking-filter], [data-tracking-print], [data-tracking-sort], [data-tracking-reset]');
+        const el = e.target.closest('[data-tracking-status], [data-tracking-delete], [data-tracking-filter], [data-tracking-print], [data-tracking-sort], [data-tracking-reset], [data-tracking-mode], [data-tracking-bagrut-lens], [data-tracking-bagrut-level], [data-tracking-bagrut-expand]');
         if (!el) return;
         try {
-          if (el.hasAttribute('data-tracking-filter')) { app.state.tracking.status = el.dataset.trackingFilter; this.render(app); }
+          if (el.dataset.trackingMode) { this.setSheetMode(app, el.dataset.trackingMode); }
+          else if (el.dataset.trackingBagrutLens) {
+            const st = app.state.tracking;
+            st.bagrutLens = el.dataset.trackingBagrutLens;
+            st.bagrutLevel = 'all';
+            st.bagrutExpanded = [];
+            this.render(app);
+          }
+          else if (el.dataset.trackingBagrutLevel) {
+            app.state.tracking.bagrutLevel = el.dataset.trackingBagrutLevel;
+            app.state.tracking.bagrutExpanded = [];
+            this.render(app);
+          }
+          else if (el.dataset.trackingBagrutExpand) {
+            const code = el.dataset.trackingBagrutExpand;
+            const list = Array.isArray(app.state.tracking.bagrutExpanded) ? app.state.tracking.bagrutExpanded.slice() : [];
+            const idx = list.indexOf(code);
+            if (idx >= 0) list.splice(idx, 1); else list.push(code);
+            app.state.tracking.bagrutExpanded = list;
+            this.render(app);
+          }
+          else if (el.hasAttribute('data-tracking-filter')) { app.state.tracking.status = el.dataset.trackingFilter; this.render(app); }
           else if (el.hasAttribute('data-tracking-print')) this.print(app);
           else if (el.hasAttribute('data-tracking-reset')) { if (this.saveColumnOrder(app, [])) this.render(app); }
           else if (el.dataset.trackingSort) {
@@ -381,7 +696,14 @@
         } catch (error) { app.toast(error.message, 'error'); }
       });
       const filter = e => {
-        const el = e.target, field = el.dataset.trackingField;
+        const el = e.target;
+        if (e.type === 'change' && el.hasAttribute('data-tracking-bagrut-major')) {
+          app.state.tracking.bagrutMajor = el.value;
+          app.state.tracking.bagrutExpanded = [];
+          this.render(app);
+          return;
+        }
+        const field = el.dataset.trackingField;
         if (!field || field === 'sheet' || (e.type === 'input') !== (field === 'query')) return;
         if (field === 'grade' || field === 'cls') {
           app.state.filters[field] = el.value;

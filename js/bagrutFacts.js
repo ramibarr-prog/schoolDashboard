@@ -491,6 +491,276 @@ const BagrutFacts = (() => {
     };
   }
 
+  /**
+   * שם מגמה קצר לתצוגה בטבלאות: החלק הראשון לפני לוכסן.
+   */
+  function shortMajorName(name) {
+    return String(name || '').split('/')[0].trim();
+  }
+
+  /**
+   * בניית אינדקס סמלי שאלונים לפי עדשות (core / math / english / majors) מתוך כללי המחזור.
+   */
+  function buildTrackingCatalog(rules) {
+    const byCode = new Map();
+    const coreList = activeOnly(rules.coreSubjects);
+    const register = (codeRaw, info) => {
+      const code = Util.normQuestionnaireCode(codeRaw);
+      if (!code) return;
+      const prev = byCode.get(code);
+      if (!prev) {
+        byCode.set(code, { ...info, levels: info.level ? [info.level] : [] });
+        return;
+      }
+      if (info.level && !prev.levels.includes(info.level)) prev.levels.push(info.level);
+      if (info.isInternal30) prev.isInternal30 = true;
+    };
+
+    coreList.forEach(s => {
+      const lens = s.id === 'math' ? 'math' : s.id === 'english' ? 'english' : 'core';
+      if (s.variableUnits) {
+        Object.entries(s.levels || {}).forEach(([lv, comps]) => {
+          const active = activeOnly(comps);
+          active.forEach(c => {
+            const internal = isInternalComp(c, active);
+            (c.codes || []).forEach(code => register(code, {
+              lens, subjectId: s.id, subjectShort: s.name, level: String(lv), isInternal30: internal
+            }));
+          });
+        });
+      } else {
+        const active = activeOnly(s.components);
+        active.forEach(c => {
+          const internal = isInternalComp(c, active);
+          (c.codes || []).forEach(code => register(code, {
+            lens, subjectId: s.id, subjectShort: s.name, level: null, isInternal30: internal
+          }));
+        });
+      }
+    });
+
+    activeOnly(rules.majors).filter(m => m.id !== 'english').forEach(m => {
+      const shortName = shortMajorName(m.name);
+      (m.codes || []).forEach(codeRaw => {
+        const code = Util.normQuestionnaireCode(codeRaw);
+        const q = (rules.questionnaires || {})[code];
+        const internal = !!(q && /הערכה חלופית|בית[\s\-־]?ספרי|פנימי|ביוחקר/.test(q.name || ''));
+        register(code, {
+          lens: 'majors', subjectId: m.id, subjectShort: shortName,
+          majorId: m.id, majorName: shortName, level: null, isInternal30: internal
+        });
+      });
+    });
+
+    return byCode;
+  }
+
+  function formatCodeLabel(code, meta, rules, fallbackSubject = '') {
+    let subject = meta ? meta.subjectShort : '';
+    let isInternal30 = meta ? !!meta.isInternal30 : false;
+    if (!subject) {
+      const q = (rules.questionnaires || {})[code];
+      if (q && q.name) {
+        subject = String(q.name).split(/\s*[–—-]\s*/)[0].replace(/\s*\d+\s*יח["״׳']?ל.*$/, '').trim();
+        isInternal30 = /הערכה חלופית|בית[\s\-־]?ספרי|פנימי/.test(q.name);
+      }
+    }
+    if (!subject && fallbackSubject) {
+      subject = shortMajorName(fallbackSubject).replace(/\s*\([^)]*\)\s*$/, '').trim();
+    }
+    const base = subject ? `${subject} ${code}` : `שאלון ${code}`;
+    return isInternal30 ? `${base} 30%` : base;
+  }
+
+  /**
+   * פורמטר עקבי לשם שאלון קצר: שם מקצוע קצר + סמל שאלון + תגית 30% אם פנימי.
+   */
+  function shortCodeLabel(codeRaw, rules = Config.rules(), fallbackSubject = '') {
+    const code = Util.normQuestionnaireCode(codeRaw);
+    if (!code) return '';
+    const r = rules || Config.rules();
+    return formatCodeLabel(code, buildTrackingCatalog(r).get(code), r, fallbackSubject);
+  }
+
+  /**
+   * בחירת הניסיון המיטבי עבור סמל שאלון יחיד (תואם לסדר העדיפויות של Store.bestOf),
+   * תוך שמירת פרטי הגשה / בחינה / סופי / מועד להצגה ישירה.
+   */
+  function pickBestAttempt(attempts) {
+    const rankOf = a => {
+      if (!a) return -1;
+      if (a.partial) return 0.5;
+      const c = a.cls || { kind: 'none' };
+      if (c.exempt) return 2;
+      if (c.kind === 'num') return 4;
+      if (c.kind === 'pass') return 3;
+      if (c.kind === 'fail') return 1;
+      return 0;
+    };
+    let best = null, bestRank = -1, bestNum = -1;
+    (attempts || []).forEach(a => {
+      const r = rankOf(a);
+      const n = r === 4 && a.cls && Number.isFinite(a.cls.num) ? a.cls.num : -1;
+      if (!best || r > bestRank || (r === 4 && bestRank === 4 && n > bestNum)) {
+        best = a; bestRank = r; bestNum = n;
+      }
+    });
+    return best;
+  }
+
+  /**
+   * אוסף נתוני בגרות טהור למסך "מעקב ורמזור" לפי עדשות (ליבה / מתמטיקה / אנגלית / מגמות / נוספים),
+   * ללא הרצת BagrutEngine.evaluate או BagrutPolicies וללא נפילה לברירת מחדל של 4 יח"ל.
+   */
+  function trackingBagrutSnapshot(gradeKey, trainees) {
+    const list = Array.isArray(trainees) ? trainees : [];
+    const effectiveGrade = gradeKey && gradeKey !== 'all' ? gradeKey
+      : (list.length && new Set(list.map(t => t.gradeKey).filter(Boolean)).size === 1 ? list[0].gradeKey : 'יב');
+    const catalogCache = new Map();
+    const catalogFor = (gKey, rules) => {
+      if (!catalogCache.has(gKey)) catalogCache.set(gKey, buildTrackingCatalog(rules));
+      return catalogCache.get(gKey);
+    };
+
+    const byTz = new Map();
+    const mathLevelsSet = new Set();
+    const englishLevelsSet = new Set();
+    const majorCounts = new Map();
+    let hasAnyBagrut = false;
+
+    const processTrainee = t => {
+      const tGrade = t.gradeKey || effectiveGrade;
+      Config.withRulesForGrade(tGrade, () => {
+        const rules = Config.rules();
+        const cat = catalogFor(tGrade, rules);
+        const coreList = activeOnly(rules.coreSubjects);
+        const mathDef = coreList.find(s => s.id === 'math');
+        const engDef = coreList.find(s => s.id === 'english');
+        const majorsList = activeOnly(rules.majors).filter(m => m.id !== 'english');
+        const requiredUnits = (rules.gates && rules.gates.major && rules.gates.major.requiredUnits) || 5;
+
+        const activeGroups = Store.groupsOf(t.tz).filter(g => g && g.inFile === true);
+        const mathGroups = mathDef ? activeGroups.filter(g => Util.matchKeywords(g.subject, mathDef.keywords)) : [];
+        const englishGroups = engDef ? activeGroups.filter(g => Util.matchKeywords(g.subject, engDef.keywords)) : [];
+        const mathLevels = [...new Set(mathGroups.map(g => (g.units ? String(g.units) : '')).filter(Boolean))].sort();
+        const englishLevels = [...new Set(englishGroups.map(g => (g.units ? String(g.units) : '')).filter(Boolean))].sort();
+        mathLevels.forEach(lv => mathLevelsSet.add(lv));
+        englishLevels.forEach(lv => englishLevelsSet.add(lv));
+
+        const activeMajorMap = new Map();
+        const addMajor = (m, g) => {
+          const shortName = shortMajorName(m.name);
+          const entry = activeMajorMap.get(m.id) || { id: m.id, name: m.name, shortName, groupIds: [], teachers: [] };
+          if (g && g.groupId && !entry.groupIds.includes(g.groupId)) entry.groupIds.push(g.groupId);
+          if (g && g.teacher && !entry.teachers.includes(g.teacher)) entry.teachers.push(g.teacher);
+          activeMajorMap.set(m.id, entry);
+        };
+        activeGroups.forEach(g => {
+          const m = typeof GroupAnalyzer !== 'undefined' && typeof GroupAnalyzer.majorOf === 'function'
+            ? GroupAnalyzer.majorOf(g)
+            : majorsList.find(x => Util.matchKeywords(g.subject, x.keywords) && !(g.units && +g.units < requiredUnits));
+          if (m && m.id !== 'english') addMajor(m, g);
+        });
+        majorsList.forEach(m => {
+          if (!activeMajorMap.has(m.id) && enrolledInMajor(t.tz, m, requiredUnits)) addMajor(m, null);
+        });
+        const activeMajors = [...activeMajorMap.values()];
+        activeMajors.forEach(m => {
+          const prev = majorCounts.get(m.id) || { id: m.id, name: m.name, shortName: m.shortName, count: 0 };
+          prev.count++;
+          majorCounts.set(m.id, prev);
+        });
+
+        const groupedAttempts = new Map();
+        Store.attemptsOf(t.tz).forEach(a => {
+          if (isNonBagrut(a)) return;
+          const code = Util.normQuestionnaireCode(a.code);
+          if (!code) return;
+          if (!groupedAttempts.has(code)) groupedAttempts.set(code, []);
+          groupedAttempts.get(code).push(a);
+        });
+
+        const core = [], math = [], english = [], majors = [], extra = [];
+        const byCode = new Map();
+        const majorAttemptsByMajor = new Map();
+
+        groupedAttempts.forEach((attempts, code) => {
+          const best = pickBestAttempt(attempts);
+          if (!best) return;
+          const cls = best.cls || { kind: 'none' };
+          const hasValue = cls.kind !== 'none' || !!best.partial;
+          if (!hasValue) return;
+          hasAnyBagrut = true;
+          const meta = cat.get(code);
+          const subjectShort = meta ? meta.subjectShort
+            : (best.subject ? shortMajorName(best.subject).replace(/\s*\([^)]*\)\s*$/, '').trim() : '');
+          const isInternal30 = meta ? !!meta.isInternal30 : false;
+          const item = {
+            code,
+            subjectShort,
+            shortLabel: formatCodeLabel(code, meta, rules, best.subject),
+            isInternal30,
+            final: best.final || '',
+            submission: best.submission || '',
+            exam: best.exam || '',
+            moed: best.moed || '',
+            cls,
+            shown: best.shown != null ? String(best.shown) : (best.scoreRaw != null ? String(best.scoreRaw) : ''),
+            partial: best.partial || '',
+            derived: !!best.derived,
+            lens: meta ? meta.lens : 'extra',
+            subjectId: meta ? meta.subjectId : null,
+            majorId: meta && meta.majorId ? meta.majorId : null,
+            majorName: meta && meta.majorName ? meta.majorName : null,
+            levels: meta && meta.levels ? meta.levels.slice() : []
+          };
+          byCode.set(code, item);
+          if (item.lens === 'core') core.push(item);
+          else if (item.lens === 'math') math.push(item);
+          else if (item.lens === 'english') english.push(item);
+          else if (item.lens === 'majors') {
+            majors.push(item);
+            if (item.majorId) {
+              if (!majorAttemptsByMajor.has(item.majorId)) majorAttemptsByMajor.set(item.majorId, []);
+              majorAttemptsByMajor.get(item.majorId).push(item);
+              if (!majorCounts.has(item.majorId)) {
+                majorCounts.set(item.majorId, { id: item.majorId, name: item.majorName, shortName: item.majorName, count: 0 });
+              }
+            }
+          } else {
+            extra.push(item);
+          }
+        });
+
+        byTz.set(t.tz, {
+          tz: t.tz,
+          core, math, english, majors, extra, byCode,
+          mathGroups: mathGroups.map(g => ({ groupId: g.groupId, subject: g.subject, teacher: g.teacher || '', units: g.units ? String(g.units) : '' })),
+          englishGroups: englishGroups.map(g => ({ groupId: g.groupId, subject: g.subject, teacher: g.teacher || '', units: g.units ? String(g.units) : '' })),
+          mathLevel: mathLevels.length === 1 ? mathLevels[0] : null,
+          mathLevels,
+          englishLevel: englishLevels.length === 1 ? englishLevels[0] : null,
+          englishLevels,
+          dupMath: mathGroups.length >= 2 ? mathGroups.length : 0,
+          dupEnglish: englishGroups.length >= 2 ? englishGroups.length : 0,
+          activeMajors,
+          majorAttemptsByMajor
+        });
+      });
+    };
+
+    list.forEach(processTrainee);
+
+    return {
+      gradeKey: effectiveGrade,
+      hasAnyBagrut,
+      trainees: byTz,
+      availableMathLevels: [...mathLevelsSet].sort((a, b) => Number(a) - Number(b)),
+      availableEnglishLevels: [...englishLevelsSet].sort((a, b) => Number(a) - Number(b)),
+      availableMajors: [...majorCounts.values()].sort((a, b) => b.count - a.count || a.shortName.localeCompare(b.shortName, 'he'))
+    };
+  }
+
   return {
     DEFAULT_OPTS, COHORT_MIN_PCT, COHORT_MAJOR_PCT,
     activeOnly, validRank, gradeRank, codeOfComp, compOrd, resolveTiming, timingClass,
@@ -498,6 +768,7 @@ const BagrutFacts = (() => {
     detectLevel, levelChoice, componentsOf, isInternalComp, bestResult, resolveComp, currentInfo,
     groupsLoadedFor, scienceMajorCount, countUnits, immigrantCodeSet, immigrantReason, isNonBagrut,
     detectPotentialException, detectForeignCodes, subjectSignature, advisoryHints, passesUnder,
-    buildCtx, buildStudentFacts
+    buildCtx, buildStudentFacts,
+    shortMajorName, shortCodeLabel, trackingBagrutSnapshot
   };
 })();

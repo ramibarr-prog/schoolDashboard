@@ -51,7 +51,7 @@ const App = {
     anomalySubject: 'all',
     accommodations: { query: '', selectedTz: '', active: -1, open: false },
     accomReport: { mode: 'search', subject: '', scope: 'all', hideEmpty: true },
-    tracking: { status: 'all', query: '', sort: 'class', sortDir: 'asc', sheet: false, columnOrder: [], focusSubject: '', origin: null, weaknessState: null },
+    tracking: { status: 'all', query: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: [], columnOrder: [], focusSubject: '', origin: null, weaknessState: null },
     /* חריגות כפילות במקצועות שגרתיים (חינוך / מגדר / מפגש בוקר) מוסתרות כברירת מחדל */
     showRoutineDuplicates: false,
     /* מיון סדין הציונים השוטפים: class_name = כיתה ואז שם (ברירת מחדל) */
@@ -775,6 +775,11 @@ const App = {
         ...(current === 'tracking' ? { tracking: {
           query: this.state.tracking.query, status: this.state.tracking.status, sort: this.state.tracking.sort,
           sortDir: this.state.tracking.sortDir, sheet: this.state.tracking.sheet,
+          sheetMode: this.state.tracking.sheetMode || (this.state.tracking.sheet ? 'current' : 'none'),
+          bagrutLens: this.state.tracking.bagrutLens || 'core',
+          bagrutLevel: this.state.tracking.bagrutLevel || 'all',
+          bagrutMajor: this.state.tracking.bagrutMajor || '',
+          bagrutExpanded: [...(this.state.tracking.bagrutExpanded || [])],
           columnOrder: [...this.state.tracking.columnOrder], focusSubject: this.state.tracking.focusSubject
         } } : {})
       };
@@ -793,7 +798,7 @@ const App = {
     }
     if (key === 'tracking') {
       Object.assign(this.state.tracking, saved && saved.tracking ? saved.tracking :
-        { query: '', status: 'all', sort: 'class', sortDir: 'asc', sheet: false, columnOrder: [...(this._trackingSavedColumns || [])], focusSubject: '' });
+        { query: '', status: 'all', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: [], columnOrder: [...(this._trackingSavedColumns || [])], focusSubject: '' });
     }
     this.state.bagrutScope = this.scopeOfGrade(this.state.filters.grade);
     this.state.bagrutScopeSet = true;
