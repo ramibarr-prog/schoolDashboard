@@ -105,7 +105,7 @@
     if (Number.isNaN(date.getTime())) return '';
     const shortDate = date.toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit' });
     const fullDate = date.toLocaleString('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-    return `<span class="hm-pill-sent" title="נשלח למזכירה: ${E(fullDate)}">נשלח ב־${E(shortDate)}</span>`;
+    return `<span class="hm-pill-sent" title="נשלח למזכירה: ${E(fullDate)}">נשלח למזכירה ב־${E(shortDate)}</span>`;
   }
   function rosterResetDetail(added, removed) {
     const a = Number(added) || 0, r = Number(removed) || 0;

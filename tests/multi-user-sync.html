@@ -1627,7 +1627,7 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           'Single-class send must export only that class with class-specific title');
         assert(!store.docs.get('homeroomSignoffs/י2')?.sentToSecretaryAt,
           'Single-class send must not mark other classes as sent');
-        assert(root.querySelector('.hm-pill-sent')?.textContent.includes('נשלח ב־'),
+        assert(root.querySelector('.hm-pill-sent')?.textContent.includes('נשלח למזכירה ב־'),
           'Class card and header must display sentToSecretaryAt badge');
 
         const globalBtn = root.querySelector('[data-ha-action="send-secretary"]');
