@@ -328,22 +328,36 @@ const TransferView = (() => {
       const label = key ? GroupTransfers.formatGroupHumanLabel(name) : '—';
       return `<td class="transfer-group-cell" title="${E(label)}">${E(label)}</td>`;
     };
-    const maxReminders = CloudSync.transferDigest?.()?.maxReminders ?? GroupTransfers.DEFAULT_DIGEST.maxReminders;
+    const digest = CloudSync.transferDigest?.() || GroupTransfers.DEFAULT_DIGEST;
+    const isRealtime = digest.deliveryMode !== 'daily_email';
+    const maxReminders = digest.maxReminders ?? GroupTransfers.DEFAULT_DIGEST.maxReminders;
     const reminderCount = normalized.reminderCount;
     const lastReminded = formatDateOnly(normalized.lastRemindedAt);
     const reminderTip = lastReminded ? `תזכורת אחרונה: ${lastReminded}` : '';
-    let reminderBadge = '';
-    if (open(normalized) && reminderCount >= maxReminders) {
-      reminderBadge = `<span class="transfer-reminder-pill is-due" title="${E(reminderTip || `נשלחו ${reminderCount} תזכורות`)}">ממתין לבדיקה · ${reminderCount} תזכורות</span>`;
-    } else if (open(normalized) && reminderCount >= 1) {
-      reminderBadge = `<span class="transfer-reminder-meta" title="${E(reminderTip)}">${reminderCount === 1 ? 'תזכורת 1' : `${reminderCount} תזכורות`}${lastReminded ? ` · ${E(lastReminded)}` : ''}</span>`;
+    let secondaryBadge = '';
+    if (open(normalized)) {
+      if (isRealtime) {
+        if (normalized.sheetSyncStatus === 'synced') {
+          secondaryBadge = '<span class="transfer-sync-meta is-synced" title="הבקשה הועברה לגיליון העבודה">בגיליון לטיפול</span>';
+        } else if (normalized.sheetSyncStatus === 'pending') {
+          secondaryBadge = '<span class="transfer-sync-meta is-pending" title="ממתין להשלמת סנכרון לגיליון">בדרך לגיליון…</span>';
+        } else if (normalized.emailed === true || normalized.emailedAt) {
+          secondaryBadge = '<span class="transfer-sync-meta is-legacy" title="בקשה פתוחה שנשלחה במייל יומי לפני המעבר לגיליון">נשלח במייל (לפני המעבר)</span>';
+        } else {
+          secondaryBadge = '<span class="transfer-sync-meta is-legacy" title="בקשה פתוחה שנוצרה לפני המעבר לגיליון">טרום מעבר לגיליון</span>';
+        }
+      } else if (reminderCount >= maxReminders) {
+        secondaryBadge = `<span class="transfer-reminder-pill is-due" title="${E(reminderTip || `נשלחו ${reminderCount} תזכורות`)}">ממתין לבדיקה · ${reminderCount} תזכורות</span>`;
+      } else if (reminderCount >= 1) {
+        secondaryBadge = `<span class="transfer-reminder-meta" title="${E(reminderTip)}">${reminderCount === 1 ? 'תזכורת 1' : `${reminderCount} תזכורות`}${lastReminded ? ` · ${E(lastReminded)}` : ''}</span>`;
+      }
     }
     return `<tr class="transfer-row" data-transfer-id="${E(normalized.id)}">
       <td><div class="transfer-student"><strong title="${E(normalized.studentName)}">${E(normalized.studentName)}</strong><span class="transfer-homeroom">${E(GroupTransfers.formatClassLabels(normalized.homeroomLabel))}</span></div></td>
       <td><span class="transfer-route-tag transfer-route-${actions[normalized.action] ? normalized.action : 'unknown'}">${E(actions[normalized.action] || normalized.action)}</span></td>
       ${group(normalized.fromGroupKey, normalized.fromGroupName)}${group(normalized.toGroupKey, normalized.toGroupName)}
       <td class="transfer-report" title="${E(normalized.teacherName)}">${E(normalized.teacherName)} · ${timestamp(normalized.createdAt)}</td>
-      <td class="transfer-status-td"><div class="transfer-status-cell"><span class="transfer-status transfer-status-${E(status)}" title="${E(labels[status] || status)}" aria-label="${E(labels[status] || status)}">${E(labels[status] || status)}</span>${reminderBadge}</div></td>
+      <td class="transfer-status-td"><div class="transfer-status-cell"><span class="transfer-status transfer-status-${E(status)}" title="${E(labels[status] || status)}" aria-label="${E(labels[status] || status)}">${E(labels[status] || status)}</span>${secondaryBadge}</div></td>
       <td>${open(normalized) ? `<button type="button" class="transfer-cancel" data-cancel="${E(normalized.id)}" aria-label="ביטול בקשה עבור ${E(normalized.studentName)}">ביטול</button>` : timestamp(normalized.appliedAt)}</td>
     </tr>`;
   }

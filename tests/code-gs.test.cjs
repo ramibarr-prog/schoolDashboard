@@ -1017,5 +1017,129 @@ check('TRANSFER_DELIVERY_MODE feature flag gates daily email in sheet_realtime a
   assert.strictEqual(w.sentEmails[0].to, 'sec@school.org.il');
 });
 
+check('backfillOpenTransfersToSheet: dryRun default, includeAlreadyEmailed filter, original metadata, no batchId safety, idempotency, manual-only isolation', () => {
+  const w = makeWorld();
+  const ss = makeGridSpreadsheet('work-sheet-bf');
+  const workSheet = ss.makeGridSheet('בקשות לטיפול', [w.context.TRANSFER_WORK_HEADERS]);
+  w.context.SpreadsheetApp.openById = id => { assert.strictEqual(id, 'work-sheet-bf'); return ss; };
+  w.props().TRANSFER_WORK_SHEET_ID = 'work-sheet-bf';
+  w.props().TRANSFER_WORK_TAB_GID = String(workSheet.gid);
+
+  // Verify isolation: never wired to doPost, setupTransferSheetTriggers, or reconcileTransferSheet
+  const codeText = fs.readFileSync(codePath, 'utf8');
+  const doPostSlice = codeText.slice(codeText.indexOf('function doPost('));
+  assert.ok(!doPostSlice.includes('backfillOpenTransfersToSheet'), 'backfillOpenTransfersToSheet must NOT be exposed in doPost');
+  const setupSlice = codeText.slice(codeText.indexOf('function setupTransferSheetTriggers('), codeText.indexOf('function queryOpenTransferDocs_('));
+  assert.ok(!setupSlice.includes('backfillOpenTransfersToSheet'), 'backfillOpenTransfersToSheet must NOT be wired in setupTransferSheetTriggers');
+  const recSlice = codeText.slice(codeText.indexOf('function reconcileTransferSheet('), codeText.indexOf('function setupTransferSheetTriggers('));
+  assert.ok(!recSlice.includes('backfillOpenTransfersToSheet'), 'backfillOpenTransfersToSheet must NOT be called by reconcileTransferSheet');
+
+  // Fixture: 1 already synced (must be skipped), 2 legacy without batchId (1 emailed, 1 neverSent), 2 with shared batchId (neverSent)
+  const fsDocs = {
+    alreadySynced: {
+      name: '.../groupTransfers/alreadySynced',
+      fields: {
+        id: { stringValue: 'alreadySynced' }, sid: { stringValue: 's0' }, studentName: { stringValue: 'כבר בגיליון' },
+        action: { stringValue: 'add' }, toGroupNum: { stringValue: '101' }, teacherName: { stringValue: 'מורה0' },
+        createdAt: { timestampValue: '2026-12-10T08:00:00Z' }, status: { stringValue: 'pending' },
+        emailed: { booleanValue: false }, sheetSyncStatus: { stringValue: 'synced' }
+      }
+    },
+    legacyEmailed: {
+      name: '.../groupTransfers/legacyEmailed',
+      fields: {
+        id: { stringValue: 'legacyEmailed' }, sid: { stringValue: 's1' }, studentName: { stringValue: 'דנה ישנה' },
+        action: { stringValue: 'remove' }, fromGroupNum: { stringValue: '201' }, teacherName: { stringValue: 'מורה א' },
+        createdAt: { timestampValue: '2026-12-11T07:30:00Z' }, status: { stringValue: 'pending' },
+        emailed: { booleanValue: true }, emailedAt: { stringValue: '2026-12-12T06:00:00Z' }
+      }
+    },
+    legacyNeverSent: {
+      name: '.../groupTransfers/legacyNeverSent',
+      fields: {
+        id: { stringValue: 'legacyNeverSent' }, sid: { stringValue: 's2' }, studentName: { stringValue: 'נועם טרי' },
+        action: { stringValue: 'swap' }, fromGroupNum: { stringValue: '301' }, toGroupNum: { stringValue: '302' },
+        teacherName: { stringValue: 'מורה ב' }, createdAt: { timestampValue: '2026-12-15T10:15:00Z' },
+        status: { stringValue: 'pending' }, emailed: { booleanValue: false }
+      }
+    },
+    batch1: {
+      name: '.../groupTransfers/batch1',
+      fields: {
+        id: { stringValue: 'batch1' }, batchId: { stringValue: 'b99' }, sid: { stringValue: 's3' }, studentName: { stringValue: 'תמר א' },
+        action: { stringValue: 'add' }, toGroupNum: { stringValue: '401' }, teacherName: { stringValue: 'מורה ג' },
+        createdAt: { timestampValue: '2026-12-16T11:00:00Z' }, status: { stringValue: 'pending' },
+        emailed: { booleanValue: false }
+      }
+    },
+    batch2: {
+      name: '.../groupTransfers/batch2',
+      fields: {
+        id: { stringValue: 'batch2' }, batchId: { stringValue: 'b99' }, sid: { stringValue: 's4' }, studentName: { stringValue: 'יואב ב' },
+        action: { stringValue: 'add' }, toGroupNum: { stringValue: '401' }, teacherName: { stringValue: 'מורה ג' },
+        createdAt: { timestampValue: '2026-12-16T11:00:00Z' }, status: { stringValue: 'pending' },
+        emailed: { booleanValue: false }
+      }
+    }
+  };
+  const patched = [];
+  w.setFirestoreFetch((url, opts) => {
+    if (url.includes(':runQuery')) {
+      return { getResponseCode: () => 200, getContentText: () => JSON.stringify(Object.values(fsDocs).map(d => ({ document: d }))) };
+    }
+    if ((opts.method || '').toLowerCase() === 'patch') {
+      const m = /\/groupTransfers\/([^?]+)/.exec(url);
+      if (m) {
+        const id = decodeURIComponent(m[1]);
+        patched.push(id);
+        if (fsDocs[id]) fsDocs[id].fields.sheetSyncStatus = { stringValue: 'synced' };
+      }
+      return { getResponseCode: () => 200, getContentText: () => '{}' };
+    }
+    return { getResponseCode: () => 404, getContentText: () => '{}' };
+  });
+
+  // 1. Default call (no args) -> dryRun=true, includeAlreadyEmailed=false: zero writes to Sheet or Firestore
+  const dry = w.context.backfillOpenTransfersToSheet();
+  assert.strictEqual(dry.ok, true);
+  assert.strictEqual(dry.dryRun, true);
+  assert.strictEqual(dry.includeAlreadyEmailed, false);
+  assert.strictEqual(dry.totalOpenUnsynced, 4);
+  assert.strictEqual(dry.alreadyEmailedCount, 1);
+  assert.strictEqual(dry.neverSentCount, 3);
+  assert.strictEqual(dry.selectedDocsCount, 3);
+  assert.strictEqual(dry.wouldWriteRows, 2, 'legacyNeverSent (1 row) + b99 merged (1 row) = 2 rows');
+  assert.strictEqual(workSheet.getLastRow(), 1, 'dryRun must not write to Sheet');
+  assert.strictEqual(patched.length, 0, 'dryRun must not patch Firestore');
+
+  // 2. Live run with includeAlreadyEmailed=false -> writes only the 3 neverSent docs (2 rows), preserves original teacher & timestamp
+  const run1 = w.context.backfillOpenTransfersToSheet({ dryRun: false, includeAlreadyEmailed: false });
+  assert.strictEqual(run1.ok, true);
+  assert.strictEqual(run1.writtenRows, 2);
+  assert.strictEqual(run1.syncedDocs, 3);
+  assert.strictEqual(workSheet.getLastRow(), 3);
+  assert.strictEqual(workSheet.grid[1][0], '2026-12-15 10:15', 'Must preserve original request timestamp');
+  assert.strictEqual(workSheet.grid[1][1], 'מורה ב', 'Must preserve original teacher');
+  assert.strictEqual(workSheet.grid[1][10], 'app:legacyNeverSent', 'Legacy doc without batchId uses doc.id');
+  assert.strictEqual(workSheet.grid[2][4], 'תמר א\nיואב ב', 'Batch docs with batchId merge into 1 row');
+  assert.strictEqual(workSheet.grid[2][10], 'app:b99');
+  assert.ok(!patched.includes('legacyEmailed'), 'Already emailed doc must not be synced when includeAlreadyEmailed=false');
+
+  // 3. Live run with includeAlreadyEmailed=true -> writes only legacyEmailed (skips already synced & no duplicate _syncKey)
+  const run2 = w.context.backfillOpenTransfersToSheet({ dryRun: false, includeAlreadyEmailed: true });
+  assert.strictEqual(run2.ok, true);
+  assert.strictEqual(run2.writtenRows, 1);
+  assert.strictEqual(run2.syncedDocs, 1);
+  assert.strictEqual(workSheet.getLastRow(), 4);
+  assert.strictEqual(workSheet.grid[3][0], '2026-12-11 07:30');
+  assert.strictEqual(workSheet.grid[3][1], 'מורה א');
+  assert.strictEqual(workSheet.grid[3][10], 'app:legacyEmailed');
+
+  // 4. Re-running with includeAlreadyEmailed=true writes 0 rows (all synced + idempotent _syncKey)
+  const run3 = w.context.backfillOpenTransfersToSheet({ dryRun: false, includeAlreadyEmailed: true });
+  assert.strictEqual(run3.writtenRows, 0);
+  assert.strictEqual(run3.totalOpenUnsynced, 0);
+});
+
 console.log(passed.map((name, i) => `PASS ${i + 1}. ${name}`).join('\n'));
 console.log(`\nALL ${passed.length} CHECKS PASSED`);

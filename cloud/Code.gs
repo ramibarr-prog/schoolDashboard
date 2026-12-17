@@ -1000,6 +1000,8 @@ function parseTransferDoc_(doc) {
     teacherName: fsStr_(f, 'teacherName').trim(),
     createdAt: fsStr_(f, 'createdAt').trim(),
     status: fsStr_(f, 'status').trim(),
+    emailed: !!(f.emailed && f.emailed.booleanValue === true),
+    emailedAt: fsStr_(f, 'emailedAt').trim(),
     sheetSyncStatus: fsStr_(f, 'sheetSyncStatus').trim(),
     note: fsStr_(f, 'note').trim()
   };
@@ -1363,6 +1365,133 @@ function setupTransferSheetTriggers() {
     }
   }
   return { ok: true, gid: gid, installedForm: installedForm, installedReconcile: installedReconcile };
+}
+
+function queryOpenTransferDocs_() {
+  var docs = [];
+  var queryPayload = {
+    structuredQuery: {
+      from: [{ collectionId: 'groupTransfers' }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath: 'status' },
+          op: 'IN',
+          value: {
+            arrayValue: {
+              values: [
+                { stringValue: 'pending' },
+                { stringValue: 'partial' }
+              ]
+            }
+          }
+        }
+      },
+      limit: 500
+    }
+  };
+  var res = firestoreFetchJson_(':runQuery', 'post', queryPayload);
+  if (!res || !res.ok || !Array.isArray(res.data)) return docs;
+  for (var i = 0; i < res.data.length; i++) {
+    var entry = res.data[i];
+    if (!entry || !entry.document) continue;
+    var parsed = parseTransferDoc_(entry.document);
+    if (parsed) docs.push(parsed);
+  }
+  return docs;
+}
+
+/**
+ * פונקציית עזר חד-פעמית וידנית בלבד להרצה מעורך Apps Script (אינה מחוברת לטריגרים או ל-doPost).
+ * ברירת מחדל בטוחה: dryRun=true, includeAlreadyEmailed=false (סורקת ומדפיסה ללוג בלבד ללא כתיבה).
+ *
+ * דוגמאות להרצה ידנית (מפונקציית מעטפת זמנית בעורך Apps Script):
+ *   backfillOpenTransfersToSheet();                                              // תצוגה מקדימה בלבד (dryRun)
+ *   backfillOpenTransfersToSheet({ dryRun: false, includeAlreadyEmailed: false }); // מעביר רק פתוחות שמעולם לא נשלחו במייל
+ *   backfillOpenTransfersToSheet({ dryRun: false, includeAlreadyEmailed: true });  // מעביר את כל הפתוחות שטרם סונכרנו לגיליון
+ */
+function backfillOpenTransfersToSheet(options) {
+  var opts = options && typeof options === 'object' ? options : {};
+  var dryRun = opts.dryRun !== false;
+  var includeAlreadyEmailed = opts.includeAlreadyEmailed === true;
+  var store = PropertiesService.getScriptProperties();
+  var props = propsSnapshot_(store);
+  var sheetId = String(props.getProperty('TRANSFER_WORK_SHEET_ID') || '').trim();
+  if (!sheetId) return { ok: false, error: 'transfer_sheet_not_configured' };
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(TRANSFER_LOCK_TIMEOUT_MS);
+  try {
+    var freshProps = propsSnapshot_(store);
+    var ss = SpreadsheetApp.openById(sheetId);
+    var workSheet = getTransferWorkSheet_(ss, freshProps);
+    if (!workSheet) return { ok: false, error: 'transfer_work_tab_missing' };
+
+    var openDocs = queryOpenTransferDocs_();
+    var unsynced = [];
+    var alreadyEmailed = [];
+    var neverSent = [];
+    for (var i = 0; i < openDocs.length; i++) {
+      var d = openDocs[i];
+      if (!d || d.status === 'cancelled' || d.sheetSyncStatus === 'synced') continue;
+      unsynced.push(d);
+      if (d.emailed || d.emailedAt) alreadyEmailed.push(d);
+      else neverSent.push(d);
+    }
+
+    var selectedDocs = includeAlreadyEmailed ? alreadyEmailed.concat(neverSent) : neverSent;
+    var existingKeys = loadExistingSyncKeys_(workSheet);
+    var built = buildAppTransferRows_(selectedDocs);
+    var wouldWriteRows = 0;
+    var alreadyInSheet = 0;
+    for (var r = 0; r < built.rows.length; r++) {
+      var k = String(built.rows[r][10] || '').trim();
+      if (k && existingKeys[k]) alreadyInSheet++;
+      else if (k) wouldWriteRows++;
+    }
+
+    var logMsg = '[backfillOpenTransfersToSheet] dryRun=' + dryRun +
+      ' includeAlreadyEmailed=' + includeAlreadyEmailed +
+      ' totalOpenUnsynced=' + unsynced.length +
+      ' alreadyEmailed=' + alreadyEmailed.length +
+      ' neverSent=' + neverSent.length +
+      ' selectedDocs=' + selectedDocs.length +
+      ' rowsToWrite=' + wouldWriteRows +
+      ' alreadyInSheet=' + alreadyInSheet;
+    console.log(logMsg);
+    if (typeof Logger !== 'undefined' && typeof Logger.log === 'function') Logger.log(logMsg);
+
+    if (dryRun) {
+      return {
+        ok: true,
+        dryRun: true,
+        includeAlreadyEmailed: includeAlreadyEmailed,
+        totalOpenUnsynced: unsynced.length,
+        alreadyEmailedCount: alreadyEmailed.length,
+        neverSentCount: neverSent.length,
+        selectedDocsCount: selectedDocs.length,
+        wouldWriteRows: wouldWriteRows,
+        alreadyInSheet: alreadyInSheet
+      };
+    }
+
+    var writtenRows = writeTransferRowsLocked_(workSheet, built.rows, existingKeys);
+    if (typeof SpreadsheetApp.flush === 'function') SpreadsheetApp.flush();
+    var syncedDocs = built.docIds.length ? markTransferDocsSynced_(built.docIds, new Date().toISOString()) : 0;
+    return {
+      ok: true,
+      dryRun: false,
+      includeAlreadyEmailed: includeAlreadyEmailed,
+      totalOpenUnsynced: unsynced.length,
+      alreadyEmailedCount: alreadyEmailed.length,
+      neverSentCount: neverSent.length,
+      selectedDocsCount: selectedDocs.length,
+      writtenRows: writtenRows,
+      alreadyInSheet: alreadyInSheet,
+      syncedDocs: syncedDocs
+    };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function doPost(e) {

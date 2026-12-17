@@ -35,3 +35,7 @@ html.transfer-mode body { overflow: visible !important; height: auto !important;
 .transfer-request .btn { margin-right: 14px; }
 .transfer-desktop details { margin-top: 24px; }
 .transfer-desktop summary { cursor: pointer; font-weight: 600; }
+.transfer-sync-meta { display: inline-block; font-size: .72rem; line-height: 1.25; color: #5b6d63; }
+.transfer-sync-meta.is-synced { color: #2d5e48; }
+.transfer-sync-meta.is-pending { color: #6b7280; }
+.transfer-sync-meta.is-legacy { color: #64748b; }
