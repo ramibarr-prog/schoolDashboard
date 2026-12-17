@@ -904,10 +904,11 @@ function getTransferWorkSheet_(ss, props) {
 function findNextTransferRow_(sheet) {
   var lastRow = typeof sheet.getLastRow === 'function' ? sheet.getLastRow() : 1;
   if (lastRow <= 1) return 2;
-  var values = sheet.getRange(1, 1, lastRow, 11).getValues();
+  var values = sheet.getRange(1, 1, lastRow, 12).getValues();
   for (var r = values.length - 1; r >= 1; r--) {
     var row = values[r];
-    for (var c = 0; c < 11; c++) {
+    for (var c = 0; c < 12; c++) {
+      if (c === 10) continue; // skip hidden _syncKey (column K)
       if (row[c] !== '' && row[c] !== null && row[c] !== undefined) return r + 2;
     }
   }
@@ -1165,14 +1166,19 @@ function mapFormHeaders_(headerRow) {
     var lower = h.toLowerCase();
     if (map.timestamp === -1 && (h.indexOf('חותמת זמן') !== -1 || lower === 'timestamp')) {
       map.timestamp = i;
-    } else if (map.teacher === -1 && (h.indexOf('שם המורה') !== -1 || h === 'מורה' || h.indexOf('מדווח') !== -1)) {
+    } else if (map.teacher === -1 && (
+      h.indexOf('שם מלא של המורה') !== -1 ||
+      h.indexOf('שם המורה') !== -1 ||
+      h.indexOf('מדווח') !== -1 ||
+      (h.indexOf('מורה') !== -1 && h.indexOf('קבוצה') === -1 && h.indexOf('חניך') === -1 && h.indexOf('חניכים') === -1)
+    )) {
       map.teacher = i;
     } else if (h.indexOf('פעולה') !== -1 || h.indexOf('מהות') !== -1) {
       map.action.push(i);
+    } else if (h.indexOf('שמות החניכים') !== -1 || h.indexOf('שם החניך') !== -1 || h.indexOf('חניכים') !== -1 || h.indexOf('חניך') !== -1 || h.indexOf('תלמידים') !== -1) {
+      map.students.push(i);
     } else if (h.indexOf('מספר קבוצה') !== -1 || h.indexOf('קבוצה') !== -1) {
       map.group.push(i);
-    } else if (h.indexOf('שמות החניכים') !== -1 || h.indexOf('שם החניך') !== -1 || h.indexOf('חניכים') !== -1 || h.indexOf('תלמידים') !== -1) {
-      map.students.push(i);
     } else if (map.notes === -1 && (h.indexOf('הערות') !== -1 || h.indexOf('הערה') !== -1)) {
       map.notes = i;
     }
@@ -1187,7 +1193,12 @@ function buildFormTransferRow_(rowValues, rowNum, colMap) {
   var action1 = normalizeFormAction_(pick(colMap.action[0] != null ? colMap.action[0] : -1));
   var group1 = String(pick(colMap.group[0] != null ? colMap.group[0] : -1)).trim();
   var students1 = String(pick(colMap.students[0] != null ? colMap.students[0] : -1)).trim();
-  var action2 = normalizeFormAction_(pick(colMap.action[1] != null ? colMap.action[1] : -1));
+  var rawAction2 = '';
+  for (var a = 1; a < colMap.action.length; a++) {
+    var candidate = String(pick(colMap.action[a])).trim();
+    if (candidate) { rawAction2 = candidate; break; }
+  }
+  var action2 = normalizeFormAction_(rawAction2);
   var group2 = String(pick(colMap.group[1] != null ? colMap.group[1] : -1)).trim();
   var students2 = String(pick(colMap.students[1] != null ? colMap.students[1] : -1)).trim();
   var notes = String(pick(colMap.notes)).trim();

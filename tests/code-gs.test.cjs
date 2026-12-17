@@ -805,8 +805,8 @@ check('syncTransferToSheet: single, swap, batch merge, idempotency, safe row pla
   assert.ok(workSheet && workSheet.rtl && workSheet.frozenRows === 1 && workSheet.hiddenCols.includes(11));
   assert.strictEqual(w.props().TRANSFER_WORK_TAB_GID, String(workSheet.gid));
 
-  // Secretary adds a stray note in column L (col 12) on row 20, and a manual row on row 2 with empty col A
-  workSheet.getRange(20, 12, 1, 1).setValues([['הערה אישית בעמודה L']]);
+  // Secretary adds a stray note in column M (col 13) on row 20, and a manual row on row 2 with empty col A
+  workSheet.getRange(20, 13, 1, 1).setValues([['הערה אישית בעמודה M']]);
   workSheet.getRange(2, 2, 1, 4).setValues([['מורה ידני', 'גריעה', '999', 'חניך ידני']]);
 
   // Firestore mock holding app transfer docs
@@ -1139,6 +1139,55 @@ check('backfillOpenTransfersToSheet: dryRun default, includeAlreadyEmailed filte
   const run3 = w.context.backfillOpenTransfersToSheet({ dryRun: false, includeAlreadyEmailed: true });
   assert.strictEqual(run3.writtenRows, 0);
   assert.strictEqual(run3.totalOpenUnsynced, 0);
+});
+
+check('Real 10-column form headers (col E/F/G/J) and findNextTransferRow_ skipping hidden col K while preserving col L', () => {
+  const w = makeWorld();
+  const realHeaders = [
+    'חותמת זמן',
+    'שם מלא של המורה',
+    'פעולה נדרשת',
+    'מספר קבוצה',
+    'שמות החניכים להוספה/גריעה לקבוצה',
+    'פעולה נוספת עבור חניכים',
+    'מספר קבוצה (ושם מורה מלא אם יש)',
+    'שמות החניכים 2',
+    'הערות',
+    'פעולה נוספת (עמודה כפולה)'
+  ];
+  const colMap = w.context.mapFormHeaders_(realHeaders);
+  assert.strictEqual(colMap.timestamp, 0);
+  assert.strictEqual(colMap.teacher, 1, 'Must match "שם מלא של המורה" and NOT col G');
+  assert.deepStrictEqual(Array.from(colMap.action), [2, 5, 9], 'Action priority must capture C, F, and J before students');
+  assert.deepStrictEqual(Array.from(colMap.students), [4, 7], 'Students priority must capture E ("לקבוצה") before group');
+  assert.deepStrictEqual(Array.from(colMap.group), [3, 6], 'Group must capture D and G ("שם מורה")');
+  assert.strictEqual(colMap.notes, 8);
+
+  // Scenario where col F (action[1]) is empty and action2 is written in col J (action[2])
+  const sampleRow = [
+    '17/12/2026 11:30', 'נועה מורה', 'גריעה', '501', 'דנה לוי',
+    '', '502', 'דנה לוי', 'מעבר הקבצה', 'הוספה'
+  ];
+  const built = w.context.buildFormTransferRow_(sampleRow, 12, colMap);
+  assert.strictEqual(built[1], 'נועה מורה');
+  assert.strictEqual(built[2], 'גריעה');
+  assert.strictEqual(built[3], '501');
+  assert.strictEqual(built[4], 'דנה לוי');
+  assert.strictEqual(built[5], 'הוספה', 'action2 must fall back to non-empty col J when col F is empty');
+  assert.strictEqual(built[6], '502');
+  assert.strictEqual(built[7], 'דנה לוי');
+  assert.strictEqual(built[8], 'מעבר הקבצה');
+  assert.strictEqual(built[9], 'טופס');
+
+  // findNextTransferRow_: A2:J2 & L2 empty, only hidden K2 has old _syncKey -> returns 2
+  const ss = makeGridSpreadsheet('work-sheet-nextrow');
+  const ws = ss.makeGridSheet('בקשות לטיפול', [w.context.TRANSFER_WORK_HEADERS]);
+  ws.getRange(2, 11, 1, 1).setValues([['app:oldDeletedRow']]);
+  assert.strictEqual(w.context.findNextTransferRow_(ws), 2, 'Cleared A2:J2 + empty L2 with stale K2 must reuse row 2');
+
+  // When L2 contains a secretary note -> must skip row 2 and return 3
+  ws.getRange(2, 12, 1, 1).setValues([['הערת מזכירה בעמודה L']]);
+  assert.strictEqual(w.context.findNextTransferRow_(ws), 3, 'Note in L2 must be protected and next row must be 3');
 });
 
 console.log(passed.map((name, i) => `PASS ${i + 1}. ${name}`).join('\n'));
