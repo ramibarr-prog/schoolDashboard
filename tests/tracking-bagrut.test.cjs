@@ -83,10 +83,12 @@ const groups = [
   { tz: '000000003', gradeKey: 'יב', classKey: 'יב1', groupId: '201', groupName: 'אנגלית 5 יח"ל יב1 מורה ב [201]', subject: 'אנגלית 5 יח"ל', teacher: 'מורה ב', isTeacher: false },
   { tz: '000000003', gradeKey: 'יב', classKey: 'יב1', groupId: '202', groupName: 'אנגלית 4 יח"ל יב1 מורה ה [202]', subject: 'אנגלית 4 יח"ל', teacher: 'מורה ה', isTeacher: false },
   { tz: '000000003', gradeKey: 'יב', classKey: 'יב1', groupId: '302', groupName: 'ביולוגיה 5 יח"ל יב1 מורה ו [302]', subject: 'ביולוגיה 5 יח"ל', teacher: 'מורה ו', isTeacher: false },
-  // Students 4, 5, 6: Math 4u
+  // Students 4, 5, 6: Math 4u + Visual Art major (0 bagrut scores!)
   { tz: '000000004', gradeKey: 'יב', classKey: 'יב1', groupId: '101', groupName: 'מתמטיקה 4 יח"ל יב1 מורה א [101]', subject: 'מתמטיקה 4 יח"ל', teacher: 'מורה א', isTeacher: false },
   { tz: '000000005', gradeKey: 'יב', classKey: 'יב1', groupId: '101', groupName: 'מתמטיקה 4 יח"ל יב1 מורה א [101]', subject: 'מתמטיקה 4 יח"ל', teacher: 'מורה א', isTeacher: false },
-  { tz: '000000006', gradeKey: 'יב', classKey: 'יב1', groupId: '101', groupName: 'מתמטיקה 4 יח"ל יב1 מורה א [101]', subject: 'מתמטיקה 4 יח"ל', teacher: 'מורה א', isTeacher: false }
+  { tz: '000000006', gradeKey: 'יב', classKey: 'יב1', groupId: '101', groupName: 'מתמטיקה 4 יח"ל יב1 מורה א [101]', subject: 'מתמטיקה 4 יח"ל', teacher: 'מורה א', isTeacher: false },
+  { tz: '000000004', gradeKey: 'יב', classKey: 'יב1', groupId: '305', groupName: 'אמנות חזותית 5 יח"ל יב1 מורה ז [305]', subject: 'אמנות חזותית 5 יח"ל', teacher: 'מורה ז', isTeacher: false },
+  { tz: '000000005', gradeKey: 'יב', classKey: 'יב1', groupId: '305', groupName: 'אמנות חזותית 5 יח"ל יב1 מורה ז [305]', subject: 'אמנות חזותית 5 יח"ל', teacher: 'מורה ז', isTeacher: false }
 ];
 
 const mkAttempt = (tz, code, subject, sub, exam, fin, moed = 'קיץ תשפ"ו') => {
@@ -99,17 +101,27 @@ const mkAttempt = (tz, code, subject, sub, exam, fin, moed = 'קיץ תשפ"ו')
 };
 
 const bagrut = [
-  // Core: History 22261 (5 students — most frequent), Civics 34271 (3 students), Literature 8281 (1 student — rare -> נוספים!)
+  // Hebrew: 11281 (6 students) and 11283 (3 students — 30%!) -> MUST stay adjacent under Hebrew, NOT split by History (5 students)!
+  mkAttempt('000000001', '11281', 'עברית', '85', '88', '87'),
+  mkAttempt('000000002', '11281', 'עברית', '75', '70', '72'),
+  mkAttempt('000000003', '11281', 'עברית', '68', '64', '65'),
+  mkAttempt('000000004', '11281', 'עברית', '90', '86', '87'),
+  mkAttempt('000000005', '11281', 'עברית', '80', '82', '81'),
+  mkAttempt('000000006', '11281', 'עברית', '77', '79', '78'),
+  mkAttempt('000000001', '11283', 'עברית', '', '', '92'),
+  mkAttempt('000000002', '11283', 'עברית', '', '', '84'),
+  mkAttempt('000000003', '11283', 'עברית', '', '', '79'),
+  // Core: History 22261 (5 students), Civics 34271 (3 students, incl. derived + partial exam-only!), Literature 8281 (1 student — rare -> נוספים!)
   // Note: History 30% (22283) has 0 students -> must NOT appear as a column!
   mkAttempt('000000001', '22261', 'היסטוריה', '85', '80', '82'),
   mkAttempt('000000002', '22261', 'היסטוריה', '70', '60', '63'),
   mkAttempt('000000003', '22261', 'היסטוריה', '50', '40', '43'),
   mkAttempt('000000004', '22261', 'היסטוריה', '90', '92', '91'),
   mkAttempt('000000005', '22261', 'היסטוריה', '78', '80', '79'),
-  mkAttempt('000000001', '34271', 'אזרחות', '88', '84', '85'),
-  mkAttempt('000000002', '34271', 'אזרחות', '75', '72', '73'),
-  mkAttempt('000000003', '34271', 'אזרחות', '66', '68', '67'),
-  mkAttempt('000000001', '8281', 'ספרות', '90', '90', '90'), // rare (1/6)
+  mkAttempt('000000001', '34271', 'אזרחות', '88', '84', ''),   // derived: true (no raw final!)
+  mkAttempt('000000002', '34271', 'אזרחות', '', '66', ''),     // partial exam-only (no submission, no raw final!)
+  mkAttempt('000000003', '34271', 'אזרחות', '66', '68', '67'), // raw final
+  mkAttempt('000000001', '8281', 'ספרות', '90', '90', '90'),   // rare (1/6)
   // Unlisted foreign code -> must go to extra (נוספים)
   mkAttempt('000000002', '999999', 'שאלון זר', '80', '75', '77'),
   // Non-bagrut traffic code (700181) -> must be ignored
@@ -132,6 +144,11 @@ Store.rebuild();
 const list = Store.sortedTrainees();
 const snap = BagrutFacts.trackingBagrutSnapshot('יב', list);
 
+// 0. Label rename check: "הערות מעקב" instead of "ללא סדין"
+const trackingViewSrc = read('js/views/trackingView.js');
+assert.ok(trackingViewSrc.includes('הערות מעקב'), 'trackingView.js must use label "הערות מעקב"');
+assert.ok(!trackingViewSrc.includes('ללא סדין'), 'trackingView.js must not contain old label "ללא סדין"');
+
 // 1. Short label formatters
 assert.strictEqual(BagrutFacts.shortMajorName('מכטרוניקה / בקרת מכונות / רובוטיקה'), 'מכטרוניקה');
 assert.strictEqual(BagrutFacts.shortCodeLabel('22283', Config.rulesForGrade('יב')), 'היסטוריה 22283 30%');
@@ -151,34 +168,83 @@ assert.ok(!rec1.byCode.has('700181'), 'Non-bagrut traffic code 700181 must be ex
 assert.strictEqual(rec2.extra.length, 1);
 assert.strictEqual(rec2.extra[0].code, '999999');
 
-// 3. Core lens: frequency sorting (right-to-left), hiding 0-count 30% questionnaires, folding rare (1/6) & foreign to נוספים
+// 3. Zero calculations: derived & partial attempts must NEVER show a computed final score
+const derivedCivics = rec1.byCode.get('34271');
+assert.strictEqual(derivedCivics.derived, true);
+assert.strictEqual(derivedCivics.final, '', 'Derived attempt must have empty raw final');
+const derivedRawFin = TrackingView.bagrutRawFinal(derivedCivics, 55);
+assert.strictEqual(derivedRawFin.empty, true, 'Expanded סופי must show — for derived attempt');
+assert.strictEqual(derivedRawFin.text, '—');
+const derivedCollapsed = TrackingView.bagrutScoreDisplay(derivedCivics, 55);
+assert.strictEqual(derivedCollapsed.text, '84', 'Collapsed derived attempt must show raw exam score');
+assert.strictEqual(derivedCollapsed.partialTag, 'בחינה', 'Collapsed derived attempt must be tagged with בחינה');
+
+const partialCivics = rec2.byCode.get('34271');
+assert.strictEqual(TrackingView.bagrutRawFinal(partialCivics, 55).text, '—', 'Expanded סופי must show — for exam-only attempt');
+const partialCollapsed = TrackingView.bagrutScoreDisplay(partialCivics, 55);
+assert.strictEqual(partialCollapsed.text, '66');
+assert.strictEqual(partialCollapsed.partialTag, 'בחינה');
+
+// 4. Core lens: subject-first grouping (Hebrew 11281 & 11283 adjacent!), frequency desc within subject, 0-count 22283 omitted, rare 8281 & unlisted 999999 in נוספים
 const coreModel = TrackingView.buildBagrutModel(list, 'יב', { bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: [] });
-assert.deepStrictEqual(Array.from(coreModel.mainCols.map(c => c.code)), ['22261', '34271'], 'Columns must sort by frequency desc and omit 0-count 22283 and rare 8281');
-assert.strictEqual(coreModel.mainCols[0].count, 5);
-assert.strictEqual(coreModel.mainCols[1].count, 3);
+assert.deepStrictEqual(
+  Array.from(coreModel.subjectGroups.map(g => g.label)),
+  ['עברית', 'היסטוריה', 'אזרחות'],
+  'Subjects must be grouped together and sorted by frequency'
+);
+assert.deepStrictEqual(
+  Array.from(coreModel.mainCols.map(c => c.code)),
+  ['11281', '11283', '22261', '34271'],
+  'All Hebrew codes (11281, 11283) must stay adjacent before History (22261) and Civics (34271)'
+);
+assert.strictEqual(coreModel.mainCols[1].roleLabel, '30%');
 assert.strictEqual(coreModel.hasMajorPeek, true, 'Core lens should include major peek column when majors exist');
 assert.strictEqual(coreModel.hasExtras, true, 'Core lens should include נוספים for rare/unlisted codes');
 assert.ok(coreModel.extrasByTz.get('000000001').some(x => x.code === '8281'), 'Rare core code 8281 (1/6) must fold into נוספים');
 assert.ok(coreModel.extrasByTz.get('000000002').some(x => x.code === '999999'), 'Unlisted code 999999 must appear in נוספים');
 
-// 4. Math lens filtered to 4 units: other-level code (35581 from 5u) must fold to נוספים
+// 5. Math lens filtered to 4 units: other-level code (35581 from 5u) must fold to נוספים
 const math4Model = TrackingView.buildBagrutModel(list, 'יב', { bagrutLens: 'math', bagrutLevel: '4', bagrutMajor: '', bagrutExpanded: [] });
 assert.ok(!math4Model.visibleStudents.some(t => t.tz === '000000003'), 'Student without math group must not appear in 4u filter');
 assert.deepStrictEqual(Array.from(math4Model.mainCols.map(c => c.code)), ['35471']);
 assert.ok(math4Model.extrasByTz.get('000000001').some(x => x.code === '35581'), 'Old 5u attempt 35581 must go to נוספים in 4u view');
 
-// 5. Majors lens: keep each questionnaire code separate (do NOT merge codeMode: 'any')
+// 6. Majors lens: keep each questionnaire code separate (do NOT merge codeMode: 'any')
 const majorModel = TrackingView.buildBagrutModel(list, 'יב', { bagrutLens: 'majors', bagrutLevel: 'all', bagrutMajor: 'physics', bagrutExpanded: [] });
 assert.deepStrictEqual(Array.from(majorModel.visibleStudents.map(t => t.tz)), ['000000001', '000000002'], 'Physics filter must show only active physics students');
 assert.deepStrictEqual(Array.from(majorModel.mainCols.map(c => c.code)), ['36361', '36371'], 'Physics codes 36361 and 36371 must remain separate columns');
 
-// 6. Empty bagrut state (e.g. 10th grade with no bagrut scores)
+// 7. Major with active students and 0 bagrut scores (Visual Art): dedicated empty state, NOT fallback to הערות מעקב
+const artMajorMeta = snap.availableMajors.find(m => m.id === 'art');
+assert.ok(artMajorMeta && artMajorMeta.count === 2 && artMajorMeta.scoredCount === 0, 'Art major must report count=2 and scoredCount=0');
+const artModel = TrackingView.buildBagrutModel(list, 'יב', { bagrutLens: 'majors', bagrutLevel: 'all', bagrutMajor: 'art', bagrutExpanded: [] });
+assert.strictEqual(artModel.visibleStudents.length, 2);
+assert.strictEqual(artModel.hasAnyData, false);
+assert.strictEqual(artModel.emptyMessage, 'טרם נקלטו ציוני בגרות למגמת אמנות חזותית');
+
+// Render check for empty major: must keep compact pinned notes (.tracking-pin-notes) and NOT fall back to .tracking-notes-wide
+const renderedHost = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [], contains: () => false };
+context.document.getElementById = id => (id === 'trackingRoot' ? renderedHost : null);
+const renderApp = {
+  state: {
+    filters: { grade: 'יב', cls: 'all', track: 'all', q: '' },
+    tracking: { status: 'all', query: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'bagrut', bagrutLens: 'majors', bagrutLevel: 'all', bagrutMajor: 'art', bagrutExpanded: [], columnOrder: [], focusSubject: '' }
+  },
+  toast: () => {}
+};
+TrackingView.render(renderApp);
+assert.ok(renderedHost.innerHTML.includes('טרם נקלטו ציוני בגרות למגמת אמנות חזותית'), 'Rendered empty major must show dedicated message');
+assert.ok(renderedHost.innerHTML.includes('tracking-pin-notes'), 'Rendered empty major must keep compact pinned notes column');
+assert.ok(!renderedHost.innerHTML.includes('tracking-notes-wide'), 'Rendered empty major must NOT fall back to wide הערות מעקב');
+assert.ok(renderedHost.innerHTML.includes('טרם עלו ציונים'), 'Major dropdown must indicate 0-score majors');
+
+// 8. Empty bagrut state (e.g. 10th grade with no bagrut scores)
 const grade10 = [{ tz: '000000010', name: 'חניך י', gradeKey: 'י', classKey: 'י1', inRoster: true }];
 const emptyModel = TrackingView.buildBagrutModel(grade10, 'י', { bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: [] });
 assert.strictEqual(emptyModel.hasAnyData, false);
 assert.strictEqual(emptyModel.mainCols.length, 0);
 
-// 7. Backwards compatibility of loadColumnOrder() in current-grades mode
+// 9. Backwards compatibility of loadColumnOrder() in current-grades mode
 storageMap.set('sd.tracking.columns.v1', JSON.stringify(['subj:היסטוריה', 'avg']));
 const fakeApp = { state: { tracking: { columnOrder: [] } }, toast: () => { throw new Error('loadColumnOrder should accept valid current columns'); } };
 TrackingView.loadColumnOrder(fakeApp);

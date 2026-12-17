@@ -583,25 +583,70 @@ const BagrutFacts = (() => {
   }
 
   /**
-   * בחירת הניסיון המיטבי עבור סמל שאלון יחיד (תואם לסדר העדיפויות של Store.bestOf),
-   * תוך שמירת פרטי הגשה / בחינה / סופי / מועד להצגה ישירה.
+   * תיאור תפקיד קצר לשאלון (להצגה מתחת לכותרת המקצוע בלי לחזור על שם המקצוע).
+   */
+  function shortCodeRole(codeRaw, meta, rules) {
+    const code = Util.normQuestionnaireCode(codeRaw);
+    if (!code) return '';
+    const r = rules || Config.rules();
+    if (immigrantCodeSet(r).has(code)) return 'עולים';
+    const q = (r.questionnaires || {})[code];
+    const qName = q && q.name ? String(q.name) : '';
+    const isInt = meta ? !!meta.isInternal30 : /הערכה חלופית|בית[\s\-־]?ספרי|פנימי/.test(qName);
+    if (isInt) {
+      if (/תלקיט/.test(qName)) return 'תלקיט';
+      if (/ביוחקר/.test(qName)) return 'ביוחקר 30%';
+      return '30%';
+    }
+    if (!qName) return '';
+    const dash = qName.split(/\s*[–—-]\s*/);
+    const tail = dash.length > 1 ? dash.slice(1).join(' – ').trim() : '';
+    if (!tail) return '';
+    const sh = tail.match(/שאלון\s+([א-ת])(?![א-ת])/);
+    if (sh) return `שאלון ${sh[1]}׳`;
+    if (/בעל[\s-]?פה/.test(tail)) return 'בעל פה';
+    if (/בכתב/.test(tail) && !/עבודת גמר/.test(tail)) return 'בכתב';
+    if (/עבודת גמר/.test(tail)) return /פרזנטציה/.test(tail) ? 'פרזנטציה' : 'עבודת גמר';
+    if (/פרויקט/.test(tail)) return 'פרויקט';
+    if (/מתוקשבת/.test(tail)) return 'מתוקשבת';
+    const cleaned = tail.replace(/\s*\(\d+%\)\s*/g, '').replace(/^בחינה(?:\s+חיצונית)?\s*$/, '').trim();
+    return cleaned.length > 16 ? cleaned.slice(0, 15).trim() + '…' : cleaned;
+  }
+
+  /**
+   * בחירת הניסיון המיטבי עבור סמל שאלון יחיד (תוך העדפת ציון סופי גולמי ממשו״ב על פני ניסיון חלקי/מחושב),
+   * ושמירת פרטי הגשה / בחינה / סופי / מועד הגולמיים להצגה ישירה ללא חישובים.
    */
   function pickBestAttempt(attempts) {
     const rankOf = a => {
       if (!a) return -1;
-      if (a.partial) return 0.5;
+      const hasRawFinal = !a.derived && String(a.final || '').trim() !== '';
       const c = a.cls || { kind: 'none' };
-      if (c.exempt) return 2;
-      if (c.kind === 'num') return 4;
-      if (c.kind === 'pass') return 3;
+      if (hasRawFinal) {
+        if (c.exempt) return 5;
+        if (c.kind === 'num') return 7;
+        if (c.kind === 'pass') return 6;
+        if (c.kind === 'fail') return 4;
+      }
+      if (a.derived && c.kind === 'num') return 3;
+      if (a.partial) return 2;
       if (c.kind === 'fail') return 1;
       return 0;
+    };
+    const scoreOf = a => {
+      if (!a) return -1;
+      const fin = !a.derived ? Util.parseScore(a.final) : null;
+      if (fin != null) return fin;
+      const ex = Util.parseScore(a.exam);
+      if (ex != null) return ex;
+      const sub = Util.parseScore(a.submission);
+      return sub != null ? sub : -1;
     };
     let best = null, bestRank = -1, bestNum = -1;
     (attempts || []).forEach(a => {
       const r = rankOf(a);
-      const n = r === 4 && a.cls && Number.isFinite(a.cls.num) ? a.cls.num : -1;
-      if (!best || r > bestRank || (r === 4 && bestRank === 4 && n > bestNum)) {
+      const n = scoreOf(a);
+      if (!best || r > bestRank || (r === bestRank && n > bestNum)) {
         best = a; bestRank = r; bestNum = n;
       }
     });
@@ -666,7 +711,7 @@ const BagrutFacts = (() => {
         });
         const activeMajors = [...activeMajorMap.values()];
         activeMajors.forEach(m => {
-          const prev = majorCounts.get(m.id) || { id: m.id, name: m.name, shortName: m.shortName, count: 0 };
+          const prev = majorCounts.get(m.id) || { id: m.id, name: m.name, shortName: m.shortName, count: 0, scoredCount: 0 };
           prev.count++;
           majorCounts.set(m.id, prev);
         });
@@ -695,17 +740,23 @@ const BagrutFacts = (() => {
           const subjectShort = meta ? meta.subjectShort
             : (best.subject ? shortMajorName(best.subject).replace(/\s*\([^)]*\)\s*$/, '').trim() : '');
           const isInternal30 = meta ? !!meta.isInternal30 : false;
+          const qEntry = (rules.questionnaires || {})[code];
+          const rawFinal = best.derived ? '' : String(best.final || '').trim();
+          const rawSub = String(best.submission || '').trim();
+          const rawExam = String(best.exam || '').trim();
           const item = {
             code,
             subjectShort,
             shortLabel: formatCodeLabel(code, meta, rules, best.subject),
+            roleLabel: shortCodeRole(code, meta, rules),
+            fullName: (qEntry && qEntry.name) || best.subject || '',
             isInternal30,
-            final: best.final || '',
-            submission: best.submission || '',
-            exam: best.exam || '',
+            final: rawFinal,
+            submission: rawSub,
+            exam: rawExam,
             moed: best.moed || '',
             cls,
-            shown: best.shown != null ? String(best.shown) : (best.scoreRaw != null ? String(best.scoreRaw) : ''),
+            shown: rawFinal || rawExam || rawSub || '',
             partial: best.partial || '',
             derived: !!best.derived,
             lens: meta ? meta.lens : 'extra',
@@ -721,11 +772,12 @@ const BagrutFacts = (() => {
           else if (item.lens === 'majors') {
             majors.push(item);
             if (item.majorId) {
-              if (!majorAttemptsByMajor.has(item.majorId)) majorAttemptsByMajor.set(item.majorId, []);
+              const firstForStudent = !majorAttemptsByMajor.has(item.majorId);
+              if (firstForStudent) majorAttemptsByMajor.set(item.majorId, []);
               majorAttemptsByMajor.get(item.majorId).push(item);
-              if (!majorCounts.has(item.majorId)) {
-                majorCounts.set(item.majorId, { id: item.majorId, name: item.majorName, shortName: item.majorName, count: 0 });
-              }
+              const mc = majorCounts.get(item.majorId) || { id: item.majorId, name: item.majorName, shortName: item.majorName, count: 0, scoredCount: 0 };
+              if (firstForStudent) mc.scoredCount++;
+              majorCounts.set(item.majorId, mc);
             }
           } else {
             extra.push(item);
