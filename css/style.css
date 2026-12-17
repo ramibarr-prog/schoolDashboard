@@ -124,8 +124,12 @@
 .hm-st-approved { background: #c5e3c6; color: #1a472a; }
 .hm-st-resolved { background: #dce9f5; color: #1e4970; }
 .hm-st-waiting { background: #efd9b4; color: #66410d; }
-.hm-pill-sent { display: inline-flex; width: fit-content; max-width: 100%; padding: .16rem .55rem; border-radius: 999px; background: #e8f0eb; color: #3d5d4e; font-size: .72rem; font-weight: 600; }
-.hm-detail-head .hm-pill-sent { margin-top: .3rem; }
+.hm-card-badges { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
+.hm-detail-head .hm-card-badges { margin-top: .3rem; }
+.hm-pill-approved { display: inline-flex; align-items: center; width: fit-content; max-width: 100%; padding: .16rem .55rem; border-radius: 999px; font-size: .72rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hm-pill-approved.is-current { background: #dff0e2; color: #1f5133; }
+.hm-pill-approved.is-past { background: #eceff1; color: #5b6870; }
+.hm-pill-sent { display: inline-flex; align-items: center; width: fit-content; max-width: 100%; padding: .16rem .55rem; border-radius: 999px; background: #e8f0eb; color: #3d5d4e; font-size: .72rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .hm-send-class-btn { background: #eaf3ec; color: #244a36; border-color: rgba(53, 87, 71, .18); }
 .hm-send-class-btn:hover:not(:disabled) { background: #d9ebdd; }
 .hm-reset-round-btn { color: #6a4c3b; border-color: rgba(121, 96, 81, .22); }

@@ -404,13 +404,22 @@ class FirebaseTransport {
         const hasIncomingTransfer = openIncomingTargets.has(normId);
         const unlockedByIncoming = old.status !== 'approved' && (old.decisionRev || 0) > 0 && closedIncomingTargets.has(normId);
         const allResolved = old.status !== 'approved' && noOwnOpen && !hasIncomingTransfer && (closedInClass > 0 || unlockedByIncoming);
-        if (ownChanged || allResolved) {
+        const rosterDiff = old.status === 'approved' ? HomeroomAudit.rosterChange(id, old, rows) : null;
+        const approvalResetByRoster = !!(rosterDiff && (rosterDiff.added > 0 || rosterDiff.removed > 0));
+        if (ownChanged || allResolved || approvalResetByRoster) {
+          const prevApprovedAt = old.lastApprovedAt || (typeof old.approvedAt === 'number' ? old.approvedAt : 0);
           signoffWrites.push({
             id, pendingStudents, decisions, decisionRev: (old.decisionRev || 0) + 1,
             updatedByName: displayName || (old.updatedBy === email ? old.updatedByName || '' : ''),
             ...(allResolved ? {
               status: 'resolved',
               resolvedAt: updatedAt,
+              snapshotId
+            } : {}),
+            ...(approvalResetByRoster ? {
+              status: 'pending',
+              ...(prevApprovedAt ? { lastApprovedAt: prevApprovedAt } : {}),
+              approvalResetReason: 'roster_changed',
               snapshotId
             } : {})
           });
@@ -531,9 +540,16 @@ class FirebaseTransport {
       }
       if (decision || payload.pendingStudent || removePendingId !== undefined) next.decisionRev = (old.decisionRev || 0) + 1;
       if (payload.status === 'approved') {
+        const approvedAt = Date.now();
         next.approvedBy = email;
-        next.approvedAt = Date.now();
+        next.approvedAt = approvedAt;
+        next.lastApprovedAt = approvedAt;
+        next.approvalResetReason = '';
         next.approvedIds = HomeroomAudit.rosterIds(homeroomId, approvalRoster.payload.rosterData.data);
+      } else if (next.status === 'pending') {
+        const prevApprovedAt = old.lastApprovedAt || (typeof old.approvedAt === 'number' ? old.approvedAt : 0);
+        if (prevApprovedAt && !next.lastApprovedAt) next.lastApprovedAt = prevApprovedAt;
+        next.approvalResetReason = '';
       }
       tx.set(ref, next);
       return next;
@@ -579,6 +595,8 @@ class FirebaseTransport {
         next.approvedBy = email;
         next.approvedName = reporter;
         next.approvedAt = report.createdAt;
+        next.lastApprovedAt = report.createdAt;
+        next.approvalResetReason = '';
         next.approvedIds = HomeroomAudit.rosterIds(homeroomId, rows);
       } else {
         const decisions = { ...(old.decisions || {}) }, used = new Set();
@@ -609,6 +627,9 @@ class FirebaseTransport {
         next.pendingStudents = [...(old.pendingStudents || []), ...pending];
         next.status = 'pending';
         next.decisionRev = (old.decisionRev || 0) + 1;
+        const prevApprovedAt = old.lastApprovedAt || (typeof old.approvedAt === 'number' ? old.approvedAt : 0);
+        if (prevApprovedAt && !next.lastApprovedAt) next.lastApprovedAt = prevApprovedAt;
+        next.approvalResetReason = '';
       }
       tx.set(ref, next);
       tx.update(reportRef, { status: 'applied', appliedAt, appliedBy: email });
@@ -2082,14 +2103,44 @@ const CloudSync = {
       const db = this._firebase.db;
       const snapshot = await db.collection('homeroomSignoffs').get({ source: 'server' });
       const targets = snapshot.docs.filter(doc => Util.parseClass('', doc.id).gradeKey === gradeKey);
+      const now = Date.now();
+      const updatedByName = this.currentUserDisplayName();
+      const nextByClass = new Map();
       if (targets.length) {
         const batch = db.batch();
-        targets.forEach(doc => batch.delete(doc.ref));
+        targets.forEach(doc => {
+          const data = doc.data() || {};
+          const prevApprovedAt = data.lastApprovedAt || (typeof data.approvedAt === 'number' ? data.approvedAt : 0);
+          if (prevApprovedAt > 0) {
+            const resetDoc = {
+              status: 'pending',
+              decisions: {},
+              pendingStudents: [],
+              decisionRev: (data.decisionRev || 0) + 1,
+              lastApprovedAt: prevApprovedAt,
+              approvalResetReason: 'new_round',
+              updatedAt: now,
+              updatedBy: identity.email,
+              updatedByName
+            };
+            batch.set(doc.ref, resetDoc);
+            nextByClass.set(doc.id, resetDoc);
+          } else {
+            batch.delete(doc.ref);
+            nextByClass.set(doc.id, null);
+          }
+        });
         await batch.commit();
       }
       if (this.homeroomAudit?.signoffs) {
         for (const key of Object.keys(this.homeroomAudit.signoffs)) {
-          if (Util.parseClass('', key).gradeKey === gradeKey) delete this.homeroomAudit.signoffs[key];
+          if (Util.parseClass('', key).gradeKey !== gradeKey) continue;
+          const next = nextByClass.get(key);
+          if (next) this.homeroomAudit.signoffs[key] = next;
+          else delete this.homeroomAudit.signoffs[key];
+        }
+        for (const [key, next] of nextByClass.entries()) {
+          if (next) this.homeroomAudit.signoffs[key] = next;
         }
         window.dispatchEvent(new CustomEvent('sd:homeroom-audit'));
       }

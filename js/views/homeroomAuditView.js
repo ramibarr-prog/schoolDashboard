@@ -79,6 +79,16 @@
     url.hash = '';
     return url.href;
   }
+  function formatShortDate(value) {
+    if (!value) return '';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit' });
+  }
+  function formatFullDate(value) {
+    if (!value) return '';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  }
   function sentBadgeHtml(signoff) {
     if (!signoff?.sentToSecretaryAt) return '';
     const date = new Date(signoff.sentToSecretaryAt);
@@ -86,6 +96,32 @@
     const shortDate = date.toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit' });
     const fullDate = date.toLocaleString('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     return `<span class="hm-pill-sent" title="נשלח למזכירה: ${E(fullDate)}">נשלח ב־${E(shortDate)}</span>`;
+  }
+  function approvedBadgeHtml(signoff, isApproved) {
+    const ts = isApproved
+      ? (signoff?.approvedAt || signoff?.lastApprovedAt)
+      : (signoff?.lastApprovedAt || (typeof signoff?.approvedAt === 'number' ? signoff.approvedAt : 0));
+    const shortDate = formatShortDate(ts);
+    if (!shortDate) return '';
+    const fullDate = formatFullDate(ts);
+    if (isApproved) {
+      const approver = signoff?.approvedName || signoff?.approvedBy || '';
+      const title = `אושרה ב־${fullDate}${approver ? ` · ${approver}` : ''}`;
+      return `<span class="hm-pill-approved is-current" title="${E(title)}">אושר ב־${E(shortDate)}</span>`;
+    }
+    const reason = signoff?.approvalResetReason;
+    const title = reason === 'roster_changed'
+      ? `אושרה ב־${fullDate} — המצבת השתנתה מאז`
+      : reason === 'new_round'
+        ? `אושרה ב־${fullDate} בסבב קודם`
+        : `אושרה בעבר ב־${fullDate}`;
+    return `<span class="hm-pill-approved is-past" title="${E(title)}">אושר ב־${E(shortDate)}</span>`;
+  }
+  function cardBadgesHtml(signoff, isApproved) {
+    const approvedHtml = approvedBadgeHtml(signoff, isApproved);
+    const sentHtml = sentBadgeHtml(signoff);
+    if (!approvedHtml && !sentHtml) return '';
+    return `<div class="hm-card-badges">${approvedHtml}${sentHtml}</div>`;
   }
   function classOpenCounts(m, cls) {
     return HomeroomAudit.classOpenCounts(cls, m.audit.signoffs[cls], m.rows);
@@ -653,7 +689,7 @@
             const resolvedTs = signoff.resolvedAt || signoff.updatedAt;
             const resolvedDate = resolvedTs ? new Date(resolvedTs).toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
             const statusPill = !clsUpdates && isApproved
-              ? `<span class="hm-pill-status hm-st-approved">מאושרת${signoff.approvedName || signoff.approvedBy ? ` · ${E(signoff.approvedName || signoff.approvedBy)}` : ''}${signoff.approvedAt ? ` · ${E(new Date(signoff.approvedAt).toLocaleDateString('he-IL'))}` : ''}</span>`
+              ? `<span class="hm-pill-status hm-st-approved">מאושרת${signoff.approvedName || signoff.approvedBy ? ` · ${E(signoff.approvedName || signoff.approvedBy)}` : ''}</span>`
               : isResolved
                 ? `<span class="hm-pill-status hm-st-resolved">כל הבקשות טופלו${resolvedDate ? ` • ${E(resolvedDate)}` : ''}</span>`
                 : '';
@@ -662,7 +698,7 @@
                 <div class="hm-card-top"><strong class="hm-card-title">${E(label(cls))}${descriptive ? ` <span class="hm-card-sub">${E(displayName)}</span>` : ''}${openCountBadgeHtml(clsCounts)}</strong>
                   <span class="hm-card-count">${!isApproved && !clsUpdates ? '<span class="hm-dot-waiting" aria-hidden="true"></span> ' : ''}${clsCount} חניכים</span></div>
                 ${statusPill}
-                ${sentBadgeHtml(signoff)}
+                ${cardBadgesHtml(signoff, isApproved)}
                 ${changeText ? `<small class="ha-roster-change">${E(changeText)}</small>` : ''}
               </button>
             </div>`;
@@ -681,8 +717,8 @@
             <header class="hm-detail-head">
               <div>
                 <h3 class="hm-detail-title">${E(fullLabel(state.cls))}${openCountBadgeHtml(selectedCounts)}</h3>
-                <p class="ha-muted">${selected.length} חניכים במצבת · ${approved ? `מאושרת${rosterChange && !changed ? ' · תואמת למצבת' : ''}` : m.audit.signoffs[state.cls]?.status === 'resolved' && !selectedCounts.total ? 'כל הבקשות טופלו · ממתינה לאישור מחנך' : 'ממתינה לאישור מחנך'}</p>
-                ${sentBadgeHtml(m.audit.signoffs[state.cls])}
+                <p class="ha-muted">${selected.length} חניכים במצבת · ${approved ? `מאושרת${rosterChange && !changed ? ' · תואמת למצבת' : ''}` : m.audit.signoffs[state.cls]?.status === 'resolved' && !selectedCounts.total ? 'כל הבקשות טופלו · ממתינה לאישור מחנך' : 'ממתינה לאישור מחנך'}${!approved && m.audit.signoffs[state.cls]?.approvalResetReason === 'roster_changed' && formatShortDate(m.audit.signoffs[state.cls]?.lastApprovedAt) ? ` • המצבת השתנתה מאז האישור ב־${E(formatShortDate(m.audit.signoffs[state.cls].lastApprovedAt))}` : ''}</p>
+                ${cardBadgesHtml(m.audit.signoffs[state.cls], approved)}
               </div>
               <div class="hm-detail-actions">
                 ${selectedCounts.total > 0 ? `<button type="button" class="ha-btn hm-text-btn hm-send-class-btn" data-ha-action="send-secretary-class" data-cls="${E(state.cls)}" ${!exportReady ? 'disabled' : ''}>שלח כיתה למזכירה</button>` : ''}

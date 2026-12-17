@@ -1751,10 +1751,13 @@ window.fetch = (url, options) => fakeSheets.fetch(url, options);
           'Desktop wizard form must not contain לבירור');
         root.querySelector('[data-ha-action="wizard-close"]').click();
         root.querySelector('[data-ha-action="reset-round-confirm"]').click();
-        await wait(() => !store.docs.has('homeroomSignoffs/י1') && !store.docs.has('homeroomSignoffs/י2'));
+        await wait(() => store.docs.get('homeroomSignoffs/י1')?.status === 'pending' && !store.docs.has('homeroomSignoffs/י2'));
+        assert(store.docs.get('homeroomSignoffs/י1')?.lastApprovedAt > 0 &&
+          store.docs.get('homeroomSignoffs/י1')?.approvalResetReason === 'new_round',
+          'Grade round reset must preserve lastApprovedAt for previously approved classes');
         assert(store.docs.get('homeroomSignoffs/יא1')?.status === 'approved' &&
           store.docs.get('groupTransfers/req1')?.status === 'pending',
-          'Grade round reset must delete only the selected grade signoffs without touching other grades or groupTransfers');
+          'Grade round reset must reset only the selected grade signoffs without touching other grades or groupTransfers');
         const summaryAfterReset = HomeroomAudit.openSummary(rosterAfter, HomeroomAuditView.currentSignoffs());
         assert(summaryAfterReset.totalOpenChanges === 0 && summaryAfterReset.affectedClassesCount === 0,
           'openSummary must drop to 0 after grade round reset');
