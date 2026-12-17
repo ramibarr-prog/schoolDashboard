@@ -2,6 +2,7 @@
 const GroupTransfers = (() => {
   const text = value => String(value ?? '').trim();
   const DEFAULT_DIGEST = Object.freeze({
+    deliveryMode: 'sheet_realtime',
     autoEmailEnabled: true,
     remindersEnabled: true,
     reminderWorkdays: 3,
@@ -14,7 +15,9 @@ const GroupTransfers = (() => {
       const n = Number(val);
       return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback;
     };
+    const deliveryMode = src.deliveryMode === 'daily_email' ? 'daily_email' : 'sheet_realtime';
     return {
+      deliveryMode,
       autoEmailEnabled: src.autoEmailEnabled !== false,
       remindersEnabled: src.remindersEnabled !== false,
       reminderWorkdays: clamp(src.reminderWorkdays, 1, 10, DEFAULT_DIGEST.reminderWorkdays),
@@ -234,7 +237,7 @@ const GroupTransfers = (() => {
     const local = typeof Store === 'undefined' ? null : Store.groups?.get(key);
     return explicitGroupNumber(group) || extractGroupNumber(local) || extractGroupNumber(group);
   }
-  function buildPortal(roster, rows, updatedAt = Date.now(), lastMashovImportAt = null) {
+  function buildPortal(roster, rows, updatedAt = Date.now(), lastMashovImportAt = null, syncUrl = '') {
     const tzMap = {}, students = [], byTz = new Map(), groups = new Map();
     const classNames = new Map(roster.filter(r => r.className).map(r => [r.homeroom, text(r.className)]));
     for (const r of roster) {
@@ -281,8 +284,9 @@ const GroupTransfers = (() => {
       });
     }
     students.sort((a, b) => a.name.localeCompare(b.name, 'he'));
+    const cleanSyncUrl = /^https:\/\/script\.google\.com\//.test(text(syncUrl)) ? text(syncUrl) : '';
     return {
-      index: { updatedAt, students, groups: [...groups.values()] },
+      index: { updatedAt, students, groups: [...groups.values()], ...(cleanSyncUrl ? { syncUrl: cleanSyncUrl } : {}) },
       privateMap: { updatedAt, tzMap, lastMashovImportAt: toIsoOrNull(lastMashovImportAt) }
     };
   }

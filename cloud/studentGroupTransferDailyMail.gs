@@ -6,6 +6,16 @@ const BASE_URL = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/dat
 
 function sendDailyGroupTransfersDigest() {
   const token = ScriptApp.getOAuthToken();
+  const props = PropertiesService.getScriptProperties();
+  const deliveryMode = typeof getTransferDeliveryMode_ === 'function'
+    ? getTransferDeliveryMode_(props)
+    : (String(props.getProperty('TRANSFER_DELIVERY_MODE') || '').trim().toLowerCase() || 'sheet_realtime');
+  if (deliveryMode !== 'daily_email') {
+    Logger.log(`דילוג על שליחת מייל יומי: מצב המשלוח הוא ${deliveryMode} (להפעלת המייל היומי יש להגדיר TRANSFER_DELIVERY_MODE=daily_email)`);
+    runHousekeeping_(token);
+    return;
+  }
+
   const mailConfig = getMailConfig_(token);
 
   if (!mailConfig.autoEmailEnabled) {
@@ -18,7 +28,6 @@ function sendDailyGroupTransfersDigest() {
   const { tzMap, lastMashovImportAt } = fetchTzMapAndImportMeta_(token);
 
   // 2. שער סנכרון משו״ב חדש
-  const props = PropertiesService.getScriptProperties();
   const prevImportAt = (props.getProperty(LAST_DIGEST_IMPORT_PROP) || '').trim();
   if (mailConfig.requireNewerMashovImport && !isNewerMashovImport_(lastMashovImportAt, prevImportAt)) {
     Logger.log(

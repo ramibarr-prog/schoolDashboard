@@ -699,5 +699,323 @@ check('Accommodations via Apps Script: Firebase auth, private Sheet reading via 
   });
 });
 
+// Helper: full in-memory spreadsheet grid mock for transfer sheet tests
+function makeGridSpreadsheet(id) {
+  const sheets = [];
+  let nextGid = 1001;
+  const makeGridSheet = (name, initialRows = []) => {
+    const grid = initialRows.map(r => [...r]);
+    const sheet = {
+      gid: nextGid++,
+      name,
+      rtl: false,
+      frozenRows: 0,
+      hiddenCols: [],
+      condRules: [],
+      grid,
+      getSheetId: () => sheet.gid,
+      getName: () => sheet.name,
+      setName(n) { sheet.name = n; return sheet; },
+      setRightToLeft(v) { sheet.rtl = v; return sheet; },
+      setFrozenRows(n) { sheet.frozenRows = n; return sheet; },
+      hideColumns(c) { sheet.hiddenCols.push(c); return sheet; },
+      setColumnWidth() { return sheet; },
+      setConditionalFormatRules(rules) { sheet.condRules = rules; return sheet; },
+      getLastRow() {
+        for (let r = grid.length - 1; r >= 0; r--) {
+          if (grid[r] && grid[r].some(v => v !== '' && v !== null && v !== undefined)) return r + 1;
+        }
+        return 0;
+      },
+      getLastColumn() {
+        return grid.reduce((max, r) => Math.max(max, r ? r.length : 0), 0);
+      },
+      getRange(r, c, nr = 1, nc = 1) {
+        if (typeof r === 'string') return { a1: r };
+        const range = {
+          setNumberFormat() { return range; },
+          setFontWeight() { return range; },
+          setBackground() { return range; },
+          getValues() {
+            const out = [];
+            for (let i = 0; i < nr; i++) {
+              const row = grid[r - 1 + i] || [];
+              const slice = [];
+              for (let j = 0; j < nc; j++) slice.push(row[c - 1 + j] ?? '');
+              out.push(slice);
+            }
+            return out;
+          },
+          setValues(vals) {
+            for (let i = 0; i < vals.length; i++) {
+              while (grid.length < r - 1 + i + 1) grid.push([]);
+              const row = grid[r - 1 + i];
+              for (let j = 0; j < vals[i].length; j++) {
+                while (row.length < c - 1 + j + 1) row.push('');
+                row[c - 1 + j] = vals[i][j];
+              }
+            }
+            return range;
+          }
+        };
+        return range;
+      }
+    };
+    sheets.push(sheet);
+    return sheet;
+  };
+  return {
+    id,
+    sheets,
+    makeGridSheet,
+    getSheets: () => sheets,
+    getSheetByName: name => sheets.find(s => s.name === name) || null,
+    insertSheet: name => makeGridSheet(name, [])
+  };
+}
+
+check('syncTransferToSheet: single, swap, batch merge, idempotency, safe row placement (col L & manual B/E), GID rename', () => {
+  const w = makeWorld();
+  const ss = makeGridSpreadsheet('work-sheet-1');
+  const rawSheet = ss.makeGridSheet('תגובות לטופס 1', [
+    ['חותמת זמן', 'שם המורה', 'פעולה', 'מספר קבוצה', 'שמות החניכים', 'שאלה חדשה', 'פעולה', 'מספר קבוצה', 'שמות החניכים', 'הערות'],
+    ['01/01/2026 08:00', 'היסטורי', 'גריעה', '100', 'ישן', '', '', '', '', '']
+  ]);
+  w.context.SpreadsheetApp.openById = id => { assert.strictEqual(id, 'work-sheet-1'); return ss; };
+  w.context.SpreadsheetApp.newConditionalFormatRule = () => {
+    const b = { whenTextEqualTo: () => b, setBackground: () => b, setFontColor: () => b, setRanges: () => b, build: () => ({ rule: true }) };
+    return b;
+  };
+  const installedTriggers = [];
+  w.context.ScriptApp.getProjectTriggers = () => installedTriggers.map(fn => ({ getHandlerFunction: () => fn }));
+  w.context.ScriptApp.newTrigger = fn => ({
+    forSpreadsheet: () => ({ onFormSubmit: () => ({ create: () => { installedTriggers.push(fn); } }) }),
+    timeBased: () => ({ everyMinutes: () => ({ create: () => { installedTriggers.push(fn); } }) })
+  });
+
+  w.props().TRANSFER_WORK_SHEET_ID = 'work-sheet-1';
+  const setup1 = w.context.setupTransferSheetTriggers();
+  const setup2 = w.context.setupTransferSheetTriggers();
+  assert.strictEqual(setup1.ok, true);
+  assert.strictEqual(setup2.ok, true);
+  assert.deepStrictEqual(installedTriggers, ['onTransferFormSubmit', 'reconcileTransferSheet'], 'Triggers must be idempotent');
+  assert.strictEqual(w.props().TRANSFER_FORM_START_ROW, '3', 'Start row skips historical rows');
+  assert.strictEqual(w.props().TRANSFER_FORM_LAST_ROW, '2');
+  const workSheet = ss.getSheetByName('בקשות לטיפול');
+  assert.ok(workSheet && workSheet.rtl && workSheet.frozenRows === 1 && workSheet.hiddenCols.includes(11));
+  assert.strictEqual(w.props().TRANSFER_WORK_TAB_GID, String(workSheet.gid));
+
+  // Secretary adds a stray note in column L (col 12) on row 20, and a manual row on row 2 with empty col A
+  workSheet.getRange(20, 12, 1, 1).setValues([['הערה אישית בעמודה L']]);
+  workSheet.getRange(2, 2, 1, 4).setValues([['מורה ידני', 'גריעה', '999', 'חניך ידני']]);
+
+  // Firestore mock holding app transfer docs
+  const fsDocs = {
+    req1: {
+      name: '.../groupTransfers/req1',
+      fields: {
+        id: { stringValue: 'req1' }, batchId: { stringValue: 'batchA' }, sid: { stringValue: 's1' },
+        studentName: { stringValue: 'דנה לוי' }, action: { stringValue: 'remove' },
+        fromGroupNum: { stringValue: '8201' }, teacherName: { stringValue: 'מיכל' },
+        createdAt: { timestampValue: '2026-12-17T08:00:00Z' }, status: { stringValue: 'pending' },
+        sheetSyncStatus: { stringValue: 'pending' }
+      }
+    },
+    req2: {
+      name: '.../groupTransfers/req2',
+      fields: {
+        id: { stringValue: 'req2' }, batchId: { stringValue: 'batchA' }, sid: { stringValue: 's2' },
+        studentName: { stringValue: 'נועם כהן' }, action: { stringValue: 'remove' },
+        fromGroupNum: { stringValue: '8201' }, teacherName: { stringValue: 'מיכל' },
+        createdAt: { timestampValue: '2026-12-17T08:00:00Z' }, status: { stringValue: 'pending' },
+        sheetSyncStatus: { stringValue: 'pending' }
+      }
+    },
+    req3: {
+      name: '.../groupTransfers/req3',
+      fields: {
+        id: { stringValue: 'req3' }, batchId: { stringValue: 'batchSwap' }, sid: { stringValue: 's3' },
+        studentName: { stringValue: 'אורי שחר' }, action: { stringValue: 'swap' },
+        fromGroupNum: { stringValue: '8101' }, toGroupNum: { stringValue: '8102' },
+        teacherName: { stringValue: 'דוד' }, createdAt: { timestampValue: '2026-12-17T08:05:00Z' },
+        status: { stringValue: 'pending' }, sheetSyncStatus: { stringValue: 'pending' }
+      }
+    }
+  };
+  const patchedIds = [];
+  w.setFirestoreFetch((url, opts) => {
+    if (url.includes(':runQuery')) {
+      const pending = Object.values(fsDocs).filter(d => d.fields.sheetSyncStatus.stringValue === 'pending').map(d => ({ document: d }));
+      return { getResponseCode: () => 200, getContentText: () => JSON.stringify(pending) };
+    }
+    const m = /\/groupTransfers\/([^?]+)/.exec(url);
+    if (m) {
+      const id = decodeURIComponent(m[1]);
+      if ((opts.method || 'get').toLowerCase() === 'patch') {
+        patchedIds.push(id);
+        if (fsDocs[id]) fsDocs[id].fields.sheetSyncStatus = { stringValue: 'synced' };
+        return { getResponseCode: () => 200, getContentText: () => '{}' };
+      }
+      return fsDocs[id]
+        ? { getResponseCode: () => 200, getContentText: () => JSON.stringify(fsDocs[id]) }
+        : { getResponseCode: () => 404, getContentText: () => '{}' };
+    }
+    return { getResponseCode: () => 404, getContentText: () => '{}' };
+  });
+
+  // 1. Multi-student remove batch -> merged into row 3 (below manual row 2, ignoring col L row 20)
+  const res1 = JSON.parse(w.context.doPost({ postData: { contents: JSON.stringify({
+    action: 'syncTransferToSheet', batchId: 'batchA', requestIds: ['req1', 'req2']
+  }) } }).text);
+  assert.strictEqual(res1.ok, true);
+  assert.strictEqual(res1.written, 1);
+  assert.strictEqual(res1.syncedDocs, 2);
+  assert.strictEqual(workSheet.grid[1][1], 'מורה ידני', 'Manual row 2 must never be overwritten');
+  assert.strictEqual(workSheet.grid[2][2], 'גריעה');
+  assert.strictEqual(workSheet.grid[2][3], '8201');
+  assert.strictEqual(workSheet.grid[2][4], 'דנה לוי\nנועם כהן');
+  assert.strictEqual(workSheet.grid[2][9], 'מערכת');
+  assert.strictEqual(workSheet.grid[2][10], 'app:batchA');
+
+  // 2. Idempotency: re-running same batch writes 0 rows
+  fsDocs.req1.fields.sheetSyncStatus = { stringValue: 'pending' };
+  const resDup = JSON.parse(w.context.doPost({ postData: { contents: JSON.stringify({
+    action: 'syncTransferToSheet', batchId: 'batchA', requestIds: ['req1']
+  }) } }).text);
+  assert.strictEqual(resDup.written, 0, 'Duplicate _syncKey must be skipped');
+
+  // 3. Secretary renames tab -> GID lookup still finds it and writes swap row to row 4
+  workSheet.setName('רשימת אתי — פעיל');
+  const resSwap = JSON.parse(w.context.doPost({ postData: { contents: JSON.stringify({
+    action: 'syncTransferToSheet', batchId: 'batchSwap', requestIds: ['req3']
+  }) } }).text);
+  assert.strictEqual(resSwap.ok, true);
+  assert.strictEqual(resSwap.written, 1);
+  assert.strictEqual(workSheet.grid[3][2], 'גריעה');
+  assert.strictEqual(workSheet.grid[3][3], '8101');
+  assert.strictEqual(workSheet.grid[3][5], 'הוספה');
+  assert.strictEqual(workSheet.grid[3][6], '8102');
+  assert.strictEqual(workSheet.grid[3][7], 'אורי שחר');
+  assert.strictEqual(workSheet.grid[3][9], 'מערכת');
+});
+
+check('onTransferFormSubmit & reconcileTransferSheet: duplicate headers, pending catchup, and zero zombie rows', () => {
+  const w = makeWorld();
+  const ss = makeGridSpreadsheet('work-sheet-2');
+  const rawSheet = ss.makeGridSheet('תגובות לטופס 1', [
+    ['חותמת זמן', 'שם המורה', 'פעולה', 'מספר קבוצה', 'שמות החניכים', 'עמודה חדשה', 'פעולה', 'מספר קבוצה', 'שמות החניכים', 'הערות'],
+    ['01/01/2026 08:00', 'ישן', 'גריעה', '100', 'ישן', '', '', '', '', ''],
+    ['17/12/2026 09:10', 'רותם', 'גריעה', '501', 'תמר א\nיואב ב', 'טקסט ביניים', 'הוספה', '502', 'תמר א\nיואב ב', 'דחוף']
+  ]);
+  const workSheet = ss.makeGridSheet('בקשות לטיפול', [w.context.TRANSFER_WORK_HEADERS]);
+  w.context.SpreadsheetApp.openById = () => ss;
+  w.props().TRANSFER_WORK_SHEET_ID = 'work-sheet-2';
+  w.props().TRANSFER_WORK_TAB_GID = String(workSheet.gid);
+  w.props().TRANSFER_FORM_START_ROW = '3';
+  w.props().TRANSFER_FORM_LAST_ROW = '2';
+
+  // Form submit syncs row 3 with duplicate headers (action1 + action2) and advances pointer to 3
+  const f1 = w.context.onTransferFormSubmit({});
+  assert.strictEqual(f1.ok, true);
+  assert.strictEqual(f1.written, 1);
+  assert.strictEqual(w.props().TRANSFER_FORM_LAST_ROW, '3');
+  assert.strictEqual(workSheet.grid[1][1], 'רותם');
+  assert.strictEqual(workSheet.grid[1][2], 'גריעה');
+  assert.strictEqual(workSheet.grid[1][3], '501');
+  assert.strictEqual(workSheet.grid[1][5], 'הוספה');
+  assert.strictEqual(workSheet.grid[1][6], '502');
+  assert.strictEqual(workSheet.grid[1][8], 'דחוף');
+  assert.strictEqual(workSheet.grid[1][9], 'טופס');
+
+  // Secretary manually deletes row 2 from workSheet -> reconcile MUST NOT resurrect it (no zombie row!)
+  workSheet.grid.splice(1, 1);
+  // New missed form row 4 + missed pending Firestore app doc
+  rawSheet.grid.push(['17/12/2026 09:20', 'עמית', 'הוספה', '601', 'ליאור ג', '', '', '', '', '']);
+  const pendingDoc = {
+    name: '.../groupTransfers/missed1',
+    fields: {
+      id: { stringValue: 'missed1' }, batchId: { stringValue: 'batchMissed' }, sid: { stringValue: 's9' },
+      studentName: { stringValue: 'יעל ד' }, action: { stringValue: 'add' },
+      toGroupNum: { stringValue: '701' }, teacherName: { stringValue: 'שירה' },
+      createdAt: { timestampValue: '2026-12-17T09:25:00Z' }, status: { stringValue: 'pending' },
+      sheetSyncStatus: { stringValue: 'pending' }
+    }
+  };
+  w.setFirestoreFetch((url, opts) => {
+    if (url.includes(':runQuery')) {
+      return { getResponseCode: () => 200, getContentText: () => JSON.stringify([{ document: pendingDoc }]) };
+    }
+    if ((opts.method || '').toLowerCase() === 'patch') {
+      pendingDoc.fields.sheetSyncStatus = { stringValue: 'synced' };
+      return { getResponseCode: () => 200, getContentText: () => '{}' };
+    }
+    return { getResponseCode: () => 404, getContentText: () => '{}' };
+  });
+
+  const rec = w.context.reconcileTransferSheet();
+  assert.strictEqual(rec.ok, true);
+  assert.strictEqual(rec.formWritten, 1, 'Only new form row 4 written, deleted row 3 NOT resurrected');
+  assert.strictEqual(rec.appWritten, 1, 'Missed pending app doc written');
+  assert.strictEqual(rec.syncedDocs, 1);
+  assert.strictEqual(w.props().TRANSFER_FORM_LAST_ROW, '4');
+  const allKeys = workSheet.grid.slice(1).map(r => r[10]);
+  assert.ok(!allKeys.some(k => String(k).startsWith('form:3:')), 'Deleted row 3 became a zombie row!');
+  assert.ok(allKeys.some(k => String(k).startsWith('form:4:')));
+  assert.ok(allKeys.includes('app:batchMissed'));
+});
+
+check('TRANSFER_DELIVERY_MODE feature flag gates daily email in sheet_realtime and enables it in daily_email', () => {
+  const w = makeWorld();
+  const dailyMailCode = fs.readFileSync(path.join(__dirname, '..', 'cloud', 'studentGroupTransferDailyMail.gs'), 'utf8');
+  w.context.Logger = { log: () => {} };
+  vm.runInContext(dailyMailCode, w.context, { filename: 'studentGroupTransferDailyMail.gs' });
+
+  w.setFirestoreFetch(url => {
+    if (url.includes('/config/rules')) {
+      return { getResponseCode: () => 200, getContentText: () => JSON.stringify({
+        fields: {
+          secretaryEmail: { stringValue: 'sec@school.org.il' },
+          transferDigest: { mapValue: { fields: {
+            autoEmailEnabled: { booleanValue: true },
+            requireNewerMashovImport: { booleanValue: false }
+          } } }
+        }
+      }) };
+    }
+    if (url.includes('/transferPrivate/tzMap')) {
+      return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ fields: { tzMap: { mapValue: { fields: {} } } } }) };
+    }
+    if (url.includes(':runQuery')) {
+      return { getResponseCode: () => 200, getContentText: () => JSON.stringify([{
+        document: {
+          name: '.../groupTransfers/open1',
+          fields: {
+            id: { stringValue: 'open1' }, sid: { stringValue: 's1' }, studentName: { stringValue: 'דנה' },
+            homeroomLabel: { stringValue: 'י1' }, action: { stringValue: 'add' },
+            toGroupNum: { stringValue: '801' }, toGroupName: { stringValue: 'מתמטיקה [801]' },
+            teacherName: { stringValue: 'מיכל' }, status: { stringValue: 'pending' },
+            emailed: { booleanValue: false }
+          }
+        }
+      }]) };
+    }
+    return { getResponseCode: () => 200, getContentText: () => '{}' };
+  });
+
+  // Default sheet_realtime: daily mail exits early without sending
+  w.props().TRANSFER_DELIVERY_MODE = 'sheet_realtime';
+  w.context.sendDailyGroupTransfersDigest();
+  assert.strictEqual(w.sentEmails.length, 0, 'Daily email must be silenced in sheet_realtime mode');
+
+  // Switch to daily_email: syncTransferToSheet skips and daily mail sends normally
+  w.props().TRANSFER_DELIVERY_MODE = 'daily_email';
+  const skipped = JSON.parse(w.context.doPost({ postData: { contents: JSON.stringify({ action: 'syncTransferToSheet', batchId: 'b1' }) } }).text);
+  assert.strictEqual(skipped.ok, true);
+  assert.strictEqual(skipped.skipped, true);
+  w.context.sendDailyGroupTransfersDigest();
+  assert.strictEqual(w.sentEmails.length, 1, 'Daily email must work when TRANSFER_DELIVERY_MODE=daily_email');
+  assert.strictEqual(w.sentEmails[0].to, 'sec@school.org.il');
+});
+
 console.log(passed.map((name, i) => `PASS ${i + 1}. ${name}`).join('\n'));
 console.log(`\nALL ${passed.length} CHECKS PASSED`);

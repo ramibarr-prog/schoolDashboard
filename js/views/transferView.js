@@ -368,6 +368,17 @@ const TransferView = (() => {
 
   function digestBarHtml() {
     const digest = CloudSync.transferDigest?.() || GroupTransfers.DEFAULT_DIGEST;
+    if (digest.deliveryMode !== 'daily_email') {
+      return `<section class="transfer-digest-bar" aria-label="סטטוס העברת בקשות לגיליון">
+        <div class="transfer-digest-row">
+          <span class="transfer-digest-status is-active">
+            <span class="transfer-digest-dot" aria-hidden="true"></span>
+            <strong>סנכרון מיידי לגיליון פעיל</strong>
+          </span>
+          <span class="transfer-digest-summary">בקשות עוברות מיידית לטאב &quot;בקשות לטיפול&quot; · המייל היומי מושהה</span>
+        </div>
+      </section>`;
+    }
     const email = CloudSync._secretaryEmail || '';
     const disabled = state.digestBusy || !CloudSync.configured?.();
     let summaryText = 'השליחה היומית למזכירה מושהית';
@@ -585,7 +596,7 @@ const TransferView = (() => {
           if (!student) throw new Error('חניך הוסר מהמצבת. יש לדווח מחדש');
           items.push(...GroupTransfers.normalize(student, [], [state.groupKey], index.groups, state.teacher, uid));
         }
-        await CloudSync.submitTransfers(items);
+        await CloudSync.submitTransfers(items, { syncUrl: index.syncUrl || '' });
         summaryInfo = {
           groupLabel: GroupTransfers.formatGroupHumanLabel(freshGroup, { includeTeacher: false }),
           removed: state.removals.size,

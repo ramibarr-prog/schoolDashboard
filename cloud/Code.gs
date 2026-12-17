@@ -45,6 +45,14 @@ var EXTENSION_HEALTH_EVENTS = ['HEARTBEAT', 'IMPORT_DONE', 'SCRAPE_FAILED', 'IMP
 var EXTENSION_ERROR_EVENTS = ['SCRAPE_FAILED', 'IMPORT_FAILED', 'IMPORT_TIMEOUT', 'AUTH_REQUIRED'];
 var EXTENSION_ERR_THROTTLE_MS = 24 * 60 * 60 * 1000;
 var WATCHDOG_STALE_MS = 7 * 24 * 60 * 60 * 1000;
+var TRANSFER_DELIVERY_MODE_DEFAULT = 'sheet_realtime';
+var TRANSFER_DEFAULT_RAW_FORM_TAB = 'תגובות לטופס 1';
+var TRANSFER_DEFAULT_WORK_TAB = 'בקשות לטיפול';
+var TRANSFER_LOCK_TIMEOUT_MS = 30000;
+var TRANSFER_WORK_HEADERS = [
+  'חותמת זמן', 'שם המורה', 'פעולה 1', 'מספר קבוצה', 'שמות החניכים',
+  'פעולה 2', 'מספר קבוצה 2', 'שמות החניכים 2', 'הערות', 'מקור', '_syncKey'
+];
 
 // One Properties read per call keeps request costs low on the Gmail quota (50,000 reads/writes a day).
 function propsSnapshot_(store) {
@@ -861,6 +869,502 @@ function checkMashovSyncHealth_() {
   return { ok: true, stale: false, lastImportAt: lastImportAt };
 }
 
+function getTransferDeliveryMode_(props) {
+  var configured = props && typeof props.getProperty === 'function'
+    ? String(props.getProperty('TRANSFER_DELIVERY_MODE') || '').trim().toLowerCase()
+    : '';
+  if (configured === 'daily_email' || configured === 'sheet_realtime') return configured;
+  var rulesRes = firestoreFetchJson_('/config/rules', 'get');
+  var fields = rulesRes && rulesRes.ok && rulesRes.data && rulesRes.data.fields;
+  if (fields) {
+    var digestFields = fields.transferDigest && fields.transferDigest.mapValue && fields.transferDigest.mapValue.fields;
+    var fsMode = (digestFields && digestFields.deliveryMode && digestFields.deliveryMode.stringValue) ||
+      (fields.transferDeliveryMode && fields.transferDeliveryMode.stringValue) || '';
+    fsMode = String(fsMode).trim().toLowerCase();
+    if (fsMode === 'daily_email' || fsMode === 'sheet_realtime') return fsMode;
+  }
+  return TRANSFER_DELIVERY_MODE_DEFAULT;
+}
+
+function getTransferWorkSheet_(ss, props) {
+  var gid = props && typeof props.getProperty === 'function'
+    ? String(props.getProperty('TRANSFER_WORK_TAB_GID') || '').trim() : '';
+  if (gid && typeof ss.getSheets === 'function') {
+    var all = ss.getSheets();
+    for (var i = 0; i < all.length; i++) {
+      if (typeof all[i].getSheetId === 'function' && String(all[i].getSheetId()) === gid) return all[i];
+    }
+  }
+  var tabName = (props && typeof props.getProperty === 'function'
+    ? String(props.getProperty('TRANSFER_WORK_TAB') || '').trim() : '') || TRANSFER_DEFAULT_WORK_TAB;
+  return typeof ss.getSheetByName === 'function' ? ss.getSheetByName(tabName) : null;
+}
+
+function findNextTransferRow_(sheet) {
+  var lastRow = typeof sheet.getLastRow === 'function' ? sheet.getLastRow() : 1;
+  if (lastRow <= 1) return 2;
+  var values = sheet.getRange(1, 1, lastRow, 11).getValues();
+  for (var r = values.length - 1; r >= 1; r--) {
+    var row = values[r];
+    for (var c = 0; c < 11; c++) {
+      if (row[c] !== '' && row[c] !== null && row[c] !== undefined) return r + 2;
+    }
+  }
+  return 2;
+}
+
+function loadExistingSyncKeys_(sheet) {
+  var keys = {};
+  var lastRow = typeof sheet.getLastRow === 'function' ? sheet.getLastRow() : 1;
+  if (lastRow <= 1) return keys;
+  var vals = sheet.getRange(2, 11, lastRow - 1, 1).getValues();
+  for (var i = 0; i < vals.length; i++) {
+    var k = String(vals[i][0] == null ? '' : vals[i][0]).trim();
+    if (k) keys[k] = true;
+  }
+  return keys;
+}
+
+function writeTransferRowsLocked_(sheet, rowsToWrite, existingKeys) {
+  var written = 0;
+  var nextRow = findNextTransferRow_(sheet);
+  for (var i = 0; i < rowsToWrite.length; i++) {
+    var row = rowsToWrite[i];
+    var syncKey = String(row[10] || '').trim();
+    if (!syncKey || existingKeys[syncKey]) continue;
+    var cleanRow = [];
+    for (var c = 0; c < 11; c++) {
+      cleanRow.push(exportText_(row[c], EXPORT_LIMITS.cell));
+    }
+    sheet.getRange(nextRow, 1, 1, 11).setNumberFormat('@').setValues([cleanRow]);
+    existingKeys[syncKey] = true;
+    nextRow++;
+    written++;
+  }
+  return written;
+}
+
+function formatTransferTimestamp_(value) {
+  var d = null;
+  if (value instanceof Date) d = value;
+  else if (typeof value === 'number' && Number.isFinite(value) && value > 0) d = new Date(value);
+  else if (typeof value === 'string' && value.trim()) {
+    var parsed = Date.parse(value.trim());
+    if (Number.isFinite(parsed)) d = new Date(parsed);
+    else return value.trim();
+  }
+  if (!d || !Number.isFinite(d.getTime())) d = new Date();
+  try {
+    return Utilities.formatDate(d, 'Asia/Jerusalem', 'dd.MM.yyyy HH:mm');
+  } catch (err) {
+    return d.toISOString().slice(0, 16).replace('T', ' ');
+  }
+}
+
+function extractTransferGroupNum_(num, name) {
+  var n = String(num || '').trim();
+  if (n) return n;
+  var raw = String(name || '').trim();
+  var m = /\[(\d+)\]/.exec(raw);
+  if (m) return m[1];
+  return raw;
+}
+
+function fsStr_(fields, key) {
+  var f = fields && fields[key];
+  if (!f) return '';
+  if (typeof f.stringValue === 'string') return f.stringValue;
+  if (typeof f.timestampValue === 'string') return f.timestampValue;
+  if (typeof f.integerValue === 'string') return f.integerValue;
+  return '';
+}
+
+function parseTransferDoc_(doc) {
+  if (!doc || !doc.fields) return null;
+  var f = doc.fields;
+  var nameParts = String(doc.name || '').split('/');
+  var docId = nameParts[nameParts.length - 1] || fsStr_(f, 'id');
+  return {
+    id: docId,
+    batchId: fsStr_(f, 'batchId').trim(),
+    sid: fsStr_(f, 'sid').trim(),
+    studentName: fsStr_(f, 'studentName').trim(),
+    homeroomLabel: fsStr_(f, 'homeroomLabel').trim(),
+    action: fsStr_(f, 'action').trim(),
+    fromGroupKey: fsStr_(f, 'fromGroupKey').trim(),
+    fromGroupName: fsStr_(f, 'fromGroupName').trim(),
+    fromGroupNum: fsStr_(f, 'fromGroupNum').trim(),
+    toGroupKey: fsStr_(f, 'toGroupKey').trim(),
+    toGroupName: fsStr_(f, 'toGroupName').trim(),
+    toGroupNum: fsStr_(f, 'toGroupNum').trim(),
+    teacherName: fsStr_(f, 'teacherName').trim(),
+    createdAt: fsStr_(f, 'createdAt').trim(),
+    status: fsStr_(f, 'status').trim(),
+    sheetSyncStatus: fsStr_(f, 'sheetSyncStatus').trim(),
+    note: fsStr_(f, 'note').trim()
+  };
+}
+
+function fetchTransferDocsByIds_(requestIds) {
+  var docs = [];
+  if (!Array.isArray(requestIds)) return docs;
+  var seen = {};
+  for (var i = 0; i < requestIds.length && i < 450; i++) {
+    var id = String(requestIds[i] || '').trim();
+    if (!id || seen[id] || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) continue;
+    seen[id] = true;
+    var res = firestoreFetchJson_('/groupTransfers/' + encodeURIComponent(id), 'get');
+    if (res && res.ok && res.data && res.data.fields) {
+      var parsed = parseTransferDoc_(res.data);
+      if (parsed) docs.push(parsed);
+    }
+  }
+  return docs;
+}
+
+function queryPendingTransferDocs_(batchIdFilter) {
+  var docs = [];
+  var queryPayload = {
+    structuredQuery: {
+      from: [{ collectionId: 'groupTransfers' }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath: 'sheetSyncStatus' },
+          op: 'EQUAL',
+          value: { stringValue: 'pending' }
+        }
+      },
+      limit: 500
+    }
+  };
+  var res = firestoreFetchJson_(':runQuery', 'post', queryPayload);
+  if (!res || !res.ok || !Array.isArray(res.data)) return docs;
+  var targetBatch = String(batchIdFilter || '').trim();
+  for (var i = 0; i < res.data.length; i++) {
+    var entry = res.data[i];
+    if (!entry || !entry.document) continue;
+    var parsed = parseTransferDoc_(entry.document);
+    if (!parsed) continue;
+    if (targetBatch && parsed.batchId !== targetBatch) continue;
+    docs.push(parsed);
+  }
+  return docs;
+}
+
+function markTransferDocsSynced_(docIds, syncedIso) {
+  var updated = 0;
+  for (var i = 0; i < docIds.length; i++) {
+    var id = docIds[i];
+    var path = '/groupTransfers/' + encodeURIComponent(id) +
+      '?updateMask.fieldPaths=sheetSyncStatus&updateMask.fieldPaths=sheetSyncedAt';
+    var res = firestoreFetchJson_(path, 'patch', {
+      fields: {
+        sheetSyncStatus: { stringValue: 'synced' },
+        sheetSyncedAt: { stringValue: syncedIso }
+      }
+    });
+    if (res && res.ok) updated++;
+  }
+  return updated;
+}
+
+function buildAppTransferRows_(docs) {
+  var byBatch = {};
+  var batchOrder = [];
+  for (var i = 0; i < docs.length; i++) {
+    var d = docs[i];
+    if (!d || d.status === 'cancelled' || d.sheetSyncStatus === 'synced') continue;
+    var batchKey = d.batchId || d.id;
+    if (!byBatch[batchKey]) {
+      byBatch[batchKey] = [];
+      batchOrder.push(batchKey);
+    }
+    byBatch[batchKey].push(d);
+  }
+  var outRows = [];
+  var syncedDocIds = [];
+  for (var b = 0; b < batchOrder.length; b++) {
+    var key = batchOrder[b];
+    var items = byBatch[key];
+    var ts = formatTransferTimestamp_(items[0].createdAt);
+    var teacher = items[0].teacherName || '';
+    var notesSet = {};
+    var notesList = [];
+    for (var n = 0; n < items.length; n++) {
+      syncedDocIds.push(items[n].id);
+      if (items[n].note && !notesSet[items[n].note]) {
+        notesSet[items[n].note] = true;
+        notesList.push(items[n].note);
+      }
+    }
+    var noteStr = notesList.join(' · ');
+    var buckets = {};
+    var bucketOrder = [];
+    for (var j = 0; j < items.length; j++) {
+      var it = items[j];
+      var fromG = extractTransferGroupNum_(it.fromGroupNum, it.fromGroupName);
+      var toG = extractTransferGroupNum_(it.toGroupNum, it.toGroupName);
+      var bKey = it.action + '|' + fromG + '|' + toG;
+      if (!buckets[bKey]) {
+        buckets[bKey] = { action: it.action, fromG: fromG, toG: toG, names: [], seenNames: {} };
+        bucketOrder.push(bKey);
+      }
+      var sName = it.studentName || it.sid;
+      if (sName && !buckets[bKey].seenNames[sName]) {
+        buckets[bKey].seenNames[sName] = true;
+        buckets[bKey].names.push(sName);
+      }
+    }
+    var batchRows = [];
+    if (bucketOrder.length === 2 &&
+        ((buckets[bucketOrder[0]].action === 'remove' && buckets[bucketOrder[1]].action === 'add') ||
+         (buckets[bucketOrder[0]].action === 'add' && buckets[bucketOrder[1]].action === 'remove'))) {
+      var remB = buckets[bucketOrder[0]].action === 'remove' ? buckets[bucketOrder[0]] : buckets[bucketOrder[1]];
+      var addB = buckets[bucketOrder[0]].action === 'add' ? buckets[bucketOrder[0]] : buckets[bucketOrder[1]];
+      batchRows.push([
+        ts, teacher, 'גריעה', remB.fromG, remB.names.join('\n'),
+        'הוספה', addB.toG, addB.names.join('\n'), noteStr, 'מערכת', ''
+      ]);
+    } else {
+      for (var k = 0; k < bucketOrder.length; k++) {
+        var bk = buckets[bucketOrder[k]];
+        var namesStr = bk.names.join('\n');
+        if (bk.action === 'swap') {
+          batchRows.push([ts, teacher, 'גריעה', bk.fromG, namesStr, 'הוספה', bk.toG, namesStr, noteStr, 'מערכת', '']);
+        } else if (bk.action === 'remove') {
+          batchRows.push([ts, teacher, 'גריעה', bk.fromG, namesStr, '', '', '', noteStr, 'מערכת', '']);
+        } else {
+          batchRows.push([ts, teacher, 'הוספה', bk.toG, namesStr, '', '', '', noteStr, 'מערכת', '']);
+        }
+      }
+    }
+    for (var r = 0; r < batchRows.length; r++) {
+      batchRows[r][10] = batchRows.length === 1 ? ('app:' + key) : ('app:' + key + ':' + (r + 1));
+      outRows.push(batchRows[r]);
+    }
+  }
+  return { rows: outRows, docIds: syncedDocIds };
+}
+
+function normalizeFormAction_(value) {
+  var v = String(value || '').trim();
+  if (!v) return '';
+  if (v.indexOf('גריע') !== -1 || v.indexOf('הסר') !== -1 || v.indexOf('הוצא') !== -1) return 'גריעה';
+  if (v.indexOf('הוספ') !== -1 || v.indexOf('צירוף') !== -1 || v.indexOf('שיבוץ') !== -1) return 'הוספה';
+  return v;
+}
+
+function mapFormHeaders_(headerRow) {
+  var map = { timestamp: -1, teacher: -1, action: [], group: [], students: [], notes: -1 };
+  for (var i = 0; i < headerRow.length; i++) {
+    var h = String(headerRow[i] || '').replace(/\s+/g, ' ').trim();
+    if (!h) continue;
+    var lower = h.toLowerCase();
+    if (map.timestamp === -1 && (h.indexOf('חותמת זמן') !== -1 || lower === 'timestamp')) {
+      map.timestamp = i;
+    } else if (map.teacher === -1 && (h.indexOf('שם המורה') !== -1 || h === 'מורה' || h.indexOf('מדווח') !== -1)) {
+      map.teacher = i;
+    } else if (h.indexOf('פעולה') !== -1 || h.indexOf('מהות') !== -1) {
+      map.action.push(i);
+    } else if (h.indexOf('מספר קבוצה') !== -1 || h.indexOf('קבוצה') !== -1) {
+      map.group.push(i);
+    } else if (h.indexOf('שמות החניכים') !== -1 || h.indexOf('שם החניך') !== -1 || h.indexOf('חניכים') !== -1 || h.indexOf('תלמידים') !== -1) {
+      map.students.push(i);
+    } else if (map.notes === -1 && (h.indexOf('הערות') !== -1 || h.indexOf('הערה') !== -1)) {
+      map.notes = i;
+    }
+  }
+  return map;
+}
+
+function buildFormTransferRow_(rowValues, rowNum, colMap) {
+  var pick = function (idx) { return idx >= 0 && idx < rowValues.length && rowValues[idx] != null ? rowValues[idx] : ''; };
+  var rawTs = pick(colMap.timestamp);
+  var teacher = String(pick(colMap.teacher)).trim();
+  var action1 = normalizeFormAction_(pick(colMap.action[0] != null ? colMap.action[0] : -1));
+  var group1 = String(pick(colMap.group[0] != null ? colMap.group[0] : -1)).trim();
+  var students1 = String(pick(colMap.students[0] != null ? colMap.students[0] : -1)).trim();
+  var action2 = normalizeFormAction_(pick(colMap.action[1] != null ? colMap.action[1] : -1));
+  var group2 = String(pick(colMap.group[1] != null ? colMap.group[1] : -1)).trim();
+  var students2 = String(pick(colMap.students[1] != null ? colMap.students[1] : -1)).trim();
+  var notes = String(pick(colMap.notes)).trim();
+  if (!rawTs && !teacher && !action1 && !group1 && !students1 && !action2 && !group2 && !students2 && !notes) return null;
+  var tsDisplay = formatTransferTimestamp_(rawTs);
+  var tsKey = rawTs instanceof Date ? String(rawTs.getTime()) : String(rawTs || tsDisplay).trim();
+  return [
+    tsDisplay, teacher, action1, group1, students1,
+    action2, group2, students2, notes, 'טופס', 'form:' + rowNum + ':' + tsKey
+  ];
+}
+
+function syncFormRowsLocked_(ss, workSheet, props, store, existingKeys) {
+  var rawTabName = (props.getProperty('TRANSFER_RAW_FORM_TAB') || '').trim() || TRANSFER_DEFAULT_RAW_FORM_TAB;
+  var rawSheet = typeof ss.getSheetByName === 'function' ? ss.getSheetByName(rawTabName) : null;
+  if (!rawSheet) return 0;
+  var rawLastRow = typeof rawSheet.getLastRow === 'function' ? rawSheet.getLastRow() : 0;
+  if (rawLastRow <= 1) return 0;
+  var startRow = Math.max(2, Number(props.getProperty('TRANSFER_FORM_START_ROW')) || 2);
+  var rawLastProp = props.getProperty('TRANSFER_FORM_LAST_ROW');
+  var lastProcessed = rawLastProp !== null && rawLastProp !== '' && Number.isFinite(Number(rawLastProp))
+    ? Number(rawLastProp) : (startRow - 1);
+  var fromRow = Math.max(startRow, lastProcessed + 1);
+  if (fromRow > rawLastRow) return 0;
+  var numCols = Math.max(1, typeof rawSheet.getLastColumn === 'function' ? rawSheet.getLastColumn() : 12);
+  var headerRow = rawSheet.getRange(1, 1, 1, numCols).getValues()[0];
+  var colMap = mapFormHeaders_(headerRow);
+  var dataRows = rawSheet.getRange(fromRow, 1, rawLastRow - fromRow + 1, numCols).getValues();
+  var written = 0;
+  for (var i = 0; i < dataRows.length; i++) {
+    var rowNum = fromRow + i;
+    var built = buildFormTransferRow_(dataRows[i], rowNum, colMap);
+    if (built) {
+      written += writeTransferRowsLocked_(workSheet, [built], existingKeys);
+    }
+    store.setProperty('TRANSFER_FORM_LAST_ROW', String(rowNum));
+  }
+  return written;
+}
+
+function syncTransferToSheet_(body, props, store) {
+  var mode = getTransferDeliveryMode_(props);
+  if (mode !== 'sheet_realtime') return { ok: true, skipped: true, mode: mode };
+  var sheetId = String(props.getProperty('TRANSFER_WORK_SHEET_ID') || '').trim();
+  if (!sheetId) return { ok: false, error: 'transfer_sheet_not_configured' };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(TRANSFER_LOCK_TIMEOUT_MS);
+  try {
+    var freshProps = propsSnapshot_(store);
+    var ss = SpreadsheetApp.openById(sheetId);
+    var workSheet = getTransferWorkSheet_(ss, freshProps);
+    if (!workSheet) return { ok: false, error: 'transfer_work_tab_missing' };
+    var docs = Array.isArray(body && body.requestIds) && body.requestIds.length
+      ? fetchTransferDocsByIds_(body.requestIds)
+      : queryPendingTransferDocs_(body && body.batchId ? body.batchId : '');
+    if (!docs.length) return { ok: true, written: 0, syncedDocs: 0 };
+    var existingKeys = loadExistingSyncKeys_(workSheet);
+    var built = buildAppTransferRows_(docs);
+    var written = writeTransferRowsLocked_(workSheet, built.rows, existingKeys);
+    if (typeof SpreadsheetApp.flush === 'function') SpreadsheetApp.flush();
+    var syncedDocs = built.docIds.length ? markTransferDocsSynced_(built.docIds, new Date().toISOString()) : 0;
+    return { ok: true, written: written, syncedDocs: syncedDocs };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function onTransferFormSubmit(e) {
+  var store = PropertiesService.getScriptProperties();
+  var props = propsSnapshot_(store);
+  var mode = getTransferDeliveryMode_(props);
+  if (mode !== 'sheet_realtime') return { ok: true, skipped: true, mode: mode };
+  var sheetId = String(props.getProperty('TRANSFER_WORK_SHEET_ID') || '').trim();
+  if (!sheetId) return { ok: false, error: 'transfer_sheet_not_configured' };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(TRANSFER_LOCK_TIMEOUT_MS);
+  try {
+    var freshProps = propsSnapshot_(store);
+    var ss = SpreadsheetApp.openById(sheetId);
+    var workSheet = getTransferWorkSheet_(ss, freshProps);
+    if (!workSheet) return { ok: false, error: 'transfer_work_tab_missing' };
+    var existingKeys = loadExistingSyncKeys_(workSheet);
+    var written = syncFormRowsLocked_(ss, workSheet, freshProps, store, existingKeys);
+    if (typeof SpreadsheetApp.flush === 'function') SpreadsheetApp.flush();
+    return { ok: true, written: written };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function reconcileTransferSheet() {
+  var store = PropertiesService.getScriptProperties();
+  var props = propsSnapshot_(store);
+  var mode = getTransferDeliveryMode_(props);
+  if (mode !== 'sheet_realtime') return { ok: true, skipped: true, mode: mode };
+  var sheetId = String(props.getProperty('TRANSFER_WORK_SHEET_ID') || '').trim();
+  if (!sheetId) return { ok: false, error: 'transfer_sheet_not_configured' };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(TRANSFER_LOCK_TIMEOUT_MS);
+  try {
+    var freshProps = propsSnapshot_(store);
+    var ss = SpreadsheetApp.openById(sheetId);
+    var workSheet = getTransferWorkSheet_(ss, freshProps);
+    if (!workSheet) return { ok: false, error: 'transfer_work_tab_missing' };
+    var existingKeys = loadExistingSyncKeys_(workSheet);
+    var formWritten = syncFormRowsLocked_(ss, workSheet, freshProps, store, existingKeys);
+    var pendingDocs = queryPendingTransferDocs_('');
+    var built = buildAppTransferRows_(pendingDocs);
+    var appWritten = writeTransferRowsLocked_(workSheet, built.rows, existingKeys);
+    if (typeof SpreadsheetApp.flush === 'function') SpreadsheetApp.flush();
+    var syncedDocs = built.docIds.length ? markTransferDocsSynced_(built.docIds, new Date().toISOString()) : 0;
+    return { ok: true, formWritten: formWritten, appWritten: appWritten, syncedDocs: syncedDocs };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function setupTransferSheetTriggers() {
+  var store = PropertiesService.getScriptProperties();
+  var props = propsSnapshot_(store);
+  var sheetId = String(props.getProperty('TRANSFER_WORK_SHEET_ID') || '').trim();
+  if (!sheetId) throw new Error('יש להגדיר TRANSFER_WORK_SHEET_ID ב-Script Properties לפני ההתקנה');
+  var ss = SpreadsheetApp.openById(sheetId);
+  var workTabName = String(props.getProperty('TRANSFER_WORK_TAB') || '').trim() || TRANSFER_DEFAULT_WORK_TAB;
+  var workSheet = getTransferWorkSheet_(ss, props);
+  if (!workSheet) {
+    workSheet = ss.insertSheet(workTabName);
+  }
+  if (typeof workSheet.setRightToLeft === 'function') workSheet.setRightToLeft(true);
+  if (typeof workSheet.setFrozenRows === 'function') workSheet.setFrozenRows(1);
+  workSheet.getRange(1, 1, 1, TRANSFER_WORK_HEADERS.length)
+    .setNumberFormat('@').setValues([TRANSFER_WORK_HEADERS])
+    .setFontWeight('bold').setBackground('#eef2ef');
+  if (typeof workSheet.hideColumns === 'function') workSheet.hideColumns(11);
+  if (typeof workSheet.setColumnWidth === 'function') workSheet.setColumnWidth(10, 74);
+  if (typeof SpreadsheetApp.newConditionalFormatRule === 'function' && typeof workSheet.setConditionalFormatRules === 'function') {
+    var colJ = workSheet.getRange('J2:J1000');
+    var appRule = SpreadsheetApp.newConditionalFormatRule()
+      .whenTextEqualTo('מערכת').setBackground('#e3f4ef').setFontColor('#1d594e').setRanges([colJ]).build();
+    var formRule = SpreadsheetApp.newConditionalFormatRule()
+      .whenTextEqualTo('טופס').setBackground('#eef1f3').setFontColor('#475569').setRanges([colJ]).build();
+    workSheet.setConditionalFormatRules([appRule, formRule]);
+  }
+  var gid = typeof workSheet.getSheetId === 'function' ? String(workSheet.getSheetId()) : '';
+  if (gid) store.setProperty('TRANSFER_WORK_TAB_GID', gid);
+  if (!props.getProperty('TRANSFER_DELIVERY_MODE')) {
+    store.setProperty('TRANSFER_DELIVERY_MODE', TRANSFER_DELIVERY_MODE_DEFAULT);
+  }
+
+  var rawTabName = String(props.getProperty('TRANSFER_RAW_FORM_TAB') || '').trim() || TRANSFER_DEFAULT_RAW_FORM_TAB;
+  var rawSheet = typeof ss.getSheetByName === 'function' ? ss.getSheetByName(rawTabName) : null;
+  if (!props.getProperty('TRANSFER_FORM_START_ROW')) {
+    var rawLast = rawSheet && typeof rawSheet.getLastRow === 'function' ? Math.max(1, rawSheet.getLastRow()) : 1;
+    store.setProperty('TRANSFER_FORM_START_ROW', String(rawLast + 1));
+    store.setProperty('TRANSFER_FORM_LAST_ROW', String(rawLast));
+  } else if (!props.getProperty('TRANSFER_FORM_LAST_ROW')) {
+    var startRow = Math.max(2, Number(props.getProperty('TRANSFER_FORM_START_ROW')) || 2);
+    store.setProperty('TRANSFER_FORM_LAST_ROW', String(startRow - 1));
+  }
+
+  var installedForm = false, installedReconcile = false;
+  if (typeof ScriptApp !== 'undefined' && typeof ScriptApp.getProjectTriggers === 'function') {
+    var existing = ScriptApp.getProjectTriggers();
+    for (var i = 0; i < existing.length; i++) {
+      var fn = existing[i].getHandlerFunction();
+      if (fn === 'onTransferFormSubmit') installedForm = true;
+      if (fn === 'reconcileTransferSheet') installedReconcile = true;
+    }
+    if (!installedForm && typeof ScriptApp.newTrigger === 'function') {
+      ScriptApp.newTrigger('onTransferFormSubmit').forSpreadsheet(sheetId).onFormSubmit().create();
+      installedForm = true;
+    }
+    if (!installedReconcile && typeof ScriptApp.newTrigger === 'function') {
+      ScriptApp.newTrigger('reconcileTransferSheet').timeBased().everyMinutes(15).create();
+      installedReconcile = true;
+    }
+  }
+  return { ok: true, gid: gid, installedForm: installedForm, installedReconcile: installedReconcile };
+}
+
 function doPost(e) {
   var lock = null, body;
   try {
@@ -869,6 +1373,9 @@ function doPost(e) {
     try { body = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: deny_('unauthorized').error }); }
     if (body && body.action === 'extensionHealth') {
       return json_(handleExtensionHealth_(body, store, props));
+    }
+    if (body && body.action === 'syncTransferToSheet') {
+      return json_(syncTransferToSheet_(body, props, store));
     }
     if (body && body.action === 'sendHomeroomAuditToSecretary') {
       var hrIdentity = body.firebaseIdToken

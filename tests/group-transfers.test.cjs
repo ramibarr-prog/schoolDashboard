@@ -453,8 +453,12 @@ docs.set('groupTransfers/legacy', { ...request, id: 'legacy', status: 'partial' 
   assert.deepEqual({ ...api.normalizeDigest() }, { ...api.DEFAULT_DIGEST }, 'Default transferDigest must match Firestore contract');
   assert.deepEqual({ ...api.normalizeDigest({ autoEmailEnabled: false, remindersEnabled: false,
     reminderWorkdays: 99, maxReminders: 0, requireNewerMashovImport: false }) },
-  { autoEmailEnabled: false, remindersEnabled: false, reminderWorkdays: 10, maxReminders: 1, requireNewerMashovImport: false },
+  { deliveryMode: 'sheet_realtime', autoEmailEnabled: false, remindersEnabled: false, reminderWorkdays: 10, maxReminders: 1, requireNewerMashovImport: false },
   'transferDigest must clamp workdays (1-10) and maxReminders (1-5)');
+  assert.equal(api.normalizeDigest({ deliveryMode: 'daily_email' }).deliveryMode, 'daily_email',
+    'transferDigest must preserve daily_email mode');
+  assert.equal(api.normalizeDigest({ deliveryMode: 'invalid' }).deliveryMode, 'sheet_realtime',
+    'transferDigest must default unknown deliveryMode to sheet_realtime');
   assert.deepEqual({ ...api.normalizeRequest({ id: 'r1', status: 'pending' }) },
     { id: 'r1', status: 'pending', reminderCount: 0, lastRemindedAt: null },
     'normalizeRequest must default reminderCount and lastRemindedAt');

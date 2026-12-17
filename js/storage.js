@@ -935,7 +935,8 @@ const CloudSync = {
       const saved = typeof ref.get === 'function' ? await ref.get().catch(() => null) : null;
       if (saved?.exists) lastImport = saved.data()?.lastMashovImportAt || null;
     }
-    const portal = GroupTransfers.buildPortal(roster, groups, Date.now(), lastImport || null);
+    const syncUrl = typeof this.extensionTelemetryUrl === 'function' ? this.extensionTelemetryUrl() : '';
+    const portal = GroupTransfers.buildPortal(roster, groups, Date.now(), lastImport || null, syncUrl);
     const batch = db.batch();
     batch.set(db.collection('transferPortal').doc('index'), portal.index);
     batch.set(db.collection('transferPrivate').doc('tzMap'), portal.privateMap);
@@ -969,16 +970,45 @@ const CloudSync = {
       throw error;
     }
   },
-  async submitTransfers(items) {
+  _triggerTransferSheetSync(batchId, requestIds, explicitEndpoint = '') {
+    const endpoint = String(explicitEndpoint || (typeof this.extensionTelemetryUrl === 'function' ? this.extensionTelemetryUrl() : '') || '').trim();
+    if (!/^https:\/\/script\.google\.com\//.test(endpoint) || typeof fetch !== 'function') return;
+    try {
+      fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'syncTransferToSheet',
+          batchId: String(batchId || ''),
+          requestIds: Array.isArray(requestIds) ? requestIds : []
+        }),
+        keepalive: true
+      }).catch(() => {});
+    } catch (_) {}
+  },
+  async submitTransfers(items, options = {}) {
     const user = this._firebase?.auth.currentUser;
     if (!user) throw new Error('אין חיבור לשירות המעברים');
     if (!items.length || items.length > 450) throw new Error('יש לשלוח בין 1 ל־450 מעברים בכל שליחה');
+    const batchId = `tb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    const requestIds = [];
     const batch = this._firebase.db.batch();
     for (const item of items) {
       const ref = this._firebase.db.collection('groupTransfers').doc();
-      batch.set(ref, { ...item, id: ref.id, createdByUid: user.uid, createdAt: this._firebase.serverTimestamp() });
+      requestIds.push(ref.id);
+      batch.set(ref, {
+        ...item,
+        id: ref.id,
+        batchId,
+        sheetSyncStatus: 'pending',
+        sheetSyncedAt: null,
+        createdByUid: user.uid,
+        createdAt: this._firebase.serverTimestamp()
+      });
     }
     await batch.commit();
+    this._triggerTransferSheetSync(batchId, requestIds, options?.syncUrl || '');
+    return { batchId, requestIds };
   },
   async cancelTransfer(id) {
     const user = this._firebase?.auth.currentUser;

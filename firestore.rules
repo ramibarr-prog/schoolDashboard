@@ -146,7 +146,7 @@ service cloud.firestore {
           'createdByUid', 'createdAt', 'emailed', 'emailedAt', 'status', 'appliedAt'])
         && request.resource.data.keys().hasOnly(['id', 'sid', 'studentName', 'homeroomLabel',
           'action', 'fromGroupKey', 'fromGroupName', 'toGroupKey', 'toGroupName', 'teacherName',
-          'fromGroupNum', 'toGroupNum',
+          'fromGroupNum', 'toGroupNum', 'batchId', 'sheetSyncStatus', 'sheetSyncedAt',
           'createdByUid', 'createdAt', 'emailed', 'emailedAt', 'status', 'appliedAt'])
         && request.resource.data.sid is string
         && request.resource.data.sid.matches('^s[0-9a-f]{16}$')
@@ -158,6 +158,9 @@ service cloud.firestore {
         && request.resource.data.toGroupName is string
         && request.resource.data.get('fromGroupNum', '') is string
         && request.resource.data.get('toGroupNum', '') is string
+        && request.resource.data.get('batchId', '') is string
+        && request.resource.data.get('sheetSyncStatus', 'pending') == 'pending'
+        && request.resource.data.get('sheetSyncedAt', null) == null
         && request.resource.data.teacherName is string
         && request.resource.data.createdAt == request.time
         && request.resource.data.status == 'pending'
