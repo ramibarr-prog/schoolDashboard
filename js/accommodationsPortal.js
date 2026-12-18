@@ -54,7 +54,6 @@
     };
   }
 
-  // Export pure helpers for Node unit tests
   const exportedApi = { buildStudentCheckMatrix };
   if (typeof module === 'object' && module.exports) {
     module.exports = exportedApi;
@@ -63,7 +62,6 @@
     root.AccommodationsPortal = exportedApi;
   }
 
-  // Stop here when required from Node tests (no DOM)
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
 
   // תשתית רדומה לקוד 4 ספרות (עבור QR בכיתות בעתיד). כבויה כברירת מחדל.
@@ -123,14 +121,16 @@
     loading: true,
     error: '',
     // Tab: report (13-column Excel sheet)
-    repGrade: 'all',
+    repGrade: '', // defaults to first available grade once snapshot loads
     repCategory: Engine.OFFICIAL_CATEGORIES[0],
-    repScope: 'all',
+    repScope: 'all', // 'all' | 'subject:<mashovSubject>' | 'class:<homeroom>'
+    repGroupId: 'all', // 'all' | '<groupId>' (active only when repScope starts with 'subject:')
     repHideEmpty: false,
     // Tab: group (✓ checkmark Excel matrix)
     grpGrade: 'all',
     grpCategory: Engine.OFFICIAL_CATEGORIES[0],
-    grpScope: 'all',
+    grpScope: 'all', // 'all' | 'subject:<mashovSubject>' | 'class:<homeroom>'
+    grpGroupId: 'all',
     grpShowAllCols: false,
     grpShowAllAccs: false,
     // Tab: search
@@ -180,7 +180,7 @@
   }
 
   function availableHomerooms(grade = 'all') {
-    const gFilter = grade !== 'all' ? Engine.normGrade(grade) : '';
+    const gFilter = grade && grade !== 'all' ? Engine.normGrade(grade) : '';
     const map = new Map();
     for (const s of state.snapshot?.students || []) {
       if (s.unmatched || !s.homeroomLabel) continue;
@@ -191,53 +191,92 @@
     return [...map.entries()].sort((a, b) => Engine.naturalSort(a[1], b[1]));
   }
 
-  function buildScopeSelectMarkup(grade, category, selectedScope) {
+  function resolveCascadeState({ grade, category, scope, groupId }) {
+    const subjects = Engine.subjectsForCategory(state.snapshot, { grade, category });
     const homerooms = availableHomerooms(grade);
-    const groups = Engine.groupsForCategory(state.snapshot, { grade, category });
-    const validKeys = new Set([
+    const validScopes = new Set([
       'all',
-      ...homerooms.map(([k]) => `class:${k}`),
-      ...groups.map(g => `group:${g.id}`)
+      ...subjects.map(s => `subject:${s}`),
+      ...homerooms.map(([k]) => `class:${k}`)
     ]);
-    const effective = validKeys.has(selectedScope) ? selectedScope : 'all';
+    const effectiveScope = validScopes.has(scope) ? scope : 'all';
+    const selectedSubject = effectiveScope.startsWith('subject:') ? effectiveScope.slice(8) : '';
+    const selectedHomeroom = effectiveScope.startsWith('class:') ? effectiveScope.slice(6) : '';
+    const subjectGroups = selectedSubject
+      ? Engine.groupsForSubject(state.snapshot, { grade, category, subject: selectedSubject })
+      : [];
+    const effectiveGroupId = selectedSubject && subjectGroups.some(g => g.id === groupId)
+      ? groupId
+      : 'all';
 
-    let html = `<option value="all"${effective === 'all' ? ' selected' : ''}>${grade === 'all' ? 'כל השכבות והקבוצות' : 'כל השכבה'}</option>`;
+    let scopeHtml = `<option value="all"${effectiveScope === 'all' ? ' selected' : ''}>${grade === 'all' ? 'כל השכבות' : 'כל השכבה'}</option>`;
+    if (subjects.length) {
+      scopeHtml += `<optgroup label="לפי מקצוע (משו״ב)">`;
+      for (const s of subjects) {
+        const val = `subject:${s}`;
+        scopeHtml += `<option value="${esc(val)}"${effectiveScope === val ? ' selected' : ''}>${esc(s)}</option>`;
+      }
+      scopeHtml += `</optgroup>`;
+    }
     if (homerooms.length) {
-      html += `<optgroup label="כיתות אם">`;
+      scopeHtml += `<optgroup label="לפי כיתת אם">`;
       for (const [key, label] of homerooms) {
         const val = `class:${key}`;
-        html += `<option value="${esc(val)}"${effective === val ? ' selected' : ''}>${esc(label)}</option>`;
+        scopeHtml += `<option value="${esc(val)}"${effectiveScope === val ? ' selected' : ''}>${esc(label)}</option>`;
       }
-      html += `</optgroup>`;
+      scopeHtml += `</optgroup>`;
     }
-    if (groups.length) {
-      html += `<optgroup label="קבוצות לימוד (משו״ב)">`;
-      for (const g of groups) {
-        const val = `group:${g.id}`;
-        html += `<option value="${esc(val)}"${effective === val ? ' selected' : ''}>${esc(g.label)}</option>`;
+
+    let groupHtml = '';
+    if (selectedSubject) {
+      groupHtml = `<option value="all"${effectiveGroupId === 'all' ? ' selected' : ''}>כל קבוצות ${esc(selectedSubject)}</option>`;
+      for (const g of subjectGroups) {
+        const lbl = Engine.formatGroupLabel(g, { omitSubject: true }) || g.displayName || g.name || selectedSubject;
+        groupHtml += `<option value="${esc(g.id)}"${effectiveGroupId === g.id ? ' selected' : ''}>${esc(lbl)}</option>`;
       }
-      html += `</optgroup>`;
     }
-    return { html, effective, homerooms, groups };
-  }
 
-  function scopeDisplayLabel(scope, grade, homerooms, groups) {
-    if (scope === 'all') return grade === 'all' ? 'הכל' : 'כל השכבה';
-    if (scope.startsWith('class:')) {
-      const k = scope.slice(6);
-      return homerooms.find(([id]) => id === k)?.[1] || k;
-    }
-    if (scope.startsWith('group:')) {
-      const id = scope.slice(6);
-      return groups.find(g => g.id === id)?.label || id;
-    }
-    return 'הכל';
-  }
+    const activeGroupObj = effectiveGroupId !== 'all'
+      ? subjectGroups.find(g => g.id === effectiveGroupId)
+      : null;
+    const homeroomLabel = selectedHomeroom
+      ? (homerooms.find(([k]) => k === selectedHomeroom)?.[1] || selectedHomeroom)
+      : '';
 
-  function scopeToFilterArgs(scope) {
-    if (scope.startsWith('class:')) return { homeroom: scope.slice(6), groupId: 'all' };
-    if (scope.startsWith('group:')) return { homeroom: 'all', groupId: scope.slice(6) };
-    return { homeroom: 'all', groupId: 'all' };
+    const statusParts = [
+      `שכבה: ${grade === 'all' ? 'כל השכבות' : Engine.gradeLabel(grade)}`,
+      `אשכול: ${category}`
+    ];
+    if (selectedSubject) {
+      statusParts.push(`מקצוע: ${selectedSubject}`);
+      if (activeGroupObj) {
+        statusParts.push(`קבוצה: ${Engine.formatGroupLabel(activeGroupObj, { omitSubject: true })}`);
+      } else {
+        statusParts.push(`קבוצה: כל הקבוצות`);
+      }
+    } else if (homeroomLabel) {
+      statusParts.push(`כיתת אם: ${homeroomLabel}`);
+    } else {
+      statusParts.push(grade === 'all' ? 'היקף: כל השכבות' : 'היקף: כל השכבה');
+    }
+
+    return {
+      effectiveScope,
+      effectiveGroupId,
+      selectedSubject,
+      selectedHomeroom,
+      subjectGroups,
+      scopeHtml,
+      groupHtml,
+      statusLine: statusParts.join(' | '),
+      filterArgs: {
+        grade,
+        category,
+        homeroom: selectedHomeroom || 'all',
+        mashovSubject: selectedSubject || 'all',
+        groupId: effectiveGroupId
+      }
+    };
   }
 
   function selectOptions(items, selected) {
@@ -273,76 +312,92 @@
     return (state.snapshot?.students || []).find(s => s.id === id) || null;
   }
 
-  function tabsMarkup() {
-    return `<div class="ac-mode-bar" role="tablist" aria-label="תצוגות התאמות">
-      <button type="button" class="ac-mode-btn" role="tab" data-tab="report" aria-selected="${state.tab === 'report'}">דו״ח התאמות שכבתי</button>
-      <button type="button" class="ac-mode-btn" role="tab" data-tab="group" aria-selected="${state.tab === 'group'}">לפי כיתה / קבוצה</button>
-      <button type="button" class="ac-mode-btn" role="tab" data-tab="search" aria-selected="${state.tab === 'search'}">איתור חניך</button>
-    </div>`;
-  }
-
-  function headingMarkup(copyAct, printLabel = '🖨️ הדפסה לרוחב (PDF)') {
-    return `<div class="ac-heading">
-      <div class="ac-heading-copy">
-        <h1>התאמות לבחינות</h1>
-        <p>5 קטגוריות משרד החינוך · מעודכן אוטומטית מהמשו״ב</p>
+  function topShellMarkup({ showActions = true, copyAct = '', printLabel = '🖨️ הדפסה לרוחב (PDF)' } = {}) {
+    return `
+      <div class="ac-heading">
+        <div class="ac-heading-copy">
+          <h1>התאמות לבחינות</h1>
+          <p>5 אשכולות משרד החינוך · מעודכן אוטומטית מהמשו״ב</p>
+        </div>
+        ${showActions ? `
+          <div class="ac-actions">
+            <button type="button" class="ac-action-btn" data-act="${esc(copyAct)}">העתק</button>
+            <button type="button" class="ac-action-btn" data-act="printView">${esc(printLabel)}</button>
+          </div>
+        ` : ''}
       </div>
-      <div class="ac-actions">
-        <button type="button" class="ac-action-btn" data-act="${esc(copyAct)}">העתק</button>
-        <button type="button" class="ac-action-btn" data-act="printView">${esc(printLabel)}</button>
+      <div class="ac-tabs-row">
+        <div class="ac-mode-bar" role="tablist" aria-label="תצוגות התאמות">
+          <button type="button" class="ac-mode-btn" role="tab" data-tab="report" aria-selected="${state.tab === 'report'}">דו״ח התאמות שכבתי</button>
+          <button type="button" class="ac-mode-btn" role="tab" data-tab="group" aria-selected="${state.tab === 'group'}">לפי כיתה / קבוצה</button>
+          <button type="button" class="ac-mode-btn" role="tab" data-tab="search" aria-selected="${state.tab === 'search'}">איתור חניך</button>
+        </div>
       </div>
-    </div>`;
+    `;
   }
 
   // ==================== TAB 1 (Desktop Default): 13-Column Excel Matrix ====================
   function renderReportTab(host) {
     const grades = availableGrades();
-    const scopeInfo = buildScopeSelectMarkup(state.repGrade, state.repCategory, state.repScope);
-    state.repScope = scopeInfo.effective;
-    const scopeArgs = scopeToFilterArgs(state.repScope);
+    if (!state.repGrade || (grades.length && !grades.includes(state.repGrade))) {
+      state.repGrade = grades[grades.length - 1] || 'all';
+    }
 
-    const matrix = Engine.buildExcelMatrix(state.snapshot, {
+    const cascade = resolveCascadeState({
       grade: state.repGrade,
       category: state.repCategory,
-      homeroom: scopeArgs.homeroom,
-      groupId: scopeArgs.groupId,
+      scope: state.repScope,
+      groupId: state.repGroupId
+    });
+    state.repScope = cascade.effectiveScope;
+    state.repGroupId = cascade.effectiveGroupId;
+
+    const matrix = Engine.buildExcelMatrix(state.snapshot, {
+      ...cascade.filterArgs,
       hideEmpty: state.repHideEmpty
     });
 
-    const gradeText = state.repGrade === 'all' ? 'כל השכבות' : Engine.gradeLabel(state.repGrade);
-    const scopeText = scopeDisplayLabel(state.repScope, state.repGrade, scopeInfo.homerooms, scopeInfo.groups);
     const updatedText = formatDate(state.snapshot?.updatedAt);
     const displayRows = Math.max(matrix.rowCount, 1);
 
     host.innerHTML = `
       <div class="ac-print-header">
-        <h2>תיכון אתגרי העתיד · דוח התאמות שכבתי · ${esc(state.repCategory)}</h2>
-        <p>שכבה: ${esc(gradeText)} | כיתה/קבוצה: ${esc(scopeText)} | נבחנים זכאים: ${matrix.eligibleStudentsCount} | התאמות מוקצות: ${matrix.totalAllocationsCount} | עודכן: ${esc(updatedText)}</p>
+        <h2>תיכון אתגרי העתיד · דוח התאמות שכבתי</h2>
+        <p>${esc(cascade.statusLine)} | נבחנים זכאים: ${matrix.eligibleStudentsCount} | התאמות מוקצות: ${matrix.totalAllocationsCount} | עודכן: ${esc(updatedText)}</p>
       </div>
 
-      ${headingMarkup('copyMatrix', '🖨️ הדפסה לרוחב (PDF)')}
+      ${topShellMarkup({ showActions: true, copyAct: 'copyMatrix', printLabel: '🖨️ הדפסה לרוחב (PDF)' })}
 
       <div class="ac-filter-pill">
         <div class="ac-filter-group">
           <span class="ac-filter-label">שכבה</span>
           <select id="repGrade" class="ac-pill-select" aria-label="בחר שכבה">
-            ${selectOptions([['all', 'כל השכבות'], ...grades.map(g => [g, Engine.gradeLabel(g)])], state.repGrade)}
+            ${selectOptions(grades.length ? grades.map(g => [g, Engine.gradeLabel(g)]) : [['all', 'כל השכבות']], state.repGrade)}
           </select>
         </div>
         <span class="ac-filter-sep" aria-hidden="true"></span>
         <div class="ac-filter-group">
-          <span class="ac-filter-label">מקצוע המבחן</span>
-          <select id="repCategory" class="ac-pill-select" aria-label="מקצוע המבחן (5 קטגוריות משרד החינוך)">
+          <span class="ac-filter-label">אשכול התאמות</span>
+          <select id="repCategory" class="ac-pill-select" aria-label="אשכול התאמות (5 קטגוריות משרד החינוך)">
             ${selectOptions(Engine.OFFICIAL_CATEGORIES.map(c => [c, c]), state.repCategory)}
           </select>
         </div>
         <span class="ac-filter-sep" aria-hidden="true"></span>
         <div class="ac-filter-group">
-          <span class="ac-filter-label">כיתה / קבוצה</span>
-          <select id="repScope" class="ac-pill-select ac-pill-select-wide" aria-label="בחר כיתה או קבוצת לימוד">
-            ${scopeInfo.html}
+          <span class="ac-filter-label">מקצוע / כיתת אם</span>
+          <select id="repScope" class="ac-pill-select ac-pill-select-wide" aria-label="סינון לפי מקצוע או כיתת אם">
+            ${cascade.scopeHtml}
           </select>
         </div>
+        ${cascade.selectedSubject ? `
+          <span class="ac-filter-sep" aria-hidden="true"></span>
+          <div class="ac-filter-group">
+            <span class="ac-filter-label">קבוצת לימוד</span>
+            <select id="repGroupId" class="ac-pill-select ac-pill-select-wide" aria-label="סינון לפי קבוצת לימוד">
+              ${cascade.groupHtml}
+            </select>
+          </div>
+        ` : ''}
       </div>
 
       <div class="ac-subbar">
@@ -354,13 +409,13 @@
             <span>הסתר עמודות ריקות</span>
           </label>
         </div>
-        ${tabsMarkup()}
+        <span class="ac-status-caption">${esc(cascade.statusLine)}</span>
       </div>
 
       ${matrix.columns.length === 0 ? `
         <div class="ac-notice">
           <strong>אין התאמות להצגה בסינון הנוכחי</strong>
-          <span>נסו לבטל את "הסתר עמודות ריקות" או להרחיב את השכבה/הקבוצה.</span>
+          <span>נסו לבטל את "הסתר עמודות ריקות" או להרחיב את השכבה/המקצוע.</span>
         </div>
       ` : `
         <div class="ac-table-card">
@@ -406,30 +461,30 @@
   // ==================== TAB 2: By Class / Group (Clean ✓ Excel Matrix) ====================
   function renderGroupTab(host) {
     const grades = availableGrades();
-    const scopeInfo = buildScopeSelectMarkup(state.grpGrade, state.grpCategory, state.grpScope);
-    state.grpScope = scopeInfo.effective;
-    const scopeArgs = scopeToFilterArgs(state.grpScope);
-
-    const records = Engine.filterStudentsWithAccommodations(state.snapshot, {
+    const cascade = resolveCascadeState({
       grade: state.grpGrade,
       category: state.grpCategory,
-      homeroom: scopeArgs.homeroom,
-      groupId: scopeArgs.groupId,
+      scope: state.grpScope,
+      groupId: state.grpGroupId
+    });
+    state.grpScope = cascade.effectiveScope;
+    state.grpGroupId = cascade.effectiveGroupId;
+
+    const records = Engine.filterStudentsWithAccommodations(state.snapshot, {
+      ...cascade.filterArgs,
       showAllAccommodations: state.grpShowAllAccs
     });
 
     const checkMatrix = buildStudentCheckMatrix(records, { showAllColumns: state.grpShowAllCols });
-    const gradeText = state.grpGrade === 'all' ? 'כל השכבות' : Engine.gradeLabel(state.grpGrade);
-    const scopeText = scopeDisplayLabel(state.grpScope, state.grpGrade, scopeInfo.homerooms, scopeInfo.groups);
     const updatedText = formatDate(state.snapshot?.updatedAt);
 
     host.innerHTML = `
       <div class="ac-print-header">
-        <h2>תיכון אתגרי העתיד · דוח התאמות לפי כיתה / קבוצה · ${esc(state.grpCategory)}</h2>
-        <p>שכבה: ${esc(gradeText)} | כיתה/קבוצה: ${esc(scopeText)} | נבחנים זכאים: ${checkMatrix.eligibleStudentsCount} | התאמות מוקצות: ${checkMatrix.totalAllocationsCount} | עודכן: ${esc(updatedText)}</p>
+        <h2>תיכון אתגרי העתיד · דוח התאמות לפי כיתה / קבוצה</h2>
+        <p>${esc(cascade.statusLine)} | נבחנים זכאים: ${checkMatrix.eligibleStudentsCount} | התאמות מוקצות: ${checkMatrix.totalAllocationsCount} | עודכן: ${esc(updatedText)}</p>
       </div>
 
-      ${headingMarkup('copyGroup', '🖨️ הדפסה לרוחב (PDF)')}
+      ${topShellMarkup({ showActions: true, copyAct: 'copyGroup', printLabel: '🖨️ הדפסה לרוחב (PDF)' })}
 
       <div class="ac-filter-pill">
         <div class="ac-filter-group">
@@ -440,18 +495,27 @@
         </div>
         <span class="ac-filter-sep" aria-hidden="true"></span>
         <div class="ac-filter-group">
-          <span class="ac-filter-label">מקצוע המבחן</span>
-          <select id="grpCategory" class="ac-pill-select" aria-label="מקצוע המבחן (5 קטגוריות משרד החינוך)">
+          <span class="ac-filter-label">אשכול התאמות</span>
+          <select id="grpCategory" class="ac-pill-select" aria-label="אשכול התאמות (5 קטגוריות משרד החינוך)">
             ${selectOptions(Engine.OFFICIAL_CATEGORIES.map(c => [c, c]), state.grpCategory)}
           </select>
         </div>
         <span class="ac-filter-sep" aria-hidden="true"></span>
         <div class="ac-filter-group">
-          <span class="ac-filter-label">כיתה / קבוצה</span>
-          <select id="grpScope" class="ac-pill-select ac-pill-select-wide" aria-label="בחר כיתה או קבוצת לימוד">
-            ${scopeInfo.html}
+          <span class="ac-filter-label">מקצוע / כיתת אם</span>
+          <select id="grpScope" class="ac-pill-select ac-pill-select-wide" aria-label="סינון לפי מקצוע או כיתת אם">
+            ${cascade.scopeHtml}
           </select>
         </div>
+        ${cascade.selectedSubject ? `
+          <span class="ac-filter-sep" aria-hidden="true"></span>
+          <div class="ac-filter-group">
+            <span class="ac-filter-label">קבוצת לימוד</span>
+            <select id="grpGroupId" class="ac-pill-select ac-pill-select-wide" aria-label="סינון לפי קבוצת לימוד">
+              ${cascade.groupHtml}
+            </select>
+          </div>
+        ` : ''}
       </div>
 
       <div class="ac-subbar">
@@ -467,13 +531,13 @@
             <span>הצג את כל ההתאמות של החניך</span>
           </label>
         </div>
-        ${tabsMarkup()}
+        <span class="ac-status-caption">${esc(cascade.statusLine)}</span>
       </div>
 
       ${checkMatrix.rows.length === 0 ? `
         <div class="ac-notice">
           <strong>אין חניכים עם התאמות בסינון שנבחר</strong>
-          <span>נסו לבחור קבוצה אחרת או לסמן "הצג את כל ההתאמות של החניך".</span>
+          <span>נסו לבחור מקצוע/קבוצה אחרת או לסמן "הצג את כל ההתאמות של החניך".</span>
         </div>
       ` : `
         <div class="ac-table-card">
@@ -518,8 +582,8 @@
     `;
   }
 
-  // ==================== TAB 3 (Mobile Default): Student Search ====================
-  function renderSearchTab(host) {
+  // ==================== TAB 3 (Mobile Default): Prominent Search Card ====================
+  function renderSearchTab(host, { autoFocus = false } = {}) {
     const grades = availableGrades();
     const matches = state.searchQuery.trim()
       ? Engine.searchStudents(state.snapshot, state.searchQuery, state.searchGrade)
@@ -542,137 +606,141 @@
     host.innerHTML = `
       <div class="ac-print-header">
         <h2>תיכון אתגרי העתיד · ${activeStudent ? `כרטיס התאמות · ${esc(activeStudent.name)}` : 'איתור חניך'}</h2>
-        <p>${activeStudent ? `כיתה: ${esc(activeStudent.homeroomLabel || 'לא שויך')} | קטגוריה: ${esc(categoryFilter === 'all' ? 'כל הקטגוריות' : categoryFilter)} | ` : ''}עודכן: ${esc(formatDate(state.snapshot?.updatedAt))}</p>
+        <p>${activeStudent ? `כיתה: ${esc(activeStudent.homeroomLabel || 'לא שויך')} | אשכול: ${esc(categoryFilter === 'all' ? 'כל האשכולות' : categoryFilter)} | ` : ''}עודכן: ${esc(formatDate(state.snapshot?.updatedAt))}</p>
       </div>
 
-      ${headingMarkup('copyStudentCurrent', '🖨️ הדפסת כרטיס')}
+      ${topShellMarkup({ showActions: false })}
 
-      <div class="ac-filter-pill">
-        <div class="ac-filter-group">
-          <span class="ac-filter-label">שכבה</span>
-          <select id="acSearchGrade" class="ac-pill-select" aria-label="סינון לפי שכבה">
-            ${selectOptions([['all', 'כל השכבות'], ...grades.map(g => [g, Engine.gradeLabel(g)])], state.searchGrade)}
-          </select>
-        </div>
-        <span class="ac-filter-sep" aria-hidden="true"></span>
-        <div class="ac-filter-group">
-          <span class="ac-filter-label">קטגוריה</span>
-          <select id="acSearchCategory" class="ac-pill-select" aria-label="סינון לפי קטגוריית מבחן">
-            ${selectOptions([['all', 'כל הקטגוריות'], ...Engine.OFFICIAL_CATEGORIES.map(c => [c, c])], state.searchCategory)}
-          </select>
-        </div>
-        <span class="ac-filter-sep" aria-hidden="true"></span>
-        <div class="ac-pill-search-wrap">
-          <input id="acSearchInput" class="ac-pill-search" type="search" value="${esc(state.searchQuery)}"
-            placeholder="חיפוש לפי שם חניך/ה או ת.ז..." autocomplete="off" aria-label="חיפוש חניך לפי שם או ת.ז">
-          <button type="button" class="ac-search-clear" data-act="clearSearch" aria-label="ניקוי חיפוש"${state.searchQuery ? '' : ' hidden'}>×</button>
-        </div>
-      </div>
-
-      <div class="ac-subbar">
-        <div class="ac-metrics">
-          ${activeStudent ? `
-            <span class="ac-kpi-pill is-primary">${esc(activeStudent.name)}${activeStudent.homeroomLabel ? ` · ${esc(activeStudent.homeroomLabel)}` : ''}</span>
-            <span class="ac-kpi-pill is-sage">התאמות מוצגות <span>${filteredAccs.length}</span></span>
-          ` : `
-            <span class="ac-kpi-pill is-sky">הקלד שם פרטי, משפחה או ת.ז</span>
-          `}
-        </div>
-        ${tabsMarkup()}
-      </div>
-
-      ${!state.searchQuery.trim() && !activeStudent ? `
-        <div class="ac-notice">
-          <strong>חיפוש חניך מהיר</strong>
-          <span>התחילו להקליד שם פרטי, שם משפחה (בכל סדר) או מספר ת.ז לצפייה בכל ההתאמות המאושרות.</span>
-        </div>
-      ` : ''}
-
-      ${state.searchQuery.trim() && matches.length === 0 ? `
-        <div class="ac-notice">
-          <strong>לא נמצאו חניכים התואמים לחיפוש</strong>
-          <span>בדקו את האיות או העבירו את סינון השכבה ל"כל השכבות".</span>
-        </div>
-      ` : ''}
-
-      ${matches.length > 1 ? `
-        <div class="ac-table-card ac-no-print" style="margin-bottom:12px;">
-          <div class="ac-table-scroll">
-            <table class="ac-grid-table" aria-label="תוצאות חיפוש חניכים">
-              <thead>
-                <tr>
-                  <th class="is-right">שם חניך/ה</th>
-                  <th class="is-right" style="width:130px;">שכבה / כיתה</th>
-                  <th class="is-right" style="width:120px;">התאמות</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${matches.slice(0, 30).map(s => {
-                  const count = s.accommodations?.length || 0;
-                  return `<tr>
-                    <td><button type="button" class="ac-student-link" data-act="pickStudent" data-id="${esc(s.id)}">${esc(s.name)}</button></td>
-                    <td class="tabular">${esc([s.grade ? Engine.gradeLabel(s.grade) : '', s.homeroomLabel].filter(Boolean).join(' · '))}</td>
-                    <td class="tabular">${count ? `${count} התאמות` : 'ללא התאמות'}</td>
-                  </tr>`;
-                }).join('')}
-              </tbody>
-            </table>
+      <div class="ac-search-stage">
+        <section class="ac-search-card ac-no-print" aria-label="איתור חניך">
+          <div class="ac-search-field">
+            <span class="ac-search-icon" aria-hidden="true">🔍</span>
+            <input id="acSearchInput" class="ac-search-input-lg" type="search" value="${esc(state.searchQuery)}"
+              placeholder="הקלידו שם חניך/ה או מספר ת.ז..." autocomplete="off" aria-label="חיפוש חניך לפי שם או מספר ת.ז">
+            <button type="button" class="ac-search-clear-lg" data-act="clearSearch" aria-label="ניקוי חיפוש"${state.searchQuery ? '' : ' hidden'}>×</button>
           </div>
-        </div>
-      ` : ''}
+          <div class="ac-search-opt-filters">
+            <label class="ac-opt-filter">
+              <span>שכבה:</span>
+              <select id="acSearchGrade" class="ac-opt-select" aria-label="סינון לפי שכבה">
+                ${selectOptions([['all', 'כל השכבות'], ...grades.map(g => [g, Engine.gradeLabel(g)])], state.searchGrade)}
+              </select>
+            </label>
+            <span class="ac-opt-dot" aria-hidden="true">·</span>
+            <label class="ac-opt-filter">
+              <span>אשכול התאמות:</span>
+              <select id="acSearchCategory" class="ac-opt-select" aria-label="סינון לפי אשכול התאמות">
+                ${selectOptions([['all', 'כל האשכולות'], ...Engine.OFFICIAL_CATEGORIES.map(c => [c, c])], state.searchCategory)}
+              </select>
+            </label>
+          </div>
+        </section>
 
-      ${activeStudent ? (filteredAccs.length ? `
-        <div class="ac-table-card">
-          <div class="ac-table-scroll">
-            <table class="ac-grid-table" aria-label="פירוט התאמות חניך">
-              <thead>
-                <tr>
-                  <th class="ac-col-num" scope="col">#</th>
-                  <th class="is-right" scope="col">התאמה מאושרת</th>
-                  <th class="is-right" scope="col">מקצועות / אשכול</th>
-                  <th class="is-right" scope="col">מקור</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${filteredAccs.map((a, i) => `
+        ${state.searchQuery.trim() && matches.length === 0 ? `
+          <div class="ac-notice ac-search-results-wrap">
+            <strong>לא נמצאו חניכים התואמים לחיפוש</strong>
+            <span>בדקו את האיות או העבירו את סינון השכבה ל"כל השכבות".</span>
+          </div>
+        ` : ''}
+
+        ${matches.length > 1 ? `
+          <div class="ac-table-card ac-search-results-wrap ac-no-print">
+            <div class="ac-table-scroll">
+              <table class="ac-grid-table" aria-label="תוצאות חיפוש חניכים">
+                <thead>
                   <tr>
-                    <td class="ac-col-num">${i + 1}</td>
-                    <td><strong>${esc(a.type || a.category)}</strong></td>
-                    <td>${esc((a.subjects || []).join(', ') || '—')}</td>
-                    <td>${esc(a.source || '—')}</td>
+                    <th class="is-right">שם חניך/ה</th>
+                    <th class="is-right" style="width:130px;">שכבה / כיתה</th>
+                    <th class="is-right" style="width:120px;">התאמות</th>
                   </tr>
-                `).join('')}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  ${matches.slice(0, 30).map(s => {
+                    const count = s.accommodations?.length || 0;
+                    return `<tr>
+                      <td><button type="button" class="ac-student-link" data-act="pickStudent" data-id="${esc(s.id)}">${esc(s.name)}</button></td>
+                      <td class="tabular">${esc([s.grade ? Engine.gradeLabel(s.grade) : '', s.homeroomLabel].filter(Boolean).join(' · '))}</td>
+                      <td class="tabular">${count ? `${count} התאמות` : 'ללא התאמות'}</td>
+                    </tr>`;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
-      ` : `
-        <div class="ac-calm-empty">
-          ${activeStudent.accommodations?.length
-            ? `אין לחניך/ה התאמות ספציפיות לקטגוריה "${esc(categoryFilter)}" (יש ${activeStudent.accommodations.length} התאמות בקטגוריות אחרות — בחרו "כל הקטגוריות").`
-            : 'לא רשומות התאמות מאושרות לחניך/ה.'}
-        </div>
-      `) : ''}
+        ` : ''}
+
+        ${activeStudent ? `
+          <div class="ac-student-card-head ac-search-results-wrap ac-no-print">
+            <div class="ac-metrics">
+              <span class="ac-kpi-pill is-primary">${esc(activeStudent.name)}${activeStudent.homeroomLabel ? ` · ${esc(activeStudent.homeroomLabel)}` : ''}</span>
+              <span class="ac-kpi-pill is-sage">התאמות מאושרות <span>${filteredAccs.length}</span></span>
+            </div>
+            <div class="ac-actions">
+              <button type="button" class="ac-action-btn" data-act="copyStudentCurrent">העתק</button>
+              <button type="button" class="ac-action-btn" data-act="printView">🖨️ הדפסת כרטיס</button>
+            </div>
+          </div>
+
+          ${filteredAccs.length ? `
+            <div class="ac-table-card ac-search-results-wrap">
+              <div class="ac-table-scroll">
+                <table class="ac-grid-table" aria-label="פירוט התאמות חניך">
+                  <thead>
+                    <tr>
+                      <th class="ac-col-num" scope="col">#</th>
+                      <th class="is-right" scope="col">התאמה מאושרת</th>
+                      <th class="is-right" scope="col">מקצועות / אשכול</th>
+                      <th class="is-right" scope="col">מקור</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${filteredAccs.map((a, i) => `
+                      <tr>
+                        <td class="ac-col-num">${i + 1}</td>
+                        <td><strong>${esc(a.type || a.category)}</strong></td>
+                        <td>${esc((a.subjects || []).join(', ') || '—')}</td>
+                        <td>${esc(a.source || '—')}</td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ` : `
+            <div class="ac-calm-empty ac-search-results-wrap">
+              ${activeStudent.accommodations?.length
+                ? `אין לחניך/ה התאמות ספציפיות לאשכול "${esc(categoryFilter)}" (יש ${activeStudent.accommodations.length} התאמות באשכולות אחרים — בחרו "כל האשכולות").`
+                : 'לא רשומות התאמות מאושרות לחניך/ה.'}
+            </div>
+          `}
+        ` : ''}
+      </div>
     `;
 
-    if (focused && $('acSearchInput')) {
-      const inp = $('acSearchInput');
-      inp.focus({ preventScroll: true });
-      inp.setSelectionRange(focused[0], focused[1]);
+    const inp = $('acSearchInput');
+    if (inp) {
+      if (focused) {
+        inp.focus({ preventScroll: true });
+        inp.setSelectionRange(focused[0], focused[1]);
+      } else if (autoFocus && isDesktop()) {
+        inp.focus({ preventScroll: true });
+      }
     }
   }
 
   function buildMatrixPlainText() {
-    const scopeArgs = scopeToFilterArgs(state.repScope);
-    const matrix = Engine.buildExcelMatrix(state.snapshot, {
+    const cascade = resolveCascadeState({
       grade: state.repGrade,
       category: state.repCategory,
-      homeroom: scopeArgs.homeroom,
-      groupId: scopeArgs.groupId,
+      scope: state.repScope,
+      groupId: state.repGroupId
+    });
+    const matrix = Engine.buildExcelMatrix(state.snapshot, {
+      ...cascade.filterArgs,
       hideEmpty: state.repHideEmpty
     });
     const lines = [
-      `דוח ריכוז התאמות שכבתי | ${state.repCategory} | ${state.repGrade === 'all' ? 'כל השכבות' : Engine.gradeLabel(state.repGrade)}`,
+      `דוח ריכוז התאמות שכבתי | ${cascade.statusLine}`,
       `נבחנים זכאים: ${matrix.eligibleStudentsCount} | התאמות מוקצות: ${matrix.totalAllocationsCount}`,
       ''
     ];
@@ -688,16 +756,18 @@
   }
 
   function buildGroupPlainText() {
-    const scopeArgs = scopeToFilterArgs(state.grpScope);
-    const records = Engine.filterStudentsWithAccommodations(state.snapshot, {
+    const cascade = resolveCascadeState({
       grade: state.grpGrade,
       category: state.grpCategory,
-      homeroom: scopeArgs.homeroom,
-      groupId: scopeArgs.groupId,
+      scope: state.grpScope,
+      groupId: state.grpGroupId
+    });
+    const records = Engine.filterStudentsWithAccommodations(state.snapshot, {
+      ...cascade.filterArgs,
       showAllAccommodations: state.grpShowAllAccs
     });
     const cm = buildStudentCheckMatrix(records, { showAllColumns: state.grpShowAllCols });
-    const lines = [`התאמות (${state.grpCategory}) — ${cm.eligibleStudentsCount} נבחנים`, ''];
+    const lines = [`התאמות | ${cascade.statusLine} — ${cm.eligibleStudentsCount} נבחנים`, ''];
     for (const row of cm.rows) {
       const list = [...row.cells.keys()].join(', ');
       lines.push(`• ${row.student.name}${row.student.homeroomLabel ? ` (${row.student.homeroomLabel})` : ''} — ${list}`);
@@ -718,7 +788,7 @@
     ).join('\n')}`;
   }
 
-  function render() {
+  function render({ autoFocusSearch = false } = {}) {
     updateHeaderBadge();
     const host = $('acMain');
     if (!host) return;
@@ -738,7 +808,7 @@
 
     if (state.tab === 'report') renderReportTab(host);
     else if (state.tab === 'group') renderGroupTab(host);
-    else renderSearchTab(host);
+    else renderSearchTab(host, { autoFocus: autoFocusSearch });
   }
 
   function bindEvents() {
@@ -746,7 +816,7 @@
       const tabBtn = e.target.closest('.ac-mode-btn');
       if (tabBtn) {
         state.tab = tabBtn.dataset.tab;
-        render();
+        render({ autoFocusSearch: state.tab === 'search' });
         return;
       }
 
@@ -757,8 +827,7 @@
       if (act === 'clearSearch') {
         state.searchQuery = '';
         state.selectedStudentId = '';
-        render();
-        $('acSearchInput')?.focus();
+        render({ autoFocusSearch: true });
       } else if (act === 'pickStudent') {
         state.selectedStudentId = actEl.dataset.id;
         render();
@@ -776,7 +845,6 @@
       } else if (act === 'copyStudentCurrent') {
         const txt = buildCurrentStudentPlainText();
         if (txt) copyText(txt);
-        else toast('יש לבחור חניך להעתקה');
       } else if (act === 'printView') {
         window.print();
       }
@@ -792,13 +860,15 @@
 
     document.addEventListener('change', e => {
       const id = e.target.id;
-      if (id === 'repGrade') { state.repGrade = e.target.value; state.repScope = 'all'; render(); }
-      else if (id === 'repCategory') { state.repCategory = e.target.value; state.repScope = 'all'; render(); }
-      else if (id === 'repScope') { state.repScope = e.target.value; render(); }
+      if (id === 'repGrade') { state.repGrade = e.target.value; state.repScope = 'all'; state.repGroupId = 'all'; render(); }
+      else if (id === 'repCategory') { state.repCategory = e.target.value; state.repScope = 'all'; state.repGroupId = 'all'; render(); }
+      else if (id === 'repScope') { state.repScope = e.target.value; state.repGroupId = 'all'; render(); }
+      else if (id === 'repGroupId') { state.repGroupId = e.target.value; render(); }
       else if (id === 'repHideEmpty') { state.repHideEmpty = e.target.checked; render(); }
-      else if (id === 'grpGrade') { state.grpGrade = e.target.value; state.grpScope = 'all'; render(); }
-      else if (id === 'grpCategory') { state.grpCategory = e.target.value; state.grpScope = 'all'; render(); }
-      else if (id === 'grpScope') { state.grpScope = e.target.value; render(); }
+      else if (id === 'grpGrade') { state.grpGrade = e.target.value; state.grpScope = 'all'; state.grpGroupId = 'all'; render(); }
+      else if (id === 'grpCategory') { state.grpCategory = e.target.value; state.grpScope = 'all'; state.grpGroupId = 'all'; render(); }
+      else if (id === 'grpScope') { state.grpScope = e.target.value; state.grpGroupId = 'all'; render(); }
+      else if (id === 'grpGroupId') { state.grpGroupId = e.target.value; render(); }
       else if (id === 'grpShowAllCols') { state.grpShowAllCols = e.target.checked; render(); }
       else if (id === 'grpShowAllAccs') { state.grpShowAllAccs = e.target.checked; render(); }
       else if (id === 'acSearchGrade') { state.searchGrade = e.target.value; render(); }
@@ -823,7 +893,7 @@
         state.loading = false;
         state.error = '';
         state.snapshot = doc.exists ? doc.data() : null;
-        render();
+        render({ autoFocusSearch: state.tab === 'search' });
       }, err => {
         state.loading = false;
         state.error = err?.message || 'שגיאה בקריאת נתוני ההתאמות';

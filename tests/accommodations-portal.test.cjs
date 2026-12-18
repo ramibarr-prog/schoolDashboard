@@ -71,9 +71,10 @@ const rosterRows = [
 ];
 
 const groupRows = [
-  { groupId: 'g1', groupName: 'היסטוריה קבוצה 46', subject: 'היסטוריה', teacher: 'רונית מזרחי', grade: 'יא', tz: '012345678' },
-  { groupId: 'g2', groupName: 'רובוטיקה קבוצה 12', subject: 'רובוטיקה', teacher: 'אבי גל', grade: 'יא', tz: '234567890' },
-  { groupId: 'g3', groupName: 'אנגלית קבוצה 3', subject: 'אנגלית', teacher: 'שרה כץ', grade: 'יא', tz: '345678901' }
+  { groupId: '2094', displayName: 'אזרחות יא1-יא2', groupName: 'אזרחות יא1-יא2', subject: 'אזרחות', teacher: 'רונית מזרחי', grade: 'יא', tz: '012345678' },
+  { groupId: '2095', displayName: 'אזרחות יא3', groupName: 'אזרחות יא3', subject: 'אזרחות', teacher: 'עומר שחר', grade: 'יא', tz: '345678901' },
+  { groupId: '6', displayName: 'רובוטיקה מוגבר', groupName: 'רובוטיקה מוגבר [6]', subject: 'רובוטיקה', teacher: 'אבי גל', grade: 'יא', tz: '234567890' },
+  { groupId: '3010', displayName: 'אנגלית 5 יחל', groupName: 'אנגלית 5 יחל', subject: 'אנגלית', teacher: 'שרה כץ', grade: 'יא', tz: '345678901' }
 ];
 
 const accommodationRows = [
@@ -139,10 +140,25 @@ assert.deepStrictEqual(matrixExtra.columns[13].cells.map(c => c.student.name), [
 assert.strictEqual(matrixExtra.eligibleStudentsCount, 3);
 assert.strictEqual(matrixExtra.totalAllocationsCount, 6);
 
-// 6. Subject-to-category mapping & coordinator override immediately affects Mashov group filtering
+// 6. Subject-to-category mapping, real dashboard group names (no [groupId]), and cascading Mashov subject -> group filter
 const ravGroupsBefore = Engine.groupsForCategory(snapshotDefault, { grade: 'יא', category: 'רבי מלל' });
 assert.ok(ravGroupsBefore.some(g => g.subject === 'רובוטיקה'), 'Robotics defaults to רבי מלל');
-assert.ok(ravGroupsBefore.some(g => g.label === 'היסטוריה · [46] · רונית מזרחי'), 'Group label formats subject · [num] · teacher');
+const civicsGrp1 = ravGroupsBefore.find(g => g.id === '2094');
+assert.ok(civicsGrp1, 'Civics group should exist');
+assert.strictEqual(civicsGrp1.displayName, 'אזרחות יא1-יא2');
+assert.strictEqual(civicsGrp1.label, 'אזרחות יא1-יא2 · רונית מזרחי', 'Group label must use real dashboard group name + teacher without [groupId]');
+assert.ok(!civicsGrp1.label.includes('[2094]'), 'Group label must never include technical [groupId]');
+const roboticsGrp = ravGroupsBefore.find(g => g.id === '6');
+assert.ok(!roboticsGrp.label.includes('[6]'), 'Technical [6] must be stripped from group display label');
+assert.strictEqual(Engine.formatGroupLabel(civicsGrp1, { omitSubject: true }), 'יא1-יא2 · רונית מזרחי', 'Follow-up group dropdown omits redundant subject prefix');
+
+// Cascading filter: full Mashov subject across multiple groups (אזרחות = Noam + Avigail) vs single study group
+const ravSubjects = Engine.subjectsForCategory(snapshotDefault, { grade: 'יא', category: 'רבי מלל' });
+assert.deepStrictEqual(ravSubjects, ['אזרחות', 'רובוטיקה']);
+const civicsAll = Engine.filterStudentsWithAccommodations(snapshotDefault, { grade: 'יא', category: 'רבי מלל', mashovSubject: 'אזרחות' });
+assert.deepStrictEqual(civicsAll.map(r => r.student.name).sort(), ['אביגיל בר', 'נועם כהן'], 'Selecting Mashov subject אזרחות includes students across ALL civics groups');
+const civicsSingleGroup = Engine.filterStudentsWithAccommodations(snapshotDefault, { grade: 'יא', category: 'רבי מלל', mashovSubject: 'אזרחות', groupId: '2094' });
+assert.deepStrictEqual(civicsSingleGroup.map(r => r.student.name), ['נועם כהן'], 'Selecting specific study group narrows to that group only');
 
 const snapshotOverridden = Engine.buildSnapshot({
   rosterRows,
@@ -184,4 +200,4 @@ assert.ok(portalJs.includes('ac-check-mark'), 'Group tab must render clean ✓ c
 assert.ok(!portalJs.includes('xl-tag') && !portalJs.includes('ac-chip'), 'Portal must not render boxed tags around accommodations');
 assert.ok(!portalCss.toLowerCase().includes('#1b365d'), 'Dark navy #1b365d must be completely removed');
 
-console.log('PASS accommodations-portal: 5 categories lock, 13-col Excel matrix, ✓ check matrix, tracking-twin styling, coordinator overrides, and privacy');
+console.log('PASS accommodations-portal: 5 categories lock, cascading subject/group filter, real dashboard group names, ✓ check matrix, and privacy');

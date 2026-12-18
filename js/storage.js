@@ -1017,7 +1017,30 @@ const CloudSync = {
     if (typeof AccommodationsEngine === 'undefined' || !this.configured()) return null;
     const roster = Config.getRosterEntry()?.data;
     if (!Array.isArray(roster) || !roster.length) return null;
-    const groups = typeof Config.getRows === 'function' ? Config.getRows('groupsData') : [];
+    const rawGroups = typeof Config.getRows === 'function' ? Config.getRows('groupsData') : [];
+    const storeGroups = typeof Store !== 'undefined' && Store.groups instanceof Map ? Store.groups : null;
+    const groups = rawGroups.map(r => {
+      if (!r || typeof r !== 'object') return r;
+      const gid = String(r.groupId || '').trim();
+      const sg = gid && storeGroups ? storeGroups.get(gid) : null;
+      const parsed = !sg && typeof Parser !== 'undefined' && typeof Parser.parseGroupString === 'function'
+        ? Parser.parseGroupString(r.groupName || r.rawGroupName || '', { useConfiguredSubjects: false })
+        : null;
+      const displayName = String(sg?.name || r.groupName || r.rawGroupName || sg?.subject || parsed?.subject || '').trim();
+      const subject = String(sg?.subject || r.subject || parsed?.subject || '').trim();
+      const teacher = String(sg?.teacher || r.teacherName || r.teacher || parsed?.teacher || '').trim();
+      return {
+        groupId: gid,
+        displayName,
+        groupName: displayName,
+        subject,
+        teacher,
+        grade: String(r.gradeKey || r.grade || sg?.gradeKey || '').trim(),
+        tz: r.tz,
+        isTeacher: r.isTeacher === true,
+        ...(r.isTeacher ? { firstName: r.firstName, lastName: r.lastName } : {})
+      };
+    });
     const accomRows = typeof Accommodations !== 'undefined' && Array.isArray(Accommodations.state?.rows)
       ? Accommodations.state.rows : [];
     const updatedAt = Date.now();

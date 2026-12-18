@@ -274,29 +274,44 @@
     return matchesCategory(accommodation, selectedSubject, configuredMap);
   }
 
-  function extractExplicitGroupNum(row) {
-    const raw = text(row?.groupNum || row?.groupNumber);
-    if (raw) return raw;
-    const name = text(row?.groupName || row?.rawGroupName);
-    const m = name.match(/(?:קבוצה|קבוצת|קב׳|קב'|\[)\s*(\d+)/);
-    return m ? m[1] : '';
+  function stripBracketedId(value) {
+    return text(value).replace(/\s*\[\s*\d+\s*\]\s*/g, ' ').replace(/\s+/g, ' ').trim();
   }
 
   function parseGroupMeta(row) {
-    const rawName = text(row?.groupName || row?.name || row?.rawGroupName);
+    const rawName = stripBracketedId(row?.displayName || row?.groupName || row?.name || row?.rawGroupName);
     const subject = text(row?.subject);
     const teacher = text(row?.teacherName || row?.teacher);
-    const groupNum = extractExplicitGroupNum(row);
-    const id = text(row?.groupId || row?.id || `${subject}|${teacher}|${groupNum || rawName}`);
+    const id = text(row?.groupId || row?.id || `${subject}|${teacher}|${rawName}`);
     const grade = normGrade(row?.gradeKey || row?.grade);
-    return { id, name: rawName || subject, subject, teacher, groupNum, grade };
+    const displayName = rawName || subject;
+    return { id, name: displayName, displayName, subject, teacher, grade };
   }
 
-  function formatGroupLabel(g) {
-    const parts = [g.subject || g.name];
-    if (g.groupNum) parts.push(`[${g.groupNum}]`);
-    if (g.teacher) parts.push(g.teacher);
-    return parts.filter(Boolean).join(' · ');
+  function formatGroupLabel(g, { omitSubject = false } = {}) {
+    if (!g || typeof g !== 'object') return '';
+    const subject = text(g.subject);
+    const teacher = text(g.teacher);
+    let base = stripBracketedId(g.displayName || g.name || subject);
+
+    if (omitSubject && subject && base) {
+      const subjNorm = norm(subject);
+      const baseNorm = norm(base);
+      if (baseNorm === subjNorm) {
+        base = '';
+      } else if (baseNorm.startsWith(subjNorm)) {
+        const stripped = base.slice(subject.length).replace(/^[\s\-–—·•:]+/, '').trim();
+        if (stripped) base = stripped;
+      }
+    }
+
+    const parts = [];
+    if (base) parts.push(base);
+    if (teacher && (!base || !norm(base).includes(norm(teacher)))) {
+      parts.push(teacher);
+    }
+    if (!parts.length && subject) parts.push(subject);
+    return parts.join(' · ');
   }
 
   function buildSnapshot({
@@ -360,15 +375,16 @@
           grade: meta.grade,
           subject: meta.subject,
           teacher: meta.teacher,
-          groupNum: meta.groupNum,
           name: meta.name,
+          displayName: meta.displayName,
           _studentIds: new Set()
         });
       } else {
         const existing = groupsById.get(meta.id);
         if (!existing.subject && meta.subject) existing.subject = meta.subject;
         if (!existing.teacher && meta.teacher) existing.teacher = meta.teacher;
-        if (!existing.groupNum && meta.groupNum) existing.groupNum = meta.groupNum;
+        if (!existing.name && meta.name) existing.name = meta.name;
+        if (!existing.displayName && meta.displayName) existing.displayName = meta.displayName;
         if (!existing.grade && meta.grade) existing.grade = meta.grade;
       }
       if (row.isTeacher) continue;
@@ -397,8 +413,8 @@
         subject: g.subject,
         category,
         teacher: g.teacher,
-        groupNum: g.groupNum,
-        name: g.name
+        name: g.name,
+        displayName: g.displayName
       };
       for (const sid of g._studentIds) {
         const student = studentsById.get(sid);
@@ -486,14 +502,14 @@
         subject: g.subject,
         category: resolveCluster(g.subject || g.name, cleanOverrides),
         teacher: g.teacher,
-        groupNum: g.groupNum,
         name: g.name,
+        displayName: g.displayName,
         label: formatGroupLabel(g),
         studentCount: g._studentIds.size
       }))
       .sort((a, b) => gradeOrd(a.grade) - gradeOrd(b.grade) ||
-        naturalSort(a.subject || a.name, b.subject || b.name) ||
-        naturalSort(a.groupNum, b.groupNum) ||
+        naturalSort(a.subject || a.displayName || a.name, b.subject || b.displayName || b.name) ||
+        naturalSort(a.displayName || a.name, b.displayName || b.name) ||
         naturalSort(a.teacher, b.teacher));
 
     const categoryBySubject = buildCategoryBySubject([...allSubjects], cleanOverrides);
@@ -537,6 +553,27 @@
     });
   }
 
+  function subjectsForCategory(snapshot, { grade = 'all', category = '' } = {}) {
+    const groups = groupsForCategory(snapshot, { grade, category });
+    const set = new Set();
+    for (const g of groups) {
+      const subj = text(g.subject);
+      if (subj) set.add(subj);
+    }
+    return [...set].sort(naturalSort);
+  }
+
+  function groupsForSubject(snapshot, { grade = 'all', category = '', subject = '' } = {}) {
+    const subjNorm = norm(subject);
+    if (!subjNorm) return [];
+    return groupsForCategory(snapshot, { grade, category })
+      .filter(g => norm(g.subject) === subjNorm)
+      .sort((a, b) =>
+        naturalSort(formatGroupLabel(a, { omitSubject: true }), formatGroupLabel(b, { omitSubject: true })) ||
+        naturalSort(a.teacher, b.teacher)
+      );
+  }
+
   function searchStudents(snapshot, query, grade = 'all') {
     const students = Array.isArray(snapshot?.students) ? snapshot.students : [];
     const q = normName(query);
@@ -559,6 +596,7 @@
     category = null,
     categories = null,
     homeroom = 'all',
+    mashovSubject = 'all',
     groupId = 'all',
     showAllAccommodations = false
   } = {}) {
@@ -568,6 +606,7 @@
     const gFilter = grade && grade !== 'all' ? normGrade(grade) : '';
     const catSet = Array.isArray(categories) && categories.length ? new Set(categories) : null;
     const hFilter = homeroom && homeroom !== 'all' ? text(homeroom) : '';
+    const subjFilter = mashovSubject && mashovSubject !== 'all' ? norm(mashovSubject) : '';
     const grpFilter = groupId && groupId !== 'all' ? text(groupId) : '';
 
     const result = [];
@@ -575,7 +614,8 @@
       if (!Array.isArray(s.accommodations) || !s.accommodations.length) continue;
       if (gFilter && normGrade(s.grade) !== gFilter) continue;
       if (hFilter && s.homeroom !== hFilter && s.homeroomLabel !== hFilter) continue;
-      if (grpFilter && !s.groups.some(g => g.id === grpFilter)) continue;
+      if (subjFilter && !(s.groups || []).some(g => norm(g.subject) === subjFilter)) continue;
+      if (grpFilter && !(s.groups || []).some(g => g.id === grpFilter)) continue;
 
       const relevant = s.accommodations.filter(acc => {
         if (!showAllAccommodations && !matchesCategory(acc, selectedCategory, configured)) return false;
@@ -823,6 +863,8 @@
     matchesSubject,
     formatGroupLabel,
     groupsForCategory,
+    subjectsForCategory,
+    groupsForSubject,
     buildSnapshot,
     hasForbiddenFields,
     searchStudents,
