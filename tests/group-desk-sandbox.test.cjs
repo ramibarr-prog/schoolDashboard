@@ -814,13 +814,95 @@ function makeMockCloud(opts = {}) {
   // Date formatter check
   assert.strictEqual(DeskStore.formatShortDate(new Date(2026, 11, 18).getTime()), '18.12');
 
-  // Verify ZERO mutation of Store and Tracking across all cloud sync operations
+  // --- 9. Start New Desk (+ שולחן חדש) + Dirty State detection + non-destructive cloud isolation ---
+  const ndStorage = createFakeStorage();
+  const ndCloud = makeMockCloud({ user: 'רמי' });
+  const ndStore = DeskStore.create({ storage: ndStorage, cloud: ndCloud.adapter });
+
+  const desk = Sandbox.createState();
+  desk.subject = 'אנגלית';
+  desk.teacher = 'דנה';
+  desk.items.push({ id: 'ENG-1', x: 20, y: 20, w: 286, h: 340, z: 2, isTemp: false });
+  const ndTemp = Sandbox.createTempGroup(desk, 'קבוצת תגבור', { x: 320, y: 20 });
+  Sandbox.moveStudent(desk, '1001', 'ENG-1', ndTemp.id, 'דנה [ENG-1]', realGroupsById);
+  Sandbox.paintStudent(desk, '1001', 'b1');
+  Sandbox.setBrushLabel(desk, 'b1', 'מקרא מותאם');
+  desk.showTraffic = true;
+  Sandbox.toggleTrafficFilter(desk, 'red');
+
+  // Save as board A
+  const savedA = await ndStore.saveBoard(desk, 'מתכונת אנגלית מועד א', null);
+  assert.strictEqual(savedA.synced, true);
+  const boardABefore = JSON.stringify(ndCloud.docs.get(savedA.board.id));
+  assert.strictEqual(desk.activeBoardId, savedA.board.id);
+  assert.strictEqual(desk.activeBoardName, 'מתכונת אנגלית מועד א');
+  assert.strictEqual(Sandbox.isDirty(desk), false, 'freshly saved board is NOT dirty');
+
+  // When CLEAN: requestNewDesk opens immediately WITHOUT calling confirmFn
+  let promptCalls = 0;
+  const cleanRes = await Sandbox.requestNewDesk(desk, async () => { promptCalls++; return true; });
+  assert.strictEqual(cleanRes.started, true);
+  assert.strictEqual(cleanRes.prompted, false, 'no confirm dialog when clean');
+  assert.strictEqual(promptCalls, 0);
+
+  // Canvas & Sandbox completely clean, activeBoard disconnected, tray filters preserved
+  assert.strictEqual(desk.activeBoardId, null);
+  assert.strictEqual(desk.activeBoardName, '');
+  assert.strictEqual(desk.items.length, 0);
+  assert.strictEqual(Object.keys(desk.tempGroups).length, 0);
+  assert.strictEqual(Object.keys(desk.moves).length, 0);
+  assert.strictEqual(Object.keys(desk.brushMarks).length, 0);
+  assert.strictEqual(desk.brushLabels.b1, Sandbox.DEFAULT_BRUSH_LABELS.b1);
+  assert.strictEqual(desk.activeBrush, null);
+  assert.deepStrictEqual(plain(desk.trafficFilter), []);
+  assert.strictEqual(desk.subject, 'אנגלית', 'subject filter preserved for quick redeploy');
+  assert.strictEqual(desk.teacher, 'דנה', 'teacher filter preserved for quick redeploy');
+
+  // Previous saved board A is completely UNTOUCHED in Firestore & localStorage
+  assert.strictEqual(JSON.stringify(ndCloud.docs.get(savedA.board.id)), boardABefore, 'previous cloud board untouched');
+  assert.ok(ndStore.listLocal().some(b => b.id === savedA.board.id), 'previous local cache board untouched');
+
+  // Load board A again -> clean; make an unsaved edit -> dirty!
+  Sandbox.applySnapshot(desk, ndCloud.docs.get(savedA.board.id), realGroupsById, trainees);
+  assert.strictEqual(desk.activeBoardId, savedA.board.id);
+  assert.strictEqual(desk.activeBoardName, 'מתכונת אנגלית מועד א');
+  assert.strictEqual(Sandbox.isDirty(desk), false, 'freshly loaded board is NOT dirty');
+
+  Sandbox.paintStudent(desk, '1002', 'b4');
+  assert.strictEqual(Sandbox.isDirty(desk), true, 'unsaved brush edit marks desk dirty');
+
+  // When DIRTY & user cancels -> dialog prompted, state stays intact
+  const cancelRes = await Sandbox.requestNewDesk(desk, async () => { promptCalls++; return false; });
+  assert.strictEqual(cancelRes.prompted, true);
+  assert.strictEqual(cancelRes.started, false);
+  assert.strictEqual(promptCalls, 1);
+  assert.strictEqual(desk.activeBoardId, savedA.board.id, 'cancelled new desk keeps activeBoardId');
+  assert.strictEqual(desk.brushMarks['1002'], 'b4', 'cancelled new desk keeps unsaved edits');
+
+  // When DIRTY & user confirms -> dialog prompted, opens clean new desk
+  const confirmRes = await Sandbox.requestNewDesk(desk, async () => { promptCalls++; return true; });
+  assert.strictEqual(confirmRes.prompted, true);
+  assert.strictEqual(confirmRes.started, true);
+  assert.strictEqual(promptCalls, 2);
+  assert.strictEqual(desk.activeBoardId, null);
+  assert.strictEqual(desk.items.length, 0);
+  assert.strictEqual(Sandbox.isDirty(desk), false);
+
+  // Saving after starting a new desk creates a NEW deskId and does NOT overwrite board A
+  desk.items.push({ id: 'ENG-2', x: 18, y: 18, w: 286, h: 340, z: 2, isTemp: false });
+  const savedB = await ndStore.saveBoard(desk, 'מתכונת אנגלית מועד ב', null);
+  assert.strictEqual(savedB.synced, true);
+  assert.notStrictEqual(savedB.board.id, savedA.board.id, 'new save gets brand-new deskId');
+  assert.strictEqual(ndCloud.docs.size, 2, 'both board A and board B coexist in cloud');
+  assert.strictEqual(JSON.stringify(ndCloud.docs.get(savedA.board.id)), boardABefore, 'board A never overwritten');
+
+  // Verify ZERO mutation of Store and Tracking across all cloud sync & new desk operations
   assert.strictEqual(JSON.stringify([...Store.trainees.entries()]), storeBefore);
   assert.strictEqual(JSON.stringify(Tracking.data), trackingBefore);
   assert.strictEqual(env.getTrackingWriteAttempts(), 0);
   assert.ok(storage);
 })().then(() => {
-  console.log('PASS: groupDesk Sandbox invariants, Firestore groupDesks cloud sync + fallback + silent migration, cinematic studio controller, in-DOM dialogs, zero Store/Tracking mutation');
+  console.log('PASS: groupDesk Sandbox invariants, startNewDesk + dirty tracking, Firestore groupDesks cloud sync + fallback + silent migration, cinematic studio controller, in-DOM dialogs, zero Store/Tracking mutation');
 }).catch(err => {
   console.error(err);
   process.exit(1);

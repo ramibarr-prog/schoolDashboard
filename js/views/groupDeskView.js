@@ -78,6 +78,8 @@
     if (!st.tempGroups || typeof st.tempGroups !== 'object') st.tempGroups = {};
     if (!st.moves || typeof st.moves !== 'object') st.moves = {};
     if (typeof st.activeBoardId !== 'string') st.activeBoardId = null;
+    if (typeof st.activeBoardName !== 'string') st.activeBoardName = '';
+    if (typeof st.savedFingerprint !== 'string') st.savedFingerprint = null;
     if (typeof st.missingStudentsCount !== 'number') st.missingStudentsCount = 0;
     if (typeof st.inlineForm !== 'string') st.inlineForm = null; // null | 'tempGroup'
     if (typeof st.legendOpen !== 'boolean') st.legendOpen = false;
@@ -302,11 +304,90 @@
       st.activeBrush = null;
       st.trafficFilter = [];
       st.activeBoardId = null;
+      st.activeBoardName = '';
       st.missingStudentsCount = 0;
       st.inlineForm = null;
       st.legendOpen = false;
+      st.savedMenuOpen = false;
       st.items = st.items.filter(it => !it.isTemp);
+      st.savedFingerprint = Sandbox.snapshotFingerprint(st);
       return true;
+    },
+
+    /** טביעת אצבע דטרמיניסטית של מצב העריכה הנוכחי על השולחן לזיהוי שינויים שלא נשמרו */
+    snapshotFingerprint(st) {
+      ensureSandboxFields(st);
+      const items = st.items.map(it => ({
+        id: String(it.id),
+        x: Math.round(Number(it.x) || 0),
+        y: Math.round(Number(it.y) || 0),
+        w: Math.round(Number(it.w) || DEFAULT_W),
+        h: Math.round(Number(it.h) || DEFAULT_H),
+        isTemp: !!it.isTemp
+      })).sort((a, b) => a.id.localeCompare(b.id));
+      const tempGroups = Object.keys(st.tempGroups).sort().map(k => [k, String(st.tempGroups[k]?.title || '')]);
+      const moves = Object.keys(st.moves).sort().map(k => {
+        const mv = st.moves[k];
+        return [k, String(mv?.tz || ''), String(mv?.fromGroupId || ''), String(mv?.toGroupId || '')];
+      });
+      const brushMarks = Object.keys(st.brushMarks).sort().map(k => [k, String(st.brushMarks[k] || '')]);
+      const brushLabels = BRUSH_KEYS.map(k => [k, String(st.brushLabels[k] ?? '')]);
+      return JSON.stringify({ items, tempGroups, moves, brushMarks, brushLabels });
+    },
+
+    markClean(st) {
+      ensureSandboxFields(st);
+      st.savedFingerprint = Sandbox.snapshotFingerprint(st);
+      return st.savedFingerprint;
+    },
+
+    isDirty(st) {
+      ensureSandboxFields(st);
+      const current = Sandbox.snapshotFingerprint(st);
+      if (typeof st.savedFingerprint === 'string') return current !== st.savedFingerprint;
+      const cleanBlank = JSON.stringify({
+        items: [],
+        tempGroups: [],
+        moves: [],
+        brushMarks: [],
+        brushLabels: BRUSH_KEYS.map(k => [k, DEFAULT_BRUSH_LABELS[k]])
+      });
+      return current !== cleanBlank;
+    },
+
+    /** פתיחת שולחן חדש ונקי – מנתקת את השולחן השמור הקודם (בלי למחוק אותו) ומשאירה את סינון הסל */
+    startNewDesk(st) {
+      ensureSandboxFields(st);
+      st.activeBoardId = null;
+      st.activeBoardName = '';
+      st.items = [];
+      st.tempGroups = {};
+      st.moves = {};
+      st.brushMarks = {};
+      st.brushLabels = cloneBrushLabels(null);
+      st.activeBrush = null;
+      st.trafficFilter = [];
+      st.hlTz = null;
+      st.hlClass = null;
+      st.missingStudentsCount = 0;
+      st.inlineForm = null;
+      st.legendOpen = false;
+      st.savedMenuOpen = false;
+      st.savedFingerprint = Sandbox.snapshotFingerprint(st);
+      return true;
+    },
+
+    /** בקשה לפתיחת שולחן חדש: ללא אישור אם נקי; עם דיאלוג אישור אם יש שינויים שלא נשמרו */
+    async requestNewDesk(st, confirmFn) {
+      ensureSandboxFields(st);
+      if (!Sandbox.isDirty(st)) {
+        Sandbox.startNewDesk(st);
+        return { started: true, prompted: false };
+      }
+      const ok = typeof confirmFn === 'function' ? await confirmFn() : false;
+      if (!ok) return { started: false, prompted: true };
+      Sandbox.startNewDesk(st);
+      return { started: true, prompted: true };
     },
 
     resolveCardMembers(cardId, st, realGroupsById, traineesByTz) {
@@ -521,10 +602,12 @@
       st.hlTz = null;
       st.hlClass = null;
       st.activeBoardId = boardId;
+      st.activeBoardName = typeof boardOrSnap.name === 'string' ? boardOrSnap.name.trim() : '';
       st.missingStudentsCount = missingTzSet.size;
       st.inlineForm = null;
       st.legendOpen = false;
       st.savedMenuOpen = false;
+      st.savedFingerprint = Sandbox.snapshotFingerprint(st);
 
       return { missingStudents: missingTzSet.size, missingGroups };
     },
@@ -594,6 +677,8 @@
         return null;
       }
       st.activeBoardId = doc.id;
+      st.activeBoardName = doc.name;
+      st.savedFingerprint = Sandbox.snapshotFingerprint(st);
       return doc;
     },
 
@@ -1378,6 +1463,8 @@
         else boards.unshift(localCopy);
         writeLocal(boards);
         st.activeBoardId = doc.id;
+        st.activeBoardName = doc.name;
+        st.savedFingerprint = Sandbox.snapshotFingerprint(st);
 
         if (!cloud || !cloud.isConnected()) {
           return { board: localCopy, synced: false };
@@ -1869,16 +1956,15 @@
       st.savedMenuOpen = false;
       const store = DeskStore.getDefault();
       const boards = store.listLocal();
-      const active = boards.find(b => b.id === st.activeBoardId);
-      const grade = this.state.filters ? this.state.filters.grade : 'all';
-      const defaultName = active
-        ? active.name
-        : `תכנון ${st.subject !== 'all' ? st.subject : 'קבוצות'}${grade !== 'all' ? ` · ${Util.gl(grade)}` : ''}`;
+      const active = boards.find(b => b.id === st.activeBoardId) || null;
+      const defaultName = active ? active.name : '';
       Dialog.prompt({
         title: 'שמירת שולחן',
-        message: active ? 'שמירה באותו שם תעדכן את השולחן הקיים; שם חדש ייצור שולחן נפרד.' : 'הזינו שם קצר לשולחן התכנון (למשל: מרתון מתכונת · אנגלית י״ב).',
+        message: active
+          ? 'שמירה באותו שם תעדכן את השולחן הקיים; שם חדש ייצור שולחן נפרד.'
+          : 'הזינו שם קצר לשולחן התכנון (למשל: מרתון מתכונת · אנגלית י״ב).',
         defaultValue: defaultName,
-        placeholder: 'שם השולחן...',
+        placeholder: 'למשל: מרתון מתכונת · אנגלית י״ב',
         confirmLabel: 'שמור שולחן',
         emptyError: 'נא להזין שם לשולחן'
       }).then(name => {
@@ -1898,6 +1984,27 @@
             );
           }
         });
+      });
+    },
+
+    gdStartNewDesk() {
+      const st = ensureLoaded(this);
+      st.savedMenuOpen = false;
+      return Sandbox.requestNewDesk(st, () => Dialog.confirm({
+        title: 'פתיחת שולחן חדש',
+        message: 'יש שינויים שלא נשמרו בשולחן הנוכחי. לפתוח שולחן חדש ונקי?',
+        confirmLabel: 'פתח שולחן חדש',
+        cancelLabel: 'המשך עריכה',
+        danger: false
+      })).then(res => {
+        if (!res || !res.started) {
+          GroupDeskView.renderGroupDeskPanel.call(this);
+          return res;
+        }
+        savePersisted(st);
+        GroupDeskView.renderGroupDeskPanel.call(this);
+        if (this.toast) this.toast('נפתח שולחן חדש ונקי', 'info');
+        return res;
       });
     },
 
@@ -1958,7 +2065,10 @@
       }).then(ok => {
         if (!ok) return;
         return store.deleteBoard(target.id).then(res => {
-          if (st.activeBoardId === target.id) st.activeBoardId = null;
+          if (st.activeBoardId === target.id) {
+            st.activeBoardId = null;
+            st.activeBoardName = '';
+          }
           if (res) st.cloudSynced = !!res.synced;
           GroupDeskView.renderGroupDeskPanel.call(this);
           if (this.toast) this.toast(`השולחן "${target.name}" נמחק`, 'info');
@@ -2183,6 +2293,8 @@
       const onDeskIds = new Set(st.items.map(it => it.id));
       const deskStore = DeskStore.getDefault();
       const savedBoards = deskStore.listLocal();
+      const activeBoard = savedBoards.find(b => b.id === st.activeBoardId) || null;
+      const activeBoardName = (activeBoard && activeBoard.name) || (st.activeBoardId ? st.activeBoardName : '');
       const isCloudOnline = st.cloudSynced || deskStore.isCloudConnected();
       const hasSandboxChanges = Object.keys(st.moves).length > 0
         || Object.keys(st.tempGroups).length > 0
@@ -2325,6 +2437,7 @@
               <span class="gd-saved-sync-badge${isCloudOnline ? ' is-cloud' : ''}">${isCloudOnline ? '☁ מסונכרן לענן' : 'שמירה מקומית'}</span>
               <button type="button" class="gd-legend-close" data-act="gdCancelInlineForm" aria-label="סגור">×</button>
             </div>
+            <button type="button" class="gd-new-desk-btn" data-act="gdStartNewDesk" title="פתיחת דף שולחן חדש ונקי (בלי למחוק שולחנות שמורים)">+ שולחן חדש</button>
             <div class="gd-saved-list">
               ${savedBoards.length
                 ? savedBoards.map(b => {
@@ -2333,7 +2446,10 @@
                     const metaLine = `שמור ע״י ${b.updatedBy || 'צוות'}${dt ? ` · ${dt}` : ''}`;
                     return `<div class="gd-saved-row${isCur ? ' is-active' : ''}">
                       <button type="button" class="gd-saved-row-main" data-act="gdLoadSavedBoard" data-board-id="${E(b.id)}" title="טען שולחן: ${E(b.name)}">
-                        <span class="gd-saved-row-name">${isCur ? '✓ ' : ''}${E(b.name)}</span>
+                        <span class="gd-saved-row-top">
+                          <span class="gd-saved-row-name">${E(b.name)}</span>
+                          ${isCur ? '<span class="gd-saved-active-tag">פתוח כעת</span>' : ''}
+                        </span>
                         <span class="gd-saved-row-meta">${E(metaLine)}</span>
                       </button>
                       <button type="button" class="gd-saved-row-del" data-act="gdDeleteSavedBoard" data-board-id="${E(b.id)}" title="מחק שולחן שמור" aria-label="מחק את ${E(b.name)}">🗑</button>
@@ -2386,7 +2502,7 @@
             <button type="button" class="gd-pill-btn is-accent" data-act="gdOpenTempGroupForm" title="פתיחת קבוצה זמנית חדשה על השולחן">+ קבוצה זמנית</button>
             <button type="button" class="gd-pill-btn" data-act="gdOpenSaveBoardForm" ${st.items.length || tempList.length ? '' : 'disabled'} title="שמירת תמונת מצב של השולחן">שמור שולחן</button>
             <div class="gd-saved-wrap">
-              <button type="button" class="gd-pill-btn gd-saved-trigger${st.savedMenuOpen ? ' is-open' : ''}" data-act="gdToggleSavedMenu" aria-expanded="${String(st.savedMenuOpen)}" title="רשימת השולחנות השמורים">שולחנות שמורים (${savedBoards.length}) ▾</button>
+              <button type="button" class="gd-pill-btn gd-saved-trigger${st.savedMenuOpen ? ' is-open' : ''}${activeBoardName ? ' has-active-board' : ''}" data-act="gdToggleSavedMenu" aria-expanded="${String(st.savedMenuOpen)}" title="${activeBoardName ? `שולחן פתוח: ${E(activeBoardName)}` : 'רשימת השולחנות השמורים'}">שולחנות שמורים (${savedBoards.length}) ▾</button>
               ${savedPopoverHtml}
             </div>
             <button type="button" class="gd-pill-btn" data-act="gdCopyLists" ${st.items.length ? '' : 'disabled'} title="העתקת רשימות החניכים לפי קבוצות השולחן ללוח">העתק רשימות</button>
@@ -2443,7 +2559,7 @@
                 <button type="button" class="gd-dock-btn is-warn" data-act="gdResetSandbox" ${hasSandboxChanges ? '' : 'disabled'} title="איפוס מלא למצב המצבת המקורי (דורש אישור)">⚠ איפוס שולחן</button>
               </div>
             </div>
-            <div class="gd-studio-watermark" aria-hidden="true">שולחן תכנון זמני · לא משנה נתונים במשו״ב</div>
+            <div class="gd-studio-watermark" aria-hidden="true">${activeBoardName ? `${E(activeBoardName)} · ` : ''}שולחן תכנון זמני · לא משנה נתונים במשו״ב</div>
           </section>
         </div>`;
 

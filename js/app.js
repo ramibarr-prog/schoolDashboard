@@ -2360,6 +2360,7 @@ const App = {
     gdDeleteTempGroup(el) { return GroupDeskView.gdDeleteTempGroup.call(this, el); },
     gdOpenSaveBoardForm() { return GroupDeskView.gdOpenSaveBoardForm.call(this); },
     gdSaveBoard() { return GroupDeskView.gdSaveBoard.call(this); },
+    gdStartNewDesk() { return GroupDeskView.gdStartNewDesk.call(this); },
     gdToggleSavedMenu() { return GroupDeskView.gdToggleSavedMenu.call(this); },
     gdLoadSavedBoard(el) { return GroupDeskView.gdLoadSavedBoard.call(this, el); },
     gdDeleteSavedBoard(el) { return GroupDeskView.gdDeleteSavedBoard.call(this, el); },
