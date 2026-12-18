@@ -6,9 +6,10 @@
 })(typeof window !== 'undefined' ? window : globalThis, function () {
   'use strict';
 
-  const CLUSTERS = ['רבי מלל', 'דלי מלל', 'אנגלית', 'עברית', 'מתמטיקה'];
+  const OFFICIAL_CATEGORIES = ['רבי מלל', 'דלי מלל', 'אנגלית', 'מתמטיקה', 'עברית'];
+  const CLUSTERS = OFFICIAL_CATEGORIES;
 
-  const CATEGORIES = [
+  const EXCEL_COLUMNS = [
     'תוספת זמן (25%)',
     'חדר שקט / כיתה מצומצמת',
     'הקראת / השמעת שאלון',
@@ -23,26 +24,40 @@
     'מתוקשב',
     'בוחן אנושי / ליווי'
   ];
+  const CATEGORIES = EXCEL_COLUMNS;
+  const EXTRA_COLUMN_TITLE = 'התאמות נוספות';
 
   const CATEGORY_MAP = new Map([
-    ['תוספת זמן של 25%', CATEGORIES[0]],
-    ['תוספת זמן 25%', CATEGORIES[0]],
-    ['כיתה מצומצמת - באישור בית ספרי', CATEGORIES[1]],
-    ['חדר שקט', CATEGORIES[1]],
-    ['הקראת / השמעת שאלון', CATEGORIES[2]],
-    ['הקראת שאלון', CATEGORIES[2]],
-    ['הקלדה ב itest', CATEGORIES[3]],
-    ['הקלדה במחשב', CATEGORIES[3]],
-    ['שאלון מותאם', CATEGORIES[6]],
-    ['הגדלת שאלון הבחינה', CATEGORIES[7]],
-    ['דף נוסחאות מורחב', CATEGORIES[8]],
-    ['התעלמות משגיאות כתיב', CATEGORIES[9]],
-    ['E - שימוש במילונית לאנגלית', CATEGORIES[10]],
-    ['מילונית', CATEGORIES[10]],
-    ['מתוקשב', CATEGORIES[11]],
-    ['בוחן אנושי לשאלון בשפה דבורה', CATEGORIES[12]],
-    ['מלווה לכבדי שמיעה וחרשים', CATEGORIES[12]],
-    ['הקראת שאלון ע"י גורם אנושי (עד 20% מחנ"מ)', CATEGORIES[12]]
+    ['תוספת זמן של 25%', EXCEL_COLUMNS[0]],
+    ['תוספת זמן 25%', EXCEL_COLUMNS[0]],
+    ['תוספת זמן (25%)', EXCEL_COLUMNS[0]],
+    ['כיתה מצומצמת - באישור בית ספרי', EXCEL_COLUMNS[1]],
+    ['חדר שקט / כיתה מצומצמת', EXCEL_COLUMNS[1]],
+    ['חדר שקט', EXCEL_COLUMNS[1]],
+    ['כיתה מצומצמת', EXCEL_COLUMNS[1]],
+    ['הקראת / השמעת שאלון', EXCEL_COLUMNS[2]],
+    ['הקראת שאלון', EXCEL_COLUMNS[2]],
+    ['השמעת שאלון', EXCEL_COLUMNS[2]],
+    ['הקראת שאלון ע"י גורם אנושי (עד 20% מחנ"מ)', EXCEL_COLUMNS[2]],
+    ['הקלדה ב itest', EXCEL_COLUMNS[3]],
+    ['הקלדה ב-itest', EXCEL_COLUMNS[3]],
+    ['הקלדה ב-iTest', EXCEL_COLUMNS[3]],
+    ['הקלדה במחשב', EXCEL_COLUMNS[3]],
+    ['בחינה בע"פ (חנ"מ)', EXCEL_COLUMNS[4]],
+    ['בחינה בע"פ (במחשב)', EXCEL_COLUMNS[5]],
+    ['שאלון מותאם', EXCEL_COLUMNS[6]],
+    ['הגדלת שאלון הבחינה', EXCEL_COLUMNS[7]],
+    ['הגדלת שאלון', EXCEL_COLUMNS[7]],
+    ['דף נוסחאות מורחב', EXCEL_COLUMNS[8]],
+    ['התעלמות משגיאות כתיב', EXCEL_COLUMNS[9]],
+    ['E - שימוש במילונית לאנגלית', EXCEL_COLUMNS[10]],
+    ['מילונית לאנגלית', EXCEL_COLUMNS[10]],
+    ['שימוש במילונית לאנגלית', EXCEL_COLUMNS[10]],
+    ['מילונית', EXCEL_COLUMNS[10]],
+    ['מתוקשב', EXCEL_COLUMNS[11]],
+    ['בוחן אנושי / ליווי', EXCEL_COLUMNS[12]],
+    ['בוחן אנושי לשאלון בשפה דבורה', EXCEL_COLUMNS[12]],
+    ['מלווה לכבדי שמיעה וחרשים', EXCEL_COLUMNS[12]]
   ]);
 
   const FORBIDDEN_FIELDS = new Set([
@@ -109,14 +124,24 @@
     ].filter(Boolean);
   }
 
+  function isSpecialEdSource(sourceValue, tags) {
+    if (Array.isArray(tags) && tags.includes('חנ"מ')) return true;
+    return /חינוך מיוחד|חנמ/.test(stripQuotes(sourceValue));
+  }
+
   function resolveDefaultCluster(subject) {
     const name = norm(subject);
     if (!name) return '';
     if (name === 'כל המקצועות') return 'כל המקצועות';
+    if (name === 'רבי מלל') return 'רבי מלל';
+    if (name === 'דלי מלל') return 'דלי מלל';
+    if (name === 'אנגלית') return 'אנגלית';
+    if (name === 'מתמטיקה') return 'מתמטיקה';
+    if (name === 'עברית') return 'עברית';
     if (/אנטומיה|פסיכולוגיה|פיזיולוגיה של המאמץ|תורת כושר גופני/.test(name)) return 'רבי מלל';
     if (/חינוך|מפגש בוקר|פרטני|חנג מעשי|גוף ונפש/.test(name)) return '';
     if (/עברית|לשון|הבנה|הבעה/.test(name)) return 'עברית';
-    if (/אנגלית|שפה זרה|שפות זרות|ערבית|צרפתית|ספרדית|רוסית|גרמנית|איטלקית|פורטוגזית|סינית|יפנית|אמהרית/.test(name)) return 'אנגלית';
+    if (/אנגלית|שפה דבורה|שפה זרה|שפות זרות|ערבית|צרפתית|ספרדית|רוסית|גרמנית|איטלקית|פורטוגזית|סינית|יפנית|אמהרית/.test(name)) return 'אנגלית';
     if (/מתמטיקה/.test(name)) return 'מתמטיקה';
     if (/(?:^|[^א-ת])(?:פיזיקה|כימיה|ביולוגיה|מדעי המחשב|הנדסת תוכנה|יסודות תורת המחשב|אלקטרוניקה ומחשבים|מערכות אלקטרוניות|ניתוח מערכות)(?=$|[^א-ת])/.test(name)) return 'דלי מלל';
     if (/רובוטיקה/.test(name)) return 'רבי מלל';
@@ -126,20 +151,78 @@
 
   function resolveCluster(subject, configuredMap) {
     const key = text(subject);
+    if (!key) return '';
     if (configuredMap && Object.prototype.hasOwnProperty.call(configuredMap, key)) {
-      return configuredMap[key];
+      const override = text(configuredMap[key]);
+      return OFFICIAL_CATEGORIES.includes(override) ? override : '';
     }
-    return resolveDefaultCluster(key);
+    const resolved = resolveDefaultCluster(key);
+    return OFFICIAL_CATEGORIES.includes(resolved) ? resolved : '';
+  }
+
+  function buildCategoryBySubject(subjects, configuredMap) {
+    const result = {};
+    const list = Array.isArray(subjects) ? subjects : [];
+    for (const raw of list) {
+      const subject = text(raw);
+      if (!subject) continue;
+      const cat = resolveCluster(subject, configuredMap);
+      if (cat) result[subject] = cat;
+    }
+    if (configuredMap && typeof configuredMap === 'object') {
+      for (const [subject, cat] of Object.entries(configuredMap)) {
+        const cleanSubj = text(subject);
+        const cleanCat = text(cat);
+        if (!cleanSubj) continue;
+        if (OFFICIAL_CATEGORIES.includes(cleanCat)) result[cleanSubj] = cleanCat;
+        else delete result[cleanSubj];
+      }
+    }
+    return result;
+  }
+
+  function mapToExcelColumn(accommodationText, sourceText, tags) {
+    const clean = text(accommodationText);
+    const n = norm(clean);
+    if (!clean) return '';
+    // Oral exam split: חנ"מ vs מחשב
+    if (n === norm('בחינה בעל פה') || n === norm('בחינה בע"פ') || n === norm('בחינה בע״פ')) {
+      return isSpecialEdSource(sourceText, tags) ? EXCEL_COLUMNS[4] : EXCEL_COLUMNS[5];
+    }
+    if (n === norm('בחינה בע"פ (חנ"מ)') || (n.includes('בעל פה') && isSpecialEdSource(sourceText, tags))) {
+      return EXCEL_COLUMNS[4];
+    }
+    if (n === norm('בחינה בע"פ (במחשב)')) {
+      return EXCEL_COLUMNS[5];
+    }
+    if (CATEGORY_MAP.has(clean)) return CATEGORY_MAP.get(clean);
+    for (const [key, col] of CATEGORY_MAP.entries()) {
+      if (norm(key) === n) return col;
+    }
+    // Pattern-based resilience for minor phrasing variations
+    if (/תוספת זמן/.test(n)) return EXCEL_COLUMNS[0];
+    if (/חדר שקט|כיתה מצומצמת/.test(n)) return EXCEL_COLUMNS[1];
+    if (/הקראת|השמעת/.test(n)) return EXCEL_COLUMNS[2];
+    if (/הקלדה|itest/.test(n)) return EXCEL_COLUMNS[3];
+    if (/שאלון מותאם/.test(n)) return EXCEL_COLUMNS[6];
+    if (/הגדלת שאלון/.test(n)) return EXCEL_COLUMNS[7];
+    if (/דף נוסחאות/.test(n)) return EXCEL_COLUMNS[8];
+    if (/שגיאות כתיב/.test(n)) return EXCEL_COLUMNS[9];
+    if (/מילונית/.test(n)) return EXCEL_COLUMNS[10];
+    if (/מתוקשב/.test(n)) return EXCEL_COLUMNS[11];
+    if (/בוחן אנושי|מלווה לכבדי שמיעה/.test(n)) return EXCEL_COLUMNS[12];
+    return clean;
   }
 
   function normalizeAccommodation(row) {
     const source = text(row?.source);
     const tags = Array.isArray(row?.tags) ? row.tags.map(text).filter(Boolean) : tagsOf(source);
-    const accommodation = text(row?.type || row?.accommodation);
+    const rawAccommodation = text(row?.type || row?.accommodation);
     const subjects = splitSubjects(row?.subjects);
-    const oral = norm(accommodation) === norm('בחינה בעל פה');
-    const type = oral ? CATEGORIES[tags.includes('חנ"מ') ? 4 : 5] : accommodation;
-    const category = text(row?.category) || (oral ? type : (CATEGORY_MAP.get(accommodation) || accommodation || 'התאמה ללא שם'));
+    const mapped = mapToExcelColumn(rawAccommodation, source, tags);
+    const oral = norm(rawAccommodation) === norm('בחינה בעל פה') || norm(rawAccommodation) === norm('בחינה בע"פ');
+    const type = oral ? mapped : (rawAccommodation || mapped);
+    const category = EXCEL_COLUMNS.includes(mapped) ? mapped : (text(row?.category) || mapped || 'התאמה ללא שם');
     const appliesToAllSubjects = Boolean(row?.appliesToAllSubjects) ||
       subjects.some(s => norm(s) === 'כל המקצועות');
     return {
@@ -151,46 +234,51 @@
     };
   }
 
-  function matchesSubject(accommodation, selectedSubject, configuredMap) {
+  function matchesCategory(accommodation, selectedCategory, configuredMap) {
     if (!accommodation) return false;
-    const selected = text(selectedSubject);
-    if (!selected || selected === 'all' || norm(selected) === 'כל המקצועות') return true;
+    const selected = text(selectedCategory);
+    if (!selected || selected === 'all' || norm(selected) === 'כל המקצועות' || norm(selected) === 'כל הקטגוריות') {
+      return true;
+    }
     if (accommodation.appliesToAllSubjects) return true;
     const subjects = Array.isArray(accommodation.subjects) ? accommodation.subjects : splitSubjects(accommodation.subjects);
     if (subjects.some(s => norm(s) === 'כל המקצועות')) return true;
 
     const selectedNorm = norm(selected);
-    const isSelectedCluster = CLUSTERS.some(c => norm(c) === selectedNorm);
-    const targetCluster = isSelectedCluster ? selected : resolveCluster(selected, configuredMap);
-    const targetClusterNorm = norm(targetCluster);
+    const targetCluster = OFFICIAL_CATEGORIES.find(c => norm(c) === selectedNorm) || resolveCluster(selected, configuredMap);
+    const targetNorm = norm(targetCluster || selected);
+
+    // Spoken-language examiner / English dictionary accommodations belong to אנגלית
+    if (targetNorm === norm('אנגלית')) {
+      const typeNorm = norm(accommodation.type || accommodation.category);
+      if (/שפה דבורה|מילונית לאנגלית/.test(typeNorm)) return true;
+    }
 
     return subjects.some(rawSubj => {
       const s = text(rawSubj);
       if (!s) return false;
       const sNorm = norm(s);
       if (sNorm === 'כל המקצועות') return true;
-      // Direct match (or prefix like "עברית: הבעה, הבנה ולשון")
-      if (sNorm === selectedNorm) return true;
-      if (sNorm.startsWith(selectedNorm + ':') || selectedNorm.startsWith(sNorm + ':')) return true;
-      if (selectedNorm.includes('עברית') && sNorm.includes('עברית')) return true;
-      if (selectedNorm.includes('לשון') && /עברית|לשון|הבעה|הבנה/.test(sNorm)) return true;
-      if (selectedNorm.includes('אנגלית') && sNorm.includes('אנגלית')) return true;
-      if (selectedNorm.includes('מתמטיקה') && sNorm.includes('מתמטיקה')) return true;
-      // Cluster match
-      if (targetClusterNorm) {
-        if (sNorm === targetClusterNorm || sNorm.startsWith(targetClusterNorm + ':')) return true;
-        const sCluster = resolveCluster(s, configuredMap);
-        if (sCluster && norm(sCluster) === targetClusterNorm) return true;
-      }
+      if (sNorm === targetNorm || sNorm.startsWith(targetNorm + ':')) return true;
+      if (targetNorm === norm('עברית') && /עברית|לשון|הבעה|הבנה/.test(sNorm)) return true;
+      if (targetNorm === norm('אנגלית') && /אנגלית|שפה דבורה/.test(sNorm)) return true;
+      if (targetNorm === norm('מתמטיקה') && /מתמטיקה/.test(sNorm)) return true;
+      const resolved = resolveCluster(s, configuredMap);
+      if (resolved && norm(resolved) === targetNorm) return true;
       return false;
     });
+  }
+
+  // Backward-compatible alias
+  function matchesSubject(accommodation, selectedSubject, configuredMap) {
+    return matchesCategory(accommodation, selectedSubject, configuredMap);
   }
 
   function extractExplicitGroupNum(row) {
     const raw = text(row?.groupNum || row?.groupNumber);
     if (raw) return raw;
     const name = text(row?.groupName || row?.rawGroupName);
-    const m = name.match(/(?:קבוצה|קבוצת|קב׳|קב')\s*(\d+)/);
+    const m = name.match(/(?:קבוצה|קבוצת|קב׳|קב'|\[)\s*(\d+)/);
     return m ? m[1] : '';
   }
 
@@ -206,7 +294,7 @@
 
   function formatGroupLabel(g) {
     const parts = [g.subject || g.name];
-    if (g.groupNum) parts.push(`קבוצה ${g.groupNum}`);
+    if (g.groupNum) parts.push(`[${g.groupNum}]`);
     if (g.teacher) parts.push(g.teacher);
     return parts.filter(Boolean).join(' · ');
   }
@@ -222,7 +310,7 @@
     const studentsById = new Map();
     const nameIndex = new Map();
 
-    // 1. Build lean student records strictly from allow-listed roster fields
+    // 1. Lean allow-listed student records only
     for (const row of rosterRows) {
       if (!row || typeof row !== 'object') continue;
       const id = idKey(row.tz || row.id);
@@ -293,12 +381,21 @@
       }
     }
 
-    // Fill teacher names discovered from teacher rows and attach compact group summaries to students
+    const cleanOverrides = configuredClusters && typeof configuredClusters === 'object'
+      ? Object.fromEntries(Object.entries(configuredClusters)
+          .map(([k, v]) => [text(k), text(v)])
+          .filter(([k, v]) => k && (v === '' || OFFICIAL_CATEGORIES.includes(v))))
+      : {};
+
+    const allSubjects = new Set();
     for (const g of groupsById.values()) {
       if (!g.teacher && teacherByGroupId.has(g.id)) g.teacher = teacherByGroupId.get(g.id);
+      if (g.subject) allSubjects.add(g.subject);
+      const category = resolveCluster(g.subject || g.name, cleanOverrides);
       const compact = {
         id: g.id,
         subject: g.subject,
+        category,
         teacher: g.teacher,
         groupNum: g.groupNum,
         name: g.name
@@ -311,7 +408,7 @@
       }
     }
 
-    // 3. Link accommodations by ID with safe unique-name fallback; keep unmatched silently
+    // 3. Link accommodations by ID with safe unique-name fallback
     let unmatchedCount = 0;
     const unmatchedByKey = new Map();
 
@@ -331,6 +428,7 @@
       if (student) {
         const dup = student.accommodations.some(existing =>
           existing.type === acc.type &&
+          existing.category === acc.category &&
           existing.source === acc.source &&
           existing.subjects.join('|') === acc.subjects.join('|')
         );
@@ -354,6 +452,7 @@
         const ghost = unmatchedByKey.get(fallbackKey);
         const dup = ghost.accommodations.some(existing =>
           existing.type === acc.type &&
+          existing.category === acc.category &&
           existing.source === acc.source &&
           existing.subjects.join('|') === acc.subjects.join('|')
         );
@@ -364,8 +463,8 @@
     const allStudents = [...studentsById.values(), ...unmatchedByKey.values()].map(s => {
       s.groups.sort((a, b) => naturalSort(a.subject || a.name, b.subject || b.name) || naturalSort(a.teacher, b.teacher));
       s.accommodations.sort((a, b) => {
-        const ia = CATEGORIES.indexOf(a.category);
-        const ib = CATEGORIES.indexOf(b.category);
+        const ia = EXCEL_COLUMNS.indexOf(a.category);
+        const ib = EXCEL_COLUMNS.indexOf(b.category);
         if (ia !== -1 && ib !== -1) return ia - ib;
         if (ia !== -1) return -1;
         if (ib !== -1) return 1;
@@ -385,6 +484,7 @@
         id: g.id,
         grade: g.grade,
         subject: g.subject,
+        category: resolveCluster(g.subject || g.name, cleanOverrides),
         teacher: g.teacher,
         groupNum: g.groupNum,
         name: g.name,
@@ -396,12 +496,15 @@
         naturalSort(a.groupNum, b.groupNum) ||
         naturalSort(a.teacher, b.teacher));
 
+    const categoryBySubject = buildCategoryBySubject([...allSubjects], cleanOverrides);
+
     return {
       updatedAt: Number.isFinite(updatedAt) ? updatedAt : Date.now(),
       students: allStudents,
       groups,
       unmatchedCount,
-      configuredClusters: configuredClusters && typeof configuredClusters === 'object' ? { ...configuredClusters } : {}
+      configuredClusters: cleanOverrides,
+      categoryBySubject
     };
   }
 
@@ -420,6 +523,18 @@
       if (v && typeof v === 'object') found.push(...hasForbiddenFields(v, nextPath));
     }
     return found;
+  }
+
+  function groupsForCategory(snapshot, { grade = 'all', category = '' } = {}) {
+    const gFilter = grade && grade !== 'all' ? normGrade(grade) : '';
+    const catNorm = norm(category);
+    const configured = snapshot?.configuredClusters || {};
+    return (snapshot?.groups || []).filter(g => {
+      if (gFilter && normGrade(g.grade) !== gFilter) return false;
+      if (!catNorm || catNorm === 'all' || catNorm === norm('כל הקטגוריות')) return true;
+      const gCat = g.category || resolveCluster(g.subject || g.name, configured);
+      return norm(gCat) === catNorm;
+    });
   }
 
   function searchStudents(snapshot, query, grade = 'all') {
@@ -441,13 +556,15 @@
   function filterStudentsWithAccommodations(snapshot, {
     grade = 'all',
     subject = 'all',
-    categories = null, // array of strings or null/empty for all
+    category = null,
+    categories = null,
     homeroom = 'all',
     groupId = 'all',
     showAllAccommodations = false
   } = {}) {
     const students = Array.isArray(snapshot?.students) ? snapshot.students : [];
     const configured = snapshot?.configuredClusters || {};
+    const selectedCategory = category || subject || 'all';
     const gFilter = grade && grade !== 'all' ? normGrade(grade) : '';
     const catSet = Array.isArray(categories) && categories.length ? new Set(categories) : null;
     const hFilter = homeroom && homeroom !== 'all' ? text(homeroom) : '';
@@ -461,7 +578,7 @@
       if (grpFilter && !s.groups.some(g => g.id === grpFilter)) continue;
 
       const relevant = s.accommodations.filter(acc => {
-        if (!showAllAccommodations && !matchesSubject(acc, subject, configured)) return false;
+        if (!showAllAccommodations && !matchesCategory(acc, selectedCategory, configured)) return false;
         if (catSet && !catSet.has(acc.category) && !catSet.has(acc.type)) return false;
         return true;
       });
@@ -469,6 +586,77 @@
       result.push({ student: s, accommodations: relevant });
     }
     return result;
+  }
+
+  /**
+   * Builds the fixed 13-column (+ optional 14th "התאמות נוספות" column) Office Excel matrix.
+   * Accepts either a `snapshot` (with filter options) or an already-filtered array of `{ student, accommodations }` records.
+   */
+  function buildExcelMatrix(recordsOrSnapshot, options = {}) {
+    const records = Array.isArray(recordsOrSnapshot)
+      ? recordsOrSnapshot
+      : filterStudentsWithAccommodations(recordsOrSnapshot, options);
+
+    const hideEmpty = options.hideEmpty === true;
+    const colMaps = new Map(EXCEL_COLUMNS.map(title => [title, new Map()]));
+    const extraMap = new Map();
+    const eligibleIds = new Set();
+
+    for (const entry of records) {
+      const student = entry?.student;
+      const accs = Array.isArray(entry?.accommodations) ? entry.accommodations : [];
+      if (!student || !accs.length) continue;
+      const sid = student.id || student.name;
+      eligibleIds.add(sid);
+
+      for (const rawAcc of accs) {
+        const acc = rawAcc.category ? rawAcc : normalizeAccommodation(rawAcc);
+        const mapped = mapToExcelColumn(acc.type || acc.category, acc.source, acc.tags);
+        const targetMap = colMaps.has(mapped) ? colMaps.get(mapped) : extraMap;
+        if (!targetMap.has(sid)) {
+          targetMap.set(sid, { student, accommodations: [] });
+        }
+        targetMap.get(sid).accommodations.push(acc);
+      }
+    }
+
+    const sortCells = map => [...map.values()].sort((a, b) =>
+      naturalSort(a.student.name, b.student.name) ||
+      naturalSort(a.student.homeroomLabel, b.student.homeroomLabel)
+    );
+
+    const columns = EXCEL_COLUMNS.map((title, index) => ({
+      index: index + 1,
+      key: title,
+      title,
+      isExtra: false,
+      cells: sortCells(colMaps.get(title))
+    }));
+
+    const extraCells = sortCells(extraMap);
+    const hasExtraColumn = extraCells.length > 0;
+    if (hasExtraColumn) {
+      columns.push({
+        index: EXCEL_COLUMNS.length + 1,
+        key: EXTRA_COLUMN_TITLE,
+        title: EXTRA_COLUMN_TITLE,
+        isExtra: true,
+        cells: extraCells
+      });
+    }
+
+    const visibleColumns = hideEmpty ? columns.filter(c => c.cells.length > 0) : columns;
+    const rowCount = visibleColumns.reduce((max, c) => Math.max(max, c.cells.length), 0);
+    const totalAllocationsCount = visibleColumns.reduce((sum, c) => sum + c.cells.length, 0);
+
+    return {
+      columns: visibleColumns,
+      allColumnsCount: columns.length,
+      rowCount,
+      eligibleStudentsCount: eligibleIds.size,
+      totalAllocationsCount,
+      hasExtraColumn
+    };
   }
 
   function groupByType(snapshot, filters = {}) {
@@ -490,8 +678,8 @@
     }
 
     const groups = [...map.values()].sort((a, b) => {
-      const ia = CATEGORIES.indexOf(a.category);
-      const ib = CATEGORIES.indexOf(b.category);
+      const ia = EXCEL_COLUMNS.indexOf(a.category);
+      const ib = EXCEL_COLUMNS.indexOf(b.category);
       if (ia !== -1 && ib !== -1) return ia - ib;
       if (ia !== -1) return -1;
       if (ib !== -1) return 1;
@@ -517,8 +705,8 @@
     const items = filterStudentsWithAccommodations(snapshot, filters);
     const mode = filters.groupMode === 'homeroom' ? 'homeroom' : 'study';
     const configured = snapshot?.configuredClusters || {};
-    const selectedSubject = text(filters.subject);
-    const isAllSubjects = !selectedSubject || selectedSubject === 'all' || norm(selectedSubject) === 'כל המקצועות';
+    const selectedCategory = text(filters.category || filters.subject);
+    const isAllCategories = !selectedCategory || selectedCategory === 'all' || norm(selectedCategory) === 'כל המקצועות' || norm(selectedCategory) === 'כל הקטגוריות';
     const bucketMap = new Map();
 
     if (mode === 'homeroom') {
@@ -544,17 +732,14 @@
       for (const entry of items) {
         const candidateGroups = entry.student.groups.filter(g => {
           if (selectedGroupId && g.id !== selectedGroupId) return false;
-          if (isAllSubjects) return true;
-          const sNorm = norm(g.subject || g.name);
-          const selNorm = norm(selectedSubject);
-          if (sNorm === selNorm || sNorm.startsWith(selNorm) || selNorm.startsWith(sNorm)) return true;
-          const gCluster = resolveCluster(g.subject || g.name, configured);
-          const selCluster = CLUSTERS.some(c => norm(c) === selNorm) ? selectedSubject : resolveCluster(selectedSubject, configured);
-          return Boolean(gCluster && selCluster && norm(gCluster) === norm(selCluster));
+          if (isAllCategories) return true;
+          const gCat = g.category || resolveCluster(g.subject || g.name, configured);
+          const targetCat = OFFICIAL_CATEGORIES.find(c => norm(c) === norm(selectedCategory)) || resolveCluster(selectedCategory, configured);
+          if (gCat && targetCat && norm(gCat) === norm(targetCat)) return true;
+          return norm(g.subject || g.name) === norm(selectedCategory);
         });
 
         if (candidateGroups.length === 0) {
-          // Keep silently under "unassigned to group" so no student ever vanishes
           const key = '__unassigned__';
           if (!bucketMap.has(key)) {
             bucketMap.set(key, {
@@ -612,8 +797,11 @@
   }
 
   return {
+    OFFICIAL_CATEGORIES,
     CLUSTERS,
+    EXCEL_COLUMNS,
     CATEGORIES,
+    EXTRA_COLUMN_TITLE,
     FORBIDDEN_FIELDS,
     text,
     idKey,
@@ -628,13 +816,18 @@
     isQuestionnaireCode,
     resolveDefaultCluster,
     resolveCluster,
+    buildCategoryBySubject,
+    mapToExcelColumn,
     normalizeAccommodation,
+    matchesCategory,
     matchesSubject,
     formatGroupLabel,
+    groupsForCategory,
     buildSnapshot,
     hasForbiddenFields,
     searchStudents,
     filterStudentsWithAccommodations,
+    buildExcelMatrix,
     groupByType,
     groupByStudyGroup
   };

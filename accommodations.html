@@ -6,46 +6,40 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <title>התאמות לבחינות · תיכון אתגרי העתיד</title>
-  <link rel="icon" type="image/x-icon" href="assets/dashboard.ico?v=20261218k">
-  <link rel="apple-touch-icon" href="assets/icon-192.png?v=20261218k">
+  <link rel="icon" type="image/x-icon" href="assets/dashboard.ico?v=20261218m">
+  <link rel="apple-touch-icon" href="assets/icon-192.png?v=20261218m">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/accommodationsPortal.css?v=20261218k">
+  <link rel="stylesheet" href="css/accommodationsPortal.css?v=20261218m">
 </head>
 <body>
-  <div class="ac-shell">
-    <div id="acPrintHeader" class="ac-print-header" aria-hidden="true"></div>
-
-    <header class="ac-header">
-      <div class="ac-brand">
-        <img src="school_logo.png" alt="לוגו תיכון אתגרי העתיד" class="ac-logo" onerror="this.style.display='none'">
-        <div>
-          <h1 class="ac-brand-title">התאמות לבחינות · תיכון אתגרי העתיד</h1>
-          <p class="ac-brand-sub">צפייה מהירה ודו״חות מוכנים להדפסה</p>
-        </div>
+  <header class="xl-topbar">
+    <div class="xl-brand">
+      <img src="school_logo.png" alt="לוגו תיכון אתגרי העתיד" class="xl-logo" onerror="this.style.display='none'">
+      <div>
+        <h1 class="xl-brand-title">התאמות לבחינות · תיכון אתגרי העתיד</h1>
+        <p class="xl-brand-sub">פורטל צוות · 5 קטגוריות משרד החינוך · גיליון עבודה להדפסה</p>
       </div>
-      <span id="acUpdatedBadge" class="ac-updated-badge is-loading" role="status">טוען נתונים...</span>
-    </header>
-
-    <div class="ac-tabs-wrap">
-      <nav class="ac-tabs" role="tablist" aria-label="תצוגות התאמות">
-        <button type="button" class="ac-tab" role="tab" data-tab="search" aria-selected="true">איתור חניך</button>
-        <button type="button" class="ac-tab" role="tab" data-tab="group" aria-selected="false">לפי קבוצה / כיתה</button>
-        <button type="button" class="ac-tab" role="tab" data-tab="report" aria-selected="false">דו״ח שכבתי להדפסה</button>
-      </nav>
     </div>
+    <span id="xlUpdatedBadge" class="xl-updated" role="status">טוען נתונים...</span>
+  </header>
 
-    <main id="acMain" aria-live="polite"></main>
-  </div>
+  <nav class="xl-tabs-bar" role="tablist" aria-label="תצוגות התאמות">
+    <button type="button" class="xl-tab" role="tab" data-tab="report" aria-selected="false">דו״ח התאמות שכבתי (אקסל)</button>
+    <button type="button" class="xl-tab" role="tab" data-tab="search" aria-selected="false">איתור חניך</button>
+    <button type="button" class="xl-tab" role="tab" data-tab="group" aria-selected="false">לפי כיתה / קבוצה</button>
+  </nav>
 
-  <div id="acToast" class="ac-toast" role="status" aria-live="polite"></div>
+  <main id="xlMain" class="xl-main" aria-live="polite"></main>
+
+  <div id="xlToast" class="xl-toast" role="status" aria-live="polite"></div>
 
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js?v=20261209v"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js?v=20261209v"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js?v=20261209v"></script>
   <script src="js/firebaseConfig.js?v=20261210g"></script>
-  <script src="js/accommodationsEngine.js?v=20261218k"></script>
-  <script src="js/accommodationsPortal.js?v=20261218k"></script>
+  <script src="js/accommodationsEngine.js?v=20261218m"></script>
+  <script src="js/accommodationsPortal.js?v=20261218m"></script>
 </body>
 </html>

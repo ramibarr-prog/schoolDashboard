@@ -117,6 +117,64 @@
     return people ? `<details class="accom-unmatched"><summary>${people} חניכים מגיליון ההתאמות שאינם במצבת הנוכחית</summary><ul>${unmatched.map(row =>
       `<li><bdi>${E(row.name || row.id)}</bdi> · <bdi>${E(row.id)}</bdi> · ${E(row.type)} · ${E(row.subjects.join(', '))} · ${E(row.source)}</li>`).join('')}</ul></details>` : '';
   };
+  const collectSchoolSubjects = () => {
+    const configured = Config.data.accommodationClusters || {};
+    const groupSubjects = Store.groups instanceof Map
+      ? [...Store.groups.values()].filter(g => g.inFile && g.subject).map(g => String(g.subject).trim())
+      : [];
+    const gradeSubjects = typeof Config.getRows === 'function'
+      ? Config.getRows('gradesData').map(r => String(r?.subject || '').trim())
+      : [];
+    return [...new Set([...groupSubjects, ...gradeSubjects, ...Object.keys(configured)].filter(Boolean))].sort(natural);
+  };
+  const subjectMappingPanel = (isOpen = false) => {
+    const categories = typeof AccommodationsEngine !== 'undefined'
+      ? AccommodationsEngine.OFFICIAL_CATEGORIES
+      : Config.ACCOMMODATION_CLUSTERS;
+    const configured = Config.data.accommodationClusters || {};
+    const overrideCount = Object.keys(configured).length;
+    const subjects = collectSchoolSubjects();
+    const buckets = new Map([...categories.map(c => [c, []]), ['', []]]);
+    for (const subject of subjects) {
+      const resolved = Accommodations.resolveAccommodationCluster(subject);
+      const target = buckets.has(resolved) ? resolved : '';
+      buckets.get(target).push(subject);
+    }
+    const unassignedCount = buckets.get('').length;
+    const selectFor = (subject, current) => `<select class="inp" style="min-height:30px;padding:2px 6px;font-size:.8rem;" data-chg="accomClusterSetting" data-subject="${E(subject)}" aria-label="${E(`קטגוריית משרד החינוך עבור ${subject}`)}">
+      ${[['', 'לא משויך'], ...categories.map(c => [c, c])].map(([val, lbl]) =>
+        `<option value="${E(val)}"${current === val ? ' selected' : ''}>${E(lbl)}</option>`).join('')}</select>`;
+    const card = (title, list, currentKey, highlight = false) => `<section style="background:${highlight ? '#fffbeb' : '#f8fafc'};border:1px solid ${highlight ? '#f59e0b' : '#cbd5e1'};border-radius:10px;padding:10px 12px;">
+      <header style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid #e2e8f0;">
+        <strong style="font-size:.88rem;color:#1b365d;">${E(title)}</strong>
+        <span class="accom-tag">${list.length}</span>
+      </header>
+      ${list.length ? `<ul style="list-style:none;margin:0;padding:0;display:grid;gap:6px;">${list.map(subj => {
+        const isOverridden = Object.prototype.hasOwnProperty.call(configured, subj);
+        return `<li style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.84rem;">
+          <span>${E(subj)}${isOverridden ? ' <small style="color:#1d4ed8;font-weight:600;">(ידני)</small>' : ''}</span>
+          ${selectFor(subj, currentKey)}
+        </li>`;
+      }).join('')}</ul>` : '<p style="margin:0;font-size:.8rem;color:#64748b;">אין מקצועות בקטגוריה זו.</p>'}
+    </section>`;
+
+    return `<details id="accomMappingPanel" class="accom-mapping-panel" style="margin-top:16px;background:#ffffff;border:1px solid #cbd5e1;border-radius:12px;padding:10px 14px;"${isOpen ? ' open' : ''}>
+      <summary style="cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-weight:700;color:#1b365d;">
+        <span>ניהול שיוך מקצועות לקטגוריות משרד החינוך (${subjects.length} מקצועות${unassignedCount ? ` · ${unassignedCount} לא משויכים` : ''}${overrideCount ? ` · ${overrideCount} עריכות ידניות` : ''})</span>
+        <span style="font-size:.78rem;font-weight:500;color:#475569;">משפיע מיידית על הדו״ח ועל פורטל הצוות</span>
+      </summary>
+      <div style="margin-top:12px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+          <p style="margin:0;font-size:.83rem;color:#475569;">העבירו כל מקצוע משו״ב לאחת מ-5 הקטגוריות הרשמיות. השינוי נשמר בענן ומתעדכן אוטומטית בפורטל ההתאמות.</p>
+          <button type="button" class="btn btn-ghost btn-sm" data-act="accomClustersReset"${overrideCount ? '' : ' disabled'}>איפוס לברירת מחדל</button>
+        </div>
+        ${subjects.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;">
+          ${categories.map(c => card(c, buckets.get(c), c, false)).join('')}
+          ${unassignedCount ? card('לא משויך', buckets.get(''), '', true) : ''}
+        </div>` : '<p class="accom-empty">יש לייבא קבוצות לימוד או ציונים מהמשו״ב כדי לנהל את שיוך המקצועות.</p>'}
+      </div>
+    </details>`;
+  };
 
   window.AccommodationsView = {
     render() {
@@ -124,6 +182,7 @@
       if (!host) return;
       Accommodations.restore(this.cloudService ? this.cloudService() : CloudSync);
       const focused = host.contains(document.activeElement) ? document.activeElement : null;
+      const mappingOpen = !!$('accomMappingPanel')?.open;
       const searchSelection = focused && focused.id === 'accomSearch' ? [focused.selectionStart, focused.selectionEnd] : null;
       const focusAct = focused && focused.dataset.act, focusValue = focused && focused.dataset.value, focusChange = focused && focused.dataset.chg;
       const report = this.state.accomReport;
@@ -150,6 +209,7 @@
           </div>
           ${model.people || !report.hideEmpty ? `<div class="accom-report-wrap">${reportTable(model, report.hideEmpty)}</div>` : '<p class="accom-empty">אין התאמות להצגה בסינון הנוכחי.</p>'}
           ${unmatchedMarkup()}
+          ${subjectMappingPanel(mappingOpen)}
         </div>`;
       } else {
       const st = this.state.accommodations;
@@ -162,6 +222,7 @@
           </div>
           <div id="accomResults"></div>
         </div>
+        ${subjectMappingPanel(mappingOpen)}
       </div>`;
       this.renderAccommodationsResults();
       }

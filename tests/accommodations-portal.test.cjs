@@ -1,61 +1,55 @@
 'use strict';
 
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 const Engine = require('../js/accommodationsEngine.js');
 
-// 1. Subject matching tests
+// 1. Official 5 categories lock
+assert.deepStrictEqual(
+  Engine.OFFICIAL_CATEGORIES,
+  ['רבי מלל', 'דלי מלל', 'אנגלית', 'מתמטיקה', 'עברית'],
+  'Must lock to the exact 5 official Ministry of Education categories'
+);
+
+assert.strictEqual(Engine.EXCEL_COLUMNS.length, 13, 'Must have exactly 13 fixed Excel columns');
+
+// 2. Category matching tests (including spoken language under English & Hebrew phrasing)
 {
   const allSubj = Engine.normalizeAccommodation({
     type: 'תוספת זמן (25%)',
     subjects: 'כל המקצועות',
     source: 'אבחון פסיכודידקטי'
   });
-  assert.strictEqual(Engine.matchesSubject(allSubj, 'אנגלית'), true);
-  assert.strictEqual(Engine.matchesSubject(allSubj, 'מתמטיקה'), true);
-  assert.strictEqual(Engine.matchesSubject(allSubj, 'היסטוריה'), true);
-  assert.strictEqual(Engine.matchesSubject(allSubj, 'פיזיקה'), true);
-  assert.strictEqual(Engine.matchesSubject(allSubj, 'כל המקצועות'), true);
+  for (const cat of Engine.OFFICIAL_CATEGORIES) {
+    assert.strictEqual(Engine.matchesCategory(allSubj, cat), true);
+  }
 
   const ravMelal = Engine.normalizeAccommodation({
     type: 'הקראת / השמעת שאלון',
     subjects: 'רבי מלל',
     source: 'ועדת התאמות'
   });
-  assert.strictEqual(Engine.matchesSubject(ravMelal, 'היסטוריה'), true);
-  assert.strictEqual(Engine.matchesSubject(ravMelal, 'אזרחות'), true);
-  assert.strictEqual(Engine.matchesSubject(ravMelal, 'ספרות'), true);
-  assert.strictEqual(Engine.matchesSubject(ravMelal, 'תנ"ך'), true);
-  assert.strictEqual(Engine.matchesSubject(ravMelal, 'תקשורת'), true);
-  assert.strictEqual(Engine.matchesSubject(ravMelal, 'פיזיקה'), false);
-  assert.strictEqual(Engine.matchesSubject(ravMelal, 'מתמטיקה'), false);
+  assert.strictEqual(Engine.matchesCategory(ravMelal, 'רבי מלל'), true);
+  assert.strictEqual(Engine.matchesCategory(ravMelal, 'דלי מלל'), false);
+  assert.strictEqual(Engine.matchesCategory(ravMelal, 'מתמטיקה'), false);
 
   const dalMelal = Engine.normalizeAccommodation({
     type: 'דף נוסחאות מורחב',
     subjects: 'דלי מלל',
     source: 'מל"ל'
   });
-  assert.strictEqual(Engine.matchesSubject(dalMelal, 'פיזיקה'), true);
-  assert.strictEqual(Engine.matchesSubject(dalMelal, 'כימיה'), true);
-  assert.strictEqual(Engine.matchesSubject(dalMelal, 'ביולוגיה'), true);
-  assert.strictEqual(Engine.matchesSubject(dalMelal, 'מדעי המחשב'), true);
-  assert.strictEqual(Engine.matchesSubject(dalMelal, 'הנדסת תוכנה'), true);
-  assert.strictEqual(Engine.matchesSubject(dalMelal, 'היסטוריה'), false);
+  assert.strictEqual(Engine.matchesCategory(dalMelal, 'דלי מלל'), true);
+  assert.strictEqual(Engine.matchesCategory(dalMelal, 'רבי מלל'), false);
 
-  const eng = Engine.normalizeAccommodation({
-    type: 'E - שימוש במילונית לאנגלית',
-    subjects: 'אנגלית',
-    source: 'אבחון'
+  const spokenEng = Engine.normalizeAccommodation({
+    type: 'בוחן אנושי לשאלון בשפה דבורה',
+    subjects: '016481',
+    source: 'משרד החינוך'
   });
-  assert.strictEqual(Engine.matchesSubject(eng, 'אנגלית'), true);
-  assert.strictEqual(Engine.matchesSubject(eng, 'מתמטיקה'), false);
-
-  const math = Engine.normalizeAccommodation({
-    type: 'שאלון מותאם',
-    subjects: 'מתמטיקה',
-    source: 'אבחון'
-  });
-  assert.strictEqual(Engine.matchesSubject(math, 'מתמטיקה'), true);
-  assert.strictEqual(Engine.matchesSubject(math, 'אנגלית'), false);
+  assert.strictEqual(spokenEng.category, 'בוחן אנושי / ליווי');
+  assert.strictEqual(Engine.matchesCategory(spokenEng, 'אנגלית'), true);
+  assert.deepStrictEqual(spokenEng.subjects, ['016481']);
 
   const heb = Engine.normalizeAccommodation({
     type: 'התעלמות משגיאות כתיב',
@@ -63,100 +57,112 @@ const Engine = require('../js/accommodationsEngine.js');
     source: 'חנ"מ'
   });
   assert.deepStrictEqual(heb.subjects, ['עברית: הבעה, הבנה ולשון']);
-  assert.strictEqual(Engine.matchesSubject(heb, 'לשון'), true);
-  assert.strictEqual(Engine.matchesSubject(heb, 'עברית'), true);
-  assert.strictEqual(Engine.matchesSubject(heb, 'עברית: הבעה, הבנה ולשון'), true);
-  assert.strictEqual(Engine.matchesSubject(heb, 'מתמטיקה'), false);
-
-  // Questionnaire code preserved as clean text
-  const qCode = Engine.normalizeAccommodation({
-    type: 'שאלון מותאם',
-    subjects: '016481, 035581',
-    source: 'משרד החינוך'
-  });
-  assert.deepStrictEqual(qCode.subjects, ['016481', '035581']);
+  assert.strictEqual(Engine.matchesCategory(heb, 'עברית'), true);
+  assert.strictEqual(Engine.matchesCategory(heb, 'מתמטיקה'), false);
 }
 
-// 2. Roster & Mashov groups linkage, safe fallback, and unmatched preservation
+// 3. Roster, Mashov groups, overrides, and privacy guarantees
 const rosterRows = [
   { tz: '012345678', name: 'נועם כהן', grade: 'יא', homeroom: 'יא-1', className: 'יא-1', score: 92, bagrut: 'זכאי', ramzor: 'ירוק', note: 'הערה פרטית' },
   { tz: '234567890', name: 'דנה לוי', grade: 'יא', homeroom: 'יא-2', className: 'יא-2', grades: [88], email: 'd@example.com' },
-  { tz: '345678901', name: 'שחר אור', grade: 'יב', homeroom: 'יב-1', className: 'יב-1', reason: 'סיבה סודית' },
-  // Ambiguous duplicate name (should NOT match by name fallback)
+  { tz: '345678901', name: 'אביגיל בר', grade: 'יא', homeroom: 'יא-1', className: 'יא-1', reason: 'סיבה סודית' },
   { tz: '444444444', name: 'יוסי ישראלי', grade: 'י', homeroom: 'י-1', className: 'י-1' },
   { tz: '555555555', name: 'יוסי ישראלי', grade: 'י', homeroom: 'י-2', className: 'י-2' }
 ];
 
 const groupRows = [
-  { groupId: 'g1', groupName: 'היסטוריה קבוצה 1', subject: 'היסטוריה', teacher: 'רונית מזרחי', grade: 'יא', tz: '012345678' },
-  { groupId: 'g1', groupName: 'היסטוריה קבוצה 1', subject: 'היסטוריה', teacher: 'רונית מזרחי', grade: 'יא', tz: '234567890' },
-  { groupId: 'g2', groupName: 'פיזיקה קבוצה 2', subject: 'פיזיקה', teacher: 'אבי גל', grade: 'יא', tz: '234567890' },
-  { groupId: 'g3', groupName: 'אנגלית קבוצה 1', subject: 'אנגלית', teacher: 'שרה כץ', grade: 'יב', tz: '345678901' }
+  { groupId: 'g1', groupName: 'היסטוריה קבוצה 46', subject: 'היסטוריה', teacher: 'רונית מזרחי', grade: 'יא', tz: '012345678' },
+  { groupId: 'g2', groupName: 'רובוטיקה קבוצה 12', subject: 'רובוטיקה', teacher: 'אבי גל', grade: 'יא', tz: '234567890' },
+  { groupId: 'g3', groupName: 'אנגלית קבוצה 3', subject: 'אנגלית', teacher: 'שרה כץ', grade: 'יא', tz: '345678901' }
 ];
 
 const accommodationRows = [
-  // Matches by ID (with leading zeros stripped)
-  { id: '12345678', name: 'נועם כהן', accommodation: 'תוספת זמן (25%)', subjects: 'כל המקצועות', source: 'אבחון' },
-  { id: '12345678', name: 'נועם כהן', accommodation: 'הקראת / השמעת שאלון', subjects: 'רבי מלל', source: 'חנ"מ' },
-  // Matches by unique normalized name fallback (missing ID)
-  { id: '', name: 'דנה לוי', accommodation: 'דף נוסחאות מורחב', subjects: 'דלי מלל', source: 'מל"ל' },
-  // Matches by ID, has group in English only (not History)
-  { id: '345678901', name: 'שחר אור', accommodation: 'E - שימוש במילונית לאנגלית', subjects: 'אנגלית', source: 'אבחון' },
-  // Ambiguous name with no ID -> must NOT silently merge into wrong student; kept unmatched
+  // Oral exam with Special Ed -> column 5 (בחינה בע"פ (חנ"מ))
+  { id: '12345678', name: 'נועם כהן', accommodation: 'בחינה בעל פה', subjects: 'רבי מלל', source: 'חינוך מיוחד' },
+  // Human read-aloud -> column 3 (הקראת / השמעת שאלון)
+  { id: '12345678', name: 'נועם כהן', accommodation: 'הקראת שאלון ע"י גורם אנושי (עד 20% מחנ"מ)', subjects: 'כל המקצועות', source: 'חנ"מ' },
+  // Oral exam WITHOUT Special Ed -> column 6 (בחינה בע"פ (במחשב))
+  { id: '', name: 'דנה לוי', accommodation: 'בחינה בעל פה', subjects: 'רבי מלל', source: 'אבחון דידקטי' },
+  // Time extension for both Noam and Avigail (must sort alphabetically: אביגיל בר before נועם כהן)
+  { id: '12345678', name: 'נועם כהן', accommodation: 'תוספת זמן של 25%', subjects: 'כל המקצועות', source: 'אבחון' },
+  { id: '345678901', name: 'אביגיל בר', accommodation: 'תוספת זמן של 25%', subjects: 'כל המקצועות', source: 'אבחון' },
+  // Ambiguous name & unknown ID -> kept unmatched
   { id: '', name: 'יוסי ישראלי', accommodation: 'הגדלת שאלון הבחינה', subjects: 'כל המקצועות', source: 'רפואי' },
-  // Unknown ID not in roster -> kept silently with unmatched: true
   { id: '999999999', name: 'תלמיד חדש', accommodation: 'הקלדה ב-iTest', subjects: 'כל המקצועות', source: 'אבחון' }
 ];
 
-const snapshot = Engine.buildSnapshot({
+const snapshotDefault = Engine.buildSnapshot({
   rosterRows,
   groupRows,
   accommodationRows,
   updatedAt: 1700000000000
 });
 
-// 3. Privacy / zero sensitive fields verification
-const forbidden = Engine.hasForbiddenFields(snapshot);
-assert.deepStrictEqual(forbidden, [], `Snapshot contains forbidden sensitive fields: ${forbidden.join(', ')}`);
+// Zero sensitive fields
+assert.deepStrictEqual(Engine.hasForbiddenFields(snapshotDefault), []);
 
-const noam = snapshot.students.find(s => s.id === '12345678');
-assert.ok(noam, 'Noam should match by ID regardless of leading zeros');
-assert.strictEqual(noam.accommodations.length, 2);
-assert.strictEqual(noam.groups.length, 1);
-assert.strictEqual(noam.groups[0].subject, 'היסטוריה');
+// 4. Excel 13-column matrix assertions (without extra column)
+const matrixDefault = Engine.buildExcelMatrix(snapshotDefault, { grade: 'יא', category: 'רבי מלל' });
+assert.strictEqual(matrixDefault.columns.length, 13, 'Should have exactly 13 columns when no unmapped accommodations exist');
+assert.strictEqual(matrixDefault.hasExtraColumn, false);
+assert.strictEqual(matrixDefault.eligibleStudentsCount, 3, 'Noam, Dana, Avigail are eligible in יא / רבי מלל');
+assert.strictEqual(matrixDefault.totalAllocationsCount, 5, '2 time extensions + 1 read-aloud + 1 oral(חנ"מ) + 1 oral(במחשב) = 5');
 
-const dana = snapshot.students.find(s => s.id === '234567890');
-assert.ok(dana, 'Dana should exist');
-assert.strictEqual(dana.accommodations.length, 1, 'Dana should match via unique normalized name fallback');
+// Column 1: תוספת זמן (25%) — alphabetical & densely packed (index 0, 1)
+const colTime = matrixDefault.columns[0];
+assert.strictEqual(colTime.title, 'תוספת זמן (25%)');
+assert.deepStrictEqual(colTime.cells.map(c => c.student.name), ['אביגיל בר', 'נועם כהן']);
 
-const ghostNew = snapshot.students.find(s => s.id === '999999999');
-assert.ok(ghostNew, 'Unmatched student must be preserved silently');
-assert.strictEqual(ghostNew.unmatched, true);
+// Column 3: הקראת / השמעת שאלון includes human read-aloud
+const colRead = matrixDefault.columns[2];
+assert.strictEqual(colRead.title, 'הקראת / השמעת שאלון');
+assert.deepStrictEqual(colRead.cells.map(c => c.student.name), ['נועם כהן']);
 
-assert.strictEqual(snapshot.unmatchedCount, 2, 'Ambiguous name + unknown ID should both be flagged unmatched');
+// Column 5 vs Column 6: Oral exam split
+assert.deepStrictEqual(matrixDefault.columns[4].cells.map(c => c.student.name), ['נועם כהן']);
+assert.deepStrictEqual(matrixDefault.columns[5].cells.map(c => c.student.name), ['דנה לוי']);
 
-// 4. Grouping by type vs grouping by study group
-const byTypeHistory = Engine.groupByType(snapshot, { grade: 'יא', subject: 'היסטוריה' });
-assert.strictEqual(byTypeHistory.totalStudents, 1, 'Only Noam has History-relevant accommodation in יא');
-assert.strictEqual(byTypeHistory.groups.length, 2, 'Noam has time extension + read-aloud in History');
+// 5. Extra column 14 ("התאמות נוספות") appears ONLY when unmapped accommodation exists
+const snapshotWithExtra = Engine.buildSnapshot({
+  rosterRows,
+  groupRows,
+  accommodationRows: [
+    ...accommodationRows,
+    { id: '345678901', name: 'אביגיל בר', accommodation: 'שימוש במחשבון גרפי חריג', subjects: 'כל המקצועות', source: 'אישור מיוחד' }
+  ]
+});
+const matrixExtra = Engine.buildExcelMatrix(snapshotWithExtra, { grade: 'יא', category: 'רבי מלל' });
+assert.strictEqual(matrixExtra.columns.length, 14, '14th column must appear when unmapped accommodation exists');
+assert.strictEqual(matrixExtra.hasExtraColumn, true);
+assert.strictEqual(matrixExtra.columns[13].title, 'התאמות נוספות');
+assert.deepStrictEqual(matrixExtra.columns[13].cells.map(c => c.student.name), ['אביגיל בר']);
+assert.strictEqual(matrixExtra.eligibleStudentsCount, 3);
+assert.strictEqual(matrixExtra.totalAllocationsCount, 6);
 
-const byGroupHistory = Engine.groupByStudyGroup(snapshot, { grade: 'יא', subject: 'היסטוריה' });
-assert.strictEqual(byGroupHistory.totalStudents, 1);
-assert.strictEqual(byGroupHistory.groups[0].label, 'היסטוריה · קבוצה 1 · רונית מזרחי');
+// 6. Subject-to-category mapping & coordinator override immediately affects Mashov group filtering
+const ravGroupsBefore = Engine.groupsForCategory(snapshotDefault, { grade: 'יא', category: 'רבי מלל' });
+assert.ok(ravGroupsBefore.some(g => g.subject === 'רובוטיקה'), 'Robotics defaults to רבי מלל');
+assert.ok(ravGroupsBefore.some(g => g.label === 'היסטוריה · [46] · רונית מזרחי'), 'Group label formats subject · [num] · teacher');
 
-const byGroupAll = Engine.groupByStudyGroup(snapshot, { subject: 'all' });
-assert.ok(byGroupAll.groups.some(g => g.unmatched === true), 'Unmatched students appear in unassigned bucket instead of vanishing');
+const snapshotOverridden = Engine.buildSnapshot({
+  rosterRows,
+  groupRows,
+  accommodationRows,
+  configuredClusters: { 'רובוטיקה': 'דלי מלל' }
+});
+const ravGroupsAfter = Engine.groupsForCategory(snapshotOverridden, { grade: 'יא', category: 'רבי מלל' });
+const dalGroupsAfter = Engine.groupsForCategory(snapshotOverridden, { grade: 'יא', category: 'דלי מלל' });
+assert.ok(!ravGroupsAfter.some(g => g.subject === 'רובוטיקה'), 'Robotics must leave רבי מלל after coordinator override');
+assert.ok(dalGroupsAfter.some(g => g.subject === 'רובוטיקה'), 'Robotics must immediately appear under דלי מלל after override');
+assert.strictEqual(snapshotOverridden.categoryBySubject['רובוטיקה'], 'דלי מלל');
 
-const byHomeroom = Engine.groupByStudyGroup(snapshot, { grade: 'יא', subject: 'all', groupMode: 'homeroom' });
-assert.strictEqual(byHomeroom.totalStudents, 2);
+// 7. Search word-order independence and ID search
+assert.strictEqual(Engine.searchStudents(snapshotDefault, 'כהן נועם').length, 1);
+assert.strictEqual(Engine.searchStudents(snapshotDefault, '345678901')[0].name, 'אביגיל בר');
 
-// 5. Search word-order independence and ID search
-const searchReversed = Engine.searchStudents(snapshot, 'כהן נועם');
-assert.strictEqual(searchReversed.length, 1);
-assert.strictEqual(searchReversed[0].id, '12345678');
+// 8. Static guard: portal JS must lock category dropdowns to OFFICIAL_CATEGORIES (no specific-subject select)
+const portalJs = fs.readFileSync(path.join(__dirname, '..', 'js', 'accommodationsPortal.js'), 'utf8');
+assert.ok(portalJs.includes('Engine.OFFICIAL_CATEGORIES'), 'Portal must drive category selects from OFFICIAL_CATEGORIES');
+assert.ok(!portalJs.includes('availableSubjects'), 'Portal must not offer a specific-subject picker');
 
-const searchById = Engine.searchStudents(snapshot, '345678901');
-assert.strictEqual(searchById.length, 1);
-assert.strictEqual(searchById[0].name, 'שחר אור');
-
-console.log('PASS accommodations-portal: subject mapping, ID/fallback matching, grouping modes, search, and privacy guarantees');
+console.log('PASS accommodations-portal: 5 categories lock, 13-col Excel matrix, oral split, extra col protection, coordinator overrides, and privacy');

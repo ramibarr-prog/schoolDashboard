@@ -2022,6 +2022,10 @@ const App = {
       if (!result.ok) this.toast(result.error, 'error');
       this.renderRulesDrawer();
       this.dirty.add('accommodations');
+      if (this.state.tab === 'accommodations') this.renderAccommodations();
+      if (typeof CloudSync !== 'undefined' && typeof CloudSync._queueAccommodationsPortal === 'function') {
+        CloudSync._queueAccommodationsPortal();
+      }
     },
     startBatch() { return this.startBatch(); },
     cancelBatch() {
@@ -2443,6 +2447,10 @@ const App = {
       if (!result.ok) this.toast(result.error, 'error');
       this.renderRulesDrawer();
       this.dirty.add('accommodations');
+      if (this.state.tab === 'accommodations') this.renderAccommodations();
+      if (typeof CloudSync !== 'undefined' && typeof CloudSync._queueAccommodationsPortal === 'function') {
+        CloudSync._queueAccommodationsPortal();
+      }
     },
     accomReportSubject(el) { this.state.accomReport.subject = el.value; this.state.accomReport.scope = 'all'; this.renderAccommodations(); },
     accomReportScope(el) { this.state.accomReport.scope = el.value; this.renderAccommodations(); },

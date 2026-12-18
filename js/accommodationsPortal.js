@@ -8,7 +8,7 @@
   // תשתית רדומה לקוד 4 ספרות (עבור QR בכיתות בעתיד). כבויה כברירת מחדל.
   const PinGate = {
     enabled: false,
-    expectedPin: '', // להגדרה עתידית בלבד (למשל '1234')
+    expectedPin: '',
     storageKey: 'sd.accom.pin.ok',
     isUnlocked() {
       if (!this.enabled || !/^\d{4}$/.test(this.expectedPin)) return true;
@@ -17,13 +17,13 @@
     mount(onUnlock) {
       if (this.isUnlocked()) return false;
       const overlay = document.createElement('div');
-      overlay.className = 'ac-pin-overlay';
-      overlay.innerHTML = `<div class="ac-pin-card" role="dialog" aria-modal="true" aria-labelledby="pinTitle">
-        <h2 id="pinTitle" style="margin:0 0 6px;color:#355747;font-size:1.2rem;">קוד גישה</h2>
-        <p style="margin:0;color:#52635A;font-size:0.88rem;">יש להזין קוד בן 4 ספרות לצפייה בהתאמות</p>
-        <input id="pinInput" class="ac-pin-input" type="password" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="קוד גישה בן 4 ספרות">
-        <p id="pinError" style="color:#b42318;font-size:0.82rem;min-height:1.2em;margin:0 0 10px;"></p>
-        <button id="pinSubmit" type="button" class="ac-btn ac-btn-primary" style="width:100%;">כניסה</button>
+      overlay.className = 'xl-pin-overlay';
+      overlay.innerHTML = `<div class="xl-pin-card" role="dialog" aria-modal="true" aria-labelledby="pinTitle">
+        <h2 id="pinTitle" style="margin:0 0 6px;color:#1b365d;font-size:16px;">קוד גישה</h2>
+        <p style="margin:0;color:#475569;font-size:12.5px;">יש להזין קוד בן 4 ספרות לצפייה בהתאמות</p>
+        <input id="pinInput" class="xl-pin-input" type="password" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="קוד גישה בן 4 ספרות">
+        <p id="pinError" style="color:#b91c1c;font-size:12px;min-height:1.2em;margin:0 0 10px;"></p>
+        <button id="pinSubmit" type="button" class="xl-btn xl-btn-primary" style="width:100%;height:36px;">כניסה</button>
       </div>`;
       document.body.appendChild(overlay);
       const input = overlay.querySelector('#pinInput');
@@ -54,34 +54,33 @@
     .replace(/"/g, '&quot;');
 
   const $ = id => document.getElementById(id);
+  const isDesktop = () => window.innerWidth >= 960;
 
   const state = {
-    tab: 'search', // 'search' | 'group' | 'report'
+    tab: isDesktop() ? 'report' : 'search', // 'report' | 'search' | 'group'
     snapshot: null,
     loading: true,
     error: '',
-    // Tab 1: search
+    // Tab: report (Excel Matrix)
+    repGrade: 'all',
+    repCategory: Engine.OFFICIAL_CATEGORIES[0], // 'רבי מלל'
+    repScope: 'all', // 'all' | 'class:<homeroom>' | 'group:<groupId>'
+    repHideEmpty: false,
+    // Tab: search
     searchQuery: '',
     searchGrade: 'all',
+    searchCategory: 'all', // 'all' | one of 5 official categories
     selectedStudentId: '',
-    // Tab 2: by group / class
+    // Tab: group / class
     grpGrade: 'all',
-    grpMode: 'study', // 'study' | 'homeroom'
-    grpSubject: 'all',
-    grpId: 'all',
-    grpHomeroom: 'all',
-    grpShowAll: false,
-    // Tab 3: report
-    repGrade: 'all',
-    repSubject: 'all',
-    repCategories: [], // empty = all
-    repHomeroom: 'all',
-    repMode: 'study' // 'study' | 'type'
+    grpCategory: Engine.OFFICIAL_CATEGORIES[0],
+    grpScope: 'all', // 'all' | 'class:<homeroom>' | 'group:<groupId>'
+    grpShowAll: false
   };
 
   let toastTimer = null;
   function toast(msg) {
-    const el = $('acToast');
+    const el = $('xlToast');
     if (!el) return;
     el.textContent = msg;
     el.classList.add('is-visible');
@@ -101,23 +100,13 @@
   }
 
   function updateHeaderBadge() {
-    const badge = $('acUpdatedBadge');
+    const badge = $('xlUpdatedBadge');
     if (!badge) return;
-    if (state.loading) {
-      badge.textContent = 'טוען נתונים...';
-      badge.classList.add('is-loading');
-      return;
-    }
-    badge.classList.remove('is-loading');
-    if (state.error) {
-      badge.textContent = 'לא מחובר';
-      return;
-    }
-    if (state.snapshot?.updatedAt) {
-      badge.textContent = `עודכן: ${formatDate(state.snapshot.updatedAt)}`;
-    } else {
-      badge.textContent = 'ממתין לעדכון';
-    }
+    if (state.loading) { badge.textContent = 'טוען נתונים...'; return; }
+    if (state.error) { badge.textContent = 'לא מחובר'; return; }
+    badge.textContent = state.snapshot?.updatedAt
+      ? `עודכן: ${formatDate(state.snapshot.updatedAt)}`
+      : 'ממתין לעדכון';
   }
 
   function availableGrades() {
@@ -140,41 +129,53 @@
     return [...map.entries()].sort((a, b) => Engine.naturalSort(a[1], b[1]));
   }
 
-  function availableSubjects(grade = 'all') {
-    const gFilter = grade !== 'all' ? Engine.normGrade(grade) : '';
-    const set = new Set();
-    for (const g of state.snapshot?.groups || []) {
-      if (gFilter && Engine.normGrade(g.grade) !== gFilter) continue;
-      if (g.subject) set.add(g.subject);
-    }
-    return [...set].sort(Engine.naturalSort);
-  }
+  function buildScopeSelectMarkup(grade, category, selectedScope) {
+    const homerooms = availableHomerooms(grade);
+    const groups = Engine.groupsForCategory(state.snapshot, { grade, category });
+    const validKeys = new Set([
+      'all',
+      ...homerooms.map(([k]) => `class:${k}`),
+      ...groups.map(g => `group:${g.id}`)
+    ]);
+    const effective = validKeys.has(selectedScope) ? selectedScope : 'all';
 
-  function availableGroups({ grade = 'all', subject = 'all' } = {}) {
-    const gFilter = grade !== 'all' ? Engine.normGrade(grade) : '';
-    const sFilter = subject !== 'all' ? Engine.norm(subject) : '';
-    return (state.snapshot?.groups || []).filter(g => {
-      if (gFilter && Engine.normGrade(g.grade) !== gFilter) return false;
-      if (sFilter && Engine.norm(g.subject) !== sFilter) return false;
-      return true;
-    });
-  }
-
-  function allCategoriesInSnapshot() {
-    const set = new Set();
-    for (const s of state.snapshot?.students || []) {
-      for (const a of s.accommodations || []) {
-        if (a.category) set.add(a.category);
+    let html = `<option value="all"${effective === 'all' ? ' selected' : ''}>${grade === 'all' ? 'כל השכבות והקבוצות' : 'כל השכבה'}</option>`;
+    if (homerooms.length) {
+      html += `<optgroup label="כיתות אם">`;
+      for (const [key, label] of homerooms) {
+        const val = `class:${key}`;
+        html += `<option value="${esc(val)}"${effective === val ? ' selected' : ''}>${esc(label)}</option>`;
       }
+      html += `</optgroup>`;
     }
-    return [...set].sort((a, b) => {
-      const ia = Engine.CATEGORIES.indexOf(a);
-      const ib = Engine.CATEGORIES.indexOf(b);
-      if (ia !== -1 && ib !== -1) return ia - ib;
-      if (ia !== -1) return -1;
-      if (ib !== -1) return 1;
-      return Engine.naturalSort(a, b);
-    });
+    if (groups.length) {
+      html += `<optgroup label="קבוצות לימוד (משו״ב)">`;
+      for (const g of groups) {
+        const val = `group:${g.id}`;
+        html += `<option value="${esc(val)}"${effective === val ? ' selected' : ''}>${esc(g.label)}</option>`;
+      }
+      html += `</optgroup>`;
+    }
+    return { html, effective, homerooms, groups };
+  }
+
+  function scopeDisplayLabel(scope, grade, homerooms, groups) {
+    if (scope === 'all') return grade === 'all' ? 'הכל' : 'כל השכבה';
+    if (scope.startsWith('class:')) {
+      const k = scope.slice(6);
+      return homerooms.find(([id]) => id === k)?.[1] || k;
+    }
+    if (scope.startsWith('group:')) {
+      const id = scope.slice(6);
+      return groups.find(g => g.id === id)?.label || id;
+    }
+    return 'הכל';
+  }
+
+  function scopeToFilterArgs(scope) {
+    if (scope.startsWith('class:')) return { homeroom: scope.slice(6), groupId: 'all' };
+    if (scope.startsWith('group:')) return { homeroom: 'all', groupId: scope.slice(6) };
+    return { homeroom: 'all', groupId: 'all' };
   }
 
   function selectOptions(items, selected) {
@@ -201,12 +202,8 @@
     ta.style.opacity = '0';
     document.body.appendChild(ta);
     ta.select();
-    try {
-      document.execCommand('copy');
-      toast('הועתק ללוח');
-    } catch {
-      toast('לא ניתן להעתיק אוטומטית');
-    }
+    try { document.execCommand('copy'); toast('הועתק ללוח'); }
+    catch { toast('לא ניתן להעתיק אוטומטית'); }
     ta.remove();
   }
 
@@ -214,466 +211,451 @@
     return (state.snapshot?.students || []).find(s => s.id === id) || null;
   }
 
-  function setPrintHeader(title, subtitle) {
-    const el = $('acPrintHeader');
-    if (!el) return;
-    el.innerHTML = `<h1>${esc(title)}</h1><p>${esc(subtitle)}</p>`;
-  }
+  // ==================== TAB 1 (Desktop Default): Excel Matrix Report ====================
+  function renderReportTab(host) {
+    const grades = availableGrades();
+    const scopeInfo = buildScopeSelectMarkup(state.repGrade, state.repCategory, state.repScope);
+    state.repScope = scopeInfo.effective;
+    const scopeArgs = scopeToFilterArgs(state.repScope);
 
-  function renderProfileCard(student) {
-    if (!student) return '';
-    const gradeText = student.grade ? `שכבה ${Engine.gradeLabel(student.grade)}` : '';
-    const classText = student.homeroomLabel && student.homeroomLabel !== 'לא שויך'
-      ? `כיתה ${student.homeroomLabel}`
-      : (student.unmatched ? 'לא שויך למצבת המשו״ב' : '');
-    const meta = [gradeText, classText].filter(Boolean).join(' · ');
-    const accs = Array.isArray(student.accommodations) ? student.accommodations : [];
+    const matrix = Engine.buildExcelMatrix(state.snapshot, {
+      grade: state.repGrade,
+      category: state.repCategory,
+      homeroom: scopeArgs.homeroom,
+      groupId: scopeArgs.groupId,
+      hideEmpty: state.repHideEmpty
+    });
 
-    return `<section class="ac-profile-card" aria-label="כרטיס התאמות חניך">
-      <div class="ac-profile-head">
-        <div>
-          <h2 class="ac-profile-name">${esc(student.name)}</h2>
-          <p class="ac-profile-meta">${esc(meta || 'חניך/ה')}${accs.length ? ` · <span class="tabular">${accs.length}</span> התאמות מאושרות` : ''}</p>
+    const gradeText = state.repGrade === 'all' ? 'כל השכבות' : Engine.gradeLabel(state.repGrade);
+    const scopeText = scopeDisplayLabel(state.repScope, state.repGrade, scopeInfo.homerooms, scopeInfo.groups);
+    const statusText = `שכבה: ${gradeText} | מקצוע: ${state.repCategory} | כיתה/קבוצה: ${scopeText}`;
+    const updatedText = formatDate(state.snapshot?.updatedAt);
+    const displayRows = Math.max(matrix.rowCount, 1);
+
+    host.innerHTML = `
+      <div class="xl-sheet-banner">
+        <span>דוח ריכוז התאמות שכבתי למבחן | כלי עבודה לרכזי מקצוע ומשגיחים (A4 לרוחב)</span>
+        <span class="xl-sheet-banner-sub">תיכון אתגרי העתיד</span>
+      </div>
+
+      <div class="xl-print-meta">
+        <span><strong>סטטוס סינון:</strong> ${esc(statusText)}</span>
+        <span class="tabular"><strong>נבחנים זכאים:</strong> ${matrix.eligibleStudentsCount} | <strong>התאמות מוקצות:</strong> ${matrix.totalAllocationsCount} | <strong>עודכן:</strong> ${esc(updatedText)}</span>
+      </div>
+
+      <div class="xl-ribbon xl-no-print">
+        <div class="xl-ribbon-row">
+          <div class="xl-cell xl-cell-label">בחר שכבה</div>
+          <div class="xl-cell">
+            <select id="repGrade" class="xl-select" aria-label="בחר שכבה">
+              ${selectOptions([['all', 'כל השכבות'], ...grades.map(g => [g, Engine.gradeLabel(g)])], state.repGrade)}
+            </select>
+          </div>
+          <div class="xl-cell xl-cell-label">מקצוע המבחן</div>
+          <div class="xl-cell">
+            <select id="repCategory" class="xl-select" aria-label="מקצוע המבחן (5 קטגוריות משרד החינוך)">
+              ${selectOptions(Engine.OFFICIAL_CATEGORIES.map(c => [c, c]), state.repCategory)}
+            </select>
+          </div>
+          <div class="xl-cell xl-cell-kpi">
+            סה״כ נבחנים זכאים: <span class="xl-kpi-num">${matrix.eligibleStudentsCount}</span>
+          </div>
+          <div class="xl-cell xl-cell-kpi">
+            סה״כ התאמות מוקצות: <span class="xl-kpi-num">${matrix.totalAllocationsCount}</span>
+          </div>
+          <div class="xl-cell" style="margin-inline-start:auto;gap:8px;border-left:0;">
+            <label class="xl-check">
+              <input type="checkbox" id="repHideEmpty"${state.repHideEmpty ? ' checked' : ''}>
+              <span>הסתר עמודות ריקות</span>
+            </label>
+            <button type="button" class="xl-btn" data-act="copyMatrix">העתק</button>
+            <button type="button" class="xl-btn xl-btn-primary" data-act="printView">🖨️ הדפסה לרוחב (PDF)</button>
+          </div>
         </div>
-        <div class="ac-profile-actions ac-no-print">
-          <button type="button" class="ac-btn ac-btn-sm" data-act="copyStudent" data-id="${esc(student.id)}">העתק</button>
-          <button type="button" class="ac-btn ac-btn-sm ac-btn-primary" data-act="printStudent" data-id="${esc(student.id)}">הדפס כרטיס</button>
+        <div class="xl-ribbon-row">
+          <div class="xl-cell xl-cell-label">בחר כיתה / קבוצה</div>
+          <div class="xl-cell">
+            <select id="repScope" class="xl-select xl-select-wide" aria-label="בחר כיתה או קבוצת לימוד">
+              ${scopeInfo.html}
+            </select>
+          </div>
+          <div class="xl-cell xl-cell-grow" style="border-left:0;justify-content:space-between;flex-wrap:wrap;">
+            <span class="xl-status-line"><strong>סטטוס סינון:</strong> ${esc(statusText)}</span>
+            <span class="xl-status-line tabular">עודכן לאחרונה: ${esc(updatedText)}</span>
+          </div>
         </div>
       </div>
-      ${accs.length ? `
-        <ul class="ac-acc-list">
-          ${accs.map(a => `
-            <li class="ac-acc-item">
-              <div class="ac-acc-title">${esc(a.type || a.category)}</div>
-              <div class="ac-acc-subjects">
-                ${(a.subjects || []).map(subj => `<span class="ac-subj-pill">${esc(subj)}</span>`).join('')}
-              </div>
-              ${a.source ? `<div class="ac-acc-source">מקור: ${esc(a.source)}</div>` : ''}
-            </li>
-          `).join('')}
-        </ul>
+
+      ${matrix.columns.length === 0 ? `
+        <div class="xl-notice">
+          <strong>אין התאמות להצגה בסינון הנוכחי</strong>
+          <span>נסו לבטל את "הסתר עמודות ריקות" או להרחיב את השכבה/הקבוצה.</span>
+        </div>
       ` : `
-        <div class="ac-calm-empty">
-          <strong>לא רשומות התאמות מאושרות לחניך/ה</strong>
-          <span>נכון לעדכון האחרון מגיליון ההתאמות.</span>
+        <div class="xl-table-wrap">
+          <table class="xl-table" aria-label="מטריצת התאמות שכבתי">
+            <thead>
+              <tr>
+                <th class="xl-col-num" scope="col">#</th>
+                ${matrix.columns.map(col => `
+                  <th scope="col" class="${col.isExtra ? 'xl-extra-th' : ''}">
+                    <div>${esc(col.title)}</div>
+                    <span class="xl-col-count">${col.cells.length}</span>
+                  </th>
+                `).join('')}
+              </tr>
+            </thead>
+            <tbody>
+              ${Array.from({ length: displayRows }, (_, rowIdx) => `
+                <tr>
+                  <td class="xl-col-num">${rowIdx + 1}</td>
+                  ${matrix.columns.map(col => {
+                    const cell = col.cells[rowIdx];
+                    if (!cell) return '<td></td>';
+                    const s = cell.student;
+                    const sources = [...new Set(cell.accommodations.map(a => a.source).filter(Boolean))].join(' · ');
+                    const types = [...new Set(cell.accommodations.map(a => a.type).filter(Boolean))].join(', ');
+                    const tip = [
+                      s.homeroomLabel ? `כיתה: ${s.homeroomLabel}` : '',
+                      col.isExtra && types ? `התאמה: ${types}` : '',
+                      sources ? `מקור: ${sources}` : ''
+                    ].filter(Boolean).join(' | ');
+                    return `<td title="${esc(tip)}">
+                      <button type="button" class="xl-student-btn" data-act="openStudent" data-id="${esc(s.id)}">${esc(s.name)}</button>${s.homeroomLabel ? `<span class="xl-student-cls">(${esc(s.homeroomLabel)})</span>` : ''}
+                    </td>`;
+                  }).join('')}
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
         </div>
       `}
-      ${student.noGroup ? `<p class="ac-note-hint">לתשומת לב: החניך/ה טרם שויכו לקבוצת לימוד פעילה במשו״ב.</p>` : ''}
-    </section>`;
+    `;
   }
 
+  // ==================== TAB 2 (Mobile Default): Student Search ====================
   function renderSearchTab(host) {
     const grades = availableGrades();
     const matches = state.searchQuery.trim()
       ? Engine.searchStudents(state.snapshot, state.searchQuery, state.searchGrade)
       : [];
 
-    // אם יש התאמה אחת בלבד — נבחר אותה אוטומטית כדי לעבור את "מבחן 2 השניות"
     let activeStudent = studentById(state.selectedStudentId);
     if (matches.length === 1) activeStudent = matches[0];
 
-    setPrintHeader(
-      activeStudent ? `כרטיס התאמות · ${activeStudent.name}` : 'התאמות לבחינות · תיכון אתגרי העתיד',
-      activeStudent
-        ? [activeStudent.grade ? `שכבה ${Engine.gradeLabel(activeStudent.grade)}` : '', activeStudent.homeroomLabel, `עודכן: ${formatDate(state.snapshot?.updatedAt)}`].filter(Boolean).join(' · ')
-        : `עודכן: ${formatDate(state.snapshot?.updatedAt)}`
-    );
-
-    const focused = host.contains(document.activeElement) && document.activeElement.id === 'acSearchInput'
+    const focused = host.contains(document.activeElement) && document.activeElement.id === 'xlSearchInput'
       ? [document.activeElement.selectionStart, document.activeElement.selectionEnd]
       : null;
 
+    const categoryFilter = state.searchCategory;
+    const configured = state.snapshot?.configuredClusters || {};
+    const filteredAccs = activeStudent
+      ? (activeStudent.accommodations || []).filter(a =>
+          categoryFilter === 'all' || Engine.matchesCategory(a, categoryFilter, configured))
+      : [];
+
     host.innerHTML = `
-      <div class="ac-search-sticky">
-        <div class="ac-search-bar">
-          <div class="ac-search-input-wrap">
-            <input id="acSearchInput" class="ac-search-input" type="search" value="${esc(state.searchQuery)}"
-              placeholder="הקלד שם פרטי, משפחה או ת.ז..." autocomplete="off" aria-label="חיפוש חניך לפי שם או ת.ז">
-            <button type="button" class="ac-search-clear" data-act="clearSearch" aria-label="ניקוי חיפוש"${state.searchQuery ? '' : ' hidden'}>×</button>
-          </div>
-          <select id="acSearchGrade" class="ac-select ac-search-grade" aria-label="סינון לפי שכבה">
+      <div class="xl-sheet-banner">
+        <span>${activeStudent ? `כרטיס התאמות חניך · ${esc(activeStudent.name)}` : 'איתור חניך · התאמות לבחינות'}</span>
+        <span class="xl-sheet-banner-sub">תיכון אתגרי העתיד</span>
+      </div>
+
+      ${activeStudent ? `
+        <div class="xl-print-meta">
+          <span><strong>חניך/ה:</strong> ${esc(activeStudent.name)} (${esc(activeStudent.homeroomLabel || '')})</span>
+          <span class="tabular"><strong>קטגוריה:</strong> ${esc(categoryFilter === 'all' ? 'כל הקטגוריות' : categoryFilter)} | <strong>עודכן:</strong> ${esc(formatDate(state.snapshot?.updatedAt))}</span>
+        </div>
+      ` : ''}
+
+      <div class="xl-search-box xl-no-print">
+        <div class="xl-search-input-wrap">
+          <input id="xlSearchInput" class="xl-search-input" type="search" value="${esc(state.searchQuery)}"
+            placeholder="הקלד שם פרטי, שם משפחה (בכל סדר) או ת.ז..." autocomplete="off" aria-label="חיפוש חניך לפי שם או ת.ז">
+          <button type="button" class="xl-search-clear" data-act="clearSearch" aria-label="ניקוי חיפוש"${state.searchQuery ? '' : ' hidden'}>×</button>
+        </div>
+        <div class="xl-cell">
+          <select id="xlSearchGrade" class="xl-select" aria-label="סינון לפי שכבה">
             ${selectOptions([['all', 'כל השכבות'], ...grades.map(g => [g, `שכבה ${Engine.gradeLabel(g)}`])], state.searchGrade)}
+          </select>
+        </div>
+        <div class="xl-cell" style="border-left:0;">
+          <select id="xlSearchCategory" class="xl-select" aria-label="סינון לפי קטגוריית מבחן">
+            ${selectOptions([['all', 'כל הקטגוריות'], ...Engine.OFFICIAL_CATEGORIES.map(c => [c, c])], state.searchCategory)}
           </select>
         </div>
       </div>
 
       ${!state.searchQuery.trim() && !activeStudent ? `
-        <div class="ac-state-card">
-          <strong>חיפוש מהיר לפני שיעור או מבחן</strong>
-          <span>התחילו להקליד שם פרטי, שם משפחה (בכל סדר) או מספר תעודת זהות.</span>
+        <div class="xl-notice">
+          <strong>חיפוש חניך מהיר</strong>
+          <span>התחילו להקליד שם פרטי, שם משפחה או מספר ת.ז לצפייה בכל ההתאמות המאושרות.</span>
         </div>
       ` : ''}
 
       ${state.searchQuery.trim() && matches.length === 0 ? `
-        <div class="ac-state-card">
+        <div class="xl-notice">
           <strong>לא נמצאו חניכים התואמים לחיפוש</strong>
-          <span>נסו לבדוק את האיות או לבחור "כל השכבות".</span>
+          <span>בדקו את האיות או העבירו את סינון השכבה ל"כל השכבות".</span>
         </div>
       ` : ''}
 
       ${matches.length > 1 ? `
-        <div class="ac-results-list" role="list" aria-label="תוצאות חיפוש">
-          ${matches.slice(0, 30).map(s => {
-            const count = s.accommodations?.length || 0;
-            const meta = [s.grade ? `שכבה ${Engine.gradeLabel(s.grade)}` : '', s.homeroomLabel].filter(Boolean).join(' · ');
-            return `<button type="button" class="ac-result-item${activeStudent && activeStudent.id === s.id ? ' is-selected' : ''}" data-act="pickStudent" data-id="${esc(s.id)}">
-              <span class="ac-result-main">
-                <span class="ac-result-name">${esc(s.name)}</span>
-                <span class="ac-result-meta">${esc(meta || 'חניך/ה')}</span>
-              </span>
-              <span class="ac-count-pill ${count ? 'has-accom' : 'no-accom'}">${count ? `${count} התאמות` : 'ללא התאמות'}</span>
-            </button>`;
-          }).join('')}
+        <div class="xl-data-table-wrap xl-no-print">
+          <table class="xl-data-table" aria-label="תוצאות חיפוש חניכים">
+            <thead>
+              <tr>
+                <th>שם חניך/ה</th>
+                <th style="width:120px;">שכבה / כיתה</th>
+                <th style="width:120px;">התאמות</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${matches.slice(0, 30).map(s => {
+                const count = s.accommodations?.length || 0;
+                return `<tr>
+                  <td><button type="button" class="xl-student-btn" data-act="pickStudent" data-id="${esc(s.id)}"><strong>${esc(s.name)}</strong></button></td>
+                  <td class="tabular">${esc([s.grade ? Engine.gradeLabel(s.grade) : '', s.homeroomLabel].filter(Boolean).join(' · '))}</td>
+                  <td class="tabular">${count ? `<strong>${count}</strong> התאמות` : 'ללא התאמות'}</td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
         </div>
       ` : ''}
 
-      ${activeStudent ? renderProfileCard(activeStudent) : ''}
+      ${activeStudent ? `
+        <div class="xl-ribbon xl-no-print" style="margin-top:10px;">
+          <div class="xl-ribbon-row">
+            <div class="xl-cell xl-cell-label">חניך/ה</div>
+            <div class="xl-cell"><strong>${esc(activeStudent.name)}</strong></div>
+            <div class="xl-cell xl-cell-label">כיתה</div>
+            <div class="xl-cell tabular">${esc(activeStudent.homeroomLabel || 'לא שויך')}</div>
+            <div class="xl-cell xl-cell-kpi">התאמות מוצגות: <span class="xl-kpi-num">${filteredAccs.length}</span></div>
+            <div class="xl-cell" style="margin-inline-start:auto;gap:6px;border-left:0;">
+              <button type="button" class="xl-btn" data-act="copyStudent" data-id="${esc(activeStudent.id)}">העתק</button>
+              <button type="button" class="xl-btn xl-btn-primary" data-act="printView">🖨️ הדפס כרטיס</button>
+            </div>
+          </div>
+        </div>
+
+        ${filteredAccs.length ? `
+          <div class="xl-data-table-wrap">
+            <table class="xl-data-table" aria-label="פירוט התאמות חניך">
+              <thead>
+                <tr>
+                  <th class="xl-col-num">#</th>
+                  <th>סוג ההתאמה</th>
+                  <th>מקצועות / אשכול</th>
+                  <th>מקור / אישור</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${filteredAccs.map((a, i) => `
+                  <tr>
+                    <td class="xl-col-num">${i + 1}</td>
+                    <td><strong>${esc(a.type || a.category)}</strong></td>
+                    <td>${(a.subjects || []).map(s => `<span class="xl-tag">${esc(s)}</span>`).join('')}</td>
+                    <td>${esc(a.source || '—')}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        ` : `
+          <div class="xl-calm-box">
+            ${activeStudent.accommodations?.length
+              ? `אין לחניך/ה התאמות ספציפיות לקטגוריה "${esc(categoryFilter)}" (יש ${activeStudent.accommodations.length} התאמות בקטגוריות אחרות — בחרו "כל הקטגוריות").`
+              : 'לא רשומות התאמות מאושרות לחניך/ה.'}
+          </div>
+        `}
+      ` : ''}
     `;
 
-    if (focused && $('acSearchInput')) {
-      const inp = $('acSearchInput');
+    if (focused && $('xlSearchInput')) {
+      const inp = $('xlSearchInput');
       inp.focus({ preventScroll: true });
       inp.setSelectionRange(focused[0], focused[1]);
     }
   }
 
+  // ==================== TAB 3: By Class / Study Group ====================
   function renderGroupTab(host) {
     const grades = availableGrades();
-    const subjects = availableSubjects(state.grpGrade);
-    const homerooms = availableHomerooms(state.grpGrade);
-    const groups = availableGroups({ grade: state.grpGrade, subject: state.grpSubject });
+    const scopeInfo = buildScopeSelectMarkup(state.grpGrade, state.grpCategory, state.grpScope);
+    state.grpScope = scopeInfo.effective;
+    const scopeArgs = scopeToFilterArgs(state.grpScope);
 
-    // Validate selections when parent filter changes
-    if (state.grpSubject !== 'all' && !subjects.includes(state.grpSubject)) {
-      state.grpSubject = 'all';
-    }
-    if (state.grpMode === 'study') {
-      if (state.grpId !== 'all' && !groups.some(g => g.id === state.grpId)) state.grpId = 'all';
-    } else {
-      if (state.grpHomeroom !== 'all' && !homerooms.some(([k]) => k === state.grpHomeroom)) state.grpHomeroom = 'all';
-    }
-
-    const filterArgs = {
+    const records = Engine.filterStudentsWithAccommodations(state.snapshot, {
       grade: state.grpGrade,
-      subject: state.grpMode === 'study' ? state.grpSubject : 'all',
-      groupId: state.grpMode === 'study' ? state.grpId : 'all',
-      homeroom: state.grpMode === 'homeroom' ? state.grpHomeroom : 'all',
-      groupMode: state.grpMode,
+      category: state.grpCategory,
+      homeroom: scopeArgs.homeroom,
+      groupId: scopeArgs.groupId,
       showAllAccommodations: state.grpShowAll
-    };
+    });
 
-    const grouped = Engine.groupByStudyGroup(state.snapshot, filterArgs);
-    const selectedLabel = state.grpMode === 'study'
-      ? (state.grpId !== 'all' ? (groups.find(g => g.id === state.grpId)?.label || 'קבוצת לימוד') : (state.grpSubject !== 'all' ? state.grpSubject : 'כל הקבוצות'))
-      : (state.grpHomeroom !== 'all' ? (homerooms.find(([k]) => k === state.grpHomeroom)?.[1] || state.grpHomeroom) : 'כל כיתות האם');
-
-    setPrintHeader(
-      `התאמות · ${selectedLabel}`,
-      `תיכון אתגרי העתיד · ${state.grpGrade === 'all' ? 'כל השכבות' : `שכבה ${Engine.gradeLabel(state.grpGrade)}`} · סה״כ ${grouped.totalStudents} חניכים · עודכן: ${formatDate(state.snapshot?.updatedAt)}`
-    );
+    const gradeText = state.grpGrade === 'all' ? 'כל השכבות' : Engine.gradeLabel(state.grpGrade);
+    const scopeText = scopeDisplayLabel(state.grpScope, state.grpGrade, scopeInfo.homerooms, scopeInfo.groups);
+    const statusText = `שכבה: ${gradeText} | מקצוע: ${state.grpCategory} | כיתה/קבוצה: ${scopeText}`;
 
     host.innerHTML = `
-      <div class="ac-card ac-no-print">
-        <div class="ac-filters-grid">
-          <label class="ac-field">
-            <span class="ac-field-label">שכבה</span>
-            <select id="grpGrade" class="ac-select">
-              ${selectOptions([['all', 'כל השכבות'], ...grades.map(g => [g, `שכבה ${Engine.gradeLabel(g)}`])], state.grpGrade)}
+      <div class="xl-sheet-banner">
+        <span>התאמות לפי כיתה / קבוצת לימוד</span>
+        <span class="xl-sheet-banner-sub">${esc(scopeText)}</span>
+      </div>
+
+      <div class="xl-print-meta">
+        <span><strong>סטטוס סינון:</strong> ${esc(statusText)}</span>
+        <span class="tabular"><strong>נבחנים זכאים:</strong> ${records.length} | <strong>עודכן:</strong> ${esc(formatDate(state.snapshot?.updatedAt))}</span>
+      </div>
+
+      <div class="xl-ribbon xl-no-print">
+        <div class="xl-ribbon-row">
+          <div class="xl-cell xl-cell-label">בחר שכבה</div>
+          <div class="xl-cell">
+            <select id="grpGrade" class="xl-select" aria-label="בחר שכבה">
+              ${selectOptions([['all', 'כל השכבות'], ...grades.map(g => [g, Engine.gradeLabel(g)])], state.grpGrade)}
             </select>
-          </label>
-          <div class="ac-field">
-            <span class="ac-field-label">סוג שיוך</span>
-            <div class="ac-seg" role="group" aria-label="סוג שיוך">
-              <button type="button" class="ac-seg-btn${state.grpMode === 'study' ? ' is-active' : ''}" data-act="grpMode" data-val="study">קבוצת לימוד</button>
-              <button type="button" class="ac-seg-btn${state.grpMode === 'homeroom' ? ' is-active' : ''}" data-act="grpMode" data-val="homeroom">כיתת אם</button>
-            </div>
           </div>
-          ${state.grpMode === 'study' ? `
-            <label class="ac-field">
-              <span class="ac-field-label">מקצוע</span>
-              <select id="grpSubject" class="ac-select">
-                ${selectOptions([['all', 'כל המקצועות'], ...subjects.map(s => [s, s])], state.grpSubject)}
-              </select>
-            </label>
-            <label class="ac-field">
-              <span class="ac-field-label">מורה / קבוצה</span>
-              <select id="grpId" class="ac-select">
-                ${selectOptions([['all', 'כל הקבוצות'], ...groups.map(g => [g.id, g.label])], state.grpId)}
-              </select>
-            </label>
-          ` : `
-            <label class="ac-field">
-              <span class="ac-field-label">כיתת אם</span>
-              <select id="grpHomeroom" class="ac-select">
-                ${selectOptions([['all', 'כל הכיתות'], ...homerooms], state.grpHomeroom)}
-              </select>
-            </label>
-          `}
+          <div class="xl-cell xl-cell-label">מקצוע המבחן</div>
+          <div class="xl-cell">
+            <select id="grpCategory" class="xl-select" aria-label="מקצוע המבחן (5 קטגוריות משרד החינוך)">
+              ${selectOptions(Engine.OFFICIAL_CATEGORIES.map(c => [c, c]), state.grpCategory)}
+            </select>
+          </div>
+          <div class="xl-cell xl-cell-label">בחר כיתה / קבוצה</div>
+          <div class="xl-cell">
+            <select id="grpScope" class="xl-select xl-select-wide" aria-label="בחר כיתה או קבוצת לימוד">
+              ${scopeInfo.html}
+            </select>
+          </div>
         </div>
-        <div class="ac-toolbar-row">
-          <label class="ac-check">
-            <input type="checkbox" id="grpShowAll"${state.grpShowAll ? ' checked' : ''}>
-            <span>הצג את כל ההתאמות של החניך</span>
-          </label>
-          <div class="ac-actions-group">
-            <button type="button" class="ac-btn ac-btn-sm" data-act="copyGroup">העתק רשימה</button>
-            <button type="button" class="ac-btn ac-btn-sm ac-btn-primary" data-act="printView">הדפסה</button>
+        <div class="xl-ribbon-row">
+          <div class="xl-cell xl-cell-kpi">
+            נבחנים עם התאמות: <span class="xl-kpi-num">${records.length}</span>
+          </div>
+          <div class="xl-cell">
+            <label class="xl-check">
+              <input type="checkbox" id="grpShowAll"${state.grpShowAll ? ' checked' : ''}>
+              <span>הצג את כל ההתאמות של החניך</span>
+            </label>
+          </div>
+          <div class="xl-cell" style="margin-inline-start:auto;gap:6px;border-left:0;">
+            <button type="button" class="xl-btn" data-act="copyGroup">העתק רשימה</button>
+            <button type="button" class="xl-btn xl-btn-primary" data-act="printView">🖨️ הדפסה</button>
           </div>
         </div>
       </div>
 
-      <div class="ac-summary-bar ac-no-print">
-        <span class="ac-summary-total">סה״כ חניכים עם התאמות: ${grouped.totalStudents}</span>
-      </div>
-
-      ${grouped.groups.length === 0 ? `
-        <div class="ac-state-card">
+      ${records.length === 0 ? `
+        <div class="xl-notice">
           <strong>אין חניכים עם התאמות בסינון שנבחר</strong>
-          <span>נסו לבחור מקצוע אחר או לסמן "הצג את כל ההתאמות של החניך".</span>
+          <span>נסו לבחור קבוצה אחרת או לסמן "הצג את כל ההתאמות של החניך".</span>
         </div>
-      ` : grouped.groups.map(renderGroupCard).join('')}
+      ` : `
+        <div class="xl-data-table-wrap">
+          <table class="xl-data-table" aria-label="רשימת חניכים עם התאמות">
+            <thead>
+              <tr>
+                <th class="xl-col-num">#</th>
+                <th style="width:24%;">שם חניך/ה</th>
+                <th style="width:12%;">כיתה</th>
+                <th>התאמות מאושרות</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${records.map(({ student, accommodations }, i) => `
+                <tr>
+                  <td class="xl-col-num">${i + 1}</td>
+                  <td><button type="button" class="xl-student-btn" data-act="openStudent" data-id="${esc(student.id)}"><strong>${esc(student.name)}</strong></button></td>
+                  <td class="tabular">${esc(student.homeroomLabel || '')}</td>
+                  <td>${accommodations.map(a => `<span class="xl-tag">${esc(a.type || a.category)}</span>`).join('')}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `}
     `;
   }
 
-  function renderReportTab(host) {
-    const grades = availableGrades();
-    const subjects = availableSubjects(state.repGrade);
-    const homerooms = availableHomerooms(state.repGrade);
-    const categories = allCategoriesInSnapshot();
-    const subjectOptions = [
-      ['all', 'כל המקצועות'],
-      ...Engine.CLUSTERS.map(c => [c, `אשכול: ${c}`]),
-      ...subjects.map(s => [s, s])
-    ];
-
-    const baseFilters = {
+  function buildMatrixPlainText() {
+    const scopeArgs = scopeToFilterArgs(state.repScope);
+    const matrix = Engine.buildExcelMatrix(state.snapshot, {
       grade: state.repGrade,
-      subject: state.repSubject,
-      homeroom: state.repHomeroom
-    };
-    // Category counts BEFORE category filter so quick-pills always show real counts
-    const preFilterByType = Engine.groupByType(state.snapshot, baseFilters);
-
-    const activeFilters = {
-      ...baseFilters,
-      categories: state.repCategories.length ? state.repCategories : null
-    };
-
-    const byType = Engine.groupByType(state.snapshot, activeFilters);
-    const byStudy = Engine.groupByStudyGroup(state.snapshot, activeFilters);
-    const totalStudents = state.repMode === 'type' ? byType.totalStudents : byStudy.totalStudents;
-
-    const subjectLabel = state.repSubject === 'all' ? 'כל המקצועות' : state.repSubject;
-    const gradeLabel = state.repGrade === 'all' ? 'כל השכבות' : `שכבה ${Engine.gradeLabel(state.repGrade)}`;
-    const modeLabel = state.repMode === 'type' ? 'פילוח לפי סוג התאמה' : 'פילוח לפי קבוצות לימוד';
-
-    setPrintHeader(
-      `דו״ח התאמות לבחינות · תיכון אתגרי העתיד`,
-      `${gradeLabel} · ${subjectLabel} · ${modeLabel} · סה״כ ${totalStudents} חניכים · עודכן: ${formatDate(state.snapshot?.updatedAt)}`
-    );
-
-    const catBtnLabel = state.repCategories.length === 0
-      ? 'כל סוגי ההתאמות'
-      : state.repCategories.length === 1
-        ? state.repCategories[0]
-        : `${state.repCategories.length} סוגים נבחרו`;
-
-    host.innerHTML = `
-      <div class="ac-card ac-no-print">
-        <div class="ac-filters-grid">
-          <label class="ac-field">
-            <span class="ac-field-label">שכבה</span>
-            <select id="repGrade" class="ac-select">
-              ${selectOptions([['all', 'כל השכבות'], ...grades.map(g => [g, `שכבה ${Engine.gradeLabel(g)}`])], state.repGrade)}
-            </select>
-          </label>
-          <label class="ac-field">
-            <span class="ac-field-label">מקצוע</span>
-            <select id="repSubject" class="ac-select">
-              ${selectOptions(subjectOptions, state.repSubject)}
-            </select>
-          </label>
-          <div class="ac-field">
-            <span class="ac-field-label">סוג התאמה</span>
-            <details class="ac-multi-cat" id="repCatDetails">
-              <summary>${esc(catBtnLabel)} <span aria-hidden="true">▾</span></summary>
-              <div class="ac-multi-pop">
-                <label>
-                  <input type="checkbox" data-act="repCatAll"${state.repCategories.length === 0 ? ' checked' : ''}>
-                  <strong>הכל</strong>
-                </label>
-                ${categories.map(cat => `
-                  <label>
-                    <input type="checkbox" data-act="repCatToggle" value="${esc(cat)}"${state.repCategories.includes(cat) ? ' checked' : ''}>
-                    <span>${esc(cat)}</span>
-                  </label>
-                `).join('')}
-              </div>
-            </details>
-          </div>
-          <label class="ac-field">
-            <span class="ac-field-label">כיתת אם (אופציונלי)</span>
-            <select id="repHomeroom" class="ac-select">
-              ${selectOptions([['all', 'כל הכיתות'], ...homerooms], state.repHomeroom)}
-            </select>
-          </label>
-        </div>
-        <div class="ac-toolbar-row">
-          <div class="ac-seg" style="max-width:340px;" role="group" aria-label="מצב תצוגת דו״ח">
-            <button type="button" class="ac-seg-btn${state.repMode === 'study' ? ' is-active' : ''}" data-act="repMode" data-val="study">לפי קבוצות לימוד</button>
-            <button type="button" class="ac-seg-btn${state.repMode === 'type' ? ' is-active' : ''}" data-act="repMode" data-val="type">לפי סוג התאמה</button>
-          </div>
-          <div class="ac-actions-group">
-            <button type="button" class="ac-btn ac-btn-sm" data-act="copyReport">העתק רשימה</button>
-            <button type="button" class="ac-btn ac-btn-sm ac-btn-primary" data-act="printView">הדפסה / שמירה ל-PDF</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="ac-summary-bar ac-no-print">
-        <span class="ac-summary-total">סה״כ חניכים עם התאמות בסינון: ${totalStudents}</span>
-        ${preFilterByType.groups.slice(0, 8).map(g => `
-          <button type="button" class="ac-filter-pill${state.repCategories.includes(g.category) ? ' is-active' : ''}"
-            data-act="quickCatPill" data-val="${esc(g.category)}">
-            ${esc(g.category)} (${g.students.length})
-          </button>
-        `).join('')}
-        ${state.repCategories.length ? `<button type="button" class="ac-filter-pill" data-act="clearRepCats">נקה סינון סוג</button>` : ''}
-      </div>
-
-      ${totalStudents === 0 ? `
-        <div class="ac-state-card">
-          <strong>אין התאמות להצגה בסינון הנוכחי</strong>
-          <span>נסו להרחיב את השכבה, המקצוע או סוגי ההתאמה.</span>
-        </div>
-      ` : state.repMode === 'type'
-        ? byType.groups.map(renderTypeCard).join('')
-        : byStudy.groups.map(renderGroupCard).join('')
-      }
-    `;
-  }
-
-  function renderGroupCard(grp) {
-    return `<article class="ac-group-card${grp.unmatched ? ' is-unmatched' : ''}">
-      <div class="ac-group-head">
-        <div>
-          <h3 class="ac-group-title">${esc(grp.label)}</h3>
-          ${grp.unmatched ? `<div class="ac-group-sub">חניכים אלה שמורים במערכת אך טרם שויכו לקבוצה מתאימה</div>` : ''}
-        </div>
-        <span class="ac-count-pill has-accom">${grp.students.length} חניכים</span>
-      </div>
-      <table class="ac-student-rows">
-        <thead>
-          <tr>
-            <th style="width:28%;">שם חניך/ה</th>
-            <th style="width:16%;">כיתה</th>
-            <th>התאמות מאושרות</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${grp.students.map(({ student, accommodations }) => `
-            <tr>
-              <td>
-                <button type="button" class="ac-name-btn" data-act="openStudent" data-id="${esc(student.id)}">${esc(student.name)}</button>
-              </td>
-              <td class="tabular">${esc(student.homeroomLabel || '')}</td>
-              <td>
-                <div class="ac-chip-row">
-                  ${accommodations.map(a => `<span class="ac-chip">${esc(a.type || a.category)}</span>`).join('')}
-                </div>
-              </td>
-            </tr>
-          `).join('')}
-        </tbody>
-      </table>
-    </article>`;
-  }
-
-  function renderTypeCard(grp) {
-    return `<article class="ac-group-card">
-      <div class="ac-group-head">
-        <h3 class="ac-group-title">${esc(grp.category)}</h3>
-        <span class="ac-count-pill has-accom">${grp.students.length} חניכים</span>
-      </div>
-      <table class="ac-student-rows">
-        <thead>
-          <tr>
-            <th style="width:30%;">שם חניך/ה</th>
-            <th style="width:16%;">כיתה</th>
-            <th>פירוט ומקצועות</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${grp.students.map(({ student, accommodations }) => `
-            <tr>
-              <td>
-                <button type="button" class="ac-name-btn" data-act="openStudent" data-id="${esc(student.id)}">${esc(student.name)}</button>
-              </td>
-              <td class="tabular">${esc(student.homeroomLabel || '')}</td>
-              <td>
-                ${accommodations.map(a => {
-                  const subjs = (a.subjects || []).join(', ');
-                  return `<div style="margin-bottom:3px;"><strong>${esc(a.type)}</strong>${subjs ? ` · <span style="color:#52635A;font-size:0.82rem;">${esc(subjs)}</span>` : ''}</div>`;
-                }).join('')}
-              </td>
-            </tr>
-          `).join('')}
-        </tbody>
-      </table>
-    </article>`;
-  }
-
-  function buildStudentPlainText(student) {
-    const header = `${student.name}${student.homeroomLabel ? ` (${student.homeroomLabel})` : ''}`;
-    if (!student.accommodations?.length) return `${header}\nלא רשומות התאמות מאושרות לחניך/ה.`;
-    const lines = student.accommodations.map(a =>
-      `- ${a.type || a.category}${a.subjects?.length ? ` (${a.subjects.join(', ')})` : ''}${a.source ? ` [${a.source}]` : ''}`
-    );
-    return `${header}\n${lines.join('\n')}`;
-  }
-
-  function buildGroupPlainText(grouped, title) {
-    const lines = [title, `עודכן: ${formatDate(state.snapshot?.updatedAt)}`, ''];
-    for (const grp of grouped.groups) {
-      lines.push(`■ ${grp.label || grp.category} (${grp.students.length})`);
-      for (const { student, accommodations } of grp.students) {
-        const list = accommodations.map(a => a.type || a.category).join(', ');
-        lines.push(`  • ${student.name}${student.homeroomLabel ? ` (${student.homeroomLabel})` : ''} — ${list}`);
+      category: state.repCategory,
+      homeroom: scopeArgs.homeroom,
+      groupId: scopeArgs.groupId,
+      hideEmpty: state.repHideEmpty
+    });
+    const lines = [
+      `דוח ריכוז התאמות שכבתי למבחן | ${state.repCategory} | ${state.repGrade === 'all' ? 'כל השכבות' : Engine.gradeLabel(state.repGrade)}`,
+      `סה״כ נבחנים זכאים: ${matrix.eligibleStudentsCount} | סה״כ התאמות מוקצות: ${matrix.totalAllocationsCount}`,
+      ''
+    ];
+    for (const col of matrix.columns) {
+      if (!col.cells.length) continue;
+      lines.push(`■ ${col.title} (${col.cells.length})`);
+      for (const cell of col.cells) {
+        lines.push(`  • ${cell.student.name}${cell.student.homeroomLabel ? ` (${cell.student.homeroomLabel})` : ''}`);
       }
       lines.push('');
     }
     return lines.join('\n').trim();
   }
 
+  function buildStudentPlainText(student) {
+    const header = `${student.name}${student.homeroomLabel ? ` (${student.homeroomLabel})` : ''}`;
+    if (!student.accommodations?.length) return `${header}\nלא רשומות התאמות מאושרות לחניך/ה.`;
+    return `${header}\n${student.accommodations.map(a =>
+      `- ${a.type || a.category}${a.subjects?.length ? ` (${a.subjects.join(', ')})` : ''}${a.source ? ` [${a.source}]` : ''}`
+    ).join('\n')}`;
+  }
+
+  function buildGroupPlainText() {
+    const scopeArgs = scopeToFilterArgs(state.grpScope);
+    const records = Engine.filterStudentsWithAccommodations(state.snapshot, {
+      grade: state.grpGrade,
+      category: state.grpCategory,
+      homeroom: scopeArgs.homeroom,
+      groupId: scopeArgs.groupId,
+      showAllAccommodations: state.grpShowAll
+    });
+    const lines = [`התאמות (${state.grpCategory}) — סה״כ ${records.length} חניכים`, ''];
+    for (const { student, accommodations } of records) {
+      lines.push(`• ${student.name}${student.homeroomLabel ? ` (${student.homeroomLabel})` : ''} — ${accommodations.map(a => a.type || a.category).join(', ')}`);
+    }
+    return lines.join('\n').trim();
+  }
+
   function render() {
     updateHeaderBadge();
-    document.querySelectorAll('.ac-tab').forEach(btn => {
+    document.querySelectorAll('.xl-tab').forEach(btn => {
       btn.setAttribute('aria-selected', String(btn.dataset.tab === state.tab));
     });
-    const host = $('acMain');
+    const host = $('xlMain');
     if (!host) return;
 
     if (state.loading) {
-      host.innerHTML = `<div class="ac-state-card"><strong>טוען נתוני התאמות...</strong><span>רגע אחד, אנחנו מכינים את הרשימות.</span></div>`;
+      host.innerHTML = `<div class="xl-notice"><strong>טוען נתוני התאמות...</strong><span>רגע אחד, הגיליון נטען.</span></div>`;
       return;
     }
     if (state.error) {
-      host.innerHTML = `<div class="ac-state-card"><strong>לא ניתן לטעון כרגע את הנתונים</strong><span>${esc(state.error)}</span></div>`;
+      host.innerHTML = `<div class="xl-notice"><strong>לא ניתן לטעון כרגע את הנתונים</strong><span>${esc(state.error)}</span></div>`;
       return;
     }
     if (!state.snapshot || !Array.isArray(state.snapshot.students) || state.snapshot.students.length === 0) {
-      host.innerHTML = `<div class="ac-state-card"><strong>תמצית ההתאמות טרם פורסמה מהדשבורד</strong><span>יש לפתוח את הדשבורד הראשי ולרענן את נתוני המשו״ב או ההתאמות.</span></div>`;
+      host.innerHTML = `<div class="xl-notice"><strong>תמצית ההתאמות טרם פורסמה מהדשבורד</strong><span>יש לפתוח את הדשבורד הראשי ולרענן את נתוני המשו״ב או ההתאמות.</span></div>`;
       return;
     }
 
-    if (state.tab === 'search') renderSearchTab(host);
-    else if (state.tab === 'group') renderGroupTab(host);
-    else renderReportTab(host);
+    if (state.tab === 'report') renderReportTab(host);
+    else if (state.tab === 'search') renderSearchTab(host);
+    else renderGroupTab(host);
   }
 
   function bindEvents() {
     document.addEventListener('click', e => {
-      const tabBtn = e.target.closest('.ac-tab');
+      const tabBtn = e.target.closest('.xl-tab');
       if (tabBtn) {
         state.tab = tabBtn.dataset.tab;
         render();
@@ -682,104 +664,56 @@
       }
 
       const actEl = e.target.closest('[data-act]');
-      if (!actEl) {
-        const details = $('repCatDetails');
-        if (details && details.open && !details.contains(e.target)) details.open = false;
-        return;
-      }
+      if (!actEl) return;
       const act = actEl.dataset.act;
 
       if (act === 'clearSearch') {
         state.searchQuery = '';
         state.selectedStudentId = '';
         render();
-        $('acSearchInput')?.focus();
+        $('xlSearchInput')?.focus();
       } else if (act === 'pickStudent') {
         state.selectedStudentId = actEl.dataset.id;
         render();
       } else if (act === 'openStudent') {
         state.selectedStudentId = actEl.dataset.id;
         state.searchQuery = studentById(actEl.dataset.id)?.name || '';
+        state.searchCategory = 'all';
         state.tab = 'search';
         render();
         window.scrollTo({ top: 0, behavior: 'auto' });
+      } else if (act === 'copyMatrix') {
+        copyText(buildMatrixPlainText());
       } else if (act === 'copyStudent') {
         const s = studentById(actEl.dataset.id);
         if (s) copyText(buildStudentPlainText(s));
-      } else if (act === 'printStudent' || act === 'printView') {
-        window.print();
-      } else if (act === 'grpMode') {
-        state.grpMode = actEl.dataset.val;
-        render();
-      } else if (act === 'repMode') {
-        state.repMode = actEl.dataset.val;
-        render();
-      } else if (act === 'quickCatPill') {
-        const val = actEl.dataset.val;
-        if (state.repCategories.includes(val)) {
-          state.repCategories = state.repCategories.filter(c => c !== val);
-        } else {
-          state.repCategories = [...state.repCategories, val];
-        }
-        render();
-      } else if (act === 'clearRepCats') {
-        state.repCategories = [];
-        render();
       } else if (act === 'copyGroup') {
-        const grouped = Engine.groupByStudyGroup(state.snapshot, {
-          grade: state.grpGrade,
-          subject: state.grpMode === 'study' ? state.grpSubject : 'all',
-          groupId: state.grpMode === 'study' ? state.grpId : 'all',
-          homeroom: state.grpMode === 'homeroom' ? state.grpHomeroom : 'all',
-          groupMode: state.grpMode,
-          showAllAccommodations: state.grpShowAll
-        });
-        copyText(buildGroupPlainText(grouped, 'התאמות לפי קבוצה / כיתה'));
-      } else if (act === 'copyReport') {
-        const filters = {
-          grade: state.repGrade,
-          subject: state.repSubject,
-          homeroom: state.repHomeroom,
-          categories: state.repCategories.length ? state.repCategories : null
-        };
-        const grouped = state.repMode === 'type'
-          ? Engine.groupByType(state.snapshot, filters)
-          : Engine.groupByStudyGroup(state.snapshot, filters);
-        copyText(buildGroupPlainText(grouped, 'דו״ח התאמות לבחינות'));
+        copyText(buildGroupPlainText());
+      } else if (act === 'printView') {
+        window.print();
       }
     });
 
     document.addEventListener('input', e => {
-      if (e.target.id === 'acSearchInput') {
+      if (e.target.id === 'xlSearchInput') {
         state.searchQuery = e.target.value;
         state.selectedStudentId = '';
-        renderSearchTab($('acMain'));
+        renderSearchTab($('xlMain'));
       }
     });
 
     document.addEventListener('change', e => {
       const id = e.target.id;
-      if (id === 'acSearchGrade') { state.searchGrade = e.target.value; render(); }
-      else if (id === 'grpGrade') { state.grpGrade = e.target.value; state.grpId = 'all'; state.grpHomeroom = 'all'; render(); }
-      else if (id === 'grpSubject') { state.grpSubject = e.target.value; state.grpId = 'all'; render(); }
-      else if (id === 'grpId') { state.grpId = e.target.value; render(); }
-      else if (id === 'grpHomeroom') { state.grpHomeroom = e.target.value; render(); }
+      if (id === 'repGrade') { state.repGrade = e.target.value; state.repScope = 'all'; render(); }
+      else if (id === 'repCategory') { state.repCategory = e.target.value; state.repScope = 'all'; render(); }
+      else if (id === 'repScope') { state.repScope = e.target.value; render(); }
+      else if (id === 'repHideEmpty') { state.repHideEmpty = e.target.checked; render(); }
+      else if (id === 'xlSearchGrade') { state.searchGrade = e.target.value; render(); }
+      else if (id === 'xlSearchCategory') { state.searchCategory = e.target.value; render(); }
+      else if (id === 'grpGrade') { state.grpGrade = e.target.value; state.grpScope = 'all'; render(); }
+      else if (id === 'grpCategory') { state.grpCategory = e.target.value; state.grpScope = 'all'; render(); }
+      else if (id === 'grpScope') { state.grpScope = e.target.value; render(); }
       else if (id === 'grpShowAll') { state.grpShowAll = e.target.checked; render(); }
-      else if (id === 'repGrade') { state.repGrade = e.target.value; state.repHomeroom = 'all'; render(); }
-      else if (id === 'repSubject') { state.repSubject = e.target.value; render(); }
-      else if (id === 'repHomeroom') { state.repHomeroom = e.target.value; render(); }
-      else if (e.target.dataset.act === 'repCatAll') {
-        state.repCategories = [];
-        render();
-      } else if (e.target.dataset.act === 'repCatToggle') {
-        const val = e.target.value;
-        if (e.target.checked) {
-          if (!state.repCategories.includes(val)) state.repCategories = [...state.repCategories, val];
-        } else {
-          state.repCategories = state.repCategories.filter(c => c !== val);
-        }
-        render();
-      }
     });
   }
 
@@ -794,10 +728,7 @@
       const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(window.FIREBASE_CONFIG);
       const auth = firebase.auth(app);
       const db = firebase.firestore(app);
-
-      if (!auth.currentUser) {
-        await auth.signInAnonymously();
-      }
+      if (!auth.currentUser) await auth.signInAnonymously();
 
       db.collection(SNAPSHOT_COLLECTION).doc(SNAPSHOT_DOC).onSnapshot(doc => {
         state.loading = false;
