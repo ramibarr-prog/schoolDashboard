@@ -35,6 +35,7 @@ const MAIL_URL_MAX = 1900;
 const App = {
   state: {
     tab: 'overview',
+    lastNonDeskTab: 'overview',
     filters: { grade: 'all', cls: 'all', track: 'all', q: '' },
     sim: { ignoreInternals: false, useCurrent: true, fullMode: false },
     bagrut: { chip: 'all', sort: 'tier', dir: -1, drill: 'all', mxSort: 'class', mxDir: 1, targetSort: 'subject', targetDir: 1, onlyPending: false, readinessClass: '', readinessFilter: 'all', sim100: false, workSort: { key: null, dir: 'asc' } },
@@ -504,7 +505,12 @@ const App = {
     /* יציאה מהכרטיס בדרך אחרת מהחזרה (למשל מהתפריט הצדדי) מבטלת את הקשר המקור */
     if (name !== 'profile' && this.state.navOrigin) { this.state.navOrigin = null; this._histPushed = false; this.dirty.add('profile'); }
     const changed = this.state.tab !== name;
+    if (name === 'groupDesk' && this.state.tab && this.state.tab !== 'groupDesk') {
+      this.state.lastNonDeskTab = this.state.tab;
+    }
     this.state.tab = name;
+    document.body.classList.remove('group-desk-studio-exiting');
+    document.body.classList.toggle('group-desk-studio', name === 'groupDesk');
     const controls = $('localControls'), panel = $(`panel-${name}`);
     if (controls && panel) {
       const backBar = name === 'profile' ? $('profNav') : name === 'sadin' && this.state.sadin.mode === 'full' ? $('sadin-mode') : null;
@@ -2340,6 +2346,7 @@ const App = {
     gdPickStudent(el) { return GroupDeskView.gdPickStudent.call(this, el); },
     gdToggleTraffic() { return GroupDeskView.gdToggleTraffic.call(this); },
     gdToggleTrafficFilter(el) { return GroupDeskView.gdToggleTrafficFilter.call(this, el); },
+    gdExitStudio() { return GroupDeskView.gdExitStudio.call(this); },
     gdSelectBrush(el) { return GroupDeskView.gdSelectBrush.call(this, el); },
     gdToggleLegend() { return GroupDeskView.gdToggleLegend.call(this); },
     gdSaveLegend() { return GroupDeskView.gdSaveLegend.call(this); },

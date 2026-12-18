@@ -96,6 +96,22 @@
     SAVED_BOARDS_KEY,
     RESET_CONFIRM_MSG,
 
+    enterStudio(appState, fromTab) {
+      if (!appState || typeof appState !== 'object') return 'overview';
+      const prev = fromTab || appState.tab;
+      if (prev && prev !== 'groupDesk') appState.lastNonDeskTab = prev;
+      appState.tab = 'groupDesk';
+      return appState.lastNonDeskTab || 'overview';
+    },
+
+    exitStudioTarget(appState) {
+      if (!appState || typeof appState !== 'object') return 'overview';
+      const target = appState.lastNonDeskTab && appState.lastNonDeskTab !== 'groupDesk'
+        ? appState.lastNonDeskTab
+        : 'overview';
+      return target;
+    },
+
     toggleTraffic(st) {
       ensureSandboxFields(st);
       st.showTraffic = !st.showTraffic;
@@ -997,6 +1013,26 @@
       GroupDeskView.renderGroupDeskPanel.call(this);
     },
 
+    gdExitStudio() {
+      const target = Sandbox.exitStudioTarget(this.state);
+      const reduceMotion = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (typeof document !== 'undefined' && document.body && !reduceMotion) {
+        document.body.classList.add('group-desk-studio-exiting');
+        document.body.classList.remove('group-desk-studio');
+        if (this._gdExitTimer) clearTimeout(this._gdExitTimer);
+        this._gdExitTimer = setTimeout(() => {
+          this._gdExitTimer = null;
+          document.body.classList.remove('group-desk-studio-exiting');
+          this.showTab(target);
+        }, 280);
+      } else {
+        if (typeof document !== 'undefined' && document.body) {
+          document.body.classList.remove('group-desk-studio', 'group-desk-studio-exiting');
+        }
+        this.showTab(target);
+      }
+    },
+
     gdSelectBrush(el) {
       const st = ensureLoaded(this);
       const key = el.dataset.brush || '';
@@ -1484,7 +1520,7 @@
             </div>`
           : '';
 
-      const savedOptionsHtml = `<option value="">שמורים (${savedBoards.length})</option>` +
+      const savedOptionsHtml = `<option value="">שולחנות שמורים (${savedBoards.length})</option>` +
         savedBoards.map(b => `<option value="${E(b.id)}" ${b.id === st.activeBoardId ? 'selected' : ''}>${E(b.name)}</option>`).join('');
 
       const maxRight = Math.max(0, ...st.items.map(it => it.x + it.w + PAD));
@@ -1501,6 +1537,11 @@
         <div class="gd-topbar-shell">
         <header class="gd-topbar gd-topbar-single" aria-label="סרגל שולחן קבוצות">
           <div class="gd-topbar-filters">
+            <button type="button" class="gd-back-btn" data-act="gdExitStudio" title="חזרה לדשבורד (שומר את מצב השולחן בזיכרון)">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+              חזרה לדשבורד
+            </button>
+            <span class="gd-top-sep" aria-hidden="true"></span>
             <select class="inp gd-sel-compact" data-chg="gdGrade" aria-label="שכבה" title="סינון לפי שכבה">${opt('all', 'כל השכבות', grade)}${grades.map(g => opt(g, Util.gl(g), grade)).join('')}</select>
             <select class="inp gd-sel-compact" data-chg="gdSubject" aria-label="מקצוע" title="סינון לפי מקצוע">${opt('all', 'כל המקצועות', st.subject)}${subjects.map(s => opt(s, s, st.subject)).join('')}</select>
             <select class="inp gd-sel-compact" data-chg="gdTeacher" aria-label="מורה" title="סינון לפי מורה">${opt('all', 'כל המורים', st.teacher)}${teachers.map(t => opt(t, t, st.teacher)).join('')}</select>
@@ -1516,11 +1557,11 @@
           </div>
 
           <div class="gd-topbar-actions">
-            <button type="button" class="gd-pill-btn is-accent" data-act="gdOpenTempGroupForm" title="פתיחת קבוצה זמנית חדשה על השולחן">+ קבוצה</button>
-            <button type="button" class="gd-pill-btn" data-act="gdOpenSaveBoardForm" ${st.items.length || tempList.length ? '' : 'disabled'} title="שמירת תמונת מצב של השולחן">שמור</button>
+            <button type="button" class="gd-pill-btn is-accent" data-act="gdOpenTempGroupForm" title="פתיחת קבוצה זמנית חדשה על השולחן">+ קבוצה זמנית</button>
+            <button type="button" class="gd-pill-btn" data-act="gdOpenSaveBoardForm" ${st.items.length || tempList.length ? '' : 'disabled'} title="שמירת תמונת מצב של השולחן">שמור שולחן</button>
             <select class="inp gd-saved-sel" data-chg="gdLoadSavedBoard" aria-label="שולחנות שמורים" title="טעינת שולחן שמור">${savedOptionsHtml}</select>
             ${activeBoard ? `<button type="button" class="gd-icon-danger-btn" data-act="gdDeleteSavedBoard" title="מחק את השולחן השמור הנבחר" aria-label="מחק שולחן שמור">🗑</button>` : ''}
-            <button type="button" class="gd-pill-btn" data-act="gdCopyLists" ${st.items.length ? '' : 'disabled'} title="העתקת רשימות החניכים לפי קבוצות השולחן ללוח">העתק</button>
+            <button type="button" class="gd-pill-btn" data-act="gdCopyLists" ${st.items.length ? '' : 'disabled'} title="העתקת רשימות החניכים לפי קבוצות השולחן ללוח">העתק רשימות</button>
           </div>
         </header>
         </div>
@@ -1568,12 +1609,13 @@
                       <span class="gd-traffic-mini" aria-hidden="true"><i class="gd-tdot gd-tdot-red"></i><i class="gd-tdot gd-tdot-orange"></i><i class="gd-tdot gd-tdot-green"></i></span>
                       הצג רמזור
                     </button>`}
-                <button type="button" class="gd-dock-btn" data-act="gdTidy" ${st.items.length ? '' : 'disabled'} title="סידור הקבוצות הפתוחות ברשת אחידה">סדר יפה</button>
-                <button type="button" class="gd-dock-btn" data-act="gdClear" ${st.items.length ? '' : 'disabled'} title="החזרת כל הקבוצות לסל (שומר גרירות, צבעים וקבוצות זמניות)">החזר קבוצות לסל</button>
+                <button type="button" class="gd-dock-btn" data-act="gdTidy" ${st.items.length ? '' : 'disabled'} title="סידור הקבוצות הפתוחות ברשת אחידה">✨ סדר יפה</button>
+                <button type="button" class="gd-dock-btn" data-act="gdClear" ${st.items.length ? '' : 'disabled'} title="החזרת כל הקבוצות לסל (שומר גרירות, צבעים וקבוצות זמניות)">↩ החזר קבוצות לסל</button>
                 <span class="gd-dock-sep" aria-hidden="true"></span>
                 <button type="button" class="gd-dock-btn is-warn" data-act="gdResetSandbox" ${hasSandboxChanges ? '' : 'disabled'} title="איפוס מלא למצב המצבת המקורי (דורש אישור)">⚠ איפוס שולחן</button>
               </div>
             </div>
+            <div class="gd-studio-watermark" aria-hidden="true">שולחן תכנון זמני · לא משנה נתונים במשו״ב</div>
           </section>
         </div>`;
 

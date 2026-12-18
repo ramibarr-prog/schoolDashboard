@@ -420,4 +420,41 @@ function loadGroupDeskSandbox() {
   assert.strictEqual(env.getTrackingWriteAttempts(), 0);
 }
 
-console.log('PASS: groupDesk Sandbox invariants, tray preservation, reset confirmation, traffic-light filter, zero Store/Tracking mutation, live counters, save/load round-trip');
+// 5. Full-screen Studio mode entry/exit state preservation
+{
+  const env = loadGroupDeskSandbox();
+  const { Sandbox, realGroupsById } = env;
+
+  const appState = {
+    tab: 'groups',
+    lastNonDeskTab: 'overview',
+    groupDesk: Sandbox.createState()
+  };
+
+  // Entering studio from 'groups' remembers lastNonDeskTab = 'groups'
+  Sandbox.enterStudio(appState);
+  assert.strictEqual(appState.tab, 'groupDesk');
+  assert.strictEqual(appState.lastNonDeskTab, 'groups');
+
+  // Make sandbox edits inside studio
+  const temp = Sandbox.createTempGroup(appState.groupDesk, 'קבוצת סטודיו', { x: 40, y: 40 });
+  Sandbox.moveStudent(appState.groupDesk, '1001', 'ENG-1', temp.id, 'דנה [ENG-1]', realGroupsById);
+  Sandbox.paintStudent(appState.groupDesk, '1001', 'b2');
+
+  // Re-entering studio while already in groupDesk does not overwrite lastNonDeskTab with 'groupDesk'
+  Sandbox.enterStudio(appState);
+  assert.strictEqual(appState.lastNonDeskTab, 'groups');
+
+  // Exit studio returns to saved lastNonDeskTab and preserves full desk state in memory
+  const exitTarget = Sandbox.exitStudioTarget(appState);
+  assert.strictEqual(exitTarget, 'groups');
+  assert.ok(appState.groupDesk.tempGroups[temp.id], 'Temp group preserved after exiting studio');
+  assert.strictEqual(Object.keys(appState.groupDesk.moves).length, 1, 'Student moves preserved after exiting studio');
+  assert.strictEqual(appState.groupDesk.brushMarks['1001'], 'b2', 'Brush marks preserved after exiting studio');
+
+  // Fallback to 'overview' if lastNonDeskTab is missing or invalid
+  assert.strictEqual(Sandbox.exitStudioTarget({ tab: 'groupDesk', lastNonDeskTab: 'groupDesk' }), 'overview');
+  assert.strictEqual(Sandbox.exitStudioTarget({ tab: 'groupDesk' }), 'overview');
+}
+
+console.log('PASS: groupDesk Sandbox invariants, studio full-screen state, tray preservation, reset confirmation, traffic-light filter, zero Store/Tracking mutation');

@@ -2114,54 +2114,149 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 /* =====================================================================
    שולחן קבוצות – מסך עצמאי בסגנון Borderless Soft UI
    ===================================================================== */
-#mainContent:has(> #panel-groupDesk:not([hidden])) { padding-top: 0; }
-.gd-root { display: flex; flex-direction: column; gap: .55rem; min-height: calc(100vh - 9.5rem); }
+/* =====================================================================
+   מצב סטודיו מלא (Classic Cutting Mat) עבור שולחן קבוצות + מעבר 580ms
+   ===================================================================== */
+#sidebar {
+  transition: transform 580ms cubic-bezier(0.22, 1, 0.36, 1), opacity 420ms ease;
+}
+#brandBanner {
+  transition: transform 580ms cubic-bezier(0.22, 1, 0.36, 1), max-height 580ms cubic-bezier(0.22, 1, 0.36, 1), opacity 380ms ease;
+}
+#appShell {
+  transition: margin-right 580ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+body.group-desk-studio #sidebar {
+  transform: translateX(100%) !important;
+  opacity: 0;
+  pointer-events: none;
+}
+body.group-desk-studio #brandBanner {
+  transform: translateY(-100%);
+  max-height: 0 !important;
+  opacity: 0;
+  margin-bottom: 0;
+  border-bottom-width: 0;
+  pointer-events: none;
+}
+body.group-desk-studio #appShell > .lg\:hidden.sticky {
+  max-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+body.group-desk-studio #appShell {
+  margin-right: 0 !important;
+}
+body.group-desk-studio #mainContent {
+  padding: 0 !important;
+  max-width: none !important;
+  width: 100vw;
+  min-height: 100vh;
+}
+body.group-desk-studio #leafCorner {
+  opacity: 0;
+  pointer-events: none;
+}
+@keyframes gd-studio-enter {
+  from { opacity: 0; transform: scale(0.985); }
+  to { opacity: 1; transform: scale(1); }
+}
+body.group-desk-studio #panel-groupDesk {
+  min-height: 100vh;
+  width: 100%;
+  animation: gd-studio-enter 580ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+body.group-desk-studio-exiting #panel-groupDesk {
+  opacity: 0;
+  transform: scale(0.985);
+  transition: opacity 260ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  #sidebar, #brandBanner, #appShell, body.group-desk-studio #panel-groupDesk, body.group-desk-studio-exiting #panel-groupDesk {
+    animation: none !important;
+    transition: none !important;
+  }
+}
 
-/* מעטפת אטומה לסרגל הדביק – מונעת הצצת כרטיסיות/סל מעל הסרגל בזמן גלילה */
+/* =====================================================================
+   שולחן קבוצות – משטח שרטוט אדריכלי קלאסי (Classic Cutting Mat)
+   ===================================================================== */
+.gd-root {
+  display: flex; flex-direction: column; gap: .55rem; min-height: 100vh;
+  padding-bottom: 1rem;
+  background-color: #184837;
+  background-image:
+    linear-gradient(160deg, rgba(24, 72, 55, .18) 0%, rgba(29, 84, 65, .24) 100%),
+    url('../cutBoardBackground.jpeg'),
+    linear-gradient(to right, rgba(255, 255, 255, .18) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, .18) 1px, transparent 1px),
+    linear-gradient(to right, rgba(255, 255, 255, .08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, .08) 1px, transparent 1px);
+  background-size: cover, cover, 120px 120px, 120px 120px, 24px 24px, 24px 24px;
+  background-position: center, center, 0 0, 0 0, 0 0, 0 0;
+  background-attachment: fixed;
+}
+
+/* מעטפת אטומה לסרגל הדביק בצבע המשטח – מונעת הצצת כרטיסיות/סל מעל הסרגל */
 .gd-topbar-shell {
   position: sticky; top: 0; z-index: 45;
-  margin: 0 -1rem; padding: .45rem 1rem .32rem;
-  background: var(--canvas-bg, #F5F1E6);
+  padding: .5rem .85rem .42rem;
+  background: #184837;
+  border-bottom: 1px solid rgba(255, 255, 255, .12);
+  box-shadow: 0 6px 18px rgba(8, 30, 22, .24);
 }
 
-/* סרגל עליון מאוחד בשורה אחת קומפקטית (~42px) */
+/* סרגל עליון מאוחד בשורה אחת קומפקטית על משטח השרטוט */
 .gd-topbar {
-  display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: .25rem;
-  min-height: 42px; padding: .26rem .42rem; overflow: visible;
-  border-radius: 16px;
-  background: #FFFDF8;
-  box-shadow: 0 8px 20px -12px rgba(34, 58, 42, .22), 0 1px 0 rgba(53, 87, 71, .06);
+  display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: .38rem;
+  min-height: 44px; padding: .3rem .58rem; overflow: visible;
+  border-radius: 14px;
+  background: #FAF8F4;
+  box-shadow: 0 8px 22px rgba(8, 30, 22, .32), 0 0 0 1px rgba(255, 255, 255, .6);
 }
-.gd-topbar-filters { display: flex; flex-wrap: nowrap; align-items: center; gap: .2rem; min-width: 0; flex: 0 1 auto; }
+.gd-topbar-filters { display: flex; flex-wrap: nowrap; align-items: center; gap: .28rem; min-width: 0; flex: 0 1 auto; }
+.gd-back-btn {
+  display: inline-flex; align-items: center; gap: .32rem;
+  padding: .28rem .68rem; border: none; border-radius: 10px;
+  background: #E8F0EB; color: #184837; font-size: .78rem; font-weight: 700;
+  white-space: nowrap; cursor: pointer; flex-shrink: 0;
+  transition: background .15s ease, transform .14s ease;
+}
+.gd-back-btn:hover { background: #D7E7DD; transform: translateX(1px); }
+.gd-back-btn:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
+.gd-top-sep { width: 1px; height: 20px; background: rgba(53, 87, 71, .18); margin-inline: .1rem; flex-shrink: 0; }
 .gd-sel-compact {
-  border: none; border-radius: 999px; background: #FAF7EF; color: var(--forest);
-  box-shadow: 0 2px 6px rgba(34, 58, 42, .05);
-  padding: .22rem .42rem; font-size: .73rem; font-weight: 600; max-width: 6.4rem; min-width: 0; flex: 0 1 auto;
+  border: none; border-radius: 999px; background: #EFECE3; color: var(--forest);
+  box-shadow: 0 1px 4px rgba(34, 58, 42, .06);
+  padding: .25rem .52rem; font-size: .76rem; font-weight: 600; max-width: 7.4rem; min-width: 0; flex: 0 1 auto;
   cursor: pointer;
 }
-.gd-sel-compact:first-child { max-width: 5.5rem; }
+.gd-sel-compact:first-of-type { max-width: 5.8rem; }
 .gd-sel-compact:focus-visible, .gd-saved-sel:focus-visible, .gd-pill-btn:focus-visible,
 .gd-deploy-btn:focus-visible, .gd-tray-item:focus-visible, .gd-dock-btn:focus-visible,
 .gd-brush-circle:focus-visible, .gd-brush-icon-btn:focus-visible, .gd-tray-collapse-btn:focus-visible {
   outline: 2px solid var(--sage); outline-offset: 2px;
 }
 
-.gd-topbar-actions { display: flex; flex-wrap: nowrap; align-items: center; gap: .2rem; flex-shrink: 0; }
+.gd-topbar-actions { display: flex; flex-wrap: nowrap; align-items: center; gap: .28rem; flex-shrink: 0; }
 .gd-pill-btn {
-  padding: .22rem .48rem; border: none; border-radius: 999px;
-  background: #FAF7EF; color: var(--forest); font-size: .73rem; font-weight: 700;
-  box-shadow: 0 2px 6px rgba(34, 58, 42, .05); white-space: nowrap; cursor: pointer;
+  padding: .26rem .6rem; border: none; border-radius: 999px;
+  background: #EFECE3; color: var(--forest); font-size: .75rem; font-weight: 700;
+  box-shadow: 0 1px 4px rgba(34, 58, 42, .06); white-space: nowrap; cursor: pointer;
   transition: background .15s ease, transform .14s ease, box-shadow .15s ease;
 }
-.gd-pill-btn:hover:not(:disabled) { background: #ECF3ED; transform: translateY(-1px); }
+.gd-pill-btn:hover:not(:disabled) { background: #E4ECE6; transform: translateY(-1px); }
 .gd-pill-btn:disabled { opacity: .4; cursor: not-allowed; }
-.gd-pill-btn.is-accent { background: #E3F0E6; color: #244736; }
-.gd-pill-btn.is-accent:hover:not(:disabled) { background: #D3E7D8; }
+.gd-pill-btn.is-accent { background: #DCECE1; color: #184837; }
+.gd-pill-btn.is-accent:hover:not(:disabled) { background: #CBE3D3; }
 
 .gd-saved-sel {
-  border: none; border-radius: 999px; background: #FAF7EF; color: var(--forest);
-  padding: .22rem .42rem; font-size: .73rem; font-weight: 600; max-width: 6.8rem; min-width: 0;
-  box-shadow: 0 2px 6px rgba(34, 58, 42, .05); cursor: pointer;
+  border: none; border-radius: 999px; background: #EFECE3; color: var(--forest);
+  padding: .25rem .54rem; font-size: .75rem; font-weight: 600; max-width: 8.8rem; min-width: 0;
+  box-shadow: 0 1px 4px rgba(34, 58, 42, .06); cursor: pointer;
 }
 .gd-icon-danger-btn {
   width: 1.55rem; height: 1.55rem; padding: 0; border: none; border-radius: 999px;
@@ -2224,16 +2319,17 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 
 /* אזור העבודה: סל קבוצות מתקפל מימין + שולחן עבודה רחב משמאל */
 .gd-workspace {
-  display: grid; grid-template-columns: 15.5rem minmax(0, 1fr); gap: .75rem;
-  flex: 1 1 auto; min-height: calc(100vh - 11.5rem); align-items: stretch;
+  display: grid; grid-template-columns: 15.8rem minmax(0, 1fr); gap: .8rem;
+  flex: 1 1 auto; min-height: calc(100vh - 5rem); align-items: stretch;
+  padding: .15rem .85rem 0;
 }
-.gd-workspace.is-tray-closed { grid-template-columns: 2.2rem minmax(0, 1fr); gap: .5rem; }
+.gd-workspace.is-tray-closed { grid-template-columns: 2.3rem minmax(0, 1fr); gap: .55rem; }
 
 .gd-tray {
   display: flex; flex-direction: column; gap: .55rem;
-  padding: .85rem .8rem .85rem; border: none; border-radius: 22px;
-  background: #FFFDF8; box-shadow: 0 10px 26px rgba(34, 58, 42, .06);
-  max-height: calc(100vh - 5.4rem); position: sticky; top: 3.7rem; z-index: 15;
+  padding: .85rem .8rem .85rem; border: 1px solid rgba(255, 255, 255, .55); border-radius: 20px;
+  background: #FAF8F4; box-shadow: 0 10px 24px rgba(8, 30, 22, .32);
+  max-height: calc(100vh - 5.2rem); position: sticky; top: 4.1rem; z-index: 15;
 }
 .gd-tray-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .4rem; }
 .gd-tray-head-text { min-width: 0; }
@@ -2250,10 +2346,10 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 /* לשונית פתיחה צרה ונקייה כשהסל מקופל */
 .gd-tray-reopen-tab {
   display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: .5rem;
-  padding: .85rem .2rem; border: none; border-radius: 18px;
-  background: #FFFDF8; color: var(--forest); cursor: pointer;
-  box-shadow: 0 8px 22px rgba(34, 58, 42, .07);
-  position: sticky; top: 3.7rem; max-height: 11rem; z-index: 15;
+  padding: .85rem .2rem; border: 1px solid rgba(255, 255, 255, .55); border-radius: 16px;
+  background: #FAF8F4; color: var(--forest); cursor: pointer;
+  box-shadow: 0 10px 24px rgba(8, 30, 22, .32);
+  position: sticky; top: 4.1rem; max-height: 11rem; z-index: 15;
   transition: background .14s ease, box-shadow .14s ease;
 }
 .gd-tray-reopen-tab:hover { background: #EBF4ED; box-shadow: 0 10px 24px rgba(34, 58, 42, .12); }
@@ -2307,69 +2403,61 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 .gd-mod-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #F59E0B; }
 .gd-tray-sub { color: var(--muted); font-size: .7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* משטח השולחן עם טקסטורת נקודות עדינה */
+/* משטח השולחן השקוף מעל משטח החיתוך האדריכלי */
 .gd-canvas {
   position: relative; display: flex; flex-direction: column; overflow: auto;
-  min-height: calc(100vh - 11.5rem); padding-bottom: 84px;
-  border: none; border-radius: 24px;
-  background-color: #F7F3E8;
-  background-image: radial-gradient(rgba(53, 87, 71, .12) 1.25px, transparent 1.25px);
-  background-size: 20px 20px;
-  box-shadow: inset 0 2px 16px rgba(53, 87, 71, .05);
+  min-height: calc(100vh - 5.2rem); padding-bottom: 88px;
+  border: none; border-radius: 18px;
+  background: transparent;
   transition: box-shadow .16s ease, background-color .16s ease;
 }
 .gd-canvas.is-drop-over {
-  background-color: #EFF5EE;
-  box-shadow: inset 0 0 0 2.5px rgba(117, 151, 125, .55), inset 0 2px 16px rgba(53, 87, 71, .08);
+  background-color: rgba(255, 255, 255, .08);
+  box-shadow: inset 0 0 0 2.5px rgba(255, 255, 255, .45);
 }
-.gd-stage { position: relative; flex: 1 0 auto; min-width: 100%; min-height: 100%; padding-bottom: 84px; }
+.gd-stage { position: relative; flex: 1 0 auto; min-width: 100%; min-height: 100%; padding-bottom: 88px; }
 
 .gd-empty { display: flex; align-items: center; justify-content: center; flex: 1 1 auto; min-height: 30rem; padding: 2rem; }
 .gd-empty-card {
-  max-width: 28rem; padding: 1.65rem 2rem; border-radius: 26px; text-align: center;
-  background: rgba(255, 253, 248, .92); box-shadow: 0 12px 30px rgba(34, 58, 42, .06);
+  max-width: 28rem; padding: 1.65rem 2rem; border-radius: 24px; text-align: center;
+  background: rgba(250, 248, 244, .96); box-shadow: 0 14px 32px rgba(8, 30, 22, .35);
 }
 .gd-empty-card strong { display: block; color: var(--forest); font-size: 1.08rem; font-weight: 700; margin-bottom: .4rem; }
 .gd-empty-card p { margin: 0; color: var(--muted); font-size: .86rem; line-height: 1.55; }
 
-/* גלולה צפה קבועה בתחתית המסך (תמיד גלויה, מוסט מהסרגל הימני בדסקטופ) */
+/* גלולה צפה בקונטרסט הפוך ונוכח בתחתית המסך המלא */
 .gd-bottom-dock {
-  position: fixed; bottom: 16px; left: 0; right: 0; z-index: 42;
+  position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 50;
   display: flex; justify-content: center; pointer-events: none;
-  padding: 0 .75rem;
-}
-@media (min-width: 1024px) {
-  .gd-bottom-dock { right: var(--sidebar-w, 232px); }
+  max-width: calc(100vw - 2rem);
 }
 .gd-bottom-pill {
   pointer-events: auto;
-  display: inline-flex; flex-wrap: nowrap; align-items: center; gap: .34rem;
-  padding: .42rem .58rem; border-radius: 999px;
-  background: #1F4537;
-  border: 1px solid rgba(255, 255, 255, .16);
-  box-shadow: 0 12px 32px rgba(15, 35, 28, .34), 0 4px 12px rgba(0, 0, 0, .18);
+  display: inline-flex; flex-wrap: nowrap; align-items: center; gap: .32rem;
+  padding: .42rem .6rem; border-radius: 999px;
+  background: #FCFAF5;
+  border: 1px solid rgba(255, 255, 255, .85);
+  box-shadow: 0 14px 36px rgba(5, 20, 15, .42), 0 4px 12px rgba(0, 0, 0, .18);
 }
 .gd-dock-btn {
-  display: inline-flex; align-items: center; gap: .42rem;
-  padding: .44rem .92rem; border: none; border-radius: 999px;
-  background: transparent; color: rgba(255, 255, 255, .93); font-size: .92rem; font-weight: 600;
+  display: inline-flex; align-items: center; gap: .4rem;
+  padding: .44rem .88rem; border: none; border-radius: 999px;
+  background: transparent; color: #184837; font-size: .9rem; font-weight: 700;
   white-space: nowrap; cursor: pointer;
   transition: background .14s ease, color .14s ease, box-shadow .14s ease;
 }
-.gd-dock-btn:hover:not(:disabled) { background: rgba(255, 255, 255, .14); color: #FFFFFF; }
+.gd-dock-btn:hover:not(:disabled) { background: #E9F1EC; color: #113528; }
 .gd-dock-btn:disabled { opacity: .38; cursor: not-allowed; }
 .gd-dock-traffic.is-on {
-  background: #FAF8F2; color: #1F4537; font-weight: 700;
-  box-shadow: 0 0 0 2px rgba(110, 231, 183, .8);
+  background: #184837; color: #FAF8F4; font-weight: 700;
 }
-.gd-dock-traffic.is-on:hover { background: #FFFFFF; color: #16362A; }
 
 /* קבוצת הצג רמזור + סינון אינטראקטיבי בתוך אותה גלולה */
 .gd-dock-traffic-group {
   display: inline-flex; align-items: center; gap: .2rem;
   padding: .2rem .55rem .2rem .7rem; border-radius: 999px;
-  background: #FAF8F2; color: #1F4537;
-  box-shadow: 0 0 0 2px rgba(110, 231, 183, .8);
+  background: #E8F2EC; color: #184837;
+  box-shadow: inset 0 0 0 1.5px rgba(24, 72, 55, .28);
 }
 .gd-traffic-filter-dots { display: inline-flex; align-items: center; gap: 2px; }
 .gd-tf-dot-btn {
@@ -2378,28 +2466,36 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
   background: transparent; cursor: pointer;
   transition: transform .13s ease, opacity .13s ease, background .13s ease;
 }
-.gd-tf-dot-btn:hover { background: rgba(31, 69, 55, .1); transform: scale(1.12); }
+.gd-tf-dot-btn:hover { background: rgba(24, 72, 55, .12); transform: scale(1.12); }
 .gd-tf-dot-btn:focus-visible, .gd-dock-traffic-lbl:focus-visible { outline: 2px solid var(--sage); outline-offset: 1px; }
 .gd-tf-dot-btn .gd-tdot { width: 11px; height: 11px; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .95); }
 .gd-tf-dot-btn .gd-tdot-none { background: #94A3B8; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .95); }
 .gd-tf-dot-btn.is-selected { transform: scale(1.14); }
-.gd-tf-dot-btn.is-selected .gd-tdot { box-shadow: 0 0 0 2px #FAF8F2, 0 0 0 3.5px #1F4537; }
+.gd-tf-dot-btn.is-selected .gd-tdot { box-shadow: 0 0 0 2px #E8F2EC, 0 0 0 3.5px #184837; }
 .gd-tf-dot-btn.is-dimmed { opacity: .28; }
 .gd-tf-dot-btn.is-dimmed:hover { opacity: .7; }
 .gd-dock-traffic-lbl {
   border: none; background: transparent; padding: .24rem .26rem;
-  color: #1F4537; font-size: .92rem; font-weight: 700; white-space: nowrap; cursor: pointer;
+  color: #184837; font-size: .9rem; font-weight: 700; white-space: nowrap; cursor: pointer;
 }
-.gd-dock-traffic-lbl:hover { color: #122E23; }
-.gd-dock-sep { width: 1px; height: 22px; background: rgba(255, 255, 255, .22); margin-inline: .18rem; }
-.gd-dock-btn.is-warn { background: rgba(239, 68, 68, .22); color: #FFB4B4; }
-.gd-dock-btn.is-warn:hover:not(:disabled) { background: rgba(239, 68, 68, .36); color: #FFFFFF; }
+.gd-dock-traffic-lbl:hover { color: #0F3024; }
+.gd-dock-sep { width: 1px; height: 22px; background: rgba(24, 72, 55, .18); margin-inline: .16rem; }
+.gd-dock-btn.is-warn { background: #FCECEB; color: #B43428; }
+.gd-dock-btn.is-warn:hover:not(:disabled) { background: #F8D6D3; color: #8F1E14; }
 
-/* קופסת קבוצה צפה הניתנת לגרירה ושינוי גודל */
+/* כיתוב עדין מוטבע בפינה השמאלית-תחתונה של משטח השרטוט */
+.gd-studio-watermark {
+  position: fixed; bottom: 18px; left: 20px; z-index: 20; pointer-events: none;
+  color: rgba(255, 255, 255, .42); font-size: .8rem; font-weight: 500;
+  text-shadow: 0 1px 4px rgba(8, 30, 22, .55);
+  user-select: none;
+}
+
+/* קופסת קבוצה צפה בגוון שמנת-נייר חם עם צל עמוק מעל משטח החיתוך */
 .gd-card {
   position: absolute; display: flex; flex-direction: column; overflow: hidden;
-  border: none; border-radius: 18px; background: #FFFDF9;
-  box-shadow: 0 10px 28px rgba(34, 58, 42, .09);
+  border: 1px solid rgba(255, 255, 255, .55); border-radius: 18px; background: #FAF8F4;
+  box-shadow: 0 10px 24px rgba(8, 30, 22, .32);
   transition: box-shadow .16s ease;
 }
 .gd-card.is-dragging, .gd-card.is-resizing {
@@ -2502,8 +2598,8 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 /* שורת שמירת שולחן / קבוצה זמנית מקוונת (ללא מודאלים) */
 .gd-inline-bar {
   display: flex; flex-wrap: wrap; align-items: center; gap: .5rem;
-  padding: .48rem .85rem; border-radius: 16px;
-  background: #EFF5EE; box-shadow: 0 6px 18px rgba(34, 58, 42, .06);
+  margin: 0 .85rem; padding: .48rem .85rem; border-radius: 14px;
+  background: #FAF8F4; box-shadow: 0 8px 20px rgba(8, 30, 22, .28);
 }
 .gd-inline-title { font-size: .78rem; font-weight: 700; color: var(--forest); }
 .gd-inline-inp {
@@ -2514,8 +2610,8 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 .gd-inline-inp:focus { outline: 2px solid var(--sage); outline-offset: 1px; }
 
 .gd-missing-notice {
-  padding: .38rem .85rem; border-radius: 14px; background: #FDF6E4; color: #7C5210;
-  font-size: .76rem; font-weight: 600;
+  margin: 0 .85rem; padding: .38rem .85rem; border-radius: 12px; background: #FDF6E4; color: #7C5210;
+  font-size: .76rem; font-weight: 600; box-shadow: 0 6px 16px rgba(8, 30, 22, .22);
 }
 
 /* כרטיס קבוצה זמנית + גרירת חניכים */
@@ -2593,6 +2689,7 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
   .gd-tray { position: static; max-height: 18rem; }
   .gd-tray-reopen-tab { flex-direction: row; justify-content: center; position: static; max-height: none; padding: .45rem .8rem; }
   .gd-tray-reopen-label { writing-mode: horizontal-tb; }
+  .gd-studio-watermark { display: none; }
 }
 
 /* =====================================================================
