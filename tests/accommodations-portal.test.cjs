@@ -63,18 +63,28 @@ assert.strictEqual(Engine.EXCEL_COLUMNS.length, 13, 'Must have exactly 13 fixed 
 
 // 3. Roster, Mashov groups, overrides, and privacy guarantees
 const rosterRows = [
-  { tz: '012345678', name: 'נועם כהן', grade: 'יא', homeroom: 'יא-1', className: 'יא-1', score: 92, bagrut: 'זכאי', ramzor: 'ירוק', note: 'הערה פרטית' },
-  { tz: '234567890', name: 'דנה לוי', grade: 'יא', homeroom: 'יא-2', className: 'יא-2', grades: [88], email: 'd@example.com' },
-  { tz: '345678901', name: 'אביגיל בר', grade: 'יא', homeroom: 'יא-1', className: 'יא-1', reason: 'סיבה סודית' },
-  { tz: '444444444', name: 'יוסי ישראלי', grade: 'י', homeroom: 'י-1', className: 'י-1' },
-  { tz: '555555555', name: 'יוסי ישראלי', grade: 'י', homeroom: 'י-2', className: 'י-2' }
+  { tz: '012345678', name: 'נועם כהן', grade: 'יא', homeroom: 'יא-1', className: 'זיקית', score: 92, bagrut: 'זכאי', ramzor: 'ירוק', note: 'הערה פרטית' },
+  { tz: '234567890', name: 'דנה לוי', grade: 'יא', homeroom: 'יא-2', className: 'קואלה', grades: [88], email: 'd@example.com' },
+  { tz: '345678901', name: 'אביגיל בר', grade: 'יא', homeroom: 'יא-1', className: 'זיקית', reason: 'סיבה סודית' },
+  // Grade י student + Grade יב student in a multi-grade group whose Mashov header says י"ב
+  { tz: '666666666', name: 'תמר גל', grade: 'י', homeroom: 'י-1', className: 'למור' },
+  { tz: '777777777', name: 'עידו רם', grade: 'יב', homeroom: 'יב-1', className: 'נמרה' },
+  // Student with ZERO accommodations in an active group
+  { tz: '888888888', name: 'מאיה שלם', grade: 'י', homeroom: 'י-2', className: 'דביבון' },
+  { tz: '444444444', name: 'יוסי ישראלי', grade: 'י', homeroom: 'י-1', className: 'למור' },
+  { tz: '555555555', name: 'יוסי ישראלי', grade: 'י', homeroom: 'י-2', className: 'דביבון' }
 ];
 
 const groupRows = [
   { groupId: '2094', displayName: 'אזרחות יא1-יא2', groupName: 'אזרחות יא1-יא2', subject: 'אזרחות', teacher: 'רונית מזרחי', grade: 'יא', tz: '012345678' },
-  { groupId: '2095', displayName: 'אזרחות יא3', groupName: 'אזרחות יא3', subject: 'אזרחות', teacher: 'עומר שחר', grade: 'יא', tz: '345678901' },
-  { groupId: '6', displayName: 'רובוטיקה מוגבר', groupName: 'רובוטיקה מוגבר [6]', subject: 'רובוטיקה', teacher: 'אבי גל', grade: 'יא', tz: '234567890' },
-  { groupId: '3010', displayName: 'אנגלית 5 יחל', groupName: 'אנגלית 5 יחל', subject: 'אנגלית', teacher: 'שרה כץ', grade: 'יא', tz: '345678901' }
+  { groupId: '2095', displayName: 'אזרחות יא3-יא6', groupName: 'אזרחות יא3-יא6', subject: 'אזרחות', teacher: 'עומר שחר', grade: 'יא', tz: '345678901' },
+  { groupId: '6', displayName: 'רובוטיקה י3-י6 [6]', groupName: 'רובוטיקה י3-י6 [6]', subject: 'רובוטיקה', teacher: 'אבי גל', grade: 'יא', tz: '234567890' },
+  { groupId: '3010', displayName: 'אנגלית 5 יחל', groupName: 'אנגלית 5 יחל', subject: 'אנגלית', teacher: 'שרה כץ', grade: 'יא', tz: '345678901' },
+  // Multi-grade group (Mashov header says יב, actual members are from י and יב)
+  { groupId: '9', displayName: 'אזרחות יב1-יב3 [9]', groupName: 'אזרחות יב1-יב3 [9]', subject: 'אזרחות', teacher: 'רמי בר', grade: 'יב', tz: '666666666' },
+  { groupId: '9', displayName: 'אזרחות יב1-יב3 [9]', groupName: 'אזרחות יב1-יב3 [9]', subject: 'אזרחות', teacher: 'רמי בר', grade: 'יב', tz: '777777777' },
+  // Active group in grade י with 0 accommodations
+  { groupId: '24', displayName: 'אזרחות י2-י5 [24]', groupName: 'אזרחות י2-י5 [24]', subject: 'אזרחות', teacher: 'רמי בר', grade: 'י', tz: '888888888' }
 ];
 
 const accommodationRows = [
@@ -140,17 +150,26 @@ assert.deepStrictEqual(matrixExtra.columns[13].cells.map(c => c.student.name), [
 assert.strictEqual(matrixExtra.eligibleStudentsCount, 3);
 assert.strictEqual(matrixExtra.totalAllocationsCount, 6);
 
-// 6. Subject-to-category mapping, real dashboard group names (no [groupId]), and cascading Mashov subject -> group filter
+// 6. Animal-name translation, multi-grade groups, 0-accommodation groups, and cascading filters
 const ravGroupsBefore = Engine.groupsForCategory(snapshotDefault, { grade: 'יא', category: 'רבי מלל' });
 assert.ok(ravGroupsBefore.some(g => g.subject === 'רובוטיקה'), 'Robotics defaults to רבי מלל');
 const civicsGrp1 = ravGroupsBefore.find(g => g.id === '2094');
 assert.ok(civicsGrp1, 'Civics group should exist');
-assert.strictEqual(civicsGrp1.displayName, 'אזרחות יא1-יא2');
-assert.strictEqual(civicsGrp1.label, 'אזרחות יא1-יא2 · רונית מזרחי', 'Group label must use real dashboard group name + teacher without [groupId]');
-assert.ok(!civicsGrp1.label.includes('[2094]'), 'Group label must never include technical [groupId]');
+assert.strictEqual(civicsGrp1.composition, 'זיקית (1)', 'Group composition must translate to school animal name');
+assert.strictEqual(Engine.formatGroupLabel(civicsGrp1, { omitSubject: true }), 'רונית מזרחי · זיקית (1)', 'Group dropdown format must be Teacher · Animal composition');
+assert.ok(!civicsGrp1.label.includes('[2094]') && !civicsGrp1.label.includes('יא1-יא2'), 'No technical [groupId] or raw Mashov class codes in group label');
 const roboticsGrp = ravGroupsBefore.find(g => g.id === '6');
-assert.ok(!roboticsGrp.label.includes('[6]'), 'Technical [6] must be stripped from group display label');
-assert.strictEqual(Engine.formatGroupLabel(civicsGrp1, { omitSubject: true }), 'יא1-יא2 · רונית מזרחי', 'Follow-up group dropdown omits redundant subject prefix');
+assert.ok(!roboticsGrp.label.includes('[6]') && !roboticsGrp.label.includes('י3-י6'), 'Raw class codes and [6] must never appear');
+
+// Multi-grade group (header יב, actual members from י and יב) MUST appear in grade י AND grade יב
+const yodCivicsGroups = Engine.groupsForSubject(snapshotDefault, { grade: 'י', category: 'רבי מלל', subject: 'אזרחות' });
+assert.ok(yodCivicsGroups.some(g => g.id === '9'), 'Multi-grade group 9 (header יב, member in י) must appear under grade י');
+assert.ok(yodCivicsGroups.some(g => g.id === '24'), 'Group 24 with 0 accommodations must still appear in group dropdown');
+const multiGrp = yodCivicsGroups.find(g => g.id === '9');
+assert.deepStrictEqual(multiGrp.grades, ['י', 'יב'], 'Multi-grade group must record all actual student grades');
+assert.strictEqual(Engine.formatGroupLabel(multiGrp, { omitSubject: true }), 'רמי בר · למור (1), נמרה (1)');
+const yodBetCivicsGroups = Engine.groupsForSubject(snapshotDefault, { grade: 'יב', category: 'רבי מלל', subject: 'אזרחות' });
+assert.ok(yodBetCivicsGroups.some(g => g.id === '9'), 'Multi-grade group 9 must also appear under grade יב');
 
 // Cascading filter: full Mashov subject across multiple groups (אזרחות = Noam + Avigail) vs single study group
 const ravSubjects = Engine.subjectsForCategory(snapshotDefault, { grade: 'יא', category: 'רבי מלל' });

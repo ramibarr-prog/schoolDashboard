@@ -260,12 +260,18 @@
       statusParts.push(grade === 'all' ? 'היקף: כל השכבות' : 'היקף: כל השכבה');
     }
 
+    const otherGrades = activeGroupObj && grade !== 'all' && Array.isArray(activeGroupObj.grades)
+      ? activeGroupObj.grades.filter(gr => Engine.normGrade(gr) !== Engine.normGrade(grade))
+      : [];
+
     return {
       effectiveScope,
       effectiveGroupId,
       selectedSubject,
       selectedHomeroom,
       subjectGroups,
+      activeGroupObj,
+      otherGrades,
       scopeHtml,
       groupHtml,
       statusLine: statusParts.join(' | '),
@@ -409,10 +415,17 @@
             <span>הסתר עמודות ריקות</span>
           </label>
         </div>
-        <span class="ac-status-caption">${esc(cascade.statusLine)}</span>
+        <span class="ac-status-caption">
+          ${esc(cascade.statusLine)}
+          ${cascade.otherGrades.length ? ` · <span style="color:#355747;">קבוצה רב-שכבתית (כוללת גם ${esc(cascade.otherGrades.map(g => Engine.gradeLabel(g)).join(', '))})</span> <button type="button" class="ac-student-link" style="font-size:0.78rem;text-decoration:underline;" data-act="viewFullGroup" data-category="${esc(state.repCategory)}" data-subject="${esc(cascade.selectedSubject)}" data-group="${esc(cascade.effectiveGroupId)}">הצג את כלל חניכי הקבוצה</button>` : ''}
+        </span>
       </div>
 
-      ${matrix.columns.length === 0 ? `
+      ${matrix.eligibleStudentsCount === 0 && cascade.activeGroupObj ? `
+        <div class="ac-calm-empty">
+          לא רשומות התאמות מאושרות בקבוצה זו עבור אשכול ${esc(state.repCategory)}.
+        </div>
+      ` : matrix.columns.length === 0 ? `
         <div class="ac-notice">
           <strong>אין התאמות להצגה בסינון הנוכחי</strong>
           <span>נסו לבטל את "הסתר עמודות ריקות" או להרחיב את השכבה/המקצוע.</span>
@@ -531,15 +544,22 @@
             <span>הצג את כל ההתאמות של החניך</span>
           </label>
         </div>
-        <span class="ac-status-caption">${esc(cascade.statusLine)}</span>
+        <span class="ac-status-caption">
+          ${esc(cascade.statusLine)}
+          ${cascade.otherGrades.length ? ` · <span style="color:#355747;">קבוצה רב-שכבתית (כוללת גם ${esc(cascade.otherGrades.map(g => Engine.gradeLabel(g)).join(', '))})</span> <button type="button" class="ac-student-link" style="font-size:0.78rem;text-decoration:underline;" data-act="viewFullGroup" data-category="${esc(state.grpCategory)}" data-subject="${esc(cascade.selectedSubject)}" data-group="${esc(cascade.effectiveGroupId)}">הצג את כלל חניכי הקבוצה</button>` : ''}
+        </span>
       </div>
 
-      ${checkMatrix.rows.length === 0 ? `
+      ${checkMatrix.rows.length === 0 ? (cascade.activeGroupObj ? `
+        <div class="ac-calm-empty">
+          לא רשומות התאמות מאושרות בקבוצה זו עבור אשכול ${esc(state.grpCategory)}.
+        </div>
+      ` : `
         <div class="ac-notice">
           <strong>אין חניכים עם התאמות בסינון שנבחר</strong>
           <span>נסו לבחור מקצוע/קבוצה אחרת או לסמן "הצג את כל ההתאמות של החניך".</span>
         </div>
-      ` : `
+      `) : `
         <div class="ac-table-card">
           <div class="ac-table-scroll">
             <table class="ac-grid-table is-check-matrix" aria-label="מטריצת התאמות לפי חניך">
@@ -836,6 +856,14 @@
         state.searchQuery = studentById(actEl.dataset.id)?.name || '';
         state.searchCategory = 'all';
         state.tab = 'search';
+        render();
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      } else if (act === 'viewFullGroup') {
+        state.tab = 'group';
+        state.grpGrade = 'all';
+        state.grpCategory = actEl.dataset.category || state.grpCategory;
+        state.grpScope = actEl.dataset.subject ? `subject:${actEl.dataset.subject}` : 'all';
+        state.grpGroupId = actEl.dataset.group || 'all';
         render();
         window.scrollTo({ top: 0, behavior: 'auto' });
       } else if (act === 'copyMatrix') {
