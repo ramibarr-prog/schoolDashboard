@@ -2115,67 +2115,122 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
    שולחן קבוצות – מסך עצמאי בסגנון Borderless Soft UI
    ===================================================================== */
 /* =====================================================================
-   מצב סטודיו מלא (Classic Cutting Mat) עבור שולחן קבוצות + מעבר 580ms
+   מצב סטודיו מלא (Classic Cutting Mat) – שכבת position:fixed מעל הדשבורד + כוריאוגרפיית כניסה/יציאה
+   מחוללת באמצעות מחלקות body שמנהל בקר ה-JS (Studio): prep → entering → active → exiting
+   (ללא תלות בהחלפת display מקבילה – כל המעברים הם keyframes/transition על מצבים נראים)
    ===================================================================== */
-#sidebar {
-  transition: transform 580ms cubic-bezier(0.22, 1, 0.36, 1), opacity 420ms ease;
+body { --gd-ease: cubic-bezier(0.16, 1, 0.3, 1); --gd-ease-fold: cubic-bezier(0.76, 0, 0.24, 1); }
+
+/* שכבת הסטודיו: הפאנל עצמו (מועבר לילד ישיר של body עלידי ה-JS) */
+#panel-groupDesk {
+  position: fixed; inset: 0; z-index: 900;
+  margin: 0; padding: 0; isolation: isolate;
+  overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+  background-color: #184837;
 }
-#brandBanner {
-  transition: transform 580ms cubic-bezier(0.22, 1, 0.36, 1), max-height 580ms cubic-bezier(0.22, 1, 0.36, 1), opacity 380ms ease;
+#panel-groupDesk:not([hidden]) { animation: none; }
+
+/* המשטח הירוק עצמו ב-::before קבוע (מאפשר זום פנימי בלי לשבור את המיקום של אלמנטים fixed) */
+#panel-groupDesk::before {
+  content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  transform-origin: 50% 50%;
+  background-color: #184837;
+  background-image:
+    linear-gradient(160deg, rgba(24, 72, 55, .18) 0%, rgba(29, 84, 65, .24) 100%),
+    url('../cutBoardBackground.jpeg'),
+    linear-gradient(to right, rgba(255, 255, 255, .18) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, .18) 1px, transparent 1px),
+    linear-gradient(to right, rgba(255, 255, 255, .08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, .08) 1px, transparent 1px);
+  background-size: cover, cover, 120px 120px, 120px 120px, 24px 24px, 24px 24px;
+  background-position: center, center, 0 0, 0 0, 0 0, 0 0;
 }
-#appShell {
-  transition: margin-right 580ms cubic-bezier(0.22, 1, 0.36, 1);
+
+/* נסיגת הדשבורד לאחור: סקייל + בלאר, הסיידבר יוצא ימינה, הבאנר נגלל למעלה (transition על מחלקות מצב) */
+body.group-desk-studio #appShell {
+  transform-origin: 50% 42%;
+  transition: transform 820ms var(--gd-ease), filter 820ms var(--gd-ease), opacity 820ms var(--gd-ease);
 }
 body.group-desk-studio #sidebar {
-  transform: translateX(100%) !important;
-  opacity: 0;
-  pointer-events: none;
+  transition: transform 820ms var(--gd-ease), opacity 640ms var(--gd-ease);
 }
 body.group-desk-studio #brandBanner {
-  transform: translateY(-100%);
-  max-height: 0 !important;
-  opacity: 0;
-  margin-bottom: 0;
-  border-bottom-width: 0;
-  pointer-events: none;
+  transition: transform 820ms var(--gd-ease), opacity 640ms var(--gd-ease);
 }
-body.group-desk-studio #appShell > .lg\:hidden.sticky {
-  max-height: 0;
-  padding-top: 0;
-  padding-bottom: 0;
-  opacity: 0;
-  overflow: hidden;
-  pointer-events: none;
+body.group-desk-exiting #appShell,
+body.group-desk-exiting #sidebar,
+body.group-desk-exiting #brandBanner { transition-duration: 620ms; }
+body.gd-studio-retreat #appShell { transform: scale(0.95); filter: blur(4px); will-change: transform, filter; }
+body.gd-studio-retreat #sidebar { transform: translateX(100%); opacity: 0; pointer-events: none; }
+body.gd-studio-retreat #brandBanner { transform: translateY(-100%); opacity: 0; }
+/* במצב פעיל הדשבורד מוסתר לחלוטין (אין עלות ציור של blur מאחורי שכבה אטומה) */
+body.gd-studio-hidden-bg #appShell,
+body.gd-studio-hidden-bg #sidebar { visibility: hidden; }
+body.group-desk-studio #leafCorner { opacity: 0; }
+body.group-desk-studio #toast-root { z-index: 1000; }
+body.group-desk-studio #modal-root > div { z-index: 1000 !important; }
+
+/* החזקת מצב התחלה: הפאנל קיים אך חתוך לחלוטין עד שהמסך הסתדר */
+body.gd-studio-prep #panel-groupDesk { clip-path: inset(0 0 0 100%); }
+
+/* כוריאוגרפיית כניסה (~820ms): פריסת משטח השרטוט מימין לשמאל, זום פנימי, ונחיתת כלים מדורגת */
+@keyframes gd-unroll { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0 0 0 0); } }
+@keyframes gd-fold { from { clip-path: inset(0 0 0 0); } to { clip-path: inset(0 0 0 100%); } }
+@keyframes gd-mat-zoom-in { from { transform: scale(1.04); } to { transform: scale(1); } }
+@keyframes gd-mat-zoom-out { from { transform: scale(1); } to { transform: scale(1.03); } }
+@keyframes gd-edge-move-in { from { transform: translateX(0); } to { transform: translateX(-100vw); } }
+@keyframes gd-edge-move-out { from { transform: translateX(-100vw); } to { transform: translateX(0); } }
+@keyframes gd-edge-fade-in { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes gd-edge-fade-out { 0% { opacity: 0; } 15%, 100% { opacity: 1; } }
+@keyframes gd-in-top { from { opacity: 0; transform: translateY(-28px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes gd-in-right { from { opacity: 0; transform: translateX(44px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes gd-in-bottom { from { opacity: 0; transform: translateY(36px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes gd-in-card { from { opacity: 0; transform: translateY(22px) scale(0.95); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes gd-in-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes gd-out-top { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-18px); } }
+@keyframes gd-out-right { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(30px); } }
+@keyframes gd-out-bottom { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(24px); } }
+@keyframes gd-out-card { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(0.94); } }
+
+body.gd-studio-entering #panel-groupDesk { animation: gd-unroll 650ms var(--gd-ease) both; }
+body.gd-studio-entering #panel-groupDesk::before { animation: gd-mat-zoom-in 820ms var(--gd-ease) both; }
+body.gd-studio-entering .gd-topbar-shell { animation: gd-in-top 520ms var(--gd-ease) 260ms both; }
+body.gd-studio-entering .gd-tray,
+body.gd-studio-entering .gd-tray-reopen-tab { animation: gd-in-right 540ms var(--gd-ease) 300ms both; }
+body.gd-studio-entering .gd-bottom-pill { animation: gd-in-bottom 540ms var(--gd-ease) 380ms both; }
+body.gd-studio-entering .gd-studio-watermark { animation: gd-in-fade 700ms ease 520ms both; }
+body.gd-studio-entering .gd-card {
+  animation: gd-in-card 460ms var(--gd-ease) both;
+  animation-delay: calc(300ms + var(--gd-i, 0) * 35ms);
 }
-body.group-desk-studio #appShell {
-  margin-right: 0 !important;
+
+/* כוריאוגרפיית יציאה (~620ms): איסוף כלים ב-200ms ואז קיפול המשטח ימינה ב-480ms וחשיפת הדשבורד */
+body.group-desk-exiting #panel-groupDesk { animation: gd-fold 480ms var(--gd-ease-fold) 140ms both; pointer-events: none; }
+body.group-desk-exiting #panel-groupDesk::before { animation: gd-mat-zoom-out 620ms var(--gd-ease-fold) both; }
+body.group-desk-exiting .gd-topbar-shell { animation: gd-out-top 200ms ease-in both; }
+body.group-desk-exiting .gd-tray,
+body.group-desk-exiting .gd-tray-reopen-tab { animation: gd-out-right 200ms ease-in both; }
+body.group-desk-exiting .gd-bottom-pill { animation: gd-out-bottom 200ms ease-in both; }
+body.group-desk-exiting .gd-studio-watermark { animation: gd-in-fade 160ms ease reverse both; }
+body.group-desk-exiting .gd-card { animation: gd-out-card 200ms ease-in both; }
+
+/* קו הדגשה + צל רך לאורך שפת הפריסה/הקיפול (נוצר ב-JS, נמחק בסוף המעבר) */
+.gd-unroll-edge {
+  position: fixed; top: 0; bottom: 0; right: 0; width: 28px; z-index: 901; pointer-events: none; opacity: 0;
+  background: linear-gradient(to left, rgba(255, 255, 255, .6) 0, rgba(255, 255, 255, .6) 2px, rgba(5, 20, 15, .4) 2px, rgba(5, 20, 15, 0) 100%);
 }
-body.group-desk-studio #mainContent {
-  padding: 0 !important;
-  max-width: none !important;
-  width: 100vw;
-  min-height: 100vh;
+body.gd-studio-entering .gd-unroll-edge {
+  animation: gd-edge-move-in 650ms var(--gd-ease) both, gd-edge-fade-in 650ms linear both;
 }
-body.group-desk-studio #leafCorner {
-  opacity: 0;
-  pointer-events: none;
+body.group-desk-exiting .gd-unroll-edge {
+  animation: gd-edge-move-out 480ms var(--gd-ease-fold) 140ms both, gd-edge-fade-out 480ms linear 140ms both;
 }
-@keyframes gd-studio-enter {
-  from { opacity: 0; transform: scale(0.985); }
-  to { opacity: 1; transform: scale(1); }
-}
-body.group-desk-studio #panel-groupDesk {
-  min-height: 100vh;
-  width: 100%;
-  animation: gd-studio-enter 580ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-body.group-desk-studio-exiting #panel-groupDesk {
-  opacity: 0;
-  transform: scale(0.985);
-  transition: opacity 260ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
-}
+
+/* נגישות: ללא תנועה – המעבר מיידי (JS עוקף את הטיימרים) */
 @media (prefers-reduced-motion: reduce) {
-  #sidebar, #brandBanner, #appShell, body.group-desk-studio #panel-groupDesk, body.group-desk-studio-exiting #panel-groupDesk {
+  #appShell, #sidebar, #brandBanner, #panel-groupDesk, #panel-groupDesk::before,
+  .gd-topbar-shell, .gd-tray, .gd-tray-reopen-tab, .gd-bottom-pill, .gd-card,
+  .gd-studio-watermark, .gd-unroll-edge {
     animation: none !important;
     transition: none !important;
   }
@@ -2187,17 +2242,7 @@ body.group-desk-studio-exiting #panel-groupDesk {
 .gd-root {
   display: flex; flex-direction: column; gap: .55rem; min-height: 100vh;
   padding-bottom: 1rem;
-  background-color: #184837;
-  background-image:
-    linear-gradient(160deg, rgba(24, 72, 55, .18) 0%, rgba(29, 84, 65, .24) 100%),
-    url('../cutBoardBackground.jpeg'),
-    linear-gradient(to right, rgba(255, 255, 255, .18) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, .18) 1px, transparent 1px),
-    linear-gradient(to right, rgba(255, 255, 255, .08) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, .08) 1px, transparent 1px);
-  background-size: cover, cover, 120px 120px, 120px 120px, 24px 24px, 24px 24px;
-  background-position: center, center, 0 0, 0 0, 0 0, 0 0;
-  background-attachment: fixed;
+  background: transparent;
 }
 
 /* מעטפת אטומה לסרגל הדביק בצבע המשטח – מונעת הצצת כרטיסיות/סל מעל הסרגל */
@@ -2228,6 +2273,44 @@ body.group-desk-studio-exiting #panel-groupDesk {
 .gd-back-btn:hover { background: #D7E7DD; transform: translateX(1px); }
 .gd-back-btn:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
 .gd-top-sep { width: 1px; height: 20px; background: rgba(53, 87, 71, .18); margin-inline: .1rem; flex-shrink: 0; }
+
+/* כפתור [⛶] להדלקה/כיבוי מסך מלא של הדפדפן – צמוד לכפתור החזרה */
+.gd-fs-btn {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 1.85rem; height: 1.85rem; padding: 0; border: none; border-radius: 10px;
+  background: #E8F0EB; color: #184837; cursor: pointer;
+  transition: background .15s ease, transform .14s ease;
+}
+.gd-fs-btn:hover { background: #D7E7DD; transform: scale(1.06); }
+.gd-fs-btn:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
+.gd-fs-btn .gd-fs-ico-exit { display: none; }
+.gd-fs-btn[data-fs="on"] .gd-fs-ico-enter { display: none; }
+.gd-fs-btn[data-fs="on"] .gd-fs-ico-exit { display: inline; }
+.gd-fs-btn[data-fs="on"] { background: #184837; color: #FAF8F4; }
+
+/* דיאלוג אישור מעוצב בתוך ה-DOM (במקום window.confirm ששובר מסך מלא) */
+.gd-dialog-scrim {
+  position: fixed; inset: 0; z-index: 90;
+  display: flex; align-items: center; justify-content: center; padding: 1.2rem;
+  background: rgba(5, 20, 15, .52);
+  backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+  animation: gd-in-fade 160ms ease both;
+}
+.gd-dialog {
+  width: min(26rem, 100%); padding: 1.15rem 1.25rem 1rem; border-radius: 20px;
+  background: #FCFAF5; color: var(--ink);
+  box-shadow: 0 24px 56px rgba(5, 20, 15, .5), 0 0 0 1px rgba(255, 255, 255, .7);
+  animation: gd-in-card 220ms var(--gd-ease, ease) both;
+}
+.gd-dialog-title { margin: 0 0 .4rem; color: #184837; font-size: 1.02rem; font-weight: 800; }
+.gd-dialog.is-danger .gd-dialog-title { color: #9F2D24; }
+.gd-dialog-msg { margin: 0 0 1rem; color: var(--muted); font-size: .88rem; line-height: 1.55; white-space: pre-line; }
+.gd-dialog-actions { display: flex; justify-content: flex-start; gap: .5rem; }
+.gd-dialog .gd-pill-btn { padding: .42rem 1.05rem; font-size: .84rem; }
+.gd-dialog .gd-pill-btn.is-danger { background: #B43428; color: #FFFFFF; }
+.gd-dialog .gd-pill-btn.is-danger:hover:not(:disabled) { background: #922319; }
+.gd-dialog .gd-pill-btn:focus-visible { outline: 2px solid #184837; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .gd-dialog-scrim, .gd-dialog { animation: none !important; } }
 .gd-sel-compact {
   border: none; border-radius: 999px; background: #EFECE3; color: var(--forest);
   box-shadow: 0 1px 4px rgba(34, 58, 42, .06);
@@ -2427,9 +2510,9 @@ body.group-desk-studio-exiting #panel-groupDesk {
 
 /* גלולה צפה בקונטרסט הפוך ונוכח בתחתית המסך המלא */
 .gd-bottom-dock {
-  position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 50;
+  position: fixed; bottom: 18px; left: 0; right: 0; z-index: 50;
   display: flex; justify-content: center; pointer-events: none;
-  max-width: calc(100vw - 2rem);
+  padding: 0 1rem;
 }
 .gd-bottom-pill {
   pointer-events: auto;

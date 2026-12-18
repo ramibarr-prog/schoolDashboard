@@ -710,11 +710,403 @@
     root.querySelectorAll('.gd-card.is-stu-drop-over').forEach(c => c.classList.remove('is-stu-drop-over'));
   }
 
+  /* ===================================================================
+     Fullscreen API – עטיפות בטוחות (ללא חריגות בסביבות חסומות / Node)
+     =================================================================== */
+  const hasDoc = () => typeof document !== 'undefined' && !!document.documentElement;
+
+  function fsElement() {
+    if (!hasDoc()) return null;
+    return document.fullscreenElement || document.webkitFullscreenElement || null;
+  }
+
+  /** מבקש מסך מלא של הדפדפן. חייב להיקרא סינכרונית בתוך אירוע משתמש. מחזיר Promise (תמיד בלי דחייה חופשית) או null. */
+  function requestFs() {
+    if (!hasDoc() || fsElement()) return null;
+    try {
+      const el = document.documentElement;
+      const fn = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (typeof fn !== 'function') return null;
+      const res = fn.call(el);
+      if (res && typeof res.then === 'function') {
+        res.then(() => {}, () => {});
+        return res;
+      }
+      return Promise.resolve(res);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function exitFs() {
+    if (!fsElement()) return;
+    try {
+      const fn = document.exitFullscreen || document.webkitExitFullscreen;
+      if (typeof fn === 'function') {
+        const res = fn.call(document);
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      }
+    } catch (e) { /* הסביבה חוסמת – הסטודיו ממשיך לעבוד בחלון הרגיל */ }
+  }
+
+  /** מעדכן את כפתור [⛶] לפי מצב המסך המלא הנוכחי (בלי רינדור מחדש) */
+  function syncFsButtons() {
+    if (!hasDoc() || typeof document.querySelectorAll !== 'function') return;
+    const on = !!fsElement();
+    const label = on ? 'יציאה ממסך מלא' : 'מסך מלא';
+    document.querySelectorAll('[data-act="gdToggleFullscreen"]').forEach(btn => {
+      btn.dataset.fs = on ? 'on' : 'off';
+      btn.title = label;
+      btn.setAttribute('aria-label', label);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+  }
+
+  /** חלון קצרצר לאחר בקשת מסך מלא, כדי ששינוי הגודל של כרום לא יבלע את תחילת האנימציה */
+  function afterFullscreenSettle(fsPromise, cb) {
+    if (!fsPromise || !hasDoc()) { cb(); return; }
+    let done = false;
+    let timer = null;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      if (timer) clearTimeout(timer);
+      document.removeEventListener('fullscreenchange', finish);
+      document.removeEventListener('webkitfullscreenchange', finish);
+      cb();
+    };
+    document.addEventListener('fullscreenchange', finish);
+    document.addEventListener('webkitfullscreenchange', finish);
+    fsPromise.then(() => {}, finish);
+    timer = setTimeout(finish, 100);
+  }
+
+  function nextFrames(n, cb) {
+    const raf = typeof window !== 'undefined' && window.requestAnimationFrame
+      ? window.requestAnimationFrame.bind(window)
+      : f => setTimeout(f, 16);
+    const step = k => (k <= 0 ? cb() : raf(() => step(k - 1)));
+    step(n);
+  }
+
+  /** מעביר את שכבת השולחן לילד ישיר של body – שומר על שכבת position:fixed מהדשבורד שנעשה עליו transform/filter */
+  function mountPanelLayer() {
+    if (!hasDoc() || !document.body) return;
+    const panel = document.getElementById('panel-groupDesk');
+    if (panel && panel.parentNode !== document.body) document.body.appendChild(panel);
+  }
+
+  function mountEdge() {
+    if (!hasDoc() || !document.body || document.querySelector('.gd-unroll-edge')) return;
+    const edge = document.createElement('div');
+    edge.className = 'gd-unroll-edge';
+    edge.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(edge);
+  }
+
+  function unmountEdge() {
+    if (!hasDoc()) return;
+    const edge = document.querySelector('.gd-unroll-edge');
+    if (edge && edge.parentNode) edge.parentNode.removeChild(edge);
+  }
+
+  /* ===================================================================
+     Studio – בקר מעברים (כניסה/יציאה קולנועית + Fullscreen).
+     מחלקה טהורה המקבלת סביבה (env) – ניתנת לבדיקה ב-Node ללא DOM.
+     =================================================================== */
+  const STUDIO_TIMING = { ENTER_MS: 820, ENTER_TAIL_MS: 1120, EXIT_MS: 620, FS_SETTLE_MS: 100 };
+  const STUDIO_CLASSES = [
+    'group-desk-studio', 'gd-studio-prep', 'gd-studio-retreat',
+    'gd-studio-entering', 'gd-studio-hidden-bg', 'group-desk-exiting'
+  ];
+
+  function createStudioController(env) {
+    const T = STUDIO_TIMING;
+    const ctl = {
+      phase: 'idle', // idle | prep | entering | active | exiting
+      busy: false,   // isTransitioning guard
+      prevTab: 'overview',
+      prevScroll: 0,
+      timers: [],
+      gen: 0
+    };
+    const safe = (fn, fallback) => { try { return fn(); } catch (e) { return fallback; } };
+    const later = (fn, ms) => { const id = env.setTimeout(fn, ms); ctl.timers.push(id); return id; };
+    const clearTimers = () => { ctl.timers.splice(0).forEach(id => env.clearTimeout(id)); };
+
+    function finishEnterInstant() {
+      env.classes.remove('gd-studio-prep');
+      env.classes.add('gd-studio-retreat', 'gd-studio-hidden-bg');
+      env.hidePanel(ctl.prevTab);
+      ctl.phase = 'active';
+      ctl.busy = false;
+    }
+
+    function startEntering(gen) {
+      if (ctl.gen !== gen || ctl.phase !== 'prep') return;
+      env.mountEdge();
+      env.classes.remove('gd-studio-prep');
+      env.classes.add('gd-studio-retreat', 'gd-studio-entering');
+      ctl.phase = 'entering';
+      later(() => {
+        if (ctl.gen !== gen || ctl.phase !== 'entering') return;
+        ctl.phase = 'active';
+        ctl.busy = false;
+        env.hidePanel(ctl.prevTab);
+        env.classes.add('gd-studio-hidden-bg');
+        env.unmountEdge();
+      }, T.ENTER_MS);
+      later(() => {
+        if (ctl.gen !== gen) return;
+        env.classes.remove('gd-studio-entering');
+      }, T.ENTER_TAIL_MS);
+    }
+
+    function finishExit() {
+      clearTimers();
+      ctl.gen++;
+      env.classes.remove(...STUDIO_CLASSES);
+      env.hidePanel('groupDesk');
+      env.unmountEdge();
+      ctl.phase = 'idle';
+      ctl.busy = false;
+      /* רק בסוף האנימציה – כך ששינוי החלון של כרום לא יקפיץ במהלך הקיפול */
+      if (safe(() => env.fullscreenElement(), null)) safe(() => env.exitFullscreen());
+    }
+
+    ctl.enter = function () {
+      if (ctl.busy || ctl.phase !== 'idle') return false;
+      const st = env.state;
+      const prev = st.tab && st.tab !== 'groupDesk'
+        ? st.tab
+        : (st.lastNonDeskTab && st.lastNonDeskTab !== 'groupDesk' ? st.lastNonDeskTab : 'overview');
+      st.lastNonDeskTab = prev;
+      ctl.prevTab = prev;
+      ctl.busy = true;
+      ctl.phase = 'prep';
+      const gen = ++ctl.gen;
+      /* 1. מסך מלא – סינכרונית בתוך האירוע הישיר של המשתמש (בלי await לפניו) */
+      const fsPromise = safe(() => env.requestFullscreen(), null);
+      ctl.prevScroll = safe(() => env.getScroll(), 0);
+      safe(() => env.prepare && env.prepare());
+      env.classes.add('group-desk-studio', 'gd-studio-prep');
+      try {
+        env.showTab('groupDesk', { internal: true, keep: prev });
+      } catch (err) {
+        ctl.teardownImmediate();
+        throw err;
+      }
+      safe(() => env.setScroll(ctl.prevScroll));
+      if (safe(() => env.reducedMotion(), false)) {
+        finishEnterInstant();
+        return true;
+      }
+      /* 2. חלון הסתדרות קצרצר (fullscreenchange / timeout 100ms) + שני requestAnimationFrame */
+      env.afterFullscreenSettle(fsPromise, () => env.nextFrames(2, () => startEntering(gen)));
+      return true;
+    };
+
+    ctl.exit = function () {
+      if (ctl.busy) return false;
+      const target = Sandbox.exitStudioTarget(env.state);
+      if (ctl.phase === 'idle') {
+        env.showTab(target, { internal: true });
+        return false;
+      }
+      ctl.busy = true;
+      ctl.phase = 'exiting';
+      clearTimers();
+      ctl.gen++;
+      /* הדשבורד נחשף מתחתיו לפני הקיפול; הפאנל הירוק נשאר גלוי (keep) עד סוף האנימציה */
+      env.showTab(target, { internal: true, keep: 'groupDesk' });
+      safe(() => env.setScroll(ctl.prevScroll));
+      env.classes.remove('gd-studio-prep', 'gd-studio-entering', 'gd-studio-hidden-bg', 'gd-studio-retreat');
+      env.classes.add('group-desk-exiting');
+      if (safe(() => env.reducedMotion(), false)) {
+        finishExit();
+        return true;
+      }
+      env.mountEdge();
+      later(finishExit, T.EXIT_MS);
+      return true;
+    };
+
+    /** יציאה מיידית ללא אנימציה (ניווט ללשונית אחרת דרך שינוי אחר מהכפתור חזרה) */
+    ctl.teardownImmediate = function () {
+      clearTimers();
+      ctl.gen++;
+      env.classes.remove(...STUDIO_CLASSES);
+      safe(() => env.unmountEdge());
+      safe(() => env.hidePanel('groupDesk'));
+      ctl.phase = 'idle';
+      ctl.busy = false;
+      if (safe(() => env.fullscreenElement(), null)) safe(() => env.exitFullscreen());
+    };
+
+    return ctl;
+  }
+
+  function createBrowserEnv(app) {
+    const body = document.body;
+    const main = () => document.getElementById('mainContent');
+    return {
+      state: app.state,
+      classes: {
+        add: (...names) => body.classList.add(...names),
+        remove: (...names) => body.classList.remove(...names)
+      },
+      prepare: mountPanelLayer,
+      requestFullscreen: requestFs,
+      afterFullscreenSettle,
+      nextFrames,
+      exitFullscreen: exitFs,
+      fullscreenElement: fsElement,
+      showTab: (name, opts) => app.showTab(name, opts),
+      hidePanel: id => { const p = document.getElementById(`panel-${id}`); if (p) p.hidden = true; },
+      getScroll: () => (main() ? main().scrollTop : 0),
+      setScroll: v => { if (main()) main().scrollTop = v; },
+      setTimeout: (fn, ms) => setTimeout(fn, ms),
+      clearTimeout: id => clearTimeout(id),
+      reducedMotion: () => !!(typeof window !== 'undefined' && window.matchMedia &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches),
+      mountEdge,
+      unmountEdge
+    };
+  }
+
+  const Studio = {
+    TIMING: STUDIO_TIMING,
+    CLASSES: STUDIO_CLASSES,
+    createController: createStudioController,
+
+    get(app) {
+      if (!app._gdStudioCtl) {
+        app._gdStudioCtl = createStudioController(createBrowserEnv(app));
+        /* Esc במסך מלא יוצא רק מה-Fullscreen של הדפדפן – הסטודיו נשאר; רק מעדכנים את כפתור [⛶] */
+        document.addEventListener('fullscreenchange', syncFsButtons);
+        document.addEventListener('webkitfullscreenchange', syncFsButtons);
+      }
+      return app._gdStudioCtl;
+    },
+
+    /** מופעל מ-App.showTab (this = App). true = הקריאה טופלה ע"י הסטודיו */
+    interceptShowTab(name, opts) {
+      if (opts && opts.internal) return false;
+      if (!hasDoc() || !document.body) return false;
+      const ctl = Studio.get(this);
+      if (name === 'groupDesk') {
+        if (ctl.phase === 'idle') { ctl.enter(); return true; }
+        return ctl.busy; /* במעבר – מתעלמים; בסטודיו פעיל – רענון רגיל */
+      }
+      if (ctl.phase !== 'idle') ctl.teardownImmediate();
+      return false;
+    }
+  };
+
+  /* ===================================================================
+     Dialog – דיאלוג אישור מעוצב בתוך ה-DOM (window.confirm/prompt זורקים את כרום ממסך מלא).
+     Enter = אישור, Escape = ביטול (בלי לסגור את השולחן). בלי DOM (Node) – מחזיר opts.fallback (ברירת מחדל false).
+     =================================================================== */
+  const Dialog = {
+    _active: null,
+
+    isOpen() { return !!Dialog._active; },
+
+    close(result) { if (Dialog._active) Dialog._active.close(!!result); },
+
+    confirm(opts) {
+      const o = opts || {};
+      const fallback = typeof o.fallback === 'boolean' ? o.fallback : false;
+      if (typeof document === 'undefined' || !document.body || typeof document.createElement !== 'function') {
+        return Promise.resolve(fallback);
+      }
+      if (Dialog._active) Dialog._active.close(false);
+      return new Promise(resolve => {
+        const host = document.getElementById('panel-groupDesk') || document.body;
+        const prevFocus = document.activeElement;
+        const openedAt = Date.now();
+        const el = (tag, cls, text) => {
+          const n = document.createElement(tag);
+          if (cls) n.className = cls;
+          if (text !== undefined) n.textContent = text;
+          return n;
+        };
+        const scrim = el('div', 'gd-dialog-scrim');
+        const box = el('div', `gd-dialog${o.danger ? ' is-danger' : ''}`);
+        box.setAttribute('role', 'alertdialog');
+        box.setAttribute('aria-modal', 'true');
+        box.setAttribute('aria-labelledby', 'gdDlgTitle');
+        box.setAttribute('aria-describedby', 'gdDlgMsg');
+        const title = el('h3', 'gd-dialog-title', o.title || 'אישור פעולה');
+        title.id = 'gdDlgTitle';
+        const msg = el('p', 'gd-dialog-msg', o.message || '');
+        msg.id = 'gdDlgMsg';
+        const actions = el('div', 'gd-dialog-actions');
+        const cancel = el('button', 'gd-pill-btn gd-dialog-cancel', o.cancelLabel || 'ביטול');
+        cancel.type = 'button';
+        const ok = el('button', `gd-pill-btn gd-dialog-ok${o.danger ? ' is-danger' : ' is-accent'}`, o.confirmLabel || 'אישור');
+        ok.type = 'button';
+        actions.appendChild(cancel);
+        actions.appendChild(ok);
+        box.appendChild(title);
+        box.appendChild(msg);
+        box.appendChild(actions);
+        scrim.appendChild(box);
+
+        let closed = false;
+        const onKey = e => {
+          if (e.key === 'Escape') {
+            e.preventDefault(); e.stopPropagation();
+            close(false);
+            return;
+          }
+          if (e.key === 'Enter') {
+            const t = e.target;
+            if (t && t.tagName === 'BUTTON' && box.contains(t)) return; /* הפעלה ידידותית של הכפתור הממוקד */
+            e.preventDefault(); e.stopPropagation();
+            close(true);
+            return;
+          }
+          if (e.key === 'Tab') {
+            const order = [cancel, ok];
+            const idx = order.indexOf(document.activeElement);
+            const next = e.shiftKey ? (idx <= 0 ? order.length - 1 : idx - 1) : (idx === order.length - 1 ? 0 : idx + 1);
+            e.preventDefault();
+            order[next].focus();
+          }
+        };
+        function close(result) {
+          if (closed) return;
+          closed = true;
+          document.removeEventListener('keydown', onKey, true);
+          if (scrim.parentNode) scrim.parentNode.removeChild(scrim);
+          Dialog._active = null;
+          if (prevFocus && typeof prevFocus.focus === 'function' && document.contains(prevFocus)) {
+            try { prevFocus.focus(); } catch (err) { /* noop */ }
+          }
+          resolve(result);
+        }
+        cancel.addEventListener('click', () => close(false));
+        ok.addEventListener('click', e => {
+          /* מניעת אישור מקרי מרובע keyup של הקש שפתח את הדיאלוג */
+          if (e.detail === 0 && Date.now() - openedAt < 200) return;
+          close(true);
+        });
+        scrim.addEventListener('mousedown', e => { if (e.target === scrim) close(false); });
+        document.addEventListener('keydown', onKey, true);
+        host.appendChild(scrim);
+        Dialog._active = { close };
+        (o.focus === 'cancel' ? cancel : ok).focus();
+      });
+    }
+  };
+
   function bindGlobalEsc(app) {
     if (globalEscBound || typeof document === 'undefined' || !document.addEventListener) return;
     globalEscBound = true;
     document.addEventListener('keydown', e => {
       if (e.key !== 'Escape') return;
+      if (Dialog.isOpen()) return;
       if (app.state.tab !== 'groupDesk') return;
       const st = app.state.groupDesk;
       if (!st) return;
@@ -952,6 +1344,8 @@
 
   window.GroupDeskView = {
     Sandbox,
+    Studio,
+    Dialog,
 
     placeGroupAt(groupId, x, y) {
       const st = ensureLoaded(this);
@@ -1014,23 +1408,13 @@
     },
 
     gdExitStudio() {
-      const target = Sandbox.exitStudioTarget(this.state);
-      const reduceMotion = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      if (typeof document !== 'undefined' && document.body && !reduceMotion) {
-        document.body.classList.add('group-desk-studio-exiting');
-        document.body.classList.remove('group-desk-studio');
-        if (this._gdExitTimer) clearTimeout(this._gdExitTimer);
-        this._gdExitTimer = setTimeout(() => {
-          this._gdExitTimer = null;
-          document.body.classList.remove('group-desk-studio-exiting');
-          this.showTab(target);
-        }, 280);
-      } else {
-        if (typeof document !== 'undefined' && document.body) {
-          document.body.classList.remove('group-desk-studio', 'group-desk-studio-exiting');
-        }
-        this.showTab(target);
-      }
+      return Studio.get(this).exit();
+    },
+
+    gdToggleFullscreen() {
+      if (fsElement()) exitFs();
+      else requestFs();
+      syncFsButtons();
     },
 
     gdSelectBrush(el) {
@@ -1098,12 +1482,17 @@
       const st = ensureLoaded(this);
       const temp = st.tempGroups[gid];
       if (!temp) return;
-      if (typeof window.confirm === 'function' && !window.confirm(`למחוק את הקבוצה הזמנית "${temp.title}"?\nחניכים שנגררו אליה יוחזרו לקבוצת המקור שלהם.`)) {
-        return;
-      }
-      Sandbox.deleteTempGroup(st, gid);
-      GroupDeskView.renderGroupDeskPanel.call(this);
-      if (this.toast) this.toast(`הקבוצה הזמנית "${temp.title}" נמחקה`, 'info');
+      Dialog.confirm({
+        title: 'מחיקת קבוצה זמנית',
+        message: `למחוק את הקבוצה הזמנית "${temp.title}"?\nחניכים שנגררו אליה יוחזרו לקבוצת המקור שלהם.`,
+        confirmLabel: 'מחק קבוצה',
+        danger: true
+      }).then(ok => {
+        if (!ok || !st.tempGroups[gid]) return;
+        Sandbox.deleteTempGroup(st, gid);
+        GroupDeskView.renderGroupDeskPanel.call(this);
+        if (this.toast) this.toast(`הקבוצה הזמנית "${temp.title}" נמחקה`, 'info');
+      });
     },
 
     gdOpenSaveBoardForm() {
@@ -1163,20 +1552,34 @@
       const boards = Sandbox.loadSavedBoards();
       const target = boards.find(b => b.id === st.activeBoardId);
       if (!target) return;
-      if (typeof window.confirm === 'function' && !window.confirm(`למחוק את השולחן השמור "${target.name}"?`)) return;
-      Sandbox.deleteSavedBoard(window.localStorage, target.id);
-      st.activeBoardId = null;
-      GroupDeskView.renderGroupDeskPanel.call(this);
-      if (this.toast) this.toast(`השולחן "${target.name}" נמחק`, 'info');
+      Dialog.confirm({
+        title: 'מחיקת שולחן שמור',
+        message: `למחוק את השולחן השמור "${target.name}"?`,
+        confirmLabel: 'מחק שולחן',
+        danger: true
+      }).then(ok => {
+        if (!ok) return;
+        Sandbox.deleteSavedBoard(window.localStorage, target.id);
+        if (st.activeBoardId === target.id) st.activeBoardId = null;
+        GroupDeskView.renderGroupDeskPanel.call(this);
+        if (this.toast) this.toast(`השולחן "${target.name}" נמחק`, 'info');
+      });
     },
 
     gdResetSandbox() {
       const st = ensureLoaded(this);
-      const confirmFn = typeof window.confirm === 'function' ? msg => window.confirm(msg) : () => false;
-      const didReset = Sandbox.resetSandbox(st, confirmFn);
-      if (!didReset) return;
-      GroupDeskView.renderGroupDeskPanel.call(this);
-      if (this.toast) this.toast('השולחן אופס למצב המצבת המקורי', 'info');
+      Dialog.confirm({
+        title: 'איפוס שולחן',
+        message: RESET_CONFIRM_MSG,
+        confirmLabel: 'אפס שולחן',
+        danger: true
+      }).then(ok => {
+        if (!ok) return;
+        /* האישור התקבל בדיאלוג המעוצב – resetSandbox דורש פונקציית אישור מפורשת */
+        if (!Sandbox.resetSandbox(st, () => true)) return;
+        GroupDeskView.renderGroupDeskPanel.call(this);
+        if (this.toast) this.toast('השולחן אופס למצב המצבת המקורי', 'info');
+      });
     },
 
     gdCancelInlineForm() {
@@ -1331,6 +1734,7 @@
     renderGroupDeskPanel() {
       const root = $('groupDeskRoot');
       if (!root) return;
+      mountPanelLayer();
       if ($('panel-groupDesk') && !$('weakness-styles')) {
         const link = document.createElement('link');
         link.id = 'weakness-styles'; link.rel = 'stylesheet'; link.href = 'css/style.css';
@@ -1410,7 +1814,7 @@
         </button>`;
       }).join('');
 
-      const renderCard = it => {
+      const renderCard = (it, cardIdx) => {
         const isTemp = !!it.isTemp || !!st.tempGroups[it.id];
         const temp = st.tempGroups[it.id];
         const g = byId.get(it.id);
@@ -1456,7 +1860,7 @@
           ? 'אין חניכים בצבעי הרמזור שנבחרו'
           : (isTemp ? 'גררו לכאן חניכים מקבוצות אחרות' : 'אין חניכים בקבוצה');
 
-        return `<article class="gd-card${isTemp ? ' is-temp-card' : ''}" data-group-id="${E(it.id)}" style="left:${it.x}px;top:${it.y}px;width:${it.w}px;height:${it.h}px;z-index:${it.z};">
+        return `<article class="gd-card${isTemp ? ' is-temp-card' : ''}" data-group-id="${E(it.id)}" style="--gd-i:${Math.min(cardIdx || 0, 9)};left:${it.x}px;top:${it.y}px;width:${it.w}px;height:${it.h}px;z-index:${it.z};">
           <header class="gd-card-head" title="גרירה להזזת הקופסה">
             <div class="gd-card-head-main">
               <div class="gd-card-title-row">
@@ -1529,6 +1933,7 @@
 
       const isPaint = !!st.activeBrush && st.activeBrush !== 'clear';
       const isErase = st.activeBrush === 'clear';
+      const fsOn = !!fsElement();
       root.classList.toggle('is-brush-active', !!st.activeBrush);
       root.classList.toggle('is-brush-paint', isPaint);
       root.classList.toggle('is-brush-erase', isErase);
@@ -1540,6 +1945,10 @@
             <button type="button" class="gd-back-btn" data-act="gdExitStudio" title="חזרה לדשבורד (שומר את מצב השולחן בזיכרון)">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
               חזרה לדשבורד
+            </button>
+            <button type="button" class="gd-fs-btn" data-act="gdToggleFullscreen" data-fs="${fsOn ? 'on' : 'off'}" aria-pressed="${String(fsOn)}" title="${fsOn ? 'יציאה ממסך מלא' : 'מסך מלא'}" aria-label="${fsOn ? 'יציאה ממסך מלא' : 'מסך מלא'}">
+              <svg class="gd-fs-ico-enter" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+              <svg class="gd-fs-ico-exit" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/></svg>
             </button>
             <span class="gd-top-sep" aria-hidden="true"></span>
             <select class="inp gd-sel-compact" data-chg="gdGrade" aria-label="שכבה" title="סינון לפי שכבה">${opt('all', 'כל השכבות', grade)}${grades.map(g => opt(g, Util.gl(g), grade)).join('')}</select>

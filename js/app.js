@@ -496,8 +496,12 @@ const App = {
     });
   },
 
-  showTab(name) {
+  showTab(name, opts) {
     if (!TABS.includes(name)) return;
+    const tabOpts = opts && typeof opts === 'object' && !opts.target ? opts : {};
+    /* שולחן קבוצות: כניסה/יציאה קולנועית ומסך מלא נשלטות ע"י בקר הסטודיו (פנימי: tabOpts.internal עוקף את היירוט) */
+    if (typeof GroupDeskView !== 'undefined' && GroupDeskView.Studio &&
+        GroupDeskView.Studio.interceptShowTab.call(this, name, tabOpts)) return;
     if (name !== 'tracking' && name !== 'profile' && this.state.tracking.origin) TrackingView.clearOrigin(this);
     if (name !== 'sadin' || this.state.sadin.mode !== 'full') SadinView.closeColumnFilter.call(this);
     /* חלונית "מפת שיבוצים" שייכת למסך השיבוצים בלבד */
@@ -509,8 +513,6 @@ const App = {
       this.state.lastNonDeskTab = this.state.tab;
     }
     this.state.tab = name;
-    document.body.classList.remove('group-desk-studio-exiting');
-    document.body.classList.toggle('group-desk-studio', name === 'groupDesk');
     const controls = $('localControls'), panel = $(`panel-${name}`);
     if (controls && panel) {
       const backBar = name === 'profile' ? $('profNav') : name === 'sadin' && this.state.sadin.mode === 'full' ? $('sadin-mode') : null;
@@ -538,7 +540,7 @@ const App = {
     document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', String(
       b.dataset.tab === name && (!b.dataset.sadinMode || b.dataset.sadinMode === this.state.sadin.mode)
     )));
-    TABS.forEach(t => { const p = $(`panel-${t}`); if (p) p.hidden = t !== name; });
+    TABS.forEach(t => { const p = $(`panel-${t}`); if (p) p.hidden = t !== name && t !== tabOpts.keep; });
     const sadinPanel = $('panel-sadin');
     if (sadinPanel) sadinPanel.setAttribute('aria-labelledby', this.state.sadin.mode === 'full' ? 'tab-sadin' : 'tab-weakness');
     this.syncFilters();
@@ -1883,6 +1885,7 @@ const App = {
       }
       if (e.key !== 'Escape') return;
       if (e.target.closest?.('dialog[open]')) return;
+      if (typeof GroupDeskView !== 'undefined' && GroupDeskView.Dialog && GroupDeskView.Dialog.isOpen()) return;
       if (this.state.sadin.weakRiskDraft) {
         SadinView.weaknessRiskClose.call(this, true);
         e.preventDefault(); e.stopPropagation();
@@ -2347,6 +2350,7 @@ const App = {
     gdToggleTraffic() { return GroupDeskView.gdToggleTraffic.call(this); },
     gdToggleTrafficFilter(el) { return GroupDeskView.gdToggleTrafficFilter.call(this, el); },
     gdExitStudio() { return GroupDeskView.gdExitStudio.call(this); },
+    gdToggleFullscreen() { return GroupDeskView.gdToggleFullscreen.call(this); },
     gdSelectBrush(el) { return GroupDeskView.gdSelectBrush.call(this, el); },
     gdToggleLegend() { return GroupDeskView.gdToggleLegend.call(this); },
     gdSaveLegend() { return GroupDeskView.gdSaveLegend.call(this); },

@@ -115,6 +115,8 @@ function loadGroupDeskSandbox() {
 
   return {
     Sandbox: sandbox.window.GroupDeskView.Sandbox,
+    Studio: sandbox.window.GroupDeskView.Studio,
+    Dialog: sandbox.window.GroupDeskView.Dialog,
     storage,
     Store,
     Tracking,
@@ -457,4 +459,208 @@ function loadGroupDeskSandbox() {
   assert.strictEqual(Sandbox.exitStudioTarget({ tab: 'groupDesk' }), 'overview');
 }
 
-console.log('PASS: groupDesk Sandbox invariants, studio full-screen state, tray preservation, reset confirmation, traffic-light filter, zero Store/Tracking mutation');
+// 6. Cinematic Studio controller (Fullscreen API + transitions) – driven by a fake env with manual timers (no DOM / Fullscreen API in Node)
+function makeStudioEnv(opts = {}) {
+  const classes = new Set();
+  const log = [];
+  const timers = [];
+  const pending = { settle: [], frames: [] };
+  let now = 0, nextId = 1;
+  let fsActive = false;
+  const tabs = ['overview', 'groups', 'groupDesk', 'profile'];
+  const hidden = { overview: false, groups: false, groupDesk: true, profile: true };
+  const env = {
+    state: { tab: opts.startTab || 'groups', lastNonDeskTab: 'overview' },
+    classes: {
+      add: (...n) => n.forEach(x => classes.add(x)),
+      remove: (...n) => n.forEach(x => classes.delete(x))
+    },
+    requestFullscreen() {
+      log.push('fs:request');
+      if (opts.fsThrows) throw new Error('blocked');
+      if (opts.noFs) return null;
+      fsActive = true;
+      return Promise.resolve();
+    },
+    afterFullscreenSettle(p, cb) { log.push(`settle:${p ? 'promise' : 'none'}`); pending.settle.push(cb); },
+    nextFrames(n, cb) { log.push(`frames:${n}`); pending.frames.push(cb); },
+    exitFullscreen() { log.push('fs:exit'); fsActive = false; },
+    fullscreenElement: () => (fsActive ? {} : null),
+    showTab(name, o) {
+      log.push(`showTab:${name}${o && o.keep ? `+keep:${o.keep}` : ''}${o && o.internal ? ':internal' : ''}`);
+      env.state.tab = name;
+      tabs.forEach(t => { hidden[t] = t !== name && t !== (o && o.keep); });
+    },
+    hidePanel(id) { log.push(`hide:${id}`); hidden[id] = true; },
+    getScroll: () => 340,
+    setScroll(v) { log.push(`scroll:${v}`); },
+    setTimeout(fn, ms) { const id = nextId++; timers.push({ id, at: now + ms, fn }); return id; },
+    clearTimeout(id) { const i = timers.findIndex(t => t.id === id); if (i >= 0) timers.splice(i, 1); },
+    reducedMotion: () => !!opts.reduced,
+    mountEdge() { log.push('edge:mount'); },
+    unmountEdge() { log.push('edge:unmount'); }
+  };
+  const advance = ms => {
+    const end = now + ms;
+    for (;;) {
+      const due = timers.filter(t => t.at <= end).sort((a, b) => a.at - b.at)[0];
+      if (!due) break;
+      timers.splice(timers.indexOf(due), 1);
+      now = due.at;
+      due.fn();
+    }
+    now = end;
+  };
+  const flushSettle = () => pending.settle.splice(0).forEach(cb => cb());
+  const flushFrames = () => pending.frames.splice(0).forEach(cb => cb());
+  return { env, classes, log, hidden, advance, flushSettle, flushFrames, setFs: v => { fsActive = v; }, timers };
+}
+
+{
+  const { Studio, Sandbox, realGroupsById } = loadGroupDeskSandbox();
+  const T = Studio.TIMING;
+  assert.strictEqual(T.ENTER_MS, 820);
+  assert.strictEqual(T.EXIT_MS, 620);
+
+  // --- Animated enter → active → exit with all guards ---
+  const h = makeStudioEnv();
+  const ctl = Studio.createController(h.env);
+  h.env.state.groupDesk = Sandbox.createState();
+  const desk = h.env.state.groupDesk;
+  const temp = Sandbox.createTempGroup(desk, 'סטודיו', { x: 20, y: 20 });
+  Sandbox.moveStudent(desk, '1001', 'ENG-1', temp.id, 'x', realGroupsById);
+  Sandbox.paintStudent(desk, '1002', 'b3');
+  desk.showTraffic = true;
+  Sandbox.toggleTrafficFilter(desk, 'red');
+  const deskBefore = JSON.stringify(desk);
+
+  assert.strictEqual(ctl.enter(), true);
+  assert.ok(h.log.indexOf('fs:request') >= 0 && h.log.indexOf('fs:request') < h.log.findIndex(l => l.startsWith('showTab:groupDesk')),
+    'requestFullscreen is called synchronously, before any tab switch / awaiting');
+  assert.strictEqual(h.env.state.lastNonDeskTab, 'groups');
+  assert.ok(h.classes.has('group-desk-studio') && h.classes.has('gd-studio-prep'));
+  assert.strictEqual(h.classes.has('gd-studio-entering'), false, 'animation waits for fullscreen settle + 2 frames');
+  assert.strictEqual(h.hidden.groups, false, 'dashboard panel stays visible underneath during the transition');
+  assert.strictEqual(h.hidden.groupDesk, false);
+  assert.strictEqual(ctl.busy, true);
+  assert.strictEqual(ctl.enter(), false, 'double-click guard while transitioning');
+  assert.strictEqual(h.log.filter(l => l === 'fs:request').length, 1);
+  assert.strictEqual(ctl.exit(), false, 'exit is blocked while entering');
+
+  h.flushSettle();
+  assert.ok(h.log.includes('frames:2'), 'two requestAnimationFrames after the settle window');
+  assert.strictEqual(h.classes.has('gd-studio-entering'), false);
+  h.flushFrames();
+  assert.ok(h.classes.has('gd-studio-entering') && h.classes.has('gd-studio-retreat'));
+  assert.strictEqual(h.classes.has('gd-studio-prep'), false);
+  assert.strictEqual(ctl.phase, 'entering');
+
+  h.advance(T.ENTER_MS - 1);
+  assert.strictEqual(ctl.busy, true);
+  h.advance(1);
+  assert.strictEqual(ctl.phase, 'active');
+  assert.strictEqual(ctl.busy, false);
+  assert.strictEqual(h.hidden.groups, true, 'dashboard panel hidden only after the unroll finishes');
+  assert.ok(h.classes.has('gd-studio-hidden-bg'));
+  assert.ok(h.classes.has('gd-studio-entering'), 'card stagger tail still running');
+  h.advance(T.ENTER_TAIL_MS - T.ENTER_MS);
+  assert.strictEqual(h.classes.has('gd-studio-entering'), false);
+
+  // Esc / fullscreenchange to windowed never leaves the studio (controller has no fullscreen-exit handler)
+  h.setFs(false);
+  assert.strictEqual(ctl.phase, 'active');
+  h.setFs(true);
+
+  // Exit: dashboard revealed first, fullscreen exits only at the end of the fold
+  assert.strictEqual(ctl.exit(), true);
+  assert.strictEqual(ctl.phase, 'exiting');
+  assert.ok(h.log.includes('showTab:groups+keep:groupDesk:internal'), 'dashboard shown beneath, desk layer kept for the fold');
+  assert.strictEqual(h.hidden.groups, false);
+  assert.strictEqual(h.hidden.groupDesk, false);
+  assert.ok(h.classes.has('group-desk-exiting'));
+  ['gd-studio-retreat', 'gd-studio-hidden-bg', 'gd-studio-entering'].forEach(c => assert.strictEqual(h.classes.has(c), false, c));
+  assert.strictEqual(ctl.exit(), false, 'double-click guard while exiting');
+  assert.strictEqual(h.log.includes('fs:exit'), false, 'exitFullscreen must not run at the start of the exit');
+  h.advance(T.EXIT_MS - 1);
+  assert.strictEqual(ctl.phase, 'exiting');
+  assert.strictEqual(h.log.includes('fs:exit'), false);
+  h.advance(1);
+  assert.strictEqual(ctl.phase, 'idle');
+  assert.strictEqual(ctl.busy, false);
+  assert.strictEqual(h.classes.size, 0, 'all studio classes cleaned up');
+  assert.strictEqual(h.hidden.groupDesk, true);
+  assert.strictEqual(h.env.state.tab, 'groups', 'returns to lastNonDeskTab');
+  assert.strictEqual(h.log.filter(l => l === 'fs:exit').length, 1);
+  assert.strictEqual(h.timers.length, 0, 'no leaked timers');
+  assert.strictEqual(JSON.stringify(desk), deskBefore, 'desk state (moves, temp groups, brush, traffic filter) fully preserved');
+
+  // Re-entering works again and keeps the same state object
+  assert.strictEqual(ctl.enter(), true);
+  assert.strictEqual(JSON.stringify(desk), deskBefore);
+
+  // Leaving through another tab (e.g. 360° profile) tears down instantly
+  ctl.teardownImmediate();
+  assert.strictEqual(ctl.phase, 'idle');
+  assert.strictEqual(ctl.busy, false);
+  assert.strictEqual(h.classes.size, 0);
+  h.flushSettle(); h.flushFrames();
+  assert.strictEqual(h.classes.size, 0, 'stale settle/frame callbacks after teardown are ignored');
+
+  // --- Fullscreen API missing / blocked: studio still works ---
+  for (const variant of [{ noFs: true }, { fsThrows: true }]) {
+    const v = makeStudioEnv(variant);
+    const c = Studio.createController(v.env);
+    assert.doesNotThrow(() => c.enter());
+    v.flushSettle(); v.flushFrames();
+    v.advance(T.ENTER_MS);
+    assert.strictEqual(c.phase, 'active');
+    assert.ok(v.log.includes('settle:none'));
+    assert.doesNotThrow(() => c.exit());
+    v.advance(T.EXIT_MS);
+    assert.strictEqual(c.phase, 'idle');
+    assert.strictEqual(v.log.includes('fs:exit'), false, 'nothing to exit when fullscreen was never active');
+  }
+
+  // --- prefers-reduced-motion: instant, no timers, no animation classes left over ---
+  const r = makeStudioEnv({ reduced: true });
+  const rc = Studio.createController(r.env);
+  assert.strictEqual(rc.enter(), true);
+  assert.strictEqual(rc.phase, 'active');
+  assert.strictEqual(rc.busy, false);
+  assert.strictEqual(r.timers.length, 0);
+  assert.strictEqual(r.classes.has('gd-studio-entering'), false);
+  assert.strictEqual(rc.exit(), true);
+  assert.strictEqual(rc.phase, 'idle');
+  assert.strictEqual(r.classes.size, 0);
+}
+
+// 7. No native dialogs (window.confirm/prompt/alert break browser fullscreen) + in-DOM dialog fallback without a DOM
+{
+  const src = fs.readFileSync(path.join(rootDir, 'js/views/groupDeskView.js'), 'utf8');
+  const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  assert.ok(!/\bwindow\.(confirm|prompt|alert)\s*\(/.test(code), 'no window.confirm/prompt/alert calls');
+  assert.ok(!/(^|[^.\w])(confirm|prompt|alert)\s*\((?!opts)/m.test(code.replace(/confirm\(opts\) \{/, '')), 'no bare confirm/prompt/alert calls');
+}
+
+(async () => {
+  const { Dialog, Sandbox, storage } = loadGroupDeskSandbox();
+  assert.strictEqual(Dialog.isOpen(), false);
+  assert.strictEqual(await Dialog.confirm({ message: 'x' }), false, 'no DOM: default is NOT confirmed');
+  assert.strictEqual(await Dialog.confirm({ message: 'x', fallback: true }), true, 'no DOM: injectable fallback');
+  assert.strictEqual(Dialog.isOpen(), false);
+  assert.doesNotThrow(() => Dialog.close(true));
+
+  // Reset still demands an explicit confirmation function (the dialog supplies it)
+  const st = Sandbox.createState();
+  Sandbox.paintStudent(st, '1001', 'b1');
+  assert.strictEqual(Sandbox.resetSandbox(st, () => false), false);
+  assert.strictEqual(st.brushMarks['1001'], 'b1');
+  assert.strictEqual(Sandbox.resetSandbox(st, () => true), true);
+  assert.strictEqual(Object.keys(st.brushMarks).length, 0);
+  assert.ok(storage);
+})().then(() => {
+  console.log('PASS: groupDesk Sandbox invariants, cinematic studio controller + fullscreen guards, in-DOM dialogs, studio state, tray preservation, reset confirmation, traffic-light filter, zero Store/Tracking mutation');
+}).catch(err => {
+  console.error(err);
+  process.exit(1);
+});
