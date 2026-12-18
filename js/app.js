@@ -2066,6 +2066,19 @@ const App = {
     },
     accomMode(el) { this.state.accomReport.mode = el.dataset.value; this.renderAccommodations(); },
     accomRefresh() { Accommodations.refresh(this.cloudService()).catch(e => this.toast(e.message, 'error')); },
+    accomCopyPortalLink() {
+      const url = new URL('accommodations.html', location.href).href;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url)
+          .then(() => this.toast('קישור עמוד ההתאמות לצוות הועתק', 'ok'))
+          .catch(() => this.toast(url, 'info'));
+      } else {
+        this.toast(url, 'info');
+      }
+      if (typeof CloudSync !== 'undefined' && typeof CloudSync.refreshAccommodationsPortal === 'function') {
+        CloudSync.refreshAccommodationsPortal().catch(() => {});
+      }
+    },
     accomPrintReport() { AccommodationsView.printReport.call(this); },
     accomPrintProfile(el) { AccommodationsView.printProfile.call(this, el); },
     profileSection(el) { this.state.profileSection = el.dataset.section; this.dirty.add('profile'); this.renderTab('profile'); },

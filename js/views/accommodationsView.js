@@ -129,7 +129,8 @@
       const report = this.state.accomReport;
       const tabs = `<div class="accom-toolbar" role="tablist" aria-label="תצוגות התאמות">
         <button type="button" class="accom-pill" role="tab" data-act="accomMode" data-value="search" aria-selected="${report.mode === 'search'}" aria-pressed="${report.mode === 'search'}">איתור מידע</button>
-        <button type="button" class="accom-pill" role="tab" data-act="accomMode" data-value="report" aria-selected="${report.mode === 'report'}" aria-pressed="${report.mode === 'report'}">דוח היערכות למבחן</button></div>`;
+        <button type="button" class="accom-pill" role="tab" data-act="accomMode" data-value="report" aria-selected="${report.mode === 'report'}" aria-pressed="${report.mode === 'report'}">דוח היערכות למבחן</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-act="accomCopyPortalLink" style="margin-inline-start:auto;">העתק קישור לצוות</button></div>`;
       if (report.mode === 'report') {
         const model = reportModel(this), grade = this.state.filters.grade;
         const classes = Store.classes().filter(key => grade === 'all' || Util.parseClass('', key).gradeKey === grade);

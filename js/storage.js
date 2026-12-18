@@ -1002,6 +1002,41 @@ const CloudSync = {
       window.dispatchEvent(new CustomEvent('sd:transfer-error', { detail: { message: error.message } }));
       throw error;
     }
+    this._queueAccommodationsPortal();
+  },
+  _accomPortalTimer: null,
+  _queueAccommodationsPortal() {
+    if (typeof AccommodationsEngine === 'undefined' || !this.configured() || !this._ready || navigator.onLine === false) return;
+    clearTimeout(this._accomPortalTimer);
+    this._accomPortalTimer = setTimeout(() => {
+      this.refreshAccommodationsPortal().catch(err =>
+        console.warn('Accommodations portal snapshot refresh', err));
+    }, 600);
+  },
+  async refreshAccommodationsPortal() {
+    if (typeof AccommodationsEngine === 'undefined' || !this.configured()) return null;
+    const roster = Config.getRosterEntry()?.data;
+    if (!Array.isArray(roster) || !roster.length) return null;
+    const groups = typeof Config.getRows === 'function' ? Config.getRows('groupsData') : [];
+    const accomRows = typeof Accommodations !== 'undefined' && Array.isArray(Accommodations.state?.rows)
+      ? Accommodations.state.rows : [];
+    const updatedAt = Date.now();
+    const configuredClusters = Config.data?.accommodationClusters || {};
+    const classLabelFn = typeof Config.classLabel === 'function' ? key => Config.classLabel(key) : null;
+    const snapshot = AccommodationsEngine.buildSnapshot({
+      rosterRows: roster,
+      groupRows: groups,
+      accommodationRows: accomRows,
+      updatedAt,
+      configuredClusters,
+      classLabelFn
+    });
+    const forbidden = AccommodationsEngine.hasForbiddenFields(snapshot);
+    if (forbidden.length) throw new Error(`נחסם פרסום שדות רגישים בתמצית התאמות: ${forbidden.join(', ')}`);
+    const db = this._firebase?.db;
+    if (!db) return snapshot;
+    await db.collection('accommodationsPortal').doc('index').set(snapshot);
+    return snapshot;
   },
   _triggerTransferSheetSync(batchId, requestIds, explicitEndpoint = '') {
     const endpoint = String(explicitEndpoint || (typeof this.extensionTelemetryUrl === 'function' ? this.extensionTelemetryUrl() : '') || '').trim();
@@ -2495,6 +2530,12 @@ const CloudSync = {
     };
     window.addEventListener('sd:roster-changed', transferImport);
     window.addEventListener('sd:dataset-changed', transferImport);
+    window.addEventListener('sd:accommodations', () => {
+      if (typeof Accommodations !== 'undefined' && Accommodations.state?.configured &&
+          !Accommodations.state.loading && !Accommodations.state.stale) {
+        this._queueAccommodationsPortal();
+      }
+    });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && this.configured()) {
         this.checkCloudMeta().catch(error => console.error('Firebase refresh', error));
