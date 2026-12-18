@@ -621,15 +621,24 @@ function makeStudioEnv(opts = {}) {
     assert.strictEqual(v.log.includes('fs:exit'), false, 'nothing to exit when fullscreen was never active');
   }
 
-  // --- prefers-reduced-motion: instant, no timers, no animation classes left over ---
+  // --- prefers-reduced-motion=true: studio animation STILL runs in full (independent of OS/browser setting) ---
+  assert.strictEqual(T.FS_POST_CHANGE_MS, 180);
+  assert.strictEqual(T.FS_SETTLE_MS, 260);
   const r = makeStudioEnv({ reduced: true });
   const rc = Studio.createController(r.env);
   assert.strictEqual(rc.enter(), true);
+  assert.strictEqual(rc.phase, 'prep', 'enter waits for fullscreen settle even when reducedMotion is true');
+  assert.strictEqual(rc.busy, true);
+  r.flushSettle(); r.flushFrames();
+  assert.strictEqual(rc.phase, 'entering');
+  assert.ok(r.classes.has('gd-studio-entering'), 'entering animation class applied even when reducedMotion is true');
+  r.advance(T.ENTER_MS);
   assert.strictEqual(rc.phase, 'active');
   assert.strictEqual(rc.busy, false);
-  assert.strictEqual(r.timers.length, 0);
-  assert.strictEqual(r.classes.has('gd-studio-entering'), false);
   assert.strictEqual(rc.exit(), true);
+  assert.strictEqual(rc.phase, 'exiting', 'exit animation runs even when reducedMotion is true');
+  assert.ok(r.classes.has('group-desk-exiting'));
+  r.advance(T.EXIT_MS);
   assert.strictEqual(rc.phase, 'idle');
   assert.strictEqual(r.classes.size, 0);
 }

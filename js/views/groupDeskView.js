@@ -762,23 +762,35 @@
     });
   }
 
-  /** חלון קצרצר לאחר בקשת מסך מלא, כדי ששינוי הגודל של כרום לא יבלע את תחילת האנימציה */
+  /** חלון הסתדרות לאחר בקשת מסך מלא: 180ms לאחר fullscreenchange (או fallback מקסימלי 260ms) למניעת הבהוב Firefox */
   function afterFullscreenSettle(fsPromise, cb) {
     if (!fsPromise || !hasDoc()) { cb(); return; }
     let done = false;
-    let timer = null;
-    const finish = () => {
+    let fallbackTimer = null;
+    let postTimer = null;
+    const cleanup = () => {
+      if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = null; }
+      if (postTimer) { clearTimeout(postTimer); postTimer = null; }
+      document.removeEventListener('fullscreenchange', onFsChange);
+      document.removeEventListener('webkitfullscreenchange', onFsChange);
+    };
+    const finishNow = () => {
       if (done) return;
       done = true;
-      if (timer) clearTimeout(timer);
-      document.removeEventListener('fullscreenchange', finish);
-      document.removeEventListener('webkitfullscreenchange', finish);
+      cleanup();
       cb();
     };
-    document.addEventListener('fullscreenchange', finish);
-    document.addEventListener('webkitfullscreenchange', finish);
-    fsPromise.then(() => {}, finish);
-    timer = setTimeout(finish, 100);
+    const onFsChange = () => {
+      if (done) return;
+      if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = null; }
+      document.removeEventListener('fullscreenchange', onFsChange);
+      document.removeEventListener('webkitfullscreenchange', onFsChange);
+      postTimer = setTimeout(finishNow, STUDIO_TIMING.FS_POST_CHANGE_MS);
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
+    fsPromise.then(() => {}, finishNow);
+    fallbackTimer = setTimeout(finishNow, STUDIO_TIMING.FS_SETTLE_MS);
   }
 
   function nextFrames(n, cb) {
@@ -814,7 +826,7 @@
      Studio – בקר מעברים (כניסה/יציאה קולנועית + Fullscreen).
      מחלקה טהורה המקבלת סביבה (env) – ניתנת לבדיקה ב-Node ללא DOM.
      =================================================================== */
-  const STUDIO_TIMING = { ENTER_MS: 820, ENTER_TAIL_MS: 1120, EXIT_MS: 620, FS_SETTLE_MS: 100 };
+  const STUDIO_TIMING = { ENTER_MS: 820, ENTER_TAIL_MS: 1120, EXIT_MS: 620, FS_POST_CHANGE_MS: 180, FS_SETTLE_MS: 260 };
   const STUDIO_CLASSES = [
     'group-desk-studio', 'gd-studio-prep', 'gd-studio-retreat',
     'gd-studio-entering', 'gd-studio-hidden-bg', 'group-desk-exiting'
@@ -897,11 +909,7 @@
         throw err;
       }
       safe(() => env.setScroll(ctl.prevScroll));
-      if (safe(() => env.reducedMotion(), false)) {
-        finishEnterInstant();
-        return true;
-      }
-      /* 2. חלון הסתדרות קצרצר (fullscreenchange / timeout 100ms) + שני requestAnimationFrame */
+      /* 2. חלון הסתדרות (180ms אחרי fullscreenchange / fallback 260ms) + שני requestAnimationFrame – רץ תמיד ללא תלות ב-reduced-motion */
       env.afterFullscreenSettle(fsPromise, () => env.nextFrames(2, () => startEntering(gen)));
       return true;
     };
@@ -922,10 +930,6 @@
       safe(() => env.setScroll(ctl.prevScroll));
       env.classes.remove('gd-studio-prep', 'gd-studio-entering', 'gd-studio-hidden-bg', 'gd-studio-retreat');
       env.classes.add('group-desk-exiting');
-      if (safe(() => env.reducedMotion(), false)) {
-        finishExit();
-        return true;
-      }
       env.mountEdge();
       later(finishExit, T.EXIT_MS);
       return true;

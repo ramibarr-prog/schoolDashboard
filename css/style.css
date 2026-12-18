@@ -2105,7 +2105,6 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
   .weak-student-pebble,
   .weak-risk-stepper button,
   .gd-tray-item,
-  .gd-card,
   .gd-pill-btn,
   .gd-deploy-btn,
   .hr-pebble.is-just-updated { animation: none !important; transition: none !important; }
@@ -2224,16 +2223,6 @@ body.gd-studio-entering .gd-unroll-edge {
 }
 body.group-desk-exiting .gd-unroll-edge {
   animation: gd-edge-move-out 480ms var(--gd-ease-fold) 140ms both, gd-edge-fade-out 480ms linear 140ms both;
-}
-
-/* נגישות: ללא תנועה – המעבר מיידי (JS עוקף את הטיימרים) */
-@media (prefers-reduced-motion: reduce) {
-  #appShell, #sidebar, #brandBanner, #panel-groupDesk, #panel-groupDesk::before,
-  .gd-topbar-shell, .gd-tray, .gd-tray-reopen-tab, .gd-bottom-pill, .gd-card,
-  .gd-studio-watermark, .gd-unroll-edge {
-    animation: none !important;
-    transition: none !important;
-  }
 }
 
 /* =====================================================================
