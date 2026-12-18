@@ -160,9 +160,28 @@ assert.strictEqual(snapshotOverridden.categoryBySubject['רובוטיקה'], 'ד
 assert.strictEqual(Engine.searchStudents(snapshotDefault, 'כהן נועם').length, 1);
 assert.strictEqual(Engine.searchStudents(snapshotDefault, '345678901')[0].name, 'אביגיל בר');
 
-// 8. Static guard: portal JS must lock category dropdowns to OFFICIAL_CATEGORIES (no specific-subject select)
+// 8. Student ✓ checkmark matrix ("לפי כיתה / קבוצה")
+const Portal = require('../js/accommodationsPortal.js');
+const groupRecords = Engine.filterStudentsWithAccommodations(snapshotDefault, { grade: 'יא', category: 'רבי מלל' });
+
+const checkDefault = Portal.buildStudentCheckMatrix(groupRecords, { showAllColumns: false });
+assert.strictEqual(checkDefault.eligibleStudentsCount, 3, 'All 3 eligible students appear as rows');
+assert.strictEqual(checkDefault.totalAllocationsCount, 5, 'Total ✓ marks equals 5');
+assert.strictEqual(checkDefault.columns.length, 4, 'Empty columns are hidden by default (only 4 populated columns)');
+assert.deepStrictEqual(checkDefault.rows.map(r => r.student.name), ['אביגיל בר', 'דנה לוי', 'נועם כהן']);
+assert.strictEqual(checkDefault.rows[0].cells.has('תוספת זמן (25%)'), true);
+assert.strictEqual(checkDefault.rows[0].cells.has('בחינה בע"פ (חנ"מ)'), false);
+
+const checkAllCols = Portal.buildStudentCheckMatrix(groupRecords, { showAllColumns: true });
+assert.strictEqual(checkAllCols.columns.length, 13, 'All 13 fixed columns appear when showAllColumns is true');
+
+// 9. Static guards: 5-category lock, no dark navy, no boxed tags around accommodations
 const portalJs = fs.readFileSync(path.join(__dirname, '..', 'js', 'accommodationsPortal.js'), 'utf8');
+const portalCss = fs.readFileSync(path.join(__dirname, '..', 'css', 'accommodationsPortal.css'), 'utf8');
 assert.ok(portalJs.includes('Engine.OFFICIAL_CATEGORIES'), 'Portal must drive category selects from OFFICIAL_CATEGORIES');
 assert.ok(!portalJs.includes('availableSubjects'), 'Portal must not offer a specific-subject picker');
+assert.ok(portalJs.includes('ac-check-mark'), 'Group tab must render clean ✓ checkmarks');
+assert.ok(!portalJs.includes('xl-tag') && !portalJs.includes('ac-chip'), 'Portal must not render boxed tags around accommodations');
+assert.ok(!portalCss.toLowerCase().includes('#1b365d'), 'Dark navy #1b365d must be completely removed');
 
-console.log('PASS accommodations-portal: 5 categories lock, 13-col Excel matrix, oral split, extra col protection, coordinator overrides, and privacy');
+console.log('PASS accommodations-portal: 5 categories lock, 13-col Excel matrix, ✓ check matrix, tracking-twin styling, coordinator overrides, and privacy');
