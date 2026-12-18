@@ -42,7 +42,7 @@ const App = {
     bagrutScope: '12',
     bagrutScopeSet: false,
     groups: { subject: 'all', teacher: 'all', subjectKey: 'all', strip: 'all', groupId: '', missingSelected: false, rosterSort: 'room', anomSort: '', anomDir: 1 },
-    groupDesk: { subject: 'all', teacher: 'all', sort: 'class', trayOpen: true, items: [], nextZ: 10, hlTz: null, hlClass: null, loaded: false, showTraffic: false, activeBrush: null, brushMarks: {}, brushLabels: null, tempGroups: {}, moves: {}, activeBoardId: null, missingStudentsCount: 0, inlineForm: null, editingBrush: null },
+    groupDesk: { subject: 'all', teacher: 'all', sort: 'alpha', trayOpen: true, items: [], nextZ: 10, hlTz: null, hlClass: null, loaded: false, showTraffic: false, activeBrush: null, brushMarks: {}, brushLabels: null, tempGroups: {}, moves: {}, activeBoardId: null, missingStudentsCount: 0, inlineForm: null, legendOpen: false },
     /* בקרת קבוצות: 'anomalies' (מוקד חריגי שיבוץ, ברירת מחדל) / 'explorer' (סייר קבוצות ובדיקת תפוסה) */
     groupsViewMode: 'anomalies',
     /* קטגוריית חריגים במוקד: 'all' / 'missing' / 'duplicate' / 'suspect', וסינון מקצוע (תווית מקצוע או 'all') */
@@ -2340,9 +2340,12 @@ const App = {
     gdPickStudent(el) { return GroupDeskView.gdPickStudent.call(this, el); },
     gdToggleTraffic() { return GroupDeskView.gdToggleTraffic.call(this); },
     gdSelectBrush(el) { return GroupDeskView.gdSelectBrush.call(this, el); },
+    gdToggleLegend() { return GroupDeskView.gdToggleLegend.call(this); },
+    gdSaveLegend() { return GroupDeskView.gdSaveLegend.call(this); },
     gdEditBrushLabel(el) { return GroupDeskView.gdEditBrushLabel.call(this, el); },
     gdOpenTempGroupForm() { return GroupDeskView.gdOpenTempGroupForm.call(this); },
     gdCreateTempGroup() { return GroupDeskView.gdCreateTempGroup.call(this); },
+    gdDeleteTempGroup(el) { return GroupDeskView.gdDeleteTempGroup.call(this, el); },
     gdOpenSaveBoardForm() { return GroupDeskView.gdOpenSaveBoardForm.call(this); },
     gdSaveBoard() { return GroupDeskView.gdSaveBoard.call(this); },
     gdDeleteSavedBoard() { return GroupDeskView.gdDeleteSavedBoard.call(this); },

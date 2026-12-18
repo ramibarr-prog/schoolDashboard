@@ -207,9 +207,32 @@ function loadGroupDeskSandbox() {
   assert.strictEqual(Sandbox.resolveCardMembers('ENG-1', st, realGroupsById, trainees).total, 2);
   assert.strictEqual(Sandbox.resolveCardMembers(temp.id, st, realGroupsById, trainees).total, 1);
 
-  // Removing temp group returns remaining moved student (1003) back to ENG-2
-  Sandbox.removeGroupFromDesk(st, temp.id);
-  assert.strictEqual(Sandbox.resolveCardMembers('ENG-2', st, realGroupsById, trainees).total, 2);
+  // Closing (returning to tray) a temp group does NOT delete it or its dragged students!
+  Sandbox.returnGroupToTray(st, temp.id);
+  assert.strictEqual(st.items.some(it => it.id === temp.id), false, 'Temp group card hidden from canvas');
+  assert.ok(st.tempGroups[temp.id], 'Temp group preserved in tray');
+  assert.strictEqual(Sandbox.resolveCardMembers(temp.id, st, realGroupsById, trainees).total, 1, 'Temp group keeps its dragged student in tray');
+  assert.strictEqual(Sandbox.resolveCardMembers('ENG-2', st, realGroupsById, trainees).total, 1, 'ENG-2 still reflects student moved out');
+  assert.strictEqual(Sandbox.groupHasSandboxChanges('ENG-2', st), true, 'Tray detects sandbox modification on ENG-2');
+
+  // Reopening temp group from tray restores its dragged student and brush mark
+  st.items.push({ id: temp.id, x: 640, y: 18, w: 286, h: 340, z: 9, isTemp: true });
+  const rTempReopened = Sandbox.resolveCardMembers(temp.id, st, realGroupsById, trainees);
+  assert.strictEqual(rTempReopened.total, 1);
+  assert.strictEqual(rTempReopened.members[0].t.tz, '1003');
+  assert.strictEqual(st.brushMarks['1003'], 'b1', 'Brush mark preserved across tray return & reopen');
+
+  // Returning ALL groups to tray ("החזר קבוצות לסל") preserves moves, brushMarks, and tempGroups
+  Sandbox.returnAllGroupsToTray(st);
+  assert.strictEqual(st.items.length, 0, 'Canvas is empty after returnAllGroupsToTray');
+  assert.ok(st.tempGroups[temp.id], 'Temp group still exists in tray after returnAllGroupsToTray');
+  assert.strictEqual(Object.keys(st.moves).length, 1, 'Student moves preserved after returnAllGroupsToTray');
+  assert.strictEqual(st.brushMarks['1003'], 'b1', 'Brush marks preserved after returnAllGroupsToTray');
+
+  // Explicit deleteTempGroup removes temp group and returns its dragged student (1003) back to ENG-2
+  assert.strictEqual(Sandbox.deleteTempGroup(st, temp.id), true);
+  assert.strictEqual(st.tempGroups[temp.id], undefined, 'Temp group removed after explicit delete');
+  assert.strictEqual(Sandbox.resolveCardMembers('ENG-2', st, realGroupsById, trainees).total, 2, 'Student returned to ENG-2 after temp group deletion');
   assert.strictEqual(Object.keys(st.moves).length, 0);
 }
 
@@ -272,8 +295,27 @@ function loadGroupDeskSandbox() {
   assert.ok(copied.includes('מרתון אנסינים · חדר 203 (זמנית) (1):'), 'Copy lists includes temp group');
   assert.ok(copied.includes('אורי לוי (יב-1) · עצמאי מתקדם (מ־דנה [ENG-1])'), 'Copy lists includes student, brush label, and origin');
 
-  // Reset sandbox clears temp groups, moves, brush marks, keeps real groups clean
-  Sandbox.resetSandbox(restored);
+  // Reset sandbox does NOT reset if confirmation is cancelled
+  let confirmCalls = 0;
+  const cancelled = Sandbox.resetSandbox(restored, msg => {
+    confirmCalls++;
+    assert.ok(msg.includes('לאפס'), 'Confirmation prompt explains reset warning');
+    return false;
+  });
+  assert.strictEqual(cancelled, false, 'Cancelled reset returns false');
+  assert.strictEqual(confirmCalls, 1);
+  assert.strictEqual(restored.items.length, 3, 'Cancelled reset keeps all cards intact');
+  assert.strictEqual(Object.keys(restored.moves).length, 1, 'Cancelled reset keeps moves intact');
+  assert.strictEqual(Object.keys(restored.tempGroups).length, 1, 'Cancelled reset keeps temp groups intact');
+  assert.strictEqual(restored.brushMarks['1001'], 'b3', 'Cancelled reset keeps brush marks intact');
+
+  // Reset sandbox performs full reset ONLY after confirmation
+  const confirmed = Sandbox.resetSandbox(restored, () => {
+    confirmCalls++;
+    return true;
+  });
+  assert.strictEqual(confirmed, true, 'Confirmed reset returns true');
+  assert.strictEqual(confirmCalls, 2);
   assert.strictEqual(restored.items.length, 2, 'Reset removes temp cards and keeps real cards');
   assert.strictEqual(Object.keys(restored.moves).length, 0);
   assert.strictEqual(Object.keys(restored.tempGroups).length, 0);
@@ -285,4 +327,4 @@ function loadGroupDeskSandbox() {
   assert.strictEqual(Sandbox.loadSavedBoards(storage).length, 0);
 }
 
-console.log('PASS: groupDesk Sandbox invariants, zero Store/Tracking mutation, live counters, save/load round-trip, and missing student safety');
+console.log('PASS: groupDesk Sandbox invariants, tray preservation, reset confirmation, zero Store/Tracking mutation, live counters, save/load round-trip');

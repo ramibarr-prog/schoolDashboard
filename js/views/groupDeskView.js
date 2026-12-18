@@ -1,8 +1,9 @@
 /* =====================================================================
    groupDeskView.js – מסך "שולחן קבוצות": שולחן עבודה אינטראקטיבי חופשי
    בסגנון Borderless Soft UI + מצב תכנון חי (Sandbox) הרמטי לקראת מתכונות
-   וימים מרוכזים: שכבת רמזור לקריאה בלבד מ-Tracking, מברשת צבע זמנית עם
-   מקרא בר-עריכה, קבוצות זמניות, גרירת חניכים ושמירת/טעינת שולחנות מקומית.
+   וימים מרוכזים: סרגל עליון אחיד בשורה אחת, סל מתקפל, שכבת רמזור לקריאה
+   בלבד מ-Tracking, מברשת צבע בולטת עם סמן מברשת/מחק ומקרא בר-עריכה,
+   קבוצות זמניות, גרירת חניכים, גלולה צפה בתחתית ושמירה מקומית.
    ===================================================================== */
 (function () {
   'use strict';
@@ -30,9 +31,11 @@
     orange: 'כתום',
     green: 'ירוק'
   };
+  const RESET_CONFIRM_MSG = 'לאפס את השולחן למצב המצבת המקורי?\nכל צבעי המברשת, גרירות החניכים והקבוצות הזמניות שלא נשמרו יימחקו.';
 
   /* מידע זמני על גרירת חניך פעילה (dataTransfer לא קריא ב-dragover בדפדפנים) */
   let activeStudentDrag = null;
+  let globalEscBound = false;
 
   function cloneBrushLabels(labels) {
     const out = {};
@@ -71,9 +74,10 @@
     if (typeof st.activeBoardId !== 'string') st.activeBoardId = null;
     if (typeof st.missingStudentsCount !== 'number') st.missingStudentsCount = 0;
     if (typeof st.inlineForm !== 'string') st.inlineForm = null; // null | 'tempGroup' | 'saveBoard'
-    if (typeof st.editingBrush !== 'string') st.editingBrush = null;
+    if (typeof st.legendOpen !== 'boolean') st.legendOpen = false;
     if (!Array.isArray(st.items)) st.items = [];
     if (typeof st.nextZ !== 'number') st.nextZ = 10;
+    st.sort = 'alpha';
     return st;
   }
 
@@ -84,12 +88,13 @@
     BRUSH_KEYS,
     DEFAULT_BRUSH_LABELS,
     SAVED_BOARDS_KEY,
+    RESET_CONFIRM_MSG,
 
     createState() {
       return ensureSandboxFields({
         subject: 'all',
         teacher: 'all',
-        sort: 'class',
+        sort: 'alpha',
         trayOpen: true,
         items: [],
         nextZ: 10,
@@ -113,16 +118,42 @@
       return { id, title: cleaned, item };
     },
 
-    removeGroupFromDesk(st, groupId) {
+    /** פעולת תצוגה בלבד: מחזירה קבוצה בודדת לסל בלי למחוק גרירות, צבעים או קבוצה זמנית */
+    returnGroupToTray(st, groupId) {
       ensureSandboxFields(st);
       st.items = st.items.filter(it => it.id !== groupId);
-      if (st.tempGroups[groupId]) delete st.tempGroups[groupId];
-      /* חניכים שהוזזו *לתוך* הקבוצה שנסגרה חוזרים אוטומטית לקבוצת המקור */
+    },
+
+    /** תאימות לאחור – מפנה לפעולת ההחזרה לסל (תצוגה בלבד) */
+    removeGroupFromDesk(st, groupId) {
+      Sandbox.returnGroupToTray(st, groupId);
+    },
+
+    /** פעולת תצוגה בלבד: מחזירה את כל הקבוצות לסל ושומרת על גרירות, צבעים וקבוצות זמניות */
+    returnAllGroupsToTray(st) {
+      ensureSandboxFields(st);
+      st.items = [];
+      st.hlTz = null;
+      st.hlClass = null;
+    },
+
+    /** מחיקה יזומה של קבוצה זמנית: מסירה מהסל ומהשולחן ומחזירה את החניכים שנגררו אליה למקור */
+    deleteTempGroup(st, groupId) {
+      ensureSandboxFields(st);
+      if (!st.tempGroups[groupId]) return false;
+      delete st.tempGroups[groupId];
+      st.items = st.items.filter(it => it.id !== groupId);
       Object.keys(st.moves).forEach(k => {
         if (st.moves[k] && st.moves[k].toGroupId === groupId) {
           delete st.moves[k];
         }
       });
+      return true;
+    },
+
+    groupHasSandboxChanges(groupId, st) {
+      ensureSandboxFields(st);
+      return Object.values(st.moves).some(mv => mv && (mv.fromGroupId === groupId || mv.toGroupId === groupId));
     },
 
     moveStudent(st, tz, origGroupId, toGroupId, fromLabel, realGroupsById) {
@@ -196,8 +227,14 @@
       return true;
     },
 
-    resetSandbox(st) {
+    /** איפוס מלא למצב המצבת – דורש אישור מפורש כשמועברת פונקציית confirmFn */
+    resetSandbox(st, confirmFn) {
       ensureSandboxFields(st);
+      if (typeof confirmFn === 'function') {
+        if (!confirmFn(RESET_CONFIRM_MSG)) return false;
+      } else if (confirmFn === false) {
+        return false;
+      }
       st.moves = {};
       st.tempGroups = {};
       st.brushMarks = {};
@@ -205,8 +242,9 @@
       st.activeBoardId = null;
       st.missingStudentsCount = 0;
       st.inlineForm = null;
-      st.editingBrush = null;
+      st.legendOpen = false;
       st.items = st.items.filter(it => !it.isTemp);
+      return true;
     },
 
     resolveCardMembers(cardId, st, realGroupsById, traineesByTz) {
@@ -283,7 +321,7 @@
         id,
         name: cleanedName,
         savedAt: new Date().toISOString(),
-        sort: st.sort === 'alpha' ? 'alpha' : 'class',
+        sort: 'alpha',
         showTraffic: !!st.showTraffic,
         items: st.items.map(it => ({
           id: String(it.id),
@@ -359,7 +397,11 @@
             missingTzSet.add(tz);
             return;
           }
-          if (!validItemIds.has(mv.toGroupId)) return;
+          /* שמור הזזה כל עוד קבוצת היעד קיימת (על השולחן או בסל – אמיתית או זמנית) */
+          const targetExists = validItemIds.has(mv.toGroupId)
+            || !!nextTemp[mv.toGroupId]
+            || !!(realGroupsById && realGroupsById.has(mv.toGroupId));
+          if (!targetExists) return;
           nextMoves[k] = {
             tz,
             fromGroupId: String(mv.fromGroupId),
@@ -388,7 +430,7 @@
       st.moves = nextMoves;
       st.brushMarks = nextBrushMarks;
       st.brushLabels = cloneBrushLabels(snapshot.brushLabels);
-      st.sort = snapshot.sort === 'alpha' ? 'alpha' : 'class';
+      st.sort = 'alpha';
       if (typeof snapshot.showTraffic === 'boolean') st.showTraffic = snapshot.showTraffic;
       st.activeBrush = null;
       st.hlTz = null;
@@ -396,7 +438,7 @@
       st.activeBoardId = typeof snapshot.id === 'string' ? snapshot.id : null;
       st.missingStudentsCount = missingTzSet.size;
       st.inlineForm = null;
-      st.editingBrush = null;
+      st.legendOpen = false;
 
       return { missingStudents: missingTzSet.size, missingGroups };
     },
@@ -456,7 +498,7 @@
           ? `${(temp && temp.title) || 'קבוצה זמנית'} (זמנית)`
           : g ? `${g.subject} · ${g.teacher || 'ללא מורה'} [${g.groupId}]` : it.id;
         const resolved = Sandbox.resolveCardMembers(it.id, st, realGroupsById, traineesByTz);
-        const sorted = sortMembers(resolved.members, st.sort);
+        const sorted = sortMembersAlpha(resolved.members);
         lines.push(`${title} (${resolved.total}):`);
         if (!sorted.length) {
           lines.push('  (ללא חניכים)');
@@ -475,14 +517,8 @@
     }
   };
 
-  function sortMembers(members, sortMode) {
-    return sortMode === 'alpha'
-      ? [...members].sort((a, b) => a.t.name.localeCompare(b.t.name, 'he'))
-      : [...members].sort((a, b) =>
-          Util.ord(a.t.gradeKey) - Util.ord(b.t.gradeKey) ||
-          natural(safeClassLabel(a.t.classKey), safeClassLabel(b.t.classKey)) ||
-          a.t.name.localeCompare(b.t.name, 'he')
-        );
+  function sortMembersAlpha(members) {
+    return [...members].sort((a, b) => a.t.name.localeCompare(b.t.name, 'he'));
   }
 
   function buildTraineesMap(allGroups) {
@@ -509,7 +545,6 @@
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object') return null;
       return {
-        sort: parsed.sort === 'alpha' ? 'alpha' : 'class',
         trayOpen: parsed.trayOpen !== false,
         showTraffic: parsed.showTraffic === true,
         brushLabels: parsed.brushLabels ? cloneBrushLabels(parsed.brushLabels) : null
@@ -522,7 +557,6 @@
   function savePersisted(st) {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        sort: st.sort,
         trayOpen: st.trayOpen,
         showTraffic: !!st.showTraffic,
         brushLabels: cloneBrushLabels(st.brushLabels)
@@ -534,10 +568,8 @@
     const st = ensureSandboxFields(app.state.groupDesk);
     if (st.loaded) return st;
     st.loaded = true;
-    /* ברירת מחדל בטעינת מערכת: שולחן ריק (הקופסאות נשמרות בזיכרון הסשן הנוכחי בלבד עד שמירה יזומה) */
     const saved = loadPersisted();
     if (saved) {
-      st.sort = saved.sort;
       st.trayOpen = saved.trayOpen;
       st.showTraffic = saved.showTraffic;
       if (saved.brushLabels) st.brushLabels = saved.brushLabels;
@@ -607,7 +639,25 @@
     root.querySelectorAll('.gd-card.is-stu-drop-over').forEach(c => c.classList.remove('is-stu-drop-over'));
   }
 
+  function bindGlobalEsc(app) {
+    if (globalEscBound || typeof document === 'undefined' || !document.addEventListener) return;
+    globalEscBound = true;
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape') return;
+      if (app.state.tab !== 'groupDesk') return;
+      const st = app.state.groupDesk;
+      if (!st) return;
+      if (st.activeBrush || st.legendOpen || st.inlineForm) {
+        st.activeBrush = null;
+        st.legendOpen = false;
+        st.inlineForm = null;
+        GroupDeskView.renderGroupDeskPanel.call(app);
+      }
+    });
+  }
+
   function bindCanvasInteractions(app, root) {
+    bindGlobalEsc(app);
     if (!root || root._gdBound) return;
     root._gdBound = true;
 
@@ -633,17 +683,17 @@
       if (row && row.dataset.tz) app.openProfile(row.dataset.tz, row);
     });
 
-    /* טיפול בשמירת עריכת תווית מקרא או טפסים מקוונים ב-Enter / Escape / blur */
+    /* טיפול בשמירת טפסים מקוונים ופופאובר מקרא ב-Enter / Escape */
     root.addEventListener('keydown', e => {
-      const brushInp = e.target.closest && e.target.closest('.gd-brush-edit-inp');
-      if (brushInp) {
+      const legendInp = e.target.closest && e.target.closest('.gd-legend-inp');
+      if (legendInp) {
         if (e.key === 'Enter') {
           e.preventDefault();
-          GroupDeskView.gdCommitBrushLabel.call(app, brushInp.dataset.brush, brushInp.value);
+          GroupDeskView.gdSaveLegend.call(app);
         } else if (e.key === 'Escape') {
           e.preventDefault();
           const st = ensureLoaded(app);
-          st.editingBrush = null;
+          st.legendOpen = false;
           GroupDeskView.renderGroupDeskPanel.call(app);
         }
         return;
@@ -658,13 +708,6 @@
           e.preventDefault();
           GroupDeskView.gdCancelInlineForm.call(app);
         }
-      }
-    });
-
-    root.addEventListener('focusout', e => {
-      const brushInp = e.target.closest && e.target.closest('.gd-brush-edit-inp');
-      if (brushInp) {
-        GroupDeskView.gdCommitBrushLabel.call(app, brushInp.dataset.brush, brushInp.value);
       }
     });
 
@@ -762,7 +805,6 @@
       const item = st.items.find(it => it.id === card.dataset.groupId);
       if (!item) return;
 
-      /* העלאה לקדמה בכל נגיעה בכרטיס */
       item.z = ++st.nextZ;
       card.style.zIndex = String(item.z);
 
@@ -784,7 +826,6 @@
           card.style.left = `${item.x}px`;
           card.style.top = `${item.y}px`;
         } else {
-          /* משיכת הפינה השמאלית-תחתונה שמאלה מרחיבה את הקופסה תוך עיגון הצלע הימנית ב-RTL */
           const deltaLeft = startX - ev.clientX;
           const maxGrowLeft = origX - 8;
           const clampedGrow = Math.min(deltaLeft, maxGrowLeft);
@@ -799,7 +840,7 @@
         }
         if (stage) {
           const maxRight = Math.max(0, ...st.items.map(it => it.x + it.w + PAD));
-          const maxBottom = Math.max(520, ...st.items.map(it => it.y + it.h + PAD));
+          const maxBottom = Math.max(540, ...st.items.map(it => it.y + it.h + PAD + 64));
           stage.style.minWidth = `${maxRight}px`;
           stage.style.minHeight = `${maxBottom}px`;
         }
@@ -839,11 +880,12 @@
 
     placeGroupAt(groupId, x, y) {
       const st = ensureLoaded(this);
+      const isTemp = !!st.tempGroups[groupId];
       const existing = st.items.find(it => it.id === groupId);
       if (existing) {
         existing.x = x; existing.y = y; existing.z = ++st.nextZ;
       } else {
-        st.items.push({ id: groupId, x, y, w: DEFAULT_W, h: DEFAULT_H, z: ++st.nextZ, isTemp: false });
+        st.items.push({ id: groupId, x, y, w: DEFAULT_W, h: DEFAULT_H, z: ++st.nextZ, isTemp });
       }
       savePersisted(st);
       GroupDeskView.renderGroupDeskPanel.call(this);
@@ -851,12 +893,13 @@
 
     openGroupOnDesk(groupId) {
       const st = ensureLoaded(this);
+      const isTemp = !!st.tempGroups[groupId];
       const existing = st.items.find(it => it.id === groupId);
       if (existing) {
         existing.z = ++st.nextZ;
       } else {
         const pos = findFreeSpot(st.items);
-        st.items.push({ id: groupId, x: pos.x, y: pos.y, w: DEFAULT_W, h: DEFAULT_H, z: ++st.nextZ, isTemp: false });
+        st.items.push({ id: groupId, x: pos.x, y: pos.y, w: DEFAULT_W, h: DEFAULT_H, z: ++st.nextZ, isTemp });
       }
       savePersisted(st);
       this.dirty.add('groupDesk');
@@ -892,31 +935,38 @@
       const key = el.dataset.brush || '';
       if (key === 'off') st.activeBrush = null;
       else st.activeBrush = st.activeBrush === key ? null : key;
-      st.editingBrush = null;
+      st.legendOpen = false;
       GroupDeskView.renderGroupDeskPanel.call(this);
     },
 
-    gdEditBrushLabel(el) {
+    gdToggleLegend() {
       const st = ensureLoaded(this);
-      const key = el.dataset.brush || '';
-      if (!BRUSH_KEYS.includes(key)) return;
-      st.editingBrush = key;
+      st.legendOpen = !st.legendOpen;
+      st.inlineForm = null;
       GroupDeskView.renderGroupDeskPanel.call(this);
-      const inp = document.querySelector(`#groupDeskRoot .gd-brush-edit-inp[data-brush="${key}"]`);
-      if (inp) { inp.focus(); inp.select(); }
+      if (st.legendOpen) {
+        const firstInp = document.querySelector('#groupDeskRoot .gd-legend-inp');
+        if (firstInp) firstInp.focus();
+      }
     },
 
-    gdCommitBrushLabel(brushKey, value) {
+    gdSaveLegend() {
       const st = ensureLoaded(this);
-      if (st.editingBrush !== brushKey) return;
-      Sandbox.setBrushLabel(st, brushKey, value);
-      st.editingBrush = null;
+      document.querySelectorAll('#groupDeskRoot .gd-legend-inp').forEach(inp => {
+        if (inp.dataset.brush) Sandbox.setBrushLabel(st, inp.dataset.brush, inp.value);
+      });
+      st.legendOpen = false;
       savePersisted(st);
       GroupDeskView.renderGroupDeskPanel.call(this);
     },
 
+    gdEditBrushLabel() {
+      GroupDeskView.gdToggleLegend.call(this);
+    },
+
     gdOpenTempGroupForm() {
       const st = ensureLoaded(this);
+      st.legendOpen = false;
       st.inlineForm = st.inlineForm === 'tempGroup' ? null : 'tempGroup';
       GroupDeskView.renderGroupDeskPanel.call(this);
       if (st.inlineForm === 'tempGroup') {
@@ -940,8 +990,22 @@
       if (this.toast) this.toast(`נפתחה קבוצה זמנית: ${title}`, 'ok');
     },
 
+    gdDeleteTempGroup(el) {
+      const gid = el.dataset.groupId;
+      const st = ensureLoaded(this);
+      const temp = st.tempGroups[gid];
+      if (!temp) return;
+      if (typeof window.confirm === 'function' && !window.confirm(`למחוק את הקבוצה הזמנית "${temp.title}"?\nחניכים שנגררו אליה יוחזרו לקבוצת המקור שלהם.`)) {
+        return;
+      }
+      Sandbox.deleteTempGroup(st, gid);
+      GroupDeskView.renderGroupDeskPanel.call(this);
+      if (this.toast) this.toast(`הקבוצה הזמנית "${temp.title}" נמחקה`, 'info');
+    },
+
     gdOpenSaveBoardForm() {
       const st = ensureLoaded(this);
+      st.legendOpen = false;
       st.inlineForm = st.inlineForm === 'saveBoard' ? null : 'saveBoard';
       GroupDeskView.renderGroupDeskPanel.call(this);
       if (st.inlineForm === 'saveBoard') {
@@ -1005,14 +1069,17 @@
 
     gdResetSandbox() {
       const st = ensureLoaded(this);
-      Sandbox.resetSandbox(st);
+      const confirmFn = typeof window.confirm === 'function' ? msg => window.confirm(msg) : () => false;
+      const didReset = Sandbox.resetSandbox(st, confirmFn);
+      if (!didReset) return;
       GroupDeskView.renderGroupDeskPanel.call(this);
-      if (this.toast) this.toast('השולחן אופס למצב הנקי מנתוני המצבת', 'info');
+      if (this.toast) this.toast('השולחן אופס למצב המצבת המקורי', 'info');
     },
 
     gdCancelInlineForm() {
       const st = ensureLoaded(this);
       st.inlineForm = null;
+      st.legendOpen = false;
       GroupDeskView.renderGroupDeskPanel.call(this);
     },
 
@@ -1044,10 +1111,10 @@
       GroupDeskView.renderGroupDeskPanel.call(this);
     },
 
-    gdSort(el) {
+    gdSort() {
+      /* מיון א-ב קבוע */
       const st = ensureLoaded(this);
-      st.sort = el.dataset.sort === 'alpha' ? 'alpha' : 'class';
-      savePersisted(st);
+      st.sort = 'alpha';
       GroupDeskView.renderGroupDeskPanel.call(this);
     },
 
@@ -1059,15 +1126,10 @@
       GroupDeskView.renderGroupDeskPanel.call(this);
     },
 
+    /** "החזר קבוצות לסל": פעולת תצוגה בלבד – שומרת על כל הגרירות, הצבעים והקבוצות הזמניות */
     gdClear() {
       const st = ensureLoaded(this);
-      st.items = [];
-      st.tempGroups = {};
-      st.moves = {};
-      st.hlTz = null;
-      st.hlClass = null;
-      st.activeBoardId = null;
-      st.missingStudentsCount = 0;
+      Sandbox.returnAllGroupsToTray(st);
       savePersisted(st);
       GroupDeskView.renderGroupDeskPanel.call(this);
     },
@@ -1083,6 +1145,13 @@
       const st = ensureLoaded(this);
       const filtered = GroupDeskView._filteredGroups.call(this);
       const onDesk = new Set(st.items.map(it => it.id));
+      /* פורס גם קבוצות זמניות שיושבות בסל */
+      Object.values(st.tempGroups).forEach(temp => {
+        if (!onDesk.has(temp.id)) {
+          st.items.push({ id: temp.id, x: PAD, y: PAD, w: DEFAULT_W, h: DEFAULT_H, z: ++st.nextZ, isTemp: true });
+          onDesk.add(temp.id);
+        }
+      });
       filtered.forEach(g => {
         if (!onDesk.has(g.groupId)) {
           st.items.push({ id: g.groupId, x: PAD, y: PAD, w: DEFAULT_W, h: DEFAULT_H, z: ++st.nextZ, isTemp: false });
@@ -1099,6 +1168,7 @@
       const gid = el.dataset.groupId;
       if (!gid) return;
       const st = ensureLoaded(this);
+      const isTemp = !!st.tempGroups[gid];
       const existing = st.items.find(it => it.id === gid);
       if (existing) {
         existing.z = ++st.nextZ;
@@ -1109,15 +1179,16 @@
         return;
       }
       const pos = findFreeSpot(st.items);
-      st.items.push({ id: gid, x: pos.x, y: pos.y, w: DEFAULT_W, h: DEFAULT_H, z: ++st.nextZ, isTemp: false });
+      st.items.push({ id: gid, x: pos.x, y: pos.y, w: DEFAULT_W, h: DEFAULT_H, z: ++st.nextZ, isTemp });
       savePersisted(st);
       GroupDeskView.renderGroupDeskPanel.call(this);
     },
 
+    /** סגירת קבוצה בודדת (×) מחזירה אותה לסל בלי למחוק גרירות או צבעים */
     gdRemoveCard(el) {
       const gid = el.dataset.groupId;
       const st = ensureLoaded(this);
-      Sandbox.removeGroupFromDesk(st, gid);
+      Sandbox.returnGroupToTray(st, gid);
       savePersisted(st);
       GroupDeskView.renderGroupDeskPanel.call(this);
     },
@@ -1204,12 +1275,32 @@
         || Object.keys(st.brushMarks).length > 0
         || !!st.activeBoardId;
 
-      const trayItemsHtml = filtered.map(g => {
+      /* קבוצות זמניות מופיעות בראש הסל עם תגית 'זמנית' וכפתור מחיקה יזום */
+      const tempList = Object.values(st.tempGroups);
+      const tempTrayHtml = tempList.map(temp => {
+        const active = onDeskIds.has(temp.id);
+        const resolved = Sandbox.resolveCardMembers(temp.id, st, byId, traineesByTz);
+        return `<div class="gd-tray-temp-wrap">
+          <button type="button" class="gd-tray-item is-temp-tray${active ? ' is-on-desk' : ''}" draggable="true" data-act="gdTrayClick" data-group-id="${E(temp.id)}" title="לחיצה לפתיחה/מיקוד או גרירה לשולחן">
+            <div class="gd-tray-item-top">
+              <strong class="gd-tray-teacher">${E(temp.title)}</strong>
+              <span class="gd-tray-count">${active ? '✓ ' : ''}${resolved.total}</span>
+            </div>
+            <span class="gd-tray-sub"><span class="gd-temp-pill">זמנית</span>${resolved.total ? ` · ${resolved.total} חניכים` : ' · ריקה'}</span>
+          </button>
+          <button type="button" class="gd-tray-temp-del" data-act="gdDeleteTempGroup" data-group-id="${E(temp.id)}" title="מחק קבוצה זמנית והחזר חניכים למקור" aria-label="מחק קבוצה זמנית ${E(temp.title)}">🗑</button>
+        </div>`;
+      }).join('');
+
+      const trayItemsHtml = tempTrayHtml + filtered.map(g => {
         const active = onDeskIds.has(g.groupId);
-        return `<button type="button" class="gd-tray-item${active ? ' is-on-desk' : ''}" draggable="true" data-act="gdTrayClick" data-group-id="${E(g.groupId)}" title="לחיצה להוספה/מיקוד או גרירה ישירה לשולחן">
+        const resolved = Sandbox.resolveCardMembers(g.groupId, st, byId, traineesByTz);
+        const hasMod = Sandbox.groupHasSandboxChanges(g.groupId, st);
+        const diffHint = hasMod ? ` title="יש שינוי זמני בקבוצה (במקור ${g.total})"` : '';
+        return `<button type="button" class="gd-tray-item${active ? ' is-on-desk' : ''}${hasMod ? ' has-sandbox-mod' : ''}" draggable="true" data-act="gdTrayClick" data-group-id="${E(g.groupId)}" title="לחיצה להוספה/מיקוד או גרירה ישירה לשולחן">
           <div class="gd-tray-item-top">
             <strong class="gd-tray-teacher">${E(g.teacher || 'ללא מורה')}</strong>
-            <span class="gd-tray-count">${active ? '✓ ' : ''}${g.total}</span>
+            <span class="gd-tray-count"${diffHint}>${hasMod ? '<i class="gd-mod-dot" aria-hidden="true"></i>' : ''}${active ? '✓ ' : ''}${resolved.total}</span>
           </div>
           <span class="gd-tray-sub">${E(g.subject)} · [${E(g.groupId)}]</span>
         </button>`;
@@ -1234,7 +1325,7 @@
           return `<button type="button" class="gd-cls-pill${active ? ' is-active' : ''}" data-act="gdToggleClassHl" data-class="${E(c.classKey)}" aria-pressed="${String(active)}">${E(safeClassLabel(c.classKey))} <strong>${c.n}</strong></button>`;
         }).join('');
 
-        const members = sortMembers(resolved.members, st.sort);
+        const members = sortMembersAlpha(resolved.members);
         const listHtml = members.map(m => {
           const tz = String(m.t.tz);
           const brush = st.brushMarks[tz] || '';
@@ -1268,7 +1359,7 @@
               </div>
               <span class="gd-card-sub">${E(cardSub)}</span>
             </div>
-            <button type="button" class="gd-card-close" data-act="gdRemoveCard" data-group-id="${E(it.id)}" aria-label="הסר קבוצה מהשולחן" title="הסר מהשולחן">×</button>
+            <button type="button" class="gd-card-close" data-act="gdRemoveCard" data-group-id="${E(it.id)}" aria-label="החזר קבוצה לסל" title="החזר לסל (שומר גרירות וצבעים)">×</button>
           </header>
           ${classPills ? `<div class="gd-card-classes" role="group" aria-label="התפלגות כיתות אם">${classPills}</div>` : ''}
           <ul class="gd-card-body">${listHtml || `<li class="gd-empty-row">${isTemp ? 'גררו לכאן חניכים מקבוצות אחרות' : 'אין חניכים בקבוצה'}</li>`}</ul>
@@ -1276,17 +1367,31 @@
         </article>`;
       };
 
-      const brushBarHtml = BRUSH_KEYS.map(k => {
+      const brushDotsHtml = BRUSH_KEYS.map(k => {
         const active = st.activeBrush === k;
         const label = st.brushLabels[k];
-        const isEditing = st.editingBrush === k;
-        return `<div class="gd-brush-chip gd-brush-chip-${k}${active ? ' is-active' : ''}">
-          <button type="button" class="gd-brush-swatch" data-act="gdSelectBrush" data-brush="${k}" aria-pressed="${String(active)}" title="בחר מברשת ${E(label || 'צבע')}"><i class="gd-bdot gd-bdot-${k}" aria-hidden="true"></i></button>
-          ${isEditing
-            ? `<input type="text" class="gd-brush-edit-inp" data-brush="${k}" value="${E(label)}" maxlength="28" placeholder="תווית..." aria-label="עריכת תווית צבע">`
-            : `<button type="button" class="gd-brush-label" data-act="gdEditBrushLabel" data-brush="${k}" title="לחיצה לעריכת תווית המקרא">${label ? E(label) : '<span class="gd-brush-empty-lbl">צבע בלבד</span>'}</button>`}
-        </div>`;
+        const tip = label ? `${label} (לחיצה חוזרת או Esc לכיבוי)` : 'מברשת צבע (לחיצה חוזרת או Esc לכיבוי)';
+        return `<button type="button" class="gd-brush-circle gd-brush-circle-${k}${active ? ' is-active' : ''}" data-act="gdSelectBrush" data-brush="${k}" aria-pressed="${String(active)}" aria-label="${E(label || 'צבע מברשת')}" title="${E(tip)}"></button>`;
       }).join('');
+
+      const legendPopoverHtml = st.legendOpen
+        ? `<div class="gd-legend-popover" role="dialog" aria-label="עריכת שמות מקרא המברשת">
+            <div class="gd-legend-pop-head">
+              <strong>מקרא צבעי המברשת</strong>
+              <button type="button" class="gd-legend-close" data-act="gdCancelInlineForm" aria-label="סגור">×</button>
+            </div>
+            <div class="gd-legend-rows">
+              ${BRUSH_KEYS.map(k => `<label class="gd-legend-row">
+                <i class="gd-bdot gd-bdot-${k}" aria-hidden="true"></i>
+                <input type="text" class="gd-legend-inp" data-brush="${k}" value="${E(st.brushLabels[k])}" maxlength="28" placeholder="צבע בלבד">
+              </label>`).join('')}
+            </div>
+            <div class="gd-legend-pop-foot">
+              <button type="button" class="gd-pill-btn is-accent" data-act="gdSaveLegend">שמור מקרא</button>
+              <button type="button" class="gd-pill-btn" data-act="gdCancelInlineForm">ביטול</button>
+            </div>
+          </div>`
+        : '';
 
       const suggestedSaveName = activeBoard
         ? activeBoard.name
@@ -1308,62 +1413,45 @@
             </div>`
           : '';
 
-      const savedOptionsHtml = `<option value="">שולחנות שמורים (${savedBoards.length})</option>` +
+      const savedOptionsHtml = `<option value="">שמורים (${savedBoards.length})</option>` +
         savedBoards.map(b => `<option value="${E(b.id)}" ${b.id === st.activeBoardId ? 'selected' : ''}>${E(b.name)}</option>`).join('');
 
       const maxRight = Math.max(0, ...st.items.map(it => it.x + it.w + PAD));
-      const maxBottom = Math.max(520, ...st.items.map(it => it.y + it.h + PAD));
-      const deployCount = filtered.length;
+      const maxBottom = Math.max(540, ...st.items.map(it => it.y + it.h + PAD + 64));
+      const deployCount = filtered.length + tempList.length;
 
+      const isPaint = !!st.activeBrush && st.activeBrush !== 'clear';
+      const isErase = st.activeBrush === 'clear';
       root.classList.toggle('is-brush-active', !!st.activeBrush);
+      root.classList.toggle('is-brush-paint', isPaint);
+      root.classList.toggle('is-brush-erase', isErase);
+
       root.innerHTML = `
-        <header class="gd-topbar">
+        <header class="gd-topbar gd-topbar-single" aria-label="סרגל שולחן קבוצות">
           <div class="gd-topbar-filters">
-            <label class="gd-sel-wrap"><span>שכבה</span>
-              <select class="inp" data-chg="gdGrade" aria-label="שכבה" title="שכבה">${opt('all', 'כל השכבות', grade)}${grades.map(g => opt(g, Util.gl(g), grade)).join('')}</select>
-            </label>
-            <label class="gd-sel-wrap"><span>מקצוע</span>
-              <select class="inp" data-chg="gdSubject" aria-label="מקצוע" title="מקצוע">${opt('all', 'כל המקצועות', st.subject)}${subjects.map(s => opt(s, s, st.subject)).join('')}</select>
-            </label>
-            <label class="gd-sel-wrap"><span>מורה</span>
-              <select class="inp" data-chg="gdTeacher" aria-label="מורה" title="מורה">${opt('all', 'כל המורים', st.teacher)}${teachers.map(t => opt(t, t, st.teacher)).join('')}</select>
-            </label>
+            <select class="inp gd-sel-compact" data-chg="gdGrade" aria-label="שכבה" title="סינון לפי שכבה">${opt('all', 'כל השכבות', grade)}${grades.map(g => opt(g, Util.gl(g), grade)).join('')}</select>
+            <select class="inp gd-sel-compact" data-chg="gdSubject" aria-label="מקצוע" title="סינון לפי מקצוע">${opt('all', 'כל המקצועות', st.subject)}${subjects.map(s => opt(s, s, st.subject)).join('')}</select>
+            <select class="inp gd-sel-compact" data-chg="gdTeacher" aria-label="מורה" title="סינון לפי מורה">${opt('all', 'כל המורים', st.teacher)}${teachers.map(t => opt(t, t, st.teacher)).join('')}</select>
           </div>
+
+          <div class="gd-brush-compact" role="group" aria-label="מברשת צבע זמנית">
+            <span class="gd-brush-title">מברשת:</span>
+            ${brushDotsHtml}
+            <button type="button" class="gd-brush-icon-btn${isErase ? ' is-active' : ''}" data-act="gdSelectBrush" data-brush="clear" aria-pressed="${String(isErase)}" title="מחק צבע (לחיצה על חניך תנקה צבע · Esc לכיבוי)" aria-label="נקה צבע">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>
+            </button>
+            <button type="button" class="gd-brush-icon-btn${st.legendOpen ? ' is-active' : ''}" data-act="gdToggleLegend" aria-expanded="${String(st.legendOpen)}" title="עריכת שמות מקרא המברשת" aria-label="עריכת מקרא">✎</button>
+            ${legendPopoverHtml}
+          </div>
+
           <div class="gd-topbar-actions">
-            <div class="gd-sort-seg" role="group" aria-label="מיון חניכים בקופסאות">
-              <button type="button" class="gd-sort-btn" data-act="gdSort" data-sort="class" aria-pressed="${String(st.sort === 'class')}">לפי כיתה</button>
-              <button type="button" class="gd-sort-btn" data-act="gdSort" data-sort="alpha" aria-pressed="${String(st.sort === 'alpha')}">א-ב</button>
-            </div>
-            <button type="button" class="gd-pill-btn" data-act="gdTidy" ${st.items.length ? '' : 'disabled'}>סדר יפה</button>
-            <button type="button" class="gd-pill-btn" data-act="gdClear" ${st.items.length ? '' : 'disabled'}>נקה שולחן</button>
-            <button type="button" class="gd-pill-btn is-accent" data-act="gdToggleTray" aria-expanded="${String(st.trayOpen)}">${st.trayOpen ? 'הסתר סל' : 'סל קבוצות'}</button>
+            <button type="button" class="gd-pill-btn is-accent" data-act="gdOpenTempGroupForm" title="פתיחת קבוצה זמנית חדשה על השולחן">+ קבוצה</button>
+            <button type="button" class="gd-pill-btn" data-act="gdOpenSaveBoardForm" ${st.items.length || tempList.length ? '' : 'disabled'} title="שמירת תמונת מצב של השולחן">שמור</button>
+            <select class="inp gd-saved-sel" data-chg="gdLoadSavedBoard" aria-label="שולחנות שמורים" title="טעינת שולחן שמור">${savedOptionsHtml}</select>
+            ${activeBoard ? `<button type="button" class="gd-icon-danger-btn" data-act="gdDeleteSavedBoard" title="מחק את השולחן השמור הנבחר" aria-label="מחק שולחן שמור">🗑</button>` : ''}
+            <button type="button" class="gd-pill-btn" data-act="gdCopyLists" ${st.items.length ? '' : 'disabled'} title="העתקת רשימות החניכים לפי קבוצות השולחן ללוח">העתק</button>
           </div>
         </header>
-
-        <section class="gd-sandbox-bar" aria-label="כלי תכנון חי (Sandbox)">
-          <div class="gd-sandbox-group">
-            <button type="button" class="gd-pill-btn gd-traffic-btn${st.showTraffic ? ' is-on' : ''}" data-act="gdToggleTraffic" aria-pressed="${String(st.showTraffic)}" title="הצגת צבעי הרמזור הידניים מהסדין לקריאה בלבד">
-              <span class="gd-traffic-mini" aria-hidden="true"><i class="gd-tdot gd-tdot-red"></i><i class="gd-tdot gd-tdot-orange"></i><i class="gd-tdot gd-tdot-green"></i></span>
-              הצג רמזור מהסדין
-            </button>
-            <button type="button" class="gd-pill-btn is-accent" data-act="gdOpenTempGroupForm" title="פתיחת קבוצה זמנית חדשה על השולחן">+ קבוצה זמנית</button>
-          </div>
-
-          <div class="gd-brush-bar" role="group" aria-label="מברשת צבע זמנית">
-            <span class="gd-brush-title">מברשת:</span>
-            ${brushBarHtml}
-            <button type="button" class="gd-brush-util${st.activeBrush === 'clear' ? ' is-active' : ''}" data-act="gdSelectBrush" data-brush="clear" aria-pressed="${String(st.activeBrush === 'clear')}" title="לחיצה על חניך תנקה את צבע המברשת">נקה צבע</button>
-            ${st.activeBrush ? `<button type="button" class="gd-brush-util is-off" data-act="gdSelectBrush" data-brush="off" title="כיבוי המברשת">כבוי</button>` : ''}
-          </div>
-
-          <div class="gd-sandbox-group gd-board-controls">
-            <button type="button" class="gd-pill-btn" data-act="gdOpenSaveBoardForm" ${st.items.length ? '' : 'disabled'} title="שמירת תמונת מצב של השולחן">שמור שולחן</button>
-            <select class="inp gd-saved-sel" data-chg="gdLoadSavedBoard" aria-label="שולחנות שמורים" title="טעינת שולחן שמור">${savedOptionsHtml}</select>
-            ${activeBoard ? `<button type="button" class="gd-pill-btn is-danger-soft" data-act="gdDeleteSavedBoard" title="מחק את השולחן השמור הנבחר">מחק שמור</button>` : ''}
-            <button type="button" class="gd-pill-btn" data-act="gdResetSandbox" ${hasSandboxChanges ? '' : 'disabled'} title="איפוס הזזות, קבוצות זמניות וצביעה למצב המצבת">איפוס שולחן</button>
-            <button type="button" class="gd-pill-btn" data-act="gdCopyLists" ${st.items.length ? '' : 'disabled'} title="העתקת רשימות החניכים לפי קבוצות השולחן ללוח">העתק רשימות</button>
-          </div>
-        </section>
 
         ${inlineFormHtml}
         ${st.missingStudentsCount > 0 ? `<div class="gd-missing-notice" role="status">${st.missingStudentsCount} חניכים מהשולחן השמור אינם מופיעים במצבת הנוכחית והושמטו בשקט.</div>` : ''}
@@ -1371,13 +1459,19 @@
         <div class="gd-workspace${st.trayOpen ? '' : ' is-tray-closed'}">
           ${st.trayOpen ? `<aside class="gd-tray" aria-label="סל קבוצות">
             <div class="gd-tray-head">
-              <h2>סל קבוצות</h2>
-              <span class="weak-muted">${deployCount} קבוצות בסינון</span>
+              <div class="gd-tray-head-text">
+                <h2>סל קבוצות</h2>
+                <span class="weak-muted">${filtered.length} קבוצות בסינון${tempList.length ? ` · ${tempList.length} זמניות` : ''}</span>
+              </div>
+              <button type="button" class="gd-tray-collapse-btn" data-act="gdToggleTray" aria-label="קפל סל קבוצות" title="קפל סל קבוצות להרחבת השולחן">›</button>
             </div>
             <button type="button" class="gd-deploy-btn" data-act="gdDeployAll" ${deployCount ? '' : 'disabled'}>פרוס ${deployCount} קבוצות</button>
             <div class="gd-tray-list">${trayItemsHtml || '<p class="weak-muted text-center py-4">אין קבוצות בסינון הנוכחי.</p>'}</div>
-          </aside>` : ''}
-          <section class="gd-canvas" aria-label="שולחן העבודה">
+          </aside>` : `<button type="button" class="gd-tray-reopen-tab" data-act="gdToggleTray" aria-label="פתח סל קבוצות" title="פתח סל קבוצות">
+            <span class="gd-tray-reopen-arrow" aria-hidden="true">‹</span>
+            <span class="gd-tray-reopen-label">סל קבוצות</span>
+          </button>`}
+          <section class="gd-canvas group-desk-canvas${isPaint ? ' is-brush-paint' : ''}${isErase ? ' is-brush-erase' : ''}" aria-label="שולחן העבודה">
             ${st.items.length
               ? `<div class="gd-stage" style="min-width:${maxRight}px;min-height:${maxBottom}px;">${st.items.map(renderCard).join('')}</div>`
               : `<div class="gd-empty">
@@ -1386,6 +1480,18 @@
                     <p>בחרי מקצוע ופרסי את כל הקבוצות בלחיצה אחת, גררי קבוצות מהסל, או פתחי קבוצה זמנית לתכנון מתכונת ויום מרוכז</p>
                   </div>
                 </div>`}
+            <div class="gd-bottom-dock" role="toolbar" aria-label="פעולות שולחן">
+              <div class="gd-bottom-pill">
+                <button type="button" class="gd-dock-btn gd-dock-traffic${st.showTraffic ? ' is-on' : ''}" data-act="gdToggleTraffic" aria-pressed="${String(st.showTraffic)}" title="הצגת צבעי הרמזור הידניים מהסדין לקריאה בלבד">
+                  <span class="gd-traffic-mini" aria-hidden="true"><i class="gd-tdot gd-tdot-red"></i><i class="gd-tdot gd-tdot-orange"></i><i class="gd-tdot gd-tdot-green"></i></span>
+                  הצג רמזור
+                </button>
+                <button type="button" class="gd-dock-btn" data-act="gdTidy" ${st.items.length ? '' : 'disabled'} title="סידור הקבוצות הפתוחות ברשת אחידה">סדר יפה</button>
+                <button type="button" class="gd-dock-btn" data-act="gdClear" ${st.items.length ? '' : 'disabled'} title="החזרת כל הקבוצות לסל (שומר גרירות, צבעים וקבוצות זמניות)">החזר קבוצות לסל</button>
+                <span class="gd-dock-sep" aria-hidden="true"></span>
+                <button type="button" class="gd-dock-btn is-warn" data-act="gdResetSandbox" ${hasSandboxChanges ? '' : 'disabled'} title="איפוס מלא למצב המצבת המקורי (דורש אישור)">⚠ איפוס שולחן</button>
+              </div>
+            </div>
           </section>
         </div>`;
 
