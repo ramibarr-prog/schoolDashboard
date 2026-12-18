@@ -26,10 +26,12 @@
     b3: 'עצמאי',
     b4: 'מיקוד מיוחד'
   };
+  const TRAFFIC_FILTER_KEYS = ['red', 'orange', 'green', 'none'];
   const TRAFFIC_LABELS = {
     red: 'אדום',
     orange: 'כתום',
-    green: 'ירוק'
+    green: 'ירוק',
+    none: 'ללא רמזור'
   };
   const RESET_CONFIRM_MSG = 'לאפס את השולחן למצב המצבת המקורי?\nכל צבעי המברשת, גרירות החניכים והקבוצות הזמניות שלא נשמרו יימחקו.';
 
@@ -65,6 +67,9 @@
 
   function ensureSandboxFields(st) {
     if (typeof st.showTraffic !== 'boolean') st.showTraffic = false;
+    if (!Array.isArray(st.trafficFilter)) st.trafficFilter = [];
+    else st.trafficFilter = TRAFFIC_FILTER_KEYS.filter(k => st.trafficFilter.includes(k));
+    if (!st.showTraffic || st.trafficFilter.length >= TRAFFIC_FILTER_KEYS.length) st.trafficFilter = [];
     if (st.activeBrush !== null && st.activeBrush !== 'clear' && !BRUSH_KEYS.includes(st.activeBrush)) st.activeBrush = null;
     if (!st.brushMarks || typeof st.brushMarks !== 'object') st.brushMarks = {};
     if (!st.brushLabels || typeof st.brushLabels !== 'object') st.brushLabels = cloneBrushLabels(null);
@@ -87,8 +92,45 @@
   const Sandbox = {
     BRUSH_KEYS,
     DEFAULT_BRUSH_LABELS,
+    TRAFFIC_FILTER_KEYS,
     SAVED_BOARDS_KEY,
     RESET_CONFIRM_MSG,
+
+    toggleTraffic(st) {
+      ensureSandboxFields(st);
+      st.showTraffic = !st.showTraffic;
+      if (!st.showTraffic) st.trafficFilter = [];
+      return st.showTraffic;
+    },
+
+    toggleTrafficFilter(st, colorKey) {
+      ensureSandboxFields(st);
+      if (!st.showTraffic) {
+        st.showTraffic = true;
+        st.trafficFilter = [];
+        return st.trafficFilter;
+      }
+      if (!TRAFFIC_FILTER_KEYS.includes(colorKey)) return st.trafficFilter;
+      const set = new Set(st.trafficFilter);
+      if (set.size === 0) set.add(colorKey);
+      else if (set.has(colorKey)) set.delete(colorKey);
+      else set.add(colorKey);
+      st.trafficFilter = (set.size === 0 || set.size >= TRAFFIC_FILTER_KEYS.length)
+        ? []
+        : TRAFFIC_FILTER_KEYS.filter(k => set.has(k));
+      return st.trafficFilter;
+    },
+
+    isTrafficFilterActive(st) {
+      ensureSandboxFields(st);
+      return st.showTraffic && st.trafficFilter.length > 0 && st.trafficFilter.length < TRAFFIC_FILTER_KEYS.length;
+    },
+
+    matchesTrafficFilter(tz, st) {
+      if (!Sandbox.isTrafficFilterActive(st)) return true;
+      const status = getTrackingStatus(tz) || 'none';
+      return st.trafficFilter.includes(status);
+    },
 
     createState() {
       return ensureSandboxFields({
@@ -239,6 +281,7 @@
       st.tempGroups = {};
       st.brushMarks = {};
       st.activeBrush = null;
+      st.trafficFilter = [];
       st.activeBoardId = null;
       st.missingStudentsCount = 0;
       st.inlineForm = null;
@@ -301,9 +344,20 @@
         .map(([classKey, n]) => ({ classKey, n }))
         .sort((a, b) => natural(safeClassLabel(a.classKey), safeClassLabel(b.classKey)));
 
+      const filterActive = Sandbox.isTrafficFilterActive(st);
+      const visibleMembers = filterActive
+        ? members.filter(m => Sandbox.matchesTrafficFilter(m.t.tz, st))
+        : members;
+      const visibleTotal = visibleMembers.length;
+      const countLabel = filterActive ? `${visibleTotal}/${members.length}` : String(members.length);
+
       return {
         members,
+        visibleMembers,
         total: members.length,
+        visibleTotal,
+        filterActive,
+        countLabel,
         classes,
         missingCount,
         trafficCounts,
@@ -433,6 +487,7 @@
       st.sort = 'alpha';
       if (typeof snapshot.showTraffic === 'boolean') st.showTraffic = snapshot.showTraffic;
       st.activeBrush = null;
+      st.trafficFilter = [];
       st.hlTz = null;
       st.hlClass = null;
       st.activeBoardId = typeof snapshot.id === 'string' ? snapshot.id : null;
@@ -498,10 +553,10 @@
           ? `${(temp && temp.title) || 'קבוצה זמנית'} (זמנית)`
           : g ? `${g.subject} · ${g.teacher || 'ללא מורה'} [${g.groupId}]` : it.id;
         const resolved = Sandbox.resolveCardMembers(it.id, st, realGroupsById, traineesByTz);
-        const sorted = sortMembersAlpha(resolved.members);
-        lines.push(`${title} (${resolved.total}):`);
+        const sorted = sortMembersAlpha(resolved.visibleMembers);
+        lines.push(`${title} (${resolved.countLabel}):`);
         if (!sorted.length) {
-          lines.push('  (ללא חניכים)');
+          lines.push(resolved.filterActive ? '  (אין חניכים בצבעי הרמזור שנבחרו)' : '  (ללא חניכים)');
         } else {
           sorted.forEach((m, i) => {
             const cls = safeClassLabel(m.t.classKey);
@@ -856,13 +911,17 @@
     });
   }
 
-  function renderHeaderColorStats(resolved, showTraffic) {
+  function renderHeaderColorStats(resolved, st) {
     const parts = [];
-    if (showTraffic) {
+    if (st.showTraffic) {
       const tc = resolved.trafficCounts;
+      const filterActive = resolved.filterActive;
       const tItems = ['red', 'orange', 'green']
         .filter(c => tc[c] > 0)
-        .map(c => `<span class="gd-stat-chip" title="רמזור ${TRAFFIC_LABELS[c]}: ${tc[c]}"><i class="gd-tdot gd-tdot-${c}" aria-hidden="true"></i>${tc[c]}</span>`)
+        .map(c => {
+          const dimmed = filterActive && !st.trafficFilter.includes(c);
+          return `<span class="gd-stat-chip${dimmed ? ' is-dimmed' : ''}" title="רמזור ${TRAFFIC_LABELS[c]}: ${tc[c]}"><i class="gd-tdot gd-tdot-${c}" aria-hidden="true"></i>${tc[c]}</span>`;
+        })
         .join('');
       if (tItems) parts.push(`<span class="gd-stat-group" aria-label="סיכום רמזור">${tItems}</span>`);
     }
@@ -925,7 +984,15 @@
 
     gdToggleTraffic() {
       const st = ensureLoaded(this);
-      st.showTraffic = !st.showTraffic;
+      Sandbox.toggleTraffic(st);
+      savePersisted(st);
+      GroupDeskView.renderGroupDeskPanel.call(this);
+    },
+
+    gdToggleTrafficFilter(el) {
+      const st = ensureLoaded(this);
+      const color = el && el.dataset ? el.dataset.trafficColor : '';
+      Sandbox.toggleTrafficFilter(st, color);
       savePersisted(st);
       GroupDeskView.renderGroupDeskPanel.call(this);
     },
@@ -1091,9 +1158,10 @@
       const traineesByTz = buildTraineesMap(allGroups);
       const text = Sandbox.formatCopyLists(st, byId, traineesByTz);
       if (!text) return;
+      const filterSuffix = Sandbox.isTrafficFilterActive(st) ? ' (מסונן לפי רמזור)' : '';
       if (typeof this.copyText === 'function') {
         this.copyText(text).then(ok => {
-          if (this.toast) this.toast(ok ? `הועתקו רשימות של ${st.items.length} קבוצות ללוח` : 'ההעתקה ללוח נכשלה', ok ? 'ok' : 'error');
+          if (this.toast) this.toast(ok ? `הועתקו רשימות של ${st.items.length} קבוצות ללוח${filterSuffix}` : 'ההעתקה ללוח נכשלה', ok ? 'ok' : 'error');
         });
       }
     },
@@ -1325,7 +1393,7 @@
           return `<button type="button" class="gd-cls-pill${active ? ' is-active' : ''}" data-act="gdToggleClassHl" data-class="${E(c.classKey)}" aria-pressed="${String(active)}">${E(safeClassLabel(c.classKey))} <strong>${c.n}</strong></button>`;
         }).join('');
 
-        const members = sortMembersAlpha(resolved.members);
+        const members = sortMembersAlpha(resolved.visibleMembers);
         const listHtml = members.map(m => {
           const tz = String(m.t.tz);
           const brush = st.brushMarks[tz] || '';
@@ -1347,14 +1415,17 @@
             </li>`;
         }).join('');
 
-        const colorStatsHtml = renderHeaderColorStats(resolved, st.showTraffic);
+        const colorStatsHtml = renderHeaderColorStats(resolved, st);
+        const emptyRowText = resolved.filterActive && (resolved.total > 0 || !isTemp)
+          ? 'אין חניכים בצבעי הרמזור שנבחרו'
+          : (isTemp ? 'גררו לכאן חניכים מקבוצות אחרות' : 'אין חניכים בקבוצה');
 
         return `<article class="gd-card${isTemp ? ' is-temp-card' : ''}" data-group-id="${E(it.id)}" style="left:${it.x}px;top:${it.y}px;width:${it.w}px;height:${it.h}px;z-index:${it.z};">
           <header class="gd-card-head" title="גרירה להזזת הקופסה">
             <div class="gd-card-head-main">
               <div class="gd-card-title-row">
                 <strong class="gd-card-title">${E(cardTitle)}</strong>
-                <span class="gd-card-count">${resolved.total}</span>
+                <span class="gd-card-count${resolved.filterActive ? ' is-filtered' : ''}" title="${resolved.filterActive ? `מוצגים ${resolved.visibleTotal} מתוך ${resolved.total} חניכים` : `${resolved.total} חניכים`}">${E(resolved.countLabel)}</span>
                 ${colorStatsHtml}
               </div>
               <span class="gd-card-sub">${E(cardSub)}</span>
@@ -1362,7 +1433,7 @@
             <button type="button" class="gd-card-close" data-act="gdRemoveCard" data-group-id="${E(it.id)}" aria-label="החזר קבוצה לסל" title="החזר לסל (שומר גרירות וצבעים)">×</button>
           </header>
           ${classPills ? `<div class="gd-card-classes" role="group" aria-label="התפלגות כיתות אם">${classPills}</div>` : ''}
-          <ul class="gd-card-body">${listHtml || `<li class="gd-empty-row">${isTemp ? 'גררו לכאן חניכים מקבוצות אחרות' : 'אין חניכים בקבוצה'}</li>`}</ul>
+          <ul class="gd-card-body">${listHtml || `<li class="gd-empty-row">${emptyRowText}</li>`}</ul>
           <span class="gd-resize-handle" aria-hidden="true" title="גרירה לשינוי גודל"></span>
         </article>`;
       };
@@ -1483,10 +1554,20 @@
                 </div>`}
             <div class="gd-bottom-dock" role="toolbar" aria-label="פעולות שולחן">
               <div class="gd-bottom-pill">
-                <button type="button" class="gd-dock-btn gd-dock-traffic${st.showTraffic ? ' is-on' : ''}" data-act="gdToggleTraffic" aria-pressed="${String(st.showTraffic)}" title="הצגת צבעי הרמזור הידניים מהסדין לקריאה בלבד">
-                  <span class="gd-traffic-mini" aria-hidden="true"><i class="gd-tdot gd-tdot-red"></i><i class="gd-tdot gd-tdot-orange"></i><i class="gd-tdot gd-tdot-green"></i></span>
-                  הצג רמזור
-                </button>
+                ${st.showTraffic
+                  ? `<div class="gd-dock-traffic-group is-on">
+                      <span class="gd-traffic-filter-dots" role="group" aria-label="סינון לפי צבע רמזור">${TRAFFIC_FILTER_KEYS.map(c => {
+                        const filterOn = Sandbox.isTrafficFilterActive(st);
+                        const selected = filterOn && st.trafficFilter.includes(c);
+                        const dimmed = filterOn && !selected;
+                        return `<button type="button" class="gd-tf-dot-btn${selected ? ' is-selected' : ''}${dimmed ? ' is-dimmed' : ''}" data-act="gdToggleTrafficFilter" data-traffic-color="${c}" aria-pressed="${String(selected)}" aria-label="סנן רמזור: ${TRAFFIC_LABELS[c]}" title="סנן: ${TRAFFIC_LABELS[c]}"><i class="gd-tdot gd-tdot-${c}" aria-hidden="true"></i></button>`;
+                      }).join('')}</span>
+                      <button type="button" class="gd-dock-traffic-lbl" data-act="gdToggleTraffic" aria-pressed="true" title="כיבוי שכבת הרמזור וניקוי סינון">הצג רמזור</button>
+                    </div>`
+                  : `<button type="button" class="gd-dock-btn gd-dock-traffic" data-act="gdToggleTraffic" aria-pressed="false" title="הצגת צבעי הרמזור הידניים מהסדין לקריאה בלבד">
+                      <span class="gd-traffic-mini" aria-hidden="true"><i class="gd-tdot gd-tdot-red"></i><i class="gd-tdot gd-tdot-orange"></i><i class="gd-tdot gd-tdot-green"></i></span>
+                      הצג רמזור
+                    </button>`}
                 <button type="button" class="gd-dock-btn" data-act="gdTidy" ${st.items.length ? '' : 'disabled'} title="סידור הקבוצות הפתוחות ברשת אחידה">סדר יפה</button>
                 <button type="button" class="gd-dock-btn" data-act="gdClear" ${st.items.length ? '' : 'disabled'} title="החזרת כל הקבוצות לסל (שומר גרירות, צבעים וקבוצות זמניות)">החזר קבוצות לסל</button>
                 <span class="gd-dock-sep" aria-hidden="true"></span>

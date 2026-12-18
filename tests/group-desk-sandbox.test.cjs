@@ -327,4 +327,97 @@ function loadGroupDeskSandbox() {
   assert.strictEqual(Sandbox.loadSavedBoards(storage).length, 0);
 }
 
-console.log('PASS: groupDesk Sandbox invariants, tray preservation, reset confirmation, zero Store/Tracking mutation, live counters, save/load round-trip');
+// 4. Interactive Traffic-Light live filter (single, multi-select, none, reset on off/unselect, drag under filter, zero mutations)
+{
+  const env = loadGroupDeskSandbox();
+  const { Sandbox, Store, Tracking, realGroups, realGroupsById, trainees } = env;
+
+  const storeBefore = JSON.stringify([...Store.trainees.entries()]);
+  const trackingBefore = JSON.stringify(Tracking.data);
+
+  const st = Sandbox.createState();
+  st.items.push(
+    { id: 'ENG-1', x: 18, y: 18, w: 286, h: 340, z: 2, isTemp: false },
+    { id: 'ENG-2', x: 320, y: 18, w: 286, h: 340, z: 3, isTemp: false }
+  );
+  const temp = Sandbox.createTempGroup(st, 'תגבור אדומים', { x: 640, y: 18 });
+
+  // Traffic OFF: clicking a filter dot simply turns traffic ON with empty filter (all visible)
+  assert.strictEqual(st.showTraffic, false);
+  Sandbox.toggleTrafficFilter(st, 'red');
+  assert.strictEqual(st.showTraffic, true);
+  assert.strictEqual(Sandbox.isTrafficFilterActive(st), false);
+  assert.strictEqual(Sandbox.resolveCardMembers('ENG-1', st, realGroupsById, trainees).countLabel, '2');
+
+  // Select single color: 'red' (1001 in ENG-1 is red; ENG-2 has orange 1003 & none 1004 -> 0 visible)
+  Sandbox.toggleTrafficFilter(st, 'red');
+  assert.strictEqual(Sandbox.isTrafficFilterActive(st), true);
+  assert.deepStrictEqual(plain(st.trafficFilter), ['red']);
+
+  let r1 = Sandbox.resolveCardMembers('ENG-1', st, realGroupsById, trainees);
+  let r2 = Sandbox.resolveCardMembers('ENG-2', st, realGroupsById, trainees);
+  assert.strictEqual(r1.visibleTotal, 1);
+  assert.strictEqual(r1.total, 2);
+  assert.strictEqual(r1.countLabel, '1/2');
+  assert.strictEqual(r1.visibleMembers[0].t.tz, '1001');
+  assert.strictEqual(r2.visibleTotal, 0);
+  assert.strictEqual(r2.total, 2);
+  assert.strictEqual(r2.countLabel, '0/2');
+
+  // Add second color: 'orange' (Multi-select red + orange -> ENG-2 now shows 1003)
+  Sandbox.toggleTrafficFilter(st, 'orange');
+  assert.deepStrictEqual(plain(st.trafficFilter), ['red', 'orange']);
+  r2 = Sandbox.resolveCardMembers('ENG-2', st, realGroupsById, trainees);
+  assert.strictEqual(r2.visibleTotal, 1);
+  assert.strictEqual(r2.countLabel, '1/2');
+  assert.strictEqual(r2.visibleMembers[0].t.tz, '1003');
+
+  // Add 'none' (unmarked student 1004 in ENG-2 now also visible)
+  Sandbox.toggleTrafficFilter(st, 'none');
+  assert.deepStrictEqual(plain(st.trafficFilter), ['red', 'orange', 'none']);
+  r2 = Sandbox.resolveCardMembers('ENG-2', st, realGroupsById, trainees);
+  assert.strictEqual(r2.visibleTotal, 2);
+  assert.strictEqual(r2.countLabel, '2/2');
+
+  // Selecting all 4 resets back to default (unfiltered)
+  Sandbox.toggleTrafficFilter(st, 'green');
+  assert.strictEqual(Sandbox.isTrafficFilterActive(st), false, 'Selecting all 4 returns to default unfiltered');
+  assert.deepStrictEqual(plain(st.trafficFilter), []);
+
+  // Re-filter to 'red' and drag 1001 from ENG-1 into temp group while filter is active
+  Sandbox.toggleTrafficFilter(st, 'red');
+  assert.strictEqual(Sandbox.moveStudent(st, '1001', 'ENG-1', temp.id, 'דנה [ENG-1]', realGroupsById), true);
+  r1 = Sandbox.resolveCardMembers('ENG-1', st, realGroupsById, trainees);
+  const rTemp = Sandbox.resolveCardMembers(temp.id, st, realGroupsById, trainees);
+  assert.strictEqual(r1.total, 1, 'Hidden green student 1002 remains safely in ENG-1');
+  assert.strictEqual(r1.visibleTotal, 0);
+  assert.strictEqual(r1.countLabel, '0/1');
+  assert.strictEqual(rTemp.total, 1);
+  assert.strictEqual(rTemp.visibleTotal, 1);
+  assert.strictEqual(rTemp.countLabel, '1/1');
+
+  // Copy lists under active filter exports only visible students
+  const filteredCopy = Sandbox.formatCopyLists(st, realGroupsById, trainees);
+  assert.ok(filteredCopy.includes('אורי לוי'), 'Visible red student included in copy lists');
+  assert.ok(!filteredCopy.includes('נועה כהן'), 'Hidden green student excluded from filtered copy lists');
+
+  // Unselecting the last selected color returns to unfiltered (all shown)
+  Sandbox.toggleTrafficFilter(st, 'red');
+  assert.strictEqual(Sandbox.isTrafficFilterActive(st), false);
+  assert.strictEqual(Sandbox.resolveCardMembers('ENG-1', st, realGroupsById, trainees).visibleTotal, 1);
+
+  // Turning traffic OFF automatically clears any active filter
+  Sandbox.toggleTrafficFilter(st, 'orange');
+  assert.strictEqual(Sandbox.isTrafficFilterActive(st), true);
+  Sandbox.toggleTraffic(st);
+  assert.strictEqual(st.showTraffic, false);
+  assert.deepStrictEqual(plain(st.trafficFilter), []);
+  assert.strictEqual(Sandbox.isTrafficFilterActive(st), false);
+
+  // Zero mutation to Store & Tracking
+  assert.strictEqual(JSON.stringify([...Store.trainees.entries()]), storeBefore);
+  assert.strictEqual(JSON.stringify(Tracking.data), trackingBefore);
+  assert.strictEqual(env.getTrackingWriteAttempts(), 0);
+}
+
+console.log('PASS: groupDesk Sandbox invariants, tray preservation, reset confirmation, traffic-light filter, zero Store/Tracking mutation, live counters, save/load round-trip');
