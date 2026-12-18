@@ -2311,6 +2311,154 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 }
 .gd-resize-handle:hover { opacity: .9; }
 
+/* =====================================================================
+   שולחן קבוצות – שכבת תכנון חי (Sandbox): רמזור, מברשת, גרירה ושמירה
+   ===================================================================== */
+.gd-sandbox-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .55rem .9rem;
+  padding: .58rem .95rem; border-radius: 20px;
+  background: #FFFDF8; box-shadow: 0 8px 22px rgba(34, 58, 42, .055);
+}
+.gd-sandbox-group { display: flex; flex-wrap: wrap; align-items: center; gap: .42rem; }
+.gd-traffic-btn { display: inline-flex; align-items: center; gap: .42rem; }
+.gd-traffic-btn.is-on { background: #2D4E3D; color: #FAF8F2; box-shadow: 0 6px 16px -6px rgba(34, 58, 42, .45); }
+.gd-traffic-btn.is-on:hover { background: #244032; }
+.gd-traffic-mini { display: inline-flex; align-items: center; gap: 3px; }
+
+/* נקודות רמזור (שפה ויזואלית נפרדת מהמברשת: עיגול קטן וחד בצבעי הסדין) */
+.gd-tdot {
+  display: inline-block; flex-shrink: 0; width: 8px; height: 8px; border-radius: 50%;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .92);
+}
+.gd-tdot-red { background: #dc2626; }
+.gd-tdot-orange { background: #d97706; }
+.gd-tdot-green { background: #498567; }
+.gd-tdot-none { background: rgba(53, 87, 71, .16); box-shadow: none; }
+
+/* סרגל מברשת זמנית ומקרא בר-עריכה */
+.gd-brush-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .36rem;
+  padding: .24rem .5rem; border-radius: 999px; background: #F5F1E6;
+}
+.gd-brush-title { font-size: .74rem; font-weight: 700; color: var(--muted); padding-inline: .22rem; }
+.gd-brush-chip {
+  display: inline-flex; align-items: center; gap: .22rem; padding: .14rem .42rem .14rem .5rem;
+  border-radius: 999px; background: #FFFFFF; box-shadow: 0 2px 8px rgba(34, 58, 42, .05);
+  transition: box-shadow .14s ease, transform .14s ease, background .14s ease;
+}
+.gd-brush-chip.is-active {
+  box-shadow: 0 0 0 2px var(--forest), 0 4px 12px rgba(34, 58, 42, .12);
+  transform: translateY(-1px);
+}
+.gd-brush-swatch {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 1.25rem; height: 1.25rem; padding: 0; border: none; border-radius: 999px;
+  background: transparent; cursor: pointer;
+}
+.gd-brush-swatch:focus-visible, .gd-brush-label:focus-visible, .gd-brush-util:focus-visible {
+  outline: 2px solid var(--sage); outline-offset: 2px;
+}
+.gd-bdot {
+  display: inline-block; flex-shrink: 0; width: 11px; height: 11px; border-radius: 4px;
+}
+.gd-bdot-b1 { background: #7CB8FA; }
+.gd-bdot-b2 { background: #B298F8; }
+.gd-bdot-b3 { background: #4ECBA0; }
+.gd-bdot-b4 { background: #F4BE58; }
+
+.gd-brush-label {
+  border: none; background: transparent; padding: .08rem .15rem;
+  color: var(--ink); font-size: .74rem; font-weight: 600; cursor: text;
+  max-width: 7.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.gd-brush-label:hover { color: var(--forest); text-decoration: underline dotted rgba(53, 87, 71, .45); }
+.gd-brush-empty-lbl { color: var(--muted); font-weight: 500; font-style: italic; }
+.gd-brush-edit-inp {
+  width: 6.8rem; border: none; border-radius: 8px; padding: .1rem .35rem;
+  background: #FAF7EF; color: var(--ink); font-size: .74rem; font-weight: 600;
+  box-shadow: inset 0 0 0 1.5px var(--sage);
+}
+.gd-brush-util {
+  border: none; border-radius: 999px; padding: .22rem .58rem;
+  background: transparent; color: var(--forest); font-size: .73rem; font-weight: 700; cursor: pointer;
+  transition: background .14s ease, color .14s ease;
+}
+.gd-brush-util:hover { background: rgba(53, 87, 71, .09); }
+.gd-brush-util.is-active { background: var(--forest); color: #FAF8F2; }
+.gd-brush-util.is-off { color: #8B4A3B; }
+
+/* שורת שמירת שולחן / קבוצה זמנית מקוונת (ללא מודאלים) */
+.gd-inline-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .5rem;
+  padding: .55rem .95rem; border-radius: 18px;
+  background: #EFF5EE; box-shadow: 0 6px 18px rgba(34, 58, 42, .06);
+}
+.gd-inline-title { font-size: .8rem; font-weight: 700; color: var(--forest); }
+.gd-inline-inp {
+  flex: 1 1 14rem; max-width: 24rem; border: none; border-radius: 999px;
+  padding: .36rem .85rem; background: #FFFFFF; color: var(--ink); font-size: .82rem;
+  box-shadow: 0 3px 10px rgba(34, 58, 42, .06);
+}
+.gd-inline-inp:focus { outline: 2px solid var(--sage); outline-offset: 1px; }
+
+.gd-saved-sel {
+  border: none; border-radius: 999px; background: #FAF7EF; color: var(--forest);
+  padding: .32rem .8rem; font-size: .78rem; font-weight: 600; max-width: 13.5rem;
+  box-shadow: 0 4px 12px rgba(34, 58, 42, .05);
+}
+.gd-pill-btn.is-danger-soft { background: #FCECEB; color: #9F2D24; }
+.gd-pill-btn.is-danger-soft:hover { background: #F8DCD9; }
+
+.gd-missing-notice {
+  padding: .42rem .9rem; border-radius: 14px; background: #FDF6E4; color: #7C5210;
+  font-size: .77rem; font-weight: 600;
+}
+
+/* כרטיס קבוצה זמנית + גרירת חניכים */
+.gd-card.is-temp-card .gd-card-head { background: #EFECE0; }
+.gd-card.is-stu-drop-over {
+  box-shadow: 0 0 0 2.5px #5B8C6E, 0 16px 34px rgba(34, 58, 42, .16);
+}
+.gd-card-stats {
+  display: inline-flex; align-items: center; gap: .36rem; flex-shrink: 0;
+  margin-inline-start: .15rem; font-variant-numeric: tabular-nums;
+}
+.gd-stat-group { display: inline-flex; align-items: center; gap: .26rem; }
+.gd-stat-chip {
+  display: inline-flex; align-items: center; gap: 3px;
+  font-size: .68rem; font-weight: 700; color: var(--forest); opacity: .88;
+}
+.gd-stat-chip .gd-bdot { width: 8px; height: 8px; border-radius: 3px; }
+.gd-stat-chip .gd-tdot { width: 7px; height: 7px; box-shadow: none; }
+
+/* צביעת מברשת זמנית על שורת חניך (פסטל רך + פס צד — נפרד לחלוטין מנקודת הרמזור) */
+.gd-root.is-brush-active .gd-stu-row,
+.gd-root.is-brush-active .gd-stu-name { cursor: crosshair; }
+.gd-stu-row[draggable="true"] { cursor: grab; }
+.gd-stu-row.is-stu-dragging { opacity: .42; cursor: grabbing; }
+.gd-stu-row.is-brush-b1 { background: #EBF4FD; box-shadow: inset -3px 0 0 #60A5FA; }
+.gd-stu-row.is-brush-b2 { background: #F3EEFC; box-shadow: inset -3px 0 0 #A78BFA; }
+.gd-stu-row.is-brush-b3 { background: #E7F6F2; box-shadow: inset -3px 0 0 #34D399; }
+.gd-stu-row.is-brush-b4 { background: #FDF4E3; box-shadow: inset -3px 0 0 #FBBF24; }
+.gd-stu-row.is-brush-b1:hover { background: #DFEEFC; }
+.gd-stu-row.is-brush-b2:hover { background: #EAE2FA; }
+.gd-stu-row.is-brush-b3:hover { background: #D9F1EA; }
+.gd-stu-row.is-brush-b4:hover { background: #FBEBD0; }
+
+/* תגית מקור זעירה ושקטה + כפתור החזרה מהיר לחניך שהוזז */
+.gd-stu-origin {
+  flex-shrink: 0; max-width: 4.8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: .04rem .34rem; border-radius: 999px;
+  background: rgba(53, 87, 71, .08); color: var(--muted); font-size: .64rem; font-weight: 600;
+}
+.gd-stu-return {
+  flex-shrink: 0; border: none; border-radius: 999px; width: 1.15rem; height: 1.15rem;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; color: var(--forest); font-size: .7rem; font-weight: 700;
+  opacity: .55; cursor: pointer; transition: opacity .12s ease, background .12s ease;
+}
+.gd-stu-row:hover .gd-stu-return, .gd-stu-return:focus-visible { opacity: 1; background: rgba(53, 87, 71, .12); }
+
 @media (max-width: 960px) {
   .gd-workspace { grid-template-columns: minmax(0, 1fr); }
   .gd-tray { position: static; max-height: 18rem; }

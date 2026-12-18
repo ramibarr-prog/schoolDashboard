@@ -42,7 +42,7 @@ const App = {
     bagrutScope: '12',
     bagrutScopeSet: false,
     groups: { subject: 'all', teacher: 'all', subjectKey: 'all', strip: 'all', groupId: '', missingSelected: false, rosterSort: 'room', anomSort: '', anomDir: 1 },
-    groupDesk: { subject: 'all', teacher: 'all', sort: 'class', trayOpen: true, items: [], nextZ: 10, hlTz: null, hlClass: null, loaded: false },
+    groupDesk: { subject: 'all', teacher: 'all', sort: 'class', trayOpen: true, items: [], nextZ: 10, hlTz: null, hlClass: null, loaded: false, showTraffic: false, activeBrush: null, brushMarks: {}, brushLabels: null, tempGroups: {}, moves: {}, activeBoardId: null, missingStudentsCount: 0, inlineForm: null, editingBrush: null },
     /* בקרת קבוצות: 'anomalies' (מוקד חריגי שיבוץ, ברירת מחדל) / 'explorer' (סייר קבוצות ובדיקת תפוסה) */
     groupsViewMode: 'anomalies',
     /* קטגוריית חריגים במוקד: 'all' / 'missing' / 'duplicate' / 'suspect', וסינון מקצוע (תווית מקצוע או 'all') */
@@ -283,6 +283,10 @@ const App = {
     window.addEventListener('sd:accommodations', () => {
       this.dirty.add('accommodations'); this.dirty.add('profile');
       if (this.state.tab === 'accommodations' || this.state.tab === 'profile') this.renderTab(this.state.tab);
+    });
+    window.addEventListener('sd:tracking', () => {
+      this.dirty.add('groupDesk');
+      if (this.state.tab === 'groupDesk' && this.state.groupDesk && this.state.groupDesk.showTraffic) this.renderTab('groupDesk');
     });
     window.addEventListener('sd:accommodations-sheet', () => {
       if (typeof Accommodations !== 'undefined') Accommodations.settingsChanged(this.cloudService());
@@ -2334,6 +2338,18 @@ const App = {
     gdRemoveCard(el) { return GroupDeskView.gdRemoveCard.call(this, el); },
     gdToggleClassHl(el) { return GroupDeskView.gdToggleClassHl.call(this, el); },
     gdPickStudent(el) { return GroupDeskView.gdPickStudent.call(this, el); },
+    gdToggleTraffic() { return GroupDeskView.gdToggleTraffic.call(this); },
+    gdSelectBrush(el) { return GroupDeskView.gdSelectBrush.call(this, el); },
+    gdEditBrushLabel(el) { return GroupDeskView.gdEditBrushLabel.call(this, el); },
+    gdOpenTempGroupForm() { return GroupDeskView.gdOpenTempGroupForm.call(this); },
+    gdCreateTempGroup() { return GroupDeskView.gdCreateTempGroup.call(this); },
+    gdOpenSaveBoardForm() { return GroupDeskView.gdOpenSaveBoardForm.call(this); },
+    gdSaveBoard() { return GroupDeskView.gdSaveBoard.call(this); },
+    gdDeleteSavedBoard() { return GroupDeskView.gdDeleteSavedBoard.call(this); },
+    gdResetSandbox() { return GroupDeskView.gdResetSandbox.call(this); },
+    gdCancelInlineForm() { return GroupDeskView.gdCancelInlineForm.call(this); },
+    gdReturnStudent(el) { return GroupDeskView.gdReturnStudent.call(this, el); },
+    gdCopyLists() { return GroupDeskView.gdCopyLists.call(this); },
     anCat(el) { return GroupsView.anCat.call(this, el); },
     anomalyTransfer(el) { return GroupsView.anomalyTransfer.call(this, el); },
     anomalyDismiss(el) { return GroupsView.anomalyDismiss.call(this, el); },
@@ -2408,6 +2424,7 @@ const App = {
     gdGrade(el) { this.changeGradeFilter(el.value); },
     gdSubject(el) { return GroupDeskView.gdSubjectChange.call(this, el.value); },
     gdTeacher(el) { return GroupDeskView.gdTeacherChange.call(this, el.value); },
+    gdLoadSavedBoard(el) { return GroupDeskView.gdLoadSavedBoard.call(this, el.value); },
     bagrutWorkOption(el) {
       if (!['ignoreInternals', 'sim100'].includes(el.dataset.key)) throw new Error('אפשרות זכאות לא מוכרת');
       this.state.bagrut[el.dataset.key] = el.checked;
