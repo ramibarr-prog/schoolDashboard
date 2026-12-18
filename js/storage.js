@@ -1088,6 +1088,36 @@ const CloudSync = {
   currentUserDisplayName() {
     return String(this._firebase?.auth.currentUser?.displayName || this._teamNames[this.identity()?.email] || '').trim();
   },
+  /** מתאם מבודד לחלוטין לאוסף groupDesks ב-Firestore – אינו נוגע ב-Store, Tracking, groupTransfers או במנוע הסנכרון הראשי */
+  groupDesksAdapter() {
+    const self = this;
+    return {
+      isConnected() {
+        return !!(self.configured() && self._firebase?.db && !self._offline &&
+          (typeof navigator === 'undefined' || navigator.onLine !== false));
+      },
+      currentUser() {
+        const display = self.currentUserDisplayName();
+        if (display) return display;
+        const email = String(self.identity()?.email || self._firebase?.auth?.currentUser?.email || '').trim();
+        if (email.includes('@')) return email.split('@')[0];
+        return 'צוות';
+      },
+      async list() {
+        if (!this.isConnected()) throw new Error('offline');
+        const snap = await self._firebase.db.collection('groupDesks').get();
+        return snap.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+      },
+      async save(doc) {
+        if (!this.isConnected()) throw new Error('offline');
+        await self._firebase.db.collection('groupDesks').doc(doc.id).set(doc);
+      },
+      async remove(id) {
+        if (!this.isConnected()) throw new Error('offline');
+        await self._firebase.db.collection('groupDesks').doc(id).delete();
+      }
+    };
+  },
 
   _setAdmin(value) {
     if (this._isAdmin === value) return;

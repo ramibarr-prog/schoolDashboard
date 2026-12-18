@@ -12,6 +12,7 @@
   const natural = (a, b) => String(a).localeCompare(String(b), 'he', { numeric: true });
   const STORAGE_KEY = 'schoolDashboard.groupDesk.v1';
   const SAVED_BOARDS_KEY = 'schoolDashboard.groupDesk.saved.v1';
+  const SAVED_MIGRATED_KEY = 'schoolDashboard.groupDesk.migrated.v1';
   const DEFAULT_W = 286;
   const DEFAULT_H = 340;
   const MIN_W = 228;
@@ -78,8 +79,10 @@
     if (!st.moves || typeof st.moves !== 'object') st.moves = {};
     if (typeof st.activeBoardId !== 'string') st.activeBoardId = null;
     if (typeof st.missingStudentsCount !== 'number') st.missingStudentsCount = 0;
-    if (typeof st.inlineForm !== 'string') st.inlineForm = null; // null | 'tempGroup' | 'saveBoard'
+    if (typeof st.inlineForm !== 'string') st.inlineForm = null; // null | 'tempGroup'
     if (typeof st.legendOpen !== 'boolean') st.legendOpen = false;
+    if (typeof st.savedMenuOpen !== 'boolean') st.savedMenuOpen = false;
+    if (typeof st.cloudSynced !== 'boolean') st.cloudSynced = false;
     if (!Array.isArray(st.items)) st.items = [];
     if (typeof st.nextZ !== 'number') st.nextZ = 10;
     st.sort = 'alpha';
@@ -381,48 +384,57 @@
       };
     },
 
-    buildSnapshot(st, name, existingId) {
+    buildSnapshot(st, name, existingId, meta) {
       ensureSandboxFields(st);
       const cleanedName = String(name || '').trim().slice(0, 60);
       if (!cleanedName) return null;
       const id = existingId || `board_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const updatedAt = (meta && Number.isFinite(meta.updatedAt)) ? meta.updatedAt : Date.now();
+      const updatedBy = String((meta && meta.updatedBy) || 'צוות').trim().slice(0, 50) || 'צוות';
       return {
-        v: 1,
         id,
         name: cleanedName,
-        savedAt: new Date().toISOString(),
-        sort: 'alpha',
-        showTraffic: !!st.showTraffic,
-        items: st.items.map(it => ({
-          id: String(it.id),
-          x: Math.round(Number(it.x) || PAD),
-          y: Math.round(Number(it.y) || PAD),
-          w: Math.round(Number(it.w) || DEFAULT_W),
-          h: Math.round(Number(it.h) || DEFAULT_H),
-          z: Math.round(Number(it.z) || 10),
-          isTemp: !!it.isTemp
-        })),
-        tempGroups: Object.fromEntries(
-          Object.entries(st.tempGroups).map(([k, v]) => [k, { id: String(v.id || k), title: String(v.title || '').slice(0, 60) }])
-        ),
-        moves: Object.fromEntries(
-          Object.entries(st.moves).map(([k, mv]) => [k, {
-            tz: String(mv.tz),
-            fromGroupId: String(mv.fromGroupId),
-            toGroupId: String(mv.toGroupId),
-            fromLabel: String(mv.fromLabel || '').slice(0, 40)
-          }])
-        ),
-        brushMarks: Object.fromEntries(
-          Object.entries(st.brushMarks).filter(([, b]) => BRUSH_KEYS.includes(b))
-        ),
-        brushLabels: cloneBrushLabels(st.brushLabels)
+        version: 1,
+        updatedAt,
+        updatedBy,
+        snapshot: {
+          subject: st.subject || 'all',
+          teacher: st.teacher || 'all',
+          sort: 'alpha',
+          showTraffic: !!st.showTraffic,
+          items: st.items.map(it => ({
+            id: String(it.id),
+            x: Math.round(Number(it.x) || PAD),
+            y: Math.round(Number(it.y) || PAD),
+            w: Math.round(Number(it.w) || DEFAULT_W),
+            h: Math.round(Number(it.h) || DEFAULT_H),
+            z: Math.round(Number(it.z) || 10),
+            isTemp: !!it.isTemp
+          })),
+          tempGroups: Object.fromEntries(
+            Object.entries(st.tempGroups).map(([k, v]) => [k, { id: String(v.id || k), title: String(v.title || '').slice(0, 60) }])
+          ),
+          moves: Object.fromEntries(
+            Object.entries(st.moves).map(([k, mv]) => [k, {
+              tz: String(mv.tz),
+              fromGroupId: String(mv.fromGroupId),
+              toGroupId: String(mv.toGroupId),
+              fromLabel: String(mv.fromLabel || '').slice(0, 40)
+            }])
+          ),
+          brushMarks: Object.fromEntries(
+            Object.entries(st.brushMarks).filter(([, b]) => BRUSH_KEYS.includes(b))
+          ),
+          brushLabels: cloneBrushLabels(st.brushLabels)
+        }
       };
     },
 
-    applySnapshot(st, snapshot, realGroupsById, traineesByTz) {
+    applySnapshot(st, boardOrSnap, realGroupsById, traineesByTz) {
       ensureSandboxFields(st);
-      if (!snapshot || typeof snapshot !== 'object') return { missingStudents: 0, missingGroups: 0 };
+      if (!boardOrSnap || typeof boardOrSnap !== 'object') return { missingStudents: 0, missingGroups: 0 };
+      const snapshot = (boardOrSnap.snapshot && typeof boardOrSnap.snapshot === 'object') ? boardOrSnap.snapshot : boardOrSnap;
+      const boardId = typeof boardOrSnap.id === 'string' ? boardOrSnap.id : (typeof snapshot.id === 'string' ? snapshot.id : null);
 
       const nextTemp = {};
       if (snapshot.tempGroups && typeof snapshot.tempGroups === 'object') {
@@ -501,17 +513,54 @@
       st.brushMarks = nextBrushMarks;
       st.brushLabels = cloneBrushLabels(snapshot.brushLabels);
       st.sort = 'alpha';
+      if (typeof snapshot.subject === 'string' && snapshot.subject) st.subject = snapshot.subject;
+      if (typeof snapshot.teacher === 'string' && snapshot.teacher) st.teacher = snapshot.teacher;
       if (typeof snapshot.showTraffic === 'boolean') st.showTraffic = snapshot.showTraffic;
       st.activeBrush = null;
       st.trafficFilter = [];
       st.hlTz = null;
       st.hlClass = null;
-      st.activeBoardId = typeof snapshot.id === 'string' ? snapshot.id : null;
+      st.activeBoardId = boardId;
       st.missingStudentsCount = missingTzSet.size;
       st.inlineForm = null;
       st.legendOpen = false;
+      st.savedMenuOpen = false;
 
       return { missingStudents: missingTzSet.size, missingGroups };
+    },
+
+    normalizeBoardRecord(raw) {
+      if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || typeof raw.name !== 'string') return null;
+      const name = raw.name.trim().slice(0, 60);
+      if (!name) return null;
+      let updatedAt = 0;
+      if (typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt)) updatedAt = raw.updatedAt;
+      else if (typeof raw.updatedAt === 'string' && Number.isFinite(Date.parse(raw.updatedAt))) updatedAt = Date.parse(raw.updatedAt);
+      else if (typeof raw.savedAt === 'string' && Number.isFinite(Date.parse(raw.savedAt))) updatedAt = Date.parse(raw.savedAt);
+      const updatedBy = String(raw.updatedBy || 'צוות').trim().slice(0, 50) || 'צוות';
+      const src = (raw.snapshot && typeof raw.snapshot === 'object') ? raw.snapshot : raw;
+      const snapshot = {
+        subject: typeof src.subject === 'string' ? src.subject : 'all',
+        teacher: typeof src.teacher === 'string' ? src.teacher : 'all',
+        sort: 'alpha',
+        showTraffic: !!src.showTraffic,
+        items: Array.isArray(src.items) ? src.items.map(it => ({
+          id: String(it.id),
+          x: Math.round(Number(it.x) || PAD),
+          y: Math.round(Number(it.y) || PAD),
+          w: Math.round(Number(it.w) || DEFAULT_W),
+          h: Math.round(Number(it.h) || DEFAULT_H),
+          z: Math.round(Number(it.z) || 10),
+          isTemp: !!it.isTemp
+        })) : [],
+        tempGroups: src.tempGroups && typeof src.tempGroups === 'object' ? src.tempGroups : {},
+        moves: src.moves && typeof src.moves === 'object' ? src.moves : {},
+        brushMarks: src.brushMarks && typeof src.brushMarks === 'object' ? src.brushMarks : {},
+        brushLabels: cloneBrushLabels(src.brushLabels)
+      };
+      const rec = { id: raw.id, name, version: 1, updatedAt, updatedBy, snapshot };
+      if (raw._localOnly) rec._localOnly = true;
+      return rec;
     },
 
     loadSavedBoards(storage) {
@@ -521,27 +570,31 @@
         if (!raw) return [];
         const parsed = JSON.parse(raw);
         if (!Array.isArray(parsed)) return [];
-        return parsed.filter(b => b && typeof b.id === 'string' && typeof b.name === 'string');
+        return parsed
+          .map(Sandbox.normalizeBoardRecord)
+          .filter(Boolean)
+          .sort((a, b) => (b.updatedAt - a.updatedAt) || natural(a.name, b.name));
       } catch (e) {
         return [];
       }
     },
 
-    saveBoard(storage, st, name, existingId) {
+    saveBoard(storage, st, name, existingId, meta) {
       const store = storage || window.localStorage;
-      const snap = Sandbox.buildSnapshot(st, name, existingId);
-      if (!snap) return null;
+      const doc = Sandbox.buildSnapshot(st, name, existingId, meta);
+      if (!doc) return null;
       const boards = Sandbox.loadSavedBoards(store);
-      const idx = boards.findIndex(b => b.id === snap.id);
-      if (idx >= 0) boards[idx] = snap;
-      else boards.unshift(snap);
+      const idx = boards.findIndex(b => b.id === doc.id);
+      if (idx >= 0) boards[idx] = doc;
+      else boards.unshift(doc);
+      boards.sort((a, b) => (b.updatedAt - a.updatedAt) || natural(a.name, b.name));
       try {
         store.setItem(SAVED_BOARDS_KEY, JSON.stringify(boards));
       } catch (e) {
         return null;
       }
-      st.activeBoardId = snap.id;
-      return snap;
+      st.activeBoardId = doc.id;
+      return doc;
     },
 
     deleteSavedBoard(storage, boardId) {
@@ -1102,6 +1155,295 @@
         Dialog._active = { close };
         (o.focus === 'cancel' ? cancel : ok).focus();
       });
+    },
+
+    /** דיאלוג הזנת טקסט מעוצב בתוך ה-DOM (במקום window.prompt ששובר מסך מלא) */
+    prompt(opts) {
+      const o = opts || {};
+      const fallback = typeof o.fallback === 'string' ? o.fallback : null;
+      if (typeof document === 'undefined' || !document.body || typeof document.createElement !== 'function') {
+        return Promise.resolve(fallback);
+      }
+      if (Dialog._active) Dialog._active.close(null);
+      return new Promise(resolve => {
+        const host = document.getElementById('panel-groupDesk') || document.body;
+        const prevFocus = document.activeElement;
+        const el = (tag, cls, text) => {
+          const n = document.createElement(tag);
+          if (cls) n.className = cls;
+          if (text !== undefined) n.textContent = text;
+          return n;
+        };
+        const scrim = el('div', 'gd-dialog-scrim');
+        const box = el('div', 'gd-dialog');
+        box.setAttribute('role', 'dialog');
+        box.setAttribute('aria-modal', 'true');
+        box.setAttribute('aria-labelledby', 'gdPromptTitle');
+        const title = el('h3', 'gd-dialog-title', o.title || 'שמירת שולחן');
+        title.id = 'gdPromptTitle';
+        box.appendChild(title);
+        if (o.message) {
+          const msg = el('p', 'gd-dialog-msg', o.message);
+          box.appendChild(msg);
+        }
+        const inp = el('input', 'gd-dialog-inp');
+        inp.type = 'text';
+        inp.maxLength = o.maxLength || 60;
+        inp.value = String(o.defaultValue || '');
+        inp.placeholder = String(o.placeholder || '');
+        inp.setAttribute('aria-label', o.title || 'שם השולחן');
+        const errEl = el('p', 'gd-dialog-err', '');
+        const actions = el('div', 'gd-dialog-actions');
+        const cancel = el('button', 'gd-pill-btn gd-dialog-cancel', o.cancelLabel || 'ביטול');
+        cancel.type = 'button';
+        const ok = el('button', 'gd-pill-btn gd-dialog-ok is-accent', o.confirmLabel || 'שמור');
+        ok.type = 'button';
+        actions.appendChild(cancel);
+        actions.appendChild(ok);
+        box.appendChild(inp);
+        box.appendChild(errEl);
+        box.appendChild(actions);
+        scrim.appendChild(box);
+
+        let closed = false;
+        const submit = () => {
+          const val = inp.value.trim();
+          if (!val) {
+            errEl.textContent = o.emptyError || 'נא להזין שם';
+            inp.focus();
+            return;
+          }
+          close(val);
+        };
+        const onKey = e => {
+          if (e.key === 'Escape') {
+            e.preventDefault(); e.stopPropagation();
+            close(null);
+            return;
+          }
+          if (e.key === 'Enter') {
+            if (e.target === cancel) return;
+            e.preventDefault(); e.stopPropagation();
+            submit();
+            return;
+          }
+          if (e.key === 'Tab') {
+            const order = [inp, cancel, ok];
+            const idx = order.indexOf(document.activeElement);
+            const next = e.shiftKey ? (idx <= 0 ? order.length - 1 : idx - 1) : (idx === order.length - 1 ? 0 : idx + 1);
+            e.preventDefault();
+            order[next].focus();
+          }
+        };
+        function close(result) {
+          if (closed) return;
+          closed = true;
+          document.removeEventListener('keydown', onKey, true);
+          if (scrim.parentNode) scrim.parentNode.removeChild(scrim);
+          Dialog._active = null;
+          if (prevFocus && typeof prevFocus.focus === 'function' && document.contains(prevFocus)) {
+            try { prevFocus.focus(); } catch (err) { /* noop */ }
+          }
+          resolve(result);
+        }
+        cancel.addEventListener('click', () => close(null));
+        ok.addEventListener('click', submit);
+        scrim.addEventListener('mousedown', e => { if (e.target === scrim) close(null); });
+        document.addEventListener('keydown', onKey, true);
+        host.appendChild(scrim);
+        Dialog._active = { close };
+        inp.focus();
+        inp.select();
+      });
+    }
+  };
+
+  /* ===================================================================
+     DeskStore – שכבת שמירה וסנכרון מבודדת (Firestore groupDesks + localStorage fallback)
+     ניתנת להזרקת adapter מדומה בבדיקות Node ללא Firebase אמיתי.
+     =================================================================== */
+  function toCloudDoc(record) {
+    return {
+      id: String(record.id),
+      name: String(record.name),
+      version: 1,
+      updatedAt: Number.isFinite(record.updatedAt) ? record.updatedAt : Date.now(),
+      updatedBy: String(record.updatedBy || 'צוות').trim() || 'צוות',
+      snapshot: record.snapshot
+    };
+  }
+
+  function formatShortDate(ts) {
+    if (!ts || !Number.isFinite(ts)) return '';
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return '';
+    return `${d.getDate()}.${d.getMonth() + 1}`;
+  }
+
+  function createDeskStore(opts) {
+    const o = opts || {};
+    const getStorage = () => o.storage || (typeof window !== 'undefined' ? window.localStorage : null);
+    const getCloud = () => {
+      if (o.cloud !== undefined) return o.cloud;
+      if (typeof CloudSync !== 'undefined' && typeof CloudSync.groupDesksAdapter === 'function') {
+        return CloudSync.groupDesksAdapter();
+      }
+      return null;
+    };
+
+    const listLocal = () => Sandbox.loadSavedBoards(getStorage());
+
+    const writeLocal = boards => {
+      const store = getStorage();
+      if (!store) return;
+      const sorted = [...boards]
+        .map(Sandbox.normalizeBoardRecord)
+        .filter(Boolean)
+        .sort((a, b) => (b.updatedAt - a.updatedAt) || natural(a.name, b.name));
+      try { store.setItem(SAVED_BOARDS_KEY, JSON.stringify(sorted)); } catch (e) { /* noop */ }
+    };
+
+    const isCloudConnected = () => {
+      const cloud = getCloud();
+      return !!(cloud && typeof cloud.isConnected === 'function' && cloud.isConnected());
+    };
+
+    return {
+      listLocal,
+      writeLocal,
+      isCloudConnected,
+
+      async syncFromCloud() {
+        const localBoards = listLocal();
+        const cloud = getCloud();
+        if (!cloud || !cloud.isConnected()) {
+          return { boards: localBoards, synced: false, migratedCount: 0 };
+        }
+        try {
+          const remoteRaw = await cloud.list();
+          const remoteMap = new Map();
+          (Array.isArray(remoteRaw) ? remoteRaw : []).forEach(r => {
+            const norm = Sandbox.normalizeBoardRecord(r);
+            if (norm) {
+              delete norm._localOnly;
+              remoteMap.set(norm.id, norm);
+            }
+          });
+
+          const store = getStorage();
+          let alreadyMigrated = false;
+          try { alreadyMigrated = !!(store && store.getItem(SAVED_MIGRATED_KEY) === '1'); } catch (e) { /* noop */ }
+
+          let migratedCount = 0;
+          let anyUploadFailed = false;
+          for (const lb of localBoards) {
+            if (remoteMap.has(lb.id)) continue;
+            if (!alreadyMigrated || lb._localOnly) {
+              const doc = toCloudDoc(lb);
+              try {
+                await cloud.save(doc);
+                remoteMap.set(doc.id, doc);
+                migratedCount++;
+              } catch (e) {
+                /* שמור מקומית כדי לא לאבד שולחן */
+                anyUploadFailed = true;
+                remoteMap.set(lb.id, { ...doc, _localOnly: true });
+              }
+            }
+          }
+          if (!anyUploadFailed && store) {
+            try { store.setItem(SAVED_MIGRATED_KEY, '1'); } catch (e) { /* noop */ }
+          }
+
+          const merged = [...remoteMap.values()]
+            .sort((a, b) => (b.updatedAt - a.updatedAt) || natural(a.name, b.name));
+          writeLocal(merged);
+          return { boards: merged, synced: true, migratedCount };
+        } catch (error) {
+          return { boards: localBoards, synced: false, migratedCount: 0, error };
+        }
+      },
+
+      async saveBoard(st, name, existingId) {
+        const cloud = getCloud();
+        const updatedBy = (cloud && typeof cloud.currentUser === 'function' && cloud.currentUser()) || 'צוות';
+        const doc = Sandbox.buildSnapshot(st, name, existingId, { updatedBy, updatedAt: Date.now() });
+        if (!doc) return { board: null, synced: false };
+
+        /* שמירה מיידית למטמון המקומי – לעולם לא מאבדים עבודה */
+        const localCopy = { ...doc, _localOnly: true };
+        const boards = listLocal();
+        const idx = boards.findIndex(b => b.id === doc.id);
+        if (idx >= 0) boards[idx] = localCopy;
+        else boards.unshift(localCopy);
+        writeLocal(boards);
+        st.activeBoardId = doc.id;
+
+        if (!cloud || !cloud.isConnected()) {
+          return { board: localCopy, synced: false };
+        }
+        try {
+          const clean = toCloudDoc(doc);
+          await cloud.save(clean);
+          const refreshed = listLocal().map(b => (b.id === clean.id ? clean : b));
+          writeLocal(refreshed);
+          return { board: clean, synced: true };
+        } catch (error) {
+          return { board: localCopy, synced: false, error };
+        }
+      },
+
+      async deleteBoard(boardId) {
+        const store = getStorage();
+        const before = listLocal();
+        const next = before.filter(b => b.id !== boardId);
+        if (store) writeLocal(next);
+
+        const cloud = getCloud();
+        if (!cloud || !cloud.isConnected()) {
+          return { ok: true, synced: false };
+        }
+        try {
+          await cloud.remove(boardId);
+          return { ok: true, synced: true };
+        } catch (error) {
+          return { ok: true, synced: false, error };
+        }
+      }
+    };
+  }
+
+  let _defaultDeskStore = null;
+  let _cloudSyncInFlight = null;
+
+  const DeskStore = {
+    SAVED_BOARDS_KEY,
+    SAVED_MIGRATED_KEY,
+    create: createDeskStore,
+    toCloudDoc,
+    formatShortDate,
+    getDefault() {
+      if (!_defaultDeskStore) _defaultDeskStore = createDeskStore();
+      return _defaultDeskStore;
+    },
+    triggerBackgroundSync(app) {
+      if (_cloudSyncInFlight) return _cloudSyncInFlight;
+      const store = DeskStore.getDefault();
+      _cloudSyncInFlight = store.syncFromCloud().then(res => {
+        _cloudSyncInFlight = null;
+        if (!app || !app.state || !app.state.groupDesk) return res;
+        const st = app.state.groupDesk;
+        const prevSynced = st.cloudSynced;
+        st.cloudSynced = !!res.synced;
+        if (app.state.tab === 'groupDesk' && (res.synced !== prevSynced || res.synced)) {
+          GroupDeskView.renderGroupDeskPanel.call(app);
+        }
+        return res;
+      }).catch(() => {
+        _cloudSyncInFlight = null;
+        return null;
+      });
+      return _cloudSyncInFlight;
     }
   };
 
@@ -1114,12 +1456,29 @@
       if (app.state.tab !== 'groupDesk') return;
       const st = app.state.groupDesk;
       if (!st) return;
-      if (st.activeBrush || st.legendOpen || st.inlineForm) {
+      if (st.activeBrush || st.legendOpen || st.inlineForm || st.savedMenuOpen) {
         st.activeBrush = null;
         st.legendOpen = false;
         st.inlineForm = null;
+        st.savedMenuOpen = false;
         GroupDeskView.renderGroupDeskPanel.call(app);
       }
+    });
+    document.addEventListener('mousedown', e => {
+      if (app.state.tab !== 'groupDesk') return;
+      const st = app.state.groupDesk;
+      if (!st || (!st.savedMenuOpen && !st.legendOpen)) return;
+      if (st.savedMenuOpen && !(e.target.closest && e.target.closest('.gd-saved-wrap'))) {
+        st.savedMenuOpen = false;
+        GroupDeskView.renderGroupDeskPanel.call(app);
+      }
+    });
+    window.addEventListener('sd:cloud-auth', () => {
+      if (app.state.tab === 'groupDesk') DeskStore.triggerBackgroundSync(app);
+    });
+    window.addEventListener('sd:cloud-signedout', () => {
+      if (app.state.groupDesk) app.state.groupDesk.cloudSynced = false;
+      if (app.state.tab === 'groupDesk') GroupDeskView.renderGroupDeskPanel.call(app);
     });
   }
 
@@ -1350,6 +1709,7 @@
     Sandbox,
     Studio,
     Dialog,
+    DeskStore,
 
     placeGroupAt(groupId, x, y) {
       const st = ensureLoaded(this);
@@ -1381,6 +1741,10 @@
 
     moveStudentToCard(tz, origGroupId, toGroupId, fromLabel) {
       const st = ensureLoaded(this);
+      if (!this._gdCloudSyncedOnce) {
+        this._gdCloudSyncedOnce = true;
+        DeskStore.triggerBackgroundSync(this);
+      }
       const allGroups = GroupAnalyzer.explorerModel().groups;
       const byId = new Map(allGroups.map(g => [g.groupId, g]));
       const changed = Sandbox.moveStudent(st, tz, origGroupId, toGroupId, fromLabel, byId);
@@ -1502,46 +1866,73 @@
     gdOpenSaveBoardForm() {
       const st = ensureLoaded(this);
       st.legendOpen = false;
-      st.inlineForm = st.inlineForm === 'saveBoard' ? null : 'saveBoard';
-      GroupDeskView.renderGroupDeskPanel.call(this);
-      if (st.inlineForm === 'saveBoard') {
-        const inp = document.querySelector('#groupDeskRoot .gd-inline-inp[data-inline-kind="saveBoard"]');
-        if (inp) { inp.focus(); inp.select(); }
-      }
+      st.savedMenuOpen = false;
+      const store = DeskStore.getDefault();
+      const boards = store.listLocal();
+      const active = boards.find(b => b.id === st.activeBoardId);
+      const grade = this.state.filters ? this.state.filters.grade : 'all';
+      const defaultName = active
+        ? active.name
+        : `תכנון ${st.subject !== 'all' ? st.subject : 'קבוצות'}${grade !== 'all' ? ` · ${Util.gl(grade)}` : ''}`;
+      Dialog.prompt({
+        title: 'שמירת שולחן',
+        message: active ? 'שמירה באותו שם תעדכן את השולחן הקיים; שם חדש ייצור שולחן נפרד.' : 'הזינו שם קצר לשולחן התכנון (למשל: מרתון מתכונת · אנגלית י״ב).',
+        defaultValue: defaultName,
+        placeholder: 'שם השולחן...',
+        confirmLabel: 'שמור שולחן',
+        emptyError: 'נא להזין שם לשולחן'
+      }).then(name => {
+        if (!name) return;
+        const updateId = active && active.name === name ? active.id : null;
+        return store.saveBoard(st, name, updateId).then(res => {
+          if (!res || !res.board) {
+            if (this.toast) this.toast('שמירת השולחן נכשלה', 'error');
+            return;
+          }
+          st.cloudSynced = !!res.synced;
+          GroupDeskView.renderGroupDeskPanel.call(this);
+          if (this.toast) {
+            this.toast(
+              res.synced ? 'השולחן נשמר בענן' : 'נשמר מקומית בלבד (אין חיבור לענן)',
+              res.synced ? 'ok' : 'warn'
+            );
+          }
+        });
+      });
     },
 
     gdSaveBoard() {
-      const st = ensureLoaded(this);
-      const inp = document.querySelector('#groupDeskRoot .gd-inline-inp[data-inline-kind="saveBoard"]');
-      const name = inp ? inp.value.trim() : '';
-      if (!name) {
-        if (this.toast) this.toast('נא להזין שם לשולחן', 'warn');
-        if (inp) inp.focus();
-        return;
-      }
-      const boards = Sandbox.loadSavedBoards();
-      const active = boards.find(b => b.id === st.activeBoardId);
-      const updateId = active && active.name === name ? active.id : null;
-      const saved = Sandbox.saveBoard(window.localStorage, st, name, updateId);
-      st.inlineForm = null;
-      GroupDeskView.renderGroupDeskPanel.call(this);
-      if (this.toast) this.toast(saved ? `השולחן "${saved.name}" נשמר מקומית` : 'שמירת השולחן נכשלה', saved ? 'ok' : 'error');
+      GroupDeskView.gdOpenSaveBoardForm.call(this);
     },
 
-    gdLoadSavedBoard(boardId) {
+    gdToggleSavedMenu() {
       const st = ensureLoaded(this);
+      st.legendOpen = false;
+      st.inlineForm = null;
+      st.savedMenuOpen = !st.savedMenuOpen;
+      GroupDeskView.renderGroupDeskPanel.call(this);
+      if (st.savedMenuOpen) DeskStore.triggerBackgroundSync(this);
+    },
+
+    gdLoadSavedBoard(boardIdOrEl) {
+      const st = ensureLoaded(this);
+      const boardId = typeof boardIdOrEl === 'string'
+        ? boardIdOrEl
+        : (boardIdOrEl && boardIdOrEl.dataset ? boardIdOrEl.dataset.boardId : '');
       if (!boardId) {
         st.activeBoardId = null;
+        st.savedMenuOpen = false;
         GroupDeskView.renderGroupDeskPanel.call(this);
         return;
       }
-      const boards = Sandbox.loadSavedBoards();
+      const boards = DeskStore.getDefault().listLocal();
       const target = boards.find(b => b.id === boardId);
       if (!target) return;
       const allGroups = GroupAnalyzer.explorerModel().groups;
       const byId = new Map(allGroups.map(g => [g.groupId, g]));
       const traineesByTz = buildTraineesMap(allGroups);
       const res = Sandbox.applySnapshot(st, target, byId, traineesByTz);
+      st.savedMenuOpen = false;
       savePersisted(st);
       GroupDeskView.renderGroupDeskPanel.call(this);
       if (this.toast) {
@@ -1550,23 +1941,28 @@
       }
     },
 
-    gdDeleteSavedBoard() {
+    gdDeleteSavedBoard(el) {
       const st = ensureLoaded(this);
-      if (!st.activeBoardId) return;
-      const boards = Sandbox.loadSavedBoards();
-      const target = boards.find(b => b.id === st.activeBoardId);
+      const boardId = (el && el.dataset && el.dataset.boardId) || st.activeBoardId;
+      if (!boardId) return;
+      const store = DeskStore.getDefault();
+      const boards = store.listLocal();
+      const target = boards.find(b => b.id === boardId);
       if (!target) return;
+      const byText = target.updatedBy ? `\nשמור ע״י ${target.updatedBy}` : '';
       Dialog.confirm({
         title: 'מחיקת שולחן שמור',
-        message: `למחוק את השולחן השמור "${target.name}"?`,
+        message: `למחוק את השולחן השמור "${target.name}"?${byText}`,
         confirmLabel: 'מחק שולחן',
         danger: true
       }).then(ok => {
         if (!ok) return;
-        Sandbox.deleteSavedBoard(window.localStorage, target.id);
-        if (st.activeBoardId === target.id) st.activeBoardId = null;
-        GroupDeskView.renderGroupDeskPanel.call(this);
-        if (this.toast) this.toast(`השולחן "${target.name}" נמחק`, 'info');
+        return store.deleteBoard(target.id).then(res => {
+          if (st.activeBoardId === target.id) st.activeBoardId = null;
+          if (res) st.cloudSynced = !!res.synced;
+          GroupDeskView.renderGroupDeskPanel.call(this);
+          if (this.toast) this.toast(`השולחן "${target.name}" נמחק`, 'info');
+        });
       });
     },
 
@@ -1590,6 +1986,7 @@
       const st = ensureLoaded(this);
       st.inlineForm = null;
       st.legendOpen = false;
+      st.savedMenuOpen = false;
       GroupDeskView.renderGroupDeskPanel.call(this);
     },
 
@@ -1754,6 +2151,10 @@
       }
 
       const st = ensureLoaded(this);
+      if (!this._gdCloudSyncedOnce) {
+        this._gdCloudSyncedOnce = true;
+        DeskStore.triggerBackgroundSync(this);
+      }
       const allGroups = GroupAnalyzer.explorerModel().groups;
       const byId = new Map(allGroups.map(g => [g.groupId, g]));
       const traineesByTz = buildTraineesMap(allGroups);
@@ -1780,8 +2181,9 @@
 
       const opt = (v, label, cur) => `<option value="${E(v)}" ${v === cur ? 'selected' : ''}>${E(label)}</option>`;
       const onDeskIds = new Set(st.items.map(it => it.id));
-      const savedBoards = Sandbox.loadSavedBoards();
-      const activeBoard = savedBoards.find(b => b.id === st.activeBoardId) || null;
+      const deskStore = DeskStore.getDefault();
+      const savedBoards = deskStore.listLocal();
+      const isCloudOnline = st.cloudSynced || deskStore.isCloudConnected();
       const hasSandboxChanges = Object.keys(st.moves).length > 0
         || Object.keys(st.tempGroups).length > 0
         || Object.keys(st.brushMarks).length > 0
@@ -1908,10 +2310,6 @@
           </div>`
         : '';
 
-      const suggestedSaveName = activeBoard
-        ? activeBoard.name
-        : `תכנון ${st.subject !== 'all' ? st.subject : 'קבוצות'}${grade !== 'all' ? ` · ${Util.gl(grade)}` : ''}`;
-
       const inlineFormHtml = st.inlineForm === 'tempGroup'
         ? `<div class="gd-inline-bar" role="region" aria-label="פתיחת קבוצה זמנית">
             <span class="gd-inline-title">קבוצה זמנית חדשה:</span>
@@ -1919,17 +2317,32 @@
             <button type="button" class="gd-pill-btn is-accent" data-act="gdCreateTempGroup">צור קבוצה</button>
             <button type="button" class="gd-pill-btn" data-act="gdCancelInlineForm">ביטול</button>
           </div>`
-        : st.inlineForm === 'saveBoard'
-          ? `<div class="gd-inline-bar" role="region" aria-label="שמירת שולחן">
-              <span class="gd-inline-title">שם השולחן לשמירה:</span>
-              <input type="text" class="gd-inline-inp" data-inline-kind="saveBoard" maxlength="60" value="${E(suggestedSaveName)}" placeholder="למשל: מרתון מתכונת · אנגלית י״ב" aria-label="שם השולחן">
-              <button type="button" class="gd-pill-btn is-accent" data-act="gdSaveBoard">שמור</button>
-              <button type="button" class="gd-pill-btn" data-act="gdCancelInlineForm">ביטול</button>
-            </div>`
-          : '';
+        : '';
 
-      const savedOptionsHtml = `<option value="">שולחנות שמורים (${savedBoards.length})</option>` +
-        savedBoards.map(b => `<option value="${E(b.id)}" ${b.id === st.activeBoardId ? 'selected' : ''}>${E(b.name)}</option>`).join('');
+      const savedPopoverHtml = st.savedMenuOpen
+        ? `<div class="gd-saved-popover" role="dialog" aria-label="שולחנות שמורים">
+            <div class="gd-saved-pop-head">
+              <span class="gd-saved-sync-badge${isCloudOnline ? ' is-cloud' : ''}">${isCloudOnline ? '☁ מסונכרן לענן' : 'שמירה מקומית'}</span>
+              <button type="button" class="gd-legend-close" data-act="gdCancelInlineForm" aria-label="סגור">×</button>
+            </div>
+            <div class="gd-saved-list">
+              ${savedBoards.length
+                ? savedBoards.map(b => {
+                    const isCur = b.id === st.activeBoardId;
+                    const dt = DeskStore.formatShortDate(b.updatedAt);
+                    const metaLine = `שמור ע״י ${b.updatedBy || 'צוות'}${dt ? ` · ${dt}` : ''}`;
+                    return `<div class="gd-saved-row${isCur ? ' is-active' : ''}">
+                      <button type="button" class="gd-saved-row-main" data-act="gdLoadSavedBoard" data-board-id="${E(b.id)}" title="טען שולחן: ${E(b.name)}">
+                        <span class="gd-saved-row-name">${isCur ? '✓ ' : ''}${E(b.name)}</span>
+                        <span class="gd-saved-row-meta">${E(metaLine)}</span>
+                      </button>
+                      <button type="button" class="gd-saved-row-del" data-act="gdDeleteSavedBoard" data-board-id="${E(b.id)}" title="מחק שולחן שמור" aria-label="מחק את ${E(b.name)}">🗑</button>
+                    </div>`;
+                  }).join('')
+                : '<p class="gd-saved-empty">אין עדיין שולחנות שמורים.</p>'}
+            </div>
+          </div>`
+        : '';
 
       const maxRight = Math.max(0, ...st.items.map(it => it.x + it.w + PAD));
       const maxBottom = Math.max(540, ...st.items.map(it => it.y + it.h + PAD + 64));
@@ -1972,8 +2385,10 @@
           <div class="gd-topbar-actions">
             <button type="button" class="gd-pill-btn is-accent" data-act="gdOpenTempGroupForm" title="פתיחת קבוצה זמנית חדשה על השולחן">+ קבוצה זמנית</button>
             <button type="button" class="gd-pill-btn" data-act="gdOpenSaveBoardForm" ${st.items.length || tempList.length ? '' : 'disabled'} title="שמירת תמונת מצב של השולחן">שמור שולחן</button>
-            <select class="inp gd-saved-sel" data-chg="gdLoadSavedBoard" aria-label="שולחנות שמורים" title="טעינת שולחן שמור">${savedOptionsHtml}</select>
-            ${activeBoard ? `<button type="button" class="gd-icon-danger-btn" data-act="gdDeleteSavedBoard" title="מחק את השולחן השמור הנבחר" aria-label="מחק שולחן שמור">🗑</button>` : ''}
+            <div class="gd-saved-wrap">
+              <button type="button" class="gd-pill-btn gd-saved-trigger${st.savedMenuOpen ? ' is-open' : ''}" data-act="gdToggleSavedMenu" aria-expanded="${String(st.savedMenuOpen)}" title="רשימת השולחנות השמורים">שולחנות שמורים (${savedBoards.length}) ▾</button>
+              ${savedPopoverHtml}
+            </div>
             <button type="button" class="gd-pill-btn" data-act="gdCopyLists" ${st.items.length ? '' : 'disabled'} title="העתקת רשימות החניכים לפי קבוצות השולחן ללוח">העתק רשימות</button>
           </div>
         </header>

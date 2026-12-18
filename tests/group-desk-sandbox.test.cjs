@@ -117,6 +117,7 @@ function loadGroupDeskSandbox() {
     Sandbox: sandbox.window.GroupDeskView.Sandbox,
     Studio: sandbox.window.GroupDeskView.Studio,
     Dialog: sandbox.window.GroupDeskView.Dialog,
+    DeskStore: sandbox.window.GroupDeskView.DeskStore,
     storage,
     Store,
     Tracking,
@@ -648,14 +649,55 @@ function makeStudioEnv(opts = {}) {
   const src = fs.readFileSync(path.join(rootDir, 'js/views/groupDeskView.js'), 'utf8');
   const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   assert.ok(!/\bwindow\.(confirm|prompt|alert)\s*\(/.test(code), 'no window.confirm/prompt/alert calls');
-  assert.ok(!/(^|[^.\w])(confirm|prompt|alert)\s*\((?!opts)/m.test(code.replace(/confirm\(opts\) \{/, '')), 'no bare confirm/prompt/alert calls');
+  const scrubbed = code.replace(/\bconfirm\(opts\) \{/, '').replace(/\bprompt\(opts\) \{/, '');
+  assert.ok(!/(^|[^.\w])(confirm|prompt|alert)\s*\(/m.test(scrubbed), 'no bare confirm/prompt/alert calls');
+}
+
+// 8. Cloud sync (Firestore groupDesks adapter), offline fallback, silent migration & zero mutation of Store/Tracking
+function makeMockCloud(opts = {}) {
+  const docs = new Map();
+  let connected = opts.connected !== false;
+  let failSave = !!opts.failSave;
+  let failList = !!opts.failList;
+  let user = opts.user || 'רמי';
+  return {
+    docs,
+    setConnected: v => { connected = v; },
+    setFailSave: v => { failSave = v; },
+    setFailList: v => { failList = v; },
+    setUser: v => { user = v; },
+    adapter: {
+      isConnected: () => connected,
+      currentUser: () => user,
+      async list() {
+        if (!connected || failList) throw new Error('cloud list error');
+        return [...docs.values()].map(d => JSON.parse(JSON.stringify(d)));
+      },
+      async save(doc) {
+        if (!connected || failSave) throw new Error('cloud save error');
+        assert.strictEqual(doc._localOnly, undefined, 'cloud doc must never contain internal _localOnly flag');
+        assert.ok(typeof doc.name === 'string' && doc.name.length > 0, 'cloud doc must have non-empty name');
+        docs.set(doc.id, JSON.parse(JSON.stringify(doc)));
+      },
+      async remove(id) {
+        if (!connected) throw new Error('cloud delete error');
+        docs.delete(id);
+      }
+    }
+  };
 }
 
 (async () => {
-  const { Dialog, Sandbox, storage } = loadGroupDeskSandbox();
+  const env = loadGroupDeskSandbox();
+  const { Dialog, Sandbox, DeskStore, Store, Tracking, realGroupsById, trainees, storage } = env;
+  const storeBefore = JSON.stringify([...Store.trainees.entries()]);
+  const trackingBefore = JSON.stringify(Tracking.data);
+
   assert.strictEqual(Dialog.isOpen(), false);
   assert.strictEqual(await Dialog.confirm({ message: 'x' }), false, 'no DOM: default is NOT confirmed');
   assert.strictEqual(await Dialog.confirm({ message: 'x', fallback: true }), true, 'no DOM: injectable fallback');
+  assert.strictEqual(await Dialog.prompt({ title: 'save' }), null, 'no DOM: prompt default is null');
+  assert.strictEqual(await Dialog.prompt({ title: 'save', fallback: 'מרתון' }), 'מרתון', 'no DOM: prompt fallback');
   assert.strictEqual(Dialog.isOpen(), false);
   assert.doesNotThrow(() => Dialog.close(true));
 
@@ -666,9 +708,119 @@ function makeStudioEnv(opts = {}) {
   assert.strictEqual(st.brushMarks['1001'], 'b1');
   assert.strictEqual(Sandbox.resetSandbox(st, () => true), true);
   assert.strictEqual(Object.keys(st.brushMarks).length, 0);
+
+  // --- Cloud save, update vs new, descending sort, and delete ---
+  const cloudStorage = createFakeStorage();
+  const cloud = makeMockCloud({ user: 'רמי' });
+  const ds = DeskStore.create({ storage: cloudStorage, cloud: cloud.adapter });
+
+  const s1 = Sandbox.createState();
+  s1.subject = 'אנגלית';
+  s1.items.push({ id: 'ENG-1', x: 18, y: 18, w: 286, h: 340, z: 2, isTemp: false });
+  const r1 = await ds.saveBoard(s1, 'מרתון אנגלית י״ב', null);
+  assert.strictEqual(r1.synced, true);
+  assert.strictEqual(r1.board.version, 1);
+  assert.strictEqual(r1.board.updatedBy, 'רמי');
+  assert.strictEqual(cloud.docs.size, 1);
+
+  // Update same board (passing existing id) keeps same deskId and updates metadata
+  cloud.setUser('דנה');
+  const r1Upd = await ds.saveBoard(s1, 'מרתון אנגלית י״ב', r1.board.id);
+  assert.strictEqual(r1Upd.synced, true);
+  assert.strictEqual(r1Upd.board.id, r1.board.id, 'updating existing board preserves deskId');
+  assert.strictEqual(r1Upd.board.updatedBy, 'דנה');
+  assert.strictEqual(cloud.docs.size, 1);
+
+  // Save with a new name (existingId = null) creates a brand-new deskId
+  const r2 = await ds.saveBoard(s1, 'יום מרוכז בוקר', null);
+  assert.strictEqual(r2.synced, true);
+  assert.notStrictEqual(r2.board.id, r1.board.id, 'new board gets a distinct deskId');
+  assert.strictEqual(cloud.docs.size, 2);
+
+  // Verify client-side descending sort by updatedAt on syncFromCloud
+  cloud.docs.get(r1.board.id).updatedAt = 1000;
+  cloud.docs.get(r2.board.id).updatedAt = 2000;
+  const synced = await ds.syncFromCloud();
+  assert.strictEqual(synced.synced, true);
+  assert.strictEqual(synced.boards.length, 2);
+  assert.strictEqual(synced.boards[0].id, r2.board.id, 'newest board appears first');
+  assert.strictEqual(synced.boards[1].id, r1.board.id);
+
+  // Delete removes from both cloud and local cache
+  const delRes = await ds.deleteBoard(r1.board.id);
+  assert.strictEqual(delRes.ok, true);
+  assert.strictEqual(delRes.synced, true);
+  assert.strictEqual(cloud.docs.has(r1.board.id), false);
+  assert.strictEqual(ds.listLocal().some(b => b.id === r1.board.id), false);
+
+  // --- Offline / cloud error fallback: never throws and never loses work ---
+  cloud.setFailSave(true);
+  const offRes = await ds.saveBoard(s1, 'שולחן אופליין', null);
+  assert.strictEqual(offRes.synced, false, 'reports local-only when cloud save fails');
+  assert.ok(offRes.board && offRes.board.id, 'board object still returned');
+  assert.ok(ds.listLocal().some(b => b.id === offRes.board.id), 'offline board saved safely to localStorage');
+
+  // Reconnect: offline-saved board automatically syncs up to Firestore on next syncFromCloud
+  cloud.setFailSave(false);
+  const resync = await ds.syncFromCloud();
+  assert.strictEqual(resync.synced, true);
+  assert.strictEqual(resync.migratedCount, 1, 'offline-created board uploaded on reconnect');
+  assert.strictEqual(cloud.docs.has(offRes.board.id), true);
+
+  // Signed out / disconnected returns local cache cleanly without error
+  cloud.setConnected(false);
+  const offSync = await ds.syncFromCloud();
+  assert.strictEqual(offSync.synced, false);
+  assert.ok(offSync.boards.length >= 2);
+
+  // --- Silent one-time migration of legacy localStorage boards to Firestore ---
+  const migStorage = createFakeStorage();
+  const legacyBoard = {
+    v: 1,
+    id: 'board_legacy_1',
+    name: 'שולחן ישן מקומי',
+    savedAt: '2026-12-10T08:00:00.000Z',
+    sort: 'alpha',
+    showTraffic: true,
+    items: [{ id: 'ENG-1', x: 18, y: 18, w: 286, h: 340, z: 2, isTemp: false }],
+    tempGroups: {},
+    moves: {},
+    brushMarks: { '1001': 'b2' },
+    brushLabels: { b1: 'א', b2: 'ב', b3: 'ג', b4: 'ד' }
+  };
+  migStorage.setItem(DeskStore.SAVED_BOARDS_KEY, JSON.stringify([legacyBoard]));
+  const migCloud = makeMockCloud({ user: 'רמי' });
+  const migStore = DeskStore.create({ storage: migStorage, cloud: migCloud.adapter });
+
+  const migRes = await migStore.syncFromCloud();
+  assert.strictEqual(migRes.synced, true);
+  assert.strictEqual(migRes.migratedCount, 1, 'legacy local board migrated silently to Firestore');
+  assert.strictEqual(migCloud.docs.has('board_legacy_1'), true);
+  assert.strictEqual(migCloud.docs.get('board_legacy_1').snapshot.brushMarks['1001'], 'b2');
+
+  // Apply migrated cloud doc back to state & verify full restoration
+  const restored = Sandbox.createState();
+  Sandbox.applySnapshot(restored, migCloud.docs.get('board_legacy_1'), realGroupsById, trainees);
+  assert.strictEqual(restored.activeBoardId, 'board_legacy_1');
+  assert.strictEqual(restored.brushMarks['1001'], 'b2');
+
+  // If teammate deletes migrated board in cloud, subsequent sync does NOT resurrect it
+  migCloud.docs.delete('board_legacy_1');
+  const afterTeamDel = await migStore.syncFromCloud();
+  assert.strictEqual(afterTeamDel.synced, true);
+  assert.strictEqual(afterTeamDel.migratedCount, 0);
+  assert.strictEqual(afterTeamDel.boards.length, 0, 'deleted cloud board is not resurrected after migration completed');
+
+  // Date formatter check
+  assert.strictEqual(DeskStore.formatShortDate(new Date(2026, 11, 18).getTime()), '18.12');
+
+  // Verify ZERO mutation of Store and Tracking across all cloud sync operations
+  assert.strictEqual(JSON.stringify([...Store.trainees.entries()]), storeBefore);
+  assert.strictEqual(JSON.stringify(Tracking.data), trackingBefore);
+  assert.strictEqual(env.getTrackingWriteAttempts(), 0);
   assert.ok(storage);
 })().then(() => {
-  console.log('PASS: groupDesk Sandbox invariants, cinematic studio controller + fullscreen guards, in-DOM dialogs, studio state, tray preservation, reset confirmation, traffic-light filter, zero Store/Tracking mutation');
+  console.log('PASS: groupDesk Sandbox invariants, Firestore groupDesks cloud sync + fallback + silent migration, cinematic studio controller, in-DOM dialogs, zero Store/Tracking mutation');
 }).catch(err => {
   console.error(err);
   process.exit(1);

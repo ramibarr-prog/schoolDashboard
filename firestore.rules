@@ -186,5 +186,11 @@ service cloud.firestore {
         && request.resource.data.email == email()
         && request.resource.data.at == request.time;
     }
+    match /groupDesks/{deskId} {
+      allow read, delete: if allowed();
+      allow create, update: if allowed()
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0;
+    }
   }
 }
