@@ -1427,6 +1427,7 @@
       root.classList.toggle('is-brush-erase', isErase);
 
       root.innerHTML = `
+        <div class="gd-topbar-shell">
         <header class="gd-topbar gd-topbar-single" aria-label="סרגל שולחן קבוצות">
           <div class="gd-topbar-filters">
             <select class="inp gd-sel-compact" data-chg="gdGrade" aria-label="שכבה" title="סינון לפי שכבה">${opt('all', 'כל השכבות', grade)}${grades.map(g => opt(g, Util.gl(g), grade)).join('')}</select>
@@ -1435,10 +1436,9 @@
           </div>
 
           <div class="gd-brush-compact" role="group" aria-label="מברשת צבע זמנית">
-            <span class="gd-brush-title">מברשת:</span>
             ${brushDotsHtml}
             <button type="button" class="gd-brush-icon-btn${isErase ? ' is-active' : ''}" data-act="gdSelectBrush" data-brush="clear" aria-pressed="${String(isErase)}" title="מחק צבע (לחיצה על חניך תנקה צבע · Esc לכיבוי)" aria-label="נקה צבע">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>
             </button>
             <button type="button" class="gd-brush-icon-btn${st.legendOpen ? ' is-active' : ''}" data-act="gdToggleLegend" aria-expanded="${String(st.legendOpen)}" title="עריכת שמות מקרא המברשת" aria-label="עריכת מקרא">✎</button>
             ${legendPopoverHtml}
@@ -1452,6 +1452,7 @@
             <button type="button" class="gd-pill-btn" data-act="gdCopyLists" ${st.items.length ? '' : 'disabled'} title="העתקת רשימות החניכים לפי קבוצות השולחן ללוח">העתק</button>
           </div>
         </header>
+        </div>
 
         ${inlineFormHtml}
         ${st.missingStudentsCount > 0 ? `<div class="gd-missing-notice" role="status">${st.missingStudentsCount} חניכים מהשולחן השמור אינם מופיעים במצבת הנוכחית והושמטו בשקט.</div>` : ''}
@@ -1463,12 +1464,12 @@
                 <h2>סל קבוצות</h2>
                 <span class="weak-muted">${filtered.length} קבוצות בסינון${tempList.length ? ` · ${tempList.length} זמניות` : ''}</span>
               </div>
-              <button type="button" class="gd-tray-collapse-btn" data-act="gdToggleTray" aria-label="קפל סל קבוצות" title="קפל סל קבוצות להרחבת השולחן">›</button>
+              <button type="button" class="gd-tray-collapse-btn" data-act="gdToggleTray" aria-label="קפל סל קבוצות" title="קפל סל קבוצות להרחבת השולחן"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
             </div>
             <button type="button" class="gd-deploy-btn" data-act="gdDeployAll" ${deployCount ? '' : 'disabled'}>פרוס ${deployCount} קבוצות</button>
             <div class="gd-tray-list">${trayItemsHtml || '<p class="weak-muted text-center py-4">אין קבוצות בסינון הנוכחי.</p>'}</div>
           </aside>` : `<button type="button" class="gd-tray-reopen-tab" data-act="gdToggleTray" aria-label="פתח סל קבוצות" title="פתח סל קבוצות">
-            <span class="gd-tray-reopen-arrow" aria-hidden="true">‹</span>
+            <span class="gd-tray-reopen-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></span>
             <span class="gd-tray-reopen-label">סל קבוצות</span>
           </button>`}
           <section class="gd-canvas group-desk-canvas${isPaint ? ' is-brush-paint' : ''}${isErase ? ' is-brush-erase' : ''}" aria-label="שולחן העבודה">

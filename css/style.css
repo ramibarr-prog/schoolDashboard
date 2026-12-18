@@ -2114,23 +2114,29 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 /* =====================================================================
    שולחן קבוצות – מסך עצמאי בסגנון Borderless Soft UI
    ===================================================================== */
-.gd-root { display: flex; flex-direction: column; gap: .6rem; min-height: calc(100vh - 9.5rem); }
+#mainContent:has(> #panel-groupDesk:not([hidden])) { padding-top: 0; }
+.gd-root { display: flex; flex-direction: column; gap: .55rem; min-height: calc(100vh - 9.5rem); }
 
-/* סרגל עליון מאוחד בשורה אחת דביקה (~44px) */
-.gd-topbar {
-  position: sticky; top: 0; z-index: 35;
-  display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: .45rem;
-  min-height: 44px; padding: .34rem .7rem;
-  border-radius: 18px;
-  background: rgba(255, 253, 248, .96);
-  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-  box-shadow: 0 8px 22px -12px rgba(34, 58, 42, .22), 0 1px 0 rgba(53, 87, 71, .06);
+/* מעטפת אטומה לסרגל הדביק – מונעת הצצת כרטיסיות/סל מעל הסרגל בזמן גלילה */
+.gd-topbar-shell {
+  position: sticky; top: 0; z-index: 45;
+  margin: 0 -1rem; padding: .45rem 1rem .32rem;
+  background: var(--canvas-bg, #F5F1E6);
 }
-.gd-topbar-filters { display: flex; flex-wrap: nowrap; align-items: center; gap: .32rem; min-width: 0; flex-shrink: 1; }
+
+/* סרגל עליון מאוחד בשורה אחת קומפקטית (~42px) */
+.gd-topbar {
+  display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: .34rem;
+  min-height: 42px; padding: .28rem .52rem;
+  border-radius: 16px;
+  background: #FFFDF8;
+  box-shadow: 0 8px 20px -12px rgba(34, 58, 42, .22), 0 1px 0 rgba(53, 87, 71, .06);
+}
+.gd-topbar-filters { display: flex; flex-wrap: nowrap; align-items: center; gap: .26rem; min-width: 0; flex-shrink: 1; }
 .gd-sel-compact {
   border: none; border-radius: 999px; background: #FAF7EF; color: var(--forest);
-  box-shadow: 0 2px 8px rgba(34, 58, 42, .05);
-  padding: .26rem .62rem; font-size: .76rem; font-weight: 600; max-width: 8.6rem; min-width: 0;
+  box-shadow: 0 2px 6px rgba(34, 58, 42, .05);
+  padding: .24rem .5rem; font-size: .74rem; font-weight: 600; max-width: 7.4rem; min-width: 0;
   cursor: pointer;
 }
 .gd-sel-compact:focus-visible, .gd-saved-sel:focus-visible, .gd-pill-btn:focus-visible,
@@ -2139,11 +2145,11 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
   outline: 2px solid var(--sage); outline-offset: 2px;
 }
 
-.gd-topbar-actions { display: flex; flex-wrap: nowrap; align-items: center; gap: .32rem; flex-shrink: 0; }
+.gd-topbar-actions { display: flex; flex-wrap: nowrap; align-items: center; gap: .26rem; flex-shrink: 0; }
 .gd-pill-btn {
-  padding: .28rem .68rem; border: none; border-radius: 999px;
-  background: #FAF7EF; color: var(--forest); font-size: .75rem; font-weight: 700;
-  box-shadow: 0 2px 8px rgba(34, 58, 42, .05); white-space: nowrap; cursor: pointer;
+  padding: .24rem .56rem; border: none; border-radius: 999px;
+  background: #FAF7EF; color: var(--forest); font-size: .74rem; font-weight: 700;
+  box-shadow: 0 2px 6px rgba(34, 58, 42, .05); white-space: nowrap; cursor: pointer;
   transition: background .15s ease, transform .14s ease, box-shadow .15s ease;
 }
 .gd-pill-btn:hover:not(:disabled) { background: #ECF3ED; transform: translateY(-1px); }
@@ -2153,25 +2159,24 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 
 .gd-saved-sel {
   border: none; border-radius: 999px; background: #FAF7EF; color: var(--forest);
-  padding: .26rem .62rem; font-size: .75rem; font-weight: 600; max-width: 9.2rem; min-width: 0;
-  box-shadow: 0 2px 8px rgba(34, 58, 42, .05); cursor: pointer;
+  padding: .24rem .5rem; font-size: .74rem; font-weight: 600; max-width: 7.8rem; min-width: 0;
+  box-shadow: 0 2px 6px rgba(34, 58, 42, .05); cursor: pointer;
 }
 .gd-icon-danger-btn {
-  width: 1.75rem; height: 1.75rem; padding: 0; border: none; border-radius: 999px;
+  width: 1.65rem; height: 1.65rem; padding: 0; border: none; border-radius: 999px;
   display: inline-flex; align-items: center; justify-content: center;
-  background: #FCECEB; color: #9F2D24; font-size: .78rem; cursor: pointer; flex-shrink: 0;
+  background: #FCECEB; color: #9F2D24; font-size: .75rem; cursor: pointer; flex-shrink: 0;
   transition: background .14s ease;
 }
 .gd-icon-danger-btn:hover { background: #F8D5D2; }
 
 /* מברשת קומפקטית בשורה העליונה + פופאובר עריכת מקרא */
 .gd-brush-compact {
-  position: relative; display: inline-flex; flex-wrap: nowrap; align-items: center; gap: .32rem;
-  padding: .18rem .46rem; border-radius: 999px; background: #F4F0E5; flex-shrink: 0;
+  position: relative; display: inline-flex; flex-wrap: nowrap; align-items: center; gap: .26rem;
+  padding: .15rem .38rem; border-radius: 999px; background: #F4F0E5; flex-shrink: 0;
 }
-.gd-brush-title { font-size: .73rem; font-weight: 700; color: var(--muted); white-space: nowrap; }
 .gd-brush-circle {
-  width: 21px; height: 21px; padding: 0; border: 2px solid rgba(255, 255, 255, .95); border-radius: 50%;
+  width: 19px; height: 19px; padding: 0; border: 2px solid rgba(255, 255, 255, .95); border-radius: 50%;
   cursor: pointer; flex-shrink: 0;
   box-shadow: 0 2px 6px rgba(15, 23, 42, .16);
   transition: transform .13s ease, box-shadow .13s ease;
@@ -2187,9 +2192,9 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 .gd-brush-circle-b4 { background: #F59E0B; }
 
 .gd-brush-icon-btn {
-  width: 25px; height: 25px; padding: 0; border: none; border-radius: 999px;
+  width: 23px; height: 23px; padding: 0; border: none; border-radius: 999px;
   display: inline-flex; align-items: center; justify-content: center;
-  background: transparent; color: var(--forest); font-size: .8rem; font-weight: 700;
+  background: transparent; color: var(--forest); font-size: .76rem; font-weight: 700;
   cursor: pointer; flex-shrink: 0; transition: background .14s ease, color .14s ease;
 }
 .gd-brush-icon-btn:hover { background: rgba(53, 87, 71, .11); }
@@ -2227,7 +2232,7 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
   display: flex; flex-direction: column; gap: .55rem;
   padding: .85rem .8rem .85rem; border: none; border-radius: 22px;
   background: #FFFDF8; box-shadow: 0 10px 26px rgba(34, 58, 42, .06);
-  max-height: calc(100vh - 5.2rem); position: sticky; top: 3.45rem;
+  max-height: calc(100vh - 5.4rem); position: sticky; top: 3.7rem; z-index: 15;
 }
 .gd-tray-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .4rem; }
 .gd-tray-head-text { min-width: 0; }
@@ -2247,11 +2252,11 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
   padding: .85rem .2rem; border: none; border-radius: 18px;
   background: #FFFDF8; color: var(--forest); cursor: pointer;
   box-shadow: 0 8px 22px rgba(34, 58, 42, .07);
-  position: sticky; top: 3.45rem; max-height: 11rem;
+  position: sticky; top: 3.7rem; max-height: 11rem; z-index: 15;
   transition: background .14s ease, box-shadow .14s ease;
 }
 .gd-tray-reopen-tab:hover { background: #EBF4ED; box-shadow: 0 10px 24px rgba(34, 58, 42, .12); }
-.gd-tray-reopen-arrow { font-size: 1.15rem; font-weight: 800; line-height: 1; }
+.gd-tray-reopen-arrow { display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
 .gd-tray-reopen-label { writing-mode: vertical-rl; font-size: .76rem; font-weight: 700; letter-spacing: .02em; }
 
 .gd-deploy-btn {
@@ -2304,7 +2309,7 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 /* משטח השולחן עם טקסטורת נקודות עדינה */
 .gd-canvas {
   position: relative; display: flex; flex-direction: column; overflow: auto;
-  min-height: calc(100vh - 11.5rem);
+  min-height: calc(100vh - 11.5rem); padding-bottom: 84px;
   border: none; border-radius: 24px;
   background-color: #F7F3E8;
   background-image: radial-gradient(rgba(53, 87, 71, .12) 1.25px, transparent 1.25px);
@@ -2316,7 +2321,7 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
   background-color: #EFF5EE;
   box-shadow: inset 0 0 0 2.5px rgba(117, 151, 125, .55), inset 0 2px 16px rgba(53, 87, 71, .08);
 }
-.gd-stage { position: relative; flex: 1 0 auto; min-width: 100%; min-height: 100%; }
+.gd-stage { position: relative; flex: 1 0 auto; min-width: 100%; min-height: 100%; padding-bottom: 84px; }
 
 .gd-empty { display: flex; align-items: center; justify-content: center; flex: 1 1 auto; min-height: 30rem; padding: 2rem; }
 .gd-empty-card {
@@ -2326,11 +2331,14 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 .gd-empty-card strong { display: block; color: var(--forest); font-size: 1.08rem; font-weight: 700; margin-bottom: .4rem; }
 .gd-empty-card p { margin: 0; color: var(--muted); font-size: .86rem; line-height: 1.55; }
 
-/* גלולה צפה קומפקטית בתחתית הקנבס */
+/* גלולה צפה קבועה בתחתית המסך (תמיד גלויה, מוסט מהסרגל הימני בדסקטופ) */
 .gd-bottom-dock {
-  position: sticky; bottom: 12px; left: 0; right: 0; z-index: 28;
+  position: fixed; bottom: 16px; left: 0; right: 0; z-index: 42;
   display: flex; justify-content: center; pointer-events: none;
-  padding: 0 .75rem; margin-top: auto;
+  padding: 0 .75rem;
+}
+@media (min-width: 1024px) {
+  .gd-bottom-dock { right: var(--sidebar-w, 232px); }
 }
 .gd-bottom-pill {
   pointer-events: auto;
