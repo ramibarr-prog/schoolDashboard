@@ -387,13 +387,16 @@
     const isExp = expandedSet.has(col.code);
     const spanAttr = isExp ? ' colspan="3"' : (hasExpandedAny ? ' rowspan="2"' : '');
     const grpCls = ` tracking-bagrut-grp-${(col.groupIndex || 0) % 2}`;
+    const lvlStartCls = col.levelStart ? ' tracking-level-start' : '';
     const altNote = col.altCodes && col.altCodes.length ? ` · כולל חלופיים: ${col.altCodes.join(', ')}` : '';
     const sortKey = `bagrut:${col.code}`;
     const arrow = st.sort === sortKey ? (st.sortDir === 'desc' ? '▼' : '▲') : '⇅';
     const sortTip = `${col.fullName || col.shortLabel} (${col.code})${altNote} · לחיצה למיון`;
     const expandTip = `${isExp ? 'קיפול' : 'פירוט הגשה / בחינה / סופי'} (${col.code})`;
-    return `<th class="tracking-bagrut-th${grpCls}${isExp ? ' tracking-bagrut-th-expanded' : ''}"${spanAttr} data-tracking-bagrut-col="${E(col.code)}" ${sortState(sortKey)}>
+    const levelChipHtml = col.levelBadge ? `<span class="tracking-level-chip tracking-col-level-chip">${E(col.levelBadge)}</span>` : '';
+    return `<th class="tracking-bagrut-th${grpCls}${lvlStartCls}${isExp ? ' tracking-bagrut-th-expanded' : ''}"${spanAttr} data-tracking-bagrut-col="${E(col.code)}" ${sortState(sortKey)}>
       <div class="tracking-bagrut-col-head">
+        ${levelChipHtml}
         <button type="button" class="tracking-bagrut-sort-btn" data-tracking-sort="${E(sortKey)}" title="${E(sortTip)}">
           <span class="tracking-bagrut-col-title">${E(col.code)}${col.roleLabel ? ` <span class="tracking-bagrut-role${col.isInternal30 ? ' tracking-bagrut-30' : ''}">${E(col.roleLabel)}</span>` : ''}</span>
           <span class="tracking-bagrut-sort-arrow" aria-hidden="true">${arrow}</span>
@@ -412,7 +415,8 @@
     };
     return `<tr>${cols.filter(col => expandedSet.has(col.code)).map(col => {
       const grpCls = ` tracking-bagrut-grp-${(col.groupIndex || 0) % 2}`;
-      return `<th class="tracking-bagrut-subth${grpCls}" ${sortState(`bagrutSub:${col.code}:submission`)}>${subBtn(col.code, 'submission', 'הגשה')}</th>` +
+      const lvlStartCls = col.levelStart ? ' tracking-level-start' : '';
+      return `<th class="tracking-bagrut-subth${grpCls}${lvlStartCls}" ${sortState(`bagrutSub:${col.code}:submission`)}>${subBtn(col.code, 'submission', 'הגשה')}</th>` +
         `<th class="tracking-bagrut-subth${grpCls}" ${sortState(`bagrutSub:${col.code}:exam`)}>${subBtn(col.code, 'exam', 'בחינה')}</th>` +
         `<th class="tracking-bagrut-subth${grpCls}" ${sortState(`bagrutSub:${col.code}:final`)}>${subBtn(col.code, 'final', 'סופי')}</th>`;
     }).join('')}</tr>`;
@@ -422,6 +426,7 @@
     const rawFin = bagrutRawFinal(item, passGrade);
     const ignored = isColIgnored(t.tz, col.code, item);
     const grpCls = ` tracking-bagrut-grp-${(col.groupIndex || 0) % 2}`;
+    const lvlStartCls = col.levelStart ? ' tracking-level-start' : '';
     const emptyIgnored = ignored && d.empty;
     const ignCls = ignored ? ` tracking-bagrut-ignored${emptyIgnored ? ' tracking-bagrut-ignored-empty-cell' : ''}` : '';
     const isAlt = !!(item && item.code && item.code !== col.code);
@@ -443,7 +448,7 @@
         : `${E(rawFin.text)}${altTag}`;
       const moed = item && item.moed ? `<small class="tracking-bagrut-moed">${E(item.moed)}</small>` : '';
       const finStateCls = ignored ? '' : rawFin.fail ? ' tracking-bagrut-fail' : rawFin.pass ? ' tracking-bagrut-pass' : '';
-      return `<td class="tracking-grade tracking-bagrut-sub${grpCls}${ignCls}${subFailCls}" title="${E(tip)}">${wrapBtn(sub, !item ? 'is-empty' : '')}</td>` +
+      return `<td class="tracking-grade tracking-bagrut-sub${grpCls}${lvlStartCls}${ignCls}${subFailCls}" title="${E(tip)}">${wrapBtn(sub, !item ? 'is-empty' : '')}</td>` +
         `<td class="tracking-grade tracking-bagrut-sub${grpCls}${ignCls}${exmFailCls}" title="${E(tip)}">${wrapBtn(exm, !item ? 'is-empty' : '')}</td>` +
         `<td class="tracking-grade tracking-bagrut-sub tracking-bagrut-sub-final${grpCls}${ignCls}${finStateCls}" title="${E(tip)}">${wrapBtn(`${finText}${moed}`, emptyIgnored ? 'is-ignored-empty' : !item ? 'is-empty' : '')}</td>`;
     }
@@ -451,7 +456,59 @@
       ? wrapBtn(ignored ? '<span class="tracking-bagrut-ignored-empty">לא רלוונטי</span>' : '<span class="tracking-bagrut-empty">—</span>', ignored ? 'is-ignored-empty' : 'is-empty')
       : wrapBtn(`${E(d.text)}${d.partialTag ? ` <small class="tracking-bagrut-subtag">${E(d.partialTag)}</small>` : ''}${altTag}`);
     const stateCls = ignored ? '' : d.fail ? ' tracking-bagrut-fail' : (!d.partialTag && d.pass ? ' tracking-bagrut-pass' : '');
-    return `<td class="tracking-grade tracking-bagrut-cell${grpCls}${ignCls}${stateCls}" data-tracking-bagrut-cell="${E(col.code)}" title="${E(tip)}">${cellText}</td>`;
+    return `<td class="tracking-grade tracking-bagrut-cell${grpCls}${lvlStartCls}${ignCls}${stateCls}" data-tracking-bagrut-cell="${E(col.code)}" title="${E(tip)}">${cellText}</td>`;
+  };
+  const resolveGroupLevel = (group, members, subjDef, snapshot) => {
+    if (!subjDef || !subjDef.variableUnits) return '';
+    const valid = ['3', '4', '5'];
+    if (group && group.units && valid.includes(String(group.units).trim())) return String(group.units).trim();
+    const text = `${group?.subject || ''} ${group?.groupName || ''} ${group?.name || ''}`;
+    const mUnits = text.match(/([345])\s*יח["״׳']?ל?/) || text.match(/רמה\s*([345])/);
+    if (mUnits && valid.includes(mUnits[1])) return mUnits[1];
+    // Infer from majority of group members' Bagrut scores (level-unique codes or levelChoice)
+    const codeLevels = new Map();
+    Object.entries(subjDef.levels || {}).forEach(([lv, comps]) => {
+      const active = (comps || []).filter(c => c && c.enabled !== false);
+      active.forEach(c => (c.codes || []).forEach(raw => {
+        const code = Util.normQuestionnaireCode(raw);
+        if (!code) return;
+        if (!codeLevels.has(code)) codeLevels.set(code, new Set());
+        codeLevels.get(code).add(String(lv));
+      }));
+    });
+    const uniqueCodeToLevel = new Map();
+    codeLevels.forEach((lvSet, code) => {
+      if (lvSet.size === 1) uniqueCodeToLevel.set(code, [...lvSet][0]);
+    });
+    const votes = new Map();
+    let totalVotes = 0;
+    (members || []).forEach(tz => {
+      let lv = '';
+      const rec = snapshot && snapshot.trainees ? snapshot.trainees.get(tz) : null;
+      if (rec && rec.byCode) {
+        const hitLevels = new Set();
+        rec.byCode.forEach((_, code) => {
+          if (uniqueCodeToLevel.has(code)) hitLevels.add(uniqueCodeToLevel.get(code));
+        });
+        if (hitLevels.size === 1) lv = [...hitLevels][0];
+        else if (hitLevels.size > 1) lv = [...hitLevels].sort((a, b) => Number(b) - Number(a))[0];
+      }
+      if (!lv && typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.levelChoice === 'function') {
+        const choice = BagrutFacts.levelChoice(tz, subjDef);
+        if (choice && (choice.source === 'questionnaires' || choice.source === 'manual') && valid.includes(String(choice.level))) {
+          lv = String(choice.level);
+        }
+      }
+      if (lv && valid.includes(lv)) {
+        votes.set(lv, (votes.get(lv) || 0) + 1);
+        totalVotes++;
+      }
+    });
+    if (totalVotes > 0) {
+      const sorted = [...votes.entries()].sort((a, b) => b[1] - a[1] || Number(a[0]) - Number(b[0]));
+      if (sorted[0][1] > totalVotes / 2) return sorted[0][0];
+    }
+    return '';
   };
   // Keep unsent text and open histories stable when another record changes.
   function preserve(host, render) {
@@ -466,6 +523,7 @@
       if (el.dataset.trackingTagFilter !== undefined) return `tagfilter:${el.dataset.trackingTagFilter}`;
       if (el.dataset.trackingViewMode) return `vmode:${el.dataset.trackingViewMode}`;
       if (el.dataset.trackingPrepSubject) return `psubj:${el.dataset.trackingPrepSubject}`;
+      if (el.dataset.trackingPrepLevel) return `plevel:${el.dataset.trackingPrepLevel}`;
       if (el.dataset.trackingPrepMajor !== undefined) return 'pmajor';
       if (el.dataset.trackingPrepGroup) return `pgrp:${el.dataset.trackingPrepGroup}`;
       if (el.dataset.trackingPrepFilter) return `pfilt:${el.dataset.trackingPrepFilter}`;
@@ -496,7 +554,7 @@
     render();
     host.querySelectorAll('[data-tracking-input], [data-tracking-tag-input]').forEach(el => { if (drafts.has(controlKey(el))) el.value = drafts.get(controlKey(el)); });
     host.querySelectorAll('[data-tracking-details]').forEach(el => { el.open = opened.has(el.dataset.trackingDetails); });
-    const next = focus && [...host.querySelectorAll('[data-tracking-input], [data-tracking-tag-input], [data-tracking-field], [data-tracking-status], [data-tracking-filter], [data-tracking-tag-filter], [data-tracking-view-mode], [data-tracking-prep-subject], [data-tracking-prep-major], [data-tracking-prep-group], [data-tracking-prep-filter], [data-tracking-prep-current], [data-tracking-prep-current-expand], [data-tracking-current-expand], [data-tracking-toggle-sparse], [data-tracking-hide-col], [data-tracking-unhide-col], [data-tracking-unhide-all], [data-tracking-sort], [data-tracking-mode], [data-tracking-bagrut-lens], [data-tracking-bagrut-level], [data-tracking-bagrut-major], [data-tracking-bagrut-expand], [data-tracking-ignore-code]')].find(el => controlKey(el) === focus.key);
+    const next = focus && [...host.querySelectorAll('[data-tracking-input], [data-tracking-tag-input], [data-tracking-field], [data-tracking-status], [data-tracking-filter], [data-tracking-tag-filter], [data-tracking-view-mode], [data-tracking-prep-subject], [data-tracking-prep-level], [data-tracking-prep-major], [data-tracking-prep-group], [data-tracking-prep-filter], [data-tracking-prep-current], [data-tracking-prep-current-expand], [data-tracking-current-expand], [data-tracking-toggle-sparse], [data-tracking-hide-col], [data-tracking-unhide-col], [data-tracking-unhide-all], [data-tracking-sort], [data-tracking-mode], [data-tracking-bagrut-lens], [data-tracking-bagrut-level], [data-tracking-bagrut-major], [data-tracking-bagrut-expand], [data-tracking-ignore-code]')].find(el => controlKey(el) === focus.key);
     if (next) { next.focus({ preventScroll: true }); if (next.type === 'text' || next.type === 'search') next.setSelectionRange(focus.start, focus.end); }
     const nextScroll = host.querySelector('.tracking-scroll');
     if (nextScroll && scroll) { nextScroll.scrollLeft = scrollLeft; nextScroll.scrollTop = scrollTop; }
@@ -544,7 +602,7 @@
   const clearDropIndicators = () => document.querySelectorAll('#trackingRoot .tracking-drop-before, #trackingRoot .tracking-drop-after')
     .forEach(el => el.classList.remove('tracking-drop-before', 'tracking-drop-after'));
   window.TrackingView = {
-    traffic, notesCell, preserve, resolveGrade, traineeTags, isCodeIgnored, computePinnedWidths, PIN_DEFAULTS,
+    traffic, notesCell, preserve, resolveGrade, traineeTags, isCodeIgnored, computePinnedWidths, resolveGroupLevel, PIN_DEFAULTS,
     loadPinnedWidth(app, force = false) {
       if (!force && app._trackingPinnedLoaded) return app._trackingPinnedWidth || { nameWidth: PIN_DEFAULTS.nameWidth, notesWidth: PIN_DEFAULTS.notesWidth };
       app._trackingPinnedLoaded = true;
@@ -847,10 +905,36 @@
         grp.totalCount += col.count;
         groupMap.set(gKey, grp);
       });
+      const lensRules = Config.rulesForGrade(snapshot.gradeKey);
+      const lensSpecMap = new Map();
+      if ((lens === 'math' || lens === 'english') && typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.orderedLevelSpecs === 'function') {
+        const sDef = (lensRules.coreSubjects || []).find(s => s.id === lens && s.enabled !== false);
+        if (sDef) {
+          BagrutFacts.orderedLevelSpecs(sDef, lensRules, level === 'all' ? 'all' : level).forEach(sp => {
+            lensSpecMap.set(sp.primaryCode, sp);
+          });
+        }
+      }
       const subjectGroups = [...groupMap.values()]
         .sort((a, b) => b.maxCount - a.maxCount || b.totalCount - a.totalCount || natural(a.label, b.label))
         .map((grp, groupIndex) => {
-          grp.cols.sort((a, b) => b.count - a.count || natural(a.code, b.code));
+          if (lensSpecMap.size) {
+            grp.cols.sort((a, b) => {
+              const sa = lensSpecMap.get(a.code), sb = lensSpecMap.get(b.code);
+              const oa = sa ? sa.orderIndex : 999, ob = sb ? sb.orderIndex : 999;
+              return oa - ob || b.count - a.count || natural(a.code, b.code);
+            });
+            let prevFirstLv = '';
+            grp.cols.forEach((c, idx) => {
+              const sp = lensSpecMap.get(c.code);
+              c.levelBadge = level === 'all' && sp ? sp.levelBadge : '';
+              const flv = sp ? sp.firstLevel : '';
+              c.levelStart = level === 'all' && idx > 0 && !!flv && flv !== prevFirstLv;
+              if (flv) prevFirstLv = flv;
+            });
+          } else {
+            grp.cols.sort((a, b) => b.count - a.count || natural(a.code, b.code));
+          }
           grp.groupIndex = groupIndex;
           grp.cols.forEach(c => { c.groupIndex = groupIndex; });
           return grp;
@@ -965,6 +1049,7 @@
                 groupId: gid,
                 teacher: String(g.teacher || '').trim() || 'ללא מורה',
                 subject: g.subject || sd.name,
+                groupName: g.groupName || g.name || '',
                 units: g.units ? String(g.units) : '',
                 membersSet: new Set(),
                 classCounts: new Map()
@@ -1031,12 +1116,14 @@
 
       const isVarUnits = !!(subject && subject.kind === 'core' && subject.def.variableUnits);
       const rawGroupMap = subject ? (groupsBySubjKey.get(subject.key) || new Map()) : new Map();
-      const groups = [...rawGroupMap.values()].map(g => {
+      const levelSortRank = lv => (lv === '3' ? 0 : lv === '4' ? 1 : lv === '5' ? 2 : 9);
+      const rawGroups = [...rawGroupMap.values()].map(g => {
         const members = [...g.membersSet];
+        const level = isVarUnits ? resolveGroupLevel(g, members, subject.def, snapshot) : '';
         const sortedClasses = [...g.classCounts.entries()].sort((a, b) => b[1] - a[1] || natural(a[0], b[0])).map(([c]) => Config.classLabel(c));
         const classSummary = sortedClasses.length <= 2 ? sortedClasses.join(', ') : `${sortedClasses.slice(0, 2).join(', ')} +${sortedClasses.length - 2}`;
         const label = isVarUnits
-          ? `${g.teacher}${g.units ? ` · ${g.units} יח״ל` : ''}`
+          ? `${g.teacher}${level ? ` · ${level} יח״ל` : ''}`
           : `${g.teacher}${classSummary ? ` · ${classSummary}` : ''}`;
         let lowCount = 0, hasAnyCurrent = false;
         members.forEach(tz => {
@@ -1047,15 +1134,48 @@
             if (s.avg != null && Math.round(Number(s.avg)) < 60) lowCount++;
           }
         });
-        return { ...g, members, label, lowCount, hasAnyCurrent };
-      }).sort((a, b) => (isVarUnits ? (Number(b.units || 0) - Number(a.units || 0)) : 0) || natural(a.teacher, b.teacher) || natural(a.label, b.label));
+        return { ...g, level, members, classSummary, label, lowCount, hasAnyCurrent };
+      });
+      const teacherKeyCount = new Map();
+      rawGroups.forEach(g => {
+        const tk = `${g.level}|${g.teacher}`;
+        teacherKeyCount.set(tk, (teacherKeyCount.get(tk) || 0) + 1);
+      });
+      const groups = rawGroups.map(g => {
+        const tk = `${g.level}|${g.teacher}`;
+        const dupTeacher = (teacherKeyCount.get(tk) || 0) > 1;
+        const pillLabel = dupTeacher && g.classSummary ? `${g.teacher} · ${g.classSummary}` : g.teacher;
+        const tipParts = [g.teacher];
+        if (g.level) tipParts.push(`${g.level} יח"ל`);
+        if (g.classSummary) tipParts.push(`כיתות: ${g.classSummary}`);
+        tipParts.push(`${g.members.length} חניכים`);
+        if (g.lowCount > 0) tipParts.push(`${g.lowCount} מתחת ל-60`);
+        if (!g.hasAnyCurrent) tipParts.push('טרם דווחו ציונים שוטפים');
+        if (g.groupId) tipParts.push(`[${g.groupId}]`);
+        return { ...g, pillLabel, pillTitle: tipParts.join(' · ') };
+      }).sort((a, b) => (isVarUnits ? (levelSortRank(a.level) - levelSortRank(b.level)) : 0) || natural(a.teacher, b.teacher) || (b.members.length - a.members.length) || natural(a.pillLabel, b.pillLabel));
 
-      const selectedGroupId = st.prepGroupId && st.prepGroupId !== 'all' && groups.some(g => g.groupId === st.prepGroupId)
+      const availableLevels = isVarUnits
+        ? ['3', '4', '5'].filter(lv => groups.some(g => g.level === lv))
+        : [];
+      const levelCounts = { all: new Set(groups.flatMap(g => g.members)).size };
+      availableLevels.forEach(lv => {
+        levelCounts[lv] = new Set(groups.filter(g => g.level === lv).flatMap(g => g.members)).size;
+      });
+      const selectedLevel = isVarUnits && st.prepLevel && st.prepLevel !== 'all' && availableLevels.includes(String(st.prepLevel))
+        ? String(st.prepLevel) : 'all';
+      if (st.prepLevel !== selectedLevel) st.prepLevel = selectedLevel;
+      const visibleGroups = isVarUnits && selectedLevel !== 'all'
+        ? groups.filter(g => g.level === selectedLevel)
+        : groups;
+
+      const selectedGroupId = st.prepGroupId && st.prepGroupId !== 'all' && visibleGroups.some(g => g.groupId === st.prepGroupId)
         ? st.prepGroupId : 'all';
       if (st.prepGroupId !== selectedGroupId) st.prepGroupId = selectedGroupId;
-      const selectedGroup = selectedGroupId !== 'all' ? groups.find(g => g.groupId === selectedGroupId) : null;
+      const selectedGroup = selectedGroupId !== 'all' ? visibleGroups.find(g => g.groupId === selectedGroupId) : null;
 
       const allAssignedTzSet = new Set();
+      const visibleLevelTzSet = new Set();
       const groupLabelsByTz = new Map();
       groups.forEach(g => {
         g.members.forEach(tz => {
@@ -1064,12 +1184,14 @@
           groupLabelsByTz.get(tz).push(g.label);
         });
       });
+      visibleGroups.forEach(g => g.members.forEach(tz => visibleLevelTzSet.add(tz)));
 
       const qText = (st.query || '').trim().toLocaleLowerCase();
       const matchesQuery = t => !qText || t.name.toLocaleLowerCase().includes(qText);
       const assignedPool = gradeRoster.filter(t => {
         if (!matchesQuery(t)) return false;
         if (selectedGroup) return selectedGroup.membersSet.has(t.tz);
+        if (isVarUnits && selectedLevel !== 'all') return visibleLevelTzSet.has(t.tz);
         return allAssignedTzSet.has(t.tz);
       });
 
@@ -1106,7 +1228,7 @@
 
       // Build consolidated Bagrut questionnaire columns for the selected subject (even if 0 scores yet)
       const colSpecs = new Map();
-      const addColSpec = (primaryCode, altCodes, isInternal30) => {
+      const addColSpec = (primaryCode, altCodes, isInternal30, extra = {}) => {
         const pCode = Util.normQuestionnaireCode(primaryCode);
         if (!pCode) return;
         const normAlts = [...new Set((altCodes && altCodes.length ? altCodes : [pCode]).map(Util.normQuestionnaireCode).filter(Boolean))];
@@ -1126,6 +1248,8 @@
           roleLabel: shortRole(pCode, meta),
           fullName: (qEntry && qEntry.name) || shortLbl(pCode),
           isInternal30: !!(isInternal30 || meta.isInternal30),
+          levelBadge: extra.levelBadge || '',
+          levelStart: !!extra.levelStart,
           allKnownCodes: normAlts,
           altCodesSet: new Set(),
           altCodes: [],
@@ -1138,21 +1262,14 @@
       if (subject) {
         if (subject.kind === 'core') {
           if (subject.def.variableUnits) {
-            const levelsMap = subject.def.levels || {};
-            let targetLevels = [];
-            if (selectedGroup && selectedGroup.units && levelsMap[selectedGroup.units]) {
-              targetLevels = [selectedGroup.units];
-            } else {
-              const fromGroups = [...new Set(groups.map(g => g.units).filter(u => u && levelsMap[u]))].sort((a, b) => Number(a) - Number(b));
-              targetLevels = fromGroups.length ? fromGroups : Object.keys(levelsMap).sort((a, b) => Number(a) - Number(b));
-            }
-            targetLevels.forEach(lv => {
-              const comps = activeOnly(levelsMap[lv]);
-              comps.forEach(c => {
-                const isInt = typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.isInternalComp === 'function'
-                  ? BagrutFacts.isInternalComp(c, comps) : !!c.internal;
-                const codes = [...new Set((c.codes || []).map(Util.normQuestionnaireCode).filter(Boolean))];
-                if (codes.length) addColSpec(codes[0], codes, isInt);
+            const effectiveLevel = (selectedGroup && selectedGroup.level) ? selectedGroup.level
+              : (selectedLevel !== 'all' ? selectedLevel : 'all');
+            const specs = typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.orderedLevelSpecs === 'function'
+              ? BagrutFacts.orderedLevelSpecs(subject.def, rules, effectiveLevel) : [];
+            specs.forEach(sp => {
+              addColSpec(sp.primaryCode, sp.altCodes, sp.isInternal30, {
+                levelBadge: effectiveLevel === 'all' ? sp.levelBadge : '',
+                levelStart: effectiveLevel === 'all' ? sp.levelStart : false
               });
             });
           } else {
@@ -1295,8 +1412,9 @@
       });
 
       return {
-        grade, passGrade, coreSubjects: coreSorted, activeMajors, subject,
-        groups, selectedGroupId, selectedGroup, groupLabelsByTz,
+        grade, passGrade, coreSubjects: coreSorted, activeMajors, subject, isVarUnits,
+        groups, visibleGroups, availableLevels, levelCounts, selectedLevel,
+        selectedGroupId, selectedGroup, groupLabelsByTz,
         subjByTz, filterCounts, prepFilter, showCurrent, prepEvents, currentExpanded,
         visibleStudents, mainCols, mainItemsByTz, expanded,
         unassigned: { total: unassignedPassed.length + unassignedNotPassed.length, passed: unassignedPassed, notPassed: unassignedNotPassed }
@@ -1452,16 +1570,38 @@
             </select>`
           : '';
 
-        const totalAssignedCount = new Set(prep.groups.flatMap(g => g.members)).size;
-        const groupPills = prep.groups.length
-          ? `<button type="button" class="tracking-prep-grp-btn" data-tracking-prep-group="all" aria-pressed="${prep.selectedGroupId === 'all'}">כל הקבוצות <span class="tracking-prep-grp-count">(${totalAssignedCount})</span></button>` +
-            prep.groups.map(grp => {
-              const badge = grp.lowCount > 0
-                ? `<span class="tracking-prep-grp-low">${grp.lowCount} מתחת ל-60</span>`
-                : !grp.hasAnyCurrent ? '<span class="tracking-prep-grp-nodata">טרם דווח</span>' : '';
-              return `<button type="button" class="tracking-prep-grp-btn" data-tracking-prep-group="${E(grp.groupId)}" aria-pressed="${prep.selectedGroupId === grp.groupId}">${E(grp.label)} <span class="tracking-prep-grp-count">(${grp.members.length})</span>${badge}</button>`;
-            }).join('')
-          : `<span class="tracking-muted">אין קבוצות לימוד פעילות ב${E(prep.subject?.name || 'מקצוע זה')} לשכבת ${E(Util.gl(m.grade))}.</span>`;
+        const levelBarHtml = prep.isVarUnits && prep.availableLevels.length > 0
+          ? `<div class="tracking-prep-levels" role="group" aria-label="סינון לפי רמת יח״ל">
+              <button type="button" class="tracking-prep-level-btn" data-tracking-prep-level="all" aria-pressed="${prep.selectedLevel === 'all'}">כל הרמות <span class="tracking-prep-grp-count">(${prep.levelCounts.all})</span></button>
+              ${prep.availableLevels.map(lv =>
+                `<button type="button" class="tracking-prep-level-btn" data-tracking-prep-level="${E(lv)}" aria-pressed="${prep.selectedLevel === lv}">${E(lv)} יח״ל <span class="tracking-prep-grp-count">(${prep.levelCounts[lv] || 0})</span></button>`
+              ).join('')}
+            </div>`
+          : '';
+
+        const totalVisibleAssigned = new Set(prep.visibleGroups.flatMap(g => g.members)).size;
+        const renderGroupPill = grp =>
+          `<button type="button" class="tracking-prep-grp-btn" data-tracking-prep-group="${E(grp.groupId)}" aria-pressed="${prep.selectedGroupId === grp.groupId}" title="${E(grp.pillTitle)}">${E(grp.pillLabel)} <span class="tracking-prep-grp-count">(${grp.members.length})</span></button>`;
+        let groupPills = '';
+        if (prep.visibleGroups.length) {
+          const allBtn = `<button type="button" class="tracking-prep-grp-btn" data-tracking-prep-group="all" aria-pressed="${prep.selectedGroupId === 'all'}">כל הקבוצות <span class="tracking-prep-grp-count">(${totalVisibleAssigned})</span></button>`;
+          if (prep.isVarUnits && prep.selectedLevel === 'all') {
+            let lastLv = null;
+            groupPills = allBtn + prep.visibleGroups.map(grp => {
+              const lvKey = grp.level || '';
+              let prefix = '';
+              if (lvKey !== lastLv) {
+                lastLv = lvKey;
+                prefix = `<span class="tracking-level-divider">${lvKey ? `${E(lvKey)} יח״ל` : 'ללא רמה'}</span>`;
+              }
+              return prefix + renderGroupPill(grp);
+            }).join('');
+          } else {
+            groupPills = allBtn + prep.visibleGroups.map(renderGroupPill).join('');
+          }
+        } else {
+          groupPills = `<span class="tracking-muted">אין קבוצות לימוד פעילות ב${E(prep.subject?.name || 'מקצוע זה')} לשכבת ${E(Util.gl(m.grade))}.</span>`;
+        }
 
         const filterDefs = [
           ['all', 'הכל', ''],
@@ -1558,6 +1698,7 @@
             <div class="tracking-prep-subjects" role="group" aria-label="בחירת מקצוע">${corePills}${majorSelect}</div>
             <label class="tracking-search tracking-prep-search"><span class="tracking-filter-label">חיפוש חניך</span><input type="search" data-tracking-field="query" aria-label="חיפוש חניך" title="חיפוש חניך" value="${E(st.query)}" placeholder="חיפוש לפי שם חניך..."></label>
           </div>
+          ${levelBarHtml}
           <div class="tracking-prep-groups" role="group" aria-label="סינון לפי קבוצת לימוד">${groupPills}</div>
           <div class="tracking-prep-toolbar">
             <div class="tracking-prep-filters" role="group" aria-label="סינון מהיר">${filterPills}</div>
@@ -2128,7 +2269,7 @@
         });
         if (e.target.closest('.tracking-sheet-toggle')) { e.stopPropagation(); this.setSheet(app, !app.state.tracking.sheet); return; }
         if (e.target.closest('[data-tracking-drag]') || e.target.closest('[data-tracking-pin-resize]')) { e.stopPropagation(); return; }
-        const el = e.target.closest('[data-tracking-view-mode], [data-tracking-prep-subject], [data-tracking-prep-group], [data-tracking-prep-filter], [data-tracking-prep-copy], [data-tracking-prep-current-expand], [data-tracking-current-expand], [data-tracking-toggle-sparse], [data-tracking-hide-col], [data-tracking-unhide-col], [data-tracking-unhide-all], [data-tracking-status], [data-tracking-delete], [data-tracking-filter], [data-tracking-tag-filter], [data-tracking-tag-add], [data-tracking-tag-remove], [data-tracking-tag-submit], [data-tracking-ignore-code], [data-tracking-print], [data-tracking-sort], [data-tracking-reset], [data-tracking-mode], [data-tracking-bagrut-lens], [data-tracking-bagrut-level], [data-tracking-bagrut-expand]');
+        const el = e.target.closest('[data-tracking-view-mode], [data-tracking-prep-subject], [data-tracking-prep-level], [data-tracking-prep-group], [data-tracking-prep-filter], [data-tracking-prep-copy], [data-tracking-prep-current-expand], [data-tracking-current-expand], [data-tracking-toggle-sparse], [data-tracking-hide-col], [data-tracking-unhide-col], [data-tracking-unhide-all], [data-tracking-status], [data-tracking-delete], [data-tracking-filter], [data-tracking-tag-filter], [data-tracking-tag-add], [data-tracking-tag-remove], [data-tracking-tag-submit], [data-tracking-ignore-code], [data-tracking-print], [data-tracking-sort], [data-tracking-reset], [data-tracking-mode], [data-tracking-bagrut-lens], [data-tracking-bagrut-level], [data-tracking-bagrut-expand]');
         if (!el) return;
         try {
           if (el.dataset.trackingViewMode) {
@@ -2149,11 +2290,19 @@
           else if (el.dataset.trackingPrepSubject) {
             const st = app.state.tracking;
             st.prepSubject = el.dataset.trackingPrepSubject;
+            st.prepLevel = 'all';
             st.prepGroupId = 'all';
             st.prepFilter = 'all';
             st.prepCurrentExpanded = false;
             st.bagrutExpanded = [];
             st.sort = 'prepCurrent'; st.sortDir = 'asc';
+            this.render(app);
+          }
+          else if (el.dataset.trackingPrepLevel) {
+            const st = app.state.tracking;
+            st.prepLevel = el.dataset.trackingPrepLevel;
+            st.prepGroupId = 'all';
+            st.bagrutExpanded = [];
             this.render(app);
           }
           else if (el.dataset.trackingPrepGroup) {
@@ -2271,6 +2420,7 @@
           if (el.value) {
             const st = app.state.tracking;
             st.prepSubject = el.value;
+            st.prepLevel = 'all';
             st.prepGroupId = 'all';
             st.prepFilter = 'all';
             st.prepCurrentExpanded = false;
@@ -2304,6 +2454,7 @@
           if (field === 'grade') {
             app.state.filters.cls = 'all';
             app.state.tracking.tag = '';
+            app.state.tracking.prepLevel = 'all';
             app.state.tracking.prepGroupId = 'all';
             app.state.tracking.prepFilter = 'all';
             app.state.tracking.prepCurrentExpanded = false;

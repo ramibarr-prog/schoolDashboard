@@ -528,15 +528,22 @@ const BagrutFacts = (() => {
     coreList.forEach(s => {
       const lens = s.id === 'math' ? 'math' : s.id === 'english' ? 'english' : 'core';
       if (s.variableUnits) {
-        Object.entries(s.levels || {}).forEach(([lv, comps]) => {
-          const active = activeOnly(comps);
+        const levelKeys = Object.keys(s.levels || {}).sort((a, b) => Number(a) - Number(b));
+        let orderIdx = 0;
+        const primaryOrder = new Map();
+        levelKeys.forEach(lv => {
+          const active = activeOnly(s.levels[lv]);
           active.forEach(c => {
             const internal = isInternalComp(c, active);
             const normCodes = [...new Set((c.codes || []).map(Util.normQuestionnaireCode).filter(Boolean))];
             const primaryCode = normCodes[0] || '';
+            if (primaryCode && !primaryOrder.has(primaryCode)) {
+              primaryOrder.set(primaryCode, { orderIndex: orderIdx++, firstLevel: String(lv) });
+            }
+            const ord = primaryOrder.get(primaryCode) || { orderIndex: orderIdx, firstLevel: String(lv) };
             normCodes.forEach(code => register(code, {
               lens, subjectId: s.id, subjectShort: s.name, level: String(lv), isInternal30: internal,
-              primaryCode, altCodes: normCodes
+              primaryCode, altCodes: normCodes, orderIndex: ord.orderIndex, firstLevel: ord.firstLevel
             }));
           });
         });
@@ -569,6 +576,92 @@ const BagrutFacts = (() => {
     });
 
     return byCode;
+  }
+
+  function formatLevelBadge(levels) {
+    const sorted = [...new Set((levels || []).map(String).filter(Boolean))].sort((a, b) => Number(a) - Number(b));
+    if (!sorted.length) return '';
+    if (sorted.length === 1) return `${sorted[0]} יח׳`;
+    return `${sorted[0]}–${sorted[sorted.length - 1]} יח׳`;
+  }
+
+  /**
+   * רשימת שאלונים מסודרת ודטרמיניסטית למקצוע מרובה-יח"ל (אנגלית / מתמטיקה) לפי סדר 3 ← 4 ← 5 בכללי המחזור.
+   */
+  function orderedLevelSpecs(subjectDef, rules, targetLevel = 'all') {
+    if (!subjectDef || !subjectDef.variableUnits || !subjectDef.levels) return [];
+    const levelsMap = subjectDef.levels;
+    const allLevelKeys = Object.keys(levelsMap).sort((a, b) => Number(a) - Number(b));
+    const levelsByPrimary = new Map();
+    const firstLevelByPrimary = new Map();
+    const allOrdered = [];
+    const seenAll = new Set();
+
+    allLevelKeys.forEach(lv => {
+      const active = activeOnly(levelsMap[lv]);
+      active.forEach(c => {
+        const codes = [...new Set((c.codes || []).map(Util.normQuestionnaireCode).filter(Boolean))];
+        if (!codes.length) return;
+        const primary = codes[0];
+        const isInt = isInternalComp(c, active);
+        if (!levelsByPrimary.has(primary)) levelsByPrimary.set(primary, []);
+        const lvs = levelsByPrimary.get(primary);
+        if (!lvs.includes(String(lv))) lvs.push(String(lv));
+        if (!firstLevelByPrimary.has(primary)) firstLevelByPrimary.set(primary, String(lv));
+        if (!seenAll.has(primary)) {
+          seenAll.add(primary);
+          allOrdered.push({ primaryCode: primary, altCodes: codes.slice(), isInternal30: isInt });
+        } else {
+          const prev = allOrdered.find(x => x.primaryCode === primary);
+          if (prev) {
+            codes.forEach(code => { if (!prev.altCodes.includes(code)) prev.altCodes.push(code); });
+            if (isInt) prev.isInternal30 = true;
+          }
+        }
+      });
+    });
+
+    if (targetLevel && targetLevel !== 'all' && levelsMap[String(targetLevel)]) {
+      const lv = String(targetLevel);
+      const active = activeOnly(levelsMap[lv]);
+      const out = [];
+      const seen = new Set();
+      active.forEach((c, idx) => {
+        const codes = [...new Set((c.codes || []).map(Util.normQuestionnaireCode).filter(Boolean))];
+        if (!codes.length) return;
+        const primary = codes[0];
+        if (seen.has(primary)) return;
+        seen.add(primary);
+        const lvs = levelsByPrimary.get(primary) || [lv];
+        out.push({
+          primaryCode: primary,
+          altCodes: codes,
+          isInternal30: isInternalComp(c, active),
+          levels: lvs.slice(),
+          firstLevel: lv,
+          levelBadge: '',
+          levelStart: false,
+          orderIndex: idx
+        });
+      });
+      return out;
+    }
+
+    let prevFirstLevel = '';
+    return allOrdered.map((entry, idx) => {
+      const lvs = levelsByPrimary.get(entry.primaryCode) || [];
+      const firstLevel = firstLevelByPrimary.get(entry.primaryCode) || '';
+      const levelStart = idx > 0 && !!firstLevel && firstLevel !== prevFirstLevel;
+      prevFirstLevel = firstLevel;
+      return {
+        ...entry,
+        levels: lvs.slice(),
+        firstLevel,
+        levelBadge: formatLevelBadge(lvs),
+        levelStart,
+        orderIndex: idx
+      };
+    });
   }
 
   function formatCodeLabel(code, meta, rules, fallbackSubject = '') {
@@ -866,6 +959,6 @@ const BagrutFacts = (() => {
     groupsLoadedFor, scienceMajorCount, countUnits, immigrantCodeSet, immigrantReason, isNonBagrut,
     detectPotentialException, detectForeignCodes, subjectSignature, advisoryHints, passesUnder,
     buildCtx, buildStudentFacts,
-    buildTrackingCatalog, pickBestAttempt, shortMajorName, shortCodeLabel, shortCodeRole, trackingBagrutSnapshot
+    buildTrackingCatalog, orderedLevelSpecs, formatLevelBadge, pickBestAttempt, shortMajorName, shortCodeLabel, shortCodeRole, trackingBagrutSnapshot
   };
 })();

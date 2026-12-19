@@ -52,7 +52,7 @@ const App = {
     anomalySubject: 'all',
     accommodations: { query: '', selectedTz: '', active: -1, open: false },
     accomReport: { mode: 'search', subject: '', scope: 'all', hideEmpty: true },
-    tracking: { viewMode: 'grade', prepSubject: '', prepGroupId: 'all', prepShowCurrent: true, prepCurrentExpanded: false, prepFilter: 'all', currentExpanded: [], showSparseCurrent: false, hiddenCols: [], status: 'all', tag: '', query: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: 'all', bagrutExpanded: [], columnOrder: [], focusSubject: '', origin: null, weaknessState: null },
+    tracking: { viewMode: 'grade', prepSubject: '', prepLevel: 'all', prepGroupId: 'all', prepShowCurrent: true, prepCurrentExpanded: false, prepFilter: 'all', currentExpanded: [], showSparseCurrent: false, hiddenCols: [], status: 'all', tag: '', query: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: 'all', bagrutExpanded: [], columnOrder: [], focusSubject: '', origin: null, weaknessState: null },
     /* חריגות כפילות במקצועות שגרתיים (חינוך / מגדר / מפגש בוקר) מוסתרות כברירת מחדל */
     showRoutineDuplicates: false,
     /* מיון סדין הציונים השוטפים: class_name = כיתה ואז שם (ברירת מחדל) */
@@ -787,6 +787,7 @@ const App = {
         ...(current === 'tracking' ? { tracking: {
           viewMode: this.state.tracking.viewMode || 'grade',
           prepSubject: this.state.tracking.prepSubject || '',
+          prepLevel: this.state.tracking.prepLevel || 'all',
           prepGroupId: this.state.tracking.prepGroupId || 'all',
           prepShowCurrent: this.state.tracking.prepShowCurrent !== false,
           prepCurrentExpanded: !!this.state.tracking.prepCurrentExpanded,
@@ -828,7 +829,7 @@ const App = {
     }
     if (key === 'tracking') {
       Object.assign(this.state.tracking, saved && saved.tracking ? saved.tracking :
-        { viewMode: 'grade', prepSubject: '', prepGroupId: 'all', prepShowCurrent: true, prepCurrentExpanded: false, prepFilter: 'all', currentExpanded: [], showSparseCurrent: false, hiddenCols: [], query: '', status: 'all', tag: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: 'all', bagrutExpanded: [], columnOrder: [...(this._trackingSavedColumns || [])], focusSubject: '' });
+        { viewMode: 'grade', prepSubject: '', prepLevel: 'all', prepGroupId: 'all', prepShowCurrent: true, prepCurrentExpanded: false, prepFilter: 'all', currentExpanded: [], showSparseCurrent: false, hiddenCols: [], query: '', status: 'all', tag: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: 'all', bagrutExpanded: [], columnOrder: [...(this._trackingSavedColumns || [])], focusSubject: '' });
     }
     this.state.bagrutScope = this.scopeOfGrade(this.state.filters.grade);
     this.state.bagrutScopeSet = true;

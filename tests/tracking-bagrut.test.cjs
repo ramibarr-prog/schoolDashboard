@@ -667,10 +667,10 @@ const groupsWithCore = [
   ...groups,
   // Add active History groups (2 teachers) for subjectPrep test: s1, s2 in group H1 (מורה היסט א), s3, s4 in group H2 (מורה היסט ב).
   // s5 passed History (22261=79 + 22283 if needed -> let's give s5 22283 too), s6 & s7 NOT in any History group!
-  { tz: '000000001', gradeKey: 'יב', classKey: 'יב1', groupId: '501', groupName: 'היסטוריה יב1 [501]', subject: 'היסטוריה', teacher: 'מורה היסט א', isTeacher: false, inFile: true },
-  { tz: '000000002', gradeKey: 'יב', classKey: 'יב1', groupId: '501', groupName: 'היסטוריה יב1 [501]', subject: 'היסטוריה', teacher: 'מורה היסט א', isTeacher: false, inFile: true },
-  { tz: '000000003', gradeKey: 'יב', classKey: 'יב1', groupId: '502', groupName: 'היסטוריה יב2 [502]', subject: 'היסטוריה', teacher: 'מורה היסט ב', isTeacher: false, inFile: true },
-  { tz: '000000004', gradeKey: 'יב', classKey: 'יב1', groupId: '502', groupName: 'היסטוריה יב2 [502]', subject: 'היסטוריה', teacher: 'מורה היסט ב', isTeacher: false, inFile: true }
+  { tz: '000000001', gradeKey: 'יב', classKey: 'יב1', groupId: '501', groupName: 'היסטוריה יב1 מורה היסט א [501]', subject: 'היסטוריה', teacher: 'מורה היסט א', isTeacher: false, inFile: true },
+  { tz: '000000002', gradeKey: 'יב', classKey: 'יב1', groupId: '501', groupName: 'היסטוריה יב1 מורה היסט א [501]', subject: 'היסטוריה', teacher: 'מורה היסט א', isTeacher: false, inFile: true },
+  { tz: '000000003', gradeKey: 'יב', classKey: 'יב1', groupId: '502', groupName: 'היסטוריה יב2 מורה היסט ב [502]', subject: 'היסטוריה', teacher: 'מורה היסט ב', isTeacher: false, inFile: true },
+  { tz: '000000004', gradeKey: 'יב', classKey: 'יב1', groupId: '502', groupName: 'היסטוריה יב2 מורה היסט ב [502]', subject: 'היסטוריה', teacher: 'מורה היסט ב', isTeacher: false, inFile: true }
 ];
 bagrutWithAlts.push(mkAttempt('000000005', '22283', 'היסטוריה', '', '', '85')); // so s5 passed ALL History components (22283 + 22261)
 Store.raw = { roster: traineesWithSpec, groups: groupsWithCore, grades: [], bagrut: bagrutWithAlts };
@@ -756,7 +756,10 @@ try {
   assert.deepStrictEqual(Array.from(prepModelSingle.prep.visibleStudents.map(t => t.tz)), ['000000002', '000000001'], 'Filtering to group 501 must return only its members');
   TrackingView.render(prepApp);
   assert.ok(!renderedHost.innerHTML.includes('tracking-prep-th-group'), 'Group/teacher column must be hidden when a single group is selected');
-  assert.ok(renderedHost.innerHTML.includes('1 מתחת ל-60') && !renderedHost.innerHTML.includes('&lt; 60'), 'Group pill must use RTL-safe Hebrew "מתחת ל-60" instead of "< 60"');
+  assert.ok(!renderedHost.innerHTML.includes('tracking-prep-grp-low') && !renderedHost.innerHTML.includes('tracking-prep-grp-nodata'), 'Group pills must NOT render inline <60 or no-data badges');
+  const pillMatch = renderedHost.innerHTML.match(/<button[^>]*data-tracking-prep-group="501"[^>]*>([\s\S]*?)<\/button>/);
+  assert.ok(pillMatch && !pillMatch[1].includes('מתחת ל-60') && !pillMatch[1].includes('טרם דווח'), 'Group pill body must show only clean teacher name and count');
+  assert.ok(pillMatch[0].includes('title="מורה היסט א') && pillMatch[0].includes('1 מתחת ל-60'), `Full details including <60 count must remain in pill title tooltip, got: ${pillMatch[0]}`);
 } finally {
   context.SadinView = origSadinPrep;
 }
@@ -1087,6 +1090,114 @@ try {
   context.addEventListener = origAddEventListener;
   context.dispatchEvent = origDispatchEvent;
   Store.raw = origRawMulti;
+  Store.rebuild();
+}
+
+// 26. Clean teacher pills (duplicate-teacher class suffix only), English & Math 3->4->5 level bar, group ordering, and fixed questionnaire order
+const engMathRoster = [
+  { tz: '300000001', firstName: 'אדם', lastName: 'א', grade: 'יב', homeroom: 'יב1', className: '', track: 'רגילה' },
+  { tz: '300000002', firstName: 'בר', lastName: 'ב', grade: 'יב', homeroom: 'יב2', className: '', track: 'רגילה' },
+  { tz: '300000003', firstName: 'גיל', lastName: 'ג', grade: 'יב', homeroom: 'יב1', className: '', track: 'רגילה' },
+  { tz: '300000004', firstName: 'דני', lastName: 'ד', grade: 'יב', homeroom: 'יב2', className: '', track: 'רגילה' },
+  { tz: '300000005', firstName: 'הדר', lastName: 'ה', grade: 'יב', homeroom: 'יב1', className: '', track: 'רגילה' }
+];
+const engMathGroups = [
+  // English: 5u (לילו אלקוני), 3u (אורי כהן), TWO 4u groups by same teacher (רמי בר) -> only רמי בר gets class suffix!
+  // Also one 5u group WITHOUT explicit units in text -> inferred from member's Bagrut 16582 score!
+  { tz: '300000001', gradeKey: 'יב', classKey: 'יב1', groupId: '601', groupName: 'אנגלית 5 יח"ל יב1 לילו אלקוני [601]', subject: 'אנגלית 5 יח"ל', teacher: 'לילו אלקוני', isTeacher: false, inFile: true },
+  { tz: '300000002', gradeKey: 'יב', classKey: 'יב2', groupId: '602', groupName: 'אנגלית 3 יח"ל יב2 אורי כהן [602]', subject: 'אנגלית 3 יח"ל', teacher: 'אורי כהן', isTeacher: false, inFile: true },
+  { tz: '300000003', gradeKey: 'יב', classKey: 'יב1', groupId: '603', groupName: 'אנגלית 4 יח"ל יב1 רמי בר [603]', subject: 'אנגלית 4 יח"ל', teacher: 'רמי בר', isTeacher: false, inFile: true },
+  { tz: '300000004', gradeKey: 'יב', classKey: 'יב2', groupId: '604', groupName: 'אנגלית 4 יח"ל יב2 רמי בר [604]', subject: 'אנגלית 4 יח"ל', teacher: 'רמי בר', isTeacher: false, inFile: true },
+  { tz: '300000005', gradeKey: 'יב', classKey: 'יב1', groupId: '605', groupName: 'אנגלית יב1 יעל לוי [605]', subject: 'אנגלית', teacher: 'יעל לוי', isTeacher: false, inFile: true },
+  // Math: 5u + 4u + 3u
+  { tz: '300000001', gradeKey: 'יב', classKey: 'יב1', groupId: '611', groupName: 'מתמטיקה 5 יח"ל יב1 מורה 5 [611]', subject: 'מתמטיקה 5 יח"ל', teacher: 'מורה 5', isTeacher: false, inFile: true },
+  { tz: '300000002', gradeKey: 'יב', classKey: 'יב2', groupId: '612', groupName: 'מתמטיקה 4 יח"ל יב2 מורה 4 [612]', subject: 'מתמטיקה 4 יח"ל', teacher: 'מורה 4', isTeacher: false, inFile: true },
+  { tz: '300000003', gradeKey: 'יב', classKey: 'יב1', groupId: '613', groupName: 'מתמטיקה 3 יח"ל יב1 מורה 3 [613]', subject: 'מתמטיקה 3 יח"ל', teacher: 'מורה 3', isTeacher: false, inFile: true }
+];
+const engMathBagrut = [
+  mkAttempt('300000005', '16582', 'אנגלית', '90', '92', '91'), // unique to 5u -> infers group e5b = '5'
+  mkAttempt('300000001', '16471', 'אנגלית', '85', '88', '87'),
+  mkAttempt('300000002', '16381', 'אנגלית', '75', '78', '77'),
+  mkAttempt('300000001', '35571', 'מתמטיקה', '88', '90', '89'),
+  mkAttempt('300000002', '35471', 'מתמטיקה', '72', '76', '74'),
+  mkAttempt('300000003', '35371', 'מתמטיקה', '65', '70', '68')
+];
+const origRawEM = Store.raw;
+Store.raw = { roster: engMathRoster, groups: engMathGroups, grades: [], bagrut: engMathBagrut };
+Store.rebuild();
+try {
+  const emApp = {
+    state: {
+      filters: { grade: 'יב', cls: 'all', track: 'all', q: '' },
+      tracking: { viewMode: 'subjectPrep', prepSubject: 'core:english', prepLevel: 'all', prepGroupId: 'all', prepShowCurrent: true, prepCurrentExpanded: false, prepFilter: 'all', status: 'all', tag: '', query: '', sort: 'prepCurrent', sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'english', bagrutLevel: 'all', bagrutMajor: 'all', bagrutExpanded: [], columnOrder: [], focusSubject: '' }
+    },
+    toast: () => {}
+  };
+
+  // English all levels: groups ordered 3 -> 4 -> 5, inferred e5b as 5u, duplicate teacher disambiguated, exact 10 columns in fixed order
+  const engAll = TrackingView.model(emApp).prep;
+  assert.deepStrictEqual(Array.from(engAll.availableLevels), ['3', '4', '5'], 'English levels must be ordered 3 -> 4 -> 5');
+  assert.deepStrictEqual(
+    Array.from(engAll.groups.map(g => g.level)),
+    ['3', '4', '4', '5', '5'],
+    'English groups must be sorted 3 -> 4 -> 5 (including inferred e5b=5)'
+  );
+  const gLilo = engAll.groups.find(g => g.groupId === '601');
+  const gRami1 = engAll.groups.find(g => g.groupId === '603');
+  const gRami2 = engAll.groups.find(g => g.groupId === '604');
+  assert.strictEqual(gLilo.pillLabel, 'לילו אלקוני', 'Single group for teacher must show only teacher name');
+  assert.ok(gRami1.pillLabel.includes('רמי בר ·') && gRami2.pillLabel.includes('רמי בר ·') && gRami1.pillLabel !== gRami2.pillLabel, 'Duplicate teacher in same level must include class suffix to disambiguate');
+  assert.deepStrictEqual(
+    Array.from(engAll.mainCols.map(c => c.code)),
+    ['16381', '16382', '16383', '16387', '16471', '16483', '16486', '16582', '16583', '16586'],
+    'English all-levels columns must follow exact fixed 3 -> 4 -> 5 order'
+  );
+  assert.strictEqual(engAll.mainCols.find(c => c.code === '16471').levelStart, true, '16471 must start the 4u block divider');
+  assert.strictEqual(engAll.mainCols.find(c => c.code === '16582').levelStart, true, '16582 must start the 5u block divider');
+  assert.strictEqual(engAll.mainCols.find(c => c.code === '16382').levelBadge, '3–4 יח׳');
+  assert.strictEqual(engAll.mainCols.find(c => c.code === '16471').levelBadge, '4–5 יח׳');
+
+  TrackingView.render(emApp);
+  assert.ok(renderedHost.innerHTML.includes('data-tracking-prep-level="3"') && renderedHost.innerHTML.includes('data-tracking-prep-level="5"'), 'Level selector bar must render');
+  assert.ok(renderedHost.innerHTML.includes('tracking-level-divider') && renderedHost.innerHTML.includes('tracking-level-start'), 'Level dividers and vertical block separators must render in all-levels view');
+
+  // English 5u level -> ONLY ['16471', '16582', '16583', '16586']
+  emApp.state.tracking.prepLevel = '5';
+  const eng5 = TrackingView.model(emApp).prep;
+  assert.deepStrictEqual(Array.from(eng5.mainCols.map(c => c.code)), ['16471', '16582', '16583', '16586'], 'English 5u must show only its 4 questionnaires in fixed order');
+  assert.strictEqual(eng5.visibleGroups.length, 2, 'English 5u must show only the two 5u groups');
+
+  // Selecting a 5u group directly from all levels -> ALSO shows ONLY the 4 5u columns!
+  emApp.state.tracking.prepLevel = 'all';
+  emApp.state.tracking.prepGroupId = '601';
+  const eng5FromGroup = TrackingView.model(emApp).prep;
+  assert.deepStrictEqual(Array.from(eng5FromGroup.mainCols.map(c => c.code)), ['16471', '16582', '16583', '16586'], 'Selecting a 5u group from all-levels must show only 5u questionnaires');
+
+  // English 4u level -> ONLY ['16382', '16471', '16483', '16486']
+  emApp.state.tracking.prepGroupId = 'all';
+  emApp.state.tracking.prepLevel = '4';
+  const eng4 = TrackingView.model(emApp).prep;
+  assert.deepStrictEqual(Array.from(eng4.mainCols.map(c => c.code)), ['16382', '16471', '16483', '16486'], 'English 4u must show only its 4 questionnaires in fixed order');
+
+  // Math all levels -> exact 3 -> 4 -> 5 order; selecting 4u group -> ONLY ['35471', '35472']
+  emApp.state.tracking.prepSubject = 'core:math';
+  emApp.state.tracking.prepLevel = 'all';
+  emApp.state.tracking.prepGroupId = 'all';
+  const mathAll = TrackingView.model(emApp).prep;
+  assert.deepStrictEqual(
+    Array.from(mathAll.mainCols.map(c => c.code)),
+    ['35173', '35371', '35372', '35471', '35472', '35571', '35572'],
+    'Math all-levels columns must follow exact fixed 3 -> 4 -> 5 order'
+  );
+  emApp.state.tracking.prepGroupId = '612';
+  const math4Grp = TrackingView.model(emApp).prep;
+  assert.deepStrictEqual(Array.from(math4Grp.mainCols.map(c => c.code)), ['35471', '35472'], 'Selecting Math 4u group must show only 4u questionnaires');
+
+  // Grade-mode Bagrut lens for Math: scored columns ordered 3 -> 4 -> 5 (35371, 35471, 35571)
+  const mathLensModel = TrackingView.buildBagrutModel(Store.sortedTrainees(), 'יב', { bagrutLens: 'math', bagrutLevel: 'all', bagrutMajor: 'all', bagrutExpanded: [] });
+  assert.deepStrictEqual(Array.from(mathLensModel.mainCols.map(c => c.code)), ['35371', '35471', '35571'], 'Grade Bagrut Math lens must sort scored columns in fixed 3 -> 4 -> 5 order');
+} finally {
+  Store.raw = origRawEM;
   Store.rebuild();
 }
 
