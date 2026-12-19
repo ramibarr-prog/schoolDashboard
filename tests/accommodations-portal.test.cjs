@@ -183,13 +183,34 @@ assert.strictEqual(Engine.formatGroupLabel(multiGrp, { omitSubject: true }), 'ר
 const yodBetCivicsGroups = Engine.groupsForSubject(snapshotDefault, { grade: 'יב', category: 'רבי מלל', subject: 'אזרחות' });
 assert.ok(yodBetCivicsGroups.some(g => g.id === '9'), 'Multi-grade group 9 must also appear under grade יב');
 
-// Filtering & groupByStudyGroup work fully with lean `groupIds`
+// Filtering & groupByStudyGroup work fully with lean `groupIds` (including multi-select union)
 const ravSubjects = Engine.subjectsForCategory(snapshotDefault, { grade: 'יא', category: 'רבי מלל' });
 assert.deepStrictEqual(ravSubjects, ['אזרחות', 'רובוטיקה']);
 const civicsAll = Engine.filterStudentsWithAccommodations(snapshotDefault, { grade: 'יא', category: 'רבי מלל', mashovSubject: 'אזרחות' });
 assert.deepStrictEqual(civicsAll.map(r => r.student.name).sort(), ['אביגיל בר', 'נועם כהן']);
 const civicsSingleGroup = Engine.filterStudentsWithAccommodations(snapshotDefault, { grade: 'יא', category: 'רבי מלל', mashovSubject: 'אזרחות', groupId: '2094' });
 assert.deepStrictEqual(civicsSingleGroup.map(r => r.student.name), ['נועם כהן']);
+const civicsMultiGroup = Engine.filterStudentsWithAccommodations(snapshotDefault, { grade: 'יא', category: 'רבי מלל', groupIds: ['2094', '2095'] });
+assert.deepStrictEqual(civicsMultiGroup.map(r => r.student.name).sort(), ['אביגיל בר', 'נועם כהן'], 'Multi-select groupIds returns exact union of both groups without Dana (group 6)');
+const matrixMultiGroup = Engine.buildExcelMatrix(snapshotDefault, { grade: 'יא', category: 'רבי מלל', groupIds: ['2094', '2095'] });
+assert.strictEqual(matrixMultiGroup.eligibleStudentsCount, 2, 'buildExcelMatrix supports multi-select groupIds without duplicates');
+assert.deepStrictEqual(matrixMultiGroup.columns[0].cells.map(c => c.student.name), ['אביגיל בר', 'נועם כהן']);
+
+// Column reordering (`columnOrder`) preserves all 13 columns + 14th extra column in custom order
+const customOrder = ['שאלון מותאם', 'הקלדה ב-iTest', 'תוספת זמן (25%)'];
+const reordered13 = Engine.buildExcelMatrix(snapshotDefault, { grade: 'יא', category: 'רבי מלל', columnOrder: customOrder });
+assert.strictEqual(reordered13.columns.length, 13, 'Custom columnOrder preserves all 13 fixed columns');
+assert.deepStrictEqual(reordered13.columns.slice(0, 3).map(c => c.title), customOrder);
+const reordered14 = Engine.buildExcelMatrix(snapshotWithExtra, { grade: 'יא', category: 'רבי מלל', columnOrder: ['התאמות נוספות', 'שאלון מותאם'] });
+assert.strictEqual(reordered14.columns.length, 14, 'Custom columnOrder preserves 14th extra column');
+assert.strictEqual(reordered14.columns[0].title, 'התאמות נוספות');
+assert.strictEqual(reordered14.columns[1].title, 'שאלון מותאם');
+
+// Subject catalog classification (core vs majors)
+const catalogYodAlef = Engine.catalogSubjectsForGrade(snapshotDefault, 'יא');
+assert.deepStrictEqual(catalogYodAlef.core.map(c => c.subject), ['אנגלית', 'אזרחות']);
+assert.deepStrictEqual(catalogYodAlef.ravMelalMajors.map(c => c.subject), ['רובוטיקה']);
+
 const byStudy = Engine.groupByStudyGroup(snapshotDefault, { grade: 'יא', category: 'רבי מלל' });
 assert.ok(byStudy.groups.some(g => g.id === '2094' && g.students.length === 1), 'groupByStudyGroup resolves students via groupIds');
 
@@ -239,16 +260,22 @@ assert.deepStrictEqual(checkDefault.rows.map(r => r.student.name), ['אביגי�
 const checkAllCols = Portal.buildStudentCheckMatrix(groupRecords, { showAllColumns: true });
 assert.strictEqual(checkAllCols.columns.length, 13);
 
-// 10. Static guards: 5-category lock, hydrateSnapshot called, no silent catch, no dark navy, no boxed tags
+// 10. Static guards: hermetic tab separation, Excel resize/reorder, hydrateSnapshot, no dark navy, no boxed tags
 const portalJs = fs.readFileSync(path.join(__dirname, '..', 'js', 'accommodationsPortal.js'), 'utf8');
 const portalCss = fs.readFileSync(path.join(__dirname, '..', 'css', 'accommodationsPortal.css'), 'utf8');
 const appJs = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
 assert.ok(portalJs.includes('Engine.OFFICIAL_CATEGORIES'));
 assert.ok(portalJs.includes('Engine.hydrateSnapshot'));
-assert.ok(!portalJs.includes('availableSubjects'));
+assert.ok(portalJs.includes('דוח היערכות למבחן'), 'Tab 1 must be named דוח היערכות למבחן');
+assert.ok(portalJs.includes('התאמות לפי כיתת אם'), 'Tab 2 must be named התאמות לפי כיתת אם');
+const reportTabSrc = portalJs.slice(portalJs.indexOf('function renderReportTab'), portalJs.indexOf('// ==================== TAB 2:'));
+const homeroomTabSrc = portalJs.slice(portalJs.indexOf('function renderHomeroomTab'), portalJs.indexOf('// ==================== TAB 3'));
+assert.ok(!reportTabSrc.includes('availableHomerooms') && !reportTabSrc.includes('כיתת אם'), 'Exam prep tab must NOT mix homeroom filters');
+assert.ok(!homeroomTabSrc.includes('groupsForSubject') && !homeroomTabSrc.includes('קבוצות לימוד'), 'Homeroom tab must NOT mix study group filters');
+assert.ok(portalJs.includes('ac-col-resizer') && portalJs.includes('ac-draggable-th') && portalJs.includes('ac.portal.colPrefs.v1'), 'Excel column resize, reorder, and persistence must be present');
 assert.ok(portalJs.includes('ac-check-mark'));
 assert.ok(!portalJs.includes('xl-tag') && !portalJs.includes('ac-chip'));
 assert.ok(!portalCss.toLowerCase().includes('#1b365d'));
 assert.ok(!appJs.includes('refreshAccommodationsPortal().catch(() => {})'), 'Must not swallow cloud refresh errors silently');
 
-console.log('PASS accommodations-portal: lean groupIds, gradeKeys, strict normGrade, descriptor, hydrateSnapshot, multi-grade, and privacy');
+console.log('PASS accommodations-portal: hermetic tabs, one-click subjects, multi-select groupIds, columnOrder, Excel resize/reorder, and privacy');

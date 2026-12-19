@@ -6,12 +6,13 @@
 
   const SNAPSHOT_COLLECTION = 'accommodationsPortal';
   const SNAPSHOT_DOC = 'index';
+  const COL_PREFS_KEY = 'ac.portal.colPrefs.v1';
 
   /**
    * Pure builder for the student-by-row × accommodation-by-column ✓ matrix
-   * used in the "לפי כיתה / קבוצה" tab.
+   * used in the "התאמות לפי כיתת אם" tab.
    */
-  function buildStudentCheckMatrix(records, { showAllColumns = false } = {}) {
+  function buildStudentCheckMatrix(records, { showAllColumns = false, columnOrder = null } = {}) {
     const list = Array.isArray(records) ? records : [];
     const fixedCols = Engine.EXCEL_COLUMNS;
     const extraTitle = Engine.EXTRA_COLUMN_TITLE;
@@ -37,12 +38,13 @@
       Engine.naturalSort(a.student.homeroomLabel, b.student.homeroomLabel)
     );
 
-    const allCols = fixedCols.map(title => ({ title, count: colCounts.get(title), isExtra: false }));
+    const allCols = fixedCols.map(title => ({ key: title, title, count: colCounts.get(title), isExtra: false }));
     if (extraCount > 0) {
-      allCols.push({ title: extraTitle, count: extraCount, isExtra: true });
+      allCols.push({ key: extraTitle, title: extraTitle, count: extraCount, isExtra: true });
     }
 
-    const columns = showAllColumns ? allCols : allCols.filter(c => c.count > 0);
+    const ordered = Engine.orderColumns(allCols, columnOrder);
+    const columns = showAllColumns ? ordered : ordered.filter(c => c.count > 0);
     const totalMarks = rows.reduce((sum, r) => sum + r.cells.size, 0);
 
     return {
@@ -115,25 +117,91 @@
   const $ = id => document.getElementById(id);
   const isDesktop = () => window.innerWidth >= 960;
 
+  // ==================== Column Order & Manual Width Persistence ====================
+  function loadColPrefs() {
+    try {
+      const raw = localStorage.getItem(COL_PREFS_KEY);
+      if (!raw) return { order: [], widths: {} };
+      const parsed = JSON.parse(raw);
+      return {
+        order: Array.isArray(parsed?.order) ? parsed.order.filter(k => typeof k === 'string') : [],
+        widths: parsed?.widths && typeof parsed.widths === 'object' && !Array.isArray(parsed.widths) ? parsed.widths : {}
+      };
+    } catch {
+      return { order: [], widths: {} };
+    }
+  }
+
+  function saveColPrefs(prefs) {
+    try { localStorage.setItem(COL_PREFS_KEY, JSON.stringify(prefs)); } catch {}
+  }
+
+  let colPrefs = loadColPrefs();
+
+  function hasCustomColPrefs() {
+    return colPrefs.order.length > 0 || Object.keys(colPrefs.widths).length > 0;
+  }
+
+  function resetColPrefs() {
+    colPrefs = { order: [], widths: {} };
+    saveColPrefs(colPrefs);
+  }
+
+  // Fast canvas text measurement for true Excel auto-fit column widths
+  let measureCtx = null;
+  function measureTextPx(str, font = '500 12.5px Rubik, sans-serif') {
+    const s = String(str ?? '');
+    if (!s) return 0;
+    try {
+      if (!measureCtx) {
+        const c = document.createElement('canvas');
+        measureCtx = c.getContext('2d');
+      }
+      if (measureCtx) {
+        measureCtx.font = font;
+        return Math.ceil(measureCtx.measureText(s).width);
+      }
+    } catch {}
+    return Math.ceil(s.length * 7.6);
+  }
+
+  function computeMatrixColWidth(col) {
+    const manual = Number(colPrefs.widths[col.key]);
+    if (Number.isFinite(manual) && manual >= 72) return Math.round(manual);
+    let maxW = measureTextPx(`${col.title} (${col.cells.length})`, '700 12px Rubik, sans-serif') + 26;
+    for (const cell of col.cells) {
+      const label = cell.student.homeroomLabel
+        ? `${cell.student.name} ${cell.student.homeroomLabel}`
+        : cell.student.name;
+      const w = measureTextPx(label, '600 12.5px Rubik, sans-serif') + 22;
+      if (w > maxW) maxW = w;
+    }
+    return Math.max(110, Math.min(340, maxW));
+  }
+
+  function computeCheckColWidth(col) {
+    const manual = Number(colPrefs.widths[col.key]);
+    if (Number.isFinite(manual) && manual >= 72) return Math.round(manual);
+    const headerW = measureTextPx(`${col.title} (${col.count})`, '700 12px Rubik, sans-serif') + 26;
+    return Math.max(96, Math.min(260, headerW));
+  }
+
   const state = {
-    tab: isDesktop() ? 'report' : 'search', // 'report' | 'group' | 'search'
+    tab: isDesktop() ? 'report' : 'search', // 'report' | 'homeroom' | 'search'
     snapshot: null,
     loading: true,
     error: '',
-    // Tab: report (13-column Excel sheet)
-    repGrade: '', // defaults to first available grade once snapshot loads
-    repCategory: Engine.OFFICIAL_CATEGORIES[0],
-    repScope: 'all', // 'all' | 'subject:<mashovSubject>' | 'class:<homeroom>'
-    repGroupId: 'all', // 'all' | '<groupId>' (active only when repScope starts with 'subject:')
+    // Tab 1: דוח היערכות למבחן (Exam Prep — subjects & multi-select study groups ONLY)
+    repGrade: '',
+    repSelection: '', // 'subject:<mashovSubject>' | 'cluster:<officialCategory>'
+    repGroupIds: [],  // empty = all groups of selected subject
     repHideEmpty: false,
-    // Tab: group (✓ checkmark Excel matrix)
-    grpGrade: 'all',
-    grpCategory: Engine.OFFICIAL_CATEGORIES[0],
-    grpScope: 'all', // 'all' | 'subject:<mashovSubject>' | 'class:<homeroom>'
-    grpGroupId: 'all',
-    grpShowAllCols: false,
-    grpShowAllAccs: false,
-    // Tab: search
+    // Tab 2: התאמות לפי כיתת אם (Homeroom — homerooms ONLY, no study groups)
+    hrGrade: 'all',
+    hrHomeroom: 'all',
+    hrCategory: 'all', // 'all' (default: כל ההתאמות) | one of 5 official categories
+    hrShowAllCols: false,
+    // Tab 3: איתור חניך
     searchQuery: '',
     searchGrade: 'all',
     searchCategory: 'all',
@@ -174,7 +242,8 @@
   function availableGrades() {
     const grades = new Set();
     for (const s of state.snapshot?.students || []) {
-      if (s.grade) grades.add(Engine.normGrade(s.grade));
+      const g = Engine.normGrade(s.grade);
+      if (g) grades.add(g);
     }
     return [...grades].sort((a, b) => Engine.gradeOrd(a) - Engine.gradeOrd(b));
   }
@@ -189,103 +258,6 @@
       if (!map.has(key)) map.set(key, s.homeroomLabel);
     }
     return [...map.entries()].sort((a, b) => Engine.naturalSort(a[1], b[1]));
-  }
-
-  function resolveCascadeState({ grade, category, scope, groupId }) {
-    const subjects = Engine.subjectsForCategory(state.snapshot, { grade, category });
-    const homerooms = availableHomerooms(grade);
-    const validScopes = new Set([
-      'all',
-      ...subjects.map(s => `subject:${s}`),
-      ...homerooms.map(([k]) => `class:${k}`)
-    ]);
-    const effectiveScope = validScopes.has(scope) ? scope : 'all';
-    const selectedSubject = effectiveScope.startsWith('subject:') ? effectiveScope.slice(8) : '';
-    const selectedHomeroom = effectiveScope.startsWith('class:') ? effectiveScope.slice(6) : '';
-    const subjectGroups = selectedSubject
-      ? Engine.groupsForSubject(state.snapshot, { grade, category, subject: selectedSubject })
-      : [];
-    const effectiveGroupId = selectedSubject && subjectGroups.some(g => g.id === groupId)
-      ? groupId
-      : 'all';
-
-    let scopeHtml = `<option value="all"${effectiveScope === 'all' ? ' selected' : ''}>${grade === 'all' ? 'כל השכבות' : 'כל השכבה'}</option>`;
-    if (subjects.length) {
-      scopeHtml += `<optgroup label="לפי מקצוע (משו״ב)">`;
-      for (const s of subjects) {
-        const val = `subject:${s}`;
-        scopeHtml += `<option value="${esc(val)}"${effectiveScope === val ? ' selected' : ''}>${esc(s)}</option>`;
-      }
-      scopeHtml += `</optgroup>`;
-    }
-    if (homerooms.length) {
-      scopeHtml += `<optgroup label="לפי כיתת אם">`;
-      for (const [key, label] of homerooms) {
-        const val = `class:${key}`;
-        scopeHtml += `<option value="${esc(val)}"${effectiveScope === val ? ' selected' : ''}>${esc(label)}</option>`;
-      }
-      scopeHtml += `</optgroup>`;
-    }
-
-    let groupHtml = '';
-    if (selectedSubject) {
-      groupHtml = `<option value="all"${effectiveGroupId === 'all' ? ' selected' : ''}>כל קבוצות ${esc(selectedSubject)}</option>`;
-      for (const g of subjectGroups) {
-        const lbl = Engine.formatGroupLabel(g, { omitSubject: true }) || selectedSubject;
-        groupHtml += `<option value="${esc(g.id)}"${effectiveGroupId === g.id ? ' selected' : ''}>${esc(lbl)}</option>`;
-      }
-    }
-
-    const activeGroupObj = effectiveGroupId !== 'all'
-      ? subjectGroups.find(g => g.id === effectiveGroupId)
-      : null;
-    const homeroomLabel = selectedHomeroom
-      ? (homerooms.find(([k]) => k === selectedHomeroom)?.[1] || selectedHomeroom)
-      : '';
-
-    const statusParts = [
-      `שכבה: ${grade === 'all' ? 'כל השכבות' : Engine.gradeLabel(grade)}`,
-      `אשכול: ${category}`
-    ];
-    if (selectedSubject) {
-      statusParts.push(`מקצוע: ${selectedSubject}`);
-      if (activeGroupObj) {
-        statusParts.push(`קבוצה: ${Engine.formatGroupLabel(activeGroupObj, { omitSubject: true })}`);
-      } else {
-        statusParts.push(`קבוצה: כל הקבוצות`);
-      }
-    } else if (homeroomLabel) {
-      statusParts.push(`כיתת אם: ${homeroomLabel}`);
-    } else {
-      statusParts.push(grade === 'all' ? 'היקף: כל השכבות' : 'היקף: כל השכבה');
-    }
-
-    const activeGroupGrades = Array.isArray(activeGroupObj?.gradeKeys) && activeGroupObj.gradeKeys.length
-      ? activeGroupObj.gradeKeys
-      : (Array.isArray(activeGroupObj?.grades) ? activeGroupObj.grades : []);
-    const otherGrades = activeGroupObj && grade !== 'all'
-      ? activeGroupGrades.filter(gr => Engine.normGrade(gr) !== Engine.normGrade(grade))
-      : [];
-
-    return {
-      effectiveScope,
-      effectiveGroupId,
-      selectedSubject,
-      selectedHomeroom,
-      subjectGroups,
-      activeGroupObj,
-      otherGrades,
-      scopeHtml,
-      groupHtml,
-      statusLine: statusParts.join(' | '),
-      filterArgs: {
-        grade,
-        category,
-        homeroom: selectedHomeroom || 'all',
-        mashovSubject: selectedSubject || 'all',
-        groupId: effectiveGroupId
-      }
-    };
   }
 
   function selectOptions(items, selected) {
@@ -337,118 +309,261 @@
       </div>
       <div class="ac-tabs-row">
         <div class="ac-mode-bar" role="tablist" aria-label="תצוגות התאמות">
-          <button type="button" class="ac-mode-btn" role="tab" data-tab="report" aria-selected="${state.tab === 'report'}">דו״ח התאמות שכבתי</button>
-          <button type="button" class="ac-mode-btn" role="tab" data-tab="group" aria-selected="${state.tab === 'group'}">לפי כיתה / קבוצה</button>
+          <button type="button" class="ac-mode-btn" role="tab" data-tab="report" aria-selected="${state.tab === 'report'}">דוח היערכות למבחן</button>
+          <button type="button" class="ac-mode-btn" role="tab" data-tab="homeroom" aria-selected="${state.tab === 'homeroom'}">התאמות לפי כיתת אם</button>
           <button type="button" class="ac-mode-btn" role="tab" data-tab="search" aria-selected="${state.tab === 'search'}">איתור חניך</button>
         </div>
       </div>
     `;
   }
 
-  // ==================== TAB 1 (Desktop Default): 13-Column Excel Matrix ====================
+  // ==================== TAB 1 (Desktop Default): דוח היערכות למבחן ====================
+  function resolveExamSelection(grade) {
+    const catalog = Engine.catalogSubjectsForGrade(state.snapshot, grade);
+    const validSubjects = new Set(catalog.all.map(x => x.subject));
+    const validClusters = new Set(Engine.OFFICIAL_CATEGORIES);
+
+    // Ensure a valid default selection (first core subject -> first subject -> first official cluster)
+    let sel = state.repSelection;
+    if (sel.startsWith('subject:') && !validSubjects.has(sel.slice(8))) sel = '';
+    if (sel.startsWith('cluster:') && !validClusters.has(sel.slice(8))) sel = '';
+    if (!sel) {
+      if (catalog.core.length) sel = `subject:${catalog.core[0].subject}`;
+      else if (catalog.all.length) sel = `subject:${catalog.all[0].subject}`;
+      else sel = `cluster:${Engine.OFFICIAL_CATEGORIES[0]}`;
+    }
+    state.repSelection = sel;
+
+    const isClusterMode = sel.startsWith('cluster:');
+    const selectedSubject = isClusterMode ? '' : sel.slice(8);
+    const configured = state.snapshot?.configuredClusters || {};
+    const cluster = isClusterMode
+      ? sel.slice(8)
+      : (state.snapshot?.categoryBySubject?.[selectedSubject] || Engine.resolveCluster(selectedSubject, configured) || 'כל המקצועות');
+
+    const subjectGroups = selectedSubject
+      ? Engine.groupsForSubject(state.snapshot, { grade, category: 'all', subject: selectedSubject })
+      : [];
+
+    const validGroupIds = new Set(subjectGroups.map(g => g.id));
+    state.repGroupIds = (state.repGroupIds || []).filter(id => validGroupIds.has(id));
+
+    // Per-group eligible counts so each chip displays its exact count (including 0)
+    const groupCounts = new Map();
+    for (const g of subjectGroups) {
+      const cnt = Engine.filterStudentsWithAccommodations(state.snapshot, {
+        grade,
+        category: cluster,
+        mashovSubject: selectedSubject,
+        groupIds: [g.id]
+      }).length;
+      groupCounts.set(g.id, cnt);
+    }
+
+    const totalSubjectEligible = selectedSubject
+      ? Engine.filterStudentsWithAccommodations(state.snapshot, {
+          grade,
+          category: cluster,
+          mashovSubject: selectedSubject
+        }).length
+      : 0;
+
+    const selectedGroupObjs = state.repGroupIds.length
+      ? subjectGroups.filter(g => state.repGroupIds.includes(g.id))
+      : [];
+
+    // Multi-grade detection across selected group(s)
+    const otherGradesSet = new Set();
+    if (grade !== 'all' && selectedGroupObjs.length) {
+      const curG = Engine.normGrade(grade);
+      for (const g of selectedGroupObjs) {
+        const gks = Array.isArray(g.gradeKeys) && g.gradeKeys.length ? g.gradeKeys : (g.grade ? [g.grade] : []);
+        for (const k of gks) {
+          const nk = Engine.normGrade(k);
+          if (nk && nk !== curG) otherGradesSet.add(nk);
+        }
+      }
+    }
+    const otherGrades = [...otherGradesSet].sort((a, b) => Engine.gradeOrd(a) - Engine.gradeOrd(b));
+
+    const gradeText = grade === 'all' ? 'כל השכבות' : Engine.gradeLabel(grade);
+    const groupsSummaryText = isClusterMode
+      ? 'כל השכבה'
+      : selectedGroupObjs.length
+        ? selectedGroupObjs.map(g => Engine.formatGroupLabel(g, { omitSubject: true })).join(' + ')
+        : 'כל הקבוצות';
+    const subjectTitle = isClusterMode ? `כל השכבה · ${cluster}` : selectedSubject;
+    const statusLine = `שכבה: ${gradeText} | ${isClusterMode ? `מבט שכבתי: ${cluster}` : `מקצוע: ${selectedSubject} (אשכול: ${cluster}) | קבוצות: ${groupsSummaryText}`}`;
+
+    return {
+      catalog,
+      isClusterMode,
+      selectedSubject,
+      cluster,
+      subjectGroups,
+      groupCounts,
+      totalSubjectEligible,
+      selectedGroupObjs,
+      otherGrades,
+      subjectTitle,
+      groupsSummaryText,
+      statusLine,
+      filterArgs: {
+        grade,
+        category: cluster,
+        mashovSubject: selectedSubject || 'all',
+        groupIds: state.repGroupIds.length ? state.repGroupIds : null
+      }
+    };
+  }
+
   function renderReportTab(host) {
     const grades = availableGrades();
-    if (!state.repGrade || (grades.length && !grades.includes(state.repGrade))) {
+    if (!state.repGrade || (state.repGrade !== 'all' && grades.length && !grades.includes(state.repGrade))) {
       state.repGrade = grades[grades.length - 1] || 'all';
     }
 
-    const cascade = resolveCascadeState({
-      grade: state.repGrade,
-      category: state.repCategory,
-      scope: state.repScope,
-      groupId: state.repGroupId
-    });
-    state.repScope = cascade.effectiveScope;
-    state.repGroupId = cascade.effectiveGroupId;
-
+    const exam = resolveExamSelection(state.repGrade);
     const matrix = Engine.buildExcelMatrix(state.snapshot, {
-      ...cascade.filterArgs,
-      hideEmpty: state.repHideEmpty
+      ...exam.filterArgs,
+      hideEmpty: state.repHideEmpty,
+      columnOrder: colPrefs.order
     });
 
     const updatedText = formatDate(state.snapshot?.updatedAt);
     const displayRows = Math.max(matrix.rowCount, 1);
+    const isCoreSelected = !exam.isClusterMode && exam.catalog.core.some(c => c.subject === exam.selectedSubject);
+    const extraDropdownValue = isCoreSelected ? '' : state.repSelection;
+
+    // Build extra majors + cluster dropdown
+    let extraOptions = `<option value=""${!extraDropdownValue ? ' selected' : ''}>מגמות ומקצועות נוספים ▾</option>`;
+    if (exam.catalog.ravMelalMajors.length) {
+      extraOptions += `<optgroup label="מגמות · רבי מלל">`;
+      for (const item of exam.catalog.ravMelalMajors) {
+        const val = `subject:${item.subject}`;
+        extraOptions += `<option value="${esc(val)}"${extraDropdownValue === val ? ' selected' : ''}>${esc(item.subject)}</option>`;
+      }
+      extraOptions += `</optgroup>`;
+    }
+    if (exam.catalog.dalMelalMajors.length) {
+      extraOptions += `<optgroup label="מגמות · דלי מלל">`;
+      for (const item of exam.catalog.dalMelalMajors) {
+        const val = `subject:${item.subject}`;
+        extraOptions += `<option value="${esc(val)}"${extraDropdownValue === val ? ' selected' : ''}>${esc(item.subject)}</option>`;
+      }
+      extraOptions += `</optgroup>`;
+    }
+    if (exam.catalog.otherSubjects.length) {
+      extraOptions += `<optgroup label="מקצועות נוספים">`;
+      for (const item of exam.catalog.otherSubjects) {
+        const val = `subject:${item.subject}`;
+        extraOptions += `<option value="${esc(val)}"${extraDropdownValue === val ? ' selected' : ''}>${esc(item.subject)}</option>`;
+      }
+      extraOptions += `</optgroup>`;
+    }
+    extraOptions += `<optgroup label="מבט שכבתי כללי (ללא מקצוע)">`;
+    for (const c of Engine.OFFICIAL_CATEGORIES) {
+      const val = `cluster:${c}`;
+      extraOptions += `<option value="${esc(val)}"${extraDropdownValue === val ? ' selected' : ''}>כל השכבה · ${esc(c)}</option>`;
+    }
+    extraOptions += `</optgroup>`;
+
+    const colWidths = matrix.columns.map(col => computeMatrixColWidth(col));
+    const showResetCols = hasCustomColPrefs();
 
     host.innerHTML = `
       <div class="ac-print-header">
-        <h2>תיכון אתגרי העתיד · דוח התאמות שכבתי</h2>
-        <p>${esc(cascade.statusLine)} | נבחנים זכאים: ${matrix.eligibleStudentsCount} | התאמות מוקצות: ${matrix.totalAllocationsCount} | עודכן: ${esc(updatedText)}</p>
+        <h2>תיכון אתגרי העתיד · דוח היערכות למבחן · ${esc(exam.subjectTitle)}</h2>
+        <p>${esc(exam.statusLine)} | נבחנים זכאים: ${matrix.eligibleStudentsCount} | התאמות מוקצות: ${matrix.totalAllocationsCount} | עודכן: ${esc(updatedText)}</p>
       </div>
 
       ${topShellMarkup({ showActions: true, copyAct: 'copyMatrix', printLabel: '🖨️ הדפסה לרוחב (PDF)' })}
 
-      <div class="ac-filter-pill">
+      <div class="ac-filter-pill ac-exam-bar">
         <div class="ac-filter-group">
           <span class="ac-filter-label">שכבה</span>
           <select id="repGrade" class="ac-pill-select" aria-label="בחר שכבה">
-            ${selectOptions(grades.length ? grades.map(g => [g, Engine.gradeLabel(g)]) : [['all', 'כל השכבות']], state.repGrade)}
+            ${selectOptions([...grades.map(g => [g, Engine.gradeLabel(g)]), ['all', 'כל השכבות']], state.repGrade)}
           </select>
         </div>
         <span class="ac-filter-sep" aria-hidden="true"></span>
-        <div class="ac-filter-group">
-          <span class="ac-filter-label">אשכול התאמות</span>
-          <select id="repCategory" class="ac-pill-select" aria-label="אשכול התאמות (5 קטגוריות משרד החינוך)">
-            ${selectOptions(Engine.OFFICIAL_CATEGORIES.map(c => [c, c]), state.repCategory)}
+        <div class="ac-core-pills" role="group" aria-label="מקצועות ליבה">
+          ${exam.catalog.core.map(item => {
+            const active = !exam.isClusterMode && exam.selectedSubject === item.subject;
+            return `<button type="button" class="ac-core-pill${active ? ' is-active' : ''}" data-act="pickCoreSubject" data-subject="${esc(item.subject)}" aria-pressed="${active}">${esc(item.subject)}</button>`;
+          }).join('')}
+        </div>
+        <div class="ac-filter-group ac-extra-subject-wrap">
+          <select id="repExtraSubject" class="ac-pill-select ac-extra-select${extraDropdownValue ? ' is-active' : ''}" aria-label="מגמות ומקצועות נוספים או מבט שכבתי">
+            ${extraOptions}
           </select>
         </div>
-        <span class="ac-filter-sep" aria-hidden="true"></span>
-        <div class="ac-filter-group">
-          <span class="ac-filter-label">מקצוע / כיתת אם</span>
-          <select id="repScope" class="ac-pill-select ac-pill-select-wide" aria-label="סינון לפי מקצוע או כיתת אם">
-            ${cascade.scopeHtml}
-          </select>
-        </div>
-        ${cascade.selectedSubject ? `
-          <span class="ac-filter-sep" aria-hidden="true"></span>
-          <div class="ac-filter-group">
-            <span class="ac-filter-label">קבוצת לימוד</span>
-            <select id="repGroupId" class="ac-pill-select ac-pill-select-wide" aria-label="סינון לפי קבוצת לימוד">
-              ${cascade.groupHtml}
-            </select>
-          </div>
-        ` : ''}
       </div>
+
+      ${exam.selectedSubject && exam.subjectGroups.length ? `
+        <div class="ac-group-chips-strip ac-no-print" role="group" aria-label="קבוצות לימוד של ${esc(exam.selectedSubject)}">
+          <button type="button" class="ac-grp-chip${state.repGroupIds.length === 0 ? ' is-active' : ''}" data-act="clearGroupSelection" aria-pressed="${state.repGroupIds.length === 0}">
+            כל הקבוצות <span class="ac-grp-chip-cnt">(${exam.totalSubjectEligible})</span>
+          </button>
+          ${exam.subjectGroups.map(g => {
+            const selected = state.repGroupIds.includes(g.id);
+            const cnt = exam.groupCounts.get(g.id) || 0;
+            const lbl = Engine.formatGroupLabel(g, { omitSubject: true });
+            return `<button type="button" class="ac-grp-chip${selected ? ' is-active' : ''}${cnt === 0 ? ' is-zero' : ''}" data-act="toggleGroupChip" data-id="${esc(g.id)}" aria-pressed="${selected}">
+              ${esc(lbl)} <span class="ac-grp-chip-cnt">(${cnt})</span>
+            </button>`;
+          }).join('')}
+        </div>
+      ` : ''}
 
       <div class="ac-subbar">
         <div class="ac-metrics">
           <span class="ac-kpi-pill is-primary">נבחנים זכאים <span>${matrix.eligibleStudentsCount}</span></span>
           <span class="ac-kpi-pill is-sage">התאמות מוקצות <span>${matrix.totalAllocationsCount}</span></span>
+          <span class="ac-kpi-pill is-sky">אשכול: ${esc(exam.cluster)}</span>
           <label class="ac-check">
             <input type="checkbox" id="repHideEmpty"${state.repHideEmpty ? ' checked' : ''}>
             <span>הסתר עמודות ריקות</span>
           </label>
+          ${showResetCols ? `<button type="button" class="ac-reset-cols-btn" data-act="resetColumns">איפוס עמודות</button>` : ''}
         </div>
         <span class="ac-status-caption">
-          ${esc(cascade.statusLine)}
-          ${cascade.otherGrades.length ? ` · <span style="color:#355747;">קבוצה רב-שכבתית (כוללת גם ${esc(cascade.otherGrades.map(g => Engine.gradeLabel(g)).join(', '))})</span> <button type="button" class="ac-student-link" style="font-size:0.78rem;text-decoration:underline;" data-act="viewFullGroup" data-category="${esc(state.repCategory)}" data-subject="${esc(cascade.selectedSubject)}" data-group="${esc(cascade.effectiveGroupId)}">הצג את כלל חניכי הקבוצה</button>` : ''}
+          ${exam.otherGrades.length ? `<span style="color:#355747;">קבוצה רב-שכבתית (כוללת גם ${esc(exam.otherGrades.map(g => Engine.gradeLabel(g)).join(', '))})</span> · <button type="button" class="ac-student-link" style="font-size:0.78rem;text-decoration:underline;" data-act="viewFullGroupInExam">הצג את כלל חניכי הקבוצה</button>` : esc(exam.groupsSummaryText)}
         </span>
       </div>
 
-      ${matrix.eligibleStudentsCount === 0 && cascade.activeGroupObj ? `
+      ${matrix.eligibleStudentsCount === 0 && exam.selectedGroupObjs.length ? `
         <div class="ac-calm-empty">
-          לא רשומות התאמות מאושרות בקבוצה זו עבור אשכול ${esc(state.repCategory)}.
+          לא רשומות התאמות מאושרות בקבוצה שנבחרה עבור אשכול ${esc(exam.cluster)}.
         </div>
       ` : matrix.columns.length === 0 ? `
         <div class="ac-notice">
           <strong>אין התאמות להצגה בסינון הנוכחי</strong>
-          <span>נסו לבטל את "הסתר עמודות ריקות" או להרחיב את השכבה/המקצוע.</span>
+          <span>נסו לבטל את "הסתר עמודות ריקות" או להרחיב את השכבה/הקבוצות.</span>
         </div>
       ` : `
         <div class="ac-table-card">
           <div class="ac-table-scroll">
-            <table class="ac-grid-table is-matrix" aria-label="דו״ח התאמות שכבתי">
+            <table class="ac-grid-table is-excel-sheet is-matrix" data-excel-table="report" aria-label="דוח היערכות למבחן">
+              <colgroup>
+                <col style="width:36px;">
+                ${matrix.columns.map((col, i) => `<col data-col-key="${esc(col.key)}" style="width:${colWidths[i]}px;">`).join('')}
+              </colgroup>
               <thead>
                 <tr>
-                  <th class="ac-col-num" scope="col">#</th>
+                  <th class="ac-col-num ac-sticky-num" scope="col">#</th>
                   ${matrix.columns.map(col => `
-                    <th scope="col">${esc(col.title)} <span class="ac-col-count">(${col.cells.length})</span></th>
+                    <th scope="col" draggable="true" data-col-key="${esc(col.key)}" class="ac-draggable-th">
+                      <span class="ac-th-label">${esc(col.title)} <span class="ac-col-count">(${col.cells.length})</span></span>
+                      <span class="ac-col-resizer" data-resize-col="${esc(col.key)}" title="גרירה לשינוי רוחב · דאבל-קליק להתאמה אוטומטית" aria-hidden="true"></span>
+                    </th>
                   `).join('')}
                 </tr>
               </thead>
               <tbody>
                 ${Array.from({ length: displayRows }, (_, rowIdx) => `
                   <tr>
-                    <td class="ac-col-num">${rowIdx + 1}</td>
+                    <td class="ac-col-num ac-sticky-num">${rowIdx + 1}</td>
                     ${matrix.columns.map(col => {
                       const cell = col.cells[rowIdx];
                       if (!cell) return '<td></td>';
@@ -456,6 +571,7 @@
                       const sources = [...new Set(cell.accommodations.map(a => a.source).filter(Boolean))].join(' · ');
                       const types = [...new Set(cell.accommodations.map(a => a.type).filter(Boolean))].join(', ');
                       const tip = [
+                        s.name,
                         s.homeroomLabel ? `כיתה: ${s.homeroomLabel}` : '',
                         col.isExtra && types ? `התאמה: ${types}` : '',
                         sources ? `מקור: ${sources}` : ''
@@ -474,64 +590,65 @@
     `;
   }
 
-  // ==================== TAB 2: By Class / Group (Clean ✓ Excel Matrix) ====================
-  function renderGroupTab(host) {
+  // ==================== TAB 2: התאמות לפי כיתת אם (Homerooms ONLY, ✓ Matrix) ====================
+  function renderHomeroomTab(host) {
     const grades = availableGrades();
-    const cascade = resolveCascadeState({
-      grade: state.grpGrade,
-      category: state.grpCategory,
-      scope: state.grpScope,
-      groupId: state.grpGroupId
-    });
-    state.grpScope = cascade.effectiveScope;
-    state.grpGroupId = cascade.effectiveGroupId;
+    const homerooms = availableHomerooms(state.hrGrade);
+    if (state.hrHomeroom !== 'all' && !homerooms.some(([k]) => k === state.hrHomeroom)) {
+      state.hrHomeroom = 'all';
+    }
 
     const records = Engine.filterStudentsWithAccommodations(state.snapshot, {
-      ...cascade.filterArgs,
-      showAllAccommodations: state.grpShowAllAccs
+      grade: state.hrGrade,
+      homeroom: state.hrHomeroom,
+      category: state.hrCategory,
+      showAllAccommodations: state.hrCategory === 'all'
     });
 
-    const checkMatrix = buildStudentCheckMatrix(records, { showAllColumns: state.grpShowAllCols });
+    const checkMatrix = buildStudentCheckMatrix(records, {
+      showAllColumns: state.hrShowAllCols,
+      columnOrder: colPrefs.order
+    });
+
+    const gradeText = state.hrGrade === 'all' ? 'כל השכבות' : Engine.gradeLabel(state.hrGrade);
+    const homeroomText = state.hrHomeroom === 'all'
+      ? 'כל הכיתות'
+      : (homerooms.find(([k]) => k === state.hrHomeroom)?.[1] || state.hrHomeroom);
+    const categoryText = state.hrCategory === 'all' ? 'כל ההתאמות' : state.hrCategory;
+    const statusLine = `שכבה: ${gradeText} | כיתת אם: ${homeroomText} | אשכול: ${categoryText}`;
     const updatedText = formatDate(state.snapshot?.updatedAt);
+    const colWidths = checkMatrix.columns.map(col => computeCheckColWidth(col));
+    const showResetCols = hasCustomColPrefs();
 
     host.innerHTML = `
       <div class="ac-print-header">
-        <h2>תיכון אתגרי העתיד · דוח התאמות לפי כיתה / קבוצה</h2>
-        <p>${esc(cascade.statusLine)} | נבחנים זכאים: ${checkMatrix.eligibleStudentsCount} | התאמות מוקצות: ${checkMatrix.totalAllocationsCount} | עודכן: ${esc(updatedText)}</p>
+        <h2>תיכון אתגרי העתיד · התאמות לפי כיתת אם</h2>
+        <p>${esc(statusLine)} | נבחנים זכאים: ${checkMatrix.eligibleStudentsCount} | התאמות מוקצות: ${checkMatrix.totalAllocationsCount} | עודכן: ${esc(updatedText)}</p>
       </div>
 
-      ${topShellMarkup({ showActions: true, copyAct: 'copyGroup', printLabel: '🖨️ הדפסה לרוחב (PDF)' })}
+      ${topShellMarkup({ showActions: true, copyAct: 'copyHomeroom', printLabel: '🖨️ הדפסה לרוחב (PDF)' })}
 
       <div class="ac-filter-pill">
         <div class="ac-filter-group">
           <span class="ac-filter-label">שכבה</span>
-          <select id="grpGrade" class="ac-pill-select" aria-label="בחר שכבה">
-            ${selectOptions([['all', 'כל השכבות'], ...grades.map(g => [g, Engine.gradeLabel(g)])], state.grpGrade)}
+          <select id="hrGrade" class="ac-pill-select" aria-label="בחר שכבה">
+            ${selectOptions([['all', 'כל השכבות'], ...grades.map(g => [g, Engine.gradeLabel(g)])], state.hrGrade)}
+          </select>
+        </div>
+        <span class="ac-filter-sep" aria-hidden="true"></span>
+        <div class="ac-filter-group">
+          <span class="ac-filter-label">כיתת אם</span>
+          <select id="hrHomeroom" class="ac-pill-select ac-pill-select-wide" aria-label="בחר כיתת אם">
+            ${selectOptions([['all', 'כל הכיתות'], ...homerooms], state.hrHomeroom)}
           </select>
         </div>
         <span class="ac-filter-sep" aria-hidden="true"></span>
         <div class="ac-filter-group">
           <span class="ac-filter-label">אשכול התאמות</span>
-          <select id="grpCategory" class="ac-pill-select" aria-label="אשכול התאמות (5 קטגוריות משרד החינוך)">
-            ${selectOptions(Engine.OFFICIAL_CATEGORIES.map(c => [c, c]), state.grpCategory)}
+          <select id="hrCategory" class="ac-pill-select" aria-label="סינון לפי אשכול התאמות">
+            ${selectOptions([['all', 'כל ההתאמות'], ...Engine.OFFICIAL_CATEGORIES.map(c => [c, c])], state.hrCategory)}
           </select>
         </div>
-        <span class="ac-filter-sep" aria-hidden="true"></span>
-        <div class="ac-filter-group">
-          <span class="ac-filter-label">מקצוע / כיתת אם</span>
-          <select id="grpScope" class="ac-pill-select ac-pill-select-wide" aria-label="סינון לפי מקצוע או כיתת אם">
-            ${cascade.scopeHtml}
-          </select>
-        </div>
-        ${cascade.selectedSubject ? `
-          <span class="ac-filter-sep" aria-hidden="true"></span>
-          <div class="ac-filter-group">
-            <span class="ac-filter-label">קבוצת לימוד</span>
-            <select id="grpGroupId" class="ac-pill-select ac-pill-select-wide" aria-label="סינון לפי קבוצת לימוד">
-              ${cascade.groupHtml}
-            </select>
-          </div>
-        ` : ''}
       </div>
 
       <div class="ac-subbar">
@@ -539,40 +656,38 @@
           <span class="ac-kpi-pill is-primary">נבחנים זכאים <span>${checkMatrix.eligibleStudentsCount}</span></span>
           <span class="ac-kpi-pill is-sage">התאמות מוקצות <span>${checkMatrix.totalAllocationsCount}</span></span>
           <label class="ac-check">
-            <input type="checkbox" id="grpShowAllCols"${state.grpShowAllCols ? ' checked' : ''}>
+            <input type="checkbox" id="hrShowAllCols"${state.hrShowAllCols ? ' checked' : ''}>
             <span>הצג את כל העמודות</span>
           </label>
-          <label class="ac-check">
-            <input type="checkbox" id="grpShowAllAccs"${state.grpShowAllAccs ? ' checked' : ''}>
-            <span>הצג את כל ההתאמות של החניך</span>
-          </label>
+          ${showResetCols ? `<button type="button" class="ac-reset-cols-btn" data-act="resetColumns">איפוס עמודות</button>` : ''}
         </div>
-        <span class="ac-status-caption">
-          ${esc(cascade.statusLine)}
-          ${cascade.otherGrades.length ? ` · <span style="color:#355747;">קבוצה רב-שכבתית (כוללת גם ${esc(cascade.otherGrades.map(g => Engine.gradeLabel(g)).join(', '))})</span> <button type="button" class="ac-student-link" style="font-size:0.78rem;text-decoration:underline;" data-act="viewFullGroup" data-category="${esc(state.grpCategory)}" data-subject="${esc(cascade.selectedSubject)}" data-group="${esc(cascade.effectiveGroupId)}">הצג את כלל חניכי הקבוצה</button>` : ''}
-        </span>
+        <span class="ac-status-caption">${esc(statusLine)}</span>
       </div>
 
-      ${checkMatrix.rows.length === 0 ? (cascade.activeGroupObj ? `
+      ${checkMatrix.rows.length === 0 ? `
         <div class="ac-calm-empty">
-          לא רשומות התאמות מאושרות בקבוצה זו עבור אשכול ${esc(state.grpCategory)}.
+          לא רשומות התאמות מאושרות בסינון הכיתתי שנבחר.
         </div>
       ` : `
-        <div class="ac-notice">
-          <strong>אין חניכים עם התאמות בסינון שנבחר</strong>
-          <span>נסו לבחור מקצוע/קבוצה אחרת או לסמן "הצג את כל ההתאמות של החניך".</span>
-        </div>
-      `) : `
         <div class="ac-table-card">
           <div class="ac-table-scroll">
-            <table class="ac-grid-table is-check-matrix" aria-label="מטריצת התאמות לפי חניך">
+            <table class="ac-grid-table is-excel-sheet is-check-matrix" data-excel-table="homeroom" aria-label="מטריצת התאמות לפי כיתת אם">
+              <colgroup>
+                <col style="width:36px;">
+                <col style="width:185px;">
+                <col style="width:88px;">
+                ${checkMatrix.columns.map((col, i) => `<col data-col-key="${esc(col.key)}" style="width:${colWidths[i]}px;">`).join('')}
+              </colgroup>
               <thead>
                 <tr>
                   <th class="ac-col-num ac-sticky-num" scope="col">#</th>
                   <th class="is-right ac-sticky-name" scope="col">שם חניך/ה</th>
                   <th class="is-right ac-sticky-class" scope="col">כיתה</th>
                   ${checkMatrix.columns.map(col => `
-                    <th scope="col">${esc(col.title)} <span class="ac-col-count">(${col.count})</span></th>
+                    <th scope="col" draggable="true" data-col-key="${esc(col.key)}" class="ac-draggable-th">
+                      <span class="ac-th-label">${esc(col.title)} <span class="ac-col-count">(${col.count})</span></span>
+                      <span class="ac-col-resizer" data-resize-col="${esc(col.key)}" title="גרירה לשינוי רוחב · דאבל-קליק להתאמה אוטומטית" aria-hidden="true"></span>
+                    </th>
                   `).join('')}
                 </tr>
               </thead>
@@ -580,7 +695,7 @@
                 ${checkMatrix.rows.map((row, idx) => `
                   <tr>
                     <td class="ac-col-num ac-sticky-num">${idx + 1}</td>
-                    <td class="ac-sticky-name">
+                    <td class="ac-sticky-name" title="${esc(row.student.name)}">
                       <button type="button" class="ac-student-link" data-act="openStudent" data-id="${esc(row.student.id)}">${esc(row.student.name)}</button>
                     </td>
                     <td class="ac-sticky-class tabular">${esc(row.student.homeroomLabel || '')}</td>
@@ -605,7 +720,7 @@
     `;
   }
 
-  // ==================== TAB 3 (Mobile Default): Prominent Search Card ====================
+  // ==================== TAB 3 (Mobile Default): איתור חניך ====================
   function renderSearchTab(host, { autoFocus = false } = {}) {
     const grades = availableGrades();
     const matches = state.searchQuery.trim()
@@ -751,19 +866,16 @@
     }
   }
 
+  // ==================== Plain Text Export ====================
   function buildMatrixPlainText() {
-    const cascade = resolveCascadeState({
-      grade: state.repGrade,
-      category: state.repCategory,
-      scope: state.repScope,
-      groupId: state.repGroupId
-    });
+    const exam = resolveExamSelection(state.repGrade);
     const matrix = Engine.buildExcelMatrix(state.snapshot, {
-      ...cascade.filterArgs,
-      hideEmpty: state.repHideEmpty
+      ...exam.filterArgs,
+      hideEmpty: state.repHideEmpty,
+      columnOrder: colPrefs.order
     });
     const lines = [
-      `דוח ריכוז התאמות שכבתי | ${cascade.statusLine}`,
+      `דוח היערכות למבחן | ${exam.statusLine}`,
       `נבחנים זכאים: ${matrix.eligibleStudentsCount} | התאמות מוקצות: ${matrix.totalAllocationsCount}`,
       ''
     ];
@@ -778,19 +890,18 @@
     return lines.join('\n').trim();
   }
 
-  function buildGroupPlainText() {
-    const cascade = resolveCascadeState({
-      grade: state.grpGrade,
-      category: state.grpCategory,
-      scope: state.grpScope,
-      groupId: state.grpGroupId
-    });
+  function buildHomeroomPlainText() {
     const records = Engine.filterStudentsWithAccommodations(state.snapshot, {
-      ...cascade.filterArgs,
-      showAllAccommodations: state.grpShowAllAccs
+      grade: state.hrGrade,
+      homeroom: state.hrHomeroom,
+      category: state.hrCategory,
+      showAllAccommodations: state.hrCategory === 'all'
     });
-    const cm = buildStudentCheckMatrix(records, { showAllColumns: state.grpShowAllCols });
-    const lines = [`התאמות | ${cascade.statusLine} — ${cm.eligibleStudentsCount} נבחנים`, ''];
+    const cm = buildStudentCheckMatrix(records, {
+      showAllColumns: state.hrShowAllCols,
+      columnOrder: colPrefs.order
+    });
+    const lines = [`התאמות לפי כיתת אם — ${cm.eligibleStudentsCount} נבחנים`, ''];
     for (const row of cm.rows) {
       const list = [...row.cells.keys()].join(', ');
       lines.push(`• ${row.student.name}${row.student.homeroomLabel ? ` (${row.student.homeroomLabel})` : ''} — ${list}`);
@@ -830,11 +941,145 @@
     }
 
     if (state.tab === 'report') renderReportTab(host);
-    else if (state.tab === 'group') renderGroupTab(host);
+    else if (state.tab === 'homeroom') renderHomeroomTab(host);
     else renderSearchTab(host, { autoFocus: autoFocusSearch });
   }
 
+  // ==================== Excel Column Resize & Reorder Interactions ====================
+  let resizeState = null;
+  let dragSourceKey = '';
+
+  function clearDropIndicators() {
+    document.querySelectorAll('.ac-col-drop-before, .ac-col-drop-after, .ac-col-dragging')
+      .forEach(el => el.classList.remove('ac-col-drop-before', 'ac-col-drop-after', 'ac-col-dragging'));
+  }
+
+  function bindColumnInteractions() {
+    // 1. Column Resize (pointer/mouse on left edge of RTL <th>)
+    document.addEventListener('mousedown', e => {
+      const handle = e.target.closest('.ac-col-resizer');
+      if (!handle) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const key = handle.dataset.resizeCol;
+      const th = handle.closest('th');
+      const table = handle.closest('table');
+      const col = table?.querySelector(`col[data-col-key="${CSS.escape(key)}"]`);
+      if (!th || !col) return;
+      th.setAttribute('draggable', 'false');
+      resizeState = {
+        key,
+        th,
+        col,
+        startX: e.clientX,
+        startWidth: th.getBoundingClientRect().width
+      };
+      document.body.classList.add('ac-is-resizing');
+    });
+
+    document.addEventListener('mousemove', e => {
+      if (!resizeState) return;
+      // In RTL, left edge drags left -> smaller clientX -> wider column
+      const delta = resizeState.startX - e.clientX;
+      const nextWidth = Math.max(72, Math.min(520, Math.round(resizeState.startWidth + delta)));
+      resizeState.col.style.width = `${nextWidth}px`;
+      resizeState.currentWidth = nextWidth;
+    });
+
+    document.addEventListener('mouseup', () => {
+      if (!resizeState) return;
+      const { key, th, currentWidth } = resizeState;
+      th.setAttribute('draggable', 'true');
+      document.body.classList.remove('ac-is-resizing');
+      resizeState = null;
+      if (Number.isFinite(currentWidth)) {
+        colPrefs.widths[key] = currentWidth;
+        saveColPrefs(colPrefs);
+        render();
+      }
+    });
+
+    // Double-click resizer resets this single column to auto-fit width
+    document.addEventListener('dblclick', e => {
+      const handle = e.target.closest('.ac-col-resizer');
+      if (!handle) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const key = handle.dataset.resizeCol;
+      if (Object.prototype.hasOwnProperty.call(colPrefs.widths, key)) {
+        delete colPrefs.widths[key];
+        saveColPrefs(colPrefs);
+        render();
+      }
+    });
+
+    // 2. Column Reorder (Drag & Drop on draggable accommodation <th>)
+    document.addEventListener('dragstart', e => {
+      if (resizeState || e.target.closest('.ac-col-resizer')) {
+        e.preventDefault();
+        return;
+      }
+      const th = e.target.closest('th.ac-draggable-th');
+      if (!th) return;
+      dragSourceKey = th.dataset.colKey || '';
+      th.classList.add('ac-col-dragging');
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', dragSourceKey);
+      }
+    });
+
+    document.addEventListener('dragover', e => {
+      if (!dragSourceKey) return;
+      const th = e.target.closest('th.ac-draggable-th');
+      if (!th || th.dataset.colKey === dragSourceKey) return;
+      e.preventDefault();
+      clearDropIndicators();
+      const rect = th.getBoundingClientRect();
+      // In RTL, right half = before, left half = after
+      const isBefore = e.clientX > rect.left + rect.width / 2;
+      th.classList.add(isBefore ? 'ac-col-drop-before' : 'ac-col-drop-after');
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    });
+
+    document.addEventListener('drop', e => {
+      if (!dragSourceKey) return;
+      const targetTh = e.target.closest('th.ac-draggable-th');
+      const sourceKey = dragSourceKey;
+      dragSourceKey = '';
+      clearDropIndicators();
+      if (!targetTh || targetTh.dataset.colKey === sourceKey) return;
+      e.preventDefault();
+
+      const targetKey = targetTh.dataset.colKey;
+      const rect = targetTh.getBoundingClientRect();
+      const placeBefore = e.clientX > rect.left + rect.width / 2;
+
+      const baseOrder = colPrefs.order.length
+        ? [...colPrefs.order]
+        : [...Engine.EXCEL_COLUMNS, Engine.EXTRA_COLUMN_TITLE];
+      for (const k of [...Engine.EXCEL_COLUMNS, Engine.EXTRA_COLUMN_TITLE]) {
+        if (!baseOrder.includes(k)) baseOrder.push(k);
+      }
+
+      const without = baseOrder.filter(k => k !== sourceKey);
+      const idx = without.indexOf(targetKey);
+      if (idx === -1) return;
+      without.splice(placeBefore ? idx : idx + 1, 0, sourceKey);
+      colPrefs.order = without;
+      saveColPrefs(colPrefs);
+      render();
+    });
+
+    document.addEventListener('dragend', () => {
+      dragSourceKey = '';
+      clearDropIndicators();
+    });
+  }
+
   function bindEvents() {
+    bindColumnInteractions();
+
     document.addEventListener('click', e => {
       const tabBtn = e.target.closest('.ac-mode-btn');
       if (tabBtn) {
@@ -847,7 +1092,29 @@
       if (!actEl) return;
       const act = actEl.dataset.act;
 
-      if (act === 'clearSearch') {
+      if (act === 'pickCoreSubject') {
+        state.repSelection = `subject:${actEl.dataset.subject}`;
+        state.repGroupIds = [];
+        render();
+      } else if (act === 'clearGroupSelection') {
+        state.repGroupIds = [];
+        render();
+      } else if (act === 'toggleGroupChip') {
+        const gid = actEl.dataset.id;
+        if (state.repGroupIds.includes(gid)) {
+          state.repGroupIds = state.repGroupIds.filter(id => id !== gid);
+        } else {
+          state.repGroupIds = [...state.repGroupIds, gid];
+        }
+        render();
+      } else if (act === 'viewFullGroupInExam') {
+        state.repGrade = 'all';
+        render();
+      } else if (act === 'resetColumns') {
+        resetColPrefs();
+        render();
+        toast('סדר ורוחב העמודות אופסו');
+      } else if (act === 'clearSearch') {
         state.searchQuery = '';
         state.selectedStudentId = '';
         render({ autoFocusSearch: true });
@@ -861,18 +1128,10 @@
         state.tab = 'search';
         render();
         window.scrollTo({ top: 0, behavior: 'auto' });
-      } else if (act === 'viewFullGroup') {
-        state.tab = 'group';
-        state.grpGrade = 'all';
-        state.grpCategory = actEl.dataset.category || state.grpCategory;
-        state.grpScope = actEl.dataset.subject ? `subject:${actEl.dataset.subject}` : 'all';
-        state.grpGroupId = actEl.dataset.group || 'all';
-        render();
-        window.scrollTo({ top: 0, behavior: 'auto' });
       } else if (act === 'copyMatrix') {
         copyText(buildMatrixPlainText());
-      } else if (act === 'copyGroup') {
-        copyText(buildGroupPlainText());
+      } else if (act === 'copyHomeroom') {
+        copyText(buildHomeroomPlainText());
       } else if (act === 'copyStudentCurrent') {
         const txt = buildCurrentStudentPlainText();
         if (txt) copyText(txt);
@@ -891,19 +1150,39 @@
 
     document.addEventListener('change', e => {
       const id = e.target.id;
-      if (id === 'repGrade') { state.repGrade = e.target.value; state.repScope = 'all'; state.repGroupId = 'all'; render(); }
-      else if (id === 'repCategory') { state.repCategory = e.target.value; state.repScope = 'all'; state.repGroupId = 'all'; render(); }
-      else if (id === 'repScope') { state.repScope = e.target.value; state.repGroupId = 'all'; render(); }
-      else if (id === 'repGroupId') { state.repGroupId = e.target.value; render(); }
-      else if (id === 'repHideEmpty') { state.repHideEmpty = e.target.checked; render(); }
-      else if (id === 'grpGrade') { state.grpGrade = e.target.value; state.grpScope = 'all'; state.grpGroupId = 'all'; render(); }
-      else if (id === 'grpCategory') { state.grpCategory = e.target.value; state.grpScope = 'all'; state.grpGroupId = 'all'; render(); }
-      else if (id === 'grpScope') { state.grpScope = e.target.value; state.grpGroupId = 'all'; render(); }
-      else if (id === 'grpGroupId') { state.grpGroupId = e.target.value; render(); }
-      else if (id === 'grpShowAllCols') { state.grpShowAllCols = e.target.checked; render(); }
-      else if (id === 'grpShowAllAccs') { state.grpShowAllAccs = e.target.checked; render(); }
-      else if (id === 'acSearchGrade') { state.searchGrade = e.target.value; render(); }
-      else if (id === 'acSearchCategory') { state.searchCategory = e.target.value; render(); }
+      if (id === 'repGrade') {
+        state.repGrade = e.target.value;
+        state.repGroupIds = [];
+        render();
+      } else if (id === 'repExtraSubject') {
+        if (e.target.value) {
+          state.repSelection = e.target.value;
+          state.repGroupIds = [];
+          render();
+        }
+      } else if (id === 'repHideEmpty') {
+        state.repHideEmpty = e.target.checked;
+        render();
+      } else if (id === 'hrGrade') {
+        state.hrGrade = e.target.value;
+        state.hrHomeroom = 'all';
+        render();
+      } else if (id === 'hrHomeroom') {
+        state.hrHomeroom = e.target.value;
+        render();
+      } else if (id === 'hrCategory') {
+        state.hrCategory = e.target.value;
+        render();
+      } else if (id === 'hrShowAllCols') {
+        state.hrShowAllCols = e.target.checked;
+        render();
+      } else if (id === 'acSearchGrade') {
+        state.searchGrade = e.target.value;
+        render();
+      } else if (id === 'acSearchCategory') {
+        state.searchCategory = e.target.value;
+        render();
+      }
     });
   }
 

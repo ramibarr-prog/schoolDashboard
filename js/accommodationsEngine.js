@@ -808,6 +808,60 @@
     return out;
   }
 
+  const CORE_SUBJECT_ORDER = [
+    { key: 'אנגלית', test: n => /^אנגלית(?:\b|$)/.test(n) },
+    { key: 'מתמטיקה', test: n => /^מתמטיקה(?:\b|$)/.test(n) },
+    { key: 'עברית', test: n => /^(?:עברית|לשון|הבעה|הבנה)(?:\b|:|$)/.test(n) },
+    { key: 'היסטוריה', test: n => /^היסטוריה(?:\b|$)/.test(n) },
+    { key: 'אזרחות', test: n => /^אזרחות(?:\b|$)/.test(n) },
+    { key: 'ספרות', test: n => /^ספרות(?:\b|$)/.test(n) },
+    { key: 'תנ״ך', test: n => /^(?:תנך|מקרא)(?:\b|$)/.test(n) }
+  ];
+
+  function catalogSubjectsForGrade(snapshot, grade = 'all') {
+    const groups = groupsForCategory(snapshot, { grade, category: 'all' });
+    const configured = snapshot?.configuredClusters || {};
+    const bySubject = new Map();
+    for (const g of groups) {
+      const subj = text(g.subject);
+      if (!subj) continue;
+      if (!bySubject.has(subj)) {
+        const cluster = g.category || snapshot?.categoryBySubject?.[subj] || resolveCluster(subj, configured);
+        bySubject.set(subj, { subject: subj, cluster });
+      }
+    }
+    const all = [...bySubject.values()];
+    const core = [];
+    const coreSet = new Set();
+    for (const spec of CORE_SUBJECT_ORDER) {
+      const matches = all
+        .filter(item => !coreSet.has(item.subject) && spec.test(norm(item.subject)))
+        .sort((a, b) => naturalSort(a.subject, b.subject));
+      for (const item of matches) {
+        core.push(item);
+        coreSet.add(item.subject);
+      }
+    }
+    const rest = all.filter(item => !coreSet.has(item.subject)).sort((a, b) => naturalSort(a.subject, b.subject));
+    const ravMelalMajors = rest.filter(item => item.cluster === 'רבי מלל');
+    const dalMelalMajors = rest.filter(item => item.cluster === 'דלי מלל');
+    const otherSubjects = rest.filter(item => item.cluster !== 'רבי מלל' && item.cluster !== 'דלי מלל');
+    return { core, ravMelalMajors, dalMelalMajors, otherSubjects, all };
+  }
+
+  function orderColumns(columns, columnOrder) {
+    if (!Array.isArray(columnOrder) || !columnOrder.length) return columns;
+    const rank = new Map(columnOrder.map((key, idx) => [key, idx]));
+    return [...columns].sort((a, b) => {
+      const ka = a.key || a.title;
+      const kb = b.key || b.title;
+      const ra = rank.has(ka) ? rank.get(ka) : Number.MAX_SAFE_INTEGER;
+      const rb = rank.has(kb) ? rank.get(kb) : Number.MAX_SAFE_INTEGER;
+      if (ra !== rb) return ra - rb;
+      return 0;
+    });
+  }
+
   function filterStudentsWithAccommodations(snapshot, {
     grade = 'all',
     subject = 'all',
@@ -816,6 +870,7 @@
     homeroom = 'all',
     mashovSubject = 'all',
     groupId = 'all',
+    groupIds = null,
     showAllAccommodations = false
   } = {}) {
     const students = Array.isArray(snapshot?.students) ? snapshot.students : [];
@@ -826,14 +881,16 @@
     const catSet = Array.isArray(categories) && categories.length ? new Set(categories) : null;
     const hFilter = homeroom && homeroom !== 'all' ? text(homeroom) : '';
     const subjFilter = mashovSubject && mashovSubject !== 'all' ? norm(mashovSubject) : '';
-    const grpFilter = groupId && groupId !== 'all' ? text(groupId) : '';
+    const grpIdsSet = Array.isArray(groupIds) && groupIds.length
+      ? new Set(groupIds.map(text).filter(Boolean))
+      : (groupId && groupId !== 'all' ? new Set([text(groupId)]) : null);
 
     const result = [];
     for (const s of students) {
       if (!Array.isArray(s.accommodations) || !s.accommodations.length) continue;
       if (gFilter && normGrade(s.grade) !== gFilter) continue;
       if (hFilter && s.homeroom !== hFilter && s.homeroomLabel !== hFilter) continue;
-      if (grpFilter && !studentGroupIds(s).includes(grpFilter)) continue;
+      if (grpIdsSet && !studentGroupIds(s).some(gid => grpIdsSet.has(gid))) continue;
       if (subjFilter) {
         const sGroups = studentGroupsResolved(s, groupLookup);
         if (!sGroups.some(g => norm(g.subject) === subjFilter)) continue;
@@ -903,13 +960,14 @@
       });
     }
 
-    const visibleColumns = hideEmpty ? columns.filter(c => c.cells.length > 0) : columns;
+    const ordered = orderColumns(columns, options.columnOrder).map((col, idx) => ({ ...col, index: idx + 1 }));
+    const visibleColumns = hideEmpty ? ordered.filter(c => c.cells.length > 0) : ordered;
     const rowCount = visibleColumns.reduce((max, c) => Math.max(max, c.cells.length), 0);
     const totalAllocationsCount = visibleColumns.reduce((sum, c) => sum + c.cells.length, 0);
 
     return {
       columns: visibleColumns,
-      allColumnsCount: columns.length,
+      allColumnsCount: ordered.length,
       rowCount,
       eligibleStudentsCount: eligibleIds.size,
       totalAllocationsCount,
@@ -1086,6 +1144,8 @@
     groupsForCategory,
     subjectsForCategory,
     groupsForSubject,
+    catalogSubjectsForGrade,
+    orderColumns,
     buildSnapshot,
     hydrateSnapshot,
     hasForbiddenFields,

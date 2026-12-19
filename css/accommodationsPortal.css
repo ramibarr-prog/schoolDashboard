@@ -430,6 +430,132 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   font-weight: 500;
 }
 
+/* ==================== Core Subject Pills & Study Group Chips ==================== */
+.ac-exam-bar {
+  gap: 6px;
+  padding: 6px 12px;
+}
+
+.ac-core-pills {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ac-core-pill {
+  border: 1px solid transparent;
+  background: #f1f5f2;
+  color: #3e5247;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 0.83rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 0.14s, color 0.14s, border-color 0.14s, box-shadow 0.14s;
+}
+
+.ac-core-pill:hover {
+  background: #e2ede6;
+  color: var(--forest);
+}
+
+.ac-core-pill.is-active {
+  background: var(--forest);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(53, 87, 71, 0.22);
+}
+
+.ac-extra-subject-wrap {
+  margin-inline-start: auto;
+}
+
+.ac-extra-select {
+  background: #f4f7f5;
+  border: 1px solid #d5e0d8;
+  padding: 5px 12px;
+  font-size: 0.82rem;
+  max-width: 240px;
+}
+
+.ac-extra-select.is-active {
+  background: var(--forest);
+  color: #ffffff;
+  border-color: var(--forest);
+}
+
+.ac-extra-select option,
+.ac-extra-select optgroup {
+  background: #ffffff;
+  color: var(--ink);
+}
+
+.ac-group-chips-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.ac-grp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid #d2ddd5;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 0.8rem;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgba(34, 58, 42, 0.04);
+  transition: background 0.14s, border-color 0.14s, color 0.14s, opacity 0.14s;
+}
+
+.ac-grp-chip:hover {
+  border-color: var(--sage);
+  background: #f4f8f5;
+}
+
+.ac-grp-chip.is-active {
+  background: var(--forest);
+  border-color: var(--forest);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.ac-grp-chip.is-zero {
+  opacity: 0.6;
+  background: #f6f8f6;
+}
+
+.ac-grp-chip.is-zero.is-active {
+  opacity: 1;
+}
+
+.ac-grp-chip-cnt {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.76rem;
+  opacity: 0.85;
+}
+
+.ac-reset-cols-btn {
+  border: 0;
+  background: none;
+  padding: 3px 6px;
+  color: #4f6d5c;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.ac-reset-cols-btn:hover {
+  color: var(--forest);
+}
+
 /* ==================== Prominent Centered Search Card ("איתור חניך") ==================== */
 .ac-search-stage {
   max-width: 680px;
@@ -578,13 +704,82 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-.ac-grid-table.is-matrix {
+.ac-grid-table.is-excel-sheet {
   table-layout: fixed;
-  min-width: 1160px;
+  width: max-content;
+  min-width: 100%;
 }
 
-.ac-grid-table.is-check-matrix {
-  min-width: 680px;
+.ac-grid-table.is-excel-sheet tbody tr {
+  height: 32px;
+}
+
+.ac-grid-table.is-excel-sheet tbody td {
+  height: 32px;
+  line-height: 20px;
+  padding: 5px 8px;
+  vertical-align: middle;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ac-grid-table.is-excel-sheet thead th {
+  position: sticky;
+  top: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 8px 10px 8px 14px;
+  user-select: none;
+}
+
+.ac-draggable-th {
+  cursor: grab;
+}
+
+.ac-draggable-th:active {
+  cursor: grabbing;
+}
+
+.ac-th-label {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+
+.ac-col-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 8px;
+  cursor: col-resize;
+  z-index: 12;
+}
+
+.ac-col-resizer:hover,
+body.ac-is-resizing .ac-col-resizer {
+  background: rgba(53, 87, 71, 0.25);
+}
+
+body.ac-is-resizing {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+.ac-col-dragging {
+  opacity: 0.45;
+}
+
+.ac-col-drop-before {
+  box-shadow: inset -4px 0 0 var(--forest) !important;
+}
+
+.ac-col-drop-after {
+  box-shadow: inset 4px 0 0 var(--forest) !important;
 }
 
 .ac-grid-table th,
@@ -624,8 +819,8 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 
 .ac-col-num {
-  width: 34px;
-  min-width: 34px;
+  width: 36px;
+  min-width: 36px;
   text-align: center !important;
   color: #64748b;
   font-size: 11.5px;
@@ -646,23 +841,18 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   background: var(--row-hover);
 }
 
-.ac-grid-table.is-matrix td {
-  vertical-align: top;
-  padding: 5px 6px;
-}
-
-/* Sticky right columns in checkmark matrix (RTL) */
+/* Sticky right columns (RTL) */
 .ac-sticky-num {
   position: sticky;
   right: 0;
   z-index: 4;
-  width: 34px;
-  min-width: 34px;
+  width: 36px;
+  min-width: 36px;
 }
 
 .ac-sticky-name {
   position: sticky;
-  right: 34px;
+  right: 36px;
   z-index: 4;
   min-width: 170px;
   width: 185px;
@@ -670,10 +860,10 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 
 .ac-sticky-class {
   position: sticky;
-  right: 219px;
+  right: 221px;
   z-index: 4;
-  min-width: 78px;
-  width: 82px;
+  min-width: 82px;
+  width: 88px;
   box-shadow: -2px 0 6px rgba(34, 58, 42, 0.06);
 }
 
@@ -893,8 +1083,11 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   .ac-heading,
   .ac-tabs-row,
   .ac-filter-pill,
+  .ac-group-chips-strip,
   .ac-subbar,
   .ac-search-card,
+  .ac-col-resizer,
+  .ac-reset-cols-btn,
   .ac-no-print,
   .ac-toast,
   .ac-pin-overlay {
@@ -941,10 +1134,24 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   }
 
   .ac-grid-table,
+  .ac-grid-table.is-excel-sheet,
   .ac-grid-table.is-matrix,
   .ac-grid-table.is-check-matrix {
     min-width: 0 !important;
     width: 100% !important;
+    table-layout: fixed !important;
+  }
+
+  .ac-grid-table.is-excel-sheet col[data-col-key] {
+    width: auto !important;
+  }
+
+  .ac-grid-table.is-excel-sheet tbody tr,
+  .ac-grid-table.is-excel-sheet tbody td {
+    height: auto !important;
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
   }
 
   .ac-grid-table thead th {
@@ -954,6 +1161,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
     font-size: 7.5pt !important;
     padding: 4px 3px !important;
     border: 1px solid #94a3b8 !important;
+    white-space: normal !important;
   }
 
   .ac-grid-table td {
