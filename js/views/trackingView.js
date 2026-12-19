@@ -172,10 +172,14 @@
       : subjectMissedCount(subj, t) > 0;
     return hasMissed ? 'low' : '';
   };
-  const bagrutDisplayTier = d => {
+  const bagrutDisplayTier = (d, item) => {
     if (!d || d.empty) return '';
-    const num = Util.parseScore(d.text);
-    if (num != null) return scoreTier(num);
+    const num = d.score != null ? d.score : Util.parseScore(d.text);
+    const isFinalExternal = !d.partialTag && !(item && item.isInternal30);
+    if (num != null) {
+      if (isFinalExternal) return Math.round(num) >= 55 ? 'high' : 'low';
+      return scoreTier(num);
+    }
     if (d.fail) return 'low';
     if (d.text === 'עבר' || d.text === 'פטור') return 'high';
     return '';
@@ -185,7 +189,7 @@
     const raw = String(item.final || '').trim();
     if (!raw) return { text: '—', fail: false, empty: true };
     const num = Util.parseScore(raw);
-    if (num != null) return { text: String(Math.round(num)), fail: num < passGrade, empty: false };
+    if (num != null) return { text: String(Math.round(num)), score: num, fail: Math.round(num) < passGrade, empty: false };
     const c = item.cls || { kind: 'none' };
     if (c.kind === 'pass') return { text: c.exempt ? 'פטור' : 'עבר', fail: false, empty: false };
     if (c.kind === 'fail') return { text: c.block ? 'חסם' : 'נכשל', fail: true, empty: false };
@@ -194,18 +198,18 @@
   const bagrutScoreDisplay = (item, passGrade) => {
     if (!item) return { text: '—', fail: false, partialTag: '', empty: true };
     const fin = bagrutRawFinal(item, passGrade);
-    if (!fin.empty) return { text: fin.text, fail: fin.fail, partialTag: '', empty: false };
+    if (!fin.empty) return { text: fin.text, score: fin.score, fail: fin.fail, partialTag: '', empty: false };
     const rawExam = String(item.exam || '').trim();
     if (rawExam) {
       const num = Util.parseScore(rawExam);
-      const fail = num != null ? num < passGrade : !!(item.cls && item.cls.kind === 'fail');
-      return { text: num != null ? String(Math.round(num)) : rawExam, fail, partialTag: 'בחינה', empty: false };
+      const fail = num != null ? Math.round(num) < passGrade : !!(item.cls && item.cls.kind === 'fail');
+      return { text: num != null ? String(Math.round(num)) : rawExam, score: num, fail, partialTag: 'בחינה', empty: false };
     }
     const rawSub = String(item.submission || '').trim();
     if (rawSub) {
       const num = Util.parseScore(rawSub);
-      const fail = num != null ? num < passGrade : !!(item.cls && item.cls.kind === 'fail');
-      return { text: num != null ? String(Math.round(num)) : rawSub, fail, partialTag: 'הגשה', empty: false };
+      const fail = num != null ? Math.round(num) < passGrade : !!(item.cls && item.cls.kind === 'fail');
+      return { text: num != null ? String(Math.round(num)) : rawSub, score: num, fail, partialTag: 'הגשה', empty: false };
     }
     return { text: '—', fail: false, partialTag: '', empty: true };
   };
@@ -223,7 +227,7 @@
     const d = bagrutScoreDisplay(item, passGrade);
     const val = d.partialTag ? `${d.text} (${d.partialTag})` : d.text;
     const ignored = tz ? isCodeIgnored(tz, item.code) : false;
-    const tier = !ignored ? bagrutDisplayTier(d) : '';
+    const tier = !ignored ? bagrutDisplayTier(d, item) : '';
     const cls = `tracking-bagrut-chip${ignored ? ' tracking-bagrut-chip-ignored' : `${d.fail ? ' tracking-bagrut-chip-fail' : ''}${tier ? ` tracking-bagrut-chip-${tier}` : ''}`}`;
     const tip = ignored ? IGNORED_TIP : (interactive ? `${bagrutTip(item)} · לחץ לסימון כלא רלוונטי למסלול` : bagrutTip(item));
     if (interactive && tz) {
@@ -536,7 +540,7 @@
             const failCls = !ignored && rawFin.fail ? ' tracking-bagrut-fail' : '';
             const subTier = !ignored && item && item.submission ? scoreTier(Util.parseScore(item.submission)) : '';
             const exmTier = !ignored && item && item.exam ? scoreTier(Util.parseScore(item.exam)) : '';
-            const finTier = !ignored ? bagrutDisplayTier(rawFin) : '';
+            const finTier = !ignored ? bagrutDisplayTier(rawFin, item) : '';
             return `<td class="tracking-grade tracking-bagrut-sub${grpCls}${ignCls}${subTier ? ` tracking-grade-${subTier}` : ''}" title="${E(tip)}">${wrapBtn(sub, !item ? 'is-empty' : '')}</td>` +
               `<td class="tracking-grade tracking-bagrut-sub${grpCls}${ignCls}${exmTier ? ` tracking-grade-${exmTier}` : ''}" title="${E(tip)}">${wrapBtn(exm, !item ? 'is-empty' : '')}</td>` +
               `<td class="tracking-grade tracking-bagrut-sub tracking-bagrut-sub-final${grpCls}${ignCls}${failCls}${finTier ? ` tracking-grade-${finTier}` : ''}" title="${E(tip)}">${wrapBtn(`${finText}${moed}`, emptyIgnored ? 'is-ignored-empty' : !item ? 'is-empty' : '')}</td>`;
@@ -545,7 +549,7 @@
             ? wrapBtn(ignored ? '<span class="tracking-bagrut-ignored-empty">לא רלוונטי</span>' : '<span class="tracking-bagrut-empty">—</span>', ignored ? 'is-ignored-empty' : 'is-empty')
             : wrapBtn(`${E(d.text)}${d.partialTag ? ` <small class="tracking-bagrut-subtag">${E(d.partialTag)}</small>` : ''}`);
           const failCls = !ignored && d.fail ? ' tracking-bagrut-fail' : '';
-          const tier = !ignored ? bagrutDisplayTier(d) : '';
+          const tier = !ignored ? bagrutDisplayTier(d, item) : '';
           return `<td class="tracking-grade tracking-bagrut-cell${grpCls}${ignCls}${failCls}${tier ? ` tracking-grade-${tier}` : ''}" data-tracking-bagrut-cell="${E(col.code)}" title="${E(tip)}">${cellText}</td>`;
         });
         if (bagrut.hasMajorPeek) {
@@ -861,7 +865,7 @@
           const item = (bagrut.mainItemsByTz.get(t.tz) || new Map()).get(col.key);
           const d = bagrutScoreDisplay(item, bagrut.passGrade);
           const ign = isCodeIgnored(t.tz, col.key);
-          const tier = !ign ? bagrutDisplayTier(d) : '';
+          const tier = !ign ? bagrutDisplayTier(d, item) : '';
           return `<td class="tracking-print-grade${tier ? ` tracking-print-grade-${tier}` : ''}">${E(d.empty ? (ign ? 'לא רלוונטי' : '—') : ign ? `${d.text} (לא רלוונטי)` : d.text)}</td>`;
         }).join('') : '';
         return `<tr><td><span class="tracking-print-status tracking-print-status-${status}"><span class="tracking-print-status-mark" aria-hidden="true"></span>${E(labels[status])}</span></td>

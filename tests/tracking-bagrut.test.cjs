@@ -604,7 +604,8 @@ try {
   context.SadinView = origSadin2;
 }
 
-// 17. Bagrut mode tiered highlighting in trackingView (0-59 red, 60-69 orange, 70+ green, empty/ignored neutral)
+// 17. Bagrut mode tiered highlighting in trackingView:
+// Final external Bagrut >=54.5 (55+) = green, <54.5 = red; submission / exam / 30% = 0-59 red, 60-69 orange, 70+ green
 const bagrutTierApp = {
   state: {
     filters: { grade: 'יב', cls: 'all', track: 'all', q: '' },
@@ -618,10 +619,36 @@ const bagrutCellClasses = (tz, code) => {
   assert.ok(m, `Bagrut cell ${code} for ${tz} must be rendered`);
   return m[1].split(/\s+/);
 };
-assert.ok(bagrutCellClasses('000000001', '22261').includes('tracking-grade-high'), 'Bagrut score 82 must receive tracking-grade-high');
-assert.ok(bagrutCellClasses('000000002', '22261').includes('tracking-grade-mid'), 'Bagrut score 63 must receive tracking-grade-mid');
-assert.ok(bagrutCellClasses('000000003', '22261').includes('tracking-grade-low'), 'Bagrut score 43 must receive tracking-grade-low');
+assert.ok(bagrutCellClasses('000000001', '22261').includes('tracking-grade-high'), 'Final external Bagrut 82 must receive tracking-grade-high');
+assert.ok(bagrutCellClasses('000000002', '22261').includes('tracking-grade-high'), 'Final external Bagrut 63 (>=54.5) must receive tracking-grade-high (green)');
+assert.ok(bagrutCellClasses('000000003', '22261').includes('tracking-grade-low'), 'Final external Bagrut 43 (<54.5) must receive tracking-grade-low');
+assert.ok(bagrutCellClasses('000000002', '34271').includes('tracking-grade-mid'), 'Partial exam-only 66 (בחינה) must use 60-69 orange scale (tracking-grade-mid)');
 assert.ok(!bagrutCellClasses('000000006', '22261').some(c => c.startsWith('tracking-grade-')), 'Empty Bagrut cell must remain neutral');
+
+// Verify 54.5 final external Bagrut rounds to 55 -> green (not fail)
+const fin545 = TrackingView.bagrutRawFinal({ final: '54.5', derived: false }, 55);
+assert.strictEqual(fin545.text, '55');
+assert.strictEqual(fin545.fail, false, '54.5 final Bagrut must NOT fail (rounds to 55)');
+const fin544 = TrackingView.bagrutRawFinal({ final: '54.4', derived: false }, 55);
+assert.strictEqual(fin544.text, '54');
+assert.strictEqual(fin544.fail, true, '54.4 final Bagrut must fail (rounds to 54)');
+
+// Expanded History 22261 for student 2 (sub=70 green, exam=60 orange, final=63 green)
+const bagrutExpApp = {
+  state: {
+    filters: { grade: 'יב', cls: 'all', track: 'all', q: '' },
+    tracking: { status: 'all', tag: '', query: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'bagrut', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: ['22261'], columnOrder: [], focusSubject: '' }
+  },
+  toast: () => {}
+};
+TrackingView.render(bagrutExpApp);
+const s2RowMatch = (renderedHost.innerHTML.match(/<tr>[\s\S]*?<\/tr>/g) || []).find(r => r.includes('data-tz="000000002"'));
+assert.ok(s2RowMatch, 'Student 2 expanded row must be rendered');
+const subCells22261 = [...s2RowMatch.matchAll(/<td class="([^"]*tracking-bagrut-sub[^"]*)"[^>]*><button[^>]*data-tracking-ignore-code="22261"/g)].map(m => m[1]);
+assert.strictEqual(subCells22261.length, 3, 'Expanded 22261 must render 3 sub-cells (submission, exam, final)');
+assert.ok(subCells22261[0].includes('tracking-grade-high'), 'Expanded submission 70 must be green');
+assert.ok(subCells22261[1].includes('tracking-grade-mid'), 'Expanded exam 60 must be orange');
+assert.ok(subCells22261[2].includes('tracking-grade-high'), 'Expanded final external 63 must be green');
 
 // Ignored Bagrut cell must NOT receive any color tier
 Tracking.toggleIgnoredCode('000000003', '22261');
