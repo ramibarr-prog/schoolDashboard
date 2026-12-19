@@ -77,14 +77,21 @@
 
   const GRADE_ORDER = { 'ט': 9, 'י': 10, 'יא': 11, 'יב': 12 };
   const GRADE_LABELS = { 'ט': "ט'", 'י': "י'", 'יא': 'י"א', 'יב': 'י"ב' };
+
+  /**
+   * Strict grade normalizer matching Util.normGrade (high school + ט only).
+   * Always returns one of: 'י' | 'יא' | 'יב' | 'ט' | '' — never returns raw text.
+   */
   const normGrade = value => {
-    const clean = stripQuotes(value).replace(/\s+/g, '');
-    if (/^יב/.test(clean)) return 'יב';
-    if (/^יא/.test(clean)) return 'יא';
-    if (/^י/.test(clean)) return 'י';
-    if (/^ט/.test(clean)) return 'ט';
-    return clean;
+    const s = stripQuotes(value).replace(/שכבה|שכבת|כיתה|כיתת|\s|\.|-|\//g, '');
+    if (!s) return '';
+    if (/^(?:12|יב)\d*$/.test(s)) return 'יב';
+    if (/^(?:11|יא)\d*$/.test(s)) return 'יא';
+    if (/^(?:10|י)\d*$/.test(s)) return 'י';
+    if (/^(?:9|ט)\d*$/.test(s)) return 'ט';
+    return '';
   };
+
   const gradeOrd = value => GRADE_ORDER[normGrade(value)] || 99;
   const gradeLabel = value => {
     const g = normGrade(value);
@@ -185,7 +192,6 @@
     const clean = text(accommodationText);
     const n = norm(clean);
     if (!clean) return '';
-    // Oral exam split: חנ"מ vs מחשב
     if (n === norm('בחינה בעל פה') || n === norm('בחינה בע"פ') || n === norm('בחינה בע״פ')) {
       return isSpecialEdSource(sourceText, tags) ? EXCEL_COLUMNS[4] : EXCEL_COLUMNS[5];
     }
@@ -199,7 +205,6 @@
     for (const [key, col] of CATEGORY_MAP.entries()) {
       if (norm(key) === n) return col;
     }
-    // Pattern-based resilience for minor phrasing variations
     if (/תוספת זמן/.test(n)) return EXCEL_COLUMNS[0];
     if (/חדר שקט|כיתה מצומצמת/.test(n)) return EXCEL_COLUMNS[1];
     if (/הקראת|השמעת/.test(n)) return EXCEL_COLUMNS[2];
@@ -248,7 +253,6 @@
     const targetCluster = OFFICIAL_CATEGORIES.find(c => norm(c) === selectedNorm) || resolveCluster(selected, configuredMap);
     const targetNorm = norm(targetCluster || selected);
 
-    // Spoken-language examiner / English dictionary accommodations belong to אנגלית
     if (targetNorm === norm('אנגלית')) {
       const typeNorm = norm(accommodation.type || accommodation.category);
       if (/שפה דבורה|מילונית לאנגלית/.test(typeNorm)) return true;
@@ -269,7 +273,6 @@
     });
   }
 
-  // Backward-compatible alias
   function matchesSubject(accommodation, selectedSubject, configuredMap) {
     return matchesCategory(accommodation, selectedSubject, configuredMap);
   }
@@ -287,6 +290,43 @@
       .replace(/\s+/g, ' ')
       .replace(/^[\s·•,;]+|[\s·•,;]+$/g, '')
       .trim();
+  }
+
+  function removeLabelPart(value, part) {
+    const cleanPart = norm(part);
+    if (!cleanPart) return value;
+    const escRe = ch => ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const phrase = cleanPart.split(' ').map(word =>
+      [...word].map(escRe).join('["\'״׳”“’‘`]*')).join('\\s+');
+    return String(value ?? '').replace(
+      new RegExp(`(^|[^\\u0590-\\u05FFA-Za-z0-9])${phrase}(?=$|[^\\u0590-\\u05FFA-Za-z0-9])`, 'giu'),
+      '$1'
+    );
+  }
+
+  /**
+   * Mirrors GroupTransfers.extractGroupDescriptor: pulls clean descriptors like
+   * "5 יח\"ל", "4 יח\"ל", "מגמה" without raw class codes (י1-י3) or [groupId].
+   */
+  function extractGroupDescriptor(rawName, subject, teacher, units) {
+    const cleaned = text(rawName)
+      .replace(/\s*\[\d+\]\s*/g, ' ')
+      .replace(/\(\s*\d+\s*[^)]*\)\s*$/g, ' ');
+    let rest = removeLabelPart(removeLabelPart(cleaned, subject), teacher)
+      .replace(LOOSE_CLASS_CODE_RE, '$1')
+      .replace(/[-–—]{1,}/g, ' ')
+      .replace(/\s+/g, ' ')
+      .replace(/^[\s·•,;]+|[\s·•,;]+$/g, '')
+      .trim();
+    // Ignore standalone grade tokens like "י", "יא", "יב"
+    if (normGrade(rest) && stripQuotes(rest).replace(/שכבה|כיתה|\s|\./g, '').length <= 3) rest = '';
+    const parts = [];
+    if (rest && !norm(subject).includes(norm(rest))) parts.push(rest);
+    const numUnits = Number(units);
+    if (Number.isFinite(numUnits) && numUnits > 0 && !/יח["״'׳]?ל/.test(`${subject} ${rest}`)) {
+      parts.push(`${numUnits} יח"ל`);
+    }
+    return parts.join(' · ');
   }
 
   function summarizeGroupComposition(members) {
@@ -314,7 +354,7 @@
       .map(([gradeKey, count]) => ({ gradeKey, label: gradeLabel(gradeKey) || gradeKey, count }))
       .sort((a, b) => b.count - a.count || gradeOrd(a.gradeKey) - gradeOrd(b.gradeKey));
     const dominantGradeKey = gradeCounts[0]?.gradeKey || '';
-    const grades = [...byGrade.keys()].sort((a, b) => gradeOrd(a) - gradeOrd(b));
+    const gradeKeys = [...byGrade.keys()].filter(Boolean).sort((a, b) => gradeOrd(a) - gradeOrd(b));
 
     let summary = '';
     if (classCounts.length === 1) {
@@ -340,52 +380,54 @@
       summary = `${lead.map(c => `${c.label} (${c.count})`).join(', ')}${rest > 0 ? ` +${rest}` : ''}`;
     }
 
-    return { total, classCounts, gradeCounts, dominantGradeKey, grades, summary };
+    return { total, classCounts, gradeCounts, dominantGradeKey, gradeKeys, summary };
   }
 
   function parseGroupMeta(row) {
-    const rawName = stripBracketedId(row?.displayName || row?.groupName || row?.name || row?.rawGroupName);
+    const rawName = text(row?.rawGroupName || row?.groupName || row?.displayName || row?.name);
     const subject = text(row?.subject);
     const teacher = text(row?.teacherName || row?.teacher);
-    const id = text(row?.groupId || row?.id || `${subject}|${teacher}|${rawName}`);
+    const id = text(row?.groupId || row?.id || `${subject}|${teacher}|${stripBracketedId(rawName)}`);
     const grade = normGrade(row?.gradeKey || row?.grade);
-    const displayName = rawName || subject;
-    return { id, name: displayName, displayName, subject, teacher, grade };
+    const units = row?.units;
+    const descriptor = text(row?.descriptor) || extractGroupDescriptor(rawName, subject, teacher, units);
+    return { id, rawName, subject, teacher, grade, descriptor };
   }
 
   function formatGroupLabel(g, { omitSubject = false } = {}) {
     if (!g || typeof g !== 'object') return '';
     const subject = text(g.subject);
     const teacher = text(g.teacher);
+    const descriptor = text(g.descriptor);
     const comp = text(g.composition);
-    let base = comp || stripRawClassCodes(g.displayName || g.name || '');
+    const fallback = !comp ? stripRawClassCodes(g.displayName || g.name || '') : '';
+    const body = comp || (fallback && norm(fallback) !== norm(subject) ? fallback : '');
 
-    if (omitSubject) {
-      // Teacher · Animal composition (e.g. "רמי בר · למור (14)")
-      if (!comp && subject && base) {
-        const subjNorm = norm(subject);
-        const baseNorm = norm(base);
-        if (baseNorm === subjNorm) {
-          base = '';
-        } else if (baseNorm.startsWith(subjNorm)) {
-          const stripped = base.slice(subject.length).replace(/^[\s\-–—·•:]+/, '').trim();
-          base = stripped;
-        }
-      }
-      const parts = [];
-      if (teacher) parts.push(teacher);
-      if (base && (!teacher || !norm(base).includes(norm(teacher)))) {
-        parts.push(base);
-      }
-      if (!parts.length) parts.push(subject || 'קבוצת לימוד');
-      return parts.join(' · ');
-    }
+    const rawParts = omitSubject
+      ? [teacher, descriptor, body]
+      : [subject, teacher, descriptor, body];
 
-    const parts = [];
-    if (subject) parts.push(subject);
-    if (teacher && (!base || !norm(base).includes(norm(teacher)))) parts.push(teacher);
-    if (base && norm(base) !== norm(subject)) parts.push(base);
+    const seen = new Set();
+    const parts = rawParts.filter(part => {
+      const k = norm(part);
+      if (!k || seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+    if (!parts.length) return subject || 'קבוצת לימוד';
     return parts.join(' · ');
+  }
+
+  /**
+   * Returns a student's group IDs from lean `groupIds` or legacy `groups`.
+   */
+  function studentGroupIds(student) {
+    if (!student || typeof student !== 'object') return [];
+    if (Array.isArray(student.groupIds)) return student.groupIds.map(text).filter(Boolean);
+    if (Array.isArray(student.groups)) {
+      return student.groups.map(g => text(typeof g === 'string' ? g : g?.id)).filter(Boolean);
+    }
+    return [];
   }
 
   function buildSnapshot({
@@ -399,9 +441,10 @@
     const studentsById = new Map();
     const nameIndex = new Map();
 
-    // 1. Lean allow-listed student records only
+    // 1. Lean allow-listed student records only (groupIds array — NO duplicated group objects!)
     for (const row of rosterRows) {
       if (!row || typeof row !== 'object') continue;
+      if (row.hidden === true) continue;
       const id = idKey(row.tz || row.id);
       if (!id || studentsById.has(id)) continue;
       const name = text(row.name || row.studentName) ||
@@ -419,7 +462,7 @@
         grade,
         homeroom,
         homeroomLabel,
-        groups: [],
+        groupIds: [],
         accommodations: [],
         unmatched: false
       };
@@ -450,16 +493,14 @@
           grade: meta.grade,
           subject: meta.subject,
           teacher: meta.teacher,
-          name: meta.name,
-          displayName: meta.displayName,
+          descriptor: meta.descriptor,
           _studentIds: new Set()
         });
       } else {
         const existing = groupsById.get(meta.id);
         if (!existing.subject && meta.subject) existing.subject = meta.subject;
         if (!existing.teacher && meta.teacher) existing.teacher = meta.teacher;
-        if (!existing.name && meta.name) existing.name = meta.name;
-        if (!existing.displayName && meta.displayName) existing.displayName = meta.displayName;
+        if (!existing.descriptor && meta.descriptor) existing.descriptor = meta.descriptor;
         if (!existing.grade && meta.grade) existing.grade = meta.grade;
       }
       if (row.isTeacher) continue;
@@ -485,41 +526,31 @@
       if (g.subject) allSubjects.add(g.subject);
       const members = [...g._studentIds].map(sid => studentsById.get(sid)).filter(Boolean);
       const comp = summarizeGroupComposition(members);
-      const grades = comp && comp.grades.length
-        ? comp.grades
-        : (g.grade ? [normGrade(g.grade)] : []);
-      const primaryGrade = comp?.dominantGradeKey || grades[0] || normGrade(g.grade);
+      const fallbackGrade = normGrade(g.grade);
+      const gradeKeys = comp && comp.gradeKeys.length
+        ? comp.gradeKeys
+        : (fallbackGrade ? [fallbackGrade] : []);
+      const primaryGrade = comp?.dominantGradeKey || gradeKeys[0] || fallbackGrade;
       const composition = comp?.summary || '';
-      const displayName = composition || stripRawClassCodes(g.displayName || g.name || '') || g.subject;
-      const category = resolveCluster(g.subject || g.name, cleanOverrides);
+      const category = resolveCluster(g.subject, cleanOverrides);
 
-      const enriched = {
+      // Lean group entry (stored once in snapshot.groups, zero redundant label/name/displayName bloat)
+      const leanGroup = {
         id: g.id,
         grade: primaryGrade,
-        grades,
+        gradeKeys,
         subject: g.subject,
         category,
         teacher: g.teacher,
-        name: displayName,
-        displayName,
         composition,
+        descriptor: g.descriptor || '',
         studentCount: members.length
       };
-      enriched.label = formatGroupLabel(enriched, { omitSubject: true });
-      enrichedGroups.push(enriched);
+      enrichedGroups.push(leanGroup);
 
-      const compact = {
-        id: enriched.id,
-        subject: enriched.subject,
-        category: enriched.category,
-        teacher: enriched.teacher,
-        name: enriched.displayName,
-        displayName: enriched.displayName,
-        composition: enriched.composition
-      };
       for (const student of members) {
-        if (!student.groups.some(x => x.id === enriched.id)) {
-          student.groups.push(compact);
+        if (!student.groupIds.includes(leanGroup.id)) {
+          student.groupIds.push(leanGroup.id);
         }
       }
     }
@@ -560,7 +591,7 @@
             grade: '',
             homeroom: '',
             homeroomLabel: 'לא שויך',
-            groups: [],
+            groupIds: [],
             accommodations: [],
             unmatched: true
           });
@@ -577,7 +608,6 @@
     }
 
     const allStudents = [...studentsById.values(), ...unmatchedByKey.values()].map(s => {
-      s.groups.sort((a, b) => naturalSort(a.subject || a.name, b.subject || b.name) || naturalSort(a.teacher, b.teacher));
       s.accommodations.sort((a, b) => {
         const ia = EXCEL_COLUMNS.indexOf(a.category);
         const ib = EXCEL_COLUMNS.indexOf(b.category);
@@ -586,7 +616,7 @@
         if (ib !== -1) return 1;
         return naturalSort(a.category, b.category);
       });
-      if (!s.unmatched && s.accommodations.length > 0 && s.groups.length === 0) {
+      if (!s.unmatched && s.accommodations.length > 0 && s.groupIds.length === 0) {
         s.noGroup = true;
       }
       return s;
@@ -595,11 +625,12 @@
       naturalSort(a.name, b.name));
 
     const groups = enrichedGroups
-      .filter(g => g.subject || g.displayName)
+      .filter(g => g.subject || g.composition || g.descriptor)
       .sort((a, b) =>
-        naturalSort(a.subject || a.displayName, b.subject || b.displayName) ||
+        naturalSort(a.subject || a.composition, b.subject || b.composition) ||
         naturalSort(a.teacher || 'תתת', b.teacher || 'תתת') ||
-        naturalSort(a.composition || a.displayName, b.composition || b.displayName));
+        naturalSort(a.descriptor, b.descriptor) ||
+        naturalSort(a.composition, b.composition));
 
     const categoryBySubject = buildCategoryBySubject([...allSubjects], cleanOverrides);
 
@@ -613,6 +644,65 @@
     };
   }
 
+  /**
+   * Client-side resilience layer: fills missing `composition`, `gradeKeys`, and `descriptor`
+   * directly from `snapshot.students` so even older/partial Firestore snapshots display animal names
+   * and multi-grade groups properly.
+   */
+  function hydrateSnapshot(snapshot) {
+    if (!snapshot || typeof snapshot !== 'object') return snapshot;
+    const students = Array.isArray(snapshot.students) ? snapshot.students : [];
+    const rawGroups = Array.isArray(snapshot.groups) ? snapshot.groups : [];
+    const configured = snapshot.configuredClusters || {};
+
+    const membersByGroupId = new Map();
+    for (const s of students) {
+      for (const gid of studentGroupIds(s)) {
+        if (!membersByGroupId.has(gid)) membersByGroupId.set(gid, []);
+        membersByGroupId.get(gid).push(s);
+      }
+    }
+
+    const groups = rawGroups.map(g => {
+      if (!g || typeof g !== 'object') return g;
+      const members = membersByGroupId.get(g.id) || [];
+      const comp = members.length ? summarizeGroupComposition(members) : null;
+
+      let gradeKeys = [];
+      if (Array.isArray(g.gradeKeys) && g.gradeKeys.length) {
+        gradeKeys = [...new Set(g.gradeKeys.map(normGrade).filter(Boolean))].sort((a, b) => gradeOrd(a) - gradeOrd(b));
+      } else if (comp && comp.gradeKeys.length) {
+        gradeKeys = comp.gradeKeys;
+      } else if (Array.isArray(g.grades) && g.grades.length) {
+        gradeKeys = [...new Set(g.grades.map(normGrade).filter(Boolean))].sort((a, b) => gradeOrd(a) - gradeOrd(b));
+      } else {
+        const single = normGrade(g.grade);
+        if (single) gradeKeys = [single];
+      }
+
+      const composition = text(g.composition) || comp?.summary || '';
+      const descriptor = text(g.descriptor) ||
+        (!composition ? extractGroupDescriptor(g.displayName || g.name || '', g.subject, g.teacher) : '');
+      const grade = normGrade(g.grade) || comp?.dominantGradeKey || gradeKeys[0] || '';
+      const category = text(g.category) || resolveCluster(g.subject || g.name, configured);
+      const studentCount = Number.isFinite(g.studentCount) ? g.studentCount : members.length;
+
+      return {
+        id: g.id,
+        grade,
+        gradeKeys,
+        subject: text(g.subject),
+        category,
+        teacher: text(g.teacher),
+        composition,
+        descriptor,
+        studentCount
+      };
+    });
+
+    return { ...snapshot, groups };
+  }
+
   function hasForbiddenFields(obj, path = '') {
     if (!obj || typeof obj !== 'object') return [];
     const found = [];
@@ -624,11 +714,7 @@
     }
     for (const [k, v] of Object.entries(obj)) {
       const nextPath = path ? `${path}.${k}` : k;
-      if (FORBIDDEN_FIELDS.has(k)) {
-        const isGroupGradeLevels = k === 'grades' && /^groups\[\d+\]\.grades$/.test(nextPath) &&
-          Array.isArray(v) && v.every(item => typeof item === 'string' && Object.prototype.hasOwnProperty.call(GRADE_ORDER, item));
-        if (!isGroupGradeLevels) found.push(nextPath);
-      }
+      if (FORBIDDEN_FIELDS.has(k)) found.push(nextPath);
       if (v && typeof v === 'object') found.push(...hasForbiddenFields(v, nextPath));
     }
     return found;
@@ -637,9 +723,11 @@
   function groupHasGrade(g, gradeFilter) {
     if (!gradeFilter || gradeFilter === 'all') return true;
     const wanted = normGrade(gradeFilter);
-    if (Array.isArray(g.grades) && g.grades.length) {
-      return g.grades.some(gr => normGrade(gr) === wanted);
-    }
+    if (!wanted) return false;
+    const list = Array.isArray(g.gradeKeys) && g.gradeKeys.length
+      ? g.gradeKeys
+      : (Array.isArray(g.grades) && g.grades.length ? g.grades : null);
+    if (list) return list.some(gr => normGrade(gr) === wanted);
     return normGrade(g.grade) === wanted;
   }
 
@@ -672,6 +760,7 @@
       .filter(g => norm(g.subject) === subjNorm)
       .sort((a, b) =>
         naturalSort(a.teacher || 'תתת', b.teacher || 'תתת') ||
+        naturalSort(a.descriptor, b.descriptor) ||
         naturalSort(a.composition || a.displayName || a.name, b.composition || b.displayName || b.name)
       );
   }
@@ -692,6 +781,33 @@
     }).sort((a, b) => naturalSort(a.name, b.name) || naturalSort(a.homeroomLabel, b.homeroomLabel));
   }
 
+  function buildGroupLookup(snapshot) {
+    const map = new Map();
+    for (const g of snapshot?.groups || []) {
+      if (g && g.id) map.set(g.id, g);
+    }
+    return map;
+  }
+
+  function studentGroupsResolved(student, groupLookup) {
+    const out = [];
+    if (Array.isArray(student.groupIds)) {
+      for (const gid of student.groupIds) {
+        const g = groupLookup.get(gid);
+        if (g) out.push(g);
+      }
+      return out;
+    }
+    if (Array.isArray(student.groups)) {
+      for (const g of student.groups) {
+        if (!g) continue;
+        const resolved = (typeof g === 'string' ? groupLookup.get(g) : groupLookup.get(g.id)) || (typeof g === 'object' ? g : null);
+        if (resolved) out.push(resolved);
+      }
+    }
+    return out;
+  }
+
   function filterStudentsWithAccommodations(snapshot, {
     grade = 'all',
     subject = 'all',
@@ -703,6 +819,7 @@
     showAllAccommodations = false
   } = {}) {
     const students = Array.isArray(snapshot?.students) ? snapshot.students : [];
+    const groupLookup = buildGroupLookup(snapshot);
     const configured = snapshot?.configuredClusters || {};
     const selectedCategory = category || subject || 'all';
     const gFilter = grade && grade !== 'all' ? normGrade(grade) : '';
@@ -716,8 +833,11 @@
       if (!Array.isArray(s.accommodations) || !s.accommodations.length) continue;
       if (gFilter && normGrade(s.grade) !== gFilter) continue;
       if (hFilter && s.homeroom !== hFilter && s.homeroomLabel !== hFilter) continue;
-      if (subjFilter && !(s.groups || []).some(g => norm(g.subject) === subjFilter)) continue;
-      if (grpFilter && !(s.groups || []).some(g => g.id === grpFilter)) continue;
+      if (grpFilter && !studentGroupIds(s).includes(grpFilter)) continue;
+      if (subjFilter) {
+        const sGroups = studentGroupsResolved(s, groupLookup);
+        if (!sGroups.some(g => norm(g.subject) === subjFilter)) continue;
+      }
 
       const relevant = s.accommodations.filter(acc => {
         if (!showAllAccommodations && !matchesCategory(acc, selectedCategory, configured)) return false;
@@ -730,10 +850,6 @@
     return result;
   }
 
-  /**
-   * Builds the fixed 13-column (+ optional 14th "התאמות נוספות" column) Office Excel matrix.
-   * Accepts either a `snapshot` (with filter options) or an already-filtered array of `{ student, accommodations }` records.
-   */
   function buildExcelMatrix(recordsOrSnapshot, options = {}) {
     const records = Array.isArray(recordsOrSnapshot)
       ? recordsOrSnapshot
@@ -845,6 +961,7 @@
 
   function groupByStudyGroup(snapshot, filters = {}) {
     const items = filterStudentsWithAccommodations(snapshot, filters);
+    const groupLookup = buildGroupLookup(snapshot);
     const mode = filters.groupMode === 'homeroom' ? 'homeroom' : 'study';
     const configured = snapshot?.configuredClusters || {};
     const selectedCategory = text(filters.category || filters.subject);
@@ -862,7 +979,6 @@
             grade: entry.student.grade,
             subject: '',
             teacher: '',
-            groupNum: '',
             unmatched: Boolean(entry.student.unmatched),
             students: []
           });
@@ -872,7 +988,8 @@
     } else {
       const selectedGroupId = filters.groupId && filters.groupId !== 'all' ? text(filters.groupId) : '';
       for (const entry of items) {
-        const candidateGroups = entry.student.groups.filter(g => {
+        const sGroups = studentGroupsResolved(entry.student, groupLookup);
+        const candidateGroups = sGroups.filter(g => {
           if (selectedGroupId && g.id !== selectedGroupId) return false;
           if (isAllCategories) return true;
           const gCat = g.category || resolveCluster(g.subject || g.name, configured);
@@ -890,7 +1007,6 @@
               grade: '',
               subject: '',
               teacher: '',
-              groupNum: '',
               unmatched: true,
               students: []
             });
@@ -902,10 +1018,9 @@
               bucketMap.set(g.id, {
                 id: g.id,
                 label: formatGroupLabel(g),
-                grade: entry.student.grade,
+                grade: g.grade || entry.student.grade,
                 subject: g.subject,
                 teacher: g.teacher,
-                groupNum: g.groupNum,
                 unmatched: false,
                 students: []
               });
@@ -920,7 +1035,6 @@
       if (a.unmatched !== b.unmatched) return a.unmatched ? 1 : -1;
       return gradeOrd(a.grade) - gradeOrd(b.grade) ||
         naturalSort(a.subject || a.label, b.subject || b.label) ||
-        naturalSort(a.groupNum, b.groupNum) ||
         naturalSort(a.teacher, b.teacher) ||
         naturalSort(a.label, b.label);
     });
@@ -963,14 +1077,17 @@
     normalizeAccommodation,
     matchesCategory,
     matchesSubject,
+    extractGroupDescriptor,
     summarizeGroupComposition,
     stripRawClassCodes,
     formatGroupLabel,
+    studentGroupIds,
     groupHasGrade,
     groupsForCategory,
     subjectsForCategory,
     groupsForSubject,
     buildSnapshot,
+    hydrateSnapshot,
     hasForbiddenFields,
     searchStudents,
     filterStudentsWithAccommodations,

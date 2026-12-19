@@ -1015,7 +1015,10 @@ const CloudSync = {
   },
   async refreshAccommodationsPortal() {
     if (typeof AccommodationsEngine === 'undefined' || !this.configured()) return null;
-    const roster = Config.getRosterEntry()?.data;
+    const activeRoster = typeof Config.getRoster === 'function' ? Config.getRoster() : null;
+    const roster = Array.isArray(activeRoster) && activeRoster.length
+      ? activeRoster
+      : Config.getRosterEntry()?.data;
     if (!Array.isArray(roster) || !roster.length) return null;
     const rawGroups = typeof Config.getRows === 'function' ? Config.getRows('groupsData') : [];
     const storeGroups = typeof Store !== 'undefined' && Store.groups instanceof Map ? Store.groups : null;
@@ -1023,18 +1026,20 @@ const CloudSync = {
       if (!r || typeof r !== 'object') return r;
       const gid = String(r.groupId || '').trim();
       const sg = gid && storeGroups ? storeGroups.get(gid) : null;
+      const rawGroupName = String(sg?.rawGroupName || sg?.name || r.rawGroupName || r.groupName || '').trim();
       const parsed = !sg && typeof Parser !== 'undefined' && typeof Parser.parseGroupString === 'function'
-        ? Parser.parseGroupString(r.groupName || r.rawGroupName || '', { useConfiguredSubjects: false })
+        ? Parser.parseGroupString(rawGroupName, { useConfiguredSubjects: false })
         : null;
-      const displayName = String(sg?.name || r.groupName || r.rawGroupName || sg?.subject || parsed?.subject || '').trim();
       const subject = String(sg?.subject || r.subject || parsed?.subject || '').trim();
       const teacher = String(sg?.teacher || r.teacherName || r.teacher || parsed?.teacher || '').trim();
+      const units = Number.isFinite(Number(sg?.units)) ? Number(sg.units)
+        : (Number.isFinite(Number(r.units)) ? Number(r.units) : undefined);
       return {
         groupId: gid,
-        displayName,
-        groupName: displayName,
+        rawGroupName,
         subject,
         teacher,
+        ...(units ? { units } : {}),
         grade: String(r.gradeKey || r.grade || sg?.gradeKey || '').trim(),
         tz: r.tz,
         isTeacher: r.isTeacher === true,
@@ -1045,7 +1050,16 @@ const CloudSync = {
       ? Accommodations.state.rows : [];
     const updatedAt = Date.now();
     const configuredClusters = Config.data?.accommodationClusters || {};
-    const classLabelFn = typeof Config.classLabel === 'function' ? key => Config.classLabel(key) : null;
+    const classLabelFn = typeof Config.classLabel === 'function'
+      ? key => {
+        const cleanKey = String(key || '').trim();
+        if (!cleanKey) return '';
+        const parsed = typeof Util !== 'undefined' && typeof Util.parseClass === 'function'
+          ? Util.parseClass('', cleanKey)
+          : null;
+        return Config.classLabel(parsed?.classKey || cleanKey);
+      }
+      : null;
     const snapshot = AccommodationsEngine.buildSnapshot({
       rosterRows: roster,
       groupRows: groups,
@@ -1056,6 +1070,13 @@ const CloudSync = {
     });
     const forbidden = AccommodationsEngine.hasForbiddenFields(snapshot);
     if (forbidden.length) throw new Error(`נחסם פרסום שדות רגישים בתמצית התאמות: ${forbidden.join(', ')}`);
+    const serialized = JSON.stringify(snapshot);
+    const bytes = typeof TextEncoder !== 'undefined'
+      ? new TextEncoder().encode(serialized).length
+      : serialized.length * 2;
+    if (bytes > 950 * 1024) {
+      throw new Error(`גודל תמצית ההתאמות (${Math.round(bytes / 1024)}KB) חורג ממגבלת הענן (950KB)`);
+    }
     const db = this._firebase?.db;
     if (!db) return snapshot;
     await db.collection('accommodationsPortal').doc('index').set(snapshot);

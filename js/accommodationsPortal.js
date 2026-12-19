@@ -231,7 +231,7 @@
     if (selectedSubject) {
       groupHtml = `<option value="all"${effectiveGroupId === 'all' ? ' selected' : ''}>כל קבוצות ${esc(selectedSubject)}</option>`;
       for (const g of subjectGroups) {
-        const lbl = Engine.formatGroupLabel(g, { omitSubject: true }) || g.displayName || g.name || selectedSubject;
+        const lbl = Engine.formatGroupLabel(g, { omitSubject: true }) || selectedSubject;
         groupHtml += `<option value="${esc(g.id)}"${effectiveGroupId === g.id ? ' selected' : ''}>${esc(lbl)}</option>`;
       }
     }
@@ -260,8 +260,11 @@
       statusParts.push(grade === 'all' ? 'היקף: כל השכבות' : 'היקף: כל השכבה');
     }
 
-    const otherGrades = activeGroupObj && grade !== 'all' && Array.isArray(activeGroupObj.grades)
-      ? activeGroupObj.grades.filter(gr => Engine.normGrade(gr) !== Engine.normGrade(grade))
+    const activeGroupGrades = Array.isArray(activeGroupObj?.gradeKeys) && activeGroupObj.gradeKeys.length
+      ? activeGroupObj.gradeKeys
+      : (Array.isArray(activeGroupObj?.grades) ? activeGroupObj.grades : []);
+    const otherGrades = activeGroupObj && grade !== 'all'
+      ? activeGroupGrades.filter(gr => Engine.normGrade(gr) !== Engine.normGrade(grade))
       : [];
 
     return {
@@ -920,7 +923,7 @@
       db.collection(SNAPSHOT_COLLECTION).doc(SNAPSHOT_DOC).onSnapshot(doc => {
         state.loading = false;
         state.error = '';
-        state.snapshot = doc.exists ? doc.data() : null;
+        state.snapshot = doc.exists ? Engine.hydrateSnapshot(doc.data()) : null;
         render({ autoFocusSearch: state.tab === 'search' });
       }, err => {
         state.loading = false;

@@ -2072,15 +2072,21 @@ const App = {
     accomRefresh() { Accommodations.refresh(this.cloudService()).catch(e => this.toast(e.message, 'error')); },
     accomCopyPortalLink() {
       const url = new URL('accommodations.html', location.href).href;
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(url)
-          .then(() => this.toast('קישור עמוד ההתאמות לצוות הועתק', 'ok'))
-          .catch(() => this.toast(url, 'info'));
-      } else {
-        this.toast(url, 'info');
-      }
+      const copyDone = navigator.clipboard && navigator.clipboard.writeText
+        ? navigator.clipboard.writeText(url).catch(() => {})
+        : Promise.resolve();
       if (typeof CloudSync !== 'undefined' && typeof CloudSync.refreshAccommodationsPortal === 'function') {
-        CloudSync.refreshAccommodationsPortal().catch(() => {});
+        copyDone.then(() => CloudSync.refreshAccommodationsPortal())
+          .then(snap => {
+            if (snap) this.toast('הקישור הועתק ונתוני ההתאמות לצוות עודכנו בענן', 'ok');
+            else this.toast('קישור עמוד ההתאמות לצוות הועתק', 'ok');
+          })
+          .catch(err => {
+            console.error('Accommodations portal refresh failed:', err);
+            this.toast('הקישור הועתק, אך עדכון הענן נכשל: ' + (err?.message || err), 'error');
+          });
+      } else {
+        copyDone.then(() => this.toast('קישור עמוד ההתאמות לצוות הועתק', 'ok'));
       }
     },
     accomPrintReport() { AccommodationsView.printReport.call(this); },

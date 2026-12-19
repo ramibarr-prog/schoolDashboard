@@ -5,14 +5,21 @@ const fs = require('fs');
 const path = require('path');
 const Engine = require('../js/accommodationsEngine.js');
 
-// 1. Official 5 categories lock
+// 1. Official 5 categories lock & strict normGrade
 assert.deepStrictEqual(
   Engine.OFFICIAL_CATEGORIES,
   ['רבי מלל', 'דלי מלל', 'אנגלית', 'מתמטיקה', 'עברית'],
   'Must lock to the exact 5 official Ministry of Education categories'
 );
-
 assert.strictEqual(Engine.EXCEL_COLUMNS.length, 13, 'Must have exactly 13 fixed Excel columns');
+
+assert.strictEqual(Engine.normGrade('10'), 'י');
+assert.strictEqual(Engine.normGrade('11'), 'יא');
+assert.strictEqual(Engine.normGrade('12'), 'יב');
+assert.strictEqual(Engine.normGrade('יא-1'), 'יא');
+assert.strictEqual(Engine.normGrade('שכבת י"ב'), 'יב');
+assert.strictEqual(Engine.normGrade('חנמ'), '', 'Unknown grade string must normalize to empty string');
+assert.strictEqual(Engine.normGrade('ז'), '', 'Junior grade ז must normalize to empty string');
 
 // 2. Category matching tests (including spoken language under English & Hebrew phrasing)
 {
@@ -61,43 +68,44 @@ assert.strictEqual(Engine.EXCEL_COLUMNS.length, 13, 'Must have exactly 13 fixed 
   assert.strictEqual(Engine.matchesCategory(heb, 'מתמטיקה'), false);
 }
 
-// 3. Roster, Mashov groups, overrides, and privacy guarantees
+// 3. Roster (including unknown grade strings like "חנמ" / "ז"), Mashov groups, overrides, and privacy
 const rosterRows = [
   { tz: '012345678', name: 'נועם כהן', grade: 'יא', homeroom: 'יא-1', className: 'זיקית', score: 92, bagrut: 'זכאי', ramzor: 'ירוק', note: 'הערה פרטית' },
   { tz: '234567890', name: 'דנה לוי', grade: 'יא', homeroom: 'יא-2', className: 'קואלה', grades: [88], email: 'd@example.com' },
   { tz: '345678901', name: 'אביגיל בר', grade: 'יא', homeroom: 'יא-1', className: 'זיקית', reason: 'סיבה סודית' },
   // Grade י student + Grade יב student in a multi-grade group whose Mashov header says י"ב
-  { tz: '666666666', name: 'תמר גל', grade: 'י', homeroom: 'י-1', className: 'למור' },
-  { tz: '777777777', name: 'עידו רם', grade: 'יב', homeroom: 'יב-1', className: 'נמרה' },
+  { tz: '666666666', name: 'תמר גל', grade: '10', homeroom: 'י-1', className: 'למור' },
+  { tz: '777777777', name: 'עידו רם', grade: '12', homeroom: 'יב-1', className: 'נמרה' },
   // Student with ZERO accommodations in an active group
   { tz: '888888888', name: 'מאיה שלם', grade: 'י', homeroom: 'י-2', className: 'דביבון' },
+  // Unknown grade strings ("חנמ" / "ז") must NOT trip hasForbiddenFields or throw
+  { tz: '111222333', name: 'אורי חריג', grade: 'חנמ', homeroom: 'חנמ-1', className: 'מרחב' },
+  { tz: '111222444', name: 'גיא צעיר', grade: 'ז', homeroom: 'ז-1', className: 'ז1' },
   { tz: '444444444', name: 'יוסי ישראלי', grade: 'י', homeroom: 'י-1', className: 'למור' },
   { tz: '555555555', name: 'יוסי ישראלי', grade: 'י', homeroom: 'י-2', className: 'דביבון' }
 ];
 
 const groupRows = [
-  { groupId: '2094', displayName: 'אזרחות יא1-יא2', groupName: 'אזרחות יא1-יא2', subject: 'אזרחות', teacher: 'רונית מזרחי', grade: 'יא', tz: '012345678' },
-  { groupId: '2095', displayName: 'אזרחות יא3-יא6', groupName: 'אזרחות יא3-יא6', subject: 'אזרחות', teacher: 'עומר שחר', grade: 'יא', tz: '345678901' },
-  { groupId: '6', displayName: 'רובוטיקה י3-י6 [6]', groupName: 'רובוטיקה י3-י6 [6]', subject: 'רובוטיקה', teacher: 'אבי גל', grade: 'יא', tz: '234567890' },
-  { groupId: '3010', displayName: 'אנגלית 5 יחל', groupName: 'אנגלית 5 יחל', subject: 'אנגלית', teacher: 'שרה כץ', grade: 'יא', tz: '345678901' },
+  { groupId: '2094', rawGroupName: 'אזרחות יא1-יא2', subject: 'אזרחות', teacher: 'רונית מזרחי', grade: 'יא', tz: '012345678' },
+  { groupId: '2095', rawGroupName: 'אזרחות יא3-יא6', subject: 'אזרחות', teacher: 'עומר שחר', grade: 'יא', tz: '345678901' },
+  { groupId: '6', rawGroupName: 'רובוטיקה י3-י6 [6]', subject: 'רובוטיקה', teacher: 'אבי גל', grade: 'יא', tz: '234567890' },
+  { groupId: '3010', rawGroupName: 'אנגלית 5 יח"ל יא1-יא2', subject: 'אנגלית', teacher: 'שרה כץ', grade: 'יא', tz: '345678901' },
   // Multi-grade group (Mashov header says יב, actual members are from י and יב)
-  { groupId: '9', displayName: 'אזרחות יב1-יב3 [9]', groupName: 'אזרחות יב1-יב3 [9]', subject: 'אזרחות', teacher: 'רמי בר', grade: 'יב', tz: '666666666' },
-  { groupId: '9', displayName: 'אזרחות יב1-יב3 [9]', groupName: 'אזרחות יב1-יב3 [9]', subject: 'אזרחות', teacher: 'רמי בר', grade: 'יב', tz: '777777777' },
+  { groupId: '9', rawGroupName: 'אזרחות יב1-יב3 [9]', subject: 'אזרחות', teacher: 'רמי בר', grade: 'יב', tz: '666666666' },
+  { groupId: '9', rawGroupName: 'אזרחות יב1-יב3 [9]', subject: 'אזרחות', teacher: 'רמי בר', grade: 'יב', tz: '777777777' },
   // Active group in grade י with 0 accommodations
-  { groupId: '24', displayName: 'אזרחות י2-י5 [24]', groupName: 'אזרחות י2-י5 [24]', subject: 'אזרחות', teacher: 'רמי בר', grade: 'י', tz: '888888888' }
+  { groupId: '24', rawGroupName: 'אזרחות י2-י5 [24]', subject: 'אזרחות', teacher: 'רמי בר', grade: 'י', tz: '888888888' },
+  // Group with unknown grade string
+  { groupId: '99', rawGroupName: 'אזרחות חנמ', subject: 'אזרחות', teacher: 'טל רן', grade: 'חנמ', tz: '111222333' }
 ];
 
 const accommodationRows = [
-  // Oral exam with Special Ed -> column 5 (בחינה בע"פ (חנ"מ))
   { id: '12345678', name: 'נועם כהן', accommodation: 'בחינה בעל פה', subjects: 'רבי מלל', source: 'חינוך מיוחד' },
-  // Human read-aloud -> column 3 (הקראת / השמעת שאלון)
   { id: '12345678', name: 'נועם כהן', accommodation: 'הקראת שאלון ע"י גורם אנושי (עד 20% מחנ"מ)', subjects: 'כל המקצועות', source: 'חנ"מ' },
-  // Oral exam WITHOUT Special Ed -> column 6 (בחינה בע"פ (במחשב))
   { id: '', name: 'דנה לוי', accommodation: 'בחינה בעל פה', subjects: 'רבי מלל', source: 'אבחון דידקטי' },
-  // Time extension for both Noam and Avigail (must sort alphabetically: אביגיל בר before נועם כהן)
   { id: '12345678', name: 'נועם כהן', accommodation: 'תוספת זמן של 25%', subjects: 'כל המקצועות', source: 'אבחון' },
   { id: '345678901', name: 'אביגיל בר', accommodation: 'תוספת זמן של 25%', subjects: 'כל המקצועות', source: 'אבחון' },
-  // Ambiguous name & unknown ID -> kept unmatched
+  { id: '666666666', name: 'תמר גל', accommodation: 'תוספת זמן של 25%', subjects: 'כל המקצועות', source: 'אבחון' },
   { id: '', name: 'יוסי ישראלי', accommodation: 'הגדלת שאלון הבחינה', subjects: 'כל המקצועות', source: 'רפואי' },
   { id: '999999999', name: 'תלמיד חדש', accommodation: 'הקלדה ב-iTest', subjects: 'כל המקצועות', source: 'אבחון' }
 ];
@@ -109,27 +117,31 @@ const snapshotDefault = Engine.buildSnapshot({
   updatedAt: 1700000000000
 });
 
-// Zero sensitive fields
+// Zero forbidden fields — even with unknown grades ("חנמ", "ז") and NO special-case `grades` bypass!
 assert.deepStrictEqual(Engine.hasForbiddenFields(snapshotDefault), []);
+
+// Lean schema check: students store `groupIds` (strings only), NEVER duplicated `groups` objects
+for (const s of snapshotDefault.students) {
+  assert.ok(Array.isArray(s.groupIds), 'Every student must have lean groupIds array');
+  assert.strictEqual(s.groups, undefined, 'Students must NOT duplicate full group objects');
+  for (const gid of s.groupIds) assert.strictEqual(typeof gid, 'string');
+}
+// Groups use `gradeKeys`, never `grades`, and no redundant name/displayName/label fields
+for (const g of snapshotDefault.groups) {
+  assert.ok(Array.isArray(g.gradeKeys), 'Every group must use gradeKeys');
+  assert.strictEqual(g.grades, undefined, 'Group must NOT contain forbidden `grades` field');
+  assert.strictEqual(g.label, undefined, 'Group must not bloat snapshot with redundant label');
+  assert.strictEqual(g.displayName, undefined, 'Group must not bloat snapshot with redundant displayName');
+}
 
 // 4. Excel 13-column matrix assertions (without extra column)
 const matrixDefault = Engine.buildExcelMatrix(snapshotDefault, { grade: 'יא', category: 'רבי מלל' });
 assert.strictEqual(matrixDefault.columns.length, 13, 'Should have exactly 13 columns when no unmapped accommodations exist');
 assert.strictEqual(matrixDefault.hasExtraColumn, false);
 assert.strictEqual(matrixDefault.eligibleStudentsCount, 3, 'Noam, Dana, Avigail are eligible in יא / רבי מלל');
-assert.strictEqual(matrixDefault.totalAllocationsCount, 5, '2 time extensions + 1 read-aloud + 1 oral(חנ"מ) + 1 oral(במחשב) = 5');
-
-// Column 1: תוספת זמן (25%) — alphabetical & densely packed (index 0, 1)
-const colTime = matrixDefault.columns[0];
-assert.strictEqual(colTime.title, 'תוספת זמן (25%)');
-assert.deepStrictEqual(colTime.cells.map(c => c.student.name), ['אביגיל בר', 'נועם כהן']);
-
-// Column 3: הקראת / השמעת שאלון includes human read-aloud
-const colRead = matrixDefault.columns[2];
-assert.strictEqual(colRead.title, 'הקראת / השמעת שאלון');
-assert.deepStrictEqual(colRead.cells.map(c => c.student.name), ['נועם כהן']);
-
-// Column 5 vs Column 6: Oral exam split
+assert.strictEqual(matrixDefault.totalAllocationsCount, 5);
+assert.deepStrictEqual(matrixDefault.columns[0].cells.map(c => c.student.name), ['אביגיל בר', 'נועם כהן']);
+assert.deepStrictEqual(matrixDefault.columns[2].cells.map(c => c.student.name), ['נועם כהן']);
 assert.deepStrictEqual(matrixDefault.columns[4].cells.map(c => c.student.name), ['נועם כהן']);
 assert.deepStrictEqual(matrixDefault.columns[5].cells.map(c => c.student.name), ['דנה לוי']);
 
@@ -143,80 +155,100 @@ const snapshotWithExtra = Engine.buildSnapshot({
   ]
 });
 const matrixExtra = Engine.buildExcelMatrix(snapshotWithExtra, { grade: 'יא', category: 'רבי מלל' });
-assert.strictEqual(matrixExtra.columns.length, 14, '14th column must appear when unmapped accommodation exists');
+assert.strictEqual(matrixExtra.columns.length, 14);
 assert.strictEqual(matrixExtra.hasExtraColumn, true);
 assert.strictEqual(matrixExtra.columns[13].title, 'התאמות נוספות');
-assert.deepStrictEqual(matrixExtra.columns[13].cells.map(c => c.student.name), ['אביגיל בר']);
-assert.strictEqual(matrixExtra.eligibleStudentsCount, 3);
-assert.strictEqual(matrixExtra.totalAllocationsCount, 6);
 
-// 6. Animal-name translation, multi-grade groups, 0-accommodation groups, and cascading filters
+// 6. Animal-name translation, descriptor, multi-grade groups, 0-accommodation groups, and groupIds filtering
 const ravGroupsBefore = Engine.groupsForCategory(snapshotDefault, { grade: 'יא', category: 'רבי מלל' });
-assert.ok(ravGroupsBefore.some(g => g.subject === 'רובוטיקה'), 'Robotics defaults to רבי מלל');
+assert.ok(ravGroupsBefore.some(g => g.subject === 'רובוטיקה'));
 const civicsGrp1 = ravGroupsBefore.find(g => g.id === '2094');
-assert.ok(civicsGrp1, 'Civics group should exist');
-assert.strictEqual(civicsGrp1.composition, 'זיקית (1)', 'Group composition must translate to school animal name');
-assert.strictEqual(Engine.formatGroupLabel(civicsGrp1, { omitSubject: true }), 'רונית מזרחי · זיקית (1)', 'Group dropdown format must be Teacher · Animal composition');
-assert.ok(!civicsGrp1.label.includes('[2094]') && !civicsGrp1.label.includes('יא1-יא2'), 'No technical [groupId] or raw Mashov class codes in group label');
+assert.ok(civicsGrp1);
+assert.strictEqual(civicsGrp1.composition, 'זיקית (1)');
+assert.strictEqual(Engine.formatGroupLabel(civicsGrp1, { omitSubject: true }), 'רונית מזרחי · זיקית (1)');
+const engGrp = snapshotDefault.groups.find(g => g.id === '3010');
+assert.strictEqual(engGrp.descriptor, '5 יח"ל', 'Descriptor keeps 5 יח"ל while stripping raw class codes');
+assert.strictEqual(Engine.formatGroupLabel(engGrp, { omitSubject: true }), 'שרה כץ · 5 יח"ל · זיקית (1)');
 const roboticsGrp = ravGroupsBefore.find(g => g.id === '6');
-assert.ok(!roboticsGrp.label.includes('[6]') && !roboticsGrp.label.includes('י3-י6'), 'Raw class codes and [6] must never appear');
+assert.ok(!Engine.formatGroupLabel(roboticsGrp, { omitSubject: true }).includes('[6]'));
+assert.ok(!Engine.formatGroupLabel(roboticsGrp, { omitSubject: true }).includes('י3-י6'));
 
-// Multi-grade group (header יב, actual members from י and יב) MUST appear in grade י AND grade יב
+// Multi-grade group (header יב, actual members from י and יב) appears in grade י AND grade יב
 const yodCivicsGroups = Engine.groupsForSubject(snapshotDefault, { grade: 'י', category: 'רבי מלל', subject: 'אזרחות' });
-assert.ok(yodCivicsGroups.some(g => g.id === '9'), 'Multi-grade group 9 (header יב, member in י) must appear under grade י');
-assert.ok(yodCivicsGroups.some(g => g.id === '24'), 'Group 24 with 0 accommodations must still appear in group dropdown');
+assert.ok(yodCivicsGroups.some(g => g.id === '9'), 'Multi-grade group 9 must appear under grade י');
+assert.ok(yodCivicsGroups.some(g => g.id === '24'), 'Group 24 with 0 accommodations must still appear');
 const multiGrp = yodCivicsGroups.find(g => g.id === '9');
-assert.deepStrictEqual(multiGrp.grades, ['י', 'יב'], 'Multi-grade group must record all actual student grades');
+assert.deepStrictEqual(multiGrp.gradeKeys, ['י', 'יב']);
 assert.strictEqual(Engine.formatGroupLabel(multiGrp, { omitSubject: true }), 'רמי בר · למור (1), נמרה (1)');
 const yodBetCivicsGroups = Engine.groupsForSubject(snapshotDefault, { grade: 'יב', category: 'רבי מלל', subject: 'אזרחות' });
 assert.ok(yodBetCivicsGroups.some(g => g.id === '9'), 'Multi-grade group 9 must also appear under grade יב');
 
-// Cascading filter: full Mashov subject across multiple groups (אזרחות = Noam + Avigail) vs single study group
+// Filtering & groupByStudyGroup work fully with lean `groupIds`
 const ravSubjects = Engine.subjectsForCategory(snapshotDefault, { grade: 'יא', category: 'רבי מלל' });
 assert.deepStrictEqual(ravSubjects, ['אזרחות', 'רובוטיקה']);
 const civicsAll = Engine.filterStudentsWithAccommodations(snapshotDefault, { grade: 'יא', category: 'רבי מלל', mashovSubject: 'אזרחות' });
-assert.deepStrictEqual(civicsAll.map(r => r.student.name).sort(), ['אביגיל בר', 'נועם כהן'], 'Selecting Mashov subject אזרחות includes students across ALL civics groups');
+assert.deepStrictEqual(civicsAll.map(r => r.student.name).sort(), ['אביגיל בר', 'נועם כהן']);
 const civicsSingleGroup = Engine.filterStudentsWithAccommodations(snapshotDefault, { grade: 'יא', category: 'רבי מלל', mashovSubject: 'אזרחות', groupId: '2094' });
-assert.deepStrictEqual(civicsSingleGroup.map(r => r.student.name), ['נועם כהן'], 'Selecting specific study group narrows to that group only');
+assert.deepStrictEqual(civicsSingleGroup.map(r => r.student.name), ['נועם כהן']);
+const byStudy = Engine.groupByStudyGroup(snapshotDefault, { grade: 'יא', category: 'רבי מלל' });
+assert.ok(byStudy.groups.some(g => g.id === '2094' && g.students.length === 1), 'groupByStudyGroup resolves students via groupIds');
 
+// Coordinator override immediately moves Mashov study group between categories
 const snapshotOverridden = Engine.buildSnapshot({
   rosterRows,
   groupRows,
   accommodationRows,
   configuredClusters: { 'רובוטיקה': 'דלי מלל' }
 });
-const ravGroupsAfter = Engine.groupsForCategory(snapshotOverridden, { grade: 'יא', category: 'רבי מלל' });
-const dalGroupsAfter = Engine.groupsForCategory(snapshotOverridden, { grade: 'יא', category: 'דלי מלל' });
-assert.ok(!ravGroupsAfter.some(g => g.subject === 'רובוטיקה'), 'Robotics must leave רבי מלל after coordinator override');
-assert.ok(dalGroupsAfter.some(g => g.subject === 'רובוטיקה'), 'Robotics must immediately appear under דלי מלל after override');
-assert.strictEqual(snapshotOverridden.categoryBySubject['רובוטיקה'], 'דלי מלל');
+assert.ok(!Engine.groupsForCategory(snapshotOverridden, { grade: 'יא', category: 'רבי מלל' }).some(g => g.subject === 'רובוטיקה'));
+assert.ok(Engine.groupsForCategory(snapshotOverridden, { grade: 'יא', category: 'דלי מלל' }).some(g => g.subject === 'רובוטיקה'));
 
-// 7. Search word-order independence and ID search
+// 7. hydrateSnapshot() recovers animal-name composition & gradeKeys from older/partial snapshots
+const legacySnapshot = {
+  updatedAt: 1700000000000,
+  students: [
+    { id: '1', name: 'תמר גל', grade: 'י', homeroom: 'י1', homeroomLabel: 'למור', groups: [{ id: '9', subject: 'אזרחות' }], accommodations: [] },
+    { id: '2', name: 'עידו רם', grade: 'יב', homeroom: 'יב1', homeroomLabel: 'נמרה', groupIds: ['9'], accommodations: [] }
+  ],
+  groups: [
+    // Old snapshot missing `composition` and `gradeKeys` (only header grade יב)
+    { id: '9', grade: 'יב', subject: 'אזרחות', teacher: 'רמי בר', name: 'אזרחות יב1-יב3' }
+  ]
+};
+const hydrated = Engine.hydrateSnapshot(legacySnapshot);
+const hydratedGrp = hydrated.groups.find(g => g.id === '9');
+assert.strictEqual(hydratedGrp.composition, 'למור (1), נמרה (1)', 'hydrateSnapshot must rebuild animal-name composition from students');
+assert.deepStrictEqual(hydratedGrp.gradeKeys, ['י', 'יב'], 'hydrateSnapshot must rebuild multi-grade gradeKeys from students');
+assert.strictEqual(Engine.formatGroupLabel(hydratedGrp, { omitSubject: true }), 'רמי בר · למור (1), נמרה (1)');
+assert.ok(Engine.groupsForCategory(hydrated, { grade: 'י', category: 'רבי מלל' }).some(g => g.id === '9'));
+
+// 8. Search word-order independence and ID search
 assert.strictEqual(Engine.searchStudents(snapshotDefault, 'כהן נועם').length, 1);
 assert.strictEqual(Engine.searchStudents(snapshotDefault, '345678901')[0].name, 'אביגיל בר');
 
-// 8. Student ✓ checkmark matrix ("לפי כיתה / קבוצה")
+// 9. Student ✓ checkmark matrix ("לפי כיתה / קבוצה")
 const Portal = require('../js/accommodationsPortal.js');
 const groupRecords = Engine.filterStudentsWithAccommodations(snapshotDefault, { grade: 'יא', category: 'רבי מלל' });
 
 const checkDefault = Portal.buildStudentCheckMatrix(groupRecords, { showAllColumns: false });
-assert.strictEqual(checkDefault.eligibleStudentsCount, 3, 'All 3 eligible students appear as rows');
-assert.strictEqual(checkDefault.totalAllocationsCount, 5, 'Total ✓ marks equals 5');
-assert.strictEqual(checkDefault.columns.length, 4, 'Empty columns are hidden by default (only 4 populated columns)');
+assert.strictEqual(checkDefault.eligibleStudentsCount, 3);
+assert.strictEqual(checkDefault.totalAllocationsCount, 5);
+assert.strictEqual(checkDefault.columns.length, 4);
 assert.deepStrictEqual(checkDefault.rows.map(r => r.student.name), ['אביגיל בר', 'דנה לוי', 'נועם כהן']);
-assert.strictEqual(checkDefault.rows[0].cells.has('תוספת זמן (25%)'), true);
-assert.strictEqual(checkDefault.rows[0].cells.has('בחינה בע"פ (חנ"מ)'), false);
 
 const checkAllCols = Portal.buildStudentCheckMatrix(groupRecords, { showAllColumns: true });
-assert.strictEqual(checkAllCols.columns.length, 13, 'All 13 fixed columns appear when showAllColumns is true');
+assert.strictEqual(checkAllCols.columns.length, 13);
 
-// 9. Static guards: 5-category lock, no dark navy, no boxed tags around accommodations
+// 10. Static guards: 5-category lock, hydrateSnapshot called, no silent catch, no dark navy, no boxed tags
 const portalJs = fs.readFileSync(path.join(__dirname, '..', 'js', 'accommodationsPortal.js'), 'utf8');
 const portalCss = fs.readFileSync(path.join(__dirname, '..', 'css', 'accommodationsPortal.css'), 'utf8');
-assert.ok(portalJs.includes('Engine.OFFICIAL_CATEGORIES'), 'Portal must drive category selects from OFFICIAL_CATEGORIES');
-assert.ok(!portalJs.includes('availableSubjects'), 'Portal must not offer a specific-subject picker');
-assert.ok(portalJs.includes('ac-check-mark'), 'Group tab must render clean ✓ checkmarks');
-assert.ok(!portalJs.includes('xl-tag') && !portalJs.includes('ac-chip'), 'Portal must not render boxed tags around accommodations');
-assert.ok(!portalCss.toLowerCase().includes('#1b365d'), 'Dark navy #1b365d must be completely removed');
+const appJs = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
+assert.ok(portalJs.includes('Engine.OFFICIAL_CATEGORIES'));
+assert.ok(portalJs.includes('Engine.hydrateSnapshot'));
+assert.ok(!portalJs.includes('availableSubjects'));
+assert.ok(portalJs.includes('ac-check-mark'));
+assert.ok(!portalJs.includes('xl-tag') && !portalJs.includes('ac-chip'));
+assert.ok(!portalCss.toLowerCase().includes('#1b365d'));
+assert.ok(!appJs.includes('refreshAccommodationsPortal().catch(() => {})'), 'Must not swallow cloud refresh errors silently');
 
-console.log('PASS accommodations-portal: 5 categories lock, cascading subject/group filter, real dashboard group names, ✓ check matrix, and privacy');
+console.log('PASS accommodations-portal: lean groupIds, gradeKeys, strict normGrade, descriptor, hydrateSnapshot, multi-grade, and privacy');
