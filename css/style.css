@@ -3165,16 +3165,28 @@ body.tracking-workspace .tracking-scroll {
   height:var(--tracking-available-height, calc(100vh - 140px));
   max-height:var(--tracking-available-height, calc(100vh - 140px));
   min-height:280px;
-  background:#ffffff;
+  background:#f1f5f9;
+}
+body.tracking-workspace .tracking-table {
+  border-bottom:1px solid #cbd5e1;
+  box-shadow:0 2px 6px rgba(15, 23, 42, 0.05);
+}
+body.tracking-workspace .tracking-table:has(.tracking-empty-row) {
+  border-bottom:none;
+  box-shadow:none;
 }
 body.tracking-workspace #toast-root { z-index:1000; }
 body.tracking-workspace #modal-root > div { z-index:1000 !important; }
+body.tracking-workspace.tracking-workspace-prep #trackingRoot {
+  opacity:0;
+  transform:translateY(18px);
+}
 @keyframes tracking-ws-in {
   from { opacity:0; transform:translateY(18px); }
   to { opacity:1; transform:translateY(0); }
 }
 body.tracking-workspace.tracking-workspace-entering #trackingRoot {
-  animation:tracking-ws-in 700ms cubic-bezier(0.16, 1, 0.3, 1) 100ms both;
+  animation:tracking-ws-in 700ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 body.tracking-workspace.tracking-workspace-leaving #trackingRoot {
   opacity:0;
@@ -3387,7 +3399,8 @@ button.tracking-bagrut-chip:hover { filter:brightness(.95); }
 .tracking-table th, .tracking-table td { text-align:right; padding:.45rem .6rem; vertical-align:middle; border-bottom:1px solid #cbd5e1; border-left:1px solid #cbd5e1; overflow-wrap:anywhere; }
 .tracking-table td { height:34px; padding:3px 8px; font-size:13px; line-height:20px; }
 .tracking-table th { position:sticky; top:0; background:#e2e8f0; color:#1e293b; z-index:4; font-size:.85rem; font-weight:700; border-bottom:2px solid #94a3b8; }
-.tracking-table tbody tr:nth-child(even) > td { background:#f8fafc; }
+.tracking-table tbody tr:not(.tracking-empty-row) > td { background:#ffffff; }
+.tracking-table tbody tr:not(.tracking-empty-row):nth-child(even) > td { background:#f8fafc; }
 .tracking-lights { display:flex; gap:9px; align-items:center; justify-content:center; min-height:30px; }
 .tracking-table .tracking-lights { min-height:26px; width:100%; }
 .tracking-table th.tracking-pin-light, .tracking-table td.tracking-pin-light { padding-inline:4px; text-align:center; }

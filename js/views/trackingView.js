@@ -33,6 +33,60 @@
     } catch (e) { /* noop */ }
     return false;
   };
+  const WS_FS_POST_CHANGE_MS = 180;
+  const WS_FS_SETTLE_MS = 260;
+  const afterFullscreenSettle = (fsPromise, cb) => {
+    if (!fsPromise || typeof document === 'undefined' || typeof setTimeout !== 'function' || typeof document.addEventListener !== 'function') {
+      cb();
+      return () => {};
+    }
+    let done = false;
+    let fallbackTimer = null;
+    let postTimer = null;
+    const cleanup = () => {
+      if (fallbackTimer && typeof clearTimeout === 'function') { clearTimeout(fallbackTimer); fallbackTimer = null; }
+      if (postTimer && typeof clearTimeout === 'function') { clearTimeout(postTimer); postTimer = null; }
+      if (typeof document.removeEventListener === 'function') {
+        document.removeEventListener('fullscreenchange', onFsChange);
+        document.removeEventListener('webkitfullscreenchange', onFsChange);
+      }
+    };
+    const finishNow = () => {
+      if (done) return;
+      done = true;
+      cleanup();
+      cb();
+    };
+    const onFsChange = () => {
+      if (done) return;
+      if (fallbackTimer && typeof clearTimeout === 'function') { clearTimeout(fallbackTimer); fallbackTimer = null; }
+      if (typeof document.removeEventListener === 'function') {
+        document.removeEventListener('fullscreenchange', onFsChange);
+        document.removeEventListener('webkitfullscreenchange', onFsChange);
+      }
+      postTimer = setTimeout(finishNow, WS_FS_POST_CHANGE_MS);
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
+    if (typeof fsPromise.then === 'function') fsPromise.then(() => {}, finishNow);
+    fallbackTimer = setTimeout(finishNow, WS_FS_SETTLE_MS);
+    return () => { done = true; cleanup(); };
+  };
+  const nextFrames = (n, cb) => {
+    if (typeof requestAnimationFrame !== 'function') { cb(); return () => {}; }
+    let cancelled = false;
+    let rafId = null;
+    const step = k => {
+      if (cancelled) return;
+      if (k <= 0) { cb(); return; }
+      rafId = requestAnimationFrame(() => { rafId = null; step(k - 1); });
+    };
+    step(n);
+    return () => {
+      cancelled = true;
+      if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+    };
+  };
   const activeStatusFilters = st => {
     if (!st || typeof st !== 'object') return [];
     if (Array.isArray(st.statusFilters) && st.statusFilters.length > 0) {
@@ -2361,8 +2415,15 @@
     syncWorkspaceMode(app, active, opts = {}) {
       if (typeof document === 'undefined' || !document.body) return false;
       const hasShell = !!(typeof document.getElementById === 'function' && (document.getElementById('sidebar') || document.getElementById('appShell')));
+      const cancelEnterPending = () => {
+        if (!app) return;
+        if (typeof app._trackingCancelFsSettle === 'function') { app._trackingCancelFsSettle(); app._trackingCancelFsSettle = null; }
+        if (typeof app._trackingCancelFrames === 'function') { app._trackingCancelFrames(); app._trackingCancelFrames = null; }
+        if (app._trackingEnterRaf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(app._trackingEnterRaf); app._trackingEnterRaf = null; }
+        if (app._trackingEnterTimer && typeof clearTimeout === 'function') { clearTimeout(app._trackingEnterTimer); app._trackingEnterTimer = null; }
+      };
       if (!hasShell) {
-        if (!active) document.body.classList.remove('tracking-workspace', 'tracking-workspace-entering', 'tracking-workspace-leaving');
+        if (!active) document.body.classList.remove('tracking-workspace', 'tracking-workspace-prep', 'tracking-workspace-entering', 'tracking-workspace-leaving');
         return false;
       }
       if (active) {
@@ -2375,43 +2436,50 @@
         document.body.classList.remove('tracking-workspace-leaving');
         document.body.classList.add('tracking-workspace');
         if (!wasActive) {
+          cancelEnterPending();
+          // Hold initial hidden state synchronously BEFORE first paint (mirrors groupDesk gd-studio-prep)
+          document.body.classList.remove('tracking-workspace-entering');
+          document.body.classList.add('tracking-workspace-prep');
+          let fsPromise = null;
           if (opts.autoFullscreen !== false && !(app && app._trackingFsRequested)) {
             if (app) app._trackingFsRequested = true;
-            requestFs();
+            fsPromise = requestFs();
           }
-          const startEnterAnim = () => {
+          const revealNow = () => {
             if (typeof document === 'undefined' || !document.body || !document.body.classList.contains('tracking-workspace')) return;
+            this.fitViewport();
+            document.body.classList.remove('tracking-workspace-prep');
             document.body.classList.add('tracking-workspace-entering');
             if (typeof setTimeout === 'function') {
               if (app && app._trackingEnterTimer && typeof clearTimeout === 'function') clearTimeout(app._trackingEnterTimer);
               const timer = setTimeout(() => {
                 if (typeof document !== 'undefined' && document.body) document.body.classList.remove('tracking-workspace-entering');
                 if (app) app._trackingEnterTimer = null;
-              }, 850);
+              }, 750);
               if (app) app._trackingEnterTimer = timer;
             }
           };
-          if (app && app._trackingEnterRaf && typeof cancelAnimationFrame === 'function') {
-            cancelAnimationFrame(app._trackingEnterRaf);
-            app._trackingEnterRaf = null;
-          }
+          // In real browsers (requestAnimationFrame present): wait for fullscreen settle (180ms after fullscreenchange / 260ms max) + 2 rAFs before reveal
           if (typeof requestAnimationFrame === 'function') {
-            const rafId = requestAnimationFrame(() => {
-              if (app) app._trackingEnterRaf = null;
-              startEnterAnim();
+            const cancelSettle = afterFullscreenSettle(fsPromise, () => {
+              if (app) app._trackingCancelFsSettle = null;
+              const cancelFrames = nextFrames(2, () => {
+                if (app) app._trackingCancelFrames = null;
+                revealNow();
+              });
+              if (app) app._trackingCancelFrames = cancelFrames;
             });
-            if (app) app._trackingEnterRaf = rafId;
+            if (app) app._trackingCancelFsSettle = cancelSettle;
           } else {
-            startEnterAnim();
+            revealNow();
           }
         }
         return true;
       }
-      if (app && app._trackingEnterRaf) { if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(app._trackingEnterRaf); app._trackingEnterRaf = null; }
-      if (app && app._trackingEnterTimer) { if (typeof clearTimeout === 'function') clearTimeout(app._trackingEnterTimer); app._trackingEnterTimer = null; }
+      cancelEnterPending();
       if (app && app._trackingExitTimer) { if (typeof clearTimeout === 'function') clearTimeout(app._trackingExitTimer); app._trackingExitTimer = null; }
       if (app) { app._trackingExiting = false; app._trackingFsRequested = false; }
-      document.body.classList.remove('tracking-workspace', 'tracking-workspace-entering', 'tracking-workspace-leaving');
+      document.body.classList.remove('tracking-workspace', 'tracking-workspace-prep', 'tracking-workspace-entering', 'tracking-workspace-leaving');
       exitFs();
       return false;
     },
@@ -2421,13 +2489,15 @@
         if (app) {
           app._trackingExiting = false;
           app._trackingFsRequested = false;
+          if (typeof app._trackingCancelFsSettle === 'function') { app._trackingCancelFsSettle(); app._trackingCancelFsSettle = null; }
+          if (typeof app._trackingCancelFrames === 'function') { app._trackingCancelFrames(); app._trackingCancelFrames = null; }
           if (app._trackingEnterRaf) { if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(app._trackingEnterRaf); app._trackingEnterRaf = null; }
           if (app._trackingEnterTimer) { if (typeof clearTimeout === 'function') clearTimeout(app._trackingEnterTimer); app._trackingEnterTimer = null; }
           if (app._trackingExitTimer) { if (typeof clearTimeout === 'function') clearTimeout(app._trackingExitTimer); app._trackingExitTimer = null; }
         }
         exitFs();
         if (typeof document !== 'undefined' && document.body) {
-          document.body.classList.remove('tracking-workspace', 'tracking-workspace-entering', 'tracking-workspace-leaving');
+          document.body.classList.remove('tracking-workspace', 'tracking-workspace-prep', 'tracking-workspace-entering', 'tracking-workspace-leaving');
         }
         if (app.state.tracking.origin === 'weakness' && app.state.tracking.weaknessState) {
           this.returnToWeakness(app);
@@ -2445,7 +2515,7 @@
         document.body.classList.contains('tracking-workspace');
       if (canAnimate && typeof setTimeout === 'function') {
         if (app) app._trackingExiting = true;
-        document.body.classList.remove('tracking-workspace-entering');
+        document.body.classList.remove('tracking-workspace-prep', 'tracking-workspace-entering');
         document.body.classList.add('tracking-workspace-leaving');
         const timer = setTimeout(finishExit, 480);
         if (app) app._trackingExitTimer = timer;

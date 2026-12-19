@@ -1732,14 +1732,15 @@ try {
     assert.strictEqual(lightBtnsInCell.length, 1, 'Each traffic cell must contain exactly ONE cyclic circle button');
     assert.ok(styleCss.includes('--tracking-light-width:44px'), 'style.css must narrow --tracking-light-width to 44px');
     assert.ok(
+      styleCss.includes('body.tracking-workspace.tracking-workspace-prep #trackingRoot') &&
       styleCss.includes('@keyframes tracking-ws-in') &&
-      styleCss.includes('tracking-ws-in 700ms cubic-bezier(0.16, 1, 0.3, 1) 100ms both') &&
+      styleCss.includes('tracking-ws-in 700ms cubic-bezier(0.16, 1, 0.3, 1) both') &&
       styleCss.includes('opacity 480ms cubic-bezier(0.4, 0, 0.2, 1)') &&
       styleCss.includes('translateY(18px)') &&
       styleCss.includes('translateY(14px)') &&
       !styleCss.includes('scale(0.988)') &&
       !styleCss.includes('scale(0.99)'),
-      'style.css must define slow smooth 700ms (+100ms delay) enter and 480ms exit workspace animations without scale jump'
+      'style.css must define zero-flash prep state, 700ms enter, and 480ms exit workspace animations without scale jump'
     );
 
     // Weakness origin back button renders data-act="trackingBack" and routes via returnToWeakness
@@ -1920,7 +1921,7 @@ try {
   prep33App.state.tracking.prepFilter = 'unmarked';
   assert.deepStrictEqual(Array.from(TrackingView.model(prep33App).prep.visibleStudents.map(t => t.tz)), ['600000004'], 'Legacy prepFilter string must remain supported');
 
-  // (c) Verify enter animation uses requestAnimationFrame when available and cleans up after 420ms
+  // (c) Verify groupDesk-style zero-flash entrance: prep class added synchronously, waits 2 rAFs (after fullscreen settle), then swaps prep -> entering and cleans up after 750ms
   const origRaf = context.requestAnimationFrame;
   const origSetT = context.setTimeout;
   const origBody33 = context.document.body;
@@ -1934,14 +1935,19 @@ try {
   try {
     TrackingView.syncWorkspaceMode(prep33App, true, { autoFullscreen: false });
     assert.strictEqual(cls33.has('tracking-workspace'), true);
-    assert.strictEqual(cls33.has('tracking-workspace-entering'), false, 'When rAF exists, entering class must wait for requestAnimationFrame');
+    assert.strictEqual(cls33.has('tracking-workspace-prep'), true, 'Entrance must hold hidden prep state synchronously before first paint');
+    assert.strictEqual(cls33.has('tracking-workspace-entering'), false, 'When rAF exists, entering class must wait for 2 animation frames');
     assert.strictEqual(rafs.length, 1);
     rafs[0]();
-    assert.strictEqual(cls33.has('tracking-workspace-entering'), true, 'rAF callback must add tracking-workspace-entering');
-    const cleanJob = timers33.find(t => t.ms === 850);
-    assert.ok(cleanJob, 'Enter animation must schedule 850ms cleanup timer');
+    assert.strictEqual(cls33.has('tracking-workspace-prep'), true, 'After frame 1, prep state must still hold');
+    assert.strictEqual(rafs.length, 2);
+    rafs[1]();
+    assert.strictEqual(cls33.has('tracking-workspace-prep'), false, 'Frame 2 must release prep class');
+    assert.strictEqual(cls33.has('tracking-workspace-entering'), true, 'Frame 2 must add tracking-workspace-entering');
+    const cleanJob = timers33.find(t => t.ms === 750);
+    assert.ok(cleanJob, 'Enter animation must schedule 750ms cleanup timer');
     cleanJob.fn();
-    assert.strictEqual(cls33.has('tracking-workspace-entering'), false, '850ms timer must remove tracking-workspace-entering');
+    assert.strictEqual(cls33.has('tracking-workspace-entering'), false, '750ms timer must remove tracking-workspace-entering');
   } finally {
     context.requestAnimationFrame = origRaf;
     context.setTimeout = origSetT;
@@ -2287,15 +2293,19 @@ try {
     context.document.getElementById = origGetById36b;
   }
 
-  // (d) CSS must NOT have a prefers-reduced-motion rule disabling tracking-workspace-entering / tracking-workspace-leaving, and must style fixed workspace height + sticky empty msg + balanced active padding
+  // (d) CSS must NOT have a prefers-reduced-motion rule disabling tracking-workspace-entering / tracking-workspace-leaving, and must style calm #f1f5f9 workspace scroll backdrop + white sheet shadow + sticky empty msg + balanced active padding
   const wsCssSlice = styleCss.slice(styleCss.indexOf('body.tracking-workspace #sidebar'), styleCss.indexOf('/* Manual staff tracking'));
   assert.ok(!wsCssSlice.includes('prefers-reduced-motion'), 'tracking-workspace CSS must NOT be disabled by prefers-reduced-motion (mirrors groupDesk)');
   assert.ok(
+    wsCssSlice.includes('background:#f1f5f9;') &&
+    wsCssSlice.includes('box-shadow:0 2px 6px rgba(15, 23, 42, 0.05);') &&
+    wsCssSlice.includes('.tracking-table:has(.tracking-empty-row)') &&
+    styleCss.includes('.tracking-table tbody tr:not(.tracking-empty-row) > td { background:#ffffff; }') &&
     styleCss.includes('height:var(--tracking-available-height') &&
     styleCss.includes('min-height:280px;') &&
     styleCss.includes('.tracking-empty-msg { position:sticky; right:24px; display:inline-block; padding:32px 16px;') &&
     styleCss.includes('padding-inline:.42rem;'),
-    'style.css must define fixed workspace scroll height, sticky RTL empty message, and balanced active filter padding'
+    'style.css must define calm #f1f5f9 workspace scroll backdrop, white sheet table shadow, sticky RTL empty message, and balanced active filter padding'
   );
 }
 
