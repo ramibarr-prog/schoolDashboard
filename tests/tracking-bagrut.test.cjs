@@ -1696,15 +1696,19 @@ try {
     try {
       TrackingView.syncWorkspaceMode(msApp, true);
       returnedTo = '';
+      const exitFsBeforeAnim = exitFsCalls;
       TrackingView.exitWorkspace(msApp);
+      TrackingView.exitWorkspace(msApp); // double-click guard during 480ms exit
       assert.strictEqual(bodyClasses.has('tracking-workspace-leaving'), true, 'Animated exit must add body.tracking-workspace-leaving');
-      assert.strictEqual(returnedTo, '', 'Animated exit must wait 260ms before completing navigation');
-      const exitJob = queuedExitTimers.find(t => t.ms === 260);
-      assert.ok(exitJob, 'Animated exit must schedule 260ms timer');
-      exitJob.fn();
+      assert.strictEqual(returnedTo, '', 'Animated exit must wait 480ms before completing navigation');
+      assert.strictEqual(exitFsCalls, exitFsBeforeAnim, 'Animated exit must NOT exit fullscreen until after 480ms fade');
+      const exitJobs = queuedExitTimers.filter(t => t.ms === 480);
+      assert.strictEqual(exitJobs.length, 1, 'Animated exit must schedule exactly one 480ms timer (double-click protected)');
+      exitJobs[0].fn();
       assert.strictEqual(returnedTo, 'bagrut', 'After exit timer finishes, must navigate to return tab');
       assert.strictEqual(bodyClasses.has('tracking-workspace'), false);
       assert.strictEqual(bodyClasses.has('tracking-workspace-leaving'), false);
+      assert.strictEqual(exitFsCalls, exitFsBeforeAnim + 1, 'Fullscreen must exit cleanly after 480ms fade');
     } finally {
       context.matchMedia = origMatchMedia;
       context.setTimeout = origSetTimeout;
@@ -1725,11 +1729,13 @@ try {
     assert.ok(styleCss.includes('--tracking-light-width:44px'), 'style.css must narrow --tracking-light-width to 44px');
     assert.ok(
       styleCss.includes('@keyframes tracking-ws-in') &&
-      styleCss.includes('tracking-ws-in 380ms cubic-bezier(0.22, 1, 0.36, 1)') &&
-      styleCss.includes('opacity 260ms ease-in-out') &&
+      styleCss.includes('tracking-ws-in 700ms cubic-bezier(0.16, 1, 0.3, 1) 100ms both') &&
+      styleCss.includes('opacity 480ms cubic-bezier(0.4, 0, 0.2, 1)') &&
+      styleCss.includes('translateY(18px)') &&
+      styleCss.includes('translateY(14px)') &&
       !styleCss.includes('scale(0.988)') &&
       !styleCss.includes('scale(0.99)'),
-      'style.css must define smooth 380ms enter and 260ms exit workspace animations without scale jump'
+      'style.css must define slow smooth 700ms (+100ms delay) enter and 480ms exit workspace animations without scale jump'
     );
 
     // Weakness origin back button renders data-act="trackingBack" and routes via returnToWeakness
@@ -1928,10 +1934,10 @@ try {
     assert.strictEqual(rafs.length, 1);
     rafs[0]();
     assert.strictEqual(cls33.has('tracking-workspace-entering'), true, 'rAF callback must add tracking-workspace-entering');
-    const cleanJob = timers33.find(t => t.ms === 420);
-    assert.ok(cleanJob, 'Enter animation must schedule 420ms cleanup timer');
+    const cleanJob = timers33.find(t => t.ms === 850);
+    assert.ok(cleanJob, 'Enter animation must schedule 850ms cleanup timer');
     cleanJob.fn();
-    assert.strictEqual(cls33.has('tracking-workspace-entering'), false, '420ms timer must remove tracking-workspace-entering');
+    assert.strictEqual(cls33.has('tracking-workspace-entering'), false, '850ms timer must remove tracking-workspace-entering');
   } finally {
     context.requestAnimationFrame = origRaf;
     context.setTimeout = origSetT;

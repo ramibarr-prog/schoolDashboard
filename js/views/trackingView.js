@@ -2371,7 +2371,7 @@
               const timer = setTimeout(() => {
                 if (typeof document !== 'undefined' && document.body) document.body.classList.remove('tracking-workspace-entering');
                 if (app) app._trackingEnterTimer = null;
-              }, 420);
+              }, 850);
               if (app) app._trackingEnterTimer = timer;
             }
           };
@@ -2430,7 +2430,7 @@
         if (app) app._trackingExiting = true;
         document.body.classList.remove('tracking-workspace-entering');
         document.body.classList.add('tracking-workspace-leaving');
-        const timer = setTimeout(finishExit, 260);
+        const timer = setTimeout(finishExit, 480);
         if (app) app._trackingExitTimer = timer;
       } else {
         finishExit();
