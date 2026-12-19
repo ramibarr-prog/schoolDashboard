@@ -187,63 +187,46 @@ const partialCollapsed = TrackingView.bagrutScoreDisplay(partialCivics, 55);
 assert.strictEqual(partialCollapsed.text, '66');
 assert.strictEqual(partialCollapsed.partialTag, 'בחינה');
 
-// 4. Core lens: subject-first grouping (Hebrew 11281 & 11283 adjacent!), frequency desc within subject, 0-count 22283 omitted, rare 8281 & unlisted 999999 in נוספים
+// 4-7. Unified Bagrut sheet (no lens selector): deterministic block order core -> math (3->4->5) -> english (3->4->5) -> majors -> extras, no hasMajorPeek, ignores legacy bagrutLens
 const coreModel = TrackingView.buildBagrutModel(list, 'יב', { bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: [] });
-assert.deepStrictEqual(
-  Array.from(coreModel.subjectGroups.map(g => g.label)),
-  ['עברית', 'היסטוריה', 'אזרחות'],
-  'Subjects must be grouped together and sorted by frequency'
-);
-assert.deepStrictEqual(
-  Array.from(coreModel.mainCols.map(c => c.code)),
-  ['11281', '11283', '22261', '34271'],
-  'All Hebrew codes (11281, 11283) must stay adjacent before History (22261) and Civics (34271)'
-);
-assert.strictEqual(coreModel.mainCols[1].roleLabel, '30%');
-assert.strictEqual(coreModel.hasMajorPeek, false, 'Core lens must NOT include major peek column');
-assert.strictEqual(coreModel.hasExtras, true, 'Core lens should include נוספים for rare/unlisted codes');
-assert.ok(coreModel.extrasByTz.get('000000001').some(x => x.code === '8281'), 'Rare core code 8281 (1/6) must fold into נוספים');
+const coreCodes = Array.from(coreModel.mainCols.map(c => c.code));
+assert.strictEqual(coreModel.visibleStudents.length, list.length, 'Unified Bagrut sheet must show all filtered students');
+assert.strictEqual(coreModel.hasMajorPeek, false, 'Unified Bagrut sheet must NOT include duplicate major peek column');
+assert.strictEqual(coreModel.hasExtras, true, 'Unified Bagrut sheet must include נוספים for unlisted codes');
 assert.ok(coreModel.extrasByTz.get('000000002').some(x => x.code === '999999'), 'Unlisted code 999999 must appear in נוספים');
+assert.ok(coreCodes.includes('11281') && coreCodes.includes('11283') && coreCodes.includes('22261') && coreCodes.includes('34271') && coreCodes.includes('8281'), 'All active core codes with scores must appear as main columns');
+assert.ok(coreCodes.includes('35471') && coreCodes.includes('35571'), 'Active math codes (including consolidated 35581->35571) must appear in unified sheet');
+assert.ok(coreCodes.includes('36361') && coreCodes.includes('36371'), 'Active major codes (physics 36361/36371) must appear separately in unified sheet');
+// Block order: core before math before majors
+const idxCoreLast = Math.max(coreCodes.indexOf('11281'), coreCodes.indexOf('22261'), coreCodes.indexOf('34271'), coreCodes.indexOf('8281'));
+const idxMathFirst = Math.min(coreCodes.indexOf('35471'), coreCodes.indexOf('35571'));
+const idxMathLast = Math.max(coreCodes.indexOf('35471'), coreCodes.indexOf('35571'));
+const idxMajorFirst = Math.min(coreCodes.indexOf('36361'), coreCodes.indexOf('36371'));
+assert.ok(idxCoreLast < idxMathFirst && idxMathLast < idxMajorFirst, `Blocks must follow core -> math -> majors order, got: ${coreCodes.join(', ')}`);
+assert.strictEqual(coreModel.mainCols.find(c => c.code === '11283').roleLabel, '30%');
+assert.strictEqual(coreModel.mainCols[idxMathFirst].blockStart, true, 'First math column must have blockStart divider');
+assert.strictEqual(coreModel.mainCols[idxMajorFirst].blockStart, true, 'First major column must have blockStart divider');
 
-// 5. Math lens filtered to 4 units: other-level code (35581 from 5u) must fold to נוספים
-const math4Model = TrackingView.buildBagrutModel(list, 'יב', { bagrutLens: 'math', bagrutLevel: '4', bagrutMajor: '', bagrutExpanded: [] });
-assert.ok(!math4Model.visibleStudents.some(t => t.tz === '000000003'), 'Student without math group must not appear in 4u filter');
-assert.deepStrictEqual(Array.from(math4Model.mainCols.map(c => c.code)), ['35471']);
-assert.ok(math4Model.extrasByTz.get('000000001').some(x => x.code === '35581'), 'Old 5u attempt 35581 must go to נוספים in 4u view');
+// Legacy state with bagrutLens='math'/bagrutLevel='4' or bagrutLens='majors' is silently ignored and still returns the full unified sheet
+const legacyMathModel = TrackingView.buildBagrutModel(list, 'יב', { bagrutLens: 'math', bagrutLevel: '4', bagrutMajor: '', bagrutExpanded: [] });
+assert.deepStrictEqual(Array.from(legacyMathModel.mainCols.map(c => c.code)), coreCodes, 'Legacy bagrutLens/bagrutLevel must be ignored in unified sheet');
+const legacyMajorModel = TrackingView.buildBagrutModel(list, 'יב', { bagrutLens: 'majors', bagrutLevel: 'all', bagrutMajor: 'art', bagrutExpanded: [] });
+assert.deepStrictEqual(Array.from(legacyMajorModel.mainCols.map(c => c.code)), coreCodes, 'Legacy bagrutMajor must be ignored in unified sheet');
 
-// 6. Majors lens: default 'all' shows full majors sheet for all students; specific major filters to that major & keeps codes separate
-const allMajorsModel = TrackingView.buildBagrutModel(list, 'יב', { bagrutLens: 'majors', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: [] });
-assert.strictEqual(allMajorsModel.selectedMajor, 'all', 'Majors lens must default to "all"');
-assert.strictEqual(allMajorsModel.visibleStudents.length, list.length, 'Majors "all" sheet must include all filtered grade students');
-assert.deepStrictEqual(Array.from(allMajorsModel.mainCols.map(c => c.code)), ['36361', '36371'], 'Majors "all" sheet must show all grade major columns');
-
-const majorModel = TrackingView.buildBagrutModel(list, 'יב', { bagrutLens: 'majors', bagrutLevel: 'all', bagrutMajor: 'physics', bagrutExpanded: [] });
-assert.deepStrictEqual(Array.from(majorModel.visibleStudents.map(t => t.tz)), ['000000001', '000000002'], 'Physics filter must show only active physics students');
-assert.deepStrictEqual(Array.from(majorModel.mainCols.map(c => c.code)), ['36361', '36371'], 'Physics codes 36361 and 36371 must remain separate columns');
-
-// 7. Major with active students and 0 bagrut scores (Visual Art): dedicated empty state, NOT fallback to הערות מעקב
-const artMajorMeta = snap.availableMajors.find(m => m.id === 'art');
-assert.ok(artMajorMeta && artMajorMeta.count === 2 && artMajorMeta.scoredCount === 0, 'Art major must report count=2 and scoredCount=0');
-const artModel = TrackingView.buildBagrutModel(list, 'יב', { bagrutLens: 'majors', bagrutLevel: 'all', bagrutMajor: 'art', bagrutExpanded: [] });
-assert.strictEqual(artModel.visibleStudents.length, 2);
-assert.strictEqual(artModel.hasAnyData, false);
-assert.strictEqual(artModel.emptyMessage, 'טרם נקלטו ציוני בגרות למגמת אמנות חזותית');
-
-// Render check for empty major: must keep compact pinned notes (.tracking-pin-notes) and NOT fall back to .tracking-notes-wide
 const renderedHost = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [], contains: () => false };
 context.document.getElementById = id => (id === 'trackingRoot' ? renderedHost : null);
 const renderApp = {
   state: {
     filters: { grade: 'יב', cls: 'all', track: 'all', q: '' },
-    tracking: { status: 'all', query: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'bagrut', bagrutLens: 'majors', bagrutLevel: 'all', bagrutMajor: 'art', bagrutExpanded: [], columnOrder: [], focusSubject: '' }
+    tracking: { status: 'all', query: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'bagrut', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: 'all', bagrutExpanded: [], columnOrder: [], focusSubject: '' }
   },
   toast: () => {}
 };
 TrackingView.render(renderApp);
-assert.ok(renderedHost.innerHTML.includes('טרם נקלטו ציוני בגרות למגמת אמנות חזותית'), 'Rendered empty major must show dedicated message');
-assert.ok(renderedHost.innerHTML.includes('tracking-pin-notes'), 'Rendered empty major must keep compact pinned notes column');
-assert.ok(!renderedHost.innerHTML.includes('tracking-notes-wide'), 'Rendered empty major must NOT fall back to wide הערות מעקב');
-assert.ok(renderedHost.innerHTML.includes('טרם עלו ציונים'), 'Major dropdown must indicate 0-score majors');
+assert.ok(!renderedHost.innerHTML.includes('data-tracking-bagrut-lens'), 'Grade Bagrut mode must NOT render lens selector buttons');
+assert.ok(!renderedHost.innerHTML.includes('tracking-bagrut-col-peek'), 'Grade Bagrut mode must NOT render duplicate major peek column');
+assert.ok(renderedHost.innerHTML.includes('tracking-block-start'), 'Unified Bagrut sheet must render block dividers');
+assert.ok(renderedHost.innerHTML.includes('tracking-pin-notes') && !renderedHost.innerHTML.includes('tracking-notes-wide'), 'Bagrut sheet must keep compact pinned notes');
 
 // 8. Empty bagrut state (e.g. 10th grade with no bagrut scores)
 const grade10 = [{ tz: '000000010', name: 'חניך י', gradeKey: 'י', classKey: 'י1', inRoster: true }];
@@ -385,10 +368,10 @@ const bagrutBeforeIgnore = TrackingView.buildBagrutModel(updatedList, 'יב', { 
 const histColBefore = bagrutBeforeIgnore.mainCols.find(c => c.code === '22261');
 assert.strictEqual(histColBefore.count, 5, 'History 22261 active count before ignore = 5');
 
-// Mark student 3's failing History 22261 (score 43), student 6's EMPTY History 22261 (no score!), and student 1's extra Literature 8281 as ignored
+// Mark student 3's failing History 22261 (score 43), student 6's EMPTY History 22261 (no score!), and student 2's extra unlisted 999999 as ignored
 Tracking.toggleIgnoredCode('000000003', '022261');
 Tracking.toggleIgnoredCode('000000006', '22261');
-Tracking.toggleIgnoredCode('000000001', '8281');
+Tracking.toggleIgnoredCode('000000002', '999999');
 assert.strictEqual(Tracking.isCodeIgnored('000000003', '22261'), true);
 assert.strictEqual(Tracking.isCodeIgnored('000000006', '22261'), true);
 const bagrutAfterIgnore = TrackingView.buildBagrutModel(updatedList, 'יב', { bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: ['22261'] });
@@ -685,9 +668,8 @@ const histMergedCol = altCoreModel.mainCols.find(c => c.code === '22261');
 assert.ok(histMergedCol.altCodes.includes('22264'), 'History 22261 column must track alt code 22264');
 const hebMergedCol = altCoreModel.mainCols.find(c => c.code === '11281');
 assert.ok(hebMergedCol.altCodes.includes('11284'), 'Hebrew 11281 column must track alt code 11284');
-// Majors still separate
-const altMajorModel = TrackingView.buildBagrutModel(altList, 'יב', { bagrutLens: 'majors', bagrutLevel: 'all', bagrutMajor: 'physics', bagrutExpanded: [] });
-assert.deepStrictEqual(Array.from(altMajorModel.mainCols.map(c => c.code)), ['36361', '36371'], 'Majors must NOT consolidate separate codes');
+// Majors still separate inside the unified sheet
+assert.ok(altColCodes.includes('36361') && altColCodes.includes('36371'), 'Majors must NOT consolidate separate codes in unified sheet');
 
 // Render check: alt indicator in cell + 54.5 renders green tracking-bagrut-pass!
 TrackingView.render(bagrutTierApp);
@@ -1240,9 +1222,14 @@ try {
   const math4Grp = TrackingView.model(emApp).prep;
   assert.deepStrictEqual(Array.from(math4Grp.mainCols.map(c => c.code)), ['35471', '35472'], 'Selecting Math 4u group must show only 4u questionnaires');
 
-  // Grade-mode Bagrut lens for Math: scored columns ordered 3 -> 4 -> 5 (35371, 35471, 35571)
-  const mathLensModel = TrackingView.buildBagrutModel(Store.sortedTrainees(), 'יב', { bagrutLens: 'math', bagrutLevel: 'all', bagrutMajor: 'all', bagrutExpanded: [] });
-  assert.deepStrictEqual(Array.from(mathLensModel.mainCols.map(c => c.code)), ['35371', '35471', '35571'], 'Grade Bagrut Math lens must sort scored columns in fixed 3 -> 4 -> 5 order');
+  // Unified Grade Bagrut sheet: Math (3 -> 4 -> 5) followed by English (3 -> 4 -> 5)
+  const unifiedEMModel = TrackingView.buildBagrutModel(Store.sortedTrainees(), 'יב', { bagrutExpanded: [] });
+  assert.deepStrictEqual(
+    Array.from(unifiedEMModel.mainCols.map(c => c.code)),
+    ['35371', '35471', '35571', '16381', '16471', '16582'],
+    'Unified Grade Bagrut sheet must order Math 3->4->5 followed by English 3->4->5'
+  );
+  assert.strictEqual(unifiedEMModel.mainCols.find(c => c.code === '16381').blockStart, true, 'First English column after Math must carry blockStart divider');
 } finally {
   Store.raw = origRawEM;
   Store.rebuild();
@@ -1452,7 +1439,7 @@ try {
   assert.ok(headingMatch28 && !headingMatch28[0].includes('data-tracking-reset'), '[data-tracking-reset] must NOT be inside .tracking-heading');
   assert.ok(toolbarMatch28 && toolbarMatch28[0].includes('data-tracking-reset'), '[data-tracking-reset] must live inside .tracking-table-toolbar');
   assert.ok(toolbarMatch28[0].includes('data-tracking-field="query"') && toolbarMatch28[0].includes('tracking-toolbar-search'), 'Grade mode .tracking-table-toolbar must contain compact search input');
-  assert.ok(gradeHtml28.includes('tracking-context-bar') && gradeHtml28.includes('tracking-context-tab'), 'Grade mode must use flat .tracking-context-bar tabs');
+  assert.ok(gradeHtml28.includes('tracking-grade-unified-bar') && gradeHtml28.includes('tracking-context-tab') && !gradeHtml28.includes('tracking-context-bar tracking-grade-context'), 'Grade mode must merge context + table toolbar into one compact bar directly above .tracking-scroll');
 
   rApp.state.tracking.viewMode = 'subjectPrep';
   TrackingView.render(rApp);
@@ -1466,7 +1453,7 @@ try {
 
   // 29. Visual distinction between modes + no duplicate arrow on majors <select>
   assert.ok(
-    gradeHtml28.includes('tracking-grade-context') &&
+    gradeHtml28.includes('tracking-grade-unified-bar') &&
     gradeHtml28.includes('tracking-toolbar-grade') &&
     gradeHtml28.includes('tracking-scroll-grade') &&
     gradeHtml28.includes('data-tracking-surface="grade"') &&
@@ -1652,27 +1639,75 @@ try {
     assert.strictEqual(TrackingView.syncWorkspaceMode(msApp, true), false, 'Without app shell, tracking-workspace must stay off for tests/tracking.html safety');
     assert.strictEqual(bodyClasses.has('tracking-workspace'), false);
 
-    // With real app shell (#sidebar present): entering workspace adds body.tracking-workspace WITHOUT calling requestFullscreen()!
+    // With real app shell (#sidebar present): entering workspace activates body.tracking-workspace, triggers entrance animation class, and auto-requests browser Fullscreen!
     fakeHasSidebar = true;
     assert.strictEqual(TrackingView.syncWorkspaceMode(msApp, true), true);
     assert.strictEqual(bodyClasses.has('tracking-workspace'), true, 'Entering tracking with app shell must activate body.tracking-workspace');
-    assert.strictEqual(reqFsCalls, 0, 'Entering tracking-workspace must NEVER auto-trigger requestFullscreen()');
+    assert.strictEqual(bodyClasses.has('tracking-workspace-entering'), true, 'Entering tracking must trigger entrance animation class');
+    assert.strictEqual(reqFsCalls, 1, 'Entering tracking-workspace must auto-request browser Fullscreen');
 
-    // Manual fullscreen toggle enters and exits browser Fullscreen API
+    // Manual fullscreen toggle exits and re-enters browser Fullscreen API
     assert.strictEqual(TrackingView.toggleFullscreen(), true);
-    assert.strictEqual(reqFsCalls, 1, 'toggleFullscreen must call documentElement.requestFullscreen()');
+    assert.strictEqual(exitFsCalls, 1, 'toggleFullscreen while in fullscreen must call document.exitFullscreen()');
     assert.strictEqual(TrackingView.toggleFullscreen(), true);
-    assert.strictEqual(exitFsCalls, 1, 'Second toggleFullscreen must call document.exitFullscreen()');
+    assert.strictEqual(reqFsCalls, 2, 'toggleFullscreen while out of fullscreen must call documentElement.requestFullscreen()');
+
+    // Silent handling if requestFullscreen rejects (e.g. without user gesture)
+    context.document.fullscreenElement = null;
+    bodyClasses.delete('tracking-workspace');
+    context.document.documentElement.requestFullscreen = () => { reqFsCalls++; return Promise.reject(new Error('No user gesture')); };
+    assert.strictEqual(TrackingView.syncWorkspaceMode(msApp, true), true, 'Rejected requestFullscreen must fail silently and keep tracking-workspace active');
+    assert.strictEqual(bodyClasses.has('tracking-workspace'), true);
+    context.document.documentElement.requestFullscreen = () => { reqFsCalls++; context.document.fullscreenElement = context.document.documentElement; return Promise.resolve(); };
 
     // Clicking back exits workspace, returns to remembered tab (_trackingReturnTab), removes tracking-workspace, and exits fullscreen if active
-    TrackingView.toggleFullscreen(); // enter fullscreen manually (reqFsCalls = 2)
+    TrackingView.toggleFullscreen(); // enter fullscreen manually
     let returnedTo = '';
     msApp._trackingReturnTab = 'bagrut';
     msApp.showTab = tab => { returnedTo = tab; };
     TrackingView.exitWorkspace(msApp);
     assert.strictEqual(returnedTo, 'bagrut', 'exitWorkspace must return to remembered _trackingReturnTab');
     assert.strictEqual(bodyClasses.has('tracking-workspace'), false, 'exitWorkspace must remove body.tracking-workspace');
-    assert.strictEqual(exitFsCalls, 2, 'exitWorkspace must gently exit browser fullscreen if user enabled it');
+    assert.strictEqual(bodyClasses.has('tracking-workspace-leaving'), false, 'exitWorkspace must clean up tracking-workspace-leaving');
+    assert.strictEqual(exitFsCalls, 2, 'exitWorkspace must gently exit browser fullscreen if active');
+
+    // Verify animated exit path when matchMedia allows motion (adds tracking-workspace-leaving and completes cleanly)
+    const origMatchMedia = context.matchMedia;
+    const origSetTimeout = context.setTimeout;
+    const queuedExitTimers = [];
+    context.matchMedia = () => ({ matches: false });
+    context.setTimeout = (fn, ms) => { queuedExitTimers.push({ fn, ms }); return queuedExitTimers.length; };
+    try {
+      TrackingView.syncWorkspaceMode(msApp, true);
+      returnedTo = '';
+      TrackingView.exitWorkspace(msApp);
+      assert.strictEqual(bodyClasses.has('tracking-workspace-leaving'), true, 'Animated exit must add body.tracking-workspace-leaving');
+      assert.strictEqual(returnedTo, '', 'Animated exit must wait ~150ms before completing navigation');
+      const exitJob = queuedExitTimers.find(t => t.ms === 150);
+      assert.ok(exitJob, 'Animated exit must schedule ~150ms timer');
+      exitJob.fn();
+      assert.strictEqual(returnedTo, 'bagrut', 'After exit timer finishes, must navigate to return tab');
+      assert.strictEqual(bodyClasses.has('tracking-workspace'), false);
+      assert.strictEqual(bodyClasses.has('tracking-workspace-leaving'), false);
+    } finally {
+      context.matchMedia = origMatchMedia;
+      context.setTimeout = origSetTimeout;
+    }
+
+    // 32. Single-circle cyclic traffic light (empty -> green -> orange -> red -> empty) and header without "רמזור" text
+    assert.deepStrictEqual(
+      [null, 'green', 'orange', 'red'].map(TrackingView.nextTrafficStatus),
+      ['green', 'orange', 'red', null],
+      'Traffic light cycle must follow exact order empty -> green -> orange -> red -> empty'
+    );
+    const lightThMatch = tbHtml.match(/<th class="tracking-pin tracking-pin-light"[^>]*>([\s\S]*?)<\/th>/);
+    assert.ok(lightThMatch && !lightThMatch[1].includes('רמזור <span') && lightThMatch[1].includes('aria-label="מיון לפי רמזור"'), 'Traffic header must omit visible "רמזור" text and keep accessible sort button');
+    const firstLightCellMatch = tbHtml.match(/<td class="tracking-pin tracking-pin-light[^"]*">([\s\S]*?)<\/td>/);
+    assert.ok(firstLightCellMatch, 'Traffic cell must render');
+    const lightBtnsInCell = firstLightCellMatch[1].match(/<button\b/g) || [];
+    assert.strictEqual(lightBtnsInCell.length, 1, 'Each traffic cell must contain exactly ONE cyclic circle button');
+    assert.ok(styleCss.includes('--tracking-light-width:44px'), 'style.css must narrow --tracking-light-width to 44px');
+    assert.ok(styleCss.includes('@keyframes tracking-ws-in') && styleCss.includes('body.tracking-workspace-leaving #trackingRoot'), 'style.css must define workspace enter and exit animations');
 
     // Weakness origin back button renders data-act="trackingBack" and routes via returnToWeakness
     let returnedWeakness = false;
