@@ -1447,7 +1447,7 @@ try {
   TrackingView.setColWidth(rApp, 'avg', 110, { immediate: true });
   TrackingView.render(rApp);
   const gradeHtml28 = renderedHost.innerHTML;
-  const headingMatch28 = gradeHtml28.match(/<header class="tracking-heading">[\s\S]*?<\/header>/);
+  const headingMatch28 = gradeHtml28.match(/<header class="tracking-heading[^"]*">[\s\S]*?<\/header>/);
   const toolbarMatch28 = gradeHtml28.match(/<div class="tracking-table-toolbar[^>]*>[\s\S]*?<div class="tracking-scroll/);
   assert.ok(headingMatch28 && !headingMatch28[0].includes('data-tracking-reset'), '[data-tracking-reset] must NOT be inside .tracking-heading');
   assert.ok(toolbarMatch28 && toolbarMatch28[0].includes('data-tracking-reset'), '[data-tracking-reset] must live inside .tracking-table-toolbar');
@@ -1457,7 +1457,7 @@ try {
   rApp.state.tracking.viewMode = 'subjectPrep';
   TrackingView.render(rApp);
   const prepHtml28 = renderedHost.innerHTML;
-  const prepHeading28 = prepHtml28.match(/<header class="tracking-heading">[\s\S]*?<\/header>/);
+  const prepHeading28 = prepHtml28.match(/<header class="tracking-heading[^"]*">[\s\S]*?<\/header>/);
   const prepToolbar28 = prepHtml28.match(/<div class="tracking-table-toolbar[^>]*>[\s\S]*?<div class="tracking-scroll/);
   assert.ok(prepHeading28 && !prepHeading28[0].includes('data-tracking-reset'), 'SubjectPrep .tracking-heading must stay clean with global actions only');
   assert.ok(prepToolbar28 && prepToolbar28[0].includes('data-tracking-field="query"') && prepToolbar28[0].includes('tracking-toolbar-search'), 'SubjectPrep .tracking-table-toolbar must contain compact search input');
@@ -1610,6 +1610,110 @@ try {
     styleCss.includes('#trackingPrint .miss-grade'),
     'style.css must style .miss-grade with dark #334155 background and #f8fafc text on screen and print'
   );
+
+  // 31. Full-window tracking-workspace shell (no forced Fullscreen), slim top bar with back + fullscreen buttons, dark colored gridlines, and right-aligned scores
+  const origDocBody = context.document.body;
+  const origDocEl = context.document.documentElement;
+  const origGetById = context.document.getElementById;
+  const origExitFs = context.document.exitFullscreen;
+  const origFsEnabled = context.document.fullscreenEnabled;
+  const origFsEl = context.document.fullscreenElement;
+  const bodyClasses = new Set();
+  const makeClassList = set => ({
+    add: (...cs) => cs.forEach(c => set.add(c)),
+    remove: (...cs) => cs.forEach(c => set.delete(c)),
+    toggle: (c, force) => { const on = force === undefined ? !set.has(c) : !!force; if (on) set.add(c); else set.delete(c); return on; },
+    contains: c => set.has(c)
+  });
+  let reqFsCalls = 0, exitFsCalls = 0, fakeHasSidebar = false;
+  context.document.body = { classList: makeClassList(bodyClasses) };
+  context.document.documentElement = {
+    requestFullscreen: () => { reqFsCalls++; context.document.fullscreenElement = context.document.documentElement; return Promise.resolve(); }
+  };
+  context.document.exitFullscreen = () => { exitFsCalls++; context.document.fullscreenElement = null; return Promise.resolve(); };
+  context.document.fullscreenEnabled = true;
+  context.document.fullscreenElement = null;
+  context.document.getElementById = id => {
+    if (id === 'sidebar') return fakeHasSidebar ? { id: 'sidebar' } : null;
+    if (id === 'headerCloudStatus') return { textContent: 'נשמר בענן' };
+    return origGetById ? origGetById(id) : null;
+  };
+  try {
+    // Slim topbar renders back button, fullscreen toggle, compact title, mode switch, cloud chip, alerts, and print
+    TrackingView.render(msApp);
+    const tbHtml = renderedHost.innerHTML;
+    assert.ok(tbHtml.includes('class="tracking-heading tracking-topbar"'), 'Must render unified slim .tracking-topbar');
+    assert.ok(tbHtml.includes('data-tracking-back') && tbHtml.includes('← חזרה לדשבורד'), 'Topbar must render back-to-dashboard button');
+    assert.ok(tbHtml.includes('data-tracking-fullscreen') && tbHtml.includes('title="מסך מלא"'), 'Topbar must render browser fullscreen toggle button');
+    assert.ok(tbHtml.includes('tracking-topbar-sync') && tbHtml.includes('נשמר בענן'), 'Topbar must surface compact cloud sync status when banner is hidden');
+    assert.ok(tbHtml.includes('data-act="trackingAlerts"') && tbHtml.includes('data-tracking-print'), 'Topbar must keep alerts and print actions');
+
+    // Without #sidebar/#appShell (like standalone tests/tracking.html), syncWorkspaceMode must NOT activate body.tracking-workspace
+    assert.strictEqual(TrackingView.syncWorkspaceMode(msApp, true), false, 'Without app shell, tracking-workspace must stay off for tests/tracking.html safety');
+    assert.strictEqual(bodyClasses.has('tracking-workspace'), false);
+
+    // With real app shell (#sidebar present): entering workspace adds body.tracking-workspace WITHOUT calling requestFullscreen()!
+    fakeHasSidebar = true;
+    assert.strictEqual(TrackingView.syncWorkspaceMode(msApp, true), true);
+    assert.strictEqual(bodyClasses.has('tracking-workspace'), true, 'Entering tracking with app shell must activate body.tracking-workspace');
+    assert.strictEqual(reqFsCalls, 0, 'Entering tracking-workspace must NEVER auto-trigger requestFullscreen()');
+
+    // Manual fullscreen toggle enters and exits browser Fullscreen API
+    assert.strictEqual(TrackingView.toggleFullscreen(), true);
+    assert.strictEqual(reqFsCalls, 1, 'toggleFullscreen must call documentElement.requestFullscreen()');
+    assert.strictEqual(TrackingView.toggleFullscreen(), true);
+    assert.strictEqual(exitFsCalls, 1, 'Second toggleFullscreen must call document.exitFullscreen()');
+
+    // Clicking back exits workspace, returns to remembered tab (_trackingReturnTab), removes tracking-workspace, and exits fullscreen if active
+    TrackingView.toggleFullscreen(); // enter fullscreen manually (reqFsCalls = 2)
+    let returnedTo = '';
+    msApp._trackingReturnTab = 'bagrut';
+    msApp.showTab = tab => { returnedTo = tab; };
+    TrackingView.exitWorkspace(msApp);
+    assert.strictEqual(returnedTo, 'bagrut', 'exitWorkspace must return to remembered _trackingReturnTab');
+    assert.strictEqual(bodyClasses.has('tracking-workspace'), false, 'exitWorkspace must remove body.tracking-workspace');
+    assert.strictEqual(exitFsCalls, 2, 'exitWorkspace must gently exit browser fullscreen if user enabled it');
+
+    // Weakness origin back button renders data-act="trackingBack" and routes via returnToWeakness
+    let returnedWeakness = false;
+    const origRetWeak = TrackingView.returnToWeakness;
+    TrackingView.returnToWeakness = () => { returnedWeakness = true; };
+    msApp.state.tracking.origin = 'weakness';
+    msApp.state.tracking.weaknessState = { filters: {}, sadin: {} };
+    TrackingView.render(msApp);
+    assert.ok(renderedHost.innerHTML.includes('data-tracking-back data-act="trackingBack"'), 'Weakness origin must expose data-act="trackingBack" on topbar back button');
+    TrackingView.exitWorkspace(msApp);
+    assert.strictEqual(returnedWeakness, true, 'exitWorkspace from weakness origin must route through returnToWeakness');
+    TrackingView.returnToWeakness = origRetWeak;
+    msApp.state.tracking.origin = null;
+    msApp.state.tracking.weaknessState = null;
+
+    // CSS assertions: workspace shell, dark gridlines on colored cells, and right-aligned tabular scores
+    assert.ok(
+      styleCss.includes('body.tracking-workspace #sidebar') &&
+      styleCss.includes('body.tracking-workspace #brandBanner') &&
+      styleCss.includes('body.tracking-workspace #toast-root { z-index:1000; }') &&
+      styleCss.includes('body.tracking-workspace #modal-root > div { z-index:1000 !important; }'),
+      'style.css must define body.tracking-workspace shell hiding sidebar/banner and elevating overlays'
+    );
+    assert.ok(
+      styleCss.includes('border-bottom-color:rgba(15, 23, 42, 0.42); border-left-color:rgba(15, 23, 42, 0.42);'),
+      'style.css must define crisp dark gridlines rgba(15, 23, 42, 0.42) on colored tracking cells'
+    );
+    assert.ok(
+      styleCss.includes('.tracking-table td.tracking-grade,') &&
+      styleCss.includes('text-align:right !important; padding-inline:10px; font-variant-numeric:tabular-nums; white-space:nowrap;') &&
+      styleCss.includes('display:inline-flex; align-items:center; justify-content:flex-start; gap:6px; width:100%;'),
+      'style.css must right-align tracking score numbers with tabular-nums and place badges cleanly to the left'
+    );
+  } finally {
+    context.document.body = origDocBody;
+    context.document.documentElement = origDocEl;
+    context.document.getElementById = origGetById;
+    context.document.exitFullscreen = origExitFs;
+    context.document.fullscreenEnabled = origFsEnabled;
+    context.document.fullscreenElement = origFsEl;
+  }
 } finally {
   context.SadinView = origSadin30;
   Store.raw = origRaw30;

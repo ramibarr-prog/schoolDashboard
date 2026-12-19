@@ -512,6 +512,9 @@ const App = {
     if (name === 'groupDesk' && this.state.tab && this.state.tab !== 'groupDesk') {
       this.state.lastNonDeskTab = this.state.tab;
     }
+    if (name === 'tracking' && this.state.tab && this.state.tab !== 'tracking' && this.state.tab !== 'profile') {
+      this._trackingReturnTab = this.state.tab;
+    }
     this.state.tab = name;
     const controls = $('localControls'), panel = $(`panel-${name}`);
     if (controls && panel) {
@@ -520,6 +523,14 @@ const App = {
       controls.classList.toggle('hidden', !['groups', 'bagrut', 'sadin', 'profile'].includes(name));
     }
     document.body.classList.toggle('sadin-active', name === 'sadin');
+    if (typeof TrackingView !== 'undefined' && typeof TrackingView.syncWorkspaceMode === 'function') {
+      TrackingView.syncWorkspaceMode(this, name === 'tracking');
+    } else if (document.getElementById('sidebar') || document.getElementById('appShell')) {
+      document.body.classList.toggle('tracking-workspace', name === 'tracking');
+    }
+    if (name !== 'tracking' && document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+      Promise.resolve(document.exitFullscreen()).catch(() => {});
+    }
     const toggle = (selector, on) => document.querySelectorAll(selector).forEach(el => el.classList.toggle('hidden', !on));
     toggle('[data-groups-only]', name === 'groups');
     toggle('[data-sadin-only]', name === 'sadin');

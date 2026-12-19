@@ -589,6 +589,8 @@
       if (el.dataset.trackingStatus) return `${surface}:status:${el.dataset.tz}:${el.dataset.trackingStatus}`;
       if (el.dataset.trackingFilter) return `filter:${el.dataset.trackingFilter}`;
       if (el.dataset.trackingTagFilter !== undefined) return `tagfilter:${el.dataset.trackingTagFilter}`;
+      if (el.dataset.trackingBack !== undefined) return 'back';
+      if (el.dataset.trackingFullscreen !== undefined) return 'fullscreen';
       if (el.dataset.trackingViewMode) return `vmode:${el.dataset.trackingViewMode}`;
       if (el.dataset.trackingPrepSubject) return `psubj:${el.dataset.trackingPrepSubject}`;
       if (el.dataset.trackingPrepLevel) return `plevel:${el.dataset.trackingPrepLevel}`;
@@ -625,7 +627,7 @@
     render();
     host.querySelectorAll('[data-tracking-input], [data-tracking-tag-input]').forEach(el => { if (drafts.has(controlKey(el))) el.value = drafts.get(controlKey(el)); });
     host.querySelectorAll('[data-tracking-details]').forEach(el => { el.open = opened.has(el.dataset.trackingDetails); });
-    const next = focus && [...host.querySelectorAll('[data-tracking-input], [data-tracking-tag-input], [data-tracking-field], [data-tracking-status], [data-tracking-filter], [data-tracking-tag-filter], [data-tracking-view-mode], [data-tracking-prep-subject], [data-tracking-prep-level], [data-tracking-prep-major], [data-tracking-prep-group], [data-tracking-prep-group-select], [data-tracking-prep-group-step], [data-tracking-prep-filter], [data-tracking-prep-current], [data-tracking-prep-current-expand], [data-tracking-current-expand], [data-tracking-toggle-sparse], [data-tracking-hide-col], [data-tracking-unhide-col], [data-tracking-unhide-all], [data-tracking-reset-widths], [data-tracking-sort], [data-tracking-mode], [data-tracking-bagrut-lens], [data-tracking-bagrut-level], [data-tracking-bagrut-major], [data-tracking-bagrut-expand], [data-tracking-ignore-code]')].find(el => controlKey(el) === focus.key);
+    const next = focus && [...host.querySelectorAll('[data-tracking-input], [data-tracking-tag-input], [data-tracking-field], [data-tracking-status], [data-tracking-filter], [data-tracking-tag-filter], [data-tracking-back], [data-tracking-fullscreen], [data-tracking-view-mode], [data-tracking-prep-subject], [data-tracking-prep-level], [data-tracking-prep-major], [data-tracking-prep-group], [data-tracking-prep-group-select], [data-tracking-prep-group-step], [data-tracking-prep-filter], [data-tracking-prep-current], [data-tracking-prep-current-expand], [data-tracking-current-expand], [data-tracking-toggle-sparse], [data-tracking-hide-col], [data-tracking-unhide-col], [data-tracking-unhide-all], [data-tracking-reset-widths], [data-tracking-sort], [data-tracking-mode], [data-tracking-bagrut-lens], [data-tracking-bagrut-level], [data-tracking-bagrut-major], [data-tracking-bagrut-expand], [data-tracking-ignore-code]')].find(el => controlKey(el) === focus.key);
     if (next) { next.focus({ preventScroll: true }); if (next.type === 'text' || next.type === 'search') next.setSelectionRange(focus.start, focus.end); }
     const nextScroll = host.querySelector('.tracking-scroll');
     if (nextScroll && scroll) { nextScroll.scrollLeft = scrollLeft; nextScroll.scrollTop = scrollTop; }
@@ -1676,6 +1678,35 @@
         <button type="button" class="tracking-viewmode-btn" data-tracking-view-mode="grade" aria-pressed="${viewMode === 'grade'}">מעקב שכבתי</button>
         <button type="button" class="tracking-viewmode-btn" data-tracking-view-mode="subjectPrep" aria-pressed="${viewMode === 'subjectPrep'}">מיפוי מקצוע לקראת בגרות</button>
       </div>`;
+      const canFs = typeof document === 'undefined' || document.fullscreenEnabled !== false;
+      const isFs = typeof document !== 'undefined' && !!document.fullscreenElement;
+      const fsLabel = isFs ? 'יציאה ממסך מלא' : 'מסך מלא';
+      const fsBtnHtml = canFs
+        ? `<button type="button" class="tracking-fs-btn" data-tracking-fullscreen data-fs="${isFs ? 'on' : 'off'}" aria-pressed="${isFs}" aria-label="${fsLabel}" title="${fsLabel}"><svg class="tracking-fs-ico-enter" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg><svg class="tracking-fs-ico-exit" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg></button>`
+        : '';
+      const backBtnHtml = st.origin === 'weakness'
+        ? '<button type="button" class="tracking-back-btn" data-tracking-back data-act="trackingBack" title="חזרה למוקדי חולשה">→ חזרה למוקדי חולשה</button>'
+        : '<button type="button" class="tracking-back-btn" data-tracking-back title="חזרה לדשבורד">← חזרה לדשבורד</button>';
+      const cloudStatusEl = typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('headerCloudStatus') : null;
+      const cloudStatusText = cloudStatusEl && cloudStatusEl.textContent ? cloudStatusEl.textContent.trim() : '';
+      const cloudChipHtml = cloudStatusText
+        ? `<span class="tracking-topbar-sync" title="${E(cloudStatusText)}">${E(cloudStatusText)}</span>`
+        : '';
+      const topBarHtml = `<header class="tracking-heading tracking-topbar">
+        <div class="tracking-topbar-start">
+          ${backBtnHtml}
+          ${fsBtnHtml}
+          <h2>מעקב ורמזור</h2>
+          <span class="tracking-topbar-sep" aria-hidden="true"></span>
+          ${viewModeSwitch}
+        </div>
+        <div class="tracking-topbar-end tracking-actions">
+          ${cloudChipHtml}
+          <button type="button" class="btn btn-ghost tracking-topbar-action" data-act="trackingAlerts">🔔 שליחת התראות</button>
+          <button type="button" class="btn btn-ghost tracking-topbar-action" data-tracking-print>הדפסת רשימת מעקב</button>
+        </div>
+      </header>`;
 
       if (viewMode === 'subjectPrep') {
         const prep = m.prep;
@@ -1843,11 +1874,7 @@
             </details>`
           : '';
 
-        replace(host, `${st.origin === 'weakness' ? '<div class="tracking-back-bar"><button type="button" class="nav-back" data-act="trackingBack">→ חזרה למוקדי חולשה</button></div>' : ''}
-          <header class="tracking-heading"><div><h2>מעקב ורמזור</h2></div>
-          ${viewModeSwitch}
-          <div class="tracking-actions"><button type="button" class="btn btn-ghost" data-act="trackingAlerts">🔔 שליחת התראות</button>
-          <button type="button" class="btn btn-ghost" data-tracking-print>הדפסת רשימת מעקב</button></div></header>
+        replace(host, `${topBarHtml}
           ${Tracking.error ? `<p role="alert">${E(Tracking.error)}</p>` : ''}
           <section class="tracking-prep-card" data-tracking-surface="prep" aria-label="עמדת עבודה למקצוע">
             <div class="tracking-prep-card-kicker">
@@ -2096,11 +2123,7 @@
         ? `<span class="tracking-filter-count">מוצגים ${m.students.length} מתוך ${m.baseTotal}</span>`
         : '';
 
-      replace(host, `${st.origin === 'weakness' ? '<div class="tracking-back-bar"><button type="button" class="nav-back" data-act="trackingBack">→ חזרה למוקדי חולשה</button></div>' : ''}
-        <header class="tracking-heading"><div><h2>מעקב ורמזור</h2></div>
-        ${viewModeSwitch}
-        <div class="tracking-actions"><button type="button" class="btn btn-ghost" data-act="trackingAlerts">🔔 שליחת התראות</button>
-        <button type="button" class="btn btn-ghost" data-tracking-print>הדפסת רשימת מעקב</button></div></header>
+      replace(host, `${topBarHtml}
         ${Tracking.error ? `<p role="alert">${E(Tracking.error)}</p>` : ''}
         <div class="tracking-context-bar tracking-grade-context" data-tracking-surface="grade">
           <div class="tracking-context-selects tracking-controls">
@@ -2138,13 +2161,65 @@
       const unscrolledOffset = Math.max(0, (scroll.getBoundingClientRect().top - baseTop) + scrollTop);
       const containerH = mainScrollable ? main.clientHeight : vpHeight;
       const hasBelow = !!document.querySelector('#trackingRoot .tracking-prep-unassigned, #trackingRoot .tracking-unmatched');
-      const reserveBottom = hasBelow ? 56 : 16;
-      const maxCap = Math.floor(vpHeight * 0.78);
+      const inWorkspace = !!(document.body && document.body.classList.contains('tracking-workspace'));
+      const reserveBottom = hasBelow ? (inWorkspace ? 52 : 56) : 16;
+      const maxCap = Math.floor(vpHeight * (inWorkspace ? 0.86 : 0.78));
       const available = Math.max(260, Math.min(maxCap, Math.floor(containerH - unscrolledOffset - reserveBottom)));
       const height = `${available}px`;
       if (scroll.style.getPropertyValue('--tracking-available-height') !== height) {
         scroll.style.setProperty('--tracking-available-height', height);
       }
+    },
+    syncWorkspaceMode(app, active) {
+      if (typeof document === 'undefined' || !document.body) return false;
+      const hasShell = !!(typeof document.getElementById === 'function' && (document.getElementById('sidebar') || document.getElementById('appShell')));
+      if (!hasShell) {
+        if (!active) document.body.classList.remove('tracking-workspace');
+        return false;
+      }
+      document.body.classList.toggle('tracking-workspace', !!active);
+      return !!active;
+    },
+    exitWorkspace(app) {
+      if (typeof document !== 'undefined' && document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+        Promise.resolve(document.exitFullscreen()).catch(() => {});
+      }
+      if (typeof document !== 'undefined' && document.body) {
+        document.body.classList.remove('tracking-workspace');
+      }
+      if (app.state.tracking.origin === 'weakness' && app.state.tracking.weaknessState) {
+        this.returnToWeakness(app);
+        return;
+      }
+      const target = (app._trackingReturnTab && app._trackingReturnTab !== 'tracking' && app._trackingReturnTab !== 'profile')
+        ? app._trackingReturnTab : 'overview';
+      if (typeof app.showTab === 'function') app.showTab(target);
+    },
+    toggleFullscreen() {
+      if (typeof document === 'undefined' || document.fullscreenEnabled === false) return false;
+      try {
+        if (document.fullscreenElement) {
+          if (typeof document.exitFullscreen === 'function') {
+            Promise.resolve(document.exitFullscreen()).catch(() => {});
+            return true;
+          }
+        } else if (document.documentElement && typeof document.documentElement.requestFullscreen === 'function') {
+          Promise.resolve(document.documentElement.requestFullscreen()).catch(() => {});
+          return true;
+        }
+      } catch (e) { /* noop */ }
+      return false;
+    },
+    syncFullscreenButton() {
+      if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+      const isFs = !!document.fullscreenElement;
+      const lbl = isFs ? 'יציאה ממסך מלא' : 'מסך מלא';
+      document.querySelectorAll('#trackingRoot [data-tracking-fullscreen]').forEach(btn => {
+        btn.dataset.fs = isFs ? 'on' : 'off';
+        btn.setAttribute('aria-pressed', String(isFs));
+        btn.setAttribute('aria-label', lbl);
+        btn.setAttribute('title', lbl);
+      });
     },
     toggleStatusFilter(app, key) {
       const st = app.state.tracking;
@@ -2483,10 +2558,18 @@
         });
         if (e.target.closest('.tracking-sheet-toggle')) { e.stopPropagation(); this.setSheet(app, !app.state.tracking.sheet); return; }
         if (e.target.closest('[data-tracking-drag], [data-tracking-pin-resize], [data-tracking-pin-name-resize], [data-tracking-col-resize]')) { e.stopPropagation(); return; }
-        const el = e.target.closest('[data-tracking-view-mode], [data-tracking-prep-subject], [data-tracking-prep-level], [data-tracking-prep-group], [data-tracking-prep-group-step], [data-tracking-prep-filter], [data-tracking-prep-copy], [data-tracking-prep-current-expand], [data-tracking-current-expand], [data-tracking-toggle-sparse], [data-tracking-hide-col], [data-tracking-unhide-col], [data-tracking-unhide-all], [data-tracking-reset-widths], [data-tracking-status], [data-tracking-delete], [data-tracking-filter], [data-tracking-tag-filter], [data-tracking-tag-add], [data-tracking-tag-remove], [data-tracking-tag-submit], [data-tracking-ignore-code], [data-tracking-print], [data-tracking-sort], [data-tracking-reset], [data-tracking-mode], [data-tracking-bagrut-lens], [data-tracking-bagrut-level], [data-tracking-bagrut-expand]');
+        const el = e.target.closest('[data-tracking-back], [data-tracking-fullscreen], [data-tracking-view-mode], [data-tracking-prep-subject], [data-tracking-prep-level], [data-tracking-prep-group], [data-tracking-prep-group-step], [data-tracking-prep-filter], [data-tracking-prep-copy], [data-tracking-prep-current-expand], [data-tracking-current-expand], [data-tracking-toggle-sparse], [data-tracking-hide-col], [data-tracking-unhide-col], [data-tracking-unhide-all], [data-tracking-reset-widths], [data-tracking-status], [data-tracking-delete], [data-tracking-filter], [data-tracking-tag-filter], [data-tracking-tag-add], [data-tracking-tag-remove], [data-tracking-tag-submit], [data-tracking-ignore-code], [data-tracking-print], [data-tracking-sort], [data-tracking-reset], [data-tracking-mode], [data-tracking-bagrut-lens], [data-tracking-bagrut-level], [data-tracking-bagrut-expand]');
         if (!el) return;
         try {
-          if (el.dataset.trackingViewMode) {
+          if (el.hasAttribute('data-tracking-back')) {
+            e.stopPropagation();
+            this.exitWorkspace(app);
+          }
+          else if (el.hasAttribute('data-tracking-fullscreen')) {
+            this.toggleFullscreen();
+            this.syncFullscreenButton();
+          }
+          else if (el.dataset.trackingViewMode) {
             const nextView = el.dataset.trackingViewMode === 'subjectPrep' ? 'subjectPrep' : 'grade';
             const st = app.state.tracking;
             if (viewModeOf(st) !== nextView) {
@@ -2881,6 +2964,13 @@
       window.addEventListener('resize', resize);
       window.visualViewport?.addEventListener('resize', resize);
       window.visualViewport?.addEventListener('scroll', () => this.positionPopovers());
+      if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        document.addEventListener('fullscreenchange', () => {
+          this.syncFullscreenButton();
+          this.fitViewport();
+          this.positionPopovers();
+        });
+      }
       const main = document.getElementById('mainContent');
       if (main && window.ResizeObserver) new ResizeObserver(() => this.fitViewport()).observe(main);
     }
