@@ -4,6 +4,23 @@
   const labels = { all: 'הכל', red: 'אדום', orange: 'כתום', green: 'ירוק', none: 'ללא סימון' };
   const date = value => new Date(value).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' });
   const natural = (a, b) => String(a).localeCompare(String(b), 'he', { numeric: true });
+  const subjectOrder = (a, b) => {
+    const core = typeof GroupAnalyzer !== 'undefined' && typeof GroupAnalyzer.coreSubjects === 'function'
+      ? GroupAnalyzer.coreSubjects() : [];
+    const generalCore = core.filter(s => s.id !== 'english' && s.id !== 'math');
+    const english = core.find(s => s.id === 'english');
+    const math = core.find(s => s.id === 'math');
+    const ordered = [...generalCore, ...(english ? [english] : []), ...(math ? [math] : [])];
+    const rank = name => {
+      let i = ordered.findIndex(s => s.name === name);
+      if (i < 0 && typeof GroupAnalyzer !== 'undefined' && typeof GroupAnalyzer.coreOf === 'function') {
+        const hit = GroupAnalyzer.coreOf(name);
+        if (hit) i = ordered.findIndex(s => s.id === hit.id);
+      }
+      return i >= 0 ? i : ordered.length;
+    };
+    return rank(a) - rank(b) || natural(a, b);
+  };
   const classOrder = (a, b) => natural(a.classKey, b.classKey) || natural(a.name, b.name);
   const roster = () => [...Store.trainees.values()].filter(t => t.inRoster === true);
   const QUICK_TAGS = ['חנ"מ', '12 שנות לימוד'];
@@ -451,7 +468,7 @@
         return sign * (av - bv) || classOrder(a, b);
       });
       const subjects = [...new Set(grades.flatMap(row => [...row.subjects]
-        .filter(([, s]) => s.avg != null || s.events.length || s.missed.size).map(([name]) => name)))].sort(natural);
+        .filter(([, s]) => s.avg != null || s.events.length || s.missed.size).map(([name]) => name)))].sort(subjectOrder);
       const available = new Map([['avg', { key: 'avg', label: 'ממוצע כללי' }],
         ...subjects.map(name => [`subj:${name}`, { key: `subj:${name}`, label: name, subject: name }])]);
       const keys = [...new Set([...(st.columnOrder || []), ...available.keys()])].filter(key => available.has(key));
@@ -715,7 +732,7 @@
       const visible = new Set(keys);
       let index = 0;
       const next = [...new Set([...(app.state.tracking.columnOrder || []), ...keys])].map(key => visible.has(key) ? keys[index++] : key);
-      const canonical = [...next].sort((a, b) => a === 'avg' ? -1 : b === 'avg' ? 1 : natural(a.slice(5), b.slice(5)));
+      const canonical = [...next].sort((a, b) => a === 'avg' ? -1 : b === 'avg' ? 1 : subjectOrder(a.slice(5), b.slice(5)));
       if (!this.saveColumnOrder(app, next.every((key, i) => key === canonical[i]) ? [] : next)) return;
       this.render(app);
       const handle = [...document.querySelectorAll('[data-tracking-drag]')].find(el => el.dataset.trackingDrag === from);

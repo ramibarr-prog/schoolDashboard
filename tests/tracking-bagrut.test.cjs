@@ -568,4 +568,40 @@ assert.ok(styleCss.includes('.tracking-print-grade-low'), 'css/style.css must de
 assert.ok(styleCss.includes('.tracking-print-grade-mid'), 'css/style.css must define .tracking-print-grade-mid');
 assert.ok(styleCss.includes('.tracking-print-grade-high'), 'css/style.css must define .tracking-print-grade-high');
 
+// 16. Default column order in current-grades mode: avg, then core subjects, then English, then Math, then others alphabetically
+storageMap.delete('sd.tracking.columns.v1');
+const origSadin2 = context.SadinView;
+context.SadinView = {
+  trackingRows: list => list.map((t, idx) => idx === 0 ? {
+    t, overall: 80, failing: 0,
+    subjects: new Map([
+      ['מוזיקה תולדות', mkCurrSubj('מוזיקה תולדות', 85)],
+      ['מתמטיקה', mkCurrSubj('מתמטיקה', 78)],
+      ['כלכלה חברתית', mkCurrSubj('כלכלה חברתית', 88)],
+      ['עברית', mkCurrSubj('עברית', 82)],
+      ['אנגלית', mkCurrSubj('אנגלית', 90)],
+      ['היסטוריה', mkCurrSubj('היסטוריה', 70)]
+    ])
+  } : { t, overall: null, failing: 0, subjects: new Map() }),
+  overallCell: () => ({ html: '—', title: '' }),
+  subjectCell: () => '—'
+};
+try {
+  const orderApp = {
+    state: {
+      filters: { grade: 'יב', cls: 'all', track: 'all', q: '' },
+      tracking: { status: 'all', tag: '', query: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: [], columnOrder: [], focusSubject: '' }
+    },
+    toast: () => {}
+  };
+  const orderModel = TrackingView.model(orderApp);
+  assert.deepStrictEqual(
+    Array.from(orderModel.columns.map(c => c.key)),
+    ['avg', 'subj:היסטוריה', 'subj:עברית', 'subj:אנגלית', 'subj:מתמטיקה', 'subj:כלכלה חברתית', 'subj:מוזיקה תולדות'],
+    'Default column order must be avg, general core subjects, English, Math, then remaining subjects alphabetically'
+  );
+} finally {
+  context.SadinView = origSadin2;
+}
+
 console.log('tracking-bagrut.test.cjs: all assertions passed');
