@@ -1975,9 +1975,7 @@
           };
           const selectTitle = prep.selectedGroup ? prep.selectedGroup.pillTitle : `כל הקבוצות (${totalVisibleAssigned} חניכים)`;
           groupPickerHtml = `<div class="tracking-prep-group-picker">
-            <label class="tracking-prep-group-select-wrap"><span class="sr-only">בחירת קבוצת לימוד</span>
-              <select class="tracking-prep-group-select" data-tracking-prep-group-select aria-label="בחירת קבוצת לימוד" title="${E(selectTitle)}">${optionsHtml}</select>
-            </label>
+            <select class="tracking-prep-group-select" data-tracking-prep-group-select aria-label="קבוצת לימוד" title="${E(selectTitle)}">${optionsHtml}</select>
             <div class="tracking-prep-group-stepper" role="group" aria-label="מעבר מהיר בין קבוצות">
               <button type="button" class="tracking-prep-step-btn" data-tracking-prep-group-step="-1" aria-label="קבוצה קודמת" title="${E(`קבוצה קודמת: ${targetLabel(prevId)}`)}">›</button>
               <button type="button" class="tracking-prep-step-btn" data-tracking-prep-group-step="1" aria-label="קבוצה הבאה" title="${E(`קבוצה הבאה: ${targetLabel(nextId)}`)}">‹</button>
@@ -2078,32 +2076,31 @@
             </details>`
           : '';
 
+        const hasActivePrepFilters = prep.activePrepFilters.length > 0;
         replace(host, `${topBarHtml}
           ${Tracking.error ? `<p role="alert">${E(Tracking.error)}</p>` : ''}
-          <section class="tracking-prep-card" data-tracking-surface="prep" aria-label="עמדת עבודה למקצוע">
-            <div class="tracking-prep-card-kicker">
-              <span class="tracking-prep-card-badge">עמדת עבודה למקצוע</span>
-              <span class="tracking-prep-card-meta">${E(prep.subject?.name || '')} · שכבת ${E(Util.gl(m.grade))}${prep.selectedGroup ? ` · ${E(prep.selectedGroup.pillLabel)}` : ''}</span>
-            </div>
+          <section class="tracking-prep-card" data-tracking-surface="prep" aria-label="מיפוי מקצוע לבגרות">
             <div class="tracking-context-bar tracking-prep-context">
-              <div class="tracking-context-selects">
-                <label><span class="tracking-filter-label">שכבה</span><select data-tracking-field="grade" aria-label="שכבה" title="שכבה">${Util.GRADE_KEYS.map(g => option(g, Util.gl(g), m.grade)).join('')}</select></label>
+              <div class="tracking-prep-row-start">
+                <div class="tracking-context-selects">
+                  <label><span class="tracking-filter-label">שכבה</span><select data-tracking-field="grade" aria-label="שכבה" title="שכבה">${Util.GRADE_KEYS.map(g => option(g, Util.gl(g), m.grade)).join('')}</select></label>
+                </div>
+                <div class="tracking-context-tabs tracking-prep-subjects" role="group" aria-label="בחירת מקצוע">${coreTabs}${majorSelect}</div>
               </div>
-              <div class="tracking-context-tabs tracking-prep-subjects" role="group" aria-label="בחירת מקצוע">${coreTabs}${majorSelect}</div>
+              <div class="tracking-toolbar-tools tracking-prep-tools">
+                <label class="tracking-prep-current-toggle"><input type="checkbox" data-tracking-prep-current${prep.showCurrent ? ' checked' : ''}> שלב שוטף</label>
+                <button type="button" class="btn btn-ghost tracking-prep-copy" data-tracking-prep-copy>📋 העתק רשימת חיזוק</button>
+                ${anyGradeColWidths ? '<button type="button" class="tracking-reset tracking-reset-widths" data-tracking-reset-widths>איפוס רוחב עמודות</button>' : ''}
+              </div>
             </div>
-            <div class="tracking-prep-focus-bar" role="region" aria-label="מיקוד רמה וקבוצת לימוד">
-              ${levelSegHtml}
-              ${groupPickerHtml}
+            <div class="tracking-prep-focus-bar" role="region" aria-label="מיקוד רמה, קבוצת לימוד וסינון">
+              <div class="tracking-prep-focus-start">
+                ${levelSegHtml}
+                ${groupPickerHtml}
+              </div>
+              <div class="tracking-toolbar-filters tracking-prep-filters${hasActivePrepFilters ? ' has-active-filters' : ''}" role="group" aria-label="סינון מהיר">${filterPills}${prepFilterCountHtml}</div>
             </div>
           </section>
-          <div class="tracking-table-toolbar tracking-toolbar-prep tracking-prep-toolbar" data-tracking-surface="prep" role="region" aria-label="סינון ופעולות טבלה">
-            <div class="tracking-toolbar-filters tracking-prep-filters" role="group" aria-label="סינון מהיר">${filterPills}${prepFilterCountHtml}</div>
-            <div class="tracking-toolbar-tools tracking-prep-tools">
-              <label class="tracking-prep-current-toggle"><input type="checkbox" data-tracking-prep-current${prep.showCurrent ? ' checked' : ''}> שלב שוטף</label>
-              ${anyGradeColWidths ? '<button type="button" class="tracking-reset tracking-reset-widths" data-tracking-reset-widths>איפוס רוחב עמודות</button>' : ''}
-              <button type="button" class="btn btn-ghost tracking-prep-copy" data-tracking-prep-copy>📋 העתק רשימת חיזוק</button>
-            </div>
-          </div>
           <div class="tracking-scroll tracking-scroll-prep tracking-sheet-open tracking-bagrut-open tracking-prep-open" data-tracking-surface="prep" tabindex="0" role="region" aria-label="טבלת מיפוי מקצוע לבגרות"><table id="trackingSheetTable" class="tracking-table${prepHasCustomWidths ? ' tracking-has-col-widths' : ''}" style="--tracking-grade-count:${totalExtraCols};--tracking-cols-width:${prepBuiltCols.total}px">
             <colgroup><col class="tracking-col-light"><col class="tracking-col-name"><col class="tracking-col-notes">${prepColsHtml}</colgroup>
             <thead><tr>
@@ -2295,14 +2292,15 @@
           `<button type="button" class="tracking-tag-filter" data-tracking-tag-filter="${E(item.tag)}" aria-pressed="${m.activeTag === item.tag}">${E(item.tag)} <span>${item.count}</span></button>`).join('')}</div>`
         : '';
 
-      const hasActiveFilter = m.activeStatuses.length > 0 || Boolean(m.activeTag);
+      const hasActiveStatusFilter = m.activeStatuses.length > 0;
+      const hasActiveFilter = hasActiveStatusFilter || Boolean(m.activeTag);
       const filterCountHtml = hasActiveFilter
         ? `<span class="tracking-filter-count">מוצגים ${m.students.length} מתוך ${m.baseTotal}</span>`
         : '';
 
       replace(host, `${topBarHtml}
         ${Tracking.error ? `<p role="alert">${E(Tracking.error)}</p>` : ''}
-        <div class="tracking-table-toolbar tracking-toolbar-grade tracking-grade-unified-bar tracking-filters" data-tracking-surface="grade" role="region" aria-label="הקשר, סינון ופעולות טבלה">
+        <div class="tracking-table-toolbar tracking-toolbar-grade tracking-grade-unified-bar tracking-filters${hasActiveStatusFilter ? ' has-active-filters' : ''}" data-tracking-surface="grade" role="region" aria-label="הקשר, סינון ופעולות טבלה">
           <div class="tracking-toolbar-start">
             <div class="tracking-context-selects tracking-controls">
               <label><span class="tracking-filter-label">שכבה</span><select data-tracking-field="grade" aria-label="שכבה" title="שכבה">${Util.GRADE_KEYS.map(g => option(g, Util.gl(g), m.grade)).join('')}</select></label>
@@ -2310,7 +2308,7 @@
             </div>
             <div class="tracking-context-tabs tracking-mode-switch" role="group" aria-label="מצב הצגת ציונים">${modeButtons}</div>
             <span class="tracking-bar-sep" aria-hidden="true"></span>
-            <div class="tracking-toolbar-filters" role="group" aria-label="סינון רמזור ותגיות">${STATUS_KEYS.map(key =>
+            <div class="tracking-toolbar-filters${hasActiveStatusFilter ? ' has-active-filters' : ''}" role="group" aria-label="סינון רמזור ותגיות">${STATUS_KEYS.map(key =>
               `<button type="button" data-tracking-filter="${key}" aria-pressed="${m.activeStatuses.includes(key)}" class="tracking-filter tracking-${key}">${labels[key]} <span>${m.counts[key]}</span></button>`).join('')}${tagChipsHtml}${filterCountHtml}</div>
           </div>
           <div class="tracking-toolbar-tools">${hiddenControls}${sparseControls}${resetControls}</div>

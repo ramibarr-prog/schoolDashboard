@@ -1461,13 +1461,13 @@ try {
   TrackingView.render(rApp);
   const prepHtml28 = renderedHost.innerHTML;
   const prepHeading28 = prepHtml28.match(/<header class="tracking-heading[^"]*">[\s\S]*?<\/header>/);
-  const prepToolbar28 = prepHtml28.match(/<div class="tracking-table-toolbar[^>]*>[\s\S]*?<div class="tracking-scroll/);
+  const prepCard28 = prepHtml28.match(/<section class="tracking-prep-card"[^>]*>[\s\S]*?<\/section>/);
   assert.ok(prepHeading28 && !prepHeading28[0].includes('data-tracking-reset'), 'SubjectPrep .tracking-heading must stay clean with global actions only');
-  assert.ok(prepToolbar28 && !prepToolbar28[0].includes('data-tracking-field="query"') && !prepToolbar28[0].includes('data-tracking-search'), 'SubjectPrep .tracking-table-toolbar must NOT contain trainee search input');
-  assert.ok(prepToolbar28[0].includes('data-tracking-reset-widths'), 'SubjectPrep .tracking-table-toolbar must contain reset-widths button when custom widths exist');
+  assert.ok(prepCard28 && !prepCard28[0].includes('data-tracking-field="query"') && !prepCard28[0].includes('data-tracking-search'), 'SubjectPrep .tracking-prep-card must NOT contain trainee search input');
+  assert.ok(prepCard28[0].includes('data-tracking-reset-widths'), 'SubjectPrep .tracking-prep-card row 1 must contain reset-widths button when custom widths exist');
   assert.ok(prepHtml28.includes('tracking-context-bar') && prepHtml28.includes('tracking-context-tab'), 'SubjectPrep must use flat .tracking-context-bar tabs');
 
-  // 29. Visual distinction between modes + no duplicate arrow on majors <select>
+  // 29. Visual distinction between modes + compact 2-row prep card + no duplicate arrow on majors <select>
   assert.ok(
     gradeHtml28.includes('tracking-grade-unified-bar') &&
     gradeHtml28.includes('tracking-toolbar-grade') &&
@@ -1478,12 +1478,14 @@ try {
   );
   assert.ok(
     prepHtml28.includes('tracking-prep-card') &&
-    prepHtml28.includes('tracking-prep-card-kicker') &&
-    prepHtml28.includes('tracking-toolbar-prep') &&
+    !prepHtml28.includes('tracking-prep-card-kicker') &&
+    !prepHtml28.includes('עמדת עבודה למקצוע') &&
+    !prepHtml28.includes('בחירת קבוצת לימוד') &&
+    !prepHtml28.includes('tracking-toolbar-prep') &&
     prepHtml28.includes('tracking-scroll-prep') &&
     prepHtml28.includes('data-tracking-surface="prep"') &&
     !prepHtml28.includes('tracking-toolbar-grade'),
-    'SubjectPrep mode must render distinct forest-tinted subject workbench card and toolbar classes'
+    'SubjectPrep mode must render compact 2-row forest-tinted prep card directly above .tracking-scroll without kicker or separate third toolbar row'
   );
   // Ensure majors <select> does NOT contain duplicate ▾ glyph
   const majorSelectMatch = prepHtml28.match(/<select[^>]*data-tracking-prep-major[^>]*>[\s\S]*?<\/select>/);
@@ -1492,7 +1494,6 @@ try {
     styleCss.includes('.tracking-prep-card {') &&
     styleCss.includes('border-right:4px solid var(--forest)') &&
     styleCss.includes('.tracking-table-toolbar.tracking-toolbar-grade') &&
-    styleCss.includes('.tracking-table-toolbar.tracking-toolbar-prep') &&
     !styleCss.includes('.tracking-viewmode-switch {'),
     'style.css must define distinct visual styles for grade vs prep modes without removed dual-mode switch'
   );
@@ -2109,6 +2110,62 @@ try {
     delete context.document.fullscreenElement;
     context.document.fullscreenElement = origFsEl34;
   }
+}
+
+// 35. Prominent active-filter visual state (.has-active-filters + CSS ring/checkmark/dimming/dark neutral) & compact 2-row prep card layout
+{
+  const fApp = {
+    state: {
+      tab: 'tracking',
+      filters: { grade: 'יב', cls: 'all', track: 'all', q: '' },
+      tracking: {
+        viewMode: 'grade', mode: 'current', prepSubject: 'core:math', prepLevel: 'all', prepGroupId: 'all',
+        prepShowCurrent: true, prepCurrentExpanded: false, prepFilter: 'all', prepFilters: [],
+        currentExpanded: [], showSparseCurrent: false, hiddenCols: [], colWidths: {},
+        status: 'all', statusFilters: [], tag: '', query: '', sort: 'class', sortDir: 'asc',
+        sheet: true, sheetMode: 'current', bagrutExpanded: [], columnOrder: [], focusSubject: ''
+      }
+    },
+    toast: () => {}
+  };
+  // Grade mode: no active filter -> NO .has-active-filters
+  TrackingView.render(fApp);
+  assert.ok(!renderedHost.innerHTML.includes('has-active-filters'), 'Grade filter container must NOT have .has-active-filters when no filter is selected');
+  // Activate red status filter -> .has-active-filters appears
+  TrackingView.toggleStatusFilter(fApp, 'red');
+  TrackingView.render(fApp);
+  assert.ok(renderedHost.innerHTML.includes('tracking-filters has-active-filters') && renderedHost.innerHTML.includes('tracking-toolbar-filters has-active-filters'), 'Grade filter container must add .has-active-filters when a status filter is active');
+  TrackingView.toggleStatusFilter(fApp, 'red');
+
+  // Prep mode: no active filter -> NO .has-active-filters; compact 2-row structure inside .tracking-prep-card
+  fApp.state.tab = 'bagrutPrep';
+  fApp.state.tracking.viewMode = 'subjectPrep';
+  fApp.state.tracking.mode = 'prep';
+  TrackingView.render(fApp);
+  const pHtml0 = renderedHost.innerHTML;
+  assert.ok(!pHtml0.includes('has-active-filters'), 'Prep filter container must NOT have .has-active-filters when no prep filter is selected');
+  assert.ok(!pHtml0.includes('עמדת עבודה למקצוע'), 'Prep card must omit removed kicker "עמדת עבודה למקצוע"');
+  assert.ok(!pHtml0.includes('בחירת קבוצת לימוד'), 'Prep card must omit removed static label "בחירת קבוצת לימוד"');
+  assert.ok(!pHtml0.includes('tracking-toolbar-prep'), 'Prep mode must NOT render a separate third toolbar row');
+  const row1Match = pHtml0.match(/<div class="tracking-context-bar tracking-prep-context">([\s\S]*?)<div class="tracking-prep-focus-bar"/);
+  const row2Match = pHtml0.match(/<div class="tracking-prep-focus-bar"[^>]*>([\s\S]*?)<\/section>/);
+  assert.ok(row1Match && row1Match[1].includes('data-tracking-prep-current') && row1Match[1].includes('data-tracking-prep-copy'), 'Row 1 of prep card must hold subject tabs alongside שלב שוטף and העתק רשימת חיזוק');
+  assert.ok(row2Match && row2Match[1].includes('data-tracking-prep-group-select') && row2Match[1].includes('tracking-prep-filters') && row2Match[1].includes('data-tracking-prep-filter="low"'), 'Row 2 of prep card must hold levels/group picker alongside the 5 filter buttons');
+
+  // Activate a prep filter -> .tracking-prep-filters gets .has-active-filters
+  TrackingView.togglePrepFilter(fApp, 'low');
+  TrackingView.render(fApp);
+  assert.ok(renderedHost.innerHTML.includes('tracking-prep-filters has-active-filters'), 'Prep filter container must add .has-active-filters when a prep filter is active');
+
+  // CSS rules verification for prominent active filter highlight
+  assert.ok(
+    styleCss.includes("content:'✓ '; font-weight:800;") &&
+    styleCss.includes('box-shadow:0 0 0 2px #ffffff, 0 0 0 4px #0f172a;') &&
+    styleCss.includes('opacity:0.4; filter:saturate(0.35);') &&
+    styleCss.includes('opacity:0.85; filter:saturate(0.8);') &&
+    styleCss.includes('background:#1e293b; color:#ffffff; border-color:#0f172a;'),
+    'style.css must define ✓ prefix, double #0f172a ring, 0.4 dimming with 0.85 hover, and #1e293b dark active state for neutral filters'
+  );
 }
 
 console.log('tracking-bagrut.test.cjs: all assertions passed');
