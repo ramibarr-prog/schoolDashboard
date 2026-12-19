@@ -1657,7 +1657,7 @@
         const majorSelected = prep.subject?.kind === 'major' ? prep.subject.key : '';
         const majorSelect = prep.activeMajors.length
           ? `<select class="tracking-prep-major-select${majorSelected ? ' is-active' : ''}" data-tracking-prep-major aria-label="בחירת מגמה">
-              <option value=""${!majorSelected ? ' selected' : ''}>מגמות ▾</option>
+              <option value=""${!majorSelected ? ' selected' : ''}>מגמות</option>
               ${prep.activeMajors.map(mj => `<option value="${E(mj.key)}"${mj.key === majorSelected ? ' selected' : ''}>${E(mj.name)}</option>`).join('')}
             </select>`
           : '';
@@ -1819,17 +1819,23 @@
           <div class="tracking-actions"><button type="button" class="btn btn-ghost" data-act="trackingAlerts">🔔 שליחת התראות</button>
           <button type="button" class="btn btn-ghost" data-tracking-print>הדפסת רשימת מעקב</button></div></header>
           ${Tracking.error ? `<p role="alert">${E(Tracking.error)}</p>` : ''}
-          <div class="tracking-context-bar tracking-prep-context">
-            <div class="tracking-context-selects">
-              <label><span class="tracking-filter-label">שכבה</span><select data-tracking-field="grade" aria-label="שכבה" title="שכבה">${Util.GRADE_KEYS.map(g => option(g, Util.gl(g), m.grade)).join('')}</select></label>
+          <section class="tracking-prep-card" data-tracking-surface="prep" aria-label="עמדת עבודה למקצוע">
+            <div class="tracking-prep-card-kicker">
+              <span class="tracking-prep-card-badge">עמדת עבודה למקצוע</span>
+              <span class="tracking-prep-card-meta">${E(prep.subject?.name || '')} · שכבת ${E(Util.gl(m.grade))}${prep.selectedGroup ? ` · ${E(prep.selectedGroup.pillLabel)}` : ''}</span>
             </div>
-            <div class="tracking-context-tabs tracking-prep-subjects" role="group" aria-label="בחירת מקצוע">${coreTabs}${majorSelect}</div>
-          </div>
-          <div class="tracking-prep-focus-bar" role="region" aria-label="מיקוד רמה וקבוצת לימוד">
-            ${levelSegHtml}
-            ${groupPickerHtml}
-          </div>
-          <div class="tracking-table-toolbar tracking-prep-toolbar" role="region" aria-label="סינון ופעולות טבלה">
+            <div class="tracking-context-bar tracking-prep-context">
+              <div class="tracking-context-selects">
+                <label><span class="tracking-filter-label">שכבה</span><select data-tracking-field="grade" aria-label="שכבה" title="שכבה">${Util.GRADE_KEYS.map(g => option(g, Util.gl(g), m.grade)).join('')}</select></label>
+              </div>
+              <div class="tracking-context-tabs tracking-prep-subjects" role="group" aria-label="בחירת מקצוע">${coreTabs}${majorSelect}</div>
+            </div>
+            <div class="tracking-prep-focus-bar" role="region" aria-label="מיקוד רמה וקבוצת לימוד">
+              ${levelSegHtml}
+              ${groupPickerHtml}
+            </div>
+          </section>
+          <div class="tracking-table-toolbar tracking-toolbar-prep tracking-prep-toolbar" data-tracking-surface="prep" role="region" aria-label="סינון ופעולות טבלה">
             <div class="tracking-toolbar-filters tracking-prep-filters" role="group" aria-label="סינון מהיר">${filterPills}<label class="tracking-search tracking-toolbar-search"><span class="tracking-filter-label">חיפוש חניך</span><input type="search" data-tracking-field="query" aria-label="חיפוש חניך" title="חיפוש חניך" value="${E(st.query)}" placeholder="חיפוש לפי שם חניך..."></label></div>
             <div class="tracking-toolbar-tools tracking-prep-tools">
               <label class="tracking-prep-current-toggle"><input type="checkbox" data-tracking-prep-current${prep.showCurrent ? ' checked' : ''}> שלב שוטף</label>
@@ -1837,7 +1843,7 @@
               <button type="button" class="btn btn-ghost tracking-prep-copy" data-tracking-prep-copy>📋 העתק רשימת חיזוק</button>
             </div>
           </div>
-          <div class="tracking-scroll tracking-sheet-open tracking-bagrut-open tracking-prep-open" tabindex="0" role="region" aria-label="טבלת מיפוי מקצוע לקראת בגרות"><table id="trackingSheetTable" class="tracking-table${prepHasCustomWidths ? ' tracking-has-col-widths' : ''}" style="--tracking-grade-count:${totalExtraCols};--tracking-cols-width:${prepBuiltCols.total}px">
+          <div class="tracking-scroll tracking-scroll-prep tracking-sheet-open tracking-bagrut-open tracking-prep-open" data-tracking-surface="prep" tabindex="0" role="region" aria-label="טבלת מיפוי מקצוע לקראת בגרות"><table id="trackingSheetTable" class="tracking-table${prepHasCustomWidths ? ' tracking-has-col-widths' : ''}" style="--tracking-grade-count:${totalExtraCols};--tracking-cols-width:${prepBuiltCols.total}px">
             <colgroup><col class="tracking-col-light"><col class="tracking-col-name"><col class="tracking-col-notes">${prepColsHtml}</colgroup>
             <thead><tr>
               <th class="tracking-pin tracking-pin-light"${pinRowSpan} ${sortState('status')}>${sortButton('status', 'רמזור')}</th>
@@ -2063,7 +2069,7 @@
         <div class="tracking-actions"><button type="button" class="btn btn-ghost" data-act="trackingAlerts">🔔 שליחת התראות</button>
         <button type="button" class="btn btn-ghost" data-tracking-print>הדפסת רשימת מעקב</button></div></header>
         ${Tracking.error ? `<p role="alert">${E(Tracking.error)}</p>` : ''}
-        <div class="tracking-context-bar tracking-grade-context">
+        <div class="tracking-context-bar tracking-grade-context" data-tracking-surface="grade">
           <div class="tracking-context-selects tracking-controls">
             <label><span class="tracking-filter-label">שכבה</span><select data-tracking-field="grade" aria-label="שכבה" title="שכבה">${Util.GRADE_KEYS.map(g => option(g, Util.gl(g), m.grade)).join('')}</select></label>
             <label><span class="tracking-filter-label">כיתת אם</span><select data-tracking-field="cls" aria-label="כיתת אם" title="כיתת אם">${option('all', 'כל הכיתות', f.cls)}${classes.map(c => option(c, Config.classLabel(c), f.cls)).join('')}</select></label>
@@ -2071,12 +2077,12 @@
           <div class="tracking-context-tabs tracking-mode-switch" role="group" aria-label="מצב הצגת ציונים">${modeButtons}</div>
           ${bagrutControls}
         </div>
-        <div class="tracking-table-toolbar tracking-filters" role="region" aria-label="סינון ופעולות טבלה">
+        <div class="tracking-table-toolbar tracking-toolbar-grade tracking-filters" data-tracking-surface="grade" role="region" aria-label="סינון ופעולות טבלה">
           <div class="tracking-toolbar-filters" role="group" aria-label="סינון רמזור ותגיות">${Object.entries(labels).map(([key, label]) =>
             `<button type="button" data-tracking-filter="${key}" aria-pressed="${st.status === key}" class="tracking-filter tracking-${key}">${label} <span>${m.counts[key]}</span></button>`).join('')}${tagChipsHtml}<label class="tracking-search tracking-toolbar-search"><span class="tracking-filter-label">חיפוש חניך</span><input type="search" data-tracking-field="query" aria-label="חיפוש חניך" title="חיפוש חניך" value="${E(st.query)}" placeholder="חיפוש לפי שם חניך..."></label></div>
           <div class="tracking-toolbar-tools">${hiddenControls}${sparseControls}${resetControls}</div>
         </div>
-        <div class="tracking-scroll${sheet ? ' tracking-sheet-open' : ''}${bagrutOpen ? ' tracking-bagrut-open' : ''}${bagrutEmpty ? ' tracking-bagrut-empty-mode' : ''}${app._trackingClosing ? ' tracking-sheet-closing' : opening ? ' tracking-sheet-opening' : ''}" tabindex="0" role="region" aria-label="טבלת מעקב ורמזור"><table id="trackingSheetTable" class="tracking-table${hasCustomColWidths ? ' tracking-has-col-widths' : ''}" style="--tracking-grade-count:${gradeColCount};--tracking-cols-width:${colsTotalPx}px">
+        <div class="tracking-scroll tracking-scroll-grade${sheet ? ' tracking-sheet-open' : ''}${bagrutOpen ? ' tracking-bagrut-open' : ''}${bagrutEmpty ? ' tracking-bagrut-empty-mode' : ''}${app._trackingClosing ? ' tracking-sheet-closing' : opening ? ' tracking-sheet-opening' : ''}" data-tracking-surface="grade" tabindex="0" role="region" aria-label="טבלת מעקב ורמזור"><table id="trackingSheetTable" class="tracking-table${hasCustomColWidths ? ' tracking-has-col-widths' : ''}" style="--tracking-grade-count:${gradeColCount};--tracking-cols-width:${colsTotalPx}px">
           <colgroup><col class="tracking-col-light"><col class="tracking-col-name"><col class="tracking-col-notes">${currentOpen ? currentColsHtml : bagrutColsHtml}</colgroup><thead><tr>
           <th class="tracking-pin tracking-pin-light"${pinRowSpan} ${sortState('status')}>${sortButton('status', 'רמזור')}</th>
           <th class="tracking-pin tracking-pin-name"${pinRowSpan} ${sortState('class')}>${sortButton('class', 'חניך וכיתה')}${pinNameResizerHtml}</th>

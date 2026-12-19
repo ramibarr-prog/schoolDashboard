@@ -758,6 +758,7 @@ try {
   assert.ok(!renderedHost.innerHTML.includes('tracking-prep-th-group'), 'Group/teacher column must be hidden when a single group is selected');
   assert.ok(!renderedHost.innerHTML.includes('tracking-prep-grp-low') && !renderedHost.innerHTML.includes('tracking-prep-grp-nodata'), 'Group picker must NOT render inline <60 or no-data badges');
   assert.ok(renderedHost.innerHTML.includes('data-tracking-prep-group-select'), 'Group picker select must render');
+  assert.ok(renderedHost.innerHTML.includes('data-tracking-prep-major') && !renderedHost.innerHTML.includes('מגמות ▾'), 'Rendered majors <select> must not include duplicate ▾ glyph');
   assert.ok(renderedHost.innerHTML.includes('data-tracking-prep-group-step="-1"') && renderedHost.innerHTML.includes('data-tracking-prep-group-step="1"'), 'Group prev/next stepper buttons must render');
   const optMatch = renderedHost.innerHTML.match(/<option value="501"[^>]*>([\s\S]*?)<\/option>/);
   assert.ok(optMatch && !optMatch[1].includes('מתחת ל-60') && !optMatch[1].includes('טרם דווח'), 'Group option label must show only clean teacher name and count');
@@ -1456,6 +1457,37 @@ try {
   assert.ok(prepToolbar28 && prepToolbar28[0].includes('data-tracking-field="query"') && prepToolbar28[0].includes('tracking-toolbar-search'), 'SubjectPrep .tracking-table-toolbar must contain compact search input');
   assert.ok(prepToolbar28[0].includes('data-tracking-reset-widths'), 'SubjectPrep .tracking-table-toolbar must contain reset-widths button when custom widths exist');
   assert.ok(prepHtml28.includes('tracking-context-bar') && prepHtml28.includes('tracking-context-tab'), 'SubjectPrep must use flat .tracking-context-bar tabs');
+
+  // 29. Visual distinction between modes + no duplicate arrow on majors <select>
+  assert.ok(
+    gradeHtml28.includes('tracking-grade-context') &&
+    gradeHtml28.includes('tracking-toolbar-grade') &&
+    gradeHtml28.includes('tracking-scroll-grade') &&
+    gradeHtml28.includes('data-tracking-surface="grade"') &&
+    !gradeHtml28.includes('tracking-prep-card'),
+    'Grade mode must render distinct neutral grade-sheet classes without prep card'
+  );
+  assert.ok(
+    prepHtml28.includes('tracking-prep-card') &&
+    prepHtml28.includes('tracking-prep-card-kicker') &&
+    prepHtml28.includes('tracking-toolbar-prep') &&
+    prepHtml28.includes('tracking-scroll-prep') &&
+    prepHtml28.includes('data-tracking-surface="prep"') &&
+    !prepHtml28.includes('tracking-toolbar-grade'),
+    'SubjectPrep mode must render distinct forest-tinted subject workbench card and toolbar classes'
+  );
+  // Ensure majors <select> does NOT contain duplicate ▾ glyph
+  const majorSelectMatch = prepHtml28.match(/<select[^>]*data-tracking-prep-major[^>]*>[\s\S]*?<\/select>/);
+  assert.ok(!majorSelectMatch || !majorSelectMatch[0].includes('מגמות ▾'), 'Majors <select> must not include a duplicate ▾ arrow');
+  assert.ok(
+    styleCss.includes('.tracking-prep-card {') &&
+    styleCss.includes('border-right:4px solid var(--forest)') &&
+    styleCss.includes('.tracking-table-toolbar.tracking-toolbar-grade') &&
+    styleCss.includes('.tracking-table-toolbar.tracking-toolbar-prep') &&
+    styleCss.includes('.tracking-viewmode-switch {') &&
+    styleCss.includes('border:1px solid #94a3b8'),
+    'style.css must define sharpened mode switch and distinct visual styles for grade vs prep modes'
+  );
 } finally {
   RealCloudSync._clearTrackingLayoutTimers();
   context.CloudSync = origCloud27;
