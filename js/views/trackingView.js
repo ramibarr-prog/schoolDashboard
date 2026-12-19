@@ -127,6 +127,30 @@
   };
   const modeOf = st => (st && (st.sheetMode === 'current' || st.sheetMode === 'bagrut' || st.sheetMode === 'none'))
     ? st.sheetMode : (st && st.sheet ? 'current' : 'none');
+  const subjectMissedCount = (subj, t) => {
+    if (!subj) return 0;
+    if (typeof SignalEngine !== 'undefined' && typeof SignalEngine.prerequisitesFor === 'function' && typeof SignalEngine.subjectState === 'function') {
+      const gradeKey = subj.gradeKey || t?.gradeKey;
+      const hasGroups = SignalEngine.prerequisitesFor(gradeKey).hasGroups;
+      return SignalEngine.subjectState(subj, gradeKey, hasGroups).missed || 0;
+    }
+    return subj.missed ? subj.missed.size : 0;
+  };
+  const currentGradeTier = (col, row, t) => {
+    const subj = col.key === 'avg' ? null : row?.subjects?.get(col.subject);
+    const scoreVal = col.key === 'avg' ? row?.overall : subj?.avg;
+    const hasScore = scoreVal != null && scoreVal !== '' && Number.isFinite(Number(scoreVal));
+    if (hasScore) {
+      const rounded = Math.round(Number(scoreVal));
+      if (rounded < 60) return 'low';
+      if (rounded < 75) return 'mid';
+      return 'high';
+    }
+    const hasMissed = col.key === 'avg'
+      ? [...(row?.subjects?.values() || [])].some(s => subjectMissedCount(s, t) > 0)
+      : subjectMissedCount(subj, t) > 0;
+    return hasMissed ? 'low' : '';
+  };
   const bagrutRawFinal = (item, passGrade) => {
     if (!item || item.derived) return { text: '—', fail: false, empty: true };
     const raw = String(item.final || '').trim();
@@ -530,9 +554,8 @@
           ${currentOpen ? m.columns.map(col => {
             const overall = col.key === 'avg' ? SadinView.overallCell(row) : null;
             const subj = col.key === 'avg' ? null : row?.subjects?.get(col.subject);
-            const scoreVal = col.key === 'avg' ? row?.overall : subj?.avg;
-            const isLow = scoreVal != null && scoreVal !== '' && Number.isFinite(Number(scoreVal)) && Math.round(Number(scoreVal)) < 60;
-            return `<td class="tracking-grade${col.subject && col.subject === st.focusSubject ? ' tracking-column-focus' : ''}${isLow ? ' tracking-grade-low' : ''}" data-tracking-cell="${E(col.key)}"${overall ? ` title="${E(overall.title)}"` : ''}>${overall ? overall.html : SadinView.subjectCell(subj, t)}</td>`;
+            const tier = currentGradeTier(col, row, t);
+            return `<td class="tracking-grade${col.subject && col.subject === st.focusSubject ? ' tracking-column-focus' : ''}${tier ? ` tracking-grade-${tier}` : ''}" data-tracking-cell="${E(col.key)}"${overall ? ` title="${E(overall.title)}"` : ''}>${overall ? overall.html : SadinView.subjectCell(subj, t)}</td>`;
           }).join('') : bagrutOpen ? renderBagrutCells(t) : emptyCell}</tr>`;
       }).join('');
 
@@ -786,11 +809,10 @@
         const row = m.byId.get(t.tz);
         const grades = currentOpen ? m.columns.map(col => {
           const subj = col.key === 'avg' ? null : row?.subjects?.get(col.subject);
-          const scoreVal = col.key === 'avg' ? row?.overall : subj?.avg;
-          const isLow = scoreVal != null && scoreVal !== '' && Number.isFinite(Number(scoreVal)) && Math.round(Number(scoreVal)) < 60;
+          const tier = currentGradeTier(col, row, t);
           const value = col.key === 'avg' ? SadinView.overallCell(row).html
             : SadinView.subjectCell(subj, t).replace(/<button\b[^>]*>/g, '').replace(/<\/button>/g, '');
-          return `<td class="tracking-print-grade${isLow ? ' tracking-print-grade-low' : ''}">${value}</td>`;
+          return `<td class="tracking-print-grade${tier ? ` tracking-print-grade-${tier}` : ''}">${value}</td>`;
         }).join('') : bagrutOpen ? bagrutCols.map(col => {
           const rec = bagrut.snapshot.trainees.get(t.tz);
           if (col.key === '__peek') {

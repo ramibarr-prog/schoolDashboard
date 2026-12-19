@@ -460,7 +460,7 @@ assert.ok(cellNoScore0.includes('>—<') && !cellNoScore0.includes('miss-grade')
 const cellScore2 = RealSadin.subjectCell(mkSubj(81, 2), sampleTrainee);
 assert.ok(cellScore2.includes('sadin-cell-val has-num has-missed') && cellScore2.includes('>81<') && cellScore2.includes('2 הוחמצו'), 'Numeric score + 2 missed must render grid-aligned score and "2 הוחמצו" pill');
 
-// 15. Current-grades low-score (<60) highlighting on <td> (overall + subject) & CSS rules
+// 15. Current-grades tiered highlighting (<60 / missed-only = red, 60-74 = orange, 75+ = green, empty = neutral) & CSS rules
 const origSadin = context.SadinView;
 const mkCurrSubj = (name, avg, hasMissed = false) => ({
   name, avg, events: avg != null ? [{}] : [], missed: hasMissed ? new Map([['m1', {}]]) : new Map()
@@ -481,7 +481,25 @@ context.SadinView = {
         t, overall: 60, failing: 0,
         subjects: new Map([
           ['היסטוריה', mkCurrSubj('היסטוריה', 59.6)],
-          ['מתמטיקה', mkCurrSubj('מתמטיקה', null, true)]
+          ['מתמטיקה', mkCurrSubj('מתמטיקה', 74.4)]
+        ])
+      };
+    }
+    if (t.tz === '000000003') {
+      return {
+        t, overall: 75, failing: 0,
+        subjects: new Map([
+          ['היסטוריה', mkCurrSubj('היסטוריה', 74.6)],
+          ['מתמטיקה', mkCurrSubj('מתמטיקה', 92)]
+        ])
+      };
+    }
+    if (t.tz === '000000004') {
+      return {
+        t, overall: null, failing: 0,
+        subjects: new Map([
+          ['היסטוריה', mkCurrSubj('היסטוריה', null, true)],
+          ['מתמטיקה', mkCurrSubj('מתמטיקה', null, false)]
         ])
       };
     }
@@ -502,7 +520,10 @@ try {
   const rowsHtml = renderedHost.innerHTML.match(/<tr>[\s\S]*?<\/tr>/g) || [];
   const row1 = rowsHtml.find(r => r.includes('data-tz="000000001"'));
   const row2 = rowsHtml.find(r => r.includes('data-tz="000000002"'));
-  assert.ok(row1 && row2, 'Both sample students must be rendered in current mode');
+  const row3 = rowsHtml.find(r => r.includes('data-tz="000000003"'));
+  const row4 = rowsHtml.find(r => r.includes('data-tz="000000004"'));
+  const row5 = rowsHtml.find(r => r.includes('data-tz="000000005"'));
+  assert.ok(row1 && row2 && row3 && row4 && row5, 'Sample students must be rendered in current mode');
 
   const cellClasses = (rowHtml, colKey) => {
     const escaped = colKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -511,21 +532,40 @@ try {
     return m[1].split(/\s+/);
   };
 
+  // Red (<60)
   assert.ok(cellClasses(row1, 'avg').includes('tracking-grade-low'), 'Overall avg 59 must receive tracking-grade-low');
   assert.ok(cellClasses(row1, 'subj:היסטוריה').includes('tracking-grade-low'), 'Subject score 0 must receive tracking-grade-low');
   assert.ok(cellClasses(row1, 'subj:היסטוריה').includes('tracking-column-focus'), 'Focused low subject must keep tracking-column-focus');
   assert.ok(cellClasses(row1, 'subj:מתמטיקה').includes('tracking-grade-low'), 'Subject score 59.4 (rounds to 59) must receive tracking-grade-low');
 
-  assert.ok(!cellClasses(row2, 'avg').includes('tracking-grade-low'), 'Overall avg 60 must NOT receive tracking-grade-low');
-  assert.ok(!cellClasses(row2, 'subj:היסטוריה').includes('tracking-grade-low'), 'Subject score 59.6 (rounds to 60) must NOT receive tracking-grade-low');
-  assert.ok(!cellClasses(row2, 'subj:מתמטיקה').includes('tracking-grade-low'), 'Null score cell must NOT receive tracking-grade-low');
+  // Orange (60-74)
+  assert.ok(cellClasses(row2, 'avg').includes('tracking-grade-mid'), 'Overall avg 60 must receive tracking-grade-mid');
+  assert.ok(cellClasses(row2, 'subj:היסטוריה').includes('tracking-grade-mid'), 'Subject score 59.6 (rounds to 60) must receive tracking-grade-mid');
+  assert.ok(cellClasses(row2, 'subj:מתמטיקה').includes('tracking-grade-mid'), 'Subject score 74.4 (rounds to 74) must receive tracking-grade-mid');
+
+  // Green (75+)
+  assert.ok(cellClasses(row3, 'avg').includes('tracking-grade-high'), 'Overall avg 75 must receive tracking-grade-high');
+  assert.ok(cellClasses(row3, 'subj:היסטוריה').includes('tracking-grade-high'), 'Subject score 74.6 (rounds to 75) must receive tracking-grade-high');
+  assert.ok(cellClasses(row3, 'subj:מתמטיקה').includes('tracking-grade-high'), 'Subject score 92 must receive tracking-grade-high');
+
+  // Missed without score -> red; empty without missed -> neutral
+  assert.ok(cellClasses(row4, 'subj:היסטוריה').includes('tracking-grade-low'), 'Null score with missed event must receive tracking-grade-low');
+  assert.ok(cellClasses(row4, 'avg').includes('tracking-grade-low'), 'Null overall with missed events must receive tracking-grade-low');
+  assert.ok(!cellClasses(row4, 'subj:מתמטיקה').some(c => c.startsWith('tracking-grade-')), 'Null score without missed event must remain neutral');
+  assert.ok(!cellClasses(row5, 'avg').some(c => c.startsWith('tracking-grade-')), 'Student with no scores and no missed events must remain neutral');
 } finally {
   context.SadinView = origSadin;
 }
 
 const styleCss = read('css/style.css');
 assert.ok(styleCss.includes('.tracking-grade-low'), 'css/style.css must define .tracking-grade-low');
+assert.ok(styleCss.includes('.tracking-grade-mid'), 'css/style.css must define .tracking-grade-mid');
+assert.ok(styleCss.includes('.tracking-grade-high'), 'css/style.css must define .tracking-grade-high');
 assert.ok(styleCss.includes('.tracking-grade-low .miss-grade'), 'css/style.css must define .tracking-grade-low .miss-grade');
+assert.ok(styleCss.includes('.tracking-grade-mid .miss-grade'), 'css/style.css must define .tracking-grade-mid .miss-grade');
+assert.ok(styleCss.includes('.tracking-grade-high .miss-grade'), 'css/style.css must define .tracking-grade-high .miss-grade');
 assert.ok(styleCss.includes('.tracking-print-grade-low'), 'css/style.css must define .tracking-print-grade-low');
+assert.ok(styleCss.includes('.tracking-print-grade-mid'), 'css/style.css must define .tracking-print-grade-mid');
+assert.ok(styleCss.includes('.tracking-print-grade-high'), 'css/style.css must define .tracking-print-grade-high');
 
 console.log('tracking-bagrut.test.cjs: all assertions passed');
