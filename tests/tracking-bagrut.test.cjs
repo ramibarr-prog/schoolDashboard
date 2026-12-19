@@ -747,8 +747,13 @@ try {
   TrackingView.render(prepApp);
   assert.ok(renderedHost.innerHTML.includes('data-tracking-view-mode="grade"') && renderedHost.innerHTML.includes('data-tracking-view-mode="subjectPrep"'), 'Dual-mode toggle must be rendered');
   assert.ok(renderedHost.innerHTML.includes('קבוצה / מורה'), 'Group/teacher column must be shown when "all" groups selected');
-  assert.ok(renderedHost.innerHTML.includes('טרם עברו בגרות במקצוע — לבדיקה (2)'), 'Unassigned not-passed subsection must be rendered');
-  assert.ok(renderedHost.innerHTML.includes('כבר עברו את הבגרות במקצוע (1)'), 'Unassigned passed subsection must be rendered');
+  assert.ok(renderedHost.innerHTML.includes('tracking-prep-unassigned-list'), 'Unassigned students must render as a single flat neutral list');
+  assert.ok(!renderedHost.innerHTML.includes('טרם עברו בגרות במקצוע'), 'Red "not passed" unassigned heading must be removed');
+  assert.ok(!renderedHost.innerHTML.includes('כבר עברו את הבגרות במקצוע'), 'Split "passed" unassigned heading must be removed');
+  assert.ok(!renderedHost.innerHTML.includes('ללא ציון בגרות'), 'Repetitive "ללא ציון בגרות" text must not appear in unassigned list');
+  const unassignedStatusSpans = Array.from(renderedHost.innerHTML.matchAll(/<span class="tracking-prep-unassigned-status">([\s\S]*?)<\/span>/g)).map(m => m[1]);
+  assert.ok(unassignedStatusSpans.some(s => s.includes('22261: 79')), 'Unassigned student with score must show concise code:score');
+  assert.ok(unassignedStatusSpans.every(s => !s.includes('עבר') && !s.includes('נכשל')), 'Visible unassigned status must not include עבר/נכשל');
 
   // Filter to single group 501 -> only s1 & s2, and group/teacher column hidden!
   prepApp.state.tracking.prepGroupId = '501';
@@ -820,28 +825,29 @@ const updatedTrackingSrc = read('js/views/trackingView.js');
 const scrollBlock = updatedTrackingSrc.match(/target\.addEventListener\('scroll',[\s\S]*?\}, true\);/);
 assert.ok(scrollBlock && !scrollBlock[0].includes('fitViewport'), 'Scroll event listener must NOT call fitViewport()');
 
-// 23. Unified traffic-light tint colors + narrower default notes column (136px) + pinned panel resizer & persistence
-assert.ok(styleCss.includes('--tracking-notes-width:136px'), 'css/style.css must set default --tracking-notes-width to 136px');
+// 23. Unified traffic-light tint colors + compact default pinned widths (168px / 78px) + pinned panel resizer & persistence
+assert.ok(styleCss.includes('--tracking-name-width:168px'), 'css/style.css must set default --tracking-name-width to 168px');
+assert.ok(styleCss.includes('--tracking-notes-width:78px'), 'css/style.css must set default --tracking-notes-width to 78px');
 assert.ok(styleCss.includes('.tracking-red { --tracking-color:#dc2626; --tracking-pale:#fecaca; --tracking-tint:#f87171; }'), 'Red traffic light & tint must match true red');
 assert.ok(styleCss.includes('.tracking-orange { --tracking-color:#ea580c; --tracking-pale:#fed7aa; --tracking-tint:#fb923c; }'), 'Orange traffic light & tint must match true orange');
 assert.ok(styleCss.includes('.tracking-green { --tracking-color:#16a34a; --tracking-pale:#bbf7d0; --tracking-tint:#6bd968; }'), 'Green traffic light & tint must match true green');
 assert.ok(renderedHost.innerHTML.includes('data-tracking-pin-resize'), 'Rendered sheet must include pinned panel resizer handle');
 
-// computePinnedWidths: narrows notesWidth first (down to 72), then nameWidth (down to 135); widens nameWidth back to 220 first, then notesWidth
-assert.deepStrictEqual({ ...TrackingView.computePinnedWidths(220, 136, -64) }, { nameWidth: 220, notesWidth: 72 });
-assert.deepStrictEqual({ ...TrackingView.computePinnedWidths(220, 136, -100) }, { nameWidth: 184, notesWidth: 72 });
-assert.deepStrictEqual({ ...TrackingView.computePinnedWidths(220, 136, -300) }, { nameWidth: 135, notesWidth: 72 });
-assert.deepStrictEqual({ ...TrackingView.computePinnedWidths(184, 72, 60) }, { nameWidth: 220, notesWidth: 96 });
-assert.deepStrictEqual({ ...TrackingView.computePinnedWidths(220, 136, 400) }, { nameWidth: 220, notesWidth: 340 });
+// computePinnedWidths: narrows notesWidth first (down to 68), then nameWidth (down to 120); widens nameWidth back to 168 first, then notesWidth
+assert.deepStrictEqual({ ...TrackingView.computePinnedWidths(168, 78, -10) }, { nameWidth: 168, notesWidth: 68 });
+assert.deepStrictEqual({ ...TrackingView.computePinnedWidths(168, 78, -30) }, { nameWidth: 148, notesWidth: 68 });
+assert.deepStrictEqual({ ...TrackingView.computePinnedWidths(168, 78, -300) }, { nameWidth: 120, notesWidth: 68 });
+assert.deepStrictEqual({ ...TrackingView.computePinnedWidths(148, 68, 40) }, { nameWidth: 168, notesWidth: 88 });
+assert.deepStrictEqual({ ...TrackingView.computePinnedWidths(168, 78, 400) }, { nameWidth: 168, notesWidth: 340 });
 
 // savePinnedWidth / loadPinnedWidth persistence & default reset
 const pinApp = { toast: () => {} };
 assert.strictEqual(TrackingView.savePinnedWidth(pinApp, { nameWidth: 190, notesWidth: 72 }), true);
 const pinApp2 = { toast: () => {} };
 assert.deepStrictEqual({ ...TrackingView.loadPinnedWidth(pinApp2) }, { nameWidth: 190, notesWidth: 72 }, 'Saved pinned widths must persist via localStorage');
-assert.strictEqual(TrackingView.savePinnedWidth(pinApp2, { nameWidth: 220, notesWidth: 136 }), true);
+assert.strictEqual(TrackingView.savePinnedWidth(pinApp2, { nameWidth: 168, notesWidth: 78 }), true);
 const pinApp3 = { toast: () => {} };
-assert.deepStrictEqual({ ...TrackingView.loadPinnedWidth(pinApp3) }, { nameWidth: 220, notesWidth: 136 }, 'Resetting to default must restore 220/136');
+assert.deepStrictEqual({ ...TrackingView.loadPinnedWidth(pinApp3) }, { nameWidth: 168, notesWidth: 78 }, 'Resetting to default must restore 168/78');
 
 // 24. Sparse subjects (<15% coverage in grade >=10 students) hidden by default with toggle pill; focusSubject never hidden
 const bigCohort = Array.from({ length: 12 }, (_, i) => ({
@@ -1490,9 +1496,123 @@ try {
   );
 } finally {
   RealCloudSync._clearTrackingLayoutTimers();
+  clearTimeout(RealCloudSync._timer);
   context.CloudSync = origCloud27;
   context.SadinView = origSadin27;
   Store.raw = origRaw27;
+  Store.rebuild();
+}
+
+// 30. Visual simplification: multi-select 4 traffic filters (no "הכל"), clean name/notes cells, no subtitle, empty cells without dashes, dark #334155 miss-grade
+const origRaw30 = Store.raw;
+const origSadin30 = context.SadinView;
+try {
+  const msRoster = [
+    { tz: '500000001', firstName: 'אור', lastName: 'אדום', grade: 'יב', homeroom: 'יב1', className: '', track: 'רגילה' },
+    { tz: '500000002', firstName: 'ברק', lastName: 'כתום', grade: 'יב', homeroom: 'יב1', className: '', track: 'רגילה' },
+    { tz: '500000003', firstName: 'גיל', lastName: 'ירוק', grade: 'יב', homeroom: 'יב2', className: '', track: 'רגילה' },
+    { tz: '500000004', firstName: 'דנה', lastName: 'ללא', grade: 'יב', homeroom: 'יב2', className: '', track: 'רגילה' }
+  ];
+  Store.raw = { roster: msRoster, groups: [], grades: [], bagrut: [mkAttempt('500000001', '22261', 'היסטוריה', '80', '80', '80')] };
+  Store.rebuild();
+  Tracking.setStatus('500000001', 'red');
+  Tracking.setStatus('500000002', 'orange');
+  Tracking.setStatus('500000003', 'green');
+  Tracking.setStatus('500000004', null);
+  Tracking.addNote('500000001', 'שיחה תפעולית');
+  context.SadinView = {
+    trackingRows: list => list.map(t => ({
+      t,
+      overall: t.tz === '500000001' ? 50 : null,
+      failing: t.tz === '500000001' ? 1 : 0,
+      subjects: t.tz === '500000001'
+        ? new Map([['היסטוריה', mkCurrSubj('היסטוריה', 50)]])
+        : new Map()
+    })),
+    overallCell: row => ({ html: row.overall != null ? String(row.overall) : '—', title: '' }),
+    subjectCell: subj => (subj ? String(subj.avg) : '—')
+  };
+  const msApp = {
+    state: {
+      tab: 'tracking',
+      filters: { grade: 'יב', cls: 'all', track: 'all', q: '' },
+      tracking: {
+        viewMode: 'grade', prepSubject: 'core:history', prepLevel: 'all', prepGroupId: 'all',
+        prepShowCurrent: true, prepCurrentExpanded: false, prepFilter: 'all',
+        currentExpanded: [], showSparseCurrent: false, hiddenCols: [], colWidths: {},
+        status: 'all', statusFilters: [], tag: '', query: '', sort: 'class', sortDir: 'asc',
+        sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: 'all',
+        bagrutExpanded: [], columnOrder: [], focusSubject: ''
+      }
+    },
+    toast: () => {}
+  };
+
+  // Default (statusFilters = []): shows all 4, NO "הכל" button, NO filter counter, NO subtitle, clean name/notes cells, empty cells without dashes!
+  TrackingView.render(msApp);
+  const msHtml = renderedHost.innerHTML;
+  assert.strictEqual(TrackingView.model(msApp).students.length, 4, 'Empty statusFilters must display all 4 students');
+  assert.ok(!msHtml.includes('data-tracking-filter="all"'), 'Traffic filter bar must NOT render "הכל" button');
+  assert.ok(
+    msHtml.includes('data-tracking-filter="red"') &&
+    msHtml.includes('data-tracking-filter="orange"') &&
+    msHtml.includes('data-tracking-filter="green"') &&
+    msHtml.includes('data-tracking-filter="none"'),
+    'Traffic filter bar must render all 4 status toggle buttons'
+  );
+  assert.ok(!msHtml.includes('tracking-filter-count'), 'Filter count must be hidden when no filter or query is active');
+  assert.ok(!msHtml.includes('סימון צוות ידני בלבד'), 'Header subtitle must be removed');
+  assert.ok(!msHtml.includes('חניך וכיתה') && !msHtml.includes('מעקב והערות'), 'Pinned column headers must be shortened to חניך and הערות');
+  assert.ok(!msHtml.includes('tracking-tag-pop') && !msHtml.includes('נכשלים בשוטף'), 'Name cell must not contain + tag popover or automatic failing badge');
+  const nameCellMatch = msHtml.match(/<td class="tracking-pin tracking-pin-name[^"]*">([\s\S]*?)<\/td>/);
+  assert.ok(nameCellMatch && !nameCellMatch[1].includes('<small>') && nameCellMatch[1].includes('title="אור אדום · '), 'Name cell must not render inline class label and must put class in title tooltip');
+  assert.ok(msHtml.includes('tracking-notes-has') && msHtml.includes('tracking-notes-zero'), 'Compact notes cell must distinguish >0 notes vs 0 notes');
+  assert.ok(msHtml.includes('aria-label="1 הערות צוות"') && !msHtml.includes('<span class="sr-only">הערות צוות</span>'), 'Compact notes button must render ✎ N only with aria-label');
+
+  // Empty current cells for student 2 (null overall & no היסטוריה) must be truly empty (no — or -)
+  const s2AvgCell = msHtml.match(/<tr[^>]*>[\s\S]*?data-tz="500000002"[\s\S]*?<td class="tracking-grade" data-tracking-cell="avg">([\s\S]*?)<\/td>/);
+  assert.ok(s2AvgCell && s2AvgCell[1] === '', `Empty avg cell must be completely empty, got: ${s2AvgCell && s2AvgCell[1]}`);
+  const s2HistCell = msHtml.match(/<tr[^>]*>[\s\S]*?data-tz="500000002"[\s\S]*?<td class="tracking-grade" data-tracking-cell="subj:היסטוריה">([\s\S]*?)<\/td>/);
+  assert.ok(s2HistCell && s2HistCell[1] === '', `Empty subject cell must be completely empty, got: ${s2HistCell && s2HistCell[1]}`);
+
+  // Empty Bagrut cell must also have no —
+  msApp.state.tracking.sheetMode = 'bagrut';
+  TrackingView.render(msApp);
+  const s2BagCell = renderedHost.innerHTML.match(/<td class="tracking-grade tracking-bagrut-cell[^"]*" data-tracking-bagrut-cell="22261"[^>]*><button[^>]*data-tz="500000002"[^>]*>([\s\S]*?)<\/button>/);
+  assert.ok(s2BagCell && s2BagCell[1] === '', `Empty Bagrut cell must be completely empty, got: ${s2BagCell && s2BagCell[1]}`);
+  msApp.state.tracking.sheetMode = 'current';
+
+  // Multi-select OR toggle: red -> 1 student; red + orange -> 2 students; un-toggle red -> 1 (orange); un-toggle orange -> all 4!
+  TrackingView.toggleStatusFilter(msApp, 'red');
+  assert.deepStrictEqual(Array.from(TrackingView.model(msApp).students.map(t => t.tz)), ['500000001'], 'Selecting red must show only red student');
+  TrackingView.toggleStatusFilter(msApp, 'orange');
+  assert.deepStrictEqual(Array.from(TrackingView.model(msApp).students.map(t => t.tz)).sort(), ['500000001', '500000002'], 'Selecting red + orange must union both');
+  TrackingView.render(msApp);
+  assert.ok(renderedHost.innerHTML.includes('מוצגים 2 מתוך 4'), 'Active multi-select filter must show quiet count "מוצגים 2 מתוך 4"');
+  TrackingView.toggleStatusFilter(msApp, 'red');
+  assert.deepStrictEqual(Array.from(TrackingView.model(msApp).students.map(t => t.tz)), ['500000002'], 'Deselecting red must leave only orange');
+  TrackingView.toggleStatusFilter(msApp, 'orange');
+  assert.strictEqual(TrackingView.model(msApp).students.length, 4, 'Deselecting all must return to showing all 4 students');
+
+  // Backward compatibility with legacy statusFilter string
+  const legacyApp = {
+    state: {
+      filters: { grade: 'יב', cls: 'all', track: 'all', q: '' },
+      tracking: { viewMode: 'grade', statusFilter: 'green', tag: '', query: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'current', columnOrder: [], hiddenCols: [], colWidths: [] }
+    },
+    toast: () => {}
+  };
+  assert.deepStrictEqual(Array.from(TrackingView.model(legacyApp).students.map(t => t.tz)), ['500000003'], 'Legacy statusFilter string must remain supported');
+
+  // Dark crisp #334155 styling for .miss-grade in style.css (screen and print)
+  assert.ok(
+    styleCss.includes('background:#334155; color:#f8fafc;') &&
+    styleCss.includes('#trackingPrint .miss-grade'),
+    'style.css must style .miss-grade with dark #334155 background and #f8fafc text on screen and print'
+  );
+} finally {
+  context.SadinView = origSadin30;
+  Store.raw = origRaw30;
   Store.rebuild();
 }
 

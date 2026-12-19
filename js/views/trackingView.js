@@ -2,6 +2,18 @@
   'use strict';
   const E = Util.esc;
   const labels = { all: 'הכל', red: 'אדום', orange: 'כתום', green: 'ירוק', none: 'ללא סימון' };
+  const STATUS_KEYS = ['red', 'orange', 'green', 'none'];
+  const activeStatusFilters = st => {
+    if (!st || typeof st !== 'object') return [];
+    if (Array.isArray(st.statusFilters) && st.statusFilters.length > 0) {
+      const clean = [...new Set(st.statusFilters.filter(k => STATUS_KEYS.includes(k)))];
+      if (clean.length === 1 && st.status === 'all' && st._statusSyncKey === clean[0]) return [];
+      return clean;
+    }
+    const legacy = st.statusFilter || st.status;
+    if (typeof legacy === 'string' && STATUS_KEYS.includes(legacy)) return [legacy];
+    return [];
+  };
   const date = value => new Date(value).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' });
   const natural = (a, b) => String(a).localeCompare(String(b), 'he', { numeric: true });
   const subjectOrder = (a, b) => {
@@ -139,15 +151,27 @@
         aria-label="${labels[color]}${record.status === color ? ' — לחיצה לאיפוס' : ''}" aria-pressed="${record.status === color}"></button>`).join('')}</div>
       <span class="tracking-status-print">${E(labels[record.status || 'none'])}</span>`;
   };
-  const notesPopover = (tz, notes, summary, editable, key, extraHtml = '') => {
+  const notesPopover = (tz, notes, summary, editable, key, extraHtml = '', opts = {}) => {
     const last = notes[notes.length - 1];
-    return `<details class="tracking-pop" data-tracking-details="${key}:${E(tz)}">
-      <summary title="${E(last ? `${last.text} · ${last.author} · ${date(last.createdAt)}` : 'הוספת עדכון')}">${summary}</summary>
+    const tip = opts.title || (last ? `${last.text} · ${last.author} · ${date(last.createdAt)}` : 'הוספת עדכון');
+    const cls = opts.cls ? ` ${opts.cls}` : '';
+    const aria = opts.ariaLabel ? ` aria-label="${E(opts.ariaLabel)}"` : '';
+    return `<details class="tracking-pop${cls}" data-tracking-details="${key}:${E(tz)}">
+      <summary${aria} title="${E(tip)}">${summary}</summary>
       <div class="tracking-pop-body">${extraHtml}${history(tz, notes)}${editable ? input(tz) : ''}</div></details>`;
   };
   const notesCell = (tz, compact, trainee = null, gradeFreeTags = []) => {
     const notes = Tracking.notes(tz), last = notes[notes.length - 1];
-    if (compact) return notesPopover(tz, notes, `✎ <span>${notes.length}</span><span class="sr-only">הערות צוות</span>`, true, 'pop', trainee ? tagEditor(trainee, gradeFreeTags, 'notes') : '');
+    if (compact) {
+      const countLabel = `${notes.length} הערות צוות`;
+      const tip = last ? `${countLabel} · ${last.text} · ${last.author} · ${date(last.createdAt)}` : countLabel;
+      return notesPopover(
+        tz, notes,
+        `<span class="tracking-notes-icon" aria-hidden="true">✎</span><span class="tracking-notes-num">${notes.length}</span>`,
+        true, 'pop', trainee ? tagEditor(trainee, gradeFreeTags, 'notes') : '',
+        { cls: notes.length > 0 ? 'tracking-notes-has' : 'tracking-notes-zero', title: tip, ariaLabel: countLabel }
+      );
+    }
     return `${notes.length > 1 ? `<details class="tracking-history" data-tracking-details="history:${E(tz)}"><summary>${notes.length - 1} עדכונים קודמים</summary>${history(tz, notes.slice(0, -1))}</details>` : ''}
       ${last ? note(last, tz) : '<span class="tracking-muted">טרם נוספו עדכונים</span>'}
       ${input(tz)}`;
@@ -323,7 +347,7 @@
   };
   const renderEventCell = (ev, t) => {
     const item = ev.byTz.get(t.tz);
-    if (!item) return '<td class="tracking-grade tracking-event-cell"><span class="tracking-bagrut-empty">—</span></td>';
+    if (!item) return '<td class="tracking-grade tracking-event-cell"></td>';
     const tipParts = [ev.name];
     if (item.weight != null && item.weight !== '') tipParts.push(`משקל: ${item.weight}%`);
     if (item.date) tipParts.push(item.date);
@@ -338,7 +362,7 @@
       tipParts.push('הוחמץ');
       return `<td class="tracking-grade tracking-event-cell tracking-grade-low" data-tracking-event-cell="${E(ev.id)}" title="${E(tipParts.join(' · '))}"><span class="miss-grade">הוחמץ</span></td>`;
     }
-    return '<td class="tracking-grade tracking-event-cell"><span class="tracking-bagrut-empty">—</span></td>';
+    return '<td class="tracking-grade tracking-event-cell"></td>';
   };
   const currentGradeTier = (col, row, t) => {
     const subj = col.key === 'avg' ? null : row?.subjects?.get(col.subject);
@@ -485,10 +509,10 @@
       const exmNum = item && item.exam ? Util.parseScore(item.exam) : null;
       const subFailCls = !ignored && subNum != null && Math.round(subNum) < passGrade ? ' tracking-bagrut-fail' : '';
       const exmFailCls = !ignored && exmNum != null && Math.round(exmNum) < passGrade ? ' tracking-bagrut-fail' : '';
-      const sub = item && item.submission ? E(item.submission) : '<span class="tracking-bagrut-empty">—</span>';
-      const exm = item && item.exam ? E(item.exam) : '<span class="tracking-bagrut-empty">—</span>';
+      const sub = item && item.submission ? E(item.submission) : '';
+      const exm = item && item.exam ? E(item.exam) : '';
       const finText = rawFin.empty
-        ? (emptyIgnored ? '<span class="tracking-bagrut-ignored-empty">לא רלוונטי</span>' : '<span class="tracking-bagrut-empty">—</span>')
+        ? (emptyIgnored ? '<span class="tracking-bagrut-ignored-empty">לא רלוונטי</span>' : '')
         : `${E(rawFin.text)}${altTag}`;
       const moed = item && item.moed ? `<small class="tracking-bagrut-moed">${E(item.moed)}</small>` : '';
       const finStateCls = ignored ? '' : rawFin.fail ? ' tracking-bagrut-fail' : rawFin.pass ? ' tracking-bagrut-pass' : '';
@@ -497,7 +521,7 @@
         `<td class="tracking-grade tracking-bagrut-sub tracking-bagrut-sub-final${grpCls}${ignCls}${finStateCls}" title="${E(tip)}">${wrapBtn(`${finText}${moed}`, emptyIgnored ? 'is-ignored-empty' : !item ? 'is-empty' : '')}</td>`;
     }
     const cellText = d.empty
-      ? wrapBtn(ignored ? '<span class="tracking-bagrut-ignored-empty">לא רלוונטי</span>' : '<span class="tracking-bagrut-empty">—</span>', ignored ? 'is-ignored-empty' : 'is-empty')
+      ? wrapBtn(ignored ? '<span class="tracking-bagrut-ignored-empty">לא רלוונטי</span>' : '', ignored ? 'is-ignored-empty' : 'is-empty')
       : wrapBtn(`${E(d.text)}${d.partialTag ? ` <small class="tracking-bagrut-subtag">${E(d.partialTag)}</small>` : ''}${altTag}`);
     const stateCls = ignored ? '' : d.fail ? ' tracking-bagrut-fail' : (!d.partialTag && d.pass ? ' tracking-bagrut-pass' : '');
     return `<td class="tracking-grade tracking-bagrut-cell${grpCls}${lvlStartCls}${ignCls}${stateCls}" data-tracking-bagrut-cell="${E(col.code)}" title="${E(tip)}">${cellText}</td>`;
@@ -635,7 +659,7 @@
     else { try { localStorage.setItem(layoutCacheKey, JSON.stringify(next)); } catch (e) { /* noop */ } }
     return true;
   };
-  const PIN_DEFAULTS = { nameWidth: 220, minName: 135, notesWidth: 136, minNotes: 72, maxNotes: 340 };
+  const PIN_DEFAULTS = { nameWidth: 168, minName: 120, notesWidth: 78, minNotes: 68, maxNotes: 340 };
   const PIN_LIMITS = { minName: 120, maxName: 340, minNotes: 68, maxNotes: 360 };
   let lastResizeEnd = 0;
   const computePinnedWidths = (startName, startNotes, delta) => {
@@ -649,11 +673,11 @@
     return { nameWidth: total - PIN_DEFAULTS.minNotes, notesWidth: PIN_DEFAULTS.minNotes };
   };
   const pinResizerHtml = '<span class="tracking-pin-resizer" data-tracking-pin-resize role="separator" aria-orientation="vertical" aria-label="שינוי רוחב הפאנל הימני" title="גרור לשינוי רוחב הפאנל הימני · לחיצה כפולה לאיפוס"></span>';
-  const pinNameResizerHtml = '<span class="tracking-pin-resizer tracking-pin-name-resizer" data-tracking-pin-name-resize role="separator" aria-orientation="vertical" aria-label="שינוי רוחב עמודת חניך וכיתה" title="גרור לשינוי רוחב עמודת חניך וכיתה · לחיצה כפולה לאיפוס"></span>';
+  const pinNameResizerHtml = '<span class="tracking-pin-resizer tracking-pin-name-resizer" data-tracking-pin-name-resize role="separator" aria-orientation="vertical" aria-label="שינוי רוחב עמודת חניך" title="גרור לשינוי רוחב עמודת חניך · לחיצה כפולה לאיפוס"></span>';
   const clearDropIndicators = () => document.querySelectorAll('#trackingRoot .tracking-drop-before, #trackingRoot .tracking-drop-after')
     .forEach(el => el.classList.remove('tracking-drop-before', 'tracking-drop-after'));
   window.TrackingView = {
-    traffic, notesCell, preserve, resolveGrade, traineeTags, isCodeIgnored, computePinnedWidths, resolveGroupLevel, colWidthOf, PIN_DEFAULTS, PIN_LIMITS, COL_WIDTH_DEFAULTS, COL_WIDTH_LIMITS,
+    traffic, notesCell, preserve, resolveGrade, traineeTags, isCodeIgnored, computePinnedWidths, resolveGroupLevel, colWidthOf, activeStatusFilters, PIN_DEFAULTS, PIN_LIMITS, COL_WIDTH_DEFAULTS, COL_WIDTH_LIMITS,
     loadPinnedWidth(app, force = false) {
       if (!force && app._trackingPinnedLoaded) return app._trackingPinnedWidth || { nameWidth: PIN_DEFAULTS.nameWidth, notesWidth: PIN_DEFAULTS.notesWidth };
       app._trackingPinnedLoaded = true;
@@ -1486,19 +1510,27 @@
             }
           }
         }
-        let statusText = 'ללא ציון בגרות';
+        let statusText = '';
+        let detailTitle = '';
         if (relevantAttempts.length) {
-          const parts = relevantAttempts.map(a => {
+          const shortParts = [];
+          const fullParts = [];
+          relevantAttempts.forEach(a => {
             const d = bagrutScoreDisplay(a, passGrade);
+            if (d.empty) return;
+            shortParts.push(`${a.code}: ${d.text}${d.partialTag ? ` (${d.partialTag})` : ''}`);
             const tag = d.fail ? 'נכשל ' : d.pass && !d.partialTag ? 'עבר ' : '';
-            return `${a.code}: ${tag}${d.text}${d.partialTag ? ` (${d.partialTag})` : ''}`;
+            fullParts.push(`${a.code}: ${tag}${d.text}${d.partialTag ? ` (${d.partialTag})` : ''}`);
           });
-          statusText = parts.join(' · ');
+          statusText = shortParts.join(' · ');
+          detailTitle = fullParts.join(' · ');
         }
-        return { t, passedAll, statusText };
+        return { t, passedAll, statusText, detailTitle };
       };
-      gradeRoster.filter(t => !allAssignedTzSet.has(t.tz) && matchesQuery(t)).sort(classOrder).forEach(t => {
+      const unassignedAll = [];
+      gradeRoster.filter(t => !allAssignedTzSet.has(t.tz) && matchesQuery(t)).sort((a, b) => natural(a.name, b.name)).forEach(t => {
         const res = evalUnassigned(t);
+        unassignedAll.push(res);
         if (res.passedAll) unassignedPassed.push(res);
         else unassignedNotPassed.push(res);
       });
@@ -1509,7 +1541,7 @@
         selectedGroupId, selectedGroup, groupLabelsByTz,
         subjByTz, filterCounts, prepFilter, showCurrent, prepEvents, currentExpanded,
         visibleStudents, mainCols, mainItemsByTz, expanded,
-        unassigned: { total: unassignedPassed.length + unassignedNotPassed.length, passed: unassignedPassed, notPassed: unassignedNotPassed }
+        unassigned: { total: unassignedAll.length, all: unassignedAll, passed: unassignedPassed, notPassed: unassignedNotPassed }
       };
     },
     bagrutRawFinal,
@@ -1541,15 +1573,20 @@
           tagSummary: [], activeTag: '', byId: new Map(), subjects: [], hiddenSubjects: [], sparseSubjects: [], columns: [], bagrut: null, unmatched, all
         };
       }
-      const scoped = gradeRoster.filter(t =>
-        (filters.cls === 'all' || t.classKey === filters.cls) && (!st.query || t.name.toLocaleLowerCase().includes(st.query.trim().toLocaleLowerCase())));
+      const classScoped = gradeRoster.filter(t => filters.cls === 'all' || t.classKey === filters.cls);
+      const qNorm = (st.query || '').trim().toLocaleLowerCase();
+      const scoped = classScoped.filter(t => !qNorm || t.name.toLocaleLowerCase().includes(qNorm));
       const tagSummary = tagsSummary(scoped);
       const activeTag = typeof st.tag === 'string' ? st.tag.trim() : '';
+      const baseTotal = activeTag ? classScoped.filter(t => traineeTags(t).all.includes(activeTag)).length : classScoped.length;
       const tagScoped = activeTag ? scoped.filter(t => traineeTags(t).all.includes(activeTag)) : scoped;
       const counts = { all: tagScoped.length, red: 0, orange: 0, green: 0, none: 0 };
       tagScoped.forEach(t => counts[Tracking.get(t.tz).status || 'none']++);
       const rank = { red: 0, orange: 1, green: 2 };
-      const students = tagScoped.filter(t => st.status === 'all' || (Tracking.get(t.tz).status || 'none') === st.status);
+      const activeStatuses = activeStatusFilters(st);
+      const students = activeStatuses.length
+        ? tagScoped.filter(t => activeStatuses.includes(Tracking.get(t.tz).status || 'none'))
+        : tagScoped.slice();
       const grades = SadinView.trackingRows(tagScoped);
       const byId = new Map(grades.map(row => [row.t.tz, row]));
       const subjects = [...new Set(grades.flatMap(row => [...row.subjects]
@@ -1625,7 +1662,7 @@
         return sign * (av - bv) || classOrder(a, b);
       });
       const bagrut = mode === 'bagrut' ? this.buildBagrutModel(students, grade, st) : null;
-      return { viewMode, grade, mode, counts, tagSummary, activeTag, gradeFreeTags, prep: null, students: bagrut ? bagrut.visibleStudents : students, allFilteredStudents: students, byId, subjects, visibleSubjects, hiddenSubjects, sparseSubjects, columns, currentEventsBySubj, currentExpanded, bagrut, unmatched, all };
+      return { viewMode, grade, mode, counts, activeStatuses, baseTotal, tagSummary, activeTag, gradeFreeTags, prep: null, students: bagrut ? bagrut.visibleStudents : students, allFilteredStudents: students, byId, subjects, visibleSubjects, hiddenSubjects, sparseSubjects, columns, currentEventsBySubj, currentExpanded, bagrut, unmatched, all };
     },
     render(app) {
       const host = document.getElementById('trackingRoot');
@@ -1776,45 +1813,38 @@
           const status = Tracking.get(t.tz).status, tint = status ? ` tracking-tint tracking-${status}` : '';
           const subj = prep.subjByTz.get(t.tz);
           const curTier = subjCurrentTier(subj, t);
-          const groupLabel = (prep.groupLabelsByTz.get(t.tz) || []).join(' · ') || '—';
+          const hasCurrContent = !!(subj && (subj.avg != null || subjectMissedCount(subj, t) > 0));
+          const groupLabel = (prep.groupLabelsByTz.get(t.tz) || []).join(' · ');
           const byCol = prep.mainItemsByTz.get(t.tz) || new Map();
           const bagrutCells = prep.mainCols.map(col => renderBagrutMainColCell(col, byCol.get(col.code) || null, t, prep.expanded, prep.passGrade)).join('');
           const eventCells = prepCurrentExp ? prep.prepEvents.map(ev => renderEventCell(ev, t)).join('') : '';
+          const nameTip = `${t.name} · ${Config.classLabel(t.classKey)}`;
           return `<tr><td class="tracking-pin tracking-pin-light${tint}">${traffic(t.tz)}</td>
-            <td class="tracking-pin tracking-pin-name${tint}"><div class="tracking-person"><button type="button" class="tracking-name" data-act="openProfile" data-tz="${E(t.tz)}" title="${E(t.name)}">${E(t.name)}</button>
-              <small title="${E(Config.classLabel(t.classKey))}">${E(Config.classLabel(t.classKey))}</small>${inlineTags(t)}${tagPopover(t, m.gradeFreeTags)}</div></td>
+            <td class="tracking-pin tracking-pin-name${tint}"><div class="tracking-person"><button type="button" class="tracking-name" data-act="openProfile" data-tz="${E(t.tz)}" title="${E(nameTip)}">${E(t.name)}</button></div></td>
             <td class="tracking-pin tracking-pin-notes">${notesCell(t.tz, true, t, m.gradeFreeTags)}</td>
             ${showGroupCol ? `<td class="tracking-prep-group-cell" title="${E(groupLabel)}">${E(groupLabel)}</td>` : ''}
-            ${showCurrentCol ? `<td class="tracking-grade tracking-prep-current-cell${curTier ? ` tracking-grade-${curTier}` : ''}" data-tracking-cell="prepCurrent">${SadinView.subjectCell(subj, t)}</td>${eventCells}` : ''}
+            ${showCurrentCol ? `<td class="tracking-grade tracking-prep-current-cell${curTier ? ` tracking-grade-${curTier}` : ''}" data-tracking-cell="prepCurrent">${hasCurrContent ? SadinView.subjectCell(subj, t) : ''}</td>${eventCells}` : ''}
             ${bagrutCells}</tr>`;
         }).join('');
 
         const renderUnassignedItem = entry => {
           const status = Tracking.get(entry.t.tz).status;
           const dotCls = status ? ` tracking-prep-dot-${status}` : '';
-          return `<li><span class="tracking-prep-dot${dotCls}" aria-hidden="true"></span>
-            <button type="button" class="tracking-name" data-act="openProfile" data-tz="${E(entry.t.tz)}">${E(entry.t.name)}</button>
-            <small class="tracking-muted">${E(Config.classLabel(entry.t.classKey))}</small>
-            <span class="tracking-prep-unassigned-status">${E(entry.statusText)}</span></li>`;
+          const tip = `${entry.t.name} · ${Config.classLabel(entry.t.classKey)}${entry.detailTitle ? ` · ${entry.detailTitle}` : ''}`;
+          return `<li title="${E(tip)}"><span class="tracking-prep-dot${dotCls}" aria-hidden="true"></span>
+            <button type="button" class="tracking-name" data-act="openProfile" data-tz="${E(entry.t.tz)}" title="${E(tip)}">${E(entry.t.name)}</button>${entry.statusText ? `<span class="tracking-prep-unassigned-status"> · ${E(entry.statusText)}</span>` : ''}</li>`;
         };
         const unassignedHtml = prep.unassigned.total > 0
           ? `<details class="tracking-prep-unassigned" data-tracking-details="prep-unassigned">
               <summary>חניכי שכבת ${E(Util.gl(m.grade))} שאינם משובצים לקבוצה ב${E(prep.subject?.name || '')} (${prep.unassigned.total})</summary>
               <div class="tracking-prep-unassigned-body">
-                ${prep.unassigned.notPassed.length ? `<section class="tracking-prep-unassigned-sec is-check">
-                  <h4>טרם עברו בגרות במקצוע — לבדיקה (${prep.unassigned.notPassed.length})</h4>
-                  <ul>${prep.unassigned.notPassed.map(renderUnassignedItem).join('')}</ul>
-                </section>` : ''}
-                ${prep.unassigned.passed.length ? `<section class="tracking-prep-unassigned-sec is-passed">
-                  <h4>כבר עברו את הבגרות במקצוע (${prep.unassigned.passed.length})</h4>
-                  <ul>${prep.unassigned.passed.map(renderUnassignedItem).join('')}</ul>
-                </section>` : ''}
+                <ul class="tracking-prep-unassigned-list">${prep.unassigned.all.map(renderUnassignedItem).join('')}</ul>
               </div>
             </details>`
           : '';
 
         replace(host, `${st.origin === 'weakness' ? '<div class="tracking-back-bar"><button type="button" class="nav-back" data-act="trackingBack">→ חזרה למוקדי חולשה</button></div>' : ''}
-          <header class="tracking-heading"><div><h2>מעקב ורמזור</h2><p class="tracking-muted">סימון צוות ידני בלבד · ציוני המשוב מוצגים לעזר ואינם משנים את הרמזור</p></div>
+          <header class="tracking-heading"><div><h2>מעקב ורמזור</h2></div>
           ${viewModeSwitch}
           <div class="tracking-actions"><button type="button" class="btn btn-ghost" data-act="trackingAlerts">🔔 שליחת התראות</button>
           <button type="button" class="btn btn-ghost" data-tracking-print>הדפסת רשימת מעקב</button></div></header>
@@ -1847,7 +1877,7 @@
             <colgroup><col class="tracking-col-light"><col class="tracking-col-name"><col class="tracking-col-notes">${prepColsHtml}</colgroup>
             <thead><tr>
               <th class="tracking-pin tracking-pin-light"${pinRowSpan} ${sortState('status')}>${sortButton('status', 'רמזור')}</th>
-              <th class="tracking-pin tracking-pin-name"${pinRowSpan} ${sortState('class')}>${sortButton('class', 'חניך וכיתה')}${pinNameResizerHtml}</th>
+              <th class="tracking-pin tracking-pin-name"${pinRowSpan} ${sortState('class')}>${sortButton('class', 'חניך')}${pinNameResizerHtml}</th>
               <th class="tracking-pin tracking-pin-notes"${pinRowSpan} ${sortState('notes')}><div class="tracking-notes-head">${sortButton('notes', 'הערות')}</div>${pinResizerHtml}</th>
               ${prepHeadRow1}
             </tr>${prepHeadRow2}</thead>
@@ -1878,12 +1908,12 @@
           const chips = (rec?.majors || []).map(item => bagrutChip(item, bagrut.passGrade, t.tz, true)).join('');
           const inner = names.length || chips
             ? `<div class="tracking-bagrut-peek">${names.length ? `<span class="tracking-bagrut-peek-name">${E(names.join(', '))}</span>` : ''}${chips ? `<div class="tracking-bagrut-chips">${chips}</div>` : ''}</div>`
-            : '<span class="tracking-bagrut-empty">—</span>';
+            : '';
           parts.push(`<td class="tracking-grade tracking-bagrut-peek-cell">${inner}</td>`);
         }
         if (bagrut.hasExtras) {
           const chips = extras.map(item => bagrutChip(item, bagrut.passGrade, t.tz, true)).join('');
-          parts.push(`<td class="tracking-grade tracking-bagrut-extra-cell">${chips ? `<div class="tracking-bagrut-chips">${chips}</div>` : '<span class="tracking-bagrut-empty">—</span>'}</td>`);
+          parts.push(`<td class="tracking-grade tracking-bagrut-extra-cell">${chips ? `<div class="tracking-bagrut-chips">${chips}</div>` : ''}</td>`);
         }
         return parts.join('');
       };
@@ -1899,24 +1929,22 @@
 
       const body = m.students.map((t, rowIdx) => {
         const row = m.byId.get(t.tz);
-        const rec = bagrut ? bagrut.snapshot.trainees.get(t.tz) : null;
-        const dupCount = bagrut ? (bagrut.lens === 'math' ? (rec?.dupMath || 0) : bagrut.lens === 'english' ? (rec?.dupEnglish || 0) : 0) : 0;
-        const nameBadge = mode === 'bagrut'
-          ? (dupCount >= 2 ? `<span class="tracking-dup-badge" title="החניך משובץ ל-${dupCount} קבוצות פעילות במקצוע זה">כפול ב-${dupCount} קבוצות</span>` : '')
-          : (row?.failing ? `<span class="tracking-fail">${row.failing} נכשלים בשוטף</span>` : '');
         const status = Tracking.get(t.tz).status, tint = status ? ` tracking-tint tracking-${status}` : '';
+        const nameTip = `${t.name} · ${Config.classLabel(t.classKey)}`;
         const emptyCell = bagrutEmpty && rowIdx === 0
           ? `<td class="tracking-bagrut-empty-td" rowspan="${m.students.length}" role="status"><div class="tracking-bagrut-empty-box">${E(bagrut.emptyMessage)}</div></td>`
           : '';
         return `<tr><td class="tracking-pin tracking-pin-light${tint}">${traffic(t.tz)}</td>
-          <td class="tracking-pin tracking-pin-name${tint}"><div class="tracking-person"><button type="button" class="tracking-name" data-act="openProfile" data-tz="${E(t.tz)}" title="${E(t.name)}">${E(t.name)}</button>
-            <small title="${E(Config.classLabel(t.classKey))}">${E(Config.classLabel(t.classKey))}</small>${nameBadge}${inlineTags(t)}${tagPopover(t, m.gradeFreeTags)}</div></td>
+          <td class="tracking-pin tracking-pin-name${tint}"><div class="tracking-person"><button type="button" class="tracking-name" data-act="openProfile" data-tz="${E(t.tz)}" title="${E(nameTip)}">${E(t.name)}</button></div></td>
           <td class="${sheet ? 'tracking-pin tracking-pin-notes' : 'tracking-notes-wide'}">${sheet ? notesCell(t.tz, true, t, m.gradeFreeTags) : rowNotes(t.tz, t, m.gradeFreeTags)}</td>
           ${currentOpen ? m.columns.map(col => {
             const overall = col.key === 'avg' ? SadinView.overallCell(row) : null;
             const subj = col.key === 'avg' ? null : row?.subjects?.get(col.subject);
             const tier = currentGradeTier(col, row, t);
-            const avgCell = `<td class="tracking-grade${col.subject && col.subject === st.focusSubject ? ' tracking-column-focus' : ''}${tier ? ` tracking-grade-${tier}` : ''}" data-tracking-cell="${E(col.key)}"${overall ? ` title="${E(overall.title)}"` : ''}>${overall ? overall.html : SadinView.subjectCell(subj, t)}</td>`;
+            const cellInner = col.key === 'avg'
+              ? (row?.overall != null ? overall.html : '')
+              : (subj && (subj.avg != null || subjectMissedCount(subj, t) > 0) ? SadinView.subjectCell(subj, t) : '');
+            const avgCell = `<td class="tracking-grade${col.subject && col.subject === st.focusSubject ? ' tracking-column-focus' : ''}${tier ? ` tracking-grade-${tier}` : ''}" data-tracking-cell="${E(col.key)}"${overall && row?.overall != null ? ` title="${E(overall.title)}"` : ''}>${cellInner}</td>`;
             if (col.subject && m.currentExpanded.has(col.subject)) {
               const evs = m.currentEventsBySubj.get(col.subject) || [];
               return avgCell + evs.map(ev => renderEventCell(ev, t)).join('');
@@ -2063,8 +2091,13 @@
           `<button type="button" class="tracking-tag-filter" data-tracking-tag-filter="${E(item.tag)}" aria-pressed="${m.activeTag === item.tag}">${E(item.tag)} <span>${item.count}</span></button>`).join('')}</div>`
         : '';
 
+      const hasActiveFilterOrQuery = m.activeStatuses.length > 0 || Boolean((st.query || '').trim());
+      const filterCountHtml = hasActiveFilterOrQuery
+        ? `<span class="tracking-filter-count">מוצגים ${m.students.length} מתוך ${m.baseTotal}</span>`
+        : '';
+
       replace(host, `${st.origin === 'weakness' ? '<div class="tracking-back-bar"><button type="button" class="nav-back" data-act="trackingBack">→ חזרה למוקדי חולשה</button></div>' : ''}
-        <header class="tracking-heading"><div><h2>מעקב ורמזור</h2><p class="tracking-muted">סימון צוות ידני בלבד · ציוני המשוב מוצגים לעזר ואינם משנים את הרמזור</p></div>
+        <header class="tracking-heading"><div><h2>מעקב ורמזור</h2></div>
         ${viewModeSwitch}
         <div class="tracking-actions"><button type="button" class="btn btn-ghost" data-act="trackingAlerts">🔔 שליחת התראות</button>
         <button type="button" class="btn btn-ghost" data-tracking-print>הדפסת רשימת מעקב</button></div></header>
@@ -2078,15 +2111,15 @@
           ${bagrutControls}
         </div>
         <div class="tracking-table-toolbar tracking-toolbar-grade tracking-filters" data-tracking-surface="grade" role="region" aria-label="סינון ופעולות טבלה">
-          <div class="tracking-toolbar-filters" role="group" aria-label="סינון רמזור ותגיות">${Object.entries(labels).map(([key, label]) =>
-            `<button type="button" data-tracking-filter="${key}" aria-pressed="${st.status === key}" class="tracking-filter tracking-${key}">${label} <span>${m.counts[key]}</span></button>`).join('')}${tagChipsHtml}<label class="tracking-search tracking-toolbar-search"><span class="tracking-filter-label">חיפוש חניך</span><input type="search" data-tracking-field="query" aria-label="חיפוש חניך" title="חיפוש חניך" value="${E(st.query)}" placeholder="חיפוש לפי שם חניך..."></label></div>
+          <div class="tracking-toolbar-filters" role="group" aria-label="סינון רמזור ותגיות">${STATUS_KEYS.map(key =>
+            `<button type="button" data-tracking-filter="${key}" aria-pressed="${m.activeStatuses.includes(key)}" class="tracking-filter tracking-${key}">${labels[key]} <span>${m.counts[key]}</span></button>`).join('')}${tagChipsHtml}<label class="tracking-search tracking-toolbar-search"><span class="tracking-filter-label">חיפוש חניך</span><input type="search" data-tracking-field="query" aria-label="חיפוש חניך" title="חיפוש חניך" value="${E(st.query)}" placeholder="חיפוש לפי שם חניך..."></label>${filterCountHtml}</div>
           <div class="tracking-toolbar-tools">${hiddenControls}${sparseControls}${resetControls}</div>
         </div>
         <div class="tracking-scroll tracking-scroll-grade${sheet ? ' tracking-sheet-open' : ''}${bagrutOpen ? ' tracking-bagrut-open' : ''}${bagrutEmpty ? ' tracking-bagrut-empty-mode' : ''}${app._trackingClosing ? ' tracking-sheet-closing' : opening ? ' tracking-sheet-opening' : ''}" data-tracking-surface="grade" tabindex="0" role="region" aria-label="טבלת מעקב ורמזור"><table id="trackingSheetTable" class="tracking-table${hasCustomColWidths ? ' tracking-has-col-widths' : ''}" style="--tracking-grade-count:${gradeColCount};--tracking-cols-width:${colsTotalPx}px">
           <colgroup><col class="tracking-col-light"><col class="tracking-col-name"><col class="tracking-col-notes">${currentOpen ? currentColsHtml : bagrutColsHtml}</colgroup><thead><tr>
           <th class="tracking-pin tracking-pin-light"${pinRowSpan} ${sortState('status')}>${sortButton('status', 'רמזור')}</th>
-          <th class="tracking-pin tracking-pin-name"${pinRowSpan} ${sortState('class')}>${sortButton('class', 'חניך וכיתה')}${pinNameResizerHtml}</th>
-          <th class="${sheet ? 'tracking-pin tracking-pin-notes' : ''}"${pinRowSpan} ${sortState('notes')}><div class="tracking-notes-head">${sortButton('notes', 'מעקב והערות')}</div>${sheet ? pinResizerHtml : ''}</th>${currentOpen ? currentHeadRow1 : bagrutHeadRow1}
+          <th class="tracking-pin tracking-pin-name"${pinRowSpan} ${sortState('class')}>${sortButton('class', 'חניך')}${pinNameResizerHtml}</th>
+          <th class="${sheet ? 'tracking-pin tracking-pin-notes' : ''}"${pinRowSpan} ${sortState('notes')}><div class="tracking-notes-head">${sortButton('notes', 'הערות')}</div>${sheet ? pinResizerHtml : ''}</th>${currentOpen ? currentHeadRow1 : bagrutHeadRow1}
           </tr>${currentOpen ? currentHeadRow2 : `${bagrutHeadRow2}${bagrutHeadRow3}`}</thead><tbody>${body || `<tr><td colspan="${3 + gradeColCount}" class="tracking-muted">${E(bagrutEmpty ? bagrut.emptyMessage : 'אין חניכים בסינון הנוכחי.')}</td></tr>`}</tbody></table></div>
         ${mode === 'current' && !currentOpen ? '<p class="tracking-muted" role="status">אין עדיין נתוני ציונים שוטפים לשכבה/כיתה שנבחרו. המעקב זמין כרגיל.</p>' : ''}
         ${m.unmatched.length ? `<details class="tracking-unmatched"><summary>חניכים עם מעקב שאינם במצבת הנוכחית (${m.unmatched.length})</summary>
@@ -2112,6 +2145,17 @@
       if (scroll.style.getPropertyValue('--tracking-available-height') !== height) {
         scroll.style.setProperty('--tracking-available-height', height);
       }
+    },
+    toggleStatusFilter(app, key) {
+      const st = app.state.tracking;
+      if (!st || !STATUS_KEYS.includes(key)) return false;
+      const cur = activeStatusFilters(st);
+      const next = cur.includes(key) ? cur.filter(k => k !== key) : [...cur, key];
+      st.statusFilters = next;
+      st.statusFilter = next.length === 1 ? next[0] : 'all';
+      st.status = next.length === 1 ? next[0] : 'all';
+      st._statusSyncKey = next.length === 1 ? next[0] : '';
+      return true;
     },
     stepPrepGroup(app, delta = 1) {
       const m = this.model(app);
@@ -2194,7 +2238,7 @@
       app.state.selectedSearchTz = null;
       const subject = el.dataset.subject && el.dataset.subject !== 'all' ? el.dataset.subject : '';
       const st = app.state.tracking;
-      Object.assign(st, { viewMode: 'grade', origin: 'weakness', weaknessState: snapshot, query: '', status: 'all', tag: '', sort: 'class', sortDir: 'asc', sheet: !!subject, sheetMode: subject ? 'current' : 'none', focusSubject: subject });
+      Object.assign(st, { viewMode: 'grade', origin: 'weakness', weaknessState: snapshot, query: '', status: 'all', statusFilters: [], statusFilter: 'all', _statusSyncKey: '', tag: '', sort: 'class', sortDir: 'asc', sheet: !!subject, sheetMode: subject ? 'current' : 'none', focusSubject: subject });
       if (subject) st.columnOrder = [...new Set([`subj:${subject}`, 'avg', ...(st.columnOrder || [])])];
       clearTimeout(app._trackingSheetTimer); app._trackingClosing = false;
       app.closeModal();
@@ -2368,8 +2412,9 @@
       }).join('');
       const colspan = 3 + (sheet ? printCols.length : 0);
       const modeLabel = mode === 'bagrut' ? 'ציוני בגרות' : currentOpen ? 'ציונים שוטפים' : 'הערות מעקב';
+      const statusPrintLabel = m.activeStatuses && m.activeStatuses.length ? m.activeStatuses.map(k => labels[k]).join(', ') : labels.all;
       host.innerHTML = `<h1>מעקב ורמזור — ישיבת צוות</h1>
-        <p class="tracking-print-meta">${E(new Date().toLocaleDateString('he-IL'))} · שכבה: ${E(Util.gl(m.grade))} · כיתה: ${E(f.cls === 'all' ? 'הכל' : Config.classLabel(f.cls))} · רמזור: ${E(labels[st.status])}${m.activeTag ? ` · תגית: ${E(m.activeTag)}` : ''} · תצוגת ציונים: ${modeLabel} · ${m.students.length} חניכים${st.query ? ` · חיפוש: ${E(st.query)}` : ''}</p>
+        <p class="tracking-print-meta">${E(new Date().toLocaleDateString('he-IL'))} · שכבה: ${E(Util.gl(m.grade))} · כיתה: ${E(f.cls === 'all' ? 'הכל' : Config.classLabel(f.cls))} · רמזור: ${E(statusPrintLabel)}${m.activeTag ? ` · תגית: ${E(m.activeTag)}` : ''} · תצוגת ציונים: ${modeLabel} · ${m.students.length} חניכים${st.query ? ` · חיפוש: ${E(st.query)}` : ''}</p>
         <table class="tracking-print-table"><colgroup><col class="tracking-print-col-status"><col class="tracking-print-col-name"><col class="tracking-print-col-notes">${gradeColumns}</colgroup>
           <thead><tr><th>רמזור</th><th>חניך וכיתה</th><th>עדכוני צוות</th>${sheet ? printCols.map(col => `<th>${E(col.label)}</th>`).join('') : ''}</tr></thead>
           <tbody>${rows || `<tr><td class="tracking-print-empty-row" colspan="${colspan}">אין חניכים התואמים לסינון הנוכחי.</td></tr>`}</tbody></table>`;
@@ -2549,7 +2594,9 @@
             app.state.tracking.bagrutExpanded = list;
             this.render(app);
           }
-          else if (el.hasAttribute('data-tracking-filter')) { app.state.tracking.status = el.dataset.trackingFilter; this.render(app); }
+          else if (el.hasAttribute('data-tracking-filter')) {
+            if (this.toggleStatusFilter(app, el.dataset.trackingFilter)) this.render(app);
+          }
           else if (el.hasAttribute('data-tracking-tag-filter')) {
             const tag = el.dataset.trackingTagFilter;
             app.state.tracking.tag = app.state.tracking.tag === tag ? '' : tag;
