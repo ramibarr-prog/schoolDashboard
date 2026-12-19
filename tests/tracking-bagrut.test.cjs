@@ -814,4 +814,80 @@ const updatedTrackingSrc = read('js/views/trackingView.js');
 const scrollBlock = updatedTrackingSrc.match(/target\.addEventListener\('scroll',[\s\S]*?\}, true\);/);
 assert.ok(scrollBlock && !scrollBlock[0].includes('fitViewport'), 'Scroll event listener must NOT call fitViewport()');
 
+// 23. Unified traffic-light tint colors + narrower default notes column (136px) + pinned panel resizer & persistence
+assert.ok(styleCss.includes('--tracking-notes-width:136px'), 'css/style.css must set default --tracking-notes-width to 136px');
+assert.ok(styleCss.includes('.tracking-red { --tracking-color:#dc2626; --tracking-pale:#fecaca; --tracking-tint:#f87171; }'), 'Red traffic light & tint must match true red');
+assert.ok(styleCss.includes('.tracking-orange { --tracking-color:#ea580c; --tracking-pale:#fed7aa; --tracking-tint:#fb923c; }'), 'Orange traffic light & tint must match true orange');
+assert.ok(styleCss.includes('.tracking-green { --tracking-color:#16a34a; --tracking-pale:#bbf7d0; --tracking-tint:#6bd968; }'), 'Green traffic light & tint must match true green');
+assert.ok(renderedHost.innerHTML.includes('data-tracking-pin-resize'), 'Rendered sheet must include pinned panel resizer handle');
+
+// computePinnedWidths: narrows notesWidth first (down to 72), then nameWidth (down to 135); widens nameWidth back to 220 first, then notesWidth
+assert.deepStrictEqual({ ...TrackingView.computePinnedWidths(220, 136, -64) }, { nameWidth: 220, notesWidth: 72 });
+assert.deepStrictEqual({ ...TrackingView.computePinnedWidths(220, 136, -100) }, { nameWidth: 184, notesWidth: 72 });
+assert.deepStrictEqual({ ...TrackingView.computePinnedWidths(220, 136, -300) }, { nameWidth: 135, notesWidth: 72 });
+assert.deepStrictEqual({ ...TrackingView.computePinnedWidths(184, 72, 60) }, { nameWidth: 220, notesWidth: 96 });
+assert.deepStrictEqual({ ...TrackingView.computePinnedWidths(220, 136, 400) }, { nameWidth: 220, notesWidth: 340 });
+
+// savePinnedWidth / loadPinnedWidth persistence & default reset
+const pinApp = { toast: () => {} };
+assert.strictEqual(TrackingView.savePinnedWidth(pinApp, { nameWidth: 190, notesWidth: 72 }), true);
+const pinApp2 = { toast: () => {} };
+assert.deepStrictEqual({ ...TrackingView.loadPinnedWidth(pinApp2) }, { nameWidth: 190, notesWidth: 72 }, 'Saved pinned widths must persist via localStorage');
+assert.strictEqual(TrackingView.savePinnedWidth(pinApp2, { nameWidth: 220, notesWidth: 136 }), true);
+const pinApp3 = { toast: () => {} };
+assert.deepStrictEqual({ ...TrackingView.loadPinnedWidth(pinApp3) }, { nameWidth: 220, notesWidth: 136 }, 'Resetting to default must restore 220/136');
+
+// 24. Sparse subjects (<15% coverage in grade >=10 students) hidden by default with toggle pill; focusSubject never hidden
+const bigCohort = Array.from({ length: 12 }, (_, i) => ({
+  tz: String(100000001 + i), firstName: `תלמיד${i + 1}`, lastName: 'טסט', grade: 'יב', homeroom: 'יב1', className: '', track: 'רגילה'
+}));
+const origRaw = Store.raw;
+const origSadinSparse = context.SadinView;
+Store.raw = { roster: bigCohort, groups: [], grades: [], bagrut: [] };
+Store.rebuild();
+context.SadinView = {
+  trackingRows: list => list.map((t, idx) => {
+    const map = new Map();
+    map.set('תנ"ך', mkCurrSubj('תנ"ך', 80)); // 12/12 = 100% -> NOT sparse
+    if (idx === 0) map.set('היסטוריה', mkCurrSubj('היסטוריה', 72)); // 1/12 = 8.3% < 15% -> sparse!
+    if (idx === 1) map.set('אזרחות', mkCurrSubj('אזרחות', 65)); // 1/12 = 8.3% < 15% -> sparse!
+    return { t, overall: 80, failing: 0, subjects: map };
+  }),
+  overallCell: () => ({ html: '80', title: '' }),
+  subjectCell: () => '80'
+};
+try {
+  const sparseApp = {
+    state: {
+      filters: { grade: 'יב', cls: 'all', track: 'all', q: '' },
+      tracking: { viewMode: 'grade', showSparseCurrent: false, currentExpanded: [], status: 'all', tag: '', query: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: 'all', bagrutExpanded: [], columnOrder: [], focusSubject: '' }
+    },
+    toast: () => {}
+  };
+  const mHidden = TrackingView.model(sparseApp);
+  assert.strictEqual(mHidden.sparseSubjects.length, 2, 'Two subjects with 1/12 coverage must be classified as sparse');
+  assert.deepStrictEqual(Array.from(mHidden.columns.map(c => c.key)), ['avg', 'subj:תנ"ך'], 'Sparse subjects must be hidden from columns by default');
+
+  TrackingView.render(sparseApp);
+  assert.ok(renderedHost.innerHTML.includes('data-tracking-toggle-sparse'), 'Sparse toggle pill must be rendered');
+  assert.ok(renderedHost.innerHTML.includes('+ הצג 2 מקצועות דלילים'), 'Sparse toggle pill must show count of hidden sparse subjects');
+  assert.ok(renderedHost.innerHTML.includes('היסטוריה (1/12)') && renderedHost.innerHTML.includes('אזרחות (1/12)'), 'Sparse toggle tooltip must list hidden subjects and counts');
+
+  // Revealing sparse subjects brings them back into columns
+  sparseApp.state.tracking.showSparseCurrent = true;
+  const mShown = TrackingView.model(sparseApp);
+  assert.ok(mShown.columns.some(c => c.key === 'subj:היסטוריה') && mShown.columns.some(c => c.key === 'subj:אזרחות'), 'Enabling showSparseCurrent must reveal sparse subjects');
+
+  // focusSubject is NEVER hidden even when sparse and showSparseCurrent is false
+  sparseApp.state.tracking.showSparseCurrent = false;
+  sparseApp.state.tracking.focusSubject = 'היסטוריה';
+  const mFocus = TrackingView.model(sparseApp);
+  assert.ok(mFocus.columns.some(c => c.key === 'subj:היסטוריה'), 'focusSubject must never be hidden even if sparse');
+  assert.ok(!mFocus.columns.some(c => c.key === 'subj:אזרחות'), 'Other sparse subject must stay hidden');
+} finally {
+  context.SadinView = origSadinSparse;
+  Store.raw = origRaw;
+  Store.rebuild();
+}
+
 console.log('tracking-bagrut.test.cjs: all assertions passed');
