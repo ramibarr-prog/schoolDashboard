@@ -543,9 +543,10 @@ const App = {
       panel.insertBefore(controls, backBar && backBar.parentElement === panel ? backBar.nextSibling : panel.firstChild);
       controls.classList.toggle('hidden', !['groups', 'bagrut', 'sadin', 'profile'].includes(name));
     }
+    const wasTrackingTab = prevTab === 'tracking' || prevTab === 'bagrutPrep';
     document.body.classList.toggle('sadin-active', name === 'sadin');
     if (typeof TrackingView !== 'undefined' && typeof TrackingView.syncWorkspaceMode === 'function') {
-      TrackingView.syncWorkspaceMode(this, isTrackingTab);
+      TrackingView.syncWorkspaceMode(this, isTrackingTab, { autoFullscreen: isTrackingTab && !wasTrackingTab });
     } else if (document.getElementById('sidebar') || document.getElementById('appShell')) {
       document.body.classList.toggle('tracking-workspace', isTrackingTab);
     }

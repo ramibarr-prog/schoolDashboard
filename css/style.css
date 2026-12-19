@@ -3161,7 +3161,12 @@ body.tracking-workspace #appShell > .lg\:hidden { display:none !important; }
 body.tracking-workspace #appShell { margin-right:0 !important; height:100vh; min-height:100vh; }
 body.tracking-workspace #mainContent { padding:8px 12px !important; max-width:100%; }
 body.tracking-workspace #trackingRoot { padding-bottom:16px; }
-body.tracking-workspace .tracking-scroll { max-height:86vh; }
+body.tracking-workspace .tracking-scroll {
+  height:var(--tracking-available-height, calc(100vh - 140px));
+  max-height:var(--tracking-available-height, calc(100vh - 140px));
+  min-height:280px;
+  background:#ffffff;
+}
 body.tracking-workspace #toast-root { z-index:1000; }
 body.tracking-workspace #modal-root > div { z-index:1000 !important; }
 @keyframes tracking-ws-in {
@@ -3176,10 +3181,6 @@ body.tracking-workspace.tracking-workspace-leaving #trackingRoot {
   transform:translateY(14px);
   transition:opacity 480ms cubic-bezier(0.4, 0, 0.2, 1), transform 480ms cubic-bezier(0.4, 0, 0.2, 1);
   pointer-events:none;
-}
-@media (prefers-reduced-motion:reduce) {
-  body.tracking-workspace.tracking-workspace-entering #trackingRoot { animation:none; }
-  body.tracking-workspace.tracking-workspace-leaving #trackingRoot { transition:none; opacity:1; transform:none; }
 }
 
 /* Manual staff tracking stays visually separate from imported grade signals. */
@@ -3355,7 +3356,7 @@ button.tracking-bagrut-chip:hover { filter:brightness(.95); }
 .tracking-bagrut-empty-th { text-align:center !important; color:#64756c !important; font-weight:600 !important; background:#f1f5f2 !important; }
 .tracking-bagrut-empty-td { background:#fbfdfb !important; vertical-align:middle !important; text-align:center !important; padding:2rem 1.25rem !important; }
 .tracking-bagrut-empty-box { display:inline-block; padding:.7rem 1.2rem; border-radius:.75rem; background:#f2f6f3; color:#4f6659; font-size:.88rem; font-weight:500; }
-.tracking-filter { display:inline-flex; align-items:center; gap:.32rem; border:1px solid #cbd5e1; border-radius:.35rem; background:#fff; padding:.26rem .62rem; font-size:.78rem; font-weight:600; cursor:pointer; white-space:nowrap; transition:box-shadow .15s ease, opacity 150ms ease, filter 150ms ease, background .15s ease, color .15s ease; }
+.tracking-filter { box-sizing:border-box; display:inline-flex; align-items:center; gap:.32rem; border:1px solid #cbd5e1; border-radius:.35rem; background:#fff; padding:.26rem .78rem; font-size:.78rem; font-weight:600; font-variant-numeric:tabular-nums; cursor:pointer; white-space:nowrap; transition:box-shadow .15s ease, opacity 150ms ease, filter 150ms ease, background .15s ease, color .15s ease; }
 .tracking-filter span, .tracking-pop summary { font-variant-numeric:tabular-nums; }
 .tracking-filter span { min-width:2.4ch; text-align:center; }
 .tracking-filter-count { font-size:.76rem; font-weight:600; color:#475569; white-space:nowrap; font-variant-numeric:tabular-nums; padding-inline:.2rem; }
@@ -3576,13 +3577,13 @@ button.tracking-bagrut-chip:hover { filter:brightness(.95); }
 .tracking-prep-step-btn + .tracking-prep-step-btn { border-inline-start:1px solid #e2e8f0; }
 .tracking-prep-step-btn:hover { background:#edf4ef; color:var(--forest); }
 .tracking-prep-grp-count { opacity:.82; font-variant-numeric:tabular-nums; }
-.tracking-prep-filter-btn { display:inline-flex; align-items:center; gap:.3rem; border:1px solid #cbd5e1; border-radius:.35rem; background:#fff; color:#334155; padding:.24rem .58rem; font-size:.76rem; font-weight:600; cursor:pointer; white-space:nowrap; transition:box-shadow .15s ease, opacity 150ms ease, filter 150ms ease, background .15s ease, color .15s ease; }
+.tracking-prep-filter-btn { box-sizing:border-box; display:inline-flex; align-items:center; gap:.3rem; border:1px solid #cbd5e1; border-radius:.35rem; background:#fff; color:#334155; padding:.24rem .76rem; font-size:.76rem; font-weight:600; font-variant-numeric:tabular-nums; cursor:pointer; white-space:nowrap; transition:box-shadow .15s ease, opacity 150ms ease, filter 150ms ease, background .15s ease, color .15s ease; }
 .tracking-prep-filter-btn span { font-variant-numeric:tabular-nums; font-weight:700; }
 .tracking-prep-filter-btn.is-low { background:#f87171; border-color:#dc2626; color:#450a0a; font-weight:700; }
 .tracking-prep-filter-btn.is-mid { background:#fb923c; border-color:#ea580c; color:#431407; font-weight:700; }
 .tracking-prep-filter-btn.is-high { background:#6bd968; border-color:#16a34a; color:#052e16; font-weight:700; }
 .tracking-filter[aria-pressed="true"],
-.tracking-prep-filter-btn[aria-pressed="true"] { opacity:1; filter:none; border-color:#0f172a; outline:none; box-shadow:0 0 0 2px #ffffff, 0 0 0 4px #0f172a; font-weight:800; }
+.tracking-prep-filter-btn[aria-pressed="true"] { opacity:1; filter:none; border-color:#0f172a; outline:none; box-shadow:0 0 0 2px #ffffff, 0 0 0 4px #0f172a; font-weight:800; padding-inline:.42rem; }
 .tracking-filter[aria-pressed="true"]::before,
 .tracking-prep-filter-btn[aria-pressed="true"]::before { content:'✓ '; font-weight:800; }
 .tracking-filter.tracking-none[aria-pressed="true"],
@@ -3592,6 +3593,8 @@ button.tracking-bagrut-chip:hover { filter:brightness(.95); }
 .has-active-filters .tracking-prep-filter-btn[aria-pressed="false"] { opacity:0.4; filter:saturate(0.35); transition:opacity 150ms ease, filter 150ms ease; }
 .has-active-filters .tracking-filter[aria-pressed="false"]:hover,
 .has-active-filters .tracking-prep-filter-btn[aria-pressed="false"]:hover { opacity:0.85; filter:saturate(0.8); }
+.tracking-table tr.tracking-empty-row > td.tracking-empty-cell { padding:0 !important; border:none !important; background:transparent !important; height:auto !important; text-align:right !important; vertical-align:top !important; }
+.tracking-empty-msg { position:sticky; right:24px; display:inline-block; padding:32px 16px; color:#64748b; font-size:.88rem; font-weight:500; white-space:nowrap; }
 .tracking-prep-current-toggle { display:inline-flex; align-items:center; gap:.32rem; font-size:.78rem; font-weight:600; color:var(--forest); cursor:pointer; user-select:none; white-space:nowrap; }
 .tracking-prep-copy { font-size:.76rem !important; padding:.24rem .6rem !important; }
 .tracking-prep-col-group { width:160px; }

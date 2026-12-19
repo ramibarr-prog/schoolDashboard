@@ -1671,6 +1671,7 @@ try {
     // Silent handling if requestFullscreen rejects (e.g. without user gesture)
     context.document.fullscreenElement = null;
     bodyClasses.delete('tracking-workspace');
+    msApp._trackingFsRequested = false;
     context.document.documentElement.requestFullscreen = () => { reqFsCalls++; return Promise.reject(new Error('No user gesture')); };
     assert.strictEqual(TrackingView.syncWorkspaceMode(msApp, true), true, 'Rejected requestFullscreen must fail silently and keep tracking-workspace active');
     assert.strictEqual(bodyClasses.has('tracking-workspace'), true);
@@ -1687,11 +1688,13 @@ try {
     assert.strictEqual(bodyClasses.has('tracking-workspace-leaving'), false, 'exitWorkspace must clean up tracking-workspace-leaving');
     assert.strictEqual(exitFsCalls, 2, 'exitWorkspace must gently exit browser fullscreen if active');
 
-    // Verify animated exit path when matchMedia allows motion (adds tracking-workspace-leaving and completes cleanly)
+    // Verify animated 480ms exit path runs in browser (requestAnimationFrame present) EVEN when prefers-reduced-motion: reduce is true!
     const origMatchMedia = context.matchMedia;
     const origSetTimeout = context.setTimeout;
+    const origRaf31 = context.requestAnimationFrame;
     const queuedExitTimers = [];
-    context.matchMedia = () => ({ matches: false });
+    context.matchMedia = () => ({ matches: true }); // Windows reduced-motion ON must NOT disable tracking-workspace animations
+    context.requestAnimationFrame = fn => { fn(); return 1; };
     context.setTimeout = (fn, ms) => { queuedExitTimers.push({ fn, ms }); return queuedExitTimers.length; };
     try {
       TrackingView.syncWorkspaceMode(msApp, true);
@@ -1699,7 +1702,7 @@ try {
       const exitFsBeforeAnim = exitFsCalls;
       TrackingView.exitWorkspace(msApp);
       TrackingView.exitWorkspace(msApp); // double-click guard during 480ms exit
-      assert.strictEqual(bodyClasses.has('tracking-workspace-leaving'), true, 'Animated exit must add body.tracking-workspace-leaving');
+      assert.strictEqual(bodyClasses.has('tracking-workspace-leaving'), true, 'Animated exit must add body.tracking-workspace-leaving even when prefers-reduced-motion: reduce is true');
       assert.strictEqual(returnedTo, '', 'Animated exit must wait 480ms before completing navigation');
       assert.strictEqual(exitFsCalls, exitFsBeforeAnim, 'Animated exit must NOT exit fullscreen until after 480ms fade');
       const exitJobs = queuedExitTimers.filter(t => t.ms === 480);
@@ -1712,6 +1715,7 @@ try {
     } finally {
       context.matchMedia = origMatchMedia;
       context.setTimeout = origSetTimeout;
+      context.requestAnimationFrame = origRaf31;
     }
 
     // 32. Single-circle cyclic traffic light (empty -> green -> orange -> red -> empty) and header without "רמזור" text
@@ -2171,6 +2175,127 @@ try {
     styleCss.includes('opacity:0.85; filter:saturate(0.8);') &&
     styleCss.includes('background:#1e293b; color:#ffffff; border-color:#0f172a;'),
     'style.css must define ✓ prefix, double #0f172a ring, 0.4 dimming with 0.85 hover, and #1e293b dark active state for neutral filters'
+  );
+}
+
+// 36. Fixed viewport table height in workspace (incl. 0 results & notes-only tab + sticky empty msg), zero-shift filter counter placement, fullscreen locked to entry only, and no reduced-motion gate on tracking-workspace
+{
+  // (a) fitViewport() sets fixed height === maxHeight in body.tracking-workspace for ALL modes (including 0 results & notes-only tab without .tracking-sheet-open)
+  const origDocBody36 = context.document.body;
+  const origQS36 = context.document.querySelector;
+  const origGetById36 = context.document.getElementById;
+  const origInnerH36 = context.innerHeight;
+  const cls36 = new Set(['tracking-workspace']);
+  const props36 = new Map();
+  const fakeScroll36 = {
+    getClientRects: () => [{ height: 200 }],
+    getBoundingClientRect: () => ({ top: 120 }),
+    style: {
+      height: '',
+      maxHeight: '',
+      getPropertyValue: k => props36.get(k) || '',
+      setProperty: (k, v) => props36.set(k, v)
+    }
+  };
+  const queriedSelectors36 = [];
+  context.document.body = { classList: { contains: c => cls36.has(c), add: c => cls36.add(c), remove: c => cls36.delete(c) } };
+  context.document.querySelector = sel => {
+    queriedSelectors36.push(sel);
+    if (sel === '#trackingRoot .tracking-scroll' || sel === '#trackingRoot .tracking-sheet-open') return fakeScroll36;
+    return null;
+  };
+  context.document.getElementById = id => (id === 'mainContent' ? null : origGetById36(id));
+  context.innerHeight = 900;
+  try {
+    TrackingView.fitViewport();
+    assert.strictEqual(queriedSelectors36[0], '#trackingRoot .tracking-scroll', 'In tracking-workspace, fitViewport must target .tracking-scroll (covers all tabs incl. הערות מעקב)');
+    assert.strictEqual(fakeScroll36.style.height, '764px', 'fitViewport in tracking-workspace must set explicit fixed height (900 - 120 - 16 = 764px)');
+    assert.strictEqual(fakeScroll36.style.maxHeight, '764px', 'fitViewport in tracking-workspace must set maxHeight equal to fixed height');
+    assert.strictEqual(props36.get('--tracking-available-height'), '764px');
+
+    // Outside tracking-workspace (like tests/tracking.html), fitViewport must NOT set fixed inline height
+    cls36.delete('tracking-workspace');
+    TrackingView.fitViewport();
+    assert.strictEqual(fakeScroll36.style.height, '', 'Outside tracking-workspace, inline height must remain unset for tests/tracking.html compatibility');
+  } finally {
+    context.document.body = origDocBody36;
+    context.document.querySelector = origQS36;
+    context.document.getElementById = origGetById36;
+    context.innerHeight = origInnerH36;
+  }
+
+  // (b) Sticky empty message in 0-result state + counter DOM order (prep: BEFORE pills; grade: AFTER pills)
+  const zApp = {
+    state: {
+      tab: 'tracking',
+      filters: { grade: 'יב', cls: 'all', track: 'all', q: '' },
+      tracking: {
+        viewMode: 'grade', mode: 'current', prepSubject: 'core:math', prepLevel: 'all', prepGroupId: 'all',
+        prepShowCurrent: true, prepCurrentExpanded: false, prepFilter: 'all', prepFilters: [],
+        currentExpanded: [], showSparseCurrent: false, hiddenCols: [], colWidths: {},
+        status: 'all', statusFilters: ['orange'], tag: '', query: '', sort: 'class', sortDir: 'asc',
+        sheet: true, sheetMode: 'current', bagrutExpanded: [], columnOrder: [], focusSubject: ''
+      }
+    },
+    toast: () => {}
+  };
+  // Ensure 0 orange students in grade יב -> renders sticky empty row, and counter is AFTER filter pills
+  Store.sortedTrainees().forEach(t => { if (Tracking.get(t.tz).status === 'orange') Tracking.setStatus(t.tz, null); });
+  TrackingView.render(zApp);
+  const gZeroHtml = renderedHost.innerHTML;
+  assert.ok(gZeroHtml.includes('class="tracking-empty-row"') && gZeroHtml.includes('<span class="tracking-empty-msg">אין חניכים בסינון הנוכחי.</span>'), 'Grade mode 0-results must wrap empty message in sticky .tracking-empty-msg');
+  const gFilterIdx = gZeroHtml.indexOf('data-tracking-filter="none"');
+  const gCountIdx = gZeroHtml.indexOf('class="tracking-filter-count"');
+  assert.ok(gFilterIdx > 0 && gCountIdx > gFilterIdx, 'Grade mode counter must render AFTER filter pills in DOM (to their left in RTL)');
+
+  // Prep mode: counter BEFORE filter pills in DOM (to their right in RTL) + sticky empty message when 0 results
+  zApp.state.tab = 'bagrutPrep';
+  zApp.state.tracking.viewMode = 'subjectPrep';
+  zApp.state.tracking.mode = 'prep';
+  zApp.state.tracking.prepFilters = ['mid']; // 0 students in mid (60-69)
+  TrackingView.render(zApp);
+  const pZeroHtml = renderedHost.innerHTML;
+  assert.ok(pZeroHtml.includes('class="tracking-empty-row"') && pZeroHtml.includes('<span class="tracking-empty-msg">אין חניכים בסינון הנוכחי.</span>'), 'Prep mode 0-results must wrap empty message in sticky .tracking-empty-msg');
+  const pCountIdx = pZeroHtml.indexOf('class="tracking-filter-count"');
+  const pFirstFilterIdx = pZeroHtml.indexOf('data-tracking-prep-filter="low"');
+  assert.ok(pCountIdx > 0 && pFirstFilterIdx > pCountIdx, 'Prep mode counter must render BEFORE filter pills in DOM (to their right in RTL)');
+
+  // (c) Fullscreen locked to first entry only: filter toggle, sub-tab switch, and re-renders never re-call requestFullscreen()
+  let fsReCalls = 0;
+  const origDocEl36 = context.document.documentElement;
+  const origBody36b = context.document.body;
+  const origGetById36b = context.document.getElementById;
+  const cls36b = new Set();
+  context.document.body = { classList: { contains: c => cls36b.has(c), add: (...cs) => cs.forEach(c => cls36b.add(c)), remove: (...cs) => cs.forEach(c => cls36b.delete(c)) } };
+  context.document.documentElement = { requestFullscreen: () => { fsReCalls++; return Promise.resolve(); } };
+  context.document.getElementById = id => (id === 'sidebar' ? { id: 'sidebar' } : id === 'trackingRoot' ? renderedHost : null);
+  try {
+    TrackingView.syncWorkspaceMode(zApp, true);
+    assert.strictEqual(fsReCalls, 1, 'First entry into workspace must call requestFullscreen once');
+    // Simulate user pressing Esc (fullscreenElement is null, still in workspace)
+    TrackingView.togglePrepFilter(zApp, 'low');
+    TrackingView.render(zApp);
+    zApp.state.tracking.viewMode = 'grade';
+    zApp.state.tracking.mode = 'current';
+    TrackingView.setSheetMode(zApp, 'bagrut');
+    TrackingView.setSheetMode(zApp, 'none');
+    TrackingView.syncWorkspaceMode(zApp, true); // switching between tracking tabs while already active
+    assert.strictEqual(fsReCalls, 1, 'Filtering, sub-tab switching, and re-rendering inside workspace must NEVER re-call requestFullscreen()');
+  } finally {
+    context.document.documentElement = origDocEl36;
+    context.document.body = origBody36b;
+    context.document.getElementById = origGetById36b;
+  }
+
+  // (d) CSS must NOT have a prefers-reduced-motion rule disabling tracking-workspace-entering / tracking-workspace-leaving, and must style fixed workspace height + sticky empty msg + balanced active padding
+  const wsCssSlice = styleCss.slice(styleCss.indexOf('body.tracking-workspace #sidebar'), styleCss.indexOf('/* Manual staff tracking'));
+  assert.ok(!wsCssSlice.includes('prefers-reduced-motion'), 'tracking-workspace CSS must NOT be disabled by prefers-reduced-motion (mirrors groupDesk)');
+  assert.ok(
+    styleCss.includes('height:var(--tracking-available-height') &&
+    styleCss.includes('min-height:280px;') &&
+    styleCss.includes('.tracking-empty-msg { position:sticky; right:24px; display:inline-block; padding:32px 16px;') &&
+    styleCss.includes('padding-inline:.42rem;'),
+    'style.css must define fixed workspace scroll height, sticky RTL empty message, and balanced active filter padding'
   );
 }
 

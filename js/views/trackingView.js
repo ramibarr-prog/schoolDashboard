@@ -2098,7 +2098,7 @@
                 ${levelSegHtml}
                 ${groupPickerHtml}
               </div>
-              <div class="tracking-toolbar-filters tracking-prep-filters${hasActivePrepFilters ? ' has-active-filters' : ''}" role="group" aria-label="סינון מהיר">${filterPills}${prepFilterCountHtml}</div>
+              <div class="tracking-toolbar-filters tracking-prep-filters${hasActivePrepFilters ? ' has-active-filters' : ''}" role="group" aria-label="סינון מהיר">${prepFilterCountHtml}${filterPills}</div>
             </div>
           </section>
           <div class="tracking-scroll tracking-scroll-prep tracking-sheet-open tracking-bagrut-open tracking-prep-open" data-tracking-surface="prep" tabindex="0" role="region" aria-label="טבלת מיפוי מקצוע לבגרות"><table id="trackingSheetTable" class="tracking-table${prepHasCustomWidths ? ' tracking-has-col-widths' : ''}" style="--tracking-grade-count:${totalExtraCols};--tracking-cols-width:${prepBuiltCols.total}px">
@@ -2109,7 +2109,7 @@
               <th class="tracking-pin tracking-pin-notes"${pinRowSpan} ${sortState('notes')}><div class="tracking-notes-head">${sortButton('notes', 'הערות')}</div>${pinResizerHtml}</th>
               ${prepHeadRow1}
             </tr>${prepHeadRow2}</thead>
-            <tbody>${prepBody || `<tr><td colspan="${3 + totalExtraCols}" class="tracking-muted">אין חניכים בסינון הנוכחי.</td></tr>`}</tbody>
+            <tbody>${prepBody || `<tr class="tracking-empty-row"><td colspan="${3 + totalExtraCols}" class="tracking-empty-cell"><span class="tracking-empty-msg">אין חניכים בסינון הנוכחי.</span></td></tr>`}</tbody>
           </table></div>
           ${unassignedHtml}`, () => { this.applyPinnedWidth(app); this.fitViewport(); });
         this.positionPopovers();
@@ -2318,31 +2318,44 @@
           <th class="tracking-pin tracking-pin-light"${pinRowSpan} ${sortState('status')}>${lightSortButton()}</th>
           <th class="tracking-pin tracking-pin-name"${pinRowSpan} ${sortState('class')}>${sortButton('class', 'חניך')}${pinNameResizerHtml}</th>
           <th class="${sheet ? 'tracking-pin tracking-pin-notes' : ''}"${pinRowSpan} ${sortState('notes')}><div class="tracking-notes-head">${sortButton('notes', 'הערות')}</div>${sheet ? pinResizerHtml : ''}</th>${currentOpen ? currentHeadRow1 : bagrutHeadRow1}
-          </tr>${currentOpen ? currentHeadRow2 : `${bagrutHeadRow2}${bagrutHeadRow3}`}</thead><tbody>${body || `<tr><td colspan="${3 + gradeColCount}" class="tracking-muted">${E(bagrutEmpty ? bagrut.emptyMessage : 'אין חניכים בסינון הנוכחי.')}</td></tr>`}</tbody></table></div>
+          </tr>${currentOpen ? currentHeadRow2 : `${bagrutHeadRow2}${bagrutHeadRow3}`}</thead><tbody>${body || `<tr class="tracking-empty-row"><td colspan="${3 + gradeColCount}" class="tracking-empty-cell"><span class="tracking-empty-msg">${E(bagrutEmpty ? bagrut.emptyMessage : 'אין חניכים בסינון הנוכחי.')}</span></td></tr>`}</tbody></table></div>
         ${mode === 'current' && !currentOpen ? '<p class="tracking-muted" role="status">אין עדיין נתוני ציונים שוטפים לשכבה/כיתה שנבחרו. המעקב זמין כרגיל.</p>' : ''}
         ${m.unmatched.length ? `<details class="tracking-unmatched"><summary>חניכים עם מעקב שאינם במצבת הנוכחית (${m.unmatched.length})</summary>
           ${m.unmatched.map(id => `<section><h3>ת״ז ${E(id)}</h3>${traffic(id)}${notesCell(id, false)}</section>`).join('')}</details>` : ''}`, () => { this.applyPinnedWidth(app); this.fitViewport(); });
       this.positionPopovers();
     },
     fitViewport() {
-      const scroll = document.querySelector('#trackingRoot .tracking-sheet-open');
-      if (!scroll || !scroll.getClientRects().length) return;
+      const inWorkspace = !!(typeof document !== 'undefined' && document.body && document.body.classList.contains('tracking-workspace'));
+      const scroll = document.querySelector(inWorkspace ? '#trackingRoot .tracking-scroll' : '#trackingRoot .tracking-sheet-open');
+      if (!scroll) return;
+      if (typeof scroll.getClientRects === 'function' && !scroll.getClientRects().length) return;
       const main = document.getElementById('mainContent'), viewport = window.visualViewport;
       const top = viewport ? viewport.offsetTop : 0;
       const vpHeight = viewport ? viewport.height : window.innerHeight;
-      const mainScrollable = !!(main && /^(auto|scroll|hidden|clip)$/.test(getComputedStyle(main).overflowY));
-      const scrollTop = mainScrollable ? main.scrollTop : window.scrollY;
-      const baseTop = mainScrollable ? main.getBoundingClientRect().top : top;
-      const unscrolledOffset = Math.max(0, (scroll.getBoundingClientRect().top - baseTop) + scrollTop);
+      const mainScrollable = !!(main && typeof getComputedStyle === 'function' && /^(auto|scroll|hidden|clip)$/.test(getComputedStyle(main).overflowY));
+      const scrollTop = mainScrollable ? main.scrollTop : (window.scrollY || 0);
+      const baseTop = mainScrollable && typeof main.getBoundingClientRect === 'function' ? main.getBoundingClientRect().top : top;
+      const rectTop = typeof scroll.getBoundingClientRect === 'function' ? scroll.getBoundingClientRect().top : 0;
+      const unscrolledOffset = Math.max(0, (rectTop - baseTop) + scrollTop);
       const containerH = mainScrollable ? main.clientHeight : vpHeight;
       const hasBelow = !!document.querySelector('#trackingRoot .tracking-prep-unassigned, #trackingRoot .tracking-unmatched');
-      const inWorkspace = !!(document.body && document.body.classList.contains('tracking-workspace'));
       const reserveBottom = hasBelow ? (inWorkspace ? 52 : 56) : 16;
-      const maxCap = Math.floor(vpHeight * (inWorkspace ? 0.86 : 0.78));
-      const available = Math.max(260, Math.min(maxCap, Math.floor(containerH - unscrolledOffset - reserveBottom)));
+      const rawAvail = Math.floor(containerH - unscrolledOffset - reserveBottom);
+      const available = inWorkspace
+        ? Math.max(280, rawAvail)
+        : Math.max(260, Math.min(Math.floor(vpHeight * 0.78), rawAvail));
       const height = `${available}px`;
-      if (scroll.style.getPropertyValue('--tracking-available-height') !== height) {
+      if (scroll.style && typeof scroll.style.setProperty === 'function' && scroll.style.getPropertyValue('--tracking-available-height') !== height) {
         scroll.style.setProperty('--tracking-available-height', height);
+      }
+      if (scroll.style) {
+        if (inWorkspace) {
+          scroll.style.height = height;
+          scroll.style.maxHeight = height;
+        } else {
+          if (scroll.style.height) scroll.style.height = '';
+          if (scroll.style.maxHeight) scroll.style.maxHeight = '';
+        }
       }
     },
     syncWorkspaceMode(app, active, opts = {}) {
@@ -2362,7 +2375,10 @@
         document.body.classList.remove('tracking-workspace-leaving');
         document.body.classList.add('tracking-workspace');
         if (!wasActive) {
-          if (opts.autoFullscreen !== false) requestFs();
+          if (opts.autoFullscreen !== false && !(app && app._trackingFsRequested)) {
+            if (app) app._trackingFsRequested = true;
+            requestFs();
+          }
           const startEnterAnim = () => {
             if (typeof document === 'undefined' || !document.body || !document.body.classList.contains('tracking-workspace')) return;
             document.body.classList.add('tracking-workspace-entering');
@@ -2394,7 +2410,7 @@
       if (app && app._trackingEnterRaf) { if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(app._trackingEnterRaf); app._trackingEnterRaf = null; }
       if (app && app._trackingEnterTimer) { if (typeof clearTimeout === 'function') clearTimeout(app._trackingEnterTimer); app._trackingEnterTimer = null; }
       if (app && app._trackingExitTimer) { if (typeof clearTimeout === 'function') clearTimeout(app._trackingExitTimer); app._trackingExitTimer = null; }
-      if (app) app._trackingExiting = false;
+      if (app) { app._trackingExiting = false; app._trackingFsRequested = false; }
       document.body.classList.remove('tracking-workspace', 'tracking-workspace-entering', 'tracking-workspace-leaving');
       exitFs();
       return false;
@@ -2404,6 +2420,7 @@
       const finishExit = () => {
         if (app) {
           app._trackingExiting = false;
+          app._trackingFsRequested = false;
           if (app._trackingEnterRaf) { if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(app._trackingEnterRaf); app._trackingEnterRaf = null; }
           if (app._trackingEnterTimer) { if (typeof clearTimeout === 'function') clearTimeout(app._trackingEnterTimer); app._trackingEnterTimer = null; }
           if (app._trackingExitTimer) { if (typeof clearTimeout === 'function') clearTimeout(app._trackingExitTimer); app._trackingExitTimer = null; }
@@ -2421,8 +2438,8 @@
         if (typeof app.showTab === 'function') app.showTab(target);
       };
       const canAnimate = typeof window !== 'undefined' &&
-        typeof window.matchMedia === 'function' &&
-        !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
+        typeof window.requestAnimationFrame === 'function' &&
+        !(app && app._trackingInstantExit) &&
         typeof document !== 'undefined' &&
         document.body &&
         document.body.classList.contains('tracking-workspace');
@@ -2489,7 +2506,7 @@
       if (!['current', 'bagrut', 'none'].includes(nextMode)) return;
       const st = app.state.tracking;
       const prevMode = modeOf(st);
-      clearTimeout(app._trackingSheetTimer);
+      if (typeof clearTimeout === 'function') clearTimeout(app._trackingSheetTimer);
       const wasClosing = app._trackingClosing;
       const visible = !!document.querySelector('#trackingRoot .tracking-sheet-open');
       app._trackingLastMode = prevMode;
@@ -2557,7 +2574,7 @@
       const st = app.state.tracking;
       Object.assign(st, { viewMode: 'grade', mode: 'current', origin: 'weakness', weaknessState: snapshot, query: '', status: 'all', statusFilters: [], statusFilter: 'all', _statusSyncKey: '', tag: '', sort: 'class', sortDir: 'asc', sheet: !!subject, sheetMode: subject ? 'current' : 'none', focusSubject: subject });
       if (subject) st.columnOrder = [...new Set([`subj:${subject}`, 'avg', ...(st.columnOrder || [])])];
-      clearTimeout(app._trackingSheetTimer); app._trackingClosing = false;
+      if (typeof clearTimeout === 'function') clearTimeout(app._trackingSheetTimer); app._trackingClosing = false;
       app.closeModal();
       app.onFilterChange(); app.dirty.add('tracking'); app.showTab('tracking');
     },
