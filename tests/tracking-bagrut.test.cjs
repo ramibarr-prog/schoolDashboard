@@ -197,15 +197,19 @@ assert.ok(coreModel.extrasByTz.get('000000002').some(x => x.code === '999999'), 
 assert.ok(coreCodes.includes('11281') && coreCodes.includes('11283') && coreCodes.includes('22261') && coreCodes.includes('34271') && coreCodes.includes('8281'), 'All active core codes with scores must appear as main columns');
 assert.ok(coreCodes.includes('35471') && coreCodes.includes('35571'), 'Active math codes (including consolidated 35581->35571) must appear in unified sheet');
 assert.ok(coreCodes.includes('36361') && coreCodes.includes('36371'), 'Active major codes (physics 36361/36371) must appear separately in unified sheet');
-// Block order: core before math before majors
+// Block order: core before math before english before majors
 const idxCoreLast = Math.max(coreCodes.indexOf('11281'), coreCodes.indexOf('22261'), coreCodes.indexOf('34271'), coreCodes.indexOf('8281'));
-const idxMathFirst = Math.min(coreCodes.indexOf('35471'), coreCodes.indexOf('35571'));
-const idxMathLast = Math.max(coreCodes.indexOf('35471'), coreCodes.indexOf('35571'));
-const idxMajorFirst = Math.min(coreCodes.indexOf('36361'), coreCodes.indexOf('36371'));
-assert.ok(idxCoreLast < idxMathFirst && idxMathLast < idxMajorFirst, `Blocks must follow core -> math -> majors order, got: ${coreCodes.join(', ')}`);
+const firstMathCol = coreModel.subjectGroups.find(g => g.block === 'math').cols[0];
+const firstEngCol = coreModel.subjectGroups.find(g => g.block === 'english').cols[0];
+const firstMajorCol = coreModel.subjectGroups.find(g => g.block === 'majors').cols[0];
+const idxMathFirst = coreCodes.indexOf(firstMathCol.code);
+const idxEngFirst = coreCodes.indexOf(firstEngCol.code);
+const idxMajorFirst = coreCodes.indexOf(firstMajorCol.code);
+assert.ok(idxCoreLast < idxMathFirst && idxMathFirst < idxEngFirst && idxEngFirst < idxMajorFirst, `Blocks must follow core -> math -> english -> majors order, got: ${coreCodes.join(', ')}`);
 assert.strictEqual(coreModel.mainCols.find(c => c.code === '11283').roleLabel, '30%');
-assert.strictEqual(coreModel.mainCols[idxMathFirst].blockStart, true, 'First math column must have blockStart divider');
-assert.strictEqual(coreModel.mainCols[idxMajorFirst].blockStart, true, 'First major column must have blockStart divider');
+assert.strictEqual(firstMathCol.blockStart, true, 'First math column must have blockStart divider');
+assert.strictEqual(firstEngCol.blockStart, true, 'First english column must have blockStart divider');
+assert.strictEqual(firstMajorCol.blockStart, true, 'First major column must have blockStart divider');
 
 // Legacy state with bagrutLens='math'/bagrutLevel='4' or bagrutLens='majors' is silently ignored and still returns the full unified sheet
 const legacyMathModel = TrackingView.buildBagrutModel(list, 'יב', { bagrutLens: 'math', bagrutLevel: '4', bagrutMajor: '', bagrutExpanded: [] });
@@ -228,11 +232,15 @@ assert.ok(!renderedHost.innerHTML.includes('tracking-bagrut-col-peek'), 'Grade B
 assert.ok(renderedHost.innerHTML.includes('tracking-block-start'), 'Unified Bagrut sheet must render block dividers');
 assert.ok(renderedHost.innerHTML.includes('tracking-pin-notes') && !renderedHost.innerHTML.includes('tracking-notes-wide'), 'Bagrut sheet must keep compact pinned notes');
 
-// 8. Empty bagrut state (e.g. 10th grade with no bagrut scores)
+// 8. Grade with 0 bagrut scores still renders expected core/math/english 0/N primary columns and NO inactive majors
 const grade10 = [{ tz: '000000010', name: 'חניך י', gradeKey: 'י', classKey: 'י1', inRoster: true }];
 const emptyModel = TrackingView.buildBagrutModel(grade10, 'י', { bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: [] });
-assert.strictEqual(emptyModel.hasAnyData, false);
-assert.strictEqual(emptyModel.mainCols.length, 0);
+const emptyCodes = Array.from(emptyModel.mainCols.map(c => c.code));
+assert.strictEqual(emptyModel.hasAnyData, true, 'Grade with 0 bagrut scores must still render expected primary questionnaires');
+assert.ok(emptyCodes.includes('8283') && emptyCodes.includes('8281'), 'Literature must always include both expected questionnaires (8283 and 8281) even at 0/N');
+assert.ok(emptyCodes.includes('35173') && emptyCodes.includes('35472') && emptyCodes.includes('35572'), 'Math must always include all expected 3->4->5 questionnaires even at 0/N');
+assert.ok(emptyModel.mainCols.every(c => c.count === 0), 'Empty grade columns must report count=0');
+assert.ok(emptyModel.subjectGroups.every(g => g.block !== 'majors'), 'Grade with no enrolled students or scores in majors must NOT include inactive majors');
 
 // 9. Backwards compatibility of loadColumnOrder() in current-grades mode
 storageMap.set('sd.tracking.columns.v1', JSON.stringify(['subj:היסטוריה', 'avg']));
@@ -1222,12 +1230,19 @@ try {
   const math4Grp = TrackingView.model(emApp).prep;
   assert.deepStrictEqual(Array.from(math4Grp.mainCols.map(c => c.code)), ['35471', '35472'], 'Selecting Math 4u group must show only 4u questionnaires');
 
-  // Unified Grade Bagrut sheet: Math (3 -> 4 -> 5) followed by English (3 -> 4 -> 5)
+  // Unified Grade Bagrut sheet: core followed by full Math (3 -> 4 -> 5) followed by full English (3 -> 4 -> 5)
   const unifiedEMModel = TrackingView.buildBagrutModel(Store.sortedTrainees(), 'יב', { bagrutExpanded: [] });
+  const mathGroupCols = Array.from(unifiedEMModel.subjectGroups.find(g => g.block === 'math').cols.map(c => c.code));
+  const engGroupCols = Array.from(unifiedEMModel.subjectGroups.find(g => g.block === 'english').cols.map(c => c.code));
   assert.deepStrictEqual(
-    Array.from(unifiedEMModel.mainCols.map(c => c.code)),
-    ['35371', '35471', '35571', '16381', '16471', '16582'],
-    'Unified Grade Bagrut sheet must order Math 3->4->5 followed by English 3->4->5'
+    mathGroupCols,
+    ['35173', '35371', '35372', '35471', '35472', '35571', '35572'],
+    'Unified Grade Bagrut sheet must render all expected Math 3->4->5 questionnaires in fixed order'
+  );
+  assert.deepStrictEqual(
+    engGroupCols,
+    ['16381', '16382', '16383', '16387', '16471', '16483', '16486', '16582', '16583', '16586'],
+    'Unified Grade Bagrut sheet must render all expected English 3->4->5 questionnaires in fixed order'
   );
   assert.strictEqual(unifiedEMModel.mainCols.find(c => c.code === '16381').blockStart, true, 'First English column after Math must carry blockStart divider');
 } finally {
@@ -1341,7 +1356,7 @@ try {
   rApp.state.tracking.currentExpanded = ['היסטוריה'];
   TrackingView.render(rApp);
   const currExpHtml = renderedHost.innerHTML;
-  const superThMatch = currExpHtml.match(/<th class="tracking-current-super-th"[^>]*>[\s\S]*?<\/th>/);
+  const superThMatch = currExpHtml.match(/<th class="tracking-current-super-th[^"]*"[^>]*>[\s\S]*?<\/th>/);
   assert.ok(superThMatch && !superThMatch[0].includes('data-tracking-col-resize'), 'Expanded current super-header (colspan > 1) must NOT include col resizer');
   assert.ok(currExpHtml.includes('data-tracking-col-resize="subj:היסטוריה"') && currExpHtml.includes('data-tracking-col-resize="evt:היסטוריה:'), 'Expanded current avg and event leaf headers must include col resizers');
   rApp.state.tracking.currentExpanded = [];
@@ -1438,7 +1453,7 @@ try {
   const toolbarMatch28 = gradeHtml28.match(/<div class="tracking-table-toolbar[^>]*>[\s\S]*?<div class="tracking-scroll/);
   assert.ok(headingMatch28 && !headingMatch28[0].includes('data-tracking-reset'), '[data-tracking-reset] must NOT be inside .tracking-heading');
   assert.ok(toolbarMatch28 && toolbarMatch28[0].includes('data-tracking-reset'), '[data-tracking-reset] must live inside .tracking-table-toolbar');
-  assert.ok(toolbarMatch28[0].includes('data-tracking-field="query"') && toolbarMatch28[0].includes('tracking-toolbar-search'), 'Grade mode .tracking-table-toolbar must contain compact search input');
+  assert.ok(!toolbarMatch28[0].includes('data-tracking-field="query"') && !toolbarMatch28[0].includes('data-tracking-search'), 'Grade mode .tracking-table-toolbar must NOT contain trainee search input');
   assert.ok(gradeHtml28.includes('tracking-grade-unified-bar') && gradeHtml28.includes('tracking-context-tab') && !gradeHtml28.includes('tracking-context-bar tracking-grade-context'), 'Grade mode must merge context + table toolbar into one compact bar directly above .tracking-scroll');
 
   rApp.state.tracking.viewMode = 'subjectPrep';
@@ -1447,7 +1462,7 @@ try {
   const prepHeading28 = prepHtml28.match(/<header class="tracking-heading[^"]*">[\s\S]*?<\/header>/);
   const prepToolbar28 = prepHtml28.match(/<div class="tracking-table-toolbar[^>]*>[\s\S]*?<div class="tracking-scroll/);
   assert.ok(prepHeading28 && !prepHeading28[0].includes('data-tracking-reset'), 'SubjectPrep .tracking-heading must stay clean with global actions only');
-  assert.ok(prepToolbar28 && prepToolbar28[0].includes('data-tracking-field="query"') && prepToolbar28[0].includes('tracking-toolbar-search'), 'SubjectPrep .tracking-table-toolbar must contain compact search input');
+  assert.ok(prepToolbar28 && !prepToolbar28[0].includes('data-tracking-field="query"') && !prepToolbar28[0].includes('data-tracking-search'), 'SubjectPrep .tracking-table-toolbar must NOT contain trainee search input');
   assert.ok(prepToolbar28[0].includes('data-tracking-reset-widths'), 'SubjectPrep .tracking-table-toolbar must contain reset-widths button when custom widths exist');
   assert.ok(prepHtml28.includes('tracking-context-bar') && prepHtml28.includes('tracking-context-tab'), 'SubjectPrep must use flat .tracking-context-bar tabs');
 
@@ -1682,9 +1697,9 @@ try {
       returnedTo = '';
       TrackingView.exitWorkspace(msApp);
       assert.strictEqual(bodyClasses.has('tracking-workspace-leaving'), true, 'Animated exit must add body.tracking-workspace-leaving');
-      assert.strictEqual(returnedTo, '', 'Animated exit must wait ~150ms before completing navigation');
-      const exitJob = queuedExitTimers.find(t => t.ms === 150);
-      assert.ok(exitJob, 'Animated exit must schedule ~150ms timer');
+      assert.strictEqual(returnedTo, '', 'Animated exit must wait 260ms before completing navigation');
+      const exitJob = queuedExitTimers.find(t => t.ms === 260);
+      assert.ok(exitJob, 'Animated exit must schedule 260ms timer');
       exitJob.fn();
       assert.strictEqual(returnedTo, 'bagrut', 'After exit timer finishes, must navigate to return tab');
       assert.strictEqual(bodyClasses.has('tracking-workspace'), false);
@@ -1707,7 +1722,14 @@ try {
     const lightBtnsInCell = firstLightCellMatch[1].match(/<button\b/g) || [];
     assert.strictEqual(lightBtnsInCell.length, 1, 'Each traffic cell must contain exactly ONE cyclic circle button');
     assert.ok(styleCss.includes('--tracking-light-width:44px'), 'style.css must narrow --tracking-light-width to 44px');
-    assert.ok(styleCss.includes('@keyframes tracking-ws-in') && styleCss.includes('body.tracking-workspace-leaving #trackingRoot'), 'style.css must define workspace enter and exit animations');
+    assert.ok(
+      styleCss.includes('@keyframes tracking-ws-in') &&
+      styleCss.includes('tracking-ws-in 380ms cubic-bezier(0.22, 1, 0.36, 1)') &&
+      styleCss.includes('opacity 260ms ease-in-out') &&
+      !styleCss.includes('scale(0.988)') &&
+      !styleCss.includes('scale(0.99)'),
+      'style.css must define smooth 380ms enter and 260ms exit workspace animations without scale jump'
+    );
 
     // Weakness origin back button renders data-act="trackingBack" and routes via returnToWeakness
     let returnedWeakness = false;
@@ -1752,6 +1774,172 @@ try {
 } finally {
   context.SadinView = origSadin30;
   Store.raw = origRaw30;
+  Store.rebuild();
+}
+
+// 33. Five targeted polishes: per-subject dividers, expected 0/N questionnaires, no search inputs, multi-select OR prepFilters (no "הכל"), smooth 380ms/260ms animations
+const origRaw33 = Store.raw;
+const origSadin33 = context.SadinView;
+try {
+  const pRoster = [
+    { tz: '600000001', firstName: 'אביב', lastName: 'א', grade: 'יב', homeroom: 'יב1', className: '', track: 'רגילה' },
+    { tz: '600000002', firstName: 'בני', lastName: 'ב', grade: 'יב', homeroom: 'יב1', className: '', track: 'רגילה' },
+    { tz: '600000003', firstName: 'גלי', lastName: 'ג', grade: 'יב', homeroom: 'יב1', className: '', track: 'רגילה' },
+    { tz: '600000004', firstName: 'דני', lastName: 'ד', grade: 'יב', homeroom: 'יב1', className: '', track: 'רגילה' }
+  ];
+  // Active groups: History for all 4, plus Art major (enrolled student 1 with 0 art bagrut scores!) — NO Physics/Biology enrollment or scores!
+  const pGroups = [
+    { tz: '600000001', gradeKey: 'יב', classKey: 'יב1', subject: 'היסטוריה', teacher: 'מורה א', groupId: '701', groupName: 'היסטוריה יב1 מורה א [701]', isTeacher: false },
+    { tz: '600000002', gradeKey: 'יב', classKey: 'יב1', subject: 'היסטוריה', teacher: 'מורה א', groupId: '701', groupName: 'היסטוריה יב1 מורה א [701]', isTeacher: false },
+    { tz: '600000003', gradeKey: 'יב', classKey: 'יב1', subject: 'היסטוריה', teacher: 'מורה א', groupId: '701', groupName: 'היסטוריה יב1 מורה א [701]', isTeacher: false },
+    { tz: '600000004', gradeKey: 'יב', classKey: 'יב1', subject: 'היסטוריה', teacher: 'מורה א', groupId: '701', groupName: 'היסטוריה יב1 מורה א [701]', isTeacher: false },
+    { tz: '600000001', gradeKey: 'יב', classKey: 'יב1', subject: 'אמנות חזותית 5 יח"ל', teacher: 'מורה אמנות', groupId: '702', groupName: 'אמנות חזותית 5 יח"ל יב1 מורה אמנות [702]', isTeacher: false }
+  ];
+  // Only 1 bagrut score in History 22261; Literature 8283/8281, Math 35173/35472/35572, English, and Art codes all have 0 scores!
+  const pBagrut = [mkAttempt('600000001', '22261', 'היסטוריה', '85', '85', '85')];
+  Store.raw = { roster: pRoster, groups: pGroups, grades: [], bagrut: pBagrut };
+  Store.rebuild();
+  Tracking.setStatus('600000001', 'red');
+  Tracking.setStatus('600000002', 'green');
+  Tracking.setStatus('600000003', 'orange');
+  Tracking.setStatus('600000004', null);
+
+  context.SadinView = {
+    trackingRows: list => list.map(t => {
+      const scoreByTz = { '600000001': 52, '600000002': 64, '600000003': 82, '600000004': null };
+      const sc = scoreByTz[t.tz];
+      const subj = sc != null
+        ? { name: 'היסטוריה', avg: sc, events: [{ key: 'e1', eventName: 'מבחן 1', date: '01/11/2026', weight: 50, score: sc, groupId: '701' }], missed: new Map() }
+        : { name: 'היסטוריה', avg: null, events: [], missed: new Map() };
+      return { t, overall: sc, failing: sc != null && sc < 55 ? 1 : 0, subjects: new Map([['היסטוריה', subj]]) };
+    }),
+    overallCell: row => ({ html: row.overall != null ? String(row.overall) : '—', title: '' }),
+    subjectCell: subj => (subj && subj.avg != null ? String(subj.avg) : '—')
+  };
+
+  // (a) Per-subject dividers + expected 0/N questionnaires in grade -> bagrut
+  const bag33App = {
+    state: {
+      filters: { grade: 'יב', cls: 'all', track: 'all', q: '' },
+      tracking: {
+        viewMode: 'grade', prepSubject: 'core:history', prepLevel: 'all', prepGroupId: 'all',
+        prepShowCurrent: true, prepCurrentExpanded: false, prepFilter: 'all', prepFilters: [],
+        currentExpanded: [], showSparseCurrent: false, hiddenCols: [], colWidths: {},
+        status: 'all', statusFilters: [], tag: '', query: 'טקסט ישן', search: 'טקסט ישן',
+        sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'bagrut',
+        bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: 'all', bagrutExpanded: [], columnOrder: [], focusSubject: ''
+      }
+    },
+    toast: () => {}
+  };
+  const bag33Model = TrackingView.model(bag33App);
+  assert.strictEqual(bag33Model.students.length, 4, 'Stale st.query/st.search must NOT filter students');
+  const bGroups = bag33Model.bagrut.subjectGroups;
+  assert.ok(bGroups.length >= 7, 'Must include all 5 core subjects + math + english + active Art major');
+  assert.strictEqual(bGroups[0].subjectStart, false, 'First subject group must not have subjectStart');
+  assert.ok(bGroups.slice(1).every(g => g.subjectStart === true && g.cols[0].subjectStart === true), 'Every subject group after the first (including between core subjects) must set subjectStart=true');
+  const bCodes = Array.from(bag33Model.bagrut.mainCols.map(c => c.code));
+  assert.ok(bCodes.includes('8283') && bCodes.includes('8281'), 'Literature must include both 8283 (30%) and 8281 even when 0/4');
+  assert.ok(bCodes.includes('35173') && bCodes.includes('35472') && bCodes.includes('35572'), 'Math must include all expected 3->4->5 questionnaires even when 0/4');
+  assert.ok(bGroups.some(g => g.block === 'majors' && g.subjectId === 'art'), 'Active Art major (enrolled student with 0 scores) must appear with expected 0/N columns');
+  assert.ok(!bGroups.some(g => g.block === 'majors' && g.subjectId === 'physics'), 'Inactive Physics major (0 enrolled, 0 scores) must NOT be added');
+  TrackingView.render(bag33App);
+  const bag33Html = renderedHost.innerHTML;
+  assert.ok(bag33Html.includes('tracking-subject-start'), 'Bagrut table HTML must emit tracking-subject-start dividers');
+  assert.ok(!bag33Html.includes('data-tracking-field="query"') && !bag33Html.includes('data-tracking-search'), 'Grade mode must NOT render trainee search input');
+
+  // Expanded current subject framing borders (start + end)
+  bag33App.state.tracking.sheetMode = 'current';
+  bag33App.state.tracking.currentExpanded = ['היסטוריה'];
+  TrackingView.render(bag33App);
+  const curExp33Html = renderedHost.innerHTML;
+  assert.ok(curExp33Html.includes('tracking-current-exp-start') && curExp33Html.includes('tracking-current-exp-end'), 'Expanded current subject must frame start and end borders');
+  assert.ok(
+    styleCss.includes('.tracking-table th.tracking-subject-start') &&
+    styleCss.includes('border-right:2px solid #475569 !important;') &&
+    styleCss.includes('border-right:2px dashed #64748b !important;') &&
+    styleCss.includes('.tracking-table th.tracking-current-exp-end'),
+    'style.css must distinguish solid subject/expanded borders from dashed internal level dividers'
+  );
+
+  // (b) SubjectPrep multi-select OR filters without "הכל" button + no search input + quiet count
+  const prep33App = {
+    state: {
+      filters: { grade: 'יב', cls: 'all', track: 'all', q: '' },
+      tracking: {
+        viewMode: 'subjectPrep', prepSubject: 'core:history', prepLevel: 'all', prepGroupId: 'all',
+        prepShowCurrent: true, prepCurrentExpanded: false, prepFilter: 'all', prepFilters: [],
+        currentExpanded: [], showSparseCurrent: false, hiddenCols: [], colWidths: {},
+        status: 'all', statusFilters: [], tag: '', query: 'טקסט ישן', search: 'טקסט ישן',
+        sort: 'prepCurrent', sortDir: 'asc', sheet: true, sheetMode: 'current',
+        bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: 'all', bagrutExpanded: [], columnOrder: [], focusSubject: ''
+      }
+    },
+    toast: () => {}
+  };
+  // Default (prepFilters = []): all 4 visible, NO "הכל" button, all 5 filter buttons rendered, NO counter, NO search input
+  TrackingView.render(prep33App);
+  const prep33Html = renderedHost.innerHTML;
+  assert.strictEqual(TrackingView.model(prep33App).prep.visibleStudents.length, 4, 'Default empty prepFilters must show all 4 students');
+  assert.ok(!prep33Html.includes('data-tracking-prep-filter="all"'), 'SubjectPrep must NOT render "הכל" filter button');
+  assert.ok(
+    prep33Html.includes('data-tracking-prep-filter="low"') &&
+    prep33Html.includes('data-tracking-prep-filter="mid"') &&
+    prep33Html.includes('data-tracking-prep-filter="high"') &&
+    prep33Html.includes('data-tracking-prep-filter="noGrade"') &&
+    prep33Html.includes('data-tracking-prep-filter="unmarked"'),
+    'SubjectPrep must render all 5 multi-select filter buttons'
+  );
+  assert.ok(!prep33Html.includes('tracking-filter-count'), 'Quiet count must stay hidden when prepFilters is empty');
+  assert.ok(!prep33Html.includes('data-tracking-field="query"') && !prep33Html.includes('data-tracking-search'), 'SubjectPrep must NOT render trainee search input');
+
+  // Toggle below60 (low) + mid60 (mid) -> OR union of s1 (52) & s2 (64), plus quiet count "מוצגים 2 מתוך 4"
+  TrackingView.togglePrepFilter(prep33App, 'below60');
+  assert.deepStrictEqual(Array.from(TrackingView.model(prep33App).prep.visibleStudents.map(t => t.tz)), ['600000001'], 'Selecting low must show only <60 student');
+  TrackingView.togglePrepFilter(prep33App, 'mid60');
+  assert.deepStrictEqual(Array.from(TrackingView.model(prep33App).prep.visibleStudents.map(t => t.tz)), ['600000001', '600000002'], 'Selecting low + mid must union both (<70)');
+  TrackingView.render(prep33App);
+  assert.ok(renderedHost.innerHTML.includes('מוצגים 2 מתוך 4'), 'Active prepFilters must render quiet count "מוצגים 2 מתוך 4"');
+  // Toggle both off -> returns to all 4
+  TrackingView.togglePrepFilter(prep33App, 'low');
+  TrackingView.togglePrepFilter(prep33App, 'mid');
+  assert.strictEqual(TrackingView.model(prep33App).prep.visibleStudents.length, 4, 'Deselecting all prepFilters must return to showing all 4 students');
+  // Backward compatibility: legacy single-string prepFilter='unmarked'
+  prep33App.state.tracking.prepFilters = [];
+  prep33App.state.tracking.prepFilter = 'unmarked';
+  assert.deepStrictEqual(Array.from(TrackingView.model(prep33App).prep.visibleStudents.map(t => t.tz)), ['600000004'], 'Legacy prepFilter string must remain supported');
+
+  // (c) Verify enter animation uses requestAnimationFrame when available and cleans up after 420ms
+  const origRaf = context.requestAnimationFrame;
+  const origSetT = context.setTimeout;
+  const origBody33 = context.document.body;
+  const origGetById33 = context.document.getElementById;
+  const cls33 = new Set();
+  const rafs = [], timers33 = [];
+  context.requestAnimationFrame = fn => { rafs.push(fn); return rafs.length; };
+  context.setTimeout = (fn, ms) => { timers33.push({ fn, ms }); return timers33.length; };
+  context.document.body = { classList: { add: (...cs) => cs.forEach(c => cls33.add(c)), remove: (...cs) => cs.forEach(c => cls33.delete(c)), contains: c => cls33.has(c) } };
+  context.document.getElementById = id => (id === 'sidebar' ? { id: 'sidebar' } : origGetById33(id));
+  try {
+    TrackingView.syncWorkspaceMode(prep33App, true, { autoFullscreen: false });
+    assert.strictEqual(cls33.has('tracking-workspace'), true);
+    assert.strictEqual(cls33.has('tracking-workspace-entering'), false, 'When rAF exists, entering class must wait for requestAnimationFrame');
+    assert.strictEqual(rafs.length, 1);
+    rafs[0]();
+    assert.strictEqual(cls33.has('tracking-workspace-entering'), true, 'rAF callback must add tracking-workspace-entering');
+    const cleanJob = timers33.find(t => t.ms === 420);
+    assert.ok(cleanJob, 'Enter animation must schedule 420ms cleanup timer');
+    cleanJob.fn();
+    assert.strictEqual(cls33.has('tracking-workspace-entering'), false, '420ms timer must remove tracking-workspace-entering');
+  } finally {
+    context.requestAnimationFrame = origRaf;
+    context.setTimeout = origSetT;
+    context.document.body = origBody33;
+    context.document.getElementById = origGetById33;
+  }
+} finally {
+  context.SadinView = origSadin33;
+  Store.raw = origRaw33;
   Store.rebuild();
 }
 

@@ -3165,16 +3165,16 @@ body.tracking-workspace .tracking-scroll { max-height:86vh; }
 body.tracking-workspace #toast-root { z-index:1000; }
 body.tracking-workspace #modal-root > div { z-index:1000 !important; }
 @keyframes tracking-ws-in {
-  from { opacity:0; transform:translateY(10px) scale(0.988); }
+  from { opacity:0; transform:translateY(8px); }
   to { opacity:1; transform:none; }
 }
 body.tracking-workspace.tracking-workspace-entering #trackingRoot {
-  animation:tracking-ws-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation:tracking-ws-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 body.tracking-workspace-leaving #trackingRoot {
   opacity:0;
-  transform:translateY(8px) scale(0.99);
-  transition:opacity 150ms cubic-bezier(0.4, 0, 1, 1), transform 150ms cubic-bezier(0.4, 0, 1, 1);
+  transform:translateY(6px);
+  transition:opacity 260ms ease-in-out, transform 260ms ease-in-out;
   pointer-events:none;
 }
 @media (prefers-reduced-motion:reduce) {
@@ -3304,8 +3304,12 @@ body.tracking-workspace-leaving #trackingRoot {
 .tracking-bagrut-open tbody tr:nth-child(even) > td.tracking-bagrut-grp-1 { background:#f1f5fa; }
 .tracking-bagrut-col-head { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:.14rem; width:100%; min-width:0; overflow:hidden; }
 .tracking-bagrut-th .tracking-col-level-chip { display:inline-block; padding:0 .38rem; border-radius:999px; background:#e2ece5; color:#2b4b3a; font-size:.63rem; font-weight:700; line-height:1.45; box-shadow:none; cursor:default; white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
-.tracking-table th.tracking-level-start, .tracking-table td.tracking-level-start,
-.tracking-table th.tracking-block-start, .tracking-table td.tracking-block-start { border-right:2px solid #475569; }
+.tracking-table th.tracking-subject-start, .tracking-table td.tracking-subject-start,
+.tracking-table th.tracking-block-start, .tracking-table td.tracking-block-start { border-right:2px solid #475569 !important; }
+.tracking-table th.tracking-level-start:not(.tracking-subject-start):not(.tracking-block-start),
+.tracking-table td.tracking-level-start:not(.tracking-subject-start):not(.tracking-block-start) { border-right:2px dashed #64748b !important; }
+.tracking-table th.tracking-current-exp-start, .tracking-table td.tracking-current-exp-start { border-right:2px solid #475569 !important; }
+.tracking-table th.tracking-current-exp-end, .tracking-table td.tracking-current-exp-end { border-left:2px solid #475569 !important; }
 .tracking-bagrut-sort-btn { display:inline-flex; align-items:center; justify-content:center; gap:.22rem; width:100%; min-width:0; border:none; background:transparent; color:inherit; font:inherit; cursor:pointer; padding:.06rem .15rem; border-radius:.25rem; text-align:center; overflow:hidden; }
 .tracking-bagrut-sort-btn:hover { background:rgba(47, 93, 70, .08); }
 .tracking-bagrut-sort-btn:focus-visible, .tracking-bagrut-expand-btn:focus-visible, .tracking-viewmode-btn:focus-visible, .tracking-prep-subj-btn:focus-visible, .tracking-prep-grp-btn:focus-visible, .tracking-prep-filter-btn:focus-visible { outline:2px solid var(--forest); outline-offset:2px; }
@@ -3585,7 +3589,7 @@ button.tracking-bagrut-chip:hover { filter:brightness(.95); }
 .tracking-prep-filter-btn.is-low { background:#f87171; border-color:#dc2626; color:#450a0a; font-weight:700; }
 .tracking-prep-filter-btn.is-mid { background:#fb923c; border-color:#ea580c; color:#431407; font-weight:700; }
 .tracking-prep-filter-btn.is-high { background:#6bd968; border-color:#16a34a; color:#052e16; font-weight:700; }
-.tracking-prep-filter-btn[aria-pressed="true"] { outline:2px solid var(--forest); outline-offset:1px; font-weight:700; }
+.tracking-prep-filter-btn[aria-pressed="true"] { outline:2px solid #0f172a; outline-offset:1px; font-weight:700; box-shadow:0 2px 6px rgba(15, 23, 42, .22); }
 .tracking-prep-current-toggle { display:inline-flex; align-items:center; gap:.32rem; font-size:.78rem; font-weight:600; color:var(--forest); cursor:pointer; user-select:none; white-space:nowrap; }
 .tracking-prep-copy { font-size:.76rem !important; padding:.24rem .6rem !important; }
 .tracking-prep-col-group { width:160px; }
