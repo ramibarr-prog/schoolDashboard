@@ -541,15 +541,15 @@
                 <span class="ac-multi-icon" aria-hidden="true">${state.multiSelectGroups ? '☑' : '☐'}</span>
                 <span>בחירה מרובה</span>
               </button>
+              ${state.repGroupIds.length > 0 ? `
+                <button type="button" class="ac-slicer-clear" data-act="clearGroupSelection">הצג הכל ×</button>
+              ` : ''}
               <span class="ac-slicer-sep" aria-hidden="true"></span>
               ${exam.primaryGroups.map(renderGroupTag).join('')}
               ${exam.extraGroups.length ? `
                 <button type="button" class="ac-grp-more-btn${state.repShowExtraGroups || exam.extraSelectedCount ? ' is-open' : ''}" data-act="toggleExtraGroups" aria-expanded="${state.repShowExtraGroups}">
                   קבוצות נוספות (${exam.extraGroups.length}${exam.extraSelectedCount ? ` · ${exam.extraSelectedCount}` : ''}) ${state.repShowExtraGroups ? '▴' : '▾'}
                 </button>
-              ` : ''}
-              ${state.repGroupIds.length > 0 ? `
-                <button type="button" class="ac-slicer-clear" data-act="clearGroupSelection">הצג הכל ×</button>
               ` : ''}
               ${exam.otherGrades.length ? `
                 <span class="ac-slicer-multigrade">
@@ -587,6 +587,7 @@
                   <th class="ac-col-num ac-sticky-num" scope="col">#</th>
                   ${matrix.columns.map(col => `
                     <th scope="col" draggable="true" data-col-key="${esc(col.key)}" class="ac-draggable-th">
+                      <span class="ac-col-drag-handle" aria-hidden="true">⋮⋮</span>
                       <span class="ac-th-label">${esc(col.title)} <span class="ac-col-count">(${col.cells.length})</span></span>
                       <span class="ac-col-resizer" data-resize-col="${esc(col.key)}" title="גרירה לשינוי רוחב · דאבל-קליק להתאמה אוטומטית" aria-hidden="true"></span>
                     </th>
@@ -719,6 +720,7 @@
                   ${showClassCol ? '<th class="is-right ac-sticky-class" scope="col">כיתה</th>' : ''}
                   ${checkMatrix.columns.map(col => `
                     <th scope="col" draggable="true" data-col-key="${esc(col.key)}" class="ac-draggable-th">
+                      <span class="ac-col-drag-handle" aria-hidden="true">⋮⋮</span>
                       <span class="ac-th-label">${esc(col.title)} <span class="ac-col-count">(${col.count})</span></span>
                       <span class="ac-col-resizer" data-resize-col="${esc(col.key)}" title="גרירה לשינוי רוחב · דאבל-קליק להתאמה אוטומטית" aria-hidden="true"></span>
                     </th>

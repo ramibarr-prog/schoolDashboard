@@ -384,9 +384,16 @@ assert.ok(!appJs.includes('refreshAccommodationsPortal().catch(() => {})'), 'Mus
 assert.ok(portalJs.includes("const PORTAL_APP_NAME = 'accommodationsPortal'"), 'Portal must initialize a named Firebase app');
 assert.ok(portalJs.includes('Persistence?.NONE') && portalJs.includes('setPersistence'), 'Portal must set in-memory Persistence.NONE before anonymous sign-in');
 assert.ok(!portalJs.includes('firebase.app()'), 'Portal must never use the default [DEFAULT] Firebase app shared with index.html');
-// Excel Slicer UI guards: no "כל הקבוצות" pill inside slicer, has "בחירה מרובה" toggle and "הצג הכל ×"
+// Excel Slicer UI guards: no "כל הקבוצות" pill inside slicer, "הצג הכל ×" sits right beside "בחירה מרובה" before the separator
 const slicerSrc = portalJs.slice(portalJs.indexOf('ac-sheet-slicer'), portalJs.indexOf('ac-sheet-empty'));
 assert.ok(!slicerSrc.includes('כל הקבוצות'), 'Slicer must not render a כל הקבוצות pill');
 assert.ok(slicerSrc.includes('בחירה מרובה') && slicerSrc.includes('הצג הכל ×'), 'Slicer must include בחירה מרובה toggle and הצג הכל × reset');
+assert.ok(slicerSrc.indexOf('הצג הכל ×') < slicerSrc.indexOf('ac-slicer-sep'), 'הצג הכל × must sit before the vertical separator beside בחירה מרובה');
+assert.ok(portalJs.includes('ac-col-drag-handle'), 'Draggable column headers must display subtle ⋮⋮ drag handle');
 
-console.log('PASS accommodations-portal: Firebase Auth isolation, Excel Slicer single/multi selection, 3-layer hierarchy, and privacy');
+// Print gridlines guard: border-collapse: separate + border-spacing: 0 + pt borders
+const printCss = portalCss.slice(portalCss.indexOf('@media print'));
+assert.ok(printCss.includes('border-collapse: separate') && printCss.includes('border-spacing: 0'), 'Print CSS must use border-collapse: separate and border-spacing: 0');
+assert.ok(printCss.includes('0.75pt solid') && printCss.includes('1pt solid'), 'Print CSS must use pt units for gridline borders');
+
+console.log('PASS accommodations-portal: print pt gridlines, fixed reset position, drag handles, Auth isolation, Excel Slicer, and privacy');
