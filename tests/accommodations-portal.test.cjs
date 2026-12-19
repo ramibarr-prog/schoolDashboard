@@ -323,14 +323,16 @@ assert.deepStrictEqual(checkDefault.rows.map(r => r.student.name), ['אביגי�
 const checkAllCols = Portal.buildStudentCheckMatrix(groupRecords, { showAllColumns: true });
 assert.strictEqual(checkAllCols.columns.length, 13);
 
-// 10. Static guards: hermetic tab separation, Excel resize/reorder, hydrateSnapshot, no dark navy, no boxed tags
+// 10. Static guards: 3-layer hierarchy, hermetic tabs, Excel resize/reorder, privacy, Autocomplete
 const portalJs = fs.readFileSync(path.join(__dirname, '..', 'js', 'accommodationsPortal.js'), 'utf8');
 const portalCss = fs.readFileSync(path.join(__dirname, '..', 'css', 'accommodationsPortal.css'), 'utf8');
+const portalHtml = fs.readFileSync(path.join(__dirname, '..', 'accommodations.html'), 'utf8');
 const appJs = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
 assert.ok(portalJs.includes('Engine.OFFICIAL_CATEGORIES'));
 assert.ok(portalJs.includes('Engine.hydrateSnapshot'));
-assert.ok(portalJs.includes('דוח היערכות למבחן'), 'Tab 1 must be named דוח היערכות למבחן');
-assert.ok(portalJs.includes('התאמות לפי כיתת אם'), 'Tab 2 must be named התאמות לפי כיתת אם');
+assert.ok(portalHtml.includes('דוח היערכות למבחן') && portalHtml.includes('ac-top-nav'), 'Layer 1 forest-green top nav bar with דוח היערכות למבחן must be present');
+assert.ok(portalHtml.includes('התאמות לפי כיתת אם'), 'Tab 2 must be named התאמות לפי כיתת אם');
+assert.ok(portalJs.includes('ac-canvas-filters') && portalJs.includes('ac-sheet-toolbar') && portalJs.includes('ac-sheet-slicer'), 'Layers 2 and 3 (open canvas filters, sheet toolbar, and group slicer) must be present');
 const reportTabSrc = portalJs.slice(portalJs.indexOf('function renderReportTab'), portalJs.indexOf('// ==================== TAB 2:'));
 const homeroomTabSrc = portalJs.slice(portalJs.indexOf('function renderHomeroomTab'), portalJs.indexOf('// ==================== TAB 3'));
 assert.ok(!reportTabSrc.includes('availableHomerooms') && !reportTabSrc.includes('כיתת אם'), 'Exam prep tab must NOT mix homeroom filters');
@@ -339,13 +341,9 @@ assert.ok(portalJs.includes('ac-col-resizer') && portalJs.includes('ac-draggable
 assert.ok(!portalJs.includes('מבט שכבתי כללי'), 'General cluster view must be removed from extra subjects dropdown');
 assert.ok(!portalJs.includes('ac-grp-badge'), 'Count badges must be removed from group tags');
 assert.ok(portalJs.includes('partitionGroupsForGrade') && portalJs.includes('buildGroupChipLabels'), 'Portal must partition extra groups and use buildGroupChipLabels');
-assert.ok(portalJs.includes('ac-underline-tab') && portalJs.includes('ac-control-card'), 'Portal must use underline tabs and unified control card');
-// KPI pills must be absent from main screen rendering (counts only remain inside ac-print-header)
 assert.ok(!reportTabSrc.includes('ac-kpi-pill') && !homeroomTabSrc.includes('ac-kpi-pill'), 'KPI pills must be removed from main exam & homeroom views');
-// Clean table cells & strict source privacy in portal UI
 assert.ok(!portalJs.includes('ac-student-cls'), 'Matrix cells must not display homeroom next to student name');
 assert.ok(!portalJs.includes('a.source') && !portalJs.includes('>מקור<'), 'Portal UI must never expose accommodation source');
-// Clean Autocomplete search without grade/cluster filters
 assert.ok(!portalJs.includes('acSearchGrade') && !portalJs.includes('acSearchCategory'), 'Search tab must not have grade/cluster selects');
 assert.ok(portalJs.includes('ac-suggest-list') && portalJs.includes('role="listbox"') && portalJs.includes('התאמה אחת'), 'Search tab must use Soft UI Autocomplete with proper Hebrew singular');
 assert.ok(portalJs.includes('state.searchOpen = false'), 'Suggestions must close immediately when a student is picked');
@@ -354,4 +352,4 @@ assert.ok(!portalJs.includes('xl-tag') && !portalJs.includes('ac-chip'));
 assert.ok(!portalCss.toLowerCase().includes('#1b365d'));
 assert.ok(!appJs.includes('refreshAccommodationsPortal().catch(() => {})'), 'Must not swallow cloud refresh errors silently');
 
-console.log('PASS accommodations-portal: clean table cells, source privacy enforcement, Soft UI Autocomplete, and all invariants');
+console.log('PASS accommodations-portal: 3-layer hierarchy (.ac-top-nav, .ac-sheet-toolbar, .ac-sheet-slicer), source privacy, Autocomplete, and all invariants');

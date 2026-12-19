@@ -158,158 +158,187 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   background: var(--sage);
 }
 
-/* ==================== Main Page Shell (tracking twin, no sidebar) ==================== */
+/* ==================== Layer 1: Forest-Green Sticky Top Navigation Bar ==================== */
+.ac-top-nav {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  width: 100%;
+  background: var(--forest);
+  box-shadow: 0 2px 8px rgba(24, 42, 33, 0.14);
+}
+
+.ac-top-nav-inner {
+  max-width: 1560px;
+  margin: 0 auto;
+  padding: 6px 20px 0;
+  min-height: 46px;
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+}
+
+.ac-top-nav-title {
+  color: #FAF7EF;
+  font-size: 0.96rem;
+  font-weight: 700;
+  white-space: nowrap;
+  padding-bottom: 10px;
+}
+
+.ac-top-nav-sep {
+  width: 1px;
+  height: 20px;
+  background: rgba(255, 255, 255, 0.22);
+  margin-bottom: 10px;
+  flex-shrink: 0;
+}
+
+.ac-top-tabs {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ac-top-tab {
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.82);
+  padding: 9px 16px 10px;
+  border-radius: 10px 10px 0 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.ac-top-tab:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.ac-top-tab[aria-selected="true"] {
+  background: var(--canvas);
+  color: #264938;
+  font-weight: 700;
+}
+
+/* ==================== Main Page Shell ==================== */
 .ac-page {
   width: 100%;
   max-width: 1560px;
   margin: 0 auto;
-  padding: 16px 20px 32px;
+  padding: 14px 20px 32px;
 }
 
-/* ==================== Layer 1: Compact Header + Underline Tabs + Actions ==================== */
-.ac-topbar-row {
+/* ==================== Layer 2: Open Primary Filters Directly on Warm Canvas ==================== */
+.ac-canvas-filters {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
   flex-wrap: wrap;
-  margin-bottom: 12px;
-  border-bottom: 1px solid #d9e2dc;
-  padding-bottom: 2px;
-}
-
-.ac-topbar-right {
-  display: flex;
-  align-items: baseline;
-  gap: 22px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-
-.ac-page-title {
-  margin: 0;
-  font-size: 1.28rem;
-  font-weight: 700;
-  color: var(--forest);
-  line-height: 1.25;
-  white-space: nowrap;
-}
-
-.ac-underline-tabs {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.ac-underline-tab {
-  border: 0;
-  border-bottom: 2.5px solid transparent;
-  background: transparent;
-  color: #55685e;
-  padding: 6px 10px 8px;
-  margin-bottom: -3px;
-  font-size: 0.88rem;
-  font-weight: 600;
-  white-space: nowrap;
-  transition: color 0.14s ease, border-color 0.14s ease;
-}
-
-.ac-underline-tab:hover {
-  color: var(--forest);
-}
-
-.ac-underline-tab[aria-selected="true"] {
-  color: var(--forest);
-  border-bottom-color: var(--forest);
-  font-weight: 700;
-}
-
-.ac-actions {
-  display: flex;
-  align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
-  padding-bottom: 6px;
+  padding: 4px 2px 12px;
 }
 
-.ac-action-btn {
+.ac-canvas-pill-select {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
   gap: 6px;
-  min-height: 34px;
-  padding: 5px 13px;
-  border-radius: 10px;
-  border: 1px solid #cbd5e1;
+  padding: 4px 12px 4px 8px;
+  border-radius: 999px;
   background: var(--card);
-  color: var(--ink);
-  font-size: 0.82rem;
-  font-weight: 600;
-  box-shadow: 0 1px 4px rgba(34, 58, 42, 0.05);
-  transition: background 0.14s, border-color 0.14s, color 0.14s;
-  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(34, 58, 42, 0.06);
 }
 
-.ac-action-btn:hover {
-  background: #f4f8f5;
-  border-color: var(--sage);
-  color: var(--forest);
-}
-
-/* ==================== Layer 2: Unified Control Card (Top Strip + Attached Groups Strip) ==================== */
-.ac-control-card {
-  background: var(--card);
-  border-radius: 16px;
-  border: 1px solid #e0e7e2;
-  box-shadow: var(--card-shadow);
-  margin-bottom: 12px;
-  overflow: hidden;
-}
-
-.ac-control-top {
+/* ==================== Layer 3: Unified White Sheet Card (Toolbar + Slicer + Excel Table) ==================== */
+.ac-sheet-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px 14px;
-  padding: 9px 14px;
+  padding: 10px 16px;
   background: var(--card);
+  border-bottom: 1px solid #E6ECE8;
 }
 
-.ac-control-primary {
-  display: flex;
+.ac-sheet-title-wrap {
+  display: inline-flex;
   align-items: center;
+  gap: 8px;
   flex-wrap: wrap;
-  gap: 6px;
   min-width: 0;
 }
 
-.ac-control-meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-inline-start: auto;
+.ac-sheet-title {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--forest);
+  line-height: 1.25;
 }
 
-.ac-cluster-text {
-  font-size: 0.8rem;
+.ac-cluster-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #EEF4F0;
+  color: var(--forest);
+  font-size: 0.76rem;
   font-weight: 600;
-  color: #5b7164;
   white-space: nowrap;
 }
 
-.ac-control-groups {
-  background: #F4F7F4;
-  border-top: 1px solid #E5ECE6;
-  padding: 8px 14px;
+.ac-sheet-tools {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+.ac-tool-sep {
+  width: 1px;
+  height: 18px;
+  background: #dce5de;
+  flex-shrink: 0;
+}
+
+.ac-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 11px;
+  border-radius: 8px;
+  border: 1px solid #d2dce2;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+
+.ac-tool-btn:hover {
+  background: #f3f8f5;
+  border-color: var(--sage);
+  color: var(--forest);
+}
+
+.ac-sheet-slicer {
+  background: #F6F8F6;
+  border-bottom: 1px solid #DCE3EA;
+  padding: 8px 16px;
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-.ac-control-groups-row {
+.ac-slicer-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -324,7 +353,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   white-space: nowrap;
 }
 
-.ac-control-groups-extra {
+.ac-slicer-extra {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -333,13 +362,23 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   border-top: 1px dashed #d3dfd6;
 }
 
+.ac-slicer-multigrade {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+  font-size: 0.78rem;
+  color: var(--forest);
+  font-weight: 500;
+}
+
 .ac-grp-tag {
   display: inline-flex;
   align-items: center;
   padding: 4px 10px;
   border-radius: 8px;
   border: 0;
-  background: rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.88);
   color: #36493f;
   font-size: 0.8rem;
   font-weight: 500;
@@ -366,18 +405,17 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   opacity: 1;
 }
 
-.ac-multigrade-hint {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 10px;
-  padding: 6px 12px;
-  border-radius: 10px;
-  background: #edf5ef;
+.ac-sheet-empty {
+  padding: 28px 18px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.ac-sheet-empty strong {
+  display: block;
   color: var(--forest);
-  font-size: 0.8rem;
-  font-weight: 500;
+  margin-bottom: 4px;
 }
 
 /* Floating Rounded White Filter Pill Bar */
@@ -589,54 +627,60 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   font-weight: 500;
 }
 
-/* ==================== Core Subject Pills & Study Group Chips ==================== */
-.ac-exam-bar {
-  gap: 6px;
-  padding: 6px 12px;
-}
-
+/* ==================== Core Subject Floating Canvas Pills ==================== */
 .ac-core-pills {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 6px;
 }
 
 .ac-core-pill {
-  border: 1px solid transparent;
-  background: #f1f5f2;
-  color: #3e5247;
+  border: 0;
+  background: var(--card);
+  color: #3a4f44;
   border-radius: 999px;
-  padding: 5px 12px;
-  font-size: 0.83rem;
+  padding: 7px 14px;
+  font-size: 0.84rem;
   font-weight: 600;
   white-space: nowrap;
-  transition: background 0.14s, color 0.14s, border-color 0.14s, box-shadow 0.14s;
+  box-shadow: 0 2px 8px rgba(34, 58, 42, 0.06);
+  transition: background 0.14s, color 0.14s, box-shadow 0.14s, transform 0.1s;
 }
 
 .ac-core-pill:hover {
-  background: #e2ede6;
+  background: #f5faf6;
   color: var(--forest);
 }
 
 .ac-core-pill.is-active {
-  background: var(--forest);
+  background: #2E5241;
   color: #ffffff;
-  box-shadow: 0 2px 8px rgba(53, 87, 71, 0.22);
+  box-shadow: 0 3px 10px rgba(46, 82, 65, 0.24);
 }
 
 .ac-extra-select {
-  background: #f4f7f5;
-  border: 1px solid #d5e0d8;
-  padding: 5px 12px;
-  font-size: 0.82rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--card);
+  color: #3a4f44;
+  padding: 7px 14px;
+  font-size: 0.84rem;
+  font-weight: 600;
   max-width: 220px;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(34, 58, 42, 0.06);
+}
+
+.ac-extra-select:hover {
+  background: #f5faf6;
+  color: var(--forest);
 }
 
 .ac-extra-select.is-active {
-  background: var(--forest);
+  background: #2E5241;
   color: #ffffff;
-  border-color: var(--forest);
+  box-shadow: 0 3px 10px rgba(46, 82, 65, 0.24);
 }
 
 .ac-extra-select option,
@@ -886,7 +930,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 /* ==================== Crisp Excel Tables (tracking twin) ==================== */
 .ac-table-card {
   background: var(--card);
-  border-radius: 12px;
+  border-radius: 14px;
   border: 1px solid var(--grid);
   box-shadow: var(--card-shadow);
   overflow: hidden;
@@ -1234,32 +1278,42 @@ body.ac-is-resizing {
   .ac-page {
     padding: 12px 10px 28px;
   }
-  .ac-topbar-row {
-    gap: 8px;
+  .ac-top-nav-inner {
+    padding: 6px 10px 0;
+    gap: 0;
   }
-  .ac-topbar-right {
-    gap: 10px;
+  .ac-top-nav-title,
+  .ac-top-nav-sep {
+    display: none;
+  }
+  .ac-top-tabs {
     width: 100%;
+    gap: 2px;
   }
-  .ac-underline-tabs {
-    width: 100%;
-    justify-content: space-between;
+  .ac-top-tab {
+    flex: 1;
+    text-align: center;
+    font-size: 0.78rem;
+    padding: 8px 4px 9px;
   }
-  .ac-underline-tab {
-    font-size: 0.8rem;
-    padding: 6px 4px 7px;
+  .ac-canvas-filters {
+    padding: 2px 0 10px;
+    gap: 6px;
   }
-  .ac-control-top {
-    padding: 8px 10px;
+  .ac-canvas-pill-select {
+    flex: 1 1 140px;
   }
-  .ac-control-meta {
+  .ac-sheet-toolbar {
+    padding: 10px 12px;
+  }
+  .ac-sheet-tools {
     margin-inline-start: 0;
     width: 100%;
     padding-top: 6px;
     border-top: 1px solid #eef2ef;
   }
-  .ac-control-groups {
-    padding: 8px 10px;
+  .ac-sheet-slicer {
+    padding: 8px 12px;
   }
   .ac-filter-sep {
     display: none;
@@ -1308,9 +1362,10 @@ body.ac-is-resizing {
   }
 
   .ac-banner,
-  .ac-topbar-row,
-  .ac-control-card,
-  .ac-multigrade-hint,
+  .ac-top-nav,
+  .ac-canvas-filters,
+  .ac-sheet-toolbar,
+  .ac-sheet-slicer,
   .ac-search-combo,
   .ac-col-resizer,
   .ac-reset-cols-btn,

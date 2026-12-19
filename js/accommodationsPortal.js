@@ -291,25 +291,10 @@
     return (state.snapshot?.students || []).find(s => s.id === id) || null;
   }
 
-  function topShellMarkup({ showActions = true, copyAct = '', printLabel = '🖨️ הדפסה לרוחב (PDF)' } = {}) {
-    return `
-      <div class="ac-topbar-row">
-        <div class="ac-topbar-right">
-          <h1 class="ac-page-title">התאמות לבחינות</h1>
-          <nav class="ac-underline-tabs" role="tablist" aria-label="תצוגות התאמות">
-            <button type="button" class="ac-underline-tab" role="tab" data-tab="report" aria-selected="${state.tab === 'report'}">דוח היערכות למבחן</button>
-            <button type="button" class="ac-underline-tab" role="tab" data-tab="homeroom" aria-selected="${state.tab === 'homeroom'}">התאמות לפי כיתת אם</button>
-            <button type="button" class="ac-underline-tab" role="tab" data-tab="search" aria-selected="${state.tab === 'search'}">איתור חניך</button>
-          </nav>
-        </div>
-        ${showActions ? `
-          <div class="ac-actions">
-            <button type="button" class="ac-action-btn" data-act="${esc(copyAct)}">העתק</button>
-            <button type="button" class="ac-action-btn" data-act="printView">${esc(printLabel)}</button>
-          </div>
-        ` : ''}
-      </div>
-    `;
+  function syncTopNavTabs() {
+    document.querySelectorAll('.ac-top-tab').forEach(btn => {
+      btn.setAttribute('aria-selected', String(btn.dataset.tab === state.tab));
+    });
   }
 
   // ==================== TAB 1 (Desktop Default): דוח היערכות למבחן ====================
@@ -462,6 +447,8 @@
 
     const colWidths = matrix.columns.map(col => computeMatrixColWidth(col));
     const showResetCols = hasCustomColPrefs();
+    const gradeHeading = state.repGrade === 'all' ? 'כל השכבות' : `שכבת ${Engine.gradeLabel(state.repGrade)}`;
+    const sheetTitle = exam.selectedSubject ? `${exam.selectedSubject} · ${gradeHeading}` : gradeHeading;
 
     host.innerHTML = `
       <div class="ac-print-header">
@@ -469,43 +456,47 @@
         <p>${esc(exam.statusLine)} | נבחנים זכאים: ${matrix.eligibleStudentsCount} | התאמות מוקצות: ${matrix.totalAllocationsCount} | עודכן: ${esc(updatedText)}</p>
       </div>
 
-      ${topShellMarkup({ showActions: true, copyAct: 'copyMatrix', printLabel: '🖨️ הדפסה לרוחב (PDF)' })}
+      <section class="ac-canvas-filters ac-no-print" aria-label="בחירת שכבה ומקצוע מבחן">
+        <div class="ac-canvas-pill-select">
+          <span class="ac-filter-label">שכבה</span>
+          <select id="repGrade" class="ac-pill-select" aria-label="בחר שכבה">
+            ${selectOptions([...grades.map(g => [g, Engine.gradeLabel(g)]), ['all', 'כל השכבות']], state.repGrade)}
+          </select>
+        </div>
+        <div class="ac-core-pills" role="group" aria-label="מקצועות ליבה">
+          ${exam.catalog.core.map(item => {
+            const active = exam.selectedSubject === item.subject;
+            return `<button type="button" class="ac-core-pill${active ? ' is-active' : ''}" data-act="pickCoreSubject" data-subject="${esc(item.subject)}" aria-pressed="${active}">${esc(item.subject)}</button>`;
+          }).join('')}
+        </div>
+        ${hasExtraSubjects ? `
+          <select id="repExtraSubject" class="ac-extra-select${extraDropdownValue ? ' is-active' : ''}" aria-label="מגמות ומקצועות נוספים">
+            ${extraOptions}
+          </select>
+        ` : ''}
+      </section>
 
-      <section class="ac-control-card ac-no-print" aria-label="סינון דוח היערכות למבחן">
-        <div class="ac-control-top">
-          <div class="ac-control-primary">
-            <div class="ac-filter-group">
-              <span class="ac-filter-label">שכבה</span>
-              <select id="repGrade" class="ac-pill-select" aria-label="בחר שכבה">
-                ${selectOptions([...grades.map(g => [g, Engine.gradeLabel(g)]), ['all', 'כל השכבות']], state.repGrade)}
-              </select>
-            </div>
-            <span class="ac-filter-sep" aria-hidden="true"></span>
-            <div class="ac-core-pills" role="group" aria-label="מקצועות ליבה">
-              ${exam.catalog.core.map(item => {
-                const active = exam.selectedSubject === item.subject;
-                return `<button type="button" class="ac-core-pill${active ? ' is-active' : ''}" data-act="pickCoreSubject" data-subject="${esc(item.subject)}" aria-pressed="${active}">${esc(item.subject)}</button>`;
-              }).join('')}
-            </div>
-            ${hasExtraSubjects ? `
-              <select id="repExtraSubject" class="ac-pill-select ac-extra-select${extraDropdownValue ? ' is-active' : ''}" aria-label="מגמות ומקצועות נוספים">
-                ${extraOptions}
-              </select>
-            ` : ''}
+      <section class="ac-table-card" aria-label="גיליון דוח היערכות למבחן">
+        <header class="ac-sheet-toolbar ac-no-print">
+          <div class="ac-sheet-title-wrap">
+            <h2 class="ac-sheet-title">${esc(sheetTitle)}</h2>
+            ${exam.cluster && exam.cluster !== 'כל המקצועות' ? `<span class="ac-cluster-pill">${esc(exam.cluster)}</span>` : ''}
           </div>
-          <div class="ac-control-meta">
-            <span class="ac-cluster-text">אשכול: ${esc(exam.cluster)}</span>
+          <div class="ac-sheet-tools">
             <label class="ac-check">
               <input type="checkbox" id="repHideEmpty"${state.repHideEmpty ? ' checked' : ''}>
               <span>הסתר עמודות ריקות</span>
             </label>
             ${showResetCols ? `<button type="button" class="ac-reset-cols-btn" data-act="resetColumns">איפוס עמודות</button>` : ''}
+            <span class="ac-tool-sep" aria-hidden="true"></span>
+            <button type="button" class="ac-tool-btn" data-act="copyMatrix">העתק</button>
+            <button type="button" class="ac-tool-btn" data-act="printView">🖨️ הדפסה (PDF)</button>
           </div>
-        </div>
+        </header>
 
         ${exam.selectedSubject && exam.subjectGroups.length ? `
-          <div class="ac-control-groups">
-            <div class="ac-control-groups-row" role="group" aria-label="קבוצות לימוד של ${esc(exam.selectedSubject)}">
+          <div class="ac-sheet-slicer ac-no-print">
+            <div class="ac-slicer-row" role="group" aria-label="קבוצות לימוד של ${esc(exam.selectedSubject)}">
               <span class="ac-groups-label">קבוצות:</span>
               <button type="button" class="ac-grp-tag${state.repGroupIds.length === 0 ? ' is-active' : ''}" data-act="clearGroupSelection" aria-pressed="${state.repGroupIds.length === 0}">כל הקבוצות</button>
               ${exam.primaryGroups.map(renderGroupTag).join('')}
@@ -514,34 +505,31 @@
                   קבוצות נוספות (${exam.extraGroups.length}${exam.extraSelectedCount ? ` · ${exam.extraSelectedCount}` : ''}) ${state.repShowExtraGroups ? '▴' : '▾'}
                 </button>
               ` : ''}
+              ${exam.otherGrades.length ? `
+                <span class="ac-slicer-multigrade">
+                  <span>קבוצה רב-שכבתית (כוללת גם ${esc(exam.otherGrades.map(g => Engine.gradeLabel(g)).join(', '))})</span>
+                  <button type="button" class="ac-student-link" style="font-size:0.78rem;text-decoration:underline;" data-act="viewFullGroupInExam">הצג את כלל חניכי הקבוצה</button>
+                </span>
+              ` : ''}
             </div>
             ${exam.extraGroups.length && state.repShowExtraGroups ? `
-              <div class="ac-control-groups-extra" role="group" aria-label="קבוצות נוספות">
+              <div class="ac-slicer-extra" role="group" aria-label="קבוצות נוספות">
                 ${exam.extraGroups.map(renderGroupTag).join('')}
               </div>
             ` : ''}
           </div>
         ` : ''}
-      </section>
 
-      ${exam.otherGrades.length ? `
-        <div class="ac-multigrade-hint ac-no-print">
-          <span>קבוצה רב-שכבתית (כוללת גם ${esc(exam.otherGrades.map(g => Engine.gradeLabel(g)).join(', '))})</span>
-          <button type="button" class="ac-student-link" style="font-size:0.8rem;text-decoration:underline;" data-act="viewFullGroupInExam">הצג את כלל חניכי הקבוצה</button>
-        </div>
-      ` : ''}
-
-      ${matrix.eligibleStudentsCount === 0 && exam.selectedGroupObjs.length ? `
-        <div class="ac-calm-empty">
-          לא רשומות התאמות מאושרות בקבוצה שנבחרה עבור אשכול ${esc(exam.cluster)}.
-        </div>
-      ` : matrix.columns.length === 0 ? `
-        <div class="ac-notice">
-          <strong>אין התאמות להצגה בסינון הנוכחי</strong>
-          <span>נסו לבטל את "הסתר עמודות ריקות" או להרחיב את השכבה/הקבוצות.</span>
-        </div>
-      ` : `
-        <div class="ac-table-card">
+        ${matrix.eligibleStudentsCount === 0 && exam.selectedGroupObjs.length ? `
+          <div class="ac-sheet-empty">
+            לא רשומות התאמות מאושרות בקבוצה שנבחרה עבור אשכול ${esc(exam.cluster)}.
+          </div>
+        ` : matrix.columns.length === 0 ? `
+          <div class="ac-sheet-empty">
+            <strong>אין התאמות להצגה בסינון הנוכחי</strong>
+            <span>נסו לבטל את "הסתר עמודות ריקות" או להרחיב את השכבה/הקבוצות.</span>
+          </div>
+        ` : `
           <div class="ac-table-scroll">
             <table class="ac-grid-table is-excel-sheet is-matrix" data-excel-table="report" aria-label="דוח היערכות למבחן">
               <colgroup>
@@ -581,8 +569,8 @@
               </tbody>
             </table>
           </div>
-        </div>
-      `}
+        `}
+      </section>
     `;
   }
 
@@ -617,54 +605,59 @@
     const showResetCols = hasCustomColPrefs();
     const showClassCol = state.hrHomeroom === 'all';
 
+    const gradeHeading = state.hrGrade === 'all' ? 'כל השכבות' : `שכבת ${Engine.gradeLabel(state.hrGrade)}`;
+    const sheetTitle = `${homeroomText} · ${gradeHeading}`;
+
     host.innerHTML = `
       <div class="ac-print-header">
         <h2>תיכון אתגרי העתיד · התאמות לפי כיתת אם</h2>
         <p>${esc(statusLine)} | נבחנים זכאים: ${checkMatrix.eligibleStudentsCount} | התאמות מוקצות: ${checkMatrix.totalAllocationsCount} | עודכן: ${esc(updatedText)}</p>
       </div>
 
-      ${topShellMarkup({ showActions: true, copyAct: 'copyHomeroom', printLabel: '🖨️ הדפסה לרוחב (PDF)' })}
+      <section class="ac-canvas-filters ac-no-print" aria-label="סינון התאמות לפי כיתת אם">
+        <div class="ac-canvas-pill-select">
+          <span class="ac-filter-label">שכבה</span>
+          <select id="hrGrade" class="ac-pill-select" aria-label="בחר שכבה">
+            ${selectOptions([['all', 'כל השכבות'], ...grades.map(g => [g, Engine.gradeLabel(g)])], state.hrGrade)}
+          </select>
+        </div>
+        <div class="ac-canvas-pill-select">
+          <span class="ac-filter-label">כיתת אם</span>
+          <select id="hrHomeroom" class="ac-pill-select ac-pill-select-wide" aria-label="בחר כיתת אם">
+            ${selectOptions([['all', 'כל הכיתות'], ...homerooms], state.hrHomeroom)}
+          </select>
+        </div>
+        <div class="ac-canvas-pill-select">
+          <span class="ac-filter-label">אשכול התאמות</span>
+          <select id="hrCategory" class="ac-pill-select" aria-label="סינון לפי אשכול התאמות">
+            ${selectOptions([['all', 'כל ההתאמות'], ...Engine.OFFICIAL_CATEGORIES.map(c => [c, c])], state.hrCategory)}
+          </select>
+        </div>
+      </section>
 
-      <section class="ac-control-card ac-no-print" aria-label="סינון התאמות לפי כיתת אם">
-        <div class="ac-control-top">
-          <div class="ac-control-primary">
-            <div class="ac-filter-group">
-              <span class="ac-filter-label">שכבה</span>
-              <select id="hrGrade" class="ac-pill-select" aria-label="בחר שכבה">
-                ${selectOptions([['all', 'כל השכבות'], ...grades.map(g => [g, Engine.gradeLabel(g)])], state.hrGrade)}
-              </select>
-            </div>
-            <span class="ac-filter-sep" aria-hidden="true"></span>
-            <div class="ac-filter-group">
-              <span class="ac-filter-label">כיתת אם</span>
-              <select id="hrHomeroom" class="ac-pill-select ac-pill-select-wide" aria-label="בחר כיתת אם">
-                ${selectOptions([['all', 'כל הכיתות'], ...homerooms], state.hrHomeroom)}
-              </select>
-            </div>
-            <span class="ac-filter-sep" aria-hidden="true"></span>
-            <div class="ac-filter-group">
-              <span class="ac-filter-label">אשכול התאמות</span>
-              <select id="hrCategory" class="ac-pill-select" aria-label="סינון לפי אשכול התאמות">
-                ${selectOptions([['all', 'כל ההתאמות'], ...Engine.OFFICIAL_CATEGORIES.map(c => [c, c])], state.hrCategory)}
-              </select>
-            </div>
+      <section class="ac-table-card" aria-label="גיליון התאמות לפי כיתת אם">
+        <header class="ac-sheet-toolbar ac-no-print">
+          <div class="ac-sheet-title-wrap">
+            <h2 class="ac-sheet-title">${esc(sheetTitle)}</h2>
+            <span class="ac-cluster-pill">${esc(categoryText)}</span>
           </div>
-          <div class="ac-control-meta">
+          <div class="ac-sheet-tools">
             <label class="ac-check">
               <input type="checkbox" id="hrShowAllCols"${state.hrShowAllCols ? ' checked' : ''}>
               <span>הצג את כל העמודות</span>
             </label>
             ${showResetCols ? `<button type="button" class="ac-reset-cols-btn" data-act="resetColumns">איפוס עמודות</button>` : ''}
+            <span class="ac-tool-sep" aria-hidden="true"></span>
+            <button type="button" class="ac-tool-btn" data-act="copyHomeroom">העתק</button>
+            <button type="button" class="ac-tool-btn" data-act="printView">🖨️ הדפסה (PDF)</button>
           </div>
-        </div>
-      </section>
+        </header>
 
-      ${checkMatrix.rows.length === 0 ? `
-        <div class="ac-calm-empty">
-          לא רשומות התאמות מאושרות בסינון הכיתתי שנבחר.
-        </div>
-      ` : `
-        <div class="ac-table-card">
+        ${checkMatrix.rows.length === 0 ? `
+          <div class="ac-sheet-empty">
+            לא רשומות התאמות מאושרות בסינון הכיתתי שנבחר.
+          </div>
+        ` : `
           <div class="ac-table-scroll">
             <table class="ac-grid-table is-excel-sheet is-check-matrix" data-excel-table="homeroom" aria-label="מטריצת התאמות לפי כיתת אם">
               <colgroup>
@@ -710,8 +703,8 @@
               </tbody>
             </table>
           </div>
-        </div>
-      `}
+        `}
+      </section>
     `;
   }
 
@@ -760,8 +753,6 @@
         <p>${activeStudent ? `כיתה: ${esc(activeStudent.homeroomLabel || 'לא שויך')} | ` : ''}עודכן: ${esc(formatDate(state.snapshot?.updatedAt))}</p>
       </div>
 
-      ${topShellMarkup({ showActions: false })}
-
       <div class="ac-search-stage">
         <div class="ac-search-combo ac-no-print">
           <div class="ac-search-field">
@@ -801,19 +792,18 @@
         </div>
 
         ${activeStudent ? `
-          <div class="ac-student-card-head ac-search-results-wrap ac-no-print">
-            <div class="ac-metrics">
-              <span class="ac-kpi-pill is-primary">${esc(activeStudent.name)}${activeStudent.homeroomLabel ? ` · ${esc(activeStudent.homeroomLabel)}` : ''}</span>
-              <span class="ac-kpi-pill is-sage">${esc(formatAccomCountLabel(studentAccs.length))}</span>
-            </div>
-            <div class="ac-actions">
-              <button type="button" class="ac-action-btn" data-act="copyStudentCurrent">העתק</button>
-              <button type="button" class="ac-action-btn" data-act="printView">🖨️ הדפסת כרטיס</button>
-            </div>
-          </div>
-
-          ${studentAccs.length ? `
-            <div class="ac-table-card ac-search-results-wrap">
+          <section class="ac-table-card ac-search-results-wrap" aria-label="כרטיס התאמות חניך">
+            <header class="ac-sheet-toolbar ac-no-print">
+              <div class="ac-sheet-title-wrap">
+                <h2 class="ac-sheet-title">${esc(activeStudent.name)}${activeStudent.homeroomLabel ? ` · ${esc(activeStudent.homeroomLabel)}` : ''}</h2>
+                <span class="ac-cluster-pill">${esc(formatAccomCountLabel(studentAccs.length))}</span>
+              </div>
+              <div class="ac-sheet-tools">
+                <button type="button" class="ac-tool-btn" data-act="copyStudentCurrent">העתק</button>
+                <button type="button" class="ac-tool-btn" data-act="printView">🖨️ הדפסת כרטיס</button>
+              </div>
+            </header>
+            ${studentAccs.length ? `
               <div class="ac-table-scroll">
                 <table class="ac-grid-table" aria-label="פירוט התאמות חניך">
                   <thead>
@@ -834,12 +824,12 @@
                   </tbody>
                 </table>
               </div>
-            </div>
-          ` : `
-            <div class="ac-calm-empty ac-search-results-wrap">
-              לא רשומות התאמות מאושרות לחניך/ה.
-            </div>
-          `}
+            ` : `
+              <div class="ac-sheet-empty">
+                לא רשומות התאמות מאושרות לחניך/ה.
+              </div>
+            `}
+          </section>
         ` : ''}
       </div>
     `;
@@ -913,6 +903,7 @@
 
   function render({ autoFocusSearch = false } = {}) {
     updateHeaderBadge();
+    syncTopNavTabs();
     const host = $('acMain');
     if (!host) return;
 
@@ -1070,7 +1061,7 @@
     bindColumnInteractions();
 
     document.addEventListener('click', e => {
-      const tabBtn = e.target.closest('.ac-underline-tab');
+      const tabBtn = e.target.closest('.ac-top-tab');
       if (tabBtn) {
         state.tab = tabBtn.dataset.tab;
         render({ autoFocusSearch: state.tab === 'search' });
