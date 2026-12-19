@@ -200,7 +200,7 @@ assert.deepStrictEqual(
   'All Hebrew codes (11281, 11283) must stay adjacent before History (22261) and Civics (34271)'
 );
 assert.strictEqual(coreModel.mainCols[1].roleLabel, '30%');
-assert.strictEqual(coreModel.hasMajorPeek, true, 'Core lens should include major peek column when majors exist');
+assert.strictEqual(coreModel.hasMajorPeek, false, 'Core lens must NOT include major peek column');
 assert.strictEqual(coreModel.hasExtras, true, 'Core lens should include נוספים for rare/unlisted codes');
 assert.ok(coreModel.extrasByTz.get('000000001').some(x => x.code === '8281'), 'Rare core code 8281 (1/6) must fold into נוספים');
 assert.ok(coreModel.extrasByTz.get('000000002').some(x => x.code === '999999'), 'Unlisted code 999999 must appear in נוספים');
@@ -211,7 +211,12 @@ assert.ok(!math4Model.visibleStudents.some(t => t.tz === '000000003'), 'Student 
 assert.deepStrictEqual(Array.from(math4Model.mainCols.map(c => c.code)), ['35471']);
 assert.ok(math4Model.extrasByTz.get('000000001').some(x => x.code === '35581'), 'Old 5u attempt 35581 must go to נוספים in 4u view');
 
-// 6. Majors lens: keep each questionnaire code separate (do NOT merge codeMode: 'any')
+// 6. Majors lens: default 'all' shows full majors sheet for all students; specific major filters to that major & keeps codes separate
+const allMajorsModel = TrackingView.buildBagrutModel(list, 'יב', { bagrutLens: 'majors', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: [] });
+assert.strictEqual(allMajorsModel.selectedMajor, 'all', 'Majors lens must default to "all"');
+assert.strictEqual(allMajorsModel.visibleStudents.length, list.length, 'Majors "all" sheet must include all filtered grade students');
+assert.deepStrictEqual(Array.from(allMajorsModel.mainCols.map(c => c.code)), ['36361', '36371'], 'Majors "all" sheet must show all grade major columns');
+
 const majorModel = TrackingView.buildBagrutModel(list, 'יב', { bagrutLens: 'majors', bagrutLevel: 'all', bagrutMajor: 'physics', bagrutExpanded: [] });
 assert.deepStrictEqual(Array.from(majorModel.visibleStudents.map(t => t.tz)), ['000000001', '000000002'], 'Physics filter must show only active physics students');
 assert.deepStrictEqual(Array.from(majorModel.mainCols.map(c => c.code)), ['36361', '36371'], 'Physics codes 36361 and 36371 must remain separate columns');
@@ -543,10 +548,10 @@ try {
   assert.ok(cellClasses(row2, 'subj:היסטוריה').includes('tracking-grade-mid'), 'Subject score 59.6 (rounds to 60) must receive tracking-grade-mid');
   assert.ok(cellClasses(row2, 'subj:מתמטיקה').includes('tracking-grade-mid'), 'Subject score 69.4 (rounds to 69) must receive tracking-grade-mid');
 
-  // Clean (70+ — regular background, no low/mid color class)
-  assert.ok(!cellClasses(row3, 'avg').some(c => c.startsWith('tracking-grade-')), 'Overall avg 70 must remain clean (no low/mid class)');
-  assert.ok(!cellClasses(row3, 'subj:היסטוריה').some(c => c.startsWith('tracking-grade-')), 'Subject score 69.6 (rounds to 70) must remain clean');
-  assert.ok(!cellClasses(row3, 'subj:מתמטיקה').some(c => c.startsWith('tracking-grade-')), 'Subject score 92 must remain clean');
+  // Green (70+ -> tracking-grade-high)
+  assert.ok(cellClasses(row3, 'avg').includes('tracking-grade-high'), 'Overall avg 70 must receive tracking-grade-high');
+  assert.ok(cellClasses(row3, 'subj:היסטוריה').includes('tracking-grade-high'), 'Subject score 69.6 (rounds to 70) must receive tracking-grade-high');
+  assert.ok(cellClasses(row3, 'subj:מתמטיקה').includes('tracking-grade-high'), 'Subject score 92 must receive tracking-grade-high');
 
   // Missed without score on subject -> red; null overall or empty subject without missed -> neutral
   assert.ok(cellClasses(row4, 'subj:היסטוריה').includes('tracking-grade-low'), 'Null subject score with missed event must receive tracking-grade-low');
@@ -558,13 +563,16 @@ try {
 }
 
 const styleCss = read('css/style.css');
-assert.ok(styleCss.includes('.tracking-grade-low'), 'css/style.css must define .tracking-grade-low');
-assert.ok(styleCss.includes('.tracking-grade-mid'), 'css/style.css must define .tracking-grade-mid');
+assert.ok(styleCss.includes('.tracking-grade-low') && styleCss.includes('#fca5a5'), 'css/style.css must define strengthened red #fca5a5');
+assert.ok(styleCss.includes('.tracking-grade-mid') && styleCss.includes('#fcd34d'), 'css/style.css must define strengthened amber #fcd34d');
+assert.ok(styleCss.includes('.tracking-grade-high') && styleCss.includes('#bbf7d0'), 'css/style.css must define strengthened green #bbf7d0');
 assert.ok(styleCss.includes('.tracking-grade-low .miss-grade'), 'css/style.css must define .tracking-grade-low .miss-grade');
 assert.ok(styleCss.includes('.tracking-grade-mid .miss-grade'), 'css/style.css must define .tracking-grade-mid .miss-grade');
+assert.ok(styleCss.includes('.tracking-grade-high .miss-grade'), 'css/style.css must define .tracking-grade-high .miss-grade');
 assert.ok(styleCss.includes('.tracking-bagrut-pass'), 'css/style.css must define .tracking-bagrut-pass');
 assert.ok(styleCss.includes('.tracking-print-grade-low'), 'css/style.css must define .tracking-print-grade-low');
 assert.ok(styleCss.includes('.tracking-print-grade-mid'), 'css/style.css must define .tracking-print-grade-mid');
+assert.ok(styleCss.includes('.tracking-print-grade-high'), 'css/style.css must define .tracking-print-grade-high');
 assert.ok(styleCss.includes('.tracking-print-bagrut-pass'), 'css/style.css must define .tracking-print-bagrut-pass');
 
 // 16. Default column order in current-grades mode: avg, then core subjects, then English, then Math, then others alphabetically
@@ -748,8 +756,62 @@ try {
   assert.deepStrictEqual(Array.from(prepModelSingle.prep.visibleStudents.map(t => t.tz)), ['000000002', '000000001'], 'Filtering to group 501 must return only its members');
   TrackingView.render(prepApp);
   assert.ok(!renderedHost.innerHTML.includes('tracking-prep-th-group'), 'Group/teacher column must be hidden when a single group is selected');
+  assert.ok(renderedHost.innerHTML.includes('1 מתחת ל-60') && !renderedHost.innerHTML.includes('&lt; 60'), 'Group pill must use RTL-safe Hebrew "מתחת ל-60" instead of "< 60"');
 } finally {
   context.SadinView = origSadinPrep;
 }
+
+// 21. Expandable current-grade assessment events in BOTH grade->current and subjectPrep modes + scroll listener fix
+const origSadinEvts = context.SadinView;
+context.SadinView = {
+  trackingRows: list => list.map(t => {
+    const byTz = {
+      '000000001': { avg: 80, events: [{ key: 'e1', eventName: 'מבחן 1', date: '01/11/2026', weight: 50, score: 85, groupId: '501' }, { key: 'e2', eventName: 'בוחן 1', date: '15/11/2026', weight: 20, score: 75, groupId: '501' }], missed: new Map() },
+      '000000002': { avg: 55, events: [{ key: 'e1', eventName: 'מבחן 1', date: '01/11/2026', weight: 50, score: 52, groupId: '501' }], missed: new Map([['e2', { key: 'e2', eventName: 'בוחן 1', date: '15/11/2026', weight: 20, groupId: '501' }]]) },
+      '000000003': { avg: 65, events: [{ key: 'e1b', eventName: 'מבחן 1', date: '02/11/2026', weight: 50, score: 65, groupId: '502' }], missed: new Map() }
+    }[t.tz];
+    const subj = byTz ? { name: 'היסטוריה', avg: byTz.avg, events: byTz.events, missed: byTz.missed } : null;
+    return { t, overall: byTz ? byTz.avg : null, failing: byTz && byTz.avg < 55 ? 1 : 0, subjects: subj ? new Map([['היסטוריה', subj]]) : new Map() };
+  }),
+  overallCell: row => ({ html: row.overall != null ? `<span class="sadin-score">${Math.round(row.overall)}</span>` : '—', title: '' }),
+  subjectCell: subj => (subj && subj.avg != null ? `<span class="sadin-score">${Math.round(subj.avg)}</span>` : '—')
+};
+try {
+  // Grade -> current mode: collapsed keeps 1 header row; expanded shows super-row + ממוצע + merged 'מבחן 1' & 'בוחן 1' with 3-tier colors and sorting
+  const currExpApp = {
+    state: {
+      filters: { grade: 'יב', cls: 'all', track: 'all', q: '' },
+      tracking: { viewMode: 'grade', currentExpanded: ['היסטוריה'], status: 'all', tag: '', query: '', sort: 'currEvt:היסטוריה:מבחן 1', sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: 'all', bagrutExpanded: [], columnOrder: [], focusSubject: '' }
+    },
+    toast: () => {}
+  };
+  const currExpModel = TrackingView.model(currExpApp);
+  assert.strictEqual(currExpModel.currentEventsBySubj.get('היסטוריה').length, 2, 'Cross-group "מבחן 1" must merge into 1 event column alongside "בוחן 1"');
+  assert.deepStrictEqual(Array.from(currExpModel.students.slice(0, 3).map(t => t.tz)), ['000000002', '000000003', '000000001'], 'Sorting by currEvt must order lowest to highest (52, 65, 85)');
+  TrackingView.render(currExpApp);
+  assert.ok(renderedHost.innerHTML.includes('data-tracking-current-expand="היסטוריה"'), 'Current mode must render expand/collapse button for subject with events');
+  assert.ok(renderedHost.innerHTML.includes('tracking-event-cell tracking-grade-low') && renderedHost.innerHTML.includes('tracking-event-cell tracking-grade-mid') && renderedHost.innerHTML.includes('tracking-event-cell tracking-grade-high'), 'Event cells must apply 3-tier colors (low/mid/high)');
+
+  // SubjectPrep mode: prepCurrentExpanded expands שוטף into ממוצע + events (and supports prepEvt sorting)
+  const prepExpApp = {
+    state: {
+      filters: { grade: 'יב', cls: 'all', track: 'all', q: '' },
+      tracking: { viewMode: 'subjectPrep', prepSubject: 'core:history', prepGroupId: '501', prepShowCurrent: true, prepCurrentExpanded: true, prepFilter: 'all', status: 'all', tag: '', query: '', sort: 'prepEvt:e1', sortDir: 'desc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: 'all', bagrutExpanded: [], columnOrder: [], focusSubject: '' }
+    },
+    toast: () => {}
+  };
+  const prepExpModel = TrackingView.model(prepExpApp);
+  assert.strictEqual(prepExpModel.prep.currentExpanded, true);
+  assert.deepStrictEqual(Array.from(prepExpModel.prep.visibleStudents.map(t => t.tz)), ['000000001', '000000002'], 'Descending prepEvt:e1 sort must put 85 before 52');
+  TrackingView.render(prepExpApp);
+  assert.ok(renderedHost.innerHTML.includes('data-tracking-prep-current-expand') && renderedHost.innerHTML.includes('ציונים שוטפים'), 'SubjectPrep expanded current header must render');
+} finally {
+  context.SadinView = origSadinEvts;
+}
+
+// 22. Scroll listener must NOT call fitViewport() (prevents scroll jump toward unassigned section)
+const updatedTrackingSrc = read('js/views/trackingView.js');
+const scrollBlock = updatedTrackingSrc.match(/target\.addEventListener\('scroll',[\s\S]*?\}, true\);/);
+assert.ok(scrollBlock && !scrollBlock[0].includes('fitViewport'), 'Scroll event listener must NOT call fitViewport()');
 
 console.log('tracking-bagrut.test.cjs: all assertions passed');
