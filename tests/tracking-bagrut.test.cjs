@@ -756,10 +756,12 @@ try {
   assert.deepStrictEqual(Array.from(prepModelSingle.prep.visibleStudents.map(t => t.tz)), ['000000002', '000000001'], 'Filtering to group 501 must return only its members');
   TrackingView.render(prepApp);
   assert.ok(!renderedHost.innerHTML.includes('tracking-prep-th-group'), 'Group/teacher column must be hidden when a single group is selected');
-  assert.ok(!renderedHost.innerHTML.includes('tracking-prep-grp-low') && !renderedHost.innerHTML.includes('tracking-prep-grp-nodata'), 'Group pills must NOT render inline <60 or no-data badges');
-  const pillMatch = renderedHost.innerHTML.match(/<button[^>]*data-tracking-prep-group="501"[^>]*>([\s\S]*?)<\/button>/);
-  assert.ok(pillMatch && !pillMatch[1].includes('מתחת ל-60') && !pillMatch[1].includes('טרם דווח'), 'Group pill body must show only clean teacher name and count');
-  assert.ok(pillMatch[0].includes('title="מורה היסט א') && pillMatch[0].includes('1 מתחת ל-60'), `Full details including <60 count must remain in pill title tooltip, got: ${pillMatch[0]}`);
+  assert.ok(!renderedHost.innerHTML.includes('tracking-prep-grp-low') && !renderedHost.innerHTML.includes('tracking-prep-grp-nodata'), 'Group picker must NOT render inline <60 or no-data badges');
+  assert.ok(renderedHost.innerHTML.includes('data-tracking-prep-group-select'), 'Group picker select must render');
+  assert.ok(renderedHost.innerHTML.includes('data-tracking-prep-group-step="-1"') && renderedHost.innerHTML.includes('data-tracking-prep-group-step="1"'), 'Group prev/next stepper buttons must render');
+  const optMatch = renderedHost.innerHTML.match(/<option value="501"[^>]*>([\s\S]*?)<\/option>/);
+  assert.ok(optMatch && !optMatch[1].includes('מתחת ל-60') && !optMatch[1].includes('טרם דווח'), 'Group option label must show only clean teacher name and count');
+  assert.ok(optMatch[0].includes('title="מורה היסט א') && optMatch[0].includes('1 מתחת ל-60'), `Full details including <60 count must remain in option title tooltip, got: ${optMatch[0]}`);
 } finally {
   context.SadinView = origSadinPrep;
 }
@@ -1159,7 +1161,45 @@ try {
 
   TrackingView.render(emApp);
   assert.ok(renderedHost.innerHTML.includes('data-tracking-prep-level="3"') && renderedHost.innerHTML.includes('data-tracking-prep-level="5"'), 'Level selector bar must render');
-  assert.ok(renderedHost.innerHTML.includes('tracking-level-divider') && renderedHost.innerHTML.includes('tracking-level-start'), 'Level dividers and vertical block separators must render in all-levels view');
+  assert.ok(
+    renderedHost.innerHTML.includes('data-tracking-prep-group-select') &&
+    renderedHost.innerHTML.includes('<optgroup label="3 יח&quot;ל">') &&
+    renderedHost.innerHTML.includes('<optgroup label="4 יח&quot;ל">') &&
+    renderedHost.innerHTML.includes('<optgroup label="5 יח&quot;ל">'),
+    'Group select must group variable-unit levels into 3 -> 4 -> 5 optgroups'
+  );
+  assert.ok(renderedHost.innerHTML.includes('tracking-level-start'), 'Vertical level block separators must render in all-levels view');
+  // Verify optgroups appear in strict 3 -> 4 -> 5 order
+  const i3 = renderedHost.innerHTML.indexOf('<optgroup label="3 יח&quot;ל">');
+  const i4 = renderedHost.innerHTML.indexOf('<optgroup label="4 יח&quot;ל">');
+  const i5 = renderedHost.innerHTML.indexOf('<optgroup label="5 יח&quot;ל">');
+  assert.ok(i3 > 0 && i3 < i4 && i4 < i5, 'Optgroups must appear in 3 -> 4 -> 5 order');
+
+  // Step forward and backward through all English groups (all -> 602 -> 603 -> 604 -> 605 -> 601 -> all)
+  const expectedAllIds = Array.from(engAll.visibleGroups.map(g => g.groupId));
+  assert.strictEqual(emApp.state.tracking.prepGroupId, 'all');
+  TrackingView.stepPrepGroup(emApp, 1);
+  assert.strictEqual(emApp.state.tracking.prepGroupId, expectedAllIds[0], 'Forward step from all must select first group');
+  TrackingView.stepPrepGroup(emApp, -1);
+  assert.strictEqual(emApp.state.tracking.prepGroupId, 'all', 'Backward step from first group must return to all');
+  TrackingView.stepPrepGroup(emApp, -1);
+  assert.strictEqual(emApp.state.tracking.prepGroupId, expectedAllIds[expectedAllIds.length - 1], 'Backward step from all must wrap to last group');
+  TrackingView.stepPrepGroup(emApp, 1);
+  assert.strictEqual(emApp.state.tracking.prepGroupId, 'all', 'Forward step past last group must wrap back to all');
+
+  // Stepping while a specific level (5u) is selected cycles ONLY through all + 5u groups!
+  emApp.state.tracking.prepLevel = '5';
+  const expected5Ids = Array.from(TrackingView.model(emApp).prep.visibleGroups.map(g => g.groupId));
+  assert.strictEqual(expected5Ids.length, 2, '5u should have exactly 2 groups');
+  TrackingView.stepPrepGroup(emApp, 1);
+  assert.strictEqual(emApp.state.tracking.prepGroupId, expected5Ids[0]);
+  TrackingView.stepPrepGroup(emApp, 1);
+  assert.strictEqual(emApp.state.tracking.prepGroupId, expected5Ids[1]);
+  TrackingView.stepPrepGroup(emApp, 1);
+  assert.strictEqual(emApp.state.tracking.prepGroupId, 'all', 'Forward step past last 5u group must return to all while keeping 5u level');
+  assert.strictEqual(emApp.state.tracking.prepLevel, '5', 'Stepping groups must preserve selected level filter');
+  emApp.state.tracking.prepLevel = 'all';
+  emApp.state.tracking.prepGroupId = 'all';
 
   // English 5u level -> ONLY ['16471', '16582', '16583', '16586']
   emApp.state.tracking.prepLevel = '5';
@@ -1392,6 +1432,30 @@ try {
 
   // CSS rules check
   assert.ok(styleCss.includes('.tracking-col-resizer') && styleCss.includes('tracking-has-col-widths'), 'style.css must define .tracking-col-resizer and .tracking-has-col-widths');
+
+  // 28. Unified 3-layer hierarchy: [data-tracking-reset] inside .tracking-table-toolbar (not .tracking-heading), compact search inside toolbar in BOTH modes
+  rApp.state.filters.grade = 'יב';
+  rApp.state.tracking.viewMode = 'grade';
+  rApp.state.tracking.sheetMode = 'current';
+  TrackingView.setColWidth(rApp, 'avg', 110, { immediate: true });
+  TrackingView.render(rApp);
+  const gradeHtml28 = renderedHost.innerHTML;
+  const headingMatch28 = gradeHtml28.match(/<header class="tracking-heading">[\s\S]*?<\/header>/);
+  const toolbarMatch28 = gradeHtml28.match(/<div class="tracking-table-toolbar[^>]*>[\s\S]*?<div class="tracking-scroll/);
+  assert.ok(headingMatch28 && !headingMatch28[0].includes('data-tracking-reset'), '[data-tracking-reset] must NOT be inside .tracking-heading');
+  assert.ok(toolbarMatch28 && toolbarMatch28[0].includes('data-tracking-reset'), '[data-tracking-reset] must live inside .tracking-table-toolbar');
+  assert.ok(toolbarMatch28[0].includes('data-tracking-field="query"') && toolbarMatch28[0].includes('tracking-toolbar-search'), 'Grade mode .tracking-table-toolbar must contain compact search input');
+  assert.ok(gradeHtml28.includes('tracking-context-bar') && gradeHtml28.includes('tracking-context-tab'), 'Grade mode must use flat .tracking-context-bar tabs');
+
+  rApp.state.tracking.viewMode = 'subjectPrep';
+  TrackingView.render(rApp);
+  const prepHtml28 = renderedHost.innerHTML;
+  const prepHeading28 = prepHtml28.match(/<header class="tracking-heading">[\s\S]*?<\/header>/);
+  const prepToolbar28 = prepHtml28.match(/<div class="tracking-table-toolbar[^>]*>[\s\S]*?<div class="tracking-scroll/);
+  assert.ok(prepHeading28 && !prepHeading28[0].includes('data-tracking-reset'), 'SubjectPrep .tracking-heading must stay clean with global actions only');
+  assert.ok(prepToolbar28 && prepToolbar28[0].includes('data-tracking-field="query"') && prepToolbar28[0].includes('tracking-toolbar-search'), 'SubjectPrep .tracking-table-toolbar must contain compact search input');
+  assert.ok(prepToolbar28[0].includes('data-tracking-reset-widths'), 'SubjectPrep .tracking-table-toolbar must contain reset-widths button when custom widths exist');
+  assert.ok(prepHtml28.includes('tracking-context-bar') && prepHtml28.includes('tracking-context-tab'), 'SubjectPrep must use flat .tracking-context-bar tabs');
 } finally {
   RealCloudSync._clearTrackingLayoutTimers();
   context.CloudSync = origCloud27;
