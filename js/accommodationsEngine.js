@@ -398,6 +398,54 @@
     return { id, rawName, subject, teacher, grade, descriptor };
   }
 
+  function isTeacherOnlyGroupSubject(subject) {
+    const n = norm(subject);
+    return /^אנגלית(?:\b|$)/.test(n) || /^מתמטיקה(?:\b|$)/.test(n);
+  }
+
+  /**
+   * Builds display labels for study group chips/print/copy.
+   * For English & Math (all grades): teacher name only (no classes, no inferred units);
+   * if the same teacher has 2+ groups in the list, disambiguates deterministically
+   * by studentCount desc then id asc: "דן מלול", "דן מלול #2", "דן מלול #3".
+   * For all other subjects: preserves full school animal-name composition.
+   */
+  function buildGroupChipLabels(groups, subject) {
+    const list = Array.isArray(groups) ? groups : [];
+    const labels = new Map();
+    if (!isTeacherOnlyGroupSubject(subject)) {
+      for (const g of list) {
+        if (!g || !g.id) continue;
+        labels.set(g.id, formatGroupLabel(g, { omitSubject: true }));
+      }
+      return labels;
+    }
+
+    const byTeacher = new Map();
+    for (const g of list) {
+      if (!g || !g.id) continue;
+      const teacher = text(g.teacher);
+      if (!teacher) {
+        labels.set(g.id, formatGroupLabel(g, { omitSubject: true }));
+        continue;
+      }
+      const key = norm(teacher);
+      if (!byTeacher.has(key)) byTeacher.set(key, { teacher, items: [] });
+      byTeacher.get(key).items.push(g);
+    }
+
+    for (const { teacher, items } of byTeacher.values()) {
+      const sorted = [...items].sort((a, b) =>
+        (Number(b.studentCount) || 0) - (Number(a.studentCount) || 0) ||
+        naturalSort(a.id, b.id)
+      );
+      sorted.forEach((g, idx) => {
+        labels.set(g.id, idx === 0 ? teacher : `${teacher} #${idx + 1}`);
+      });
+    }
+    return labels;
+  }
+
   function formatGroupLabel(g, { omitSubject = false } = {}) {
     if (!g || typeof g !== 'object') return '';
     const subject = text(g.subject);
@@ -1183,6 +1231,8 @@
     extractGroupDescriptor,
     summarizeGroupComposition,
     stripRawClassCodes,
+    isTeacherOnlyGroupSubject,
+    buildGroupChipLabels,
     formatGroupLabel,
     studentGroupIds,
     groupHasGrade,

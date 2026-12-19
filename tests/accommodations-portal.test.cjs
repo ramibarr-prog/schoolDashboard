@@ -273,6 +273,27 @@ assert.strictEqual(Engine.isNonExamSubject('פרטני אולפן'), true);
 assert.strictEqual(Engine.isNonExamSubject('עברית אולפן'), false, 'עברית אולפן must remain available naturally');
 assert.strictEqual(Engine.isNonExamSubject('חינוך', { 'חינוך': 'רבי מלל' }), false, 'Explicit coordinator override keeps subject');
 
+// 7d. English & Math group chip labels: teacher name only (+ #2 for duplicate teacher), while other subjects keep animal names
+{
+  const mathGroups = [
+    { id: 'm1', subject: 'מתמטיקה', teacher: 'דן מלול', composition: 'דביבון (10), קואלה (8)', studentCount: 18 },
+    { id: 'm2', subject: 'מתמטיקה', teacher: 'דן מלול', composition: 'למור (6)', studentCount: 6 },
+    { id: 'm3', subject: 'מתמטיקה', teacher: 'מיכל רז', composition: 'זיקית (15)', studentCount: 15 }
+  ];
+  const mathLabels = Engine.buildGroupChipLabels(mathGroups, 'מתמטיקה');
+  assert.strictEqual(mathLabels.get('m1'), 'דן מלול', 'Math group shows teacher name only');
+  assert.strictEqual(mathLabels.get('m2'), 'דן מלול #2', 'Second group for same teacher gets #2 suffix');
+  assert.strictEqual(mathLabels.get('m3'), 'מיכל רז');
+
+  const engLabels = Engine.buildGroupChipLabels([
+    { id: 'e1', subject: 'אנגלית', teacher: 'שרה כץ', descriptor: '5 יח"ל', composition: 'שכבת י (25: דביבון, קואלה)', studentCount: 25 }
+  ], 'אנגלית');
+  assert.strictEqual(engLabels.get('e1'), 'שרה כץ', 'English group shows teacher name only without classes or units');
+
+  const civLabels = Engine.buildGroupChipLabels([civicsGrp1], 'אזרחות');
+  assert.strictEqual(civLabels.get('2094'), 'רונית מזרחי · זיקית (1)', 'Civics preserves school animal-name composition');
+}
+
 // 8. Search word-order independence and ID search
 assert.strictEqual(Engine.searchStudents(snapshotDefault, 'כהן נועם').length, 1);
 assert.strictEqual(Engine.searchStudents(snapshotDefault, '345678901')[0].name, 'אביגיל בר');
@@ -304,10 +325,14 @@ assert.ok(!reportTabSrc.includes('availableHomerooms') && !reportTabSrc.includes
 assert.ok(!homeroomTabSrc.includes('groupsForSubject') && !homeroomTabSrc.includes('קבוצות לימוד'), 'Homeroom tab must NOT mix study group filters');
 assert.ok(portalJs.includes('ac-col-resizer') && portalJs.includes('ac-draggable-th') && portalJs.includes('ac.portal.colPrefs.v1'), 'Excel column resize, reorder, and persistence must be present');
 assert.ok(!portalJs.includes('מבט שכבתי כללי'), 'General cluster view must be removed from extra subjects dropdown');
-assert.ok(portalJs.includes('ac-grp-badge') && portalJs.includes('partitionGroupsForGrade'), 'Portal must render distinct count badges and partition extra cross-grade groups');
+assert.ok(!portalJs.includes('ac-grp-badge'), 'Count badges must be removed from group tags');
+assert.ok(portalJs.includes('partitionGroupsForGrade') && portalJs.includes('buildGroupChipLabels'), 'Portal must partition extra groups and use buildGroupChipLabels');
+assert.ok(portalJs.includes('ac-underline-tab') && portalJs.includes('ac-control-card'), 'Portal must use underline tabs and unified control card');
+// KPI pills must be absent from main screen rendering (counts only remain inside ac-print-header)
+assert.ok(!reportTabSrc.includes('ac-kpi-pill') && !homeroomTabSrc.includes('ac-kpi-pill'), 'KPI pills must be removed from main exam & homeroom views');
 assert.ok(portalJs.includes('ac-check-mark'));
 assert.ok(!portalJs.includes('xl-tag') && !portalJs.includes('ac-chip'));
 assert.ok(!portalCss.toLowerCase().includes('#1b365d'));
 assert.ok(!appJs.includes('refreshAccommodationsPortal().catch(() => {})'), 'Must not swallow cloud refresh errors silently');
 
-console.log('PASS accommodations-portal: primary/extra group partitioning, non-exam subject filter, distinct badges, hermetic tabs, Excel resize/reorder, and privacy');
+console.log('PASS accommodations-portal: teacher-only Eng/Math labels, underline tabs, unified card, zero KPI clutter, and privacy');
