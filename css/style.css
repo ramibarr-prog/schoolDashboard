@@ -3158,6 +3158,9 @@ body.tracking-workspace #sidebar,
 body.tracking-workspace #brandBanner,
 body.tracking-workspace #leafCorner,
 body.tracking-workspace #appShell > .lg\:hidden { display:none !important; }
+body.tracking-workspace,
+body.tracking-workspace #appShell,
+body.tracking-workspace #mainContent { background:#f1f5f9; }
 body.tracking-workspace #appShell { margin-right:0 !important; height:100vh; min-height:100vh; }
 body.tracking-workspace #mainContent { padding:8px 12px !important; max-width:100%; }
 body.tracking-workspace #trackingRoot { padding-bottom:16px; }
@@ -3179,14 +3182,16 @@ body.tracking-workspace #toast-root { z-index:1000; }
 body.tracking-workspace #modal-root > div { z-index:1000 !important; }
 body.tracking-workspace.tracking-workspace-prep #trackingRoot {
   opacity:0;
-  transform:translateY(18px);
+  transform:translateY(6px);
+  will-change:opacity, transform;
 }
 @keyframes tracking-ws-in {
-  from { opacity:0; transform:translateY(18px); }
+  from { opacity:0; transform:translateY(6px); }
   to { opacity:1; transform:translateY(0); }
 }
 body.tracking-workspace.tracking-workspace-entering #trackingRoot {
-  animation:tracking-ws-in 700ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation:tracking-ws-in 900ms cubic-bezier(0.25, 0.1, 0.25, 1) both;
+  will-change:opacity, transform;
 }
 body.tracking-workspace.tracking-workspace-leaving #trackingRoot {
   opacity:0;

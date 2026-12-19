@@ -33,8 +33,8 @@
     } catch (e) { /* noop */ }
     return false;
   };
-  const WS_FS_POST_CHANGE_MS = 180;
-  const WS_FS_SETTLE_MS = 260;
+  const WS_FS_POST_CHANGE_MS = 220;
+  const WS_FS_SETTLE_MS = 320;
   const afterFullscreenSettle = (fsPromise, cb) => {
     if (!fsPromise || typeof document === 'undefined' || typeof setTimeout !== 'function' || typeof document.addEventListener !== 'function') {
       cb();
@@ -2176,7 +2176,9 @@
       const bagrutOpen = bagrutMode && (bagrut.mainCols.length > 0 || bagrut.hasExtras);
       const bagrutEmpty = bagrutMode && !bagrutOpen;
       const sheet = currentOpen || bagrutMode;
-      const opening = sheet && !app._trackingClosing && (!host.querySelector('.tracking-sheet-open') || app._trackingReopening);
+      const inWsIntro = !!(typeof document !== 'undefined' && document.body &&
+        (document.body.classList.contains('tracking-workspace-prep') || document.body.classList.contains('tracking-workspace-entering')));
+      const opening = sheet && !inWsIntro && !app._trackingClosing && (!host.querySelector('.tracking-sheet-open') || app._trackingReopening);
 
       const renderBagrutCells = t => {
         const byCode = bagrut.mainItemsByTz.get(t.tz) || new Map();
@@ -2390,7 +2392,13 @@
       const scrollTop = mainScrollable ? main.scrollTop : (window.scrollY || 0);
       const baseTop = mainScrollable && typeof main.getBoundingClientRect === 'function' ? main.getBoundingClientRect().top : top;
       const rectTop = typeof scroll.getBoundingClientRect === 'function' ? scroll.getBoundingClientRect().top : 0;
-      const unscrolledOffset = Math.max(0, (rectTop - baseTop) + scrollTop);
+      // Neutralize any transform: translateY(...) on #trackingRoot during workspace prep/entering so table height never jumps mid-animation
+      const root = inWorkspace && typeof document.getElementById === 'function' ? document.getElementById('trackingRoot') : null;
+      let effectiveTop = rectTop;
+      if (root && typeof root.getBoundingClientRect === 'function' && root.parentElement && typeof root.parentElement.getBoundingClientRect === 'function') {
+        effectiveTop = root.parentElement.getBoundingClientRect().top + (rectTop - root.getBoundingClientRect().top);
+      }
+      const unscrolledOffset = Math.max(0, (effectiveTop - baseTop) + scrollTop);
       const containerH = mainScrollable ? main.clientHeight : vpHeight;
       const hasBelow = !!document.querySelector('#trackingRoot .tracking-prep-unassigned, #trackingRoot .tracking-unmatched');
       const reserveBottom = hasBelow ? (inWorkspace ? 52 : 56) : 16;
@@ -2455,7 +2463,7 @@
               const timer = setTimeout(() => {
                 if (typeof document !== 'undefined' && document.body) document.body.classList.remove('tracking-workspace-entering');
                 if (app) app._trackingEnterTimer = null;
-              }, 750);
+              }, 960);
               if (app) app._trackingEnterTimer = timer;
             }
           };

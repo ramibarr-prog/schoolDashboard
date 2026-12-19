@@ -1732,15 +1732,17 @@ try {
     assert.strictEqual(lightBtnsInCell.length, 1, 'Each traffic cell must contain exactly ONE cyclic circle button');
     assert.ok(styleCss.includes('--tracking-light-width:44px'), 'style.css must narrow --tracking-light-width to 44px');
     assert.ok(
+      styleCss.includes('body.tracking-workspace,') &&
       styleCss.includes('body.tracking-workspace.tracking-workspace-prep #trackingRoot') &&
+      styleCss.includes('will-change:opacity, transform;') &&
       styleCss.includes('@keyframes tracking-ws-in') &&
-      styleCss.includes('tracking-ws-in 700ms cubic-bezier(0.16, 1, 0.3, 1) both') &&
+      styleCss.includes('tracking-ws-in 900ms cubic-bezier(0.25, 0.1, 0.25, 1) both') &&
       styleCss.includes('opacity 480ms cubic-bezier(0.4, 0, 0.2, 1)') &&
-      styleCss.includes('translateY(18px)') &&
+      styleCss.includes('translateY(6px)') &&
       styleCss.includes('translateY(14px)') &&
       !styleCss.includes('scale(0.988)') &&
       !styleCss.includes('scale(0.99)'),
-      'style.css must define zero-flash prep state, 700ms enter, and 480ms exit workspace animations without scale jump'
+      'style.css must define silky 900ms enter (translateY 6px, prep state, will-change) and 480ms exit workspace animations'
     );
 
     // Weakness origin back button renders data-act="trackingBack" and routes via returnToWeakness
@@ -1944,10 +1946,10 @@ try {
     rafs[1]();
     assert.strictEqual(cls33.has('tracking-workspace-prep'), false, 'Frame 2 must release prep class');
     assert.strictEqual(cls33.has('tracking-workspace-entering'), true, 'Frame 2 must add tracking-workspace-entering');
-    const cleanJob = timers33.find(t => t.ms === 750);
-    assert.ok(cleanJob, 'Enter animation must schedule 750ms cleanup timer');
+    const cleanJob = timers33.find(t => t.ms === 960);
+    assert.ok(cleanJob, 'Enter animation must schedule 960ms cleanup timer');
     cleanJob.fn();
-    assert.strictEqual(cls33.has('tracking-workspace-entering'), false, '750ms timer must remove tracking-workspace-entering');
+    assert.strictEqual(cls33.has('tracking-workspace-entering'), false, '960ms timer must remove tracking-workspace-entering');
   } finally {
     context.requestAnimationFrame = origRaf;
     context.setTimeout = origSetT;
@@ -2218,6 +2220,16 @@ try {
     assert.strictEqual(fakeScroll36.style.height, '764px', 'fitViewport in tracking-workspace must set explicit fixed height (900 - 120 - 16 = 764px)');
     assert.strictEqual(fakeScroll36.style.maxHeight, '764px', 'fitViewport in tracking-workspace must set maxHeight equal to fixed height');
     assert.strictEqual(props36.get('--tracking-available-height'), '764px');
+
+    // Verify fitViewport neutralizes transform: translateY(6px) on #trackingRoot during tracking-workspace-prep so height stays identical!
+    const fakePanel36 = { getBoundingClientRect: () => ({ top: 8 }) };
+    const fakeRoot36 = { parentElement: fakePanel36, getBoundingClientRect: () => ({ top: 14 }) }; // shifted +6px by translateY(6px)
+    fakeScroll36.getBoundingClientRect = () => ({ top: 126 }); // also shifted +6px (120 + 6)
+    context.document.getElementById = id => (id === 'trackingRoot' ? fakeRoot36 : id === 'mainContent' ? null : origGetById36(id));
+    TrackingView.fitViewport();
+    assert.strictEqual(fakeScroll36.style.height, '764px', 'fitViewport must neutralize translateY(6px) on #trackingRoot so table height never jumps during entrance');
+    fakeScroll36.getBoundingClientRect = () => ({ top: 120 });
+    context.document.getElementById = id => (id === 'mainContent' ? null : origGetById36(id));
 
     // Outside tracking-workspace (like tests/tracking.html), fitViewport must NOT set fixed inline height
     cls36.delete('tracking-workspace');
