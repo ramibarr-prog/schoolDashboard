@@ -4651,19 +4651,13 @@ window.CloudSync = {
         const setting = subject => [...$id('accomClusterSettings').querySelectorAll('select')].find(el => el.dataset.subject === subject);
         same(['ספרות', 'ביולוגיה', 'עברית אולפן', 'אנגלית'].map(subject => setting(subject).value),
           ['רבי מלל', 'רבי מלל', 'עברית', 'אנגלית'], 'Settings display default mappings');
-        app.state.accomReport.mode = 'report';
         app.renderAccommodations();
-        same($id('accommodationsBody').querySelector('.accom-count').textContent.trim(),
-          `סה"כ נבחנים זכאים: ${AccommodationsView.reportModel(app).people}`, 'Report summary shows only eligible examinees');
-        same([...$id('accommodationsBody').querySelector('[data-chg="accomReportSubject"]').options].map(option => option.textContent),
-          Config.ACCOMMODATION_CLUSTERS, 'Report contains only the five clusters');
+        check(!!$id('accommodationsBody').querySelector('a[href="accommodations.html"]'), 'Unified tab links to standalone staff accommodations page');
+        check(!$id('accommodationsBody').querySelector('[data-act="accomMode"]'), 'Unified tab removes duplicate internal report mode tabs');
+        check(!!$id('accomMappingPanel'), 'Unified tab renders subject-to-cluster mapping panel');
         for (const [group, student] of [['lit', T(1)], ['history', T(2)], ['bio', T(2)]]) {
           app.state.accomReport.scope = 'group:' + group;
-          app.renderAccommodations();
-          check(!!$id('accommodationsBody').querySelector(`[data-chg="accomReportScope"] option[value="group:${group}"]`), 'Mapped group is selectable');
-          same(AccommodationsView.reportModel(app).rows.map(row => row.trainee.tz), [student], 'Report filters the selected group');
-          same([...$id('accommodationsBody').querySelectorAll('.accom-report-table [data-tz]')].map(el => el.dataset.tz),
-            [student], 'Rendered report shows only the selected group');
+          same(AccommodationsView.reportModel(app).rows.map(row => row.trainee.tz), [student], 'Report model filters the selected group');
         }
         app.chgs.accomClusterSetting.call(app, { dataset: { subject: 'ספרות' }, value: 'דלי מלל' });
         same(setting('ספרות').value, 'דלי מלל', 'Manual mapping wins in settings');

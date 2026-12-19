@@ -2069,24 +2069,41 @@ const App = {
       this.renderAccommodationsResults();
     },
     accomMode(el) { this.state.accomReport.mode = el.dataset.value; this.renderAccommodations(); },
-    accomRefresh() { Accommodations.refresh(this.cloudService()).catch(e => this.toast(e.message, 'error')); },
+    accomRefresh() {
+      const cloud = this.cloudService();
+      Accommodations.refresh(cloud)
+        .then(async () => {
+          if (Accommodations.state.error || !Accommodations.state.configured) return;
+          if (cloud && typeof cloud.refreshAccommodationsPortal === 'function') {
+            try {
+              await cloud.refreshAccommodationsPortal({ explicit: true });
+            } catch (err) {
+              console.error('Accommodations portal refresh after sheet sync failed:', err);
+              this.toast('ההתאמות נטענו, אך עדכון דף ההתאמות לצוות נכשל: ' + (err?.message || err), 'error');
+              return;
+            }
+          }
+          this.toast('ההתאמות עודכנו — גם בדף לצוות', 'ok');
+        })
+        .catch(e => this.toast(e.message, 'error'));
+    },
     accomCopyPortalLink() {
       const url = new URL('accommodations.html', location.href).href;
       const copyDone = navigator.clipboard && navigator.clipboard.writeText
         ? navigator.clipboard.writeText(url).catch(() => {})
         : Promise.resolve();
       if (typeof CloudSync !== 'undefined' && typeof CloudSync.refreshAccommodationsPortal === 'function') {
-        copyDone.then(() => CloudSync.refreshAccommodationsPortal())
+        copyDone.then(() => CloudSync.refreshAccommodationsPortal({ explicit: true }))
           .then(snap => {
-            if (snap) this.toast('הקישור הועתק ונתוני ההתאמות לצוות עודכנו בענן', 'ok');
-            else this.toast('קישור עמוד ההתאמות לצוות הועתק', 'ok');
+            if (snap) this.toast('קישור דף ההתאמות לצוות הועתק והנתונים עודכנו בענן', 'ok');
+            else this.toast('קישור דף ההתאמות לצוות הועתק', 'ok');
           })
           .catch(err => {
             console.error('Accommodations portal refresh failed:', err);
-            this.toast('הקישור הועתק, אך עדכון הענן נכשל: ' + (err?.message || err), 'error');
+            this.toast('קישור דף ההתאמות לצוות הועתק, אך עדכון הענן נכשל: ' + (err?.message || err), 'error');
           });
       } else {
-        copyDone.then(() => this.toast('קישור עמוד ההתאמות לצוות הועתק', 'ok'));
+        copyDone.then(() => this.toast('קישור דף ההתאמות לצוות הועתק', 'ok'));
       }
     },
     accomPrintReport() { AccommodationsView.printReport.call(this); },

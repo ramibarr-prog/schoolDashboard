@@ -3,11 +3,28 @@
   const E = Util.esc;
   const $ = id => document.getElementById(id);
   const natural = (a, b) => String(a).localeCompare(String(b), 'he', { numeric: true });
-  const options = (values, selected) => values.map(([value, label]) =>
-    `<option value="${E(value)}"${value === selected ? ' selected' : ''}>${E(label)}</option>`).join('');
   const subjectTags = row => row.subjects.map(subject =>
     `<span class="accom-tag" title="${E(subject)}">${E(Accommodations.subjectLabel(subject))}</span>`).join(' ');
-  const printTable = rows => `<table><thead><tr><th>חניך</th><th>כיתה</th><th>התאמה</th><th>מקצועות / קבוצה</th><th>מקור / סיבה</th></tr></thead><tbody>${rows.map(row =>
+  const countLabel = count => count === 0 ? 'ללא התאמות' : count === 1 ? 'התאמה אחת' : `${count} התאמות`;
+  const highlightName = (name, query) => {
+    const raw = String(name ?? '');
+    const words = String(query ?? '').trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return E(raw);
+    const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`(${words.map(escRe).join('|')})`, 'gi');
+    return raw.split(re).map((part, i) => i % 2 === 1 ? `<mark class="accom-hl">${E(part)}</mark>` : E(part)).join('');
+  };
+  const isNonExam = (subject, configured) => {
+    if (typeof AccommodationsEngine !== 'undefined' && typeof AccommodationsEngine.isNonExamSubject === 'function') {
+      return AccommodationsEngine.isNonExamSubject(subject, configured);
+    }
+    const key = String(subject ?? '').trim();
+    if (!key) return true;
+    if (configured && Object.prototype.hasOwnProperty.call(configured, key) &&
+        Config.ACCOMMODATION_CLUSTERS.includes(configured[key])) return false;
+    return /חינוך|מפגש בוקר|גוף ונפש|חנג מעשי|פרטני/.test(Util.norm(key));
+  };
+  const printTable = rows => `<table><thead><tr><th>חניך</th><th>כיתה</th><th>התאמה</th><th>מקצועות / קבוצה</th><th>מקור / אבחון</th></tr></thead><tbody>${rows.map(row =>
     `<tr><td>${E(row.trainee.name)}</td><td>${E(Config.classLabel(row.trainee.classKey))}</td><td>${E(row.type)}</td><td>${E(row.subjects.join(', '))}</td><td>${E(row.source)}</td></tr>`).join('')}</tbody></table>`;
   const showPrint = (html, report = false) => {
     const old = $('accomPrint');
@@ -92,32 +109,13 @@
     return { subject, groups, rows, categories, statusLine, people: new Set(rows.map(r => r.trainee.tz)).size,
       assignments: categories.reduce((sum, c) => sum + c.students.length, 0) };
   };
-  const reportTable = (model, hideEmpty, printing = false) => {
-    const categories = model.categories.filter(c => !hideEmpty || c.students.length);
-    const heading = category => {
-      const words = category.name.split(' '), last = words.pop();
-      return `${E(words.join(' '))}${words.length ? ' ' : ''}<span class="accom-report-badge">${E(last)} (${category.students.length})</span>`;
-    };
-    const person = (trainee, names) => {
-      const name = E(trainee.name), title = E([...names].join(' · '));
-      return printing ? `<strong title="${title}">${name}</strong>` :
-        `<button type="button" class="accom-name" data-act="openProfile" data-section="accommodations" data-tz="${E(trainee.tz)}" title="${title}">${name}</button>`;
-    };
-    const count = Math.max(0, ...categories.map(c => c.students.length));
-    return `<table class="accom-report-table accom-report-categories"><thead><tr><th scope="col">#</th>${categories.map(c =>
-      `<th scope="col">${heading(c)}</th>`).join('')}</tr></thead><tbody>${Array.from({ length: count }, (_, i) =>
-      `<tr><td class="accom-report-number">${i + 1}</td>${categories.map(c => {
-        const item = c.students[i];
-        return `<td>${item ? `${person(item.trainee, item.names)} <span class="accom-report-class">${E(Config.classLabel(item.trainee.classKey))}</span>` : ''}</td>`;
-      }).join('')}</tr>`).join('')}</tbody></table>`;
-  };
   const unmatchedMarkup = () => {
     const unmatched = Accommodations.matched(Store).unmatched;
     const people = new Set(unmatched.map(row => row.id)).size;
     return people ? `<details class="accom-unmatched"><summary>${people} חניכים מגיליון ההתאמות שאינם במצבת הנוכחית</summary><ul>${unmatched.map(row =>
-      `<li><bdi>${E(row.name || row.id)}</bdi> · <bdi>${E(row.id)}</bdi> · ${E(row.type)} · ${E(row.subjects.join(', '))} · ${E(row.source)}</li>`).join('')}</ul></details>` : '';
+      `<li><bdi>${E(row.name || row.id)}</bdi> · <bdi>${E(row.id)}</bdi> · ${E(row.type)} · ${E(row.subjects.join(', '))}${row.source ? ` · ${E(row.source)}` : ''}</li>`).join('')}</ul></details>` : '';
   };
-  const collectSchoolSubjects = () => {
+  const collectExamSubjects = () => {
     const configured = Config.data.accommodationClusters || {};
     const groupSubjects = Store.groups instanceof Map
       ? [...Store.groups.values()].filter(g => g.inFile && g.subject).map(g => String(g.subject).trim())
@@ -125,7 +123,9 @@
     const gradeSubjects = typeof Config.getRows === 'function'
       ? Config.getRows('gradesData').map(r => String(r?.subject || '').trim())
       : [];
-    return [...new Set([...groupSubjects, ...gradeSubjects, ...Object.keys(configured)].filter(Boolean))].sort(natural);
+    return [...new Set([...groupSubjects, ...gradeSubjects, ...Object.keys(configured)].filter(Boolean))]
+      .filter(subject => !isNonExam(subject, configured))
+      .sort(natural);
   };
   const subjectMappingPanel = (isOpen = false) => {
     const categories = typeof AccommodationsEngine !== 'undefined'
@@ -133,7 +133,7 @@
       : Config.ACCOMMODATION_CLUSTERS;
     const configured = Config.data.accommodationClusters || {};
     const overrideCount = Object.keys(configured).length;
-    const subjects = collectSchoolSubjects();
+    const subjects = collectExamSubjects();
     const buckets = new Map([...categories.map(c => [c, []]), ['', []]]);
     for (const subject of subjects) {
       const resolved = Accommodations.resolveAccommodationCluster(subject);
@@ -141,37 +141,37 @@
       buckets.get(target).push(subject);
     }
     const unassignedCount = buckets.get('').length;
-    const selectFor = (subject, current) => `<select class="inp" style="min-height:30px;padding:2px 6px;font-size:.8rem;" data-chg="accomClusterSetting" data-subject="${E(subject)}" aria-label="${E(`קטגוריית משרד החינוך עבור ${subject}`)}">
+    const selectFor = (subject, current) => `<select class="inp accom-map-select" data-chg="accomClusterSetting" data-subject="${E(subject)}" aria-label="${E(`קטגוריית משרד החינוך עבור ${subject}`)}">
       ${[['', 'לא משויך'], ...categories.map(c => [c, c])].map(([val, lbl]) =>
         `<option value="${E(val)}"${current === val ? ' selected' : ''}>${E(lbl)}</option>`).join('')}</select>`;
-    const card = (title, list, currentKey, highlight = false) => `<section style="background:${highlight ? '#fffbeb' : '#f8fafc'};border:1px solid ${highlight ? '#f59e0b' : '#cbd5e1'};border-radius:10px;padding:10px 12px;">
-      <header style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid #e2e8f0;">
-        <strong style="font-size:.88rem;color:#1b365d;">${E(title)}</strong>
+    const card = (title, list, currentKey, highlight = false) => `<section class="accom-map-card${highlight ? ' is-unassigned' : ''}">
+      <header class="accom-map-card-head">
+        <strong>${E(title)}</strong>
         <span class="accom-tag">${list.length}</span>
       </header>
-      ${list.length ? `<ul style="list-style:none;margin:0;padding:0;display:grid;gap:6px;">${list.map(subj => {
+      ${list.length ? `<ul class="accom-map-list">${list.map(subj => {
         const isOverridden = Object.prototype.hasOwnProperty.call(configured, subj);
-        return `<li style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.84rem;">
-          <span>${E(subj)}${isOverridden ? ' <small style="color:#1d4ed8;font-weight:600;">(ידני)</small>' : ''}</span>
+        return `<li>
+          <span class="accom-map-subj">${E(subj)}${isOverridden ? ' <small class="accom-map-manual">(ידני)</small>' : ''}</span>
           ${selectFor(subj, currentKey)}
         </li>`;
-      }).join('')}</ul>` : '<p style="margin:0;font-size:.8rem;color:#64748b;">אין מקצועות בקטגוריה זו.</p>'}
+      }).join('')}</ul>` : '<p class="accom-map-empty">אין מקצועות בקטגוריה זו.</p>'}
     </section>`;
 
-    return `<details id="accomMappingPanel" class="accom-mapping-panel" style="margin-top:16px;background:#ffffff;border:1px solid #cbd5e1;border-radius:12px;padding:10px 14px;"${isOpen ? ' open' : ''}>
-      <summary style="cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-weight:700;color:#1b365d;">
-        <span>ניהול שיוך מקצועות לקטגוריות משרד החינוך (${subjects.length} מקצועות${unassignedCount ? ` · ${unassignedCount} לא משויכים` : ''}${overrideCount ? ` · ${overrideCount} עריכות ידניות` : ''})</span>
-        <span style="font-size:.78rem;font-weight:500;color:#475569;">משפיע מיידית על הדו״ח ועל פורטל הצוות</span>
+    return `<details id="accomMappingPanel" class="accom-mapping-panel"${isOpen ? ' open' : ''}>
+      <summary class="accom-mapping-summary">
+        <span class="accom-mapping-title">ניהול שיוך מקצועות ל-5 אשכולות משרד החינוך (${subjects.length} מקצועות${unassignedCount ? ` · ${unassignedCount} לא משויכים` : ''}${overrideCount ? ` · ${overrideCount} עריכות ידניות` : ''})</span>
+        <span class="accom-mapping-sub">משפיע מיידית על דף ההתאמות לצוות</span>
       </summary>
-      <div style="margin-top:12px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
-          <p style="margin:0;font-size:.83rem;color:#475569;">העבירו כל מקצוע משו״ב לאחת מ-5 הקטגוריות הרשמיות. השינוי נשמר בענן ומתעדכן אוטומטית בפורטל ההתאמות.</p>
+      <div class="accom-mapping-body">
+        <div class="accom-mapping-bar">
+          <p>העבירו כל מקצוע מבחן לאחד מ-5 האשכולות הרשמיים. השינוי נשמר בענן ומתעדכן אוטומטית בדף ההתאמות לצוות.</p>
           <button type="button" class="btn btn-ghost btn-sm" data-act="accomClustersReset"${overrideCount ? '' : ' disabled'}>איפוס לברירת מחדל</button>
         </div>
-        ${subjects.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;">
+        ${subjects.length ? `<div class="accom-mapping-grid">
           ${categories.map(c => card(c, buckets.get(c), c, false)).join('')}
           ${unassignedCount ? card('לא משויך', buckets.get(''), '', true) : ''}
-        </div>` : '<p class="accom-empty">יש לייבא קבוצות לימוד או ציונים מהמשו״ב כדי לנהל את שיוך המקצועות.</p>'}
+        </div>` : '<p class="accom-empty">יש לייבא קבוצות לימוד או ציונים מהמשו"ב כדי לנהל את שיוך המקצועות.</p>'}
       </div>
     </details>`;
   };
@@ -185,47 +185,32 @@
       const mappingOpen = !!$('accomMappingPanel')?.open;
       const searchSelection = focused && focused.id === 'accomSearch' ? [focused.selectionStart, focused.selectionEnd] : null;
       const focusAct = focused && focused.dataset.act, focusValue = focused && focused.dataset.value, focusChange = focused && focused.dataset.chg;
-      const report = this.state.accomReport;
-      const tabs = `<div class="accom-toolbar" role="tablist" aria-label="תצוגות התאמות">
-        <button type="button" class="accom-pill" role="tab" data-act="accomMode" data-value="search" aria-selected="${report.mode === 'search'}" aria-pressed="${report.mode === 'search'}">איתור מידע</button>
-        <button type="button" class="accom-pill" role="tab" data-act="accomMode" data-value="report" aria-selected="${report.mode === 'report'}" aria-pressed="${report.mode === 'report'}">דוח היערכות למבחן</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-act="accomCopyPortalLink" style="margin-inline-start:auto;">העתק קישור לצוות</button></div>`;
-      if (report.mode === 'report') {
-        const model = reportModel(this), grade = this.state.filters.grade;
-        const classes = Store.classes().filter(key => grade === 'all' || Util.parseClass('', key).gradeKey === grade);
-        const groupOptions = model.groups.sort((a, b) => natural(a.name || a.subject, b.name || b.subject));
-        host.innerHTML = `<div class="accom-page"><header><h2>התאמות בחינה</h2>${status()}</header>${tabs}
-          <div class="accom-filters">
-            <label>שכבה<select class="inp" data-chg="accomGrade">${options([['all', 'כל השכבות'], ...Util.GRADE_KEYS.map(g => [g, Util.gl(g)])], grade)}</select></label>
-            <label>מקצוע המבחן<select class="inp" data-chg="accomReportSubject">${options(Config.ACCOMMODATION_CLUSTERS.map(c => [`cluster:${c}`, c]), report.subject)}</select></label>
-            <label>כיתה / קבוצת לימוד<select class="inp" data-chg="accomReportScope">${options([['all', 'הכל'], ['regular', 'שכבה רגילה (ללא חנ"מ)'],
-              ...classes.map(c => [`class:${c}`, Config.classLabel(c)]), ...groupOptions.map(g => [`group:${g.groupId}`, [g.name || g.subject, g.teacher].filter(Boolean).join(' · ')])], report.scope)}</select></label>
-            <label class="accom-check"><input type="checkbox" data-chg="accomReportHideEmpty"${report.hideEmpty ? ' checked' : ''}> הסתר קטגוריות ריקות</label>
-          </div>
-          <p class="accom-report-status">${E(model.statusLine)}</p>
-          <div class="accom-report-toolbar">
-            <p class="accom-count" role="status">סה"כ נבחנים זכאים: ${model.people}</p>
-            <button type="button" class="btn btn-ghost btn-sm accom-report-print-button" data-act="accomPrintReport"${!Accommodations.state.configured || Accommodations.state.loading ? ' disabled' : ''}>הדפסה לרוחב (A4 PDF)</button>
-          </div>
-          ${model.people || !report.hideEmpty ? `<div class="accom-report-wrap">${reportTable(model, report.hideEmpty)}</div>` : '<p class="accom-empty">אין התאמות להצגה בסינון הנוכחי.</p>'}
-          ${unmatchedMarkup()}
-          ${subjectMappingPanel(mappingOpen)}
-        </div>`;
-      } else {
       const st = this.state.accommodations;
       host.innerHTML = `<div class="accom-page">
-        <header><h2>התאמות בחינה</h2>${status()}</header>${tabs}
-        <div class="accom-search">
-          <div class="accom-search-input">
-            <input id="accomSearch" class="inp" type="search" value="${E(st.query)}" placeholder="הקלד שם חניך לחיפוש מהיר..." autocomplete="off" role="combobox" aria-label="חיפוש חניך לפי שם" aria-autocomplete="list" aria-expanded="false" aria-controls="accomSearchResults">
-            <button type="button" class="accom-search-clear" data-act="accomSearchClear" aria-label="ניקוי החיפוש"${st.query ? '' : ' hidden'}>×</button>
+        <header class="accom-head-bar">
+          <div class="accom-head-main">
+            <h2>התאמות בחינה</h2>
+            ${status()}
           </div>
-          <div id="accomResults"></div>
-        </div>
+          <div class="accom-head-actions">
+            <a href="accommodations.html" target="_blank" rel="noopener" class="btn btn-primary btn-sm accom-staff-link">דף ההתאמות לצוות ↗</a>
+            <button type="button" class="btn btn-ghost btn-sm" data-act="accomCopyPortalLink">העתק קישור לצוות</button>
+          </div>
+        </header>
+        <section class="accom-search-card" aria-label="איתור חניך מוגן">
+          <div class="accom-search">
+            <div class="accom-search-input">
+              <span class="accom-search-icon" aria-hidden="true">🔍</span>
+              <input id="accomSearch" class="inp" type="search" value="${E(st.query)}" placeholder="הקלד שם חניך או ת.ז לחיפוש מהיר..." autocomplete="off" role="combobox" aria-label="חיפוש חניך לפי שם או ת.ז" aria-autocomplete="list" aria-expanded="false" aria-controls="accomSearchResults">
+              <button type="button" class="accom-search-clear" data-act="accomSearchClear" aria-label="ניקוי החיפוש"${st.query ? '' : ' hidden'}>×</button>
+            </div>
+            <div id="accomResults"></div>
+          </div>
+        </section>
         ${subjectMappingPanel(mappingOpen)}
+        ${unmatchedMarkup()}
       </div>`;
       this.renderAccommodationsResults();
-      }
       if (focused && (focusAct || focusChange)) {
         const next = [...host.querySelectorAll('[data-act], [data-chg]')].find(el =>
           focusAct ? el.dataset.act === focusAct && el.dataset.value === focusValue : el.dataset.chg === focusChange);
@@ -240,27 +225,37 @@
       if (!host || !input) return;
       const selected = Store.trainees.get(st.selectedTz);
       const query = Util.norm(st.query).toLocaleLowerCase().trim();
-      const matches = query && st.open ? [...Store.trainees.values()].filter(t => t.inRoster === true &&
-        query.split(/\s+/).every(word => Util.norm(t.name).toLocaleLowerCase().includes(word)))
-        .sort((a, b) => natural(a.name, b.name) || natural(a.classKey, b.classKey)) : [];
+      const qDigits = Accommodations.idKey(st.query);
+      const matches = query && st.open ? [...Store.trainees.values()].filter(t => t.inRoster === true && (
+        (qDigits && qDigits.length >= 3 && Accommodations.idKey(t.tz).includes(qDigits)) ||
+        query.split(/\s+/).every(word => Util.norm(t.name).toLocaleLowerCase().includes(word))
+      )).sort((a, b) => natural(a.name, b.name) || natural(a.classKey, b.classKey)) : [];
       const counts = new Map();
       if (matches.length) Accommodations.matched(Store).matched.forEach(row =>
         counts.set(row.trainee.tz, (counts.get(row.trainee.tz) || 0) + 1));
       const open = !!query && st.open;
-      input.setAttribute('aria-expanded', String(open));
+      input.setAttribute('aria-expanded', String(open && matches.length > 0));
       if (open && matches[st.active]) input.setAttribute('aria-activedescendant', `accom-option-${st.active}`);
       else input.removeAttribute('aria-activedescendant');
       const clear = document.querySelector('[data-act="accomSearchClear"]');
       if (clear) clear.hidden = !st.query;
-      host.innerHTML = `${open ? `<ul id="accomSearchResults" class="accom-search-results" role="listbox" aria-label="תוצאות חיפוש חניכים">${matches.map((t, i) =>
-        `<li id="accom-option-${i}" role="option" aria-selected="${i === st.active}" data-act="accomSearchPick" data-tz="${E(t.tz)}"><strong>${E(t.name)}</strong><span>${E(Config.classLabel(t.classKey))}</span>${counts.has(t.tz) ? `<span class="accom-tag">${counts.get(t.tz)} התאמות</span>` : ''}</li>`).join('')}</ul>${matches.length ? '' : '<p class="accom-empty" role="status">לא נמצאו חניכים בשם זה.</p>'}` : ''}
+      host.innerHTML = `${open ? (matches.length ? `<ul id="accomSearchResults" class="accom-search-results" role="listbox" aria-label="תוצאות חיפוש חניכים">
+        <li class="accom-suggest-head" role="presentation">בחרו חניך/ה (${matches.length} תוצאות)</li>
+        ${matches.slice(0, 25).map((t, i) => {
+          const cnt = counts.get(t.tz) || 0;
+          return `<li id="accom-option-${i}" role="option" aria-selected="${i === st.active}" data-act="accomSearchPick" data-tz="${E(t.tz)}">
+            <span class="accom-opt-main"><strong>${highlightName(t.name, st.query)}</strong><span class="accom-opt-cls">${E(Config.classLabel(t.classKey))}</span></span>
+            <span class="accom-opt-side"><span class="accom-tag${cnt ? ' is-has' : ' is-none'}">${E(countLabel(cnt))}</span><span class="accom-opt-chev" aria-hidden="true">‹</span></span>
+          </li>`;
+        }).join('')}</ul>` : '<p class="accom-empty" role="status">לא נמצאו חניכים בשם זה.</p>') : ''}
         ${selected && selected.inRoster === true ? `<section class="accom-search-selected"><div class="accom-search-heading"><strong>${E(selected.name)} · ${E(Config.classLabel(selected.classKey))}</strong><button type="button" class="accom-link" data-act="openProfile" data-section="accommodations" data-tz="${E(selected.tz)}">פתח כרטיס חניך 360</button></div>${AccommodationsView.profileMarkup(selected)}</section>` : ''}`;
     },
     profileMarkup(trainee) {
       const rows = Accommodations.forTrainee(trainee.tz), tags = [...new Set(rows.flatMap(row => row.tags))];
-      return `<div class="accom-profile">${status()}<div class="accom-profile-head"><strong>סה"כ ${rows.length} התאמות מאושרות</strong> ${tags.map(tag => `<span class="accom-tag">${E(tag)}</span>`).join(' ')}
+      return `<div class="accom-profile">${status()}<div class="accom-profile-head"><strong>${E(countLabel(rows.length))}</strong> ${tags.map(tag => `<span class="accom-tag">${E(tag)}</span>`).join(' ')}
         <button type="button" class="btn btn-ghost btn-sm" data-act="accomPrintProfile" data-tz="${E(trainee.tz)}">הדפסת כרטיס התאמות</button></div>
-        ${rows.length ? `<ul>${rows.map(row => `<li><strong>${E(row.type)}</strong><div>${subjectTags(row)}</div>${row.source ? `<small>${E(row.source)}</small>` : ''}</li>`).join('')}</ul>` :
+        ${rows.length ? `<table class="accom-profile-table"><thead><tr><th>התאמה מאושרת</th><th>מקצועות / אשכול</th><th>מקור / אבחון</th></tr></thead><tbody>${rows.map(row =>
+          `<tr><td><strong>${E(row.type)}</strong></td><td>${subjectTags(row)}</td><td>${E(row.source || '—')}</td></tr>`).join('')}</tbody></table>` :
         '<p class="accom-empty">אין התאמות רשומות לחניך בגיליון הזמין.</p>'}</div>`;
     },
     selectTrainee(tz) {
@@ -294,11 +289,6 @@
       if (!trainee) return;
       const rows = Accommodations.forTrainee(trainee.tz).map(row => ({ ...row, trainee }));
       showPrint(`<h1>כרטיס התאמות · ${E(trainee.name)}</h1><p>${E(Config.classLabel(trainee.classKey))} · עודכן לאחרונה: ${E(date(Accommodations.state.lastSyncedAt || Accommodations.state.updatedAt))}</p>${printTable(rows)}`);
-    },
-    printReport() {
-      const model = reportModel(this);
-      showPrint(`<h1>דוח היערכות למבחן</h1>${status()}<p>${E(model.statusLine)}</p><p>סה"כ נבחנים זכאים: ${model.people}</p>
-        <p>הודפס: ${E(date(new Date().toISOString()))} · עודכן לאחרונה: ${E(date(Accommodations.state.lastSyncedAt || Accommodations.state.updatedAt))}</p>${reportTable(model, true, true)}`, true);
     },
     reportModel
   };

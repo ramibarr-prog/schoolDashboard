@@ -396,4 +396,85 @@ const printCss = portalCss.slice(portalCss.indexOf('@media print'));
 assert.ok(printCss.includes('border-collapse: separate') && printCss.includes('border-spacing: 0'), 'Print CSS must use border-collapse: separate and border-spacing: 0');
 assert.ok(printCss.includes('0.75pt solid') && printCss.includes('1pt solid'), 'Print CSS must use pt units for gridline borders');
 
-console.log('PASS accommodations-portal: print pt gridlines, fixed reset position, drag handles, Auth isolation, Excel Slicer, and privacy');
+// Protected dashboard tab (accommodationsView.js) + terminology + Soft UI guards
+const accomViewJs = fs.readFileSync(path.join(__dirname, '..', 'js', 'views', 'accommodationsView.js'), 'utf8');
+const styleCss = fs.readFileSync(path.join(__dirname, '..', 'css', 'style.css'), 'utf8');
+assert.ok(accomViewJs.includes('href="accommodations.html"') && accomViewJs.includes('דף ההתאמות לצוות'), 'Dashboard tab must link directly to accommodations.html as דף ההתאמות לצוות');
+assert.ok(!accomViewJs.includes('data-act="accomMode"'), 'Dashboard tab must not render duplicate internal report mode tabs');
+assert.ok(!accomViewJs.includes('פורטל') && !appJs.includes('פורטל') && !portalJs.includes('פורטל') && !portalHtml.includes('פורטל'), 'User-facing text must use דף ההתאמות לצוות instead of פורטל');
+assert.ok(!accomViewJs.toLowerCase().includes('#1b365d') && !accomViewJs.toLowerCase().includes('#1d4ed8') && !styleCss.toLowerCase().includes('#1b365d'), 'Dashboard mapping panel must use Soft UI palette, not foreign navy/blue');
+assert.ok(accomViewJs.includes('isNonExam') && accomViewJs.includes('מקור / אבחון'), 'Dashboard tab must filter non-exam subjects and preserve protected מקור / אבחון column');
+assert.ok(appJs.includes('ההתאמות עודכנו — גם בדף לצוות'), 'accomRefresh must confirm update for staff page');
+
+// Cloud overwrite guard in js/storage.js refreshAccommodationsPortal()
+const storageJs = fs.readFileSync(path.join(__dirname, '..', 'js', 'storage.js'), 'utf8');
+const mStart = storageJs.indexOf('async refreshAccommodationsPortal(');
+const mEnd = storageJs.indexOf('\n  _triggerTransferSheetSync', mStart);
+assert.ok(mStart > 0 && mEnd > mStart, 'Must locate refreshAccommodationsPortal in js/storage.js');
+const methodSrc = storageJs.slice(mStart, mEnd).replace(/,\s*$/, '');
+const vm = require('vm');
+(async () => {
+  let setCalls = 0;
+  let lastDoc = null;
+  let restoreCalled = 0;
+  let refreshCalled = 0;
+  const mockAccom = {
+    state: { configured: false, rows: [], stale: false, error: '' },
+    restore() { restoreCalled++; },
+    async refresh() { refreshCalled++; }
+  };
+  const sandbox = {
+    AccommodationsEngine: Engine,
+    Accommodations: mockAccom,
+    Config: {
+      data: { accommodationClusters: {} },
+      getRoster: () => [{ id: '123456789', name: 'דנה כהן', grade: 'י', homeroom: 'י1' }],
+      getRosterEntry: () => null,
+      getRows: () => [],
+      classLabel: c => c
+    },
+    Store: { groups: new Map() },
+    TextEncoder,
+    console: { warn() {}, error() {}, log() {} }
+  };
+  const holder = vm.runInNewContext(`({ ${methodSrc} })`, sandbox);
+  const fakeCloud = {
+    configured: () => true,
+    accommodationsSheetSettings: () => ({ id: 'sheet-1', sheetName: 'התאמות' }),
+    _firebase: {
+      db: {
+        collection: () => ({
+          doc: () => ({
+            async set(doc) { setCalls++; lastDoc = doc; }
+          })
+        })
+      }
+    },
+    refreshAccommodationsPortal: holder.refreshAccommodationsPortal
+  };
+
+  // Case 1: unconfigured / empty rows -> must NOT overwrite Firestore
+  const skipped = await fakeCloud.refreshAccommodationsPortal();
+  assert.strictEqual(skipped, null, 'Must return null when accommodations are not loaded');
+  assert.strictEqual(setCalls, 0, 'Must NOT overwrite Firestore when accommodations are empty/unloaded');
+  assert.ok(restoreCalled >= 1 && refreshCalled >= 1, 'Guard must attempt restore and live refresh before aborting');
+
+  // Case 2: restore populates valid rows -> MUST publish sanitized snapshot without source
+  mockAccom.restore = () => {
+    mockAccom.state = {
+      configured: true,
+      rows: [{ id: '123456789', name: 'דנה כהן', type: 'תוספת זמן', subjects: ['כל המקצועות'], source: 'אבחון רגיש' }],
+      stale: false,
+      error: ''
+    };
+  };
+  const published = await fakeCloud.refreshAccommodationsPortal();
+  assert.ok(published && setCalls === 1, 'Must publish to Firestore once accommodations are restored');
+  assert.deepStrictEqual(Engine.hasForbiddenFields(lastDoc), [], 'Published snapshot must pass hasForbiddenFields');
+  assert.strictEqual(lastDoc.students[0].accommodations[0].source, undefined, 'Published snapshot must never leak source');
+
+  console.log('PASS accommodations-portal: overwrite guard, unified dashboard workspace, terminology, print pt gridlines, Auth isolation, Excel Slicer, and privacy');
+})().catch(err => {
+  console.error(err);
+  process.exit(1);
+});

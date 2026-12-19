@@ -118,17 +118,14 @@ function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numer
     assert(!('classKey' in forged) && !('gradeKey' in forged) && Accommodations.matched(Store).unmatched.some(r => r.id === '999'),
       'Spreadsheet class or a non-roster student entered roster matching');
     app.state.accomReport.subject = '';
-    app.state.accomReport.mode = 'report';
     AccommodationsView.render.call(app);
-    const select = document.querySelector('[data-chg="accomReportSubject"]');
-    assert([...select.options].map(option => option.textContent).join('|') === Config.ACCOMMODATION_CLUSTERS.join('|') &&
-      select.value === 'cluster:רבי מלל',
-      'Report must show only the five clusters and default to the first');
+    assert(AccommodationsView.reportModel(app).subject.cluster === Config.ACCOMMODATION_CLUSTERS[0] &&
+      app.state.accomReport.subject === 'cluster:רבי מלל',
+      'Report model must default to the first official cluster');
     Config.data.accommodationClusters = {};
     app.state.accomReport.subject = '';
-    AccommodationsView.render.call(app);
-    assert(document.querySelector('[data-chg="accomReportSubject"]').value === 'cluster:רבי מלל',
-      'Report did not default to the first cluster when no school subjects are mapped');
+    assert(AccommodationsView.reportModel(app).subject.cluster === 'רבי מלל',
+      'Report model did not default to the first cluster when no school subjects are mapped');
     Config.data.accommodationClusters = { 'ספרות': 'רבי מלל', 'אנגלית': 'אנגלית' };
     for (const cluster of Config.ACCOMMODATION_CLUSTERS) {
       app.state.accomReport.subject = `cluster:${cluster}`;
@@ -157,45 +154,16 @@ function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numer
     app.state.accomReport.scope = 'regular'; report = AccommodationsView.reportModel(app);
     Config.isSpecialEdClass = special;
     assert(report.people === 1 && report.assignments === 1, 'Regular scope ignored configured special education status');
-    app.state.accomReport.mode = 'report'; app.state.accomReport.scope = 'all';
     AccommodationsView.render.call(app);
-    let reportTable = document.querySelector('.accom-report-categories');
-    assert(reportTable && reportTable.tHead.rows[0].cells.length === 4 &&
-      !document.querySelector('[data-act="accomReportView"]') &&
-      reportTable.querySelector('[data-section="accommodations"][data-tz="000000123"]') &&
-      reportTable.textContent.includes('התאמה חדשה') && !reportTable.textContent.includes('מילונית לאנגלית') &&
-      !reportTable.textContent.includes('Sheet Only') && document.querySelector('.accom-unmatched').textContent.includes('Fallback'),
-      'Default category table, profile link, or unmatched isolation failed');
-    assert(reportTable.tBodies[0].rows.length === 2 &&
-      [...reportTable.tBodies[0].rows].every((tr, i) => tr.cells[0].textContent === String(i + 1) && tr.cells.length === 4),
-      'Report rows must remain individually numbered with a cell for every category');
-    let printHtml = '';
-    window.print = () => {
-      printHtml = document.getElementById('accomPrint').innerHTML;
-      printed = document.getElementById('accomPrint').textContent;
-      window.dispatchEvent(new Event('afterprint'));
-    };
-    AccommodationsView.printReport.call(app); window.print = print;
-    assert(printed.includes('סה"כ נבחנים זכאים: 3') && !printed.includes('סה"כ התאמות מוקצות') && printed.includes('התאמה חדשה') && !printed.includes('מילונית לאנגלית'),
-      'Printed report missed counts, unknown category, or included empty categories');
-    assert(printHtml.includes('accom-report-categories') && !printHtml.includes('data-act="openProfile"'),
-      'Report print is not a clean category table');
-    const printedTable = document.createElement('div');
-    printedTable.innerHTML = printHtml;
-    assert(printedTable.querySelectorAll('.accom-report-categories tbody tr').length === reportTable.tBodies[0].rows.length,
-      'Print report must preserve each numbered report row');
-    app.state.accomReport.hideEmpty = false;
-    AccommodationsView.render.call(app);
-    assert(document.querySelector('.accom-report-categories').tHead.rows[0].cells.length === 15,
-      'Empty categories toggle did not show all fixed and unknown columns');
-    window.print = () => { printHtml = document.getElementById('accomPrint').innerHTML; window.dispatchEvent(new Event('afterprint')); };
-    AccommodationsView.printReport.call(app); window.print = print;
-    assert(printHtml.includes('accom-report-categories') && !printHtml.includes('מילונית לאנגלית'),
-      'Category print did not exclude empty categories');
-    app.state.accomReport.mode = 'search';
+    const staffLink = document.querySelector('a[href="accommodations.html"]');
+    assert(staffLink && staffLink.textContent.includes('דף ההתאמות לצוות') &&
+      !document.querySelector('[data-act="accomMode"]') &&
+      !!document.getElementById('accomMappingPanel') &&
+      document.querySelector('.accom-unmatched').textContent.includes('Fallback'),
+      'Unified accommodations workspace must expose staff page link, mapping panel, and unmatched control without duplicate mode tabs');
     Config.data.accommodationClusters = priorClusters;
     Accommodations.state.rows = parsed;
-    passed.push('All operational mappings, unknown types, enrollment intersections, deduplicated report and print');
+    passed.push('All operational mappings, unknown types, enrollment intersections, unified workspace and unmatched control');
 
     const marker = 'PRIVATE_ACCOMMODATION_SENTINEL';
     Accommodations.state.rows[0].source = marker;

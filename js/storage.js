@@ -1013,8 +1013,29 @@ const CloudSync = {
         console.warn('Accommodations portal snapshot refresh', err));
     }, 600);
   },
-  async refreshAccommodationsPortal() {
+  async refreshAccommodationsPortal({ explicit = false } = {}) {
     if (typeof AccommodationsEngine === 'undefined' || !this.configured()) return null;
+    if (typeof Accommodations !== 'undefined') {
+      if (!Accommodations.state?.configured || !Accommodations.state?.rows?.length) {
+        if (typeof Accommodations.restore === 'function') {
+          try { Accommodations.restore(this); } catch (err) { console.warn('Accommodations restore before publish', err); }
+        }
+        const sheetId = typeof this.accommodationsSheetSettings === 'function'
+          ? this.accommodationsSheetSettings()?.id
+          : '';
+        if (!Accommodations.state?.rows?.length && sheetId && typeof Accommodations.refresh === 'function') {
+          try { await Accommodations.refresh(this); }
+          catch (err) { console.warn('Accommodations live refresh before publish failed', err); }
+        }
+      }
+      const hasRows = Array.isArray(Accommodations.state?.rows) && Accommodations.state.rows.length > 0;
+      const freshEmptyAllowed = explicit && Accommodations.state?.configured === true &&
+        !Accommodations.state?.stale && !Accommodations.state?.error;
+      if (!Accommodations.state?.configured || (!hasRows && !freshEmptyAllowed)) {
+        console.warn('Skipped accommodationsPortal/index publish: accommodations not loaded or empty');
+        return null;
+      }
+    }
     const activeRoster = typeof Config.getRoster === 'function' ? Config.getRoster() : null;
     const roster = Array.isArray(activeRoster) && activeRoster.length
       ? activeRoster
