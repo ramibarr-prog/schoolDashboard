@@ -193,8 +193,9 @@
     error: '',
     // Tab 1: דוח היערכות למבחן (Exam Prep — subjects & multi-select study groups ONLY)
     repGrade: '',
-    repSelection: '', // 'subject:<mashovSubject>' | 'cluster:<officialCategory>'
+    repSelection: '', // 'subject:<mashovSubject>'
     repGroupIds: [],  // empty = all groups of selected subject
+    repShowExtraGroups: false,
     repHideEmpty: false,
     // Tab 2: התאמות לפי כיתת אם (Homeroom — homerooms ONLY, no study groups)
     hrGrade: 'all',
@@ -321,25 +322,20 @@
   function resolveExamSelection(grade) {
     const catalog = Engine.catalogSubjectsForGrade(state.snapshot, grade);
     const validSubjects = new Set(catalog.all.map(x => x.subject));
-    const validClusters = new Set(Engine.OFFICIAL_CATEGORIES);
 
-    // Ensure a valid default selection (first core subject -> first subject -> first official cluster)
     let sel = state.repSelection;
-    if (sel.startsWith('subject:') && !validSubjects.has(sel.slice(8))) sel = '';
-    if (sel.startsWith('cluster:') && !validClusters.has(sel.slice(8))) sel = '';
+    if (!sel.startsWith('subject:') || !validSubjects.has(sel.slice(8))) sel = '';
     if (!sel) {
       if (catalog.core.length) sel = `subject:${catalog.core[0].subject}`;
       else if (catalog.all.length) sel = `subject:${catalog.all[0].subject}`;
-      else sel = `cluster:${Engine.OFFICIAL_CATEGORIES[0]}`;
     }
     state.repSelection = sel;
 
-    const isClusterMode = sel.startsWith('cluster:');
-    const selectedSubject = isClusterMode ? '' : sel.slice(8);
+    const selectedSubject = sel.startsWith('subject:') ? sel.slice(8) : '';
     const configured = state.snapshot?.configuredClusters || {};
-    const cluster = isClusterMode
-      ? sel.slice(8)
-      : (state.snapshot?.categoryBySubject?.[selectedSubject] || Engine.resolveCluster(selectedSubject, configured) || 'כל המקצועות');
+    const cluster = selectedSubject
+      ? (state.snapshot?.categoryBySubject?.[selectedSubject] || Engine.resolveCluster(selectedSubject, configured) || 'כל המקצועות')
+      : 'כל המקצועות';
 
     const subjectGroups = selectedSubject
       ? Engine.groupsForSubject(state.snapshot, { grade, category: 'all', subject: selectedSubject })
@@ -347,6 +343,8 @@
 
     const validGroupIds = new Set(subjectGroups.map(g => g.id));
     state.repGroupIds = (state.repGroupIds || []).filter(id => validGroupIds.has(id));
+
+    const { primary: primaryGroups, extra: extraGroups } = Engine.partitionGroupsForGrade(subjectGroups, grade);
 
     // Per-group eligible counts so each chip displays its exact count (including 0)
     const groupCounts = new Map();
@@ -372,6 +370,8 @@
       ? subjectGroups.filter(g => state.repGroupIds.includes(g.id))
       : [];
 
+    const extraSelectedCount = extraGroups.filter(g => state.repGroupIds.includes(g.id)).length;
+
     // Multi-grade detection across selected group(s)
     const otherGradesSet = new Set();
     if (grade !== 'all' && selectedGroupObjs.length) {
@@ -387,20 +387,22 @@
     const otherGrades = [...otherGradesSet].sort((a, b) => Engine.gradeOrd(a) - Engine.gradeOrd(b));
 
     const gradeText = grade === 'all' ? 'כל השכבות' : Engine.gradeLabel(grade);
-    const groupsSummaryText = isClusterMode
-      ? 'כל השכבה'
-      : selectedGroupObjs.length
-        ? selectedGroupObjs.map(g => Engine.formatGroupLabel(g, { omitSubject: true })).join(' + ')
-        : 'כל הקבוצות';
-    const subjectTitle = isClusterMode ? `כל השכבה · ${cluster}` : selectedSubject;
-    const statusLine = `שכבה: ${gradeText} | ${isClusterMode ? `מבט שכבתי: ${cluster}` : `מקצוע: ${selectedSubject} (אשכול: ${cluster}) | קבוצות: ${groupsSummaryText}`}`;
+    const groupsSummaryText = selectedGroupObjs.length
+      ? selectedGroupObjs.map(g => Engine.formatGroupLabel(g, { omitSubject: true })).join(' + ')
+      : 'כל הקבוצות';
+    const subjectTitle = selectedSubject || 'אין מקצועות זמינים';
+    const statusLine = selectedSubject
+      ? `שכבה: ${gradeText} | מקצוע: ${selectedSubject} (אשכול: ${cluster}) | קבוצות: ${groupsSummaryText}`
+      : `שכבה: ${gradeText}`;
 
     return {
       catalog,
-      isClusterMode,
       selectedSubject,
       cluster,
       subjectGroups,
+      primaryGroups,
+      extraGroups,
+      extraSelectedCount,
       groupCounts,
       totalSubjectEligible,
       selectedGroupObjs,
@@ -432,10 +434,12 @@
 
     const updatedText = formatDate(state.snapshot?.updatedAt);
     const displayRows = Math.max(matrix.rowCount, 1);
-    const isCoreSelected = !exam.isClusterMode && exam.catalog.core.some(c => c.subject === exam.selectedSubject);
+    const isCoreSelected = exam.selectedSubject && exam.catalog.core.some(c => c.subject === exam.selectedSubject);
     const extraDropdownValue = isCoreSelected ? '' : state.repSelection;
+    const hasExtraSubjects = exam.catalog.ravMelalMajors.length > 0 ||
+      exam.catalog.dalMelalMajors.length > 0 ||
+      exam.catalog.otherSubjects.length > 0;
 
-    // Build extra majors + cluster dropdown
     let extraOptions = `<option value=""${!extraDropdownValue ? ' selected' : ''}>מגמות ומקצועות נוספים ▾</option>`;
     if (exam.catalog.ravMelalMajors.length) {
       extraOptions += `<optgroup label="מגמות · רבי מלל">`;
@@ -461,12 +465,15 @@
       }
       extraOptions += `</optgroup>`;
     }
-    extraOptions += `<optgroup label="מבט שכבתי כללי (ללא מקצוע)">`;
-    for (const c of Engine.OFFICIAL_CATEGORIES) {
-      const val = `cluster:${c}`;
-      extraOptions += `<option value="${esc(val)}"${extraDropdownValue === val ? ' selected' : ''}>כל השכבה · ${esc(c)}</option>`;
-    }
-    extraOptions += `</optgroup>`;
+
+    const renderGroupChip = g => {
+      const selected = state.repGroupIds.includes(g.id);
+      const cnt = exam.groupCounts.get(g.id) || 0;
+      const lbl = Engine.formatGroupLabel(g, { omitSubject: true });
+      return `<button type="button" class="ac-grp-chip${selected ? ' is-active' : ''}${cnt === 0 ? ' is-zero' : ''}" data-act="toggleGroupChip" data-id="${esc(g.id)}" aria-pressed="${selected}">
+        <span class="ac-grp-chip-lbl">${esc(lbl)}</span><span class="ac-grp-badge">${cnt}</span>
+      </button>`;
+    };
 
     const colWidths = matrix.columns.map(col => computeMatrixColWidth(col));
     const showResetCols = hasCustomColPrefs();
@@ -489,30 +496,37 @@
         <span class="ac-filter-sep" aria-hidden="true"></span>
         <div class="ac-core-pills" role="group" aria-label="מקצועות ליבה">
           ${exam.catalog.core.map(item => {
-            const active = !exam.isClusterMode && exam.selectedSubject === item.subject;
+            const active = exam.selectedSubject === item.subject;
             return `<button type="button" class="ac-core-pill${active ? ' is-active' : ''}" data-act="pickCoreSubject" data-subject="${esc(item.subject)}" aria-pressed="${active}">${esc(item.subject)}</button>`;
           }).join('')}
         </div>
-        <div class="ac-filter-group ac-extra-subject-wrap">
-          <select id="repExtraSubject" class="ac-pill-select ac-extra-select${extraDropdownValue ? ' is-active' : ''}" aria-label="מגמות ומקצועות נוספים או מבט שכבתי">
-            ${extraOptions}
-          </select>
-        </div>
+        ${hasExtraSubjects ? `
+          <div class="ac-filter-group ac-extra-subject-wrap">
+            <select id="repExtraSubject" class="ac-pill-select ac-extra-select${extraDropdownValue ? ' is-active' : ''}" aria-label="מגמות ומקצועות נוספים">
+              ${extraOptions}
+            </select>
+          </div>
+        ` : ''}
       </div>
 
       ${exam.selectedSubject && exam.subjectGroups.length ? `
-        <div class="ac-group-chips-strip ac-no-print" role="group" aria-label="קבוצות לימוד של ${esc(exam.selectedSubject)}">
-          <button type="button" class="ac-grp-chip${state.repGroupIds.length === 0 ? ' is-active' : ''}" data-act="clearGroupSelection" aria-pressed="${state.repGroupIds.length === 0}">
-            כל הקבוצות <span class="ac-grp-chip-cnt">(${exam.totalSubjectEligible})</span>
-          </button>
-          ${exam.subjectGroups.map(g => {
-            const selected = state.repGroupIds.includes(g.id);
-            const cnt = exam.groupCounts.get(g.id) || 0;
-            const lbl = Engine.formatGroupLabel(g, { omitSubject: true });
-            return `<button type="button" class="ac-grp-chip${selected ? ' is-active' : ''}${cnt === 0 ? ' is-zero' : ''}" data-act="toggleGroupChip" data-id="${esc(g.id)}" aria-pressed="${selected}">
-              ${esc(lbl)} <span class="ac-grp-chip-cnt">(${cnt})</span>
-            </button>`;
-          }).join('')}
+        <div class="ac-group-chips-block ac-no-print">
+          <div class="ac-group-chips-strip" role="group" aria-label="קבוצות לימוד של ${esc(exam.selectedSubject)}">
+            <button type="button" class="ac-grp-chip${state.repGroupIds.length === 0 ? ' is-active' : ''}" data-act="clearGroupSelection" aria-pressed="${state.repGroupIds.length === 0}">
+              <span class="ac-grp-chip-lbl">כל הקבוצות</span><span class="ac-grp-badge">${exam.totalSubjectEligible}</span>
+            </button>
+            ${exam.primaryGroups.map(renderGroupChip).join('')}
+            ${exam.extraGroups.length ? `
+              <button type="button" class="ac-grp-more-btn${state.repShowExtraGroups || exam.extraSelectedCount ? ' is-open' : ''}" data-act="toggleExtraGroups" aria-expanded="${state.repShowExtraGroups}">
+                קבוצות נוספות (${exam.extraGroups.length}${exam.extraSelectedCount ? ` · ${exam.extraSelectedCount}` : ''}) ${state.repShowExtraGroups ? '▴' : '▾'}
+              </button>
+            ` : ''}
+          </div>
+          ${exam.extraGroups.length && state.repShowExtraGroups ? `
+            <div class="ac-group-chips-extra" role="group" aria-label="קבוצות נוספות">
+              ${exam.extraGroups.map(renderGroupChip).join('')}
+            </div>
+          ` : ''}
         </div>
       ` : ''}
 
@@ -1095,9 +1109,13 @@
       if (act === 'pickCoreSubject') {
         state.repSelection = `subject:${actEl.dataset.subject}`;
         state.repGroupIds = [];
+        state.repShowExtraGroups = false;
         render();
       } else if (act === 'clearGroupSelection') {
         state.repGroupIds = [];
+        render();
+      } else if (act === 'toggleExtraGroups') {
+        state.repShowExtraGroups = !state.repShowExtraGroups;
         render();
       } else if (act === 'toggleGroupChip') {
         const gid = actEl.dataset.id;
@@ -1153,11 +1171,13 @@
       if (id === 'repGrade') {
         state.repGrade = e.target.value;
         state.repGroupIds = [];
+        state.repShowExtraGroups = false;
         render();
       } else if (id === 'repExtraSubject') {
         if (e.target.value) {
           state.repSelection = e.target.value;
           state.repGroupIds = [];
+          state.repShowExtraGroups = false;
           render();
         }
       } else if (id === 'repHideEmpty') {

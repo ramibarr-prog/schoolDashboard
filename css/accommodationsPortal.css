@@ -490,19 +490,36 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   color: var(--ink);
 }
 
+.ac-group-chips-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
 .ac-group-chips-strip {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: 10px;
+}
+
+.ac-group-chips-extra {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.58);
+  border: 1px dashed #cad7ce;
 }
 
 .ac-grp-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 11px;
+  gap: 6px;
+  padding: 4px 10px 4px 6px;
   border-radius: 999px;
   border: 1px solid #d2ddd5;
   background: var(--card);
@@ -535,10 +552,59 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   opacity: 1;
 }
 
-.ac-grp-chip-cnt {
+.ac-grp-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #e6efe8;
+  color: var(--forest);
+  font-size: 0.72rem;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
-  font-size: 0.76rem;
-  opacity: 0.85;
+  line-height: 1;
+}
+
+.ac-grp-chip.is-active .ac-grp-badge {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.ac-grp-chip.is-zero .ac-grp-badge {
+  background: #ecefed;
+  color: #78887f;
+}
+
+.ac-grp-chip.is-zero.is-active .ac-grp-badge {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.ac-grp-more-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px dashed #b9cabf;
+  background: transparent;
+  color: #4f6659;
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition: background 0.14s, color 0.14s, border-color 0.14s;
+}
+
+.ac-grp-more-btn:hover,
+.ac-grp-more-btn.is-open {
+  background: #e6efe8;
+  border-style: solid;
+  border-color: var(--sage);
+  color: var(--forest);
 }
 
 .ac-reset-cols-btn {
@@ -1083,7 +1149,9 @@ body.ac-is-resizing {
   .ac-heading,
   .ac-tabs-row,
   .ac-filter-pill,
+  .ac-group-chips-block,
   .ac-group-chips-strip,
+  .ac-group-chips-extra,
   .ac-subbar,
   .ac-search-card,
   .ac-col-resizer,

@@ -240,8 +240,38 @@ const hydrated = Engine.hydrateSnapshot(legacySnapshot);
 const hydratedGrp = hydrated.groups.find(g => g.id === '9');
 assert.strictEqual(hydratedGrp.composition, 'למור (1), נמרה (1)', 'hydrateSnapshot must rebuild animal-name composition from students');
 assert.deepStrictEqual(hydratedGrp.gradeKeys, ['י', 'יב'], 'hydrateSnapshot must rebuild multi-grade gradeKeys from students');
+assert.deepStrictEqual(hydratedGrp.gradeCounts, { 'י': 1, 'יב': 1 }, 'hydrateSnapshot must rebuild per-grade student counts from students');
 assert.strictEqual(Engine.formatGroupLabel(hydratedGrp, { omitSubject: true }), 'רמי בר · למור (1), נמרה (1)');
 assert.ok(Engine.groupsForCategory(hydrated, { grade: 'י', category: 'רבי מלל' }).some(g => g.id === '9'));
+
+// 7b. partitionGroupsForGrade() separates real primary groups from stray cross-grade extra groups
+{
+  const gStray = { id: 'stray', grade: 'יא', gradeKeys: ['יא', 'יב'], gradeCounts: { 'יא': 30, 'יב': 1 }, studentCount: 31 };
+  const gMixed = { id: 'mixed', grade: 'י', gradeKeys: ['י', 'יב'], gradeCounts: { 'י': 7, 'יב': 5 }, studentCount: 12 };
+  const gSmall = { id: 'small', grade: 'י', gradeKeys: ['י'], gradeCounts: { 'י': 3 }, studentCount: 3 };
+
+  const forYodBet = Engine.partitionGroupsForGrade([gStray, gMixed], 'יב');
+  assert.deepStrictEqual(forYodBet.primary.map(g => g.id), ['mixed'], '7 י + 5 יב stays primary in יב');
+  assert.deepStrictEqual(forYodBet.extra.map(g => g.id), ['stray'], '30 יא + 1 יב moves to extra in יב');
+
+  const forYod = Engine.partitionGroupsForGrade([gMixed, gSmall], 'י');
+  assert.deepStrictEqual(forYod.primary.map(g => g.id), ['mixed', 'small'], 'Mixed 7+5 and small 3-student group both stay primary in י');
+  assert.deepStrictEqual(forYod.extra, []);
+
+  const forAll = Engine.partitionGroupsForGrade([gStray, gMixed, gSmall], 'all');
+  assert.strictEqual(forAll.primary.length, 3);
+  assert.strictEqual(forAll.extra.length, 0);
+}
+
+// 7c. isNonExamSubject() filters non-exam Mashov classes, keeps עברית אולפן, and respects coordinator overrides
+assert.strictEqual(Engine.isNonExamSubject('מפגש בוקר'), true);
+assert.strictEqual(Engine.isNonExamSubject('חינוך'), true);
+assert.strictEqual(Engine.isNonExamSubject('חינוך גופני'), true);
+assert.strictEqual(Engine.isNonExamSubject('גוף ונפש'), true);
+assert.strictEqual(Engine.isNonExamSubject('חנ"ג מעשי'), true);
+assert.strictEqual(Engine.isNonExamSubject('פרטני אולפן'), true);
+assert.strictEqual(Engine.isNonExamSubject('עברית אולפן'), false, 'עברית אולפן must remain available naturally');
+assert.strictEqual(Engine.isNonExamSubject('חינוך', { 'חינוך': 'רבי מלל' }), false, 'Explicit coordinator override keeps subject');
 
 // 8. Search word-order independence and ID search
 assert.strictEqual(Engine.searchStudents(snapshotDefault, 'כהן נועם').length, 1);
@@ -273,9 +303,11 @@ const homeroomTabSrc = portalJs.slice(portalJs.indexOf('function renderHomeroomT
 assert.ok(!reportTabSrc.includes('availableHomerooms') && !reportTabSrc.includes('כיתת אם'), 'Exam prep tab must NOT mix homeroom filters');
 assert.ok(!homeroomTabSrc.includes('groupsForSubject') && !homeroomTabSrc.includes('קבוצות לימוד'), 'Homeroom tab must NOT mix study group filters');
 assert.ok(portalJs.includes('ac-col-resizer') && portalJs.includes('ac-draggable-th') && portalJs.includes('ac.portal.colPrefs.v1'), 'Excel column resize, reorder, and persistence must be present');
+assert.ok(!portalJs.includes('מבט שכבתי כללי'), 'General cluster view must be removed from extra subjects dropdown');
+assert.ok(portalJs.includes('ac-grp-badge') && portalJs.includes('partitionGroupsForGrade'), 'Portal must render distinct count badges and partition extra cross-grade groups');
 assert.ok(portalJs.includes('ac-check-mark'));
 assert.ok(!portalJs.includes('xl-tag') && !portalJs.includes('ac-chip'));
 assert.ok(!portalCss.toLowerCase().includes('#1b365d'));
 assert.ok(!appJs.includes('refreshAccommodationsPortal().catch(() => {})'), 'Must not swallow cloud refresh errors silently');
 
-console.log('PASS accommodations-portal: hermetic tabs, one-click subjects, multi-select groupIds, columnOrder, Excel resize/reorder, and privacy');
+console.log('PASS accommodations-portal: primary/extra group partitioning, non-exam subject filter, distinct badges, hermetic tabs, Excel resize/reorder, and privacy');

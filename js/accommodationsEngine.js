@@ -380,7 +380,11 @@
       summary = `${lead.map(c => `${c.label} (${c.count})`).join(', ')}${rest > 0 ? ` +${rest}` : ''}`;
     }
 
-    return { total, classCounts, gradeCounts, dominantGradeKey, gradeKeys, summary };
+    const gradeCountsMap = Object.fromEntries(
+      gradeKeys.map(gk => [gk, byGrade.get(gk) || 0])
+    );
+
+    return { total, classCounts, gradeCounts, gradeCountsMap, dominantGradeKey, gradeKeys, summary };
   }
 
   function parseGroupMeta(row) {
@@ -539,6 +543,7 @@
         id: g.id,
         grade: primaryGrade,
         gradeKeys,
+        gradeCounts: comp?.gradeCountsMap || {},
         subject: g.subject,
         category,
         teacher: g.teacher,
@@ -686,11 +691,15 @@
       const grade = normGrade(g.grade) || comp?.dominantGradeKey || gradeKeys[0] || '';
       const category = text(g.category) || resolveCluster(g.subject || g.name, configured);
       const studentCount = Number.isFinite(g.studentCount) ? g.studentCount : members.length;
+      const gradeCounts = g.gradeCounts && typeof g.gradeCounts === 'object' && Object.keys(g.gradeCounts).length
+        ? g.gradeCounts
+        : (comp?.gradeCountsMap || {});
 
       return {
         id: g.id,
         grade,
         gradeKeys,
+        gradeCounts,
         subject: text(g.subject),
         category,
         teacher: text(g.teacher),
@@ -818,13 +827,49 @@
     { key: 'תנ״ך', test: n => /^(?:תנך|מקרא)(?:\b|$)/.test(n) }
   ];
 
+  function isNonExamSubject(subject, configuredClusters) {
+    const key = text(subject);
+    if (!key) return true;
+    if (configuredClusters && Object.prototype.hasOwnProperty.call(configuredClusters, key)) {
+      const override = text(configuredClusters[key]);
+      if (OFFICIAL_CATEGORIES.includes(override)) return false;
+    }
+    const n = norm(key);
+    return /חינוך|מפגש בוקר|גוף ונפש|חנג מעשי|פרטני/.test(n);
+  }
+
+  function partitionGroupsForGrade(groups, grade) {
+    const list = Array.isArray(groups) ? groups : [];
+    const selectedGrade = grade && grade !== 'all' ? normGrade(grade) : '';
+    if (!selectedGrade) return { primary: [...list], extra: [] };
+
+    const primary = [];
+    const extra = [];
+    for (const g of list) {
+      const counts = g?.gradeCounts && typeof g.gradeCounts === 'object' ? g.gradeCounts : {};
+      const values = Object.values(counts).map(v => Number(v) || 0);
+      const totalFromCounts = values.reduce((sum, n) => sum + n, 0);
+      const total = totalFromCounts > 0 ? totalFromCounts : (Number(g?.studentCount) || 0);
+      const countInGrade = Number(counts[selectedGrade]) || 0;
+
+      const isPrimary =
+        (countInGrade >= 4 && total > 0 && (countInGrade / total) >= 0.25) ||
+        (countInGrade > 0 && total > 0 && (countInGrade / total) >= 0.5) ||
+        (total === 0 && normGrade(g?.grade) === selectedGrade);
+
+      if (isPrimary) primary.push(g);
+      else extra.push(g);
+    }
+    return { primary, extra };
+  }
+
   function catalogSubjectsForGrade(snapshot, grade = 'all') {
     const groups = groupsForCategory(snapshot, { grade, category: 'all' });
     const configured = snapshot?.configuredClusters || {};
     const bySubject = new Map();
     for (const g of groups) {
       const subj = text(g.subject);
-      if (!subj) continue;
+      if (!subj || isNonExamSubject(subj, configured)) continue;
       if (!bySubject.has(subj)) {
         const cluster = g.category || snapshot?.categoryBySubject?.[subj] || resolveCluster(subj, configured);
         bySubject.set(subj, { subject: subj, cluster });
@@ -1144,6 +1189,8 @@
     groupsForCategory,
     subjectsForCategory,
     groupsForSubject,
+    isNonExamSubject,
+    partitionGroupsForGrade,
     catalogSubjectsForGrade,
     orderColumns,
     buildSnapshot,
