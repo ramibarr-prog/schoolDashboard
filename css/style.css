@@ -3252,7 +3252,9 @@ table.grid tbody tr:hover { background: #EEF3EC; }
 .tracking-bagrut-chip { display:inline-block; padding:.08rem .38rem; border:none; border-radius:999px; background:#edf2ee; color:#2f473a; font-size:.7rem; font-variant-numeric:tabular-nums; white-space:nowrap; }
 button.tracking-bagrut-chip { cursor:pointer; transition:background .12s ease, opacity .12s ease; }
 button.tracking-bagrut-chip:hover { filter:brightness(.95); }
-.tracking-bagrut-chip-fail { background:#fee2e2; color:#b91c1c; font-weight:600; }
+.tracking-bagrut-chip-fail, .tracking-bagrut-chip-low { background:#fee2e2; color:#b91c1c; font-weight:600; }
+.tracking-bagrut-chip-mid { background:#ffedd5; color:#c2410c; font-weight:600; }
+.tracking-bagrut-chip-high { background:#dcfce7; color:#166534; font-weight:600; }
 .tracking-bagrut-chip-ignored { background:#f1f5f9; color:#94a3b8; text-decoration:line-through; opacity:.78; font-weight:400; }
 .tracking-bagrut-score-btn { display:inline-flex; align-items:center; justify-content:center; gap:.2rem; width:100%; min-height:22px; border:none; background:transparent; color:inherit; font:inherit; line-height:inherit; padding:0; margin:0; cursor:pointer; border-radius:.2rem; transition:background .12s ease; }
 .tracking-bagrut-score-btn:hover { background:rgba(47, 93, 70, .07); }
@@ -3370,13 +3372,16 @@ button.tracking-bagrut-chip:hover { filter:brightness(.95); }
 .sadin-cell-val.has-missed .sadin-score:not(.sadin-score-none) { font-weight:700; }
 .sadin-score-none { color:#64756c; font-size:.74rem; font-weight:500; }
 .sadin-cell-val .miss-grade, .tracking-table .miss-grade { display:inline-flex; align-items:center; padding:1px 6px; border:0; border-radius:999px; background:#fef3c7; color:#92400e; font-size:11px; font-weight:600; line-height:16px; font-variant-numeric:tabular-nums; white-space:nowrap; }
-.tracking-table tbody tr > td.tracking-grade-low, .tracking-table tbody tr > td.tracking-grade-low.tracking-column-focus { background:#fee2e2; color:#b91c1c; font-weight:700; }
+.tracking-table tbody tr > td.tracking-grade.tracking-grade-low, .tracking-table tbody tr > td.tracking-grade.tracking-grade-low.tracking-column-focus { background:#fee2e2; color:#b91c1c; font-weight:700; }
 .tracking-table tbody tr > td.tracking-grade-low .sadin-score, .tracking-table tbody tr > td.tracking-grade-low .sadin-score.is-bad { color:#b91c1c; font-weight:700; }
 .tracking-table tbody tr > td.tracking-grade-low .sadin-score-none { color:#991b1b; font-weight:600; }
-.tracking-table tbody tr > td.tracking-grade-mid, .tracking-table tbody tr > td.tracking-grade-mid.tracking-column-focus { background:#ffedd5; color:#c2410c; font-weight:700; }
+.tracking-table tbody tr > td.tracking-grade.tracking-grade-mid, .tracking-table tbody tr > td.tracking-grade.tracking-grade-mid.tracking-column-focus { background:#ffedd5; color:#c2410c; font-weight:700; }
 .tracking-table tbody tr > td.tracking-grade-mid .sadin-score, .tracking-table tbody tr > td.tracking-grade-mid .sadin-score.is-bad { color:#c2410c; font-weight:700; }
-.tracking-table tbody tr > td.tracking-grade-high, .tracking-table tbody tr > td.tracking-grade-high.tracking-column-focus { background:#dcfce7; color:#166534; font-weight:700; }
+.tracking-table tbody tr > td.tracking-grade.tracking-grade-high, .tracking-table tbody tr > td.tracking-grade.tracking-grade-high.tracking-column-focus { background:#dcfce7; color:#166534; font-weight:700; }
 .tracking-table tbody tr > td.tracking-grade-high .sadin-score, .tracking-table tbody tr > td.tracking-grade-high .sadin-score.is-bad { color:#166534; font-weight:700; }
+.tracking-table tbody tr > td.tracking-grade-low .tracking-bagrut-subtag, .tracking-table tbody tr > td.tracking-grade-low .tracking-bagrut-moed,
+.tracking-table tbody tr > td.tracking-grade-mid .tracking-bagrut-subtag, .tracking-table tbody tr > td.tracking-grade-mid .tracking-bagrut-moed,
+.tracking-table tbody tr > td.tracking-grade-high .tracking-bagrut-subtag, .tracking-table tbody tr > td.tracking-grade-high .tracking-bagrut-moed { color:inherit; opacity:.78; }
 .tracking-table tbody tr > td.tracking-grade-low .miss-grade { background:#ffffff; color:#991b1b; box-shadow:inset 0 0 0 1px rgba(185, 28, 28, 0.35); }
 .tracking-table tbody tr > td.tracking-grade-mid .miss-grade { background:#ffffff; color:#9a3412; box-shadow:inset 0 0 0 1px rgba(194, 65, 12, 0.35); }
 .tracking-table tbody tr > td.tracking-grade-high .miss-grade { background:#fef3c7; color:#92400e; box-shadow:inset 0 0 0 1px rgba(146, 64, 14, 0.25); }

@@ -460,7 +460,7 @@ assert.ok(cellNoScore0.includes('>—<') && !cellNoScore0.includes('miss-grade')
 const cellScore2 = RealSadin.subjectCell(mkSubj(81, 2), sampleTrainee);
 assert.ok(cellScore2.includes('sadin-cell-val has-num has-missed') && cellScore2.includes('>81<') && cellScore2.includes('2 הוחמצו'), 'Numeric score + 2 missed must render grid-aligned score and "2 הוחמצו" pill');
 
-// 15. Current-grades tiered highlighting (<60 / missed-only = red, 60-74 = orange, 75+ = green, empty = neutral) & CSS rules
+// 15. Current-grades tiered highlighting (<60 / missed-only = red, 60-69 = orange, 70+ = green, empty = neutral) & CSS rules
 const origSadin = context.SadinView;
 const mkCurrSubj = (name, avg, hasMissed = false) => ({
   name, avg, events: avg != null ? [{}] : [], missed: hasMissed ? new Map([['m1', {}]]) : new Map()
@@ -481,15 +481,15 @@ context.SadinView = {
         t, overall: 60, failing: 0,
         subjects: new Map([
           ['היסטוריה', mkCurrSubj('היסטוריה', 59.6)],
-          ['מתמטיקה', mkCurrSubj('מתמטיקה', 74.4)]
+          ['מתמטיקה', mkCurrSubj('מתמטיקה', 69.4)]
         ])
       };
     }
     if (t.tz === '000000003') {
       return {
-        t, overall: 75, failing: 0,
+        t, overall: 70, failing: 0,
         subjects: new Map([
-          ['היסטוריה', mkCurrSubj('היסטוריה', 74.6)],
+          ['היסטוריה', mkCurrSubj('היסטוריה', 69.6)],
           ['מתמטיקה', mkCurrSubj('מתמטיקה', 92)]
         ])
       };
@@ -538,14 +538,14 @@ try {
   assert.ok(cellClasses(row1, 'subj:היסטוריה').includes('tracking-column-focus'), 'Focused low subject must keep tracking-column-focus');
   assert.ok(cellClasses(row1, 'subj:מתמטיקה').includes('tracking-grade-low'), 'Subject score 59.4 (rounds to 59) must receive tracking-grade-low');
 
-  // Orange (60-74)
+  // Orange (60-69)
   assert.ok(cellClasses(row2, 'avg').includes('tracking-grade-mid'), 'Overall avg 60 must receive tracking-grade-mid');
   assert.ok(cellClasses(row2, 'subj:היסטוריה').includes('tracking-grade-mid'), 'Subject score 59.6 (rounds to 60) must receive tracking-grade-mid');
-  assert.ok(cellClasses(row2, 'subj:מתמטיקה').includes('tracking-grade-mid'), 'Subject score 74.4 (rounds to 74) must receive tracking-grade-mid');
+  assert.ok(cellClasses(row2, 'subj:מתמטיקה').includes('tracking-grade-mid'), 'Subject score 69.4 (rounds to 69) must receive tracking-grade-mid');
 
-  // Green (75+)
-  assert.ok(cellClasses(row3, 'avg').includes('tracking-grade-high'), 'Overall avg 75 must receive tracking-grade-high');
-  assert.ok(cellClasses(row3, 'subj:היסטוריה').includes('tracking-grade-high'), 'Subject score 74.6 (rounds to 75) must receive tracking-grade-high');
+  // Green (70+)
+  assert.ok(cellClasses(row3, 'avg').includes('tracking-grade-high'), 'Overall avg 70 must receive tracking-grade-high');
+  assert.ok(cellClasses(row3, 'subj:היסטוריה').includes('tracking-grade-high'), 'Subject score 69.6 (rounds to 70) must receive tracking-grade-high');
   assert.ok(cellClasses(row3, 'subj:מתמטיקה').includes('tracking-grade-high'), 'Subject score 92 must receive tracking-grade-high');
 
   // Missed without score -> red; empty without missed -> neutral
@@ -603,5 +603,30 @@ try {
 } finally {
   context.SadinView = origSadin2;
 }
+
+// 17. Bagrut mode tiered highlighting in trackingView (0-59 red, 60-69 orange, 70+ green, empty/ignored neutral)
+const bagrutTierApp = {
+  state: {
+    filters: { grade: 'יב', cls: 'all', track: 'all', q: '' },
+    tracking: { status: 'all', tag: '', query: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'bagrut', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: [], columnOrder: [], focusSubject: '' }
+  },
+  toast: () => {}
+};
+TrackingView.render(bagrutTierApp);
+const bagrutCellClasses = (tz, code) => {
+  const m = renderedHost.innerHTML.match(new RegExp(`<td class="([^"]*)" data-tracking-bagrut-cell="${code}"[^>]*><button[^>]*data-tz="${tz}"`));
+  assert.ok(m, `Bagrut cell ${code} for ${tz} must be rendered`);
+  return m[1].split(/\s+/);
+};
+assert.ok(bagrutCellClasses('000000001', '22261').includes('tracking-grade-high'), 'Bagrut score 82 must receive tracking-grade-high');
+assert.ok(bagrutCellClasses('000000002', '22261').includes('tracking-grade-mid'), 'Bagrut score 63 must receive tracking-grade-mid');
+assert.ok(bagrutCellClasses('000000003', '22261').includes('tracking-grade-low'), 'Bagrut score 43 must receive tracking-grade-low');
+assert.ok(!bagrutCellClasses('000000006', '22261').some(c => c.startsWith('tracking-grade-')), 'Empty Bagrut cell must remain neutral');
+
+// Ignored Bagrut cell must NOT receive any color tier
+Tracking.toggleIgnoredCode('000000003', '22261');
+TrackingView.render(bagrutTierApp);
+assert.ok(!bagrutCellClasses('000000003', '22261').some(c => c.startsWith('tracking-grade-')), 'Ignored Bagrut cell must NOT receive color tier');
+Tracking.toggleIgnoredCode('000000003', '22261');
 
 console.log('tracking-bagrut.test.cjs: all assertions passed');

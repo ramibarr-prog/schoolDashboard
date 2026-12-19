@@ -153,20 +153,32 @@
     }
     return subj.missed ? subj.missed.size : 0;
   };
+  const scoreTier = scoreVal => {
+    if (scoreVal == null || scoreVal === '') return '';
+    const n = Number(scoreVal);
+    if (!Number.isFinite(n)) return '';
+    const rounded = Math.round(n);
+    if (rounded < 60) return 'low';
+    if (rounded < 70) return 'mid';
+    return 'high';
+  };
   const currentGradeTier = (col, row, t) => {
     const subj = col.key === 'avg' ? null : row?.subjects?.get(col.subject);
     const scoreVal = col.key === 'avg' ? row?.overall : subj?.avg;
-    const hasScore = scoreVal != null && scoreVal !== '' && Number.isFinite(Number(scoreVal));
-    if (hasScore) {
-      const rounded = Math.round(Number(scoreVal));
-      if (rounded < 60) return 'low';
-      if (rounded < 75) return 'mid';
-      return 'high';
-    }
+    const tier = scoreTier(scoreVal);
+    if (tier) return tier;
     const hasMissed = col.key === 'avg'
       ? [...(row?.subjects?.values() || [])].some(s => subjectMissedCount(s, t) > 0)
       : subjectMissedCount(subj, t) > 0;
     return hasMissed ? 'low' : '';
+  };
+  const bagrutDisplayTier = d => {
+    if (!d || d.empty) return '';
+    const num = Util.parseScore(d.text);
+    if (num != null) return scoreTier(num);
+    if (d.fail) return 'low';
+    if (d.text === 'עבר' || d.text === 'פטור') return 'high';
+    return '';
   };
   const bagrutRawFinal = (item, passGrade) => {
     if (!item || item.derived) return { text: '—', fail: false, empty: true };
@@ -211,7 +223,8 @@
     const d = bagrutScoreDisplay(item, passGrade);
     const val = d.partialTag ? `${d.text} (${d.partialTag})` : d.text;
     const ignored = tz ? isCodeIgnored(tz, item.code) : false;
-    const cls = `tracking-bagrut-chip${ignored ? ' tracking-bagrut-chip-ignored' : d.fail ? ' tracking-bagrut-chip-fail' : ''}`;
+    const tier = !ignored ? bagrutDisplayTier(d) : '';
+    const cls = `tracking-bagrut-chip${ignored ? ' tracking-bagrut-chip-ignored' : `${d.fail ? ' tracking-bagrut-chip-fail' : ''}${tier ? ` tracking-bagrut-chip-${tier}` : ''}`}`;
     const tip = ignored ? IGNORED_TIP : (interactive ? `${bagrutTip(item)} · לחץ לסימון כלא רלוונטי למסלול` : bagrutTip(item));
     if (interactive && tz) {
       return `<button type="button" class="${cls}" data-tracking-ignore-code="${E(item.code)}" data-tz="${E(tz)}" aria-pressed="${ignored}" title="${E(tip)}">${E(item.code)} · ${E(val)}</button>`;
@@ -521,15 +534,19 @@
               : E(rawFin.text);
             const moed = item && item.moed ? `<small class="tracking-bagrut-moed">${E(item.moed)}</small>` : '';
             const failCls = !ignored && rawFin.fail ? ' tracking-bagrut-fail' : '';
-            return `<td class="tracking-grade tracking-bagrut-sub${grpCls}${ignCls}" title="${E(tip)}">${wrapBtn(sub, !item ? 'is-empty' : '')}</td>` +
-              `<td class="tracking-grade tracking-bagrut-sub${grpCls}${ignCls}" title="${E(tip)}">${wrapBtn(exm, !item ? 'is-empty' : '')}</td>` +
-              `<td class="tracking-grade tracking-bagrut-sub tracking-bagrut-sub-final${grpCls}${ignCls}${failCls}" title="${E(tip)}">${wrapBtn(`${finText}${moed}`, emptyIgnored ? 'is-ignored-empty' : !item ? 'is-empty' : '')}</td>`;
+            const subTier = !ignored && item && item.submission ? scoreTier(Util.parseScore(item.submission)) : '';
+            const exmTier = !ignored && item && item.exam ? scoreTier(Util.parseScore(item.exam)) : '';
+            const finTier = !ignored ? bagrutDisplayTier(rawFin) : '';
+            return `<td class="tracking-grade tracking-bagrut-sub${grpCls}${ignCls}${subTier ? ` tracking-grade-${subTier}` : ''}" title="${E(tip)}">${wrapBtn(sub, !item ? 'is-empty' : '')}</td>` +
+              `<td class="tracking-grade tracking-bagrut-sub${grpCls}${ignCls}${exmTier ? ` tracking-grade-${exmTier}` : ''}" title="${E(tip)}">${wrapBtn(exm, !item ? 'is-empty' : '')}</td>` +
+              `<td class="tracking-grade tracking-bagrut-sub tracking-bagrut-sub-final${grpCls}${ignCls}${failCls}${finTier ? ` tracking-grade-${finTier}` : ''}" title="${E(tip)}">${wrapBtn(`${finText}${moed}`, emptyIgnored ? 'is-ignored-empty' : !item ? 'is-empty' : '')}</td>`;
           }
           const cellText = d.empty
             ? wrapBtn(ignored ? '<span class="tracking-bagrut-ignored-empty">לא רלוונטי</span>' : '<span class="tracking-bagrut-empty">—</span>', ignored ? 'is-ignored-empty' : 'is-empty')
             : wrapBtn(`${E(d.text)}${d.partialTag ? ` <small class="tracking-bagrut-subtag">${E(d.partialTag)}</small>` : ''}`);
           const failCls = !ignored && d.fail ? ' tracking-bagrut-fail' : '';
-          return `<td class="tracking-grade tracking-bagrut-cell${grpCls}${ignCls}${failCls}" data-tracking-bagrut-cell="${E(col.code)}" title="${E(tip)}">${cellText}</td>`;
+          const tier = !ignored ? bagrutDisplayTier(d) : '';
+          return `<td class="tracking-grade tracking-bagrut-cell${grpCls}${ignCls}${failCls}${tier ? ` tracking-grade-${tier}` : ''}" data-tracking-bagrut-cell="${E(col.code)}" title="${E(tip)}">${cellText}</td>`;
         });
         if (bagrut.hasMajorPeek) {
           const activeNames = (rec?.activeMajors || []).map(x => x.shortName);
@@ -844,7 +861,8 @@
           const item = (bagrut.mainItemsByTz.get(t.tz) || new Map()).get(col.key);
           const d = bagrutScoreDisplay(item, bagrut.passGrade);
           const ign = isCodeIgnored(t.tz, col.key);
-          return `<td class="tracking-print-grade">${E(d.empty ? (ign ? 'לא רלוונטי' : '—') : ign ? `${d.text} (לא רלוונטי)` : d.text)}</td>`;
+          const tier = !ign ? bagrutDisplayTier(d) : '';
+          return `<td class="tracking-print-grade${tier ? ` tracking-print-grade-${tier}` : ''}">${E(d.empty ? (ign ? 'לא רלוונטי' : '—') : ign ? `${d.text} (לא רלוונטי)` : d.text)}</td>`;
         }).join('') : '';
         return `<tr><td><span class="tracking-print-status tracking-print-status-${status}"><span class="tracking-print-status-mark" aria-hidden="true"></span>${E(labels[status])}</span></td>
           <td class="tracking-print-name">${E(t.name)} <small>${E(Config.classLabel(t.classKey))}</small></td>
