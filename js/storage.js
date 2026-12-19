@@ -2113,12 +2113,25 @@ const CloudSync = {
     const sortRaw = typeof src.sort === 'string' ? src.sort.trim() : '';
     const validSort = ['class', 'status', 'notes', 'avg'].includes(sortRaw) ||
       sortRaw.startsWith('subj:') || sortRaw.startsWith('bagrut:') || sortRaw.startsWith('bagrutSub:') || sortRaw.startsWith('currEvt:');
+    const colWidths = {};
+    if (src.colWidths && typeof src.colWidths === 'object' && !Array.isArray(src.colWidths)) {
+      let count = 0;
+      for (const [k, v] of Object.entries(src.colWidths)) {
+        if (count >= 120) break;
+        const key = typeof k === 'string' ? k.trim() : '';
+        const num = Number(v);
+        if (!key || !Number.isFinite(num)) continue;
+        colWidths[key] = Math.round(Math.min(400, Math.max(56, num)));
+        count++;
+      }
+    }
     return {
       columnOrder,
       hiddenCols,
       sort: validSort ? sortRaw : 'class',
       sortDir: src.sortDir === 'desc' ? 'desc' : 'asc',
-      showSparseCurrent: !!src.showSparseCurrent
+      showSparseCurrent: !!src.showSparseCurrent,
+      colWidths
     };
   },
   _normalizeTrackingPinnedWidth(raw) {
@@ -2126,8 +2139,8 @@ const CloudSync = {
     const nw = Number(raw.nameWidth), ntw = Number(raw.notesWidth);
     if (!Number.isFinite(nw) || !Number.isFinite(ntw)) return null;
     return {
-      nameWidth: Math.max(135, Math.min(220, Math.round(nw))),
-      notesWidth: Math.max(72, Math.min(340, Math.round(ntw)))
+      nameWidth: Math.max(120, Math.min(340, Math.round(nw))),
+      notesWidth: Math.max(68, Math.min(360, Math.round(ntw)))
     };
   },
   _normalizeTrackingLayout(raw) {

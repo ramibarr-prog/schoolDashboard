@@ -1201,4 +1201,203 @@ try {
   Store.rebuild();
 }
 
+// 27. Excel-like column resizing across all 3 modes, independent name resizer, per-grade colWidths isolation, reset, and CloudSync normalization
+storageMap.delete('sd.tracking.layout.v1');
+storageMap.delete('sd.tracking.columns.v1');
+storageMap.delete('sd.tracking.pinnedWidth.v1');
+
+// 27a. CloudSync._normalizeTrackingLayout clamping (56..400), invalid filtering, missing colWidths fallback, and expanded pinnedWidth bounds
+const normTest = RealCloudSync._normalizeTrackingLayout({
+  grades: {
+    'יב': {
+      columnOrder: ['avg'],
+      colWidths: {
+        avg: 20,              // clamped up to 56
+        'subj:היסטוריה': 999, // clamped down to 400
+        'bagrut:22261': 142.6,// rounded to 143
+        '': 100,              // ignored empty key
+        badNum: 'nope'        // ignored NaN
+      }
+    },
+    'יא': { columnOrder: [] } // legacy grade without colWidths -> defaults to {}
+  },
+  pinnedWidth: { nameWidth: 340, notesWidth: 68 }
+});
+assert.deepStrictEqual({ ...normTest.grades['יב'].colWidths }, { avg: 56, 'subj:היסטוריה': 400, 'bagrut:22261': 143 }, 'colWidths must clamp to 56..400 and drop invalid entries');
+assert.deepStrictEqual({ ...normTest.grades['יא'].colWidths }, {}, 'Legacy grade without colWidths must normalize to {}');
+assert.deepStrictEqual({ ...normTest.pinnedWidth }, { nameWidth: 340, notesWidth: 68 }, 'pinnedWidth must allow expanded bounds 120..340 and 68..360');
+
+const normClampPin = RealCloudSync._normalizeTrackingPinnedWidth({ nameWidth: 50, notesWidth: 900 });
+assert.deepStrictEqual({ ...normClampPin }, { nameWidth: 120, notesWidth: 360 }, 'pinnedWidth must clamp to 120..340 and 68..360');
+
+// 27b. Rendering resizers on leaf headers only (NOT colspan > 1 super-headers) across current, bagrut, and subjectPrep + persistence & per-grade isolation
+const colResizeCloudWrites = [];
+RealCloudSync._trackingLayout = null;
+RealCloudSync._firebase = {
+  db: {
+    collection: colName => ({
+      doc: docName => ({
+        set: (payload, opts) => {
+          colResizeCloudWrites.push({ colName, docName, payload: JSON.parse(JSON.stringify(payload)), opts: JSON.parse(JSON.stringify(opts)) });
+          return Promise.resolve();
+        }
+      })
+    })
+  }
+};
+const origCloud27 = context.CloudSync;
+const origRaw27 = Store.raw;
+const origSadin27 = context.SadinView;
+context.CloudSync = RealCloudSync;
+const resizeRoster = [
+  { tz: '400000001', firstName: 'תמר', lastName: 'יב', grade: 'יב', homeroom: 'יב1', className: '', track: 'רגילה' },
+  { tz: '400000002', firstName: 'אלון', lastName: 'יא', grade: 'יא', homeroom: 'יא1', className: '', track: 'רגילה' }
+];
+const resizeGroups = [
+  { tz: '400000001', gradeKey: 'יב', classKey: 'יב1', groupId: '701', groupName: 'היסטוריה יב1 דנה לוי [701]', subject: 'היסטוריה', teacher: 'דנה לוי', isTeacher: false, inFile: true }
+];
+const resizeBagrut = [
+  mkAttempt('400000001', '22261', 'היסטוריה', '80', '82', '81'),
+  mkAttempt('400000001', '34271', 'אזרחות', '75', '78', '77')
+];
+Store.raw = { roster: resizeRoster, groups: resizeGroups, grades: [], bagrut: resizeBagrut };
+Store.rebuild();
+context.SadinView = {
+  trackingRows: list => list.map(t => ({
+    t, overall: 78, failing: 0,
+    subjects: new Map([
+      ['היסטוריה', {
+        name: 'היסטוריה', avg: 78,
+        events: [{ key: 'ev1', eventName: 'מבחן 1', date: '01/11/2026', weight: 40, score: 78 }],
+        entries: [], missed: new Map()
+      }],
+      ['אזרחות', mkCurrSubj('אזרחות', 82)]
+    ])
+  })),
+  overallCell: row => ({ html: String(row.overall), title: '' }),
+  subjectCell: subj => (subj ? String(subj.avg) : '—')
+};
+
+try {
+  const rApp = {
+    state: {
+      tab: 'tracking',
+      filters: { grade: 'יב', cls: 'all', track: 'all', q: '' },
+      tracking: {
+        viewMode: 'grade', prepSubject: 'core:history', prepLevel: 'all', prepGroupId: 'all',
+        prepShowCurrent: true, prepCurrentExpanded: false, prepFilter: 'all',
+        currentExpanded: [], showSparseCurrent: false, hiddenCols: [], colWidths: {},
+        status: 'all', tag: '', query: '', sort: 'class', sortDir: 'asc',
+        sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: 'all',
+        bagrutExpanded: [], columnOrder: [], focusSubject: ''
+      }
+    },
+    toast: () => {}
+  };
+
+  // Mode 1: Current grades (unexpanded + expanded events)
+  TrackingView.render(rApp);
+  const currHtml = renderedHost.innerHTML;
+  assert.ok(currHtml.includes('data-tracking-pin-name-resize'), 'th.tracking-pin-name must include independent name resizer');
+  assert.ok(currHtml.includes('data-tracking-col-resize="avg"') && currHtml.includes('data-tracking-col-resize="subj:היסטוריה"'), 'Current leaf headers must include col resizers');
+  assert.ok(!currHtml.includes('tracking-has-col-widths'), 'Default table with no custom widths must not have tracking-has-col-widths');
+  assert.ok(!currHtml.includes('data-tracking-reset'), 'Default current mode with no customizations must hide reset button');
+
+  // Expand היסטוריה events -> super-header (colspan > 1) must NOT have col-resize; leaf sub-headers MUST have col-resize
+  rApp.state.tracking.currentExpanded = ['היסטוריה'];
+  TrackingView.render(rApp);
+  const currExpHtml = renderedHost.innerHTML;
+  const superThMatch = currExpHtml.match(/<th class="tracking-current-super-th"[^>]*>[\s\S]*?<\/th>/);
+  assert.ok(superThMatch && !superThMatch[0].includes('data-tracking-col-resize'), 'Expanded current super-header (colspan > 1) must NOT include col resizer');
+  assert.ok(currExpHtml.includes('data-tracking-col-resize="subj:היסטוריה"') && currExpHtml.includes('data-tracking-col-resize="evt:היסטוריה:'), 'Expanded current avg and event leaf headers must include col resizers');
+  rApp.state.tracking.currentExpanded = [];
+
+  // Mode 2: Bagrut (unexpanded + expanded 3 sub-columns)
+  rApp.state.tracking.sheetMode = 'bagrut';
+  TrackingView.render(rApp);
+  const bagHtml = renderedHost.innerHTML;
+  const bagSubjTh = bagHtml.match(/<th class="tracking-bagrut-subj-th[^>]*>[\s\S]*?<\/th>/);
+  assert.ok(bagSubjTh && !bagSubjTh[0].includes('data-tracking-col-resize'), 'Bagrut subject super-header must NOT include col resizer');
+  assert.ok(bagHtml.includes('data-tracking-col-resize="bagrut:22261"'), 'Unexpanded Bagrut leaf column must include col resizer');
+
+  rApp.state.tracking.bagrutExpanded = ['22261'];
+  TrackingView.render(rApp);
+  const bagExpHtml = renderedHost.innerHTML;
+  const bagParentTh = bagExpHtml.match(/<th class="tracking-bagrut-th[^>]*data-tracking-bagrut-col="22261"[^>]*>[\s\S]*?<\/th>/);
+  assert.ok(bagParentTh && bagParentTh[0].includes('colspan="3"') && !bagParentTh[0].includes('data-tracking-col-resize'), 'Expanded Bagrut colspan=3 header must NOT include col resizer');
+  assert.ok(
+    bagExpHtml.includes('data-tracking-col-resize="bagrutSub:22261:submission"') &&
+    bagExpHtml.includes('data-tracking-col-resize="bagrutSub:22261:exam"') &&
+    bagExpHtml.includes('data-tracking-col-resize="bagrutSub:22261:final"'),
+    'Expanded Bagrut sub-column leaf headers must include col resizers'
+  );
+  rApp.state.tracking.bagrutExpanded = [];
+
+  // Mode 3: SubjectPrep
+  rApp.state.tracking.viewMode = 'subjectPrep';
+  TrackingView.render(rApp);
+  const prepHtml = renderedHost.innerHTML;
+  assert.ok(prepHtml.includes('data-tracking-pin-name-resize'), 'SubjectPrep must include independent name resizer');
+  assert.ok(
+    prepHtml.includes('data-tracking-col-resize="prep:group"') &&
+    prepHtml.includes('data-tracking-col-resize="prep:current"') &&
+    prepHtml.includes('data-tracking-col-resize="bagrut:22261"'),
+    'SubjectPrep leaf headers must include col resizers'
+  );
+
+  // Resize multiple columns in יב (avg, subj:היסטוריה, bagrut:22261, prep:current) and verify DOM injection + CloudSync write
+  TrackingView.setColWidth(rApp, 'prep:current', 210, { immediate: true });
+  TrackingView.setColWidth(rApp, 'bagrut:22261', 150, { immediate: true });
+  TrackingView.render(rApp);
+  assert.ok(renderedHost.innerHTML.includes('tracking-has-col-widths'), 'Table must receive tracking-has-col-widths when visible column has custom width');
+  assert.ok(renderedHost.innerHTML.includes('data-tracking-col-key="prep:current" style="width:210px"'), 'Custom width must be injected on <col> for prep:current');
+  assert.ok(renderedHost.innerHTML.includes('data-tracking-col-key="bagrut:22261" style="width:150px"'), 'Custom width must be injected on <col> for bagrut:22261');
+  assert.ok(renderedHost.innerHTML.includes('data-tracking-reset-widths'), 'SubjectPrep must show reset-widths button when custom widths exist');
+
+  rApp.state.tracking.viewMode = 'grade';
+  rApp.state.tracking.sheetMode = 'current';
+  TrackingView.setColWidth(rApp, 'avg', 88, { immediate: true });
+  TrackingView.setColWidth(rApp, 'subj:היסטוריה', 240, { immediate: true });
+  TrackingView.render(rApp);
+  assert.ok(renderedHost.innerHTML.includes('data-tracking-col-key="avg" style="width:88px"'), 'Custom width must be injected on <col> for avg');
+  assert.ok(renderedHost.innerHTML.includes('data-tracking-col-key="subj:היסטוריה" style="width:240px"'), 'Custom width must be injected on <col> for subj:היסטוריה');
+  // 88 + 240 + 160 (אזרחות default) = 488px
+  assert.ok(renderedHost.innerHTML.includes('--tracking-cols-width:488px'), 'Table must compute exact --tracking-cols-width sum');
+  assert.ok(renderedHost.innerHTML.includes('data-tracking-reset'), 'Current mode must show reset button when colWidths is non-empty');
+
+  const lastWrite12 = colResizeCloudWrites.filter(w => w.payload.grades && w.payload.grades['יב']).pop();
+  assert.ok(lastWrite12 && lastWrite12.opts.merge === true, 'setColWidth must persist via CloudSync.saveTrackingGradeLayout with merge:true');
+  assert.deepStrictEqual(lastWrite12.payload.grades['יב'].colWidths, { 'prep:current': 210, 'bagrut:22261': 150, avg: 88, 'subj:היסטוריה': 240 });
+
+  // Single-column reset restores only that column and keeps others
+  assert.strictEqual(TrackingView.resetColWidth(rApp, 'avg', { immediate: true }), true);
+  assert.strictEqual(rApp.state.tracking.colWidths.avg, undefined, 'resetColWidth must remove only the target column');
+  assert.strictEqual(rApp.state.tracking.colWidths['subj:היסטוריה'], 240, 'resetColWidth must preserve other column widths');
+
+  // Switch to יא -> isolated from יב!
+  rApp.state.filters.grade = 'יא';
+  TrackingView.model(rApp);
+  assert.deepStrictEqual({ ...rApp.state.tracking.colWidths }, {}, 'יא must not inherit יב colWidths');
+  TrackingView.setColWidth(rApp, 'avg', 95, { immediate: true });
+
+  // Switch back to יב -> restores יב colWidths; resetGradeLayout clears יב ONLY and leaves יא intact!
+  rApp.state.filters.grade = 'יב';
+  TrackingView.model(rApp);
+  assert.strictEqual(rApp.state.tracking.colWidths['subj:היסטוריה'], 240, 'Returning to יב must restore its colWidths');
+  assert.strictEqual(TrackingView.resetGradeLayout(rApp), true);
+  assert.deepStrictEqual({ ...rApp.state.tracking.colWidths }, {}, 'resetGradeLayout must clear colWidths for active grade');
+  rApp.state.filters.grade = 'יא';
+  TrackingView.model(rApp);
+  assert.strictEqual(rApp.state.tracking.colWidths.avg, 95, 'Resetting יב must NOT clear יא colWidths');
+
+  // CSS rules check
+  assert.ok(styleCss.includes('.tracking-col-resizer') && styleCss.includes('tracking-has-col-widths'), 'style.css must define .tracking-col-resizer and .tracking-has-col-widths');
+} finally {
+  RealCloudSync._clearTrackingLayoutTimers();
+  context.CloudSync = origCloud27;
+  context.SadinView = origSadin27;
+  Store.raw = origRaw27;
+  Store.rebuild();
+}
+
 console.log('tracking-bagrut.test.cjs: all assertions passed');

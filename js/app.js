@@ -52,7 +52,7 @@ const App = {
     anomalySubject: 'all',
     accommodations: { query: '', selectedTz: '', active: -1, open: false },
     accomReport: { mode: 'search', subject: '', scope: 'all', hideEmpty: true },
-    tracking: { viewMode: 'grade', prepSubject: '', prepLevel: 'all', prepGroupId: 'all', prepShowCurrent: true, prepCurrentExpanded: false, prepFilter: 'all', currentExpanded: [], showSparseCurrent: false, hiddenCols: [], status: 'all', tag: '', query: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: 'all', bagrutExpanded: [], columnOrder: [], focusSubject: '', origin: null, weaknessState: null },
+    tracking: { viewMode: 'grade', prepSubject: '', prepLevel: 'all', prepGroupId: 'all', prepShowCurrent: true, prepCurrentExpanded: false, prepFilter: 'all', currentExpanded: [], showSparseCurrent: false, hiddenCols: [], colWidths: {}, status: 'all', tag: '', query: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: 'all', bagrutExpanded: [], columnOrder: [], focusSubject: '', origin: null, weaknessState: null },
     /* חריגות כפילות במקצועות שגרתיים (חינוך / מגדר / מפגש בוקר) מוסתרות כברירת מחדל */
     showRoutineDuplicates: false,
     /* מיון סדין הציונים השוטפים: class_name = כיתה ואז שם (ברירת מחדל) */
@@ -795,6 +795,7 @@ const App = {
           currentExpanded: [...(this.state.tracking.currentExpanded || [])],
           showSparseCurrent: !!this.state.tracking.showSparseCurrent,
           hiddenCols: [...(this.state.tracking.hiddenCols || [])],
+          colWidths: { ...(this.state.tracking.colWidths || {}) },
           query: this.state.tracking.query, status: this.state.tracking.status, tag: this.state.tracking.tag || '', sort: this.state.tracking.sort,
           sortDir: this.state.tracking.sortDir, sheet: this.state.tracking.sheet,
           sheetMode: this.state.tracking.sheetMode || (this.state.tracking.sheet ? 'current' : 'none'),
@@ -828,8 +829,8 @@ const App = {
         groupId: saved ? saved.groupId || '' : '', columnFilters: saved ? saved.columnFilters || {} : {}, averageFilter: saved ? saved.averageFilter || 'all' : 'all' });
     }
     if (key === 'tracking') {
-      Object.assign(this.state.tracking, saved && saved.tracking ? saved.tracking :
-        { viewMode: 'grade', prepSubject: '', prepLevel: 'all', prepGroupId: 'all', prepShowCurrent: true, prepCurrentExpanded: false, prepFilter: 'all', currentExpanded: [], showSparseCurrent: false, hiddenCols: [], query: '', status: 'all', tag: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: 'all', bagrutExpanded: [], columnOrder: [...(this._trackingSavedColumns || [])], focusSubject: '' });
+      Object.assign(this.state.tracking, saved && saved.tracking ? { ...saved.tracking, colWidths: { ...(saved.tracking.colWidths || {}) } } :
+        { viewMode: 'grade', prepSubject: '', prepLevel: 'all', prepGroupId: 'all', prepShowCurrent: true, prepCurrentExpanded: false, prepFilter: 'all', currentExpanded: [], showSparseCurrent: false, hiddenCols: [], colWidths: {}, query: '', status: 'all', tag: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: 'all', bagrutExpanded: [], columnOrder: [...(this._trackingSavedColumns || [])], focusSubject: '' });
     }
     this.state.bagrutScope = this.scopeOfGrade(this.state.filters.grade);
     this.state.bagrutScopeSet = true;
