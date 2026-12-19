@@ -473,6 +473,9 @@
       if (el.dataset.trackingPrepCurrentExpand !== undefined) return 'pcurrexp';
       if (el.dataset.trackingCurrentExpand) return `cexp:${el.dataset.trackingCurrentExpand}`;
       if (el.dataset.trackingToggleSparse !== undefined) return 'sparse';
+      if (el.dataset.trackingHideCol) return `hidecol:${el.dataset.trackingHideCol}`;
+      if (el.dataset.trackingUnhideCol) return `unhidecol:${el.dataset.trackingUnhideCol}`;
+      if (el.dataset.trackingUnhideAll !== undefined) return 'unhideall';
       if (el.dataset.trackingSort) return `sort:${el.dataset.trackingSort}`;
       if (el.dataset.trackingMode) return `mode:${el.dataset.trackingMode}`;
       if (el.dataset.trackingBagrutLens) return `blens:${el.dataset.trackingBagrutLens}`;
@@ -493,7 +496,7 @@
     render();
     host.querySelectorAll('[data-tracking-input], [data-tracking-tag-input]').forEach(el => { if (drafts.has(controlKey(el))) el.value = drafts.get(controlKey(el)); });
     host.querySelectorAll('[data-tracking-details]').forEach(el => { el.open = opened.has(el.dataset.trackingDetails); });
-    const next = focus && [...host.querySelectorAll('[data-tracking-input], [data-tracking-tag-input], [data-tracking-field], [data-tracking-status], [data-tracking-filter], [data-tracking-tag-filter], [data-tracking-view-mode], [data-tracking-prep-subject], [data-tracking-prep-major], [data-tracking-prep-group], [data-tracking-prep-filter], [data-tracking-prep-current], [data-tracking-prep-current-expand], [data-tracking-current-expand], [data-tracking-toggle-sparse], [data-tracking-sort], [data-tracking-mode], [data-tracking-bagrut-lens], [data-tracking-bagrut-level], [data-tracking-bagrut-major], [data-tracking-bagrut-expand], [data-tracking-ignore-code]')].find(el => controlKey(el) === focus.key);
+    const next = focus && [...host.querySelectorAll('[data-tracking-input], [data-tracking-tag-input], [data-tracking-field], [data-tracking-status], [data-tracking-filter], [data-tracking-tag-filter], [data-tracking-view-mode], [data-tracking-prep-subject], [data-tracking-prep-major], [data-tracking-prep-group], [data-tracking-prep-filter], [data-tracking-prep-current], [data-tracking-prep-current-expand], [data-tracking-current-expand], [data-tracking-toggle-sparse], [data-tracking-hide-col], [data-tracking-unhide-col], [data-tracking-unhide-all], [data-tracking-sort], [data-tracking-mode], [data-tracking-bagrut-lens], [data-tracking-bagrut-level], [data-tracking-bagrut-major], [data-tracking-bagrut-expand], [data-tracking-ignore-code]')].find(el => controlKey(el) === focus.key);
     if (next) { next.focus({ preventScroll: true }); if (next.type === 'text' || next.type === 'search') next.setSelectionRange(focus.start, focus.end); }
     const nextScroll = host.querySelector('.tracking-scroll');
     if (nextScroll && scroll) { nextScroll.scrollLeft = scrollLeft; nextScroll.scrollTop = scrollTop; }
@@ -504,6 +507,29 @@
   });
   const columnOrderKey = 'sd.tracking.columns.v1';
   const pinnedWidthKey = 'sd.tracking.pinnedWidth.v1';
+  const layoutCacheKey = 'sd.tracking.layout.v1';
+  const readLayoutStore = () => {
+    if (typeof CloudSync !== 'undefined' && typeof CloudSync.trackingLayout === 'function') {
+      return CloudSync.trackingLayout() || { grades: {}, pinnedWidth: null };
+    }
+    try {
+      const cached = typeof Config !== 'undefined' && typeof Config._read === 'function'
+        ? Config._read(layoutCacheKey)
+        : JSON.parse(localStorage.getItem(layoutCacheKey) || 'null');
+      if (cached && typeof cached === 'object') return { grades: cached.grades || {}, pinnedWidth: cached.pinnedWidth || null };
+    } catch (e) { /* noop */ }
+    return { grades: {}, pinnedWidth: null };
+  };
+  const writeLocalLayoutGrade = (grade, gradeLayout) => {
+    if (typeof CloudSync !== 'undefined' && typeof CloudSync.saveTrackingGradeLayout === 'function') {
+      return CloudSync.saveTrackingGradeLayout(grade, gradeLayout);
+    }
+    const store = readLayoutStore();
+    const next = { grades: { ...(store.grades || {}), [grade]: gradeLayout }, pinnedWidth: store.pinnedWidth || null, updatedAt: Date.now() };
+    if (typeof Config !== 'undefined' && typeof Config._write === 'function') Config._write(layoutCacheKey, next);
+    else { try { localStorage.setItem(layoutCacheKey, JSON.stringify(next)); } catch (e) { /* noop */ } }
+    return true;
+  };
   const PIN_DEFAULTS = { nameWidth: 220, minName: 135, notesWidth: 136, minNotes: 72, maxNotes: 340 };
   const computePinnedWidths = (startName, startNotes, delta) => {
     const minTotal = PIN_DEFAULTS.minName + PIN_DEFAULTS.minNotes;
@@ -519,11 +545,20 @@
     .forEach(el => el.classList.remove('tracking-drop-before', 'tracking-drop-after'));
   window.TrackingView = {
     traffic, notesCell, preserve, resolveGrade, traineeTags, isCodeIgnored, computePinnedWidths, PIN_DEFAULTS,
-    loadPinnedWidth(app) {
-      if (app._trackingPinnedLoaded) return app._trackingPinnedWidth || { nameWidth: PIN_DEFAULTS.nameWidth, notesWidth: PIN_DEFAULTS.notesWidth };
+    loadPinnedWidth(app, force = false) {
+      if (!force && app._trackingPinnedLoaded) return app._trackingPinnedWidth || { nameWidth: PIN_DEFAULTS.nameWidth, notesWidth: PIN_DEFAULTS.notesWidth };
       app._trackingPinnedLoaded = true;
       app._trackingPinnedWidth = { nameWidth: PIN_DEFAULTS.nameWidth, notesWidth: PIN_DEFAULTS.notesWidth };
       try {
+        const store = readLayoutStore();
+        const fromLayout = store && store.pinnedWidth;
+        if (fromLayout && typeof fromLayout === 'object' && Number.isFinite(Number(fromLayout.nameWidth)) && Number.isFinite(Number(fromLayout.notesWidth))) {
+          app._trackingPinnedWidth = {
+            nameWidth: Math.max(PIN_DEFAULTS.minName, Math.min(PIN_DEFAULTS.nameWidth, Math.round(Number(fromLayout.nameWidth)))),
+            notesWidth: Math.max(PIN_DEFAULTS.minNotes, Math.min(PIN_DEFAULTS.maxNotes, Math.round(Number(fromLayout.notesWidth))))
+          };
+          return app._trackingPinnedWidth;
+        }
         const raw = localStorage.getItem(pinnedWidthKey);
         if (!raw) return app._trackingPinnedWidth;
         const parsed = JSON.parse(raw);
@@ -540,7 +575,7 @@
       }
       return app._trackingPinnedWidth;
     },
-    savePinnedWidth(app, widths) {
+    savePinnedWidth(app, widths, opts = {}) {
       const clean = {
         nameWidth: Math.max(PIN_DEFAULTS.minName, Math.min(PIN_DEFAULTS.nameWidth, Math.round(widths.nameWidth))),
         notesWidth: Math.max(PIN_DEFAULTS.minNotes, Math.min(PIN_DEFAULTS.maxNotes, Math.round(widths.notesWidth)))
@@ -550,6 +585,13 @@
       if (!saved.ok) { app.toast(saved.error, 'error'); return false; }
       app._trackingPinnedLoaded = true;
       app._trackingPinnedWidth = clean;
+      if (typeof CloudSync !== 'undefined' && typeof CloudSync.saveTrackingPinnedWidth === 'function') {
+        CloudSync.saveTrackingPinnedWidth(clean, opts);
+      } else {
+        const store = readLayoutStore();
+        const next = { grades: { ...(store.grades || {}) }, pinnedWidth: clean, updatedAt: Date.now() };
+        Config._write(layoutCacheKey, next);
+      }
       return true;
     },
     applyPinnedWidth(app) {
@@ -560,6 +602,60 @@
       else scroll.style.removeProperty('--tracking-name-width');
       if (w.notesWidth !== PIN_DEFAULTS.notesWidth) scroll.style.setProperty('--tracking-notes-width', `${w.notesWidth}px`);
       else scroll.style.removeProperty('--tracking-notes-width');
+    },
+    loadGradeLayout(app, grade, force = false) {
+      const st = app.state.tracking;
+      if (!st || st.origin === 'weakness') return;
+      const switchedGrade = !!(app._trackingLoadedGrade && app._trackingLoadedGrade !== grade);
+      if (!force && app._trackingLoadedGrade === grade) return;
+      const store = readLayoutStore();
+      const savedGrade = store && store.grades && store.grades[grade];
+      if (savedGrade && typeof savedGrade === 'object') {
+        const colOrder = [...new Set((Array.isArray(savedGrade.columnOrder) ? savedGrade.columnOrder : [])
+          .filter(k => typeof k === 'string' && (k === 'avg' || k.startsWith('subj:'))))];
+        const hidden = [...new Set((Array.isArray(savedGrade.hiddenCols) ? savedGrade.hiddenCols : [])
+          .filter(k => typeof k === 'string' && k.startsWith('subj:')))];
+        st.columnOrder = colOrder.slice();
+        st.hiddenCols = hidden.slice();
+        if (viewModeOf(st) !== 'subjectPrep') {
+          st.sort = typeof savedGrade.sort === 'string' && savedGrade.sort ? savedGrade.sort : 'class';
+          st.sortDir = savedGrade.sortDir === 'desc' ? 'desc' : 'asc';
+        }
+        st.showSparseCurrent = !!savedGrade.showSparseCurrent;
+        app._trackingSavedColumns = colOrder.slice();
+        app._trackingColumnsLoaded = true;
+      } else if (force || switchedGrade) {
+        st.columnOrder = [];
+        st.hiddenCols = [];
+        if (viewModeOf(st) !== 'subjectPrep') {
+          st.sort = 'class';
+          st.sortDir = 'asc';
+        }
+        st.showSparseCurrent = false;
+        app._trackingSavedColumns = [];
+        app._trackingColumnsLoaded = true;
+      } else {
+        this.loadColumnOrder(app);
+        if (!Array.isArray(st.hiddenCols)) st.hiddenCols = [];
+      }
+      app._trackingLoadedGrade = grade;
+    },
+    saveGradeLayout(app, grade, opts = {}) {
+      const st = app.state.tracking;
+      if (!st || st.origin === 'weakness' || !Util.GRADE_KEYS.includes(grade)) return false;
+      const layout = {
+        columnOrder: [...new Set((st.columnOrder || []).filter(k => typeof k === 'string' && (k === 'avg' || k.startsWith('subj:'))))],
+        hiddenCols: [...new Set((st.hiddenCols || []).filter(k => typeof k === 'string' && k.startsWith('subj:')))],
+        sort: viewModeOf(st) === 'subjectPrep' ? (readLayoutStore().grades?.[grade]?.sort || 'class') : (st.sort || 'class'),
+        sortDir: viewModeOf(st) === 'subjectPrep' ? (readLayoutStore().grades?.[grade]?.sortDir || 'asc') : (st.sortDir === 'desc' ? 'desc' : 'asc'),
+        showSparseCurrent: !!st.showSparseCurrent
+      };
+      if (typeof CloudSync !== 'undefined' && typeof CloudSync.saveTrackingGradeLayout === 'function') {
+        CloudSync.saveTrackingGradeLayout(grade, layout, opts);
+      } else {
+        writeLocalLayoutGrade(grade, layout);
+      }
+      return true;
     },
     loadColumnOrder(app) {
       if (app._trackingColumnsLoaded) return;
@@ -577,11 +673,59 @@
         app.toast(`לא ניתן לטעון את סדר העמודות: ${error.message}`, 'warn');
       }
     },
-    saveColumnOrder(app, keys) {
+    saveColumnOrder(app, keys, opts = {}) {
       const saved = Config._write(columnOrderKey, keys);
       if (!saved.ok) { app.toast(saved.error, 'error'); return false; }
       app._trackingSavedColumns = keys.slice();
       app.state.tracking.columnOrder = keys.slice();
+      const grade = resolveGrade(app.state.filters?.grade, roster());
+      this.saveGradeLayout(app, grade, opts);
+      return true;
+    },
+    hideCol(app, key) {
+      const st = app.state.tracking;
+      if (!key || key === 'avg' || !String(key).startsWith('subj:')) return false;
+      const subject = String(key).slice(5);
+      if (subject && subject === st.focusSubject) return false;
+      const next = [...new Set([...(st.hiddenCols || []), key])];
+      st.hiddenCols = next;
+      if (st.sort === key || String(st.sort || '').startsWith(`currEvt:${subject}:`)) {
+        st.sort = 'class'; st.sortDir = 'asc';
+      }
+      if (Array.isArray(st.currentExpanded) && st.currentExpanded.includes(subject)) {
+        st.currentExpanded = st.currentExpanded.filter(x => x !== subject);
+      }
+      const grade = resolveGrade(app.state.filters?.grade, roster());
+      this.saveGradeLayout(app, grade);
+      return true;
+    },
+    unhideCol(app, key) {
+      const st = app.state.tracking;
+      if (!key || !Array.isArray(st.hiddenCols)) return false;
+      st.hiddenCols = st.hiddenCols.filter(k => k !== key);
+      const grade = resolveGrade(app.state.filters?.grade, roster());
+      this.saveGradeLayout(app, grade);
+      return true;
+    },
+    unhideAll(app) {
+      const st = app.state.tracking;
+      st.hiddenCols = [];
+      const grade = resolveGrade(app.state.filters?.grade, roster());
+      this.saveGradeLayout(app, grade);
+      return true;
+    },
+    resetGradeLayout(app) {
+      const saved = Config._write(columnOrderKey, []);
+      if (!saved.ok) { app.toast(saved.error, 'error'); return false; }
+      const st = app.state.tracking;
+      app._trackingSavedColumns = [];
+      st.columnOrder = [];
+      st.hiddenCols = [];
+      st.sort = 'class';
+      st.sortDir = 'asc';
+      st.showSparseCurrent = false;
+      const grade = resolveGrade(app.state.filters?.grade, roster());
+      this.saveGradeLayout(app, grade, { immediate: true });
       return true;
     },
     profileMarkup(t) {
@@ -1161,13 +1305,13 @@
     bagrutRawFinal,
     bagrutScoreDisplay,
     model(app) {
-      this.loadColumnOrder(app);
       const st = app.state.tracking, filters = app.state.filters, all = roster();
       const grade = resolveGrade(filters.grade, all);
       if (filters.grade !== grade) {
         filters.grade = grade;
         if (filters.cls !== 'all' && !all.some(t => t.gradeKey === grade && t.classKey === filters.cls)) filters.cls = 'all';
       }
+      this.loadGradeLayout(app, grade);
       const viewMode = viewModeOf(st);
       const mode = modeOf(st);
       const gradeRoster = all.filter(t => t.gradeKey === grade);
@@ -1184,7 +1328,7 @@
           viewMode, grade, mode, gradeFreeTags, prep,
           students: prep.visibleStudents, allFilteredStudents: prep.visibleStudents,
           counts: { all: 0, red: 0, orange: 0, green: 0, none: 0 },
-          tagSummary: [], activeTag: '', byId: new Map(), subjects: [], columns: [], bagrut: null, unmatched, all
+          tagSummary: [], activeTag: '', byId: new Map(), subjects: [], hiddenSubjects: [], sparseSubjects: [], columns: [], bagrut: null, unmatched, all
         };
       }
       const scoped = gradeRoster.filter(t =>
@@ -1200,13 +1344,15 @@
       const byId = new Map(grades.map(row => [row.t.tz, row]));
       const subjects = [...new Set(grades.flatMap(row => [...row.subjects]
         .filter(([, s]) => s.avg != null || s.events.length || s.missed.size).map(([name]) => name)))].sort(subjectOrder);
+      const hiddenKeySet = new Set((st.hiddenCols || []).filter(k => typeof k === 'string' && k.startsWith('subj:') && k !== `subj:${st.focusSubject}`));
+      const hiddenSubjects = subjects.filter(name => hiddenKeySet.has(`subj:${name}`));
       const sparseSubjects = [];
       const sparseSet = new Set();
       if (gradeRoster.length >= 10 && subjects.length) {
         const gradeRows = tagScoped.length === gradeRoster.length ? grades : SadinView.trackingRows(gradeRoster);
         const totalGrade = gradeRoster.length;
         subjects.forEach(name => {
-          if (name === st.focusSubject) return;
+          if (name === st.focusSubject || hiddenKeySet.has(`subj:${name}`)) return;
           let count = 0;
           gradeRows.forEach(row => {
             const s = row.subjects.get(name);
@@ -1218,23 +1364,40 @@
           }
         });
       }
-      const visibleSubjects = st.showSparseCurrent ? subjects : subjects.filter(name => !sparseSet.has(name));
+      const visibleSubjects = subjects.filter(name => !hiddenKeySet.has(`subj:${name}`) && (st.showSparseCurrent || !sparseSet.has(name)));
       const currentEventsBySubj = new Map();
       visibleSubjects.forEach(name => {
         const evs = collectSubjectEvents(students, t => byId.get(t.tz)?.subjects?.get(name), false);
         if (evs.length) currentEventsBySubj.set(name, evs);
       });
       const currentExpanded = new Set((st.currentExpanded || []).filter(name => currentEventsBySubj.has(name)));
+      const available = new Map([['avg', { key: 'avg', label: 'ממוצע כללי' }],
+        ...visibleSubjects.map(name => [`subj:${name}`, { key: `subj:${name}`, label: name, subject: name }])]);
+      const keys = [...new Set([...(st.columnOrder || []), ...available.keys()])].filter(key => available.has(key));
+      const columns = keys.map(key => available.get(key));
+
+      let effectiveSort = st.sort || 'class';
+      let effectiveDir = st.sortDir === 'desc' ? 'desc' : 'asc';
+      if (effectiveSort.startsWith('subj:') && !available.has(effectiveSort)) {
+        effectiveSort = 'class'; effectiveDir = 'asc';
+      } else if (effectiveSort.startsWith('currEvt:')) {
+        const rest = effectiveSort.slice(8), sep = rest.indexOf(':');
+        const sName = sep > 0 ? rest.slice(0, sep) : '';
+        if (!sName || !currentEventsBySubj.has(sName)) {
+          effectiveSort = 'class'; effectiveDir = 'asc';
+        }
+      }
+
       const values = new Map(students.map(t => {
         const row = byId.get(t.tz);
-        const notes = st.sort === 'notes' ? Tracking.notes(t.tz) : [];
+        const notes = effectiveSort === 'notes' ? Tracking.notes(t.tz) : [];
         let value = null;
-        if (st.sort === 'status') value = rank[Tracking.get(t.tz).status] ?? null;
-        else if (st.sort === 'notes') value = notes.length ? Date.parse(notes[notes.length - 1].createdAt) : null;
-        else if (st.sort === 'avg') value = row.overall;
-        else if (st.sort.startsWith('subj:')) value = row.subjects.get(st.sort.slice(5))?.avg ?? null;
-        else if (st.sort.startsWith('currEvt:')) {
-          const rest = st.sort.slice(8), sep = rest.indexOf(':');
+        if (effectiveSort === 'status') value = rank[Tracking.get(t.tz).status] ?? null;
+        else if (effectiveSort === 'notes') value = notes.length ? Date.parse(notes[notes.length - 1].createdAt) : null;
+        else if (effectiveSort === 'avg') value = row.overall;
+        else if (effectiveSort.startsWith('subj:')) value = row.subjects.get(effectiveSort.slice(5))?.avg ?? null;
+        else if (effectiveSort.startsWith('currEvt:')) {
+          const rest = effectiveSort.slice(8), sep = rest.indexOf(':');
           if (sep > 0) {
             const sName = rest.slice(0, sep), evId = rest.slice(sep + 1);
             const ev = (currentEventsBySubj.get(sName) || []).find(x => x.id === evId);
@@ -1244,19 +1407,15 @@
         }
         return [t.tz, value];
       }));
-      const sign = st.sortDir === 'desc' ? -1 : 1;
+      const sign = effectiveDir === 'desc' ? -1 : 1;
       students.sort((a, b) => {
-        if (st.sort === 'class') return sign * classOrder(a, b);
+        if (effectiveSort === 'class') return sign * classOrder(a, b);
         const av = values.get(a.tz), bv = values.get(b.tz);
         if (av == null || bv == null) return av == null ? bv == null ? classOrder(a, b) : 1 : -1;
         return sign * (av - bv) || classOrder(a, b);
       });
-      const available = new Map([['avg', { key: 'avg', label: 'ממוצע כללי' }],
-        ...visibleSubjects.map(name => [`subj:${name}`, { key: `subj:${name}`, label: name, subject: name }])]);
-      const keys = [...new Set([...(st.columnOrder || []), ...available.keys()])].filter(key => available.has(key));
-      const columns = keys.map(key => available.get(key));
       const bagrut = mode === 'bagrut' ? this.buildBagrutModel(students, grade, st) : null;
-      return { viewMode, grade, mode, counts, tagSummary, activeTag, gradeFreeTags, prep: null, students: bagrut ? bagrut.visibleStudents : students, allFilteredStudents: students, byId, subjects, visibleSubjects, sparseSubjects, columns, currentEventsBySubj, currentExpanded, bagrut, unmatched, all };
+      return { viewMode, grade, mode, counts, tagSummary, activeTag, gradeFreeTags, prep: null, students: bagrut ? bagrut.visibleStudents : students, allFilteredStudents: students, byId, subjects, visibleSubjects, hiddenSubjects, sparseSubjects, columns, currentEventsBySubj, currentExpanded, bagrut, unmatched, all };
     },
     render(app) {
       const host = document.getElementById('trackingRoot');
@@ -1506,14 +1665,17 @@
         const expandBtn = evs.length
           ? `<button type="button" class="tracking-bagrut-expand-btn tracking-current-expand-btn" data-tracking-current-expand="${E(col.subject)}" aria-expanded="${isExp}" aria-label="${E(`${isExp ? 'קיפול' : 'פתיחת'} אירועי הערכה ב${col.label}`)}" title="${E(`${isExp ? 'קיפול' : 'פתיחת'} אירועי הערכה (${evs.length})`)}">${isExp ? '▾' : '▸'}</button>`
           : '';
+        const hideBtn = col.subject && col.subject !== st.focusSubject
+          ? `<button type="button" class="tracking-col-hide-btn" data-tracking-hide-col="${E(col.key)}" aria-label="${E(`הסתר עמודת ${col.label} בשכבה זו`)}" title="${E(`הסתר עמודת ${col.label} בשכבה זו`)}">×</button>`
+          : '';
         if (isExp) {
           return `<th class="tracking-current-super-th${focusCls}" colspan="${1 + evs.length}" data-tracking-column="${E(col.key)}">
             <div class="tracking-column-head"><button type="button" draggable="true" class="tracking-column-drag" data-tracking-drag="${E(col.key)}" aria-label="${E(`סידור עמודת ${col.label}`)}" title="גרור לסידור עמודות · Alt + חץ ימינה/שמאלה">⠿</button>
-            <span class="tracking-current-super-label">${E(col.label)}</span>${expandBtn}</div></th>`;
+            <span class="tracking-current-super-label">${E(col.label)}</span>${expandBtn}${hideBtn}</div></th>`;
         }
         return `<th data-tracking-column="${E(col.key)}"${focusCls ? ` class="${focusCls.trim()}"` : ''}${hasExpandedCurrent ? ' rowspan="2"' : ''} ${sortState(col.key)}>
           <div class="tracking-column-head"><button type="button" draggable="true" class="tracking-column-drag" data-tracking-drag="${E(col.key)}" aria-label="${E(`סידור עמודת ${col.label}`)}" title="גרור לסידור עמודות · Alt + חץ ימינה/שמאלה">⠿</button>
-          ${sortButton(col.key, col.label)}${expandBtn}</div></th>`;
+          ${sortButton(col.key, col.label)}${expandBtn}${hideBtn}</div></th>`;
       }).join('') : '';
 
       const currentHeadRow2 = hasExpandedCurrent
@@ -1574,6 +1736,19 @@
             : '<span class="tracking-muted">אין מגמות משובצות בשכבה זו</span>'}
         </div>` : ''}` : '';
 
+      const hiddenControls = mode === 'current' && m.hiddenSubjects && m.hiddenSubjects.length > 0 ? (() => {
+        const n = m.hiddenSubjects.length;
+        const label = n === 1 ? 'מוסתר מקצוע אחד ▾' : `מוסתרים ${n} מקצועות ▾`;
+        return `<span class="tracking-view-sep" aria-hidden="true"></span><details class="tracking-pop tracking-hidden-menu" data-tracking-details="hidden-cols" data-tracking-hidden-menu>
+          <summary class="tracking-hidden-trigger">${E(label)}</summary>
+          <div class="tracking-pop-body tracking-hidden-pop-body">
+            <div class="tracking-hidden-head"><span>עמודות מוסתרות ב${E(Util.gl(m.grade))}</span><button type="button" class="tracking-pop-close" data-tracking-pop-close aria-label="סגור" title="סגור">×</button></div>
+            <div class="tracking-hidden-list">${m.hiddenSubjects.map(name =>
+              `<button type="button" class="tracking-hidden-item" data-tracking-unhide-col="subj:${E(name)}">+ ${E(name)}</button>`).join('')}</div>
+            <button type="button" class="tracking-hidden-all" data-tracking-unhide-all>הצג את כל המוסתרים</button>
+          </div></details>`;
+      })() : '';
+
       const sparseControls = mode === 'current' && m.sparseSubjects && m.sparseSubjects.length > 0 ? (() => {
         const n = m.sparseSubjects.length;
         const unit = n === 1 ? 'מקצוע דליל אחד' : `${n} מקצועות דלילים`;
@@ -1595,7 +1770,7 @@
         ${viewModeSwitch}
         <div class="tracking-actions"><button type="button" class="btn btn-ghost" data-act="trackingAlerts">🔔 שליחת התראות</button>
         <button type="button" class="btn btn-ghost" data-tracking-print>הדפסת רשימת מעקב</button>
-        ${mode === 'current' && app._trackingSavedColumns.length ? '<button type="button" class="tracking-reset" data-tracking-reset>איפוס סדר עמודות</button>' : ''}</div></header>
+        ${mode === 'current' && (app._trackingSavedColumns.length || (st.hiddenCols && st.hiddenCols.length)) ? '<button type="button" class="tracking-reset" data-tracking-reset>איפוס סדר עמודות</button>' : ''}</div></header>
         ${Tracking.error ? `<p role="alert">${E(Tracking.error)}</p>` : ''}
         <div class="tracking-controls">
           <label><span class="tracking-filter-label">שכבה</span><select data-tracking-field="grade" aria-label="שכבה" title="שכבה">${Util.GRADE_KEYS.map(g => option(g, Util.gl(g), m.grade)).join('')}</select></label>
@@ -1606,7 +1781,7 @@
           `<button type="button" data-tracking-filter="${key}" aria-pressed="${st.status === key}" class="tracking-filter tracking-${key}">${label} <span>${m.counts[key]}</span></button>`).join('')}${tagChipsHtml}</div>
         <div class="tracking-view-bar" role="region" aria-label="תצוגת ציונים ועדשות">
           <div class="tracking-mode-switch" role="group" aria-label="מצב הצגת ציונים">${modeButtons}</div>
-          ${sparseControls}${bagrutControls}
+          ${hiddenControls}${sparseControls}${bagrutControls}
         </div>
         <div class="tracking-scroll${sheet ? ' tracking-sheet-open' : ''}${bagrutOpen ? ' tracking-bagrut-open' : ''}${bagrutEmpty ? ' tracking-bagrut-empty-mode' : ''}${app._trackingClosing ? ' tracking-sheet-closing' : opening ? ' tracking-sheet-opening' : ''}" tabindex="0" role="region" aria-label="טבלת מעקב ורמזור"><table id="trackingSheetTable" class="tracking-table" style="--tracking-grade-count:${gradeColCount}">
           <colgroup><col class="tracking-col-light"><col class="tracking-col-name"><col class="tracking-col-notes">${currentOpen ? currentColsHtml : bagrutColsHtml}</colgroup><thead><tr>
@@ -1894,6 +2069,15 @@
     },
     bind(app, target = document) {
       window.addEventListener('sd:tracking', () => this.refresh(app));
+      window.addEventListener('sd:tracking-layout', () => {
+        const scroll = document.querySelector('#trackingRoot .tracking-scroll');
+        if (scroll && scroll.classList.contains('is-resizing')) return;
+        const grade = resolveGrade(app.state.filters?.grade, roster());
+        this.loadGradeLayout(app, grade, true);
+        this.loadPinnedWidth(app, true);
+        if (app.state.tab === 'tracking') this.render(app);
+        else app.dirty.add('tracking');
+      });
       target.addEventListener('keydown', e => {
         if (e.altKey && ['ArrowLeft', 'ArrowRight'].includes(e.key) && e.target.dataset.trackingDrag) {
           e.preventDefault();
@@ -1944,7 +2128,7 @@
         });
         if (e.target.closest('.tracking-sheet-toggle')) { e.stopPropagation(); this.setSheet(app, !app.state.tracking.sheet); return; }
         if (e.target.closest('[data-tracking-drag]') || e.target.closest('[data-tracking-pin-resize]')) { e.stopPropagation(); return; }
-        const el = e.target.closest('[data-tracking-view-mode], [data-tracking-prep-subject], [data-tracking-prep-group], [data-tracking-prep-filter], [data-tracking-prep-copy], [data-tracking-prep-current-expand], [data-tracking-current-expand], [data-tracking-toggle-sparse], [data-tracking-status], [data-tracking-delete], [data-tracking-filter], [data-tracking-tag-filter], [data-tracking-tag-add], [data-tracking-tag-remove], [data-tracking-tag-submit], [data-tracking-ignore-code], [data-tracking-print], [data-tracking-sort], [data-tracking-reset], [data-tracking-mode], [data-tracking-bagrut-lens], [data-tracking-bagrut-level], [data-tracking-bagrut-expand]');
+        const el = e.target.closest('[data-tracking-view-mode], [data-tracking-prep-subject], [data-tracking-prep-group], [data-tracking-prep-filter], [data-tracking-prep-copy], [data-tracking-prep-current-expand], [data-tracking-current-expand], [data-tracking-toggle-sparse], [data-tracking-hide-col], [data-tracking-unhide-col], [data-tracking-unhide-all], [data-tracking-status], [data-tracking-delete], [data-tracking-filter], [data-tracking-tag-filter], [data-tracking-tag-add], [data-tracking-tag-remove], [data-tracking-tag-submit], [data-tracking-ignore-code], [data-tracking-print], [data-tracking-sort], [data-tracking-reset], [data-tracking-mode], [data-tracking-bagrut-lens], [data-tracking-bagrut-level], [data-tracking-bagrut-expand]');
         if (!el) return;
         try {
           if (el.dataset.trackingViewMode) {
@@ -2007,7 +2191,18 @@
           }
           else if (el.hasAttribute('data-tracking-toggle-sparse')) {
             app.state.tracking.showSparseCurrent = !app.state.tracking.showSparseCurrent;
+            const grade = resolveGrade(app.state.filters?.grade, roster());
+            this.saveGradeLayout(app, grade);
             this.render(app);
+          }
+          else if (el.dataset.trackingHideCol) {
+            if (this.hideCol(app, el.dataset.trackingHideCol)) this.render(app);
+          }
+          else if (el.dataset.trackingUnhideCol) {
+            if (this.unhideCol(app, el.dataset.trackingUnhideCol)) this.render(app);
+          }
+          else if (el.hasAttribute('data-tracking-unhide-all')) {
+            if (this.unhideAll(app)) this.render(app);
           }
           else if (el.hasAttribute('data-tracking-prep-copy')) {
             this.copyPrepList(app);
@@ -2040,10 +2235,14 @@
             this.render(app);
           }
           else if (el.hasAttribute('data-tracking-print')) this.print(app);
-          else if (el.hasAttribute('data-tracking-reset')) { if (this.saveColumnOrder(app, [])) this.render(app); }
+          else if (el.hasAttribute('data-tracking-reset')) { if (this.resetGradeLayout(app)) this.render(app); }
           else if (el.dataset.trackingSort) {
             const st = app.state.tracking;
             st.sortDir = st.sort === el.dataset.trackingSort && st.sortDir !== 'desc' ? 'desc' : 'asc'; st.sort = el.dataset.trackingSort;
+            if (viewModeOf(st) !== 'subjectPrep') {
+              const grade = resolveGrade(app.state.filters?.grade, roster());
+              this.saveGradeLayout(app, grade);
+            }
             this.render(app);
             [...document.querySelectorAll('button[data-tracking-sort]')].find(button => button.dataset.trackingSort === st.sort)?.focus({ preventScroll: true });
           }
@@ -2109,8 +2308,8 @@
             app.state.tracking.prepFilter = 'all';
             app.state.tracking.prepCurrentExpanded = false;
             app.state.tracking.currentExpanded = [];
-            app.state.tracking.showSparseCurrent = false;
             app.state.tracking.bagrutExpanded = [];
+            this.loadGradeLayout(app, el.value, true);
           }
           app.syncFilters(); app.invalidateAll();
         } else {
@@ -2182,7 +2381,7 @@
         e.preventDefault();
         e.stopPropagation();
         const def = { nameWidth: PIN_DEFAULTS.nameWidth, notesWidth: PIN_DEFAULTS.notesWidth };
-        this.savePinnedWidth(app, def);
+        this.savePinnedWidth(app, def, { immediate: true });
         this.applyPinnedWidth(app);
         this.positionPopovers();
       });

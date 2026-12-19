@@ -890,4 +890,204 @@ try {
   Store.rebuild();
 }
 
+// 25. Per-grade layout separation, manual column hiding/restoring, CloudSync config/trackingLayout { merge: true }, and per-grade reset
+storageMap.delete('sd.tracking.layout.v1');
+storageMap.delete('sd.tracking.columns.v1');
+storageMap.delete('sd.tracking.pinnedWidth.v1');
+
+const multiGradeCohort = [
+  { tz: '200000001', firstName: 'נועה', lastName: 'יב', grade: 'יב', homeroom: 'יב1', className: '', track: 'רגילה' },
+  { tz: '200000002', firstName: 'יובל', lastName: 'יב', grade: 'יב', homeroom: 'יב1', className: '', track: 'רגילה' },
+  { tz: '200000003', firstName: 'עידו', lastName: 'יא', grade: 'יא', homeroom: 'יא1', className: '', track: 'רגילה' },
+  { tz: '200000004', firstName: 'מאיה', lastName: 'יא', grade: 'יא', homeroom: 'יא1', className: '', track: 'רגילה' }
+];
+const origRawMulti = Store.raw;
+const origSadinMulti = context.SadinView;
+const origCloudSync = context.CloudSync;
+const origAddEventListener = context.addEventListener;
+const origDispatchEvent = context.dispatchEvent;
+
+// Load real CloudSync from js/storage.js in an isolated sandbox with mock Firestore db
+const cloudWrites = [];
+let snapshotCb = null;
+const cloudListeners = new Map();
+const storageCtx = {
+  console,
+  setTimeout,
+  clearTimeout,
+  setInterval: () => 0,
+  clearInterval: () => {},
+  navigator: { onLine: true },
+  location: { origin: 'http://localhost', href: 'http://localhost/', protocol: 'http:' },
+  window: {},
+  document: { addEventListener: () => {}, hidden: false },
+  localStorage: context.localStorage,
+  Util: context.Util,
+  Config: context.Config,
+  CustomEvent: context.CustomEvent,
+  addEventListener: (ev, fn) => {
+    if (!cloudListeners.has(ev)) cloudListeners.set(ev, []);
+    cloudListeners.get(ev).push(fn);
+  },
+  dispatchEvent: ev => {
+    (cloudListeners.get(ev.type) || []).forEach(fn => fn(ev));
+  }
+};
+storageCtx.window = storageCtx;
+storageCtx.globalThis = storageCtx;
+vm.createContext(storageCtx);
+vm.runInContext(read('js/storage.js'), storageCtx);
+vm.runInContext('window.CloudSync = CloudSync;', storageCtx);
+const RealCloudSync = storageCtx.CloudSync;
+RealCloudSync._identity = { email: 'coord@school.il' };
+RealCloudSync._authGeneration = 1;
+RealCloudSync._firebase = {
+  db: {
+    collection: colName => ({
+      doc: docName => ({
+        set: (payload, opts) => {
+          cloudWrites.push({ colName, docName, payload: JSON.parse(JSON.stringify(payload)), opts: JSON.parse(JSON.stringify(opts)) });
+          return Promise.resolve();
+        },
+        onSnapshot: (_opts, cb) => {
+          snapshotCb = cb;
+          return () => {};
+        }
+      })
+    })
+  }
+};
+RealCloudSync._watchTrackingLayout(1);
+assert.strictEqual(typeof snapshotCb, 'function', '_watchTrackingLayout must subscribe to config/trackingLayout');
+
+context.CloudSync = RealCloudSync;
+context.addEventListener = storageCtx.addEventListener;
+context.dispatchEvent = storageCtx.dispatchEvent;
+
+Store.raw = { roster: multiGradeCohort, groups: [], grades: [], bagrut: [] };
+Store.rebuild();
+context.SadinView = {
+  trackingRows: list => list.map((t, idx) => ({
+    t, overall: 70 + idx * 5, failing: 0,
+    subjects: new Map([
+      ['היסטוריה', mkCurrSubj('היסטוריה', 65 + idx * 5)],
+      ['אזרחות', mkCurrSubj('אזרחות', 80 - idx * 5)],
+      ['תנ"ך', mkCurrSubj('תנ"ך', 75)]
+    ])
+  })),
+  overallCell: row => ({ html: String(row.overall), title: '' }),
+  subjectCell: subj => (subj ? String(subj.avg) : '—')
+};
+
+try {
+  const layoutApp = {
+    state: {
+      tab: 'tracking',
+      filters: { grade: 'יב', cls: 'all', track: 'all', q: '' },
+      tracking: { viewMode: 'grade', showSparseCurrent: false, hiddenCols: [], currentExpanded: [], status: 'all', tag: '', query: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: 'all', bagrutExpanded: [], columnOrder: [], focusSubject: '' }
+    },
+    dirty: new Set(),
+    toast: () => {}
+  };
+
+  // Load initial יב
+  TrackingView.model(layoutApp);
+
+  // Guard: avg and focusSubject cannot be hidden
+  assert.strictEqual(TrackingView.hideCol(layoutApp, 'avg'), false, 'avg column must never be hideable');
+  layoutApp.state.tracking.focusSubject = 'תנ"ך';
+  assert.strictEqual(TrackingView.hideCol(layoutApp, 'subj:תנ"ך'), false, 'focusSubject column must never be hideable');
+  layoutApp.state.tracking.focusSubject = '';
+
+  // Customize יב: hide היסטוריה, reorder אזרחות first, set sort to subj:אזרחות desc
+  assert.strictEqual(TrackingView.hideCol(layoutApp, 'subj:היסטוריה'), true);
+  TrackingView.saveColumnOrder(layoutApp, ['subj:אזרחות', 'avg', 'subj:תנ"ך'], { immediate: true });
+  layoutApp.state.tracking.sort = 'subj:אזרחות';
+  layoutApp.state.tracking.sortDir = 'desc';
+  TrackingView.saveGradeLayout(layoutApp, 'יב', { immediate: true });
+
+  const m12 = TrackingView.model(layoutApp);
+  assert.deepStrictEqual(Array.from(m12.columns.map(c => c.key)), ['subj:אזרחות', 'avg', 'subj:תנ"ך'], 'יב must hide היסטוריה and apply custom order');
+  assert.deepStrictEqual(Array.from(m12.hiddenSubjects), ['היסטוריה'], 'hiddenSubjects must list היסטוריה');
+
+  TrackingView.render(layoutApp);
+  assert.ok(renderedHost.innerHTML.includes('data-tracking-hidden-menu') && renderedHost.innerHTML.includes('מוסתר מקצוע אחד'), 'Hidden columns restore menu must render');
+  assert.ok(renderedHost.innerHTML.includes('data-tracking-unhide-col="subj:היסטוריה"') && renderedHost.innerHTML.includes('data-tracking-unhide-all'), 'Restore menu must include individual and restore-all buttons');
+
+  // Verify Firestore write used config/trackingLayout with { merge: true }
+  const gradeWrite = cloudWrites.filter(w => w.colName === 'config' && w.docName === 'trackingLayout' && w.payload.grades && w.payload.grades['יב']).pop();
+  assert.ok(gradeWrite, 'saveTrackingGradeLayout must write to config/trackingLayout');
+  assert.deepStrictEqual(gradeWrite.opts, { merge: true }, 'Cloud write must use { merge: true }');
+  assert.deepStrictEqual(gradeWrite.payload.grades['יב'].hiddenCols, ['subj:היסטוריה']);
+  assert.strictEqual(gradeWrite.payload.grades['יב'].sort, 'subj:אזרחות');
+  assert.strictEqual(gradeWrite.payload.grades['יב'].sortDir, 'desc');
+
+  // Verify savePinnedWidth writes { pinnedWidth } with { merge: true }
+  TrackingView.savePinnedWidth(layoutApp, { nameWidth: 185, notesWidth: 80 }, { immediate: true });
+  const pinWrite = cloudWrites.find(w => w.colName === 'config' && w.docName === 'trackingLayout' && w.payload.pinnedWidth);
+  assert.ok(pinWrite && pinWrite.opts.merge === true, 'saveTrackingPinnedWidth must write pinnedWidth with { merge: true }');
+  assert.deepStrictEqual(pinWrite.payload.pinnedWidth, { nameWidth: 185, notesWidth: 80 });
+
+  // Switch to יא -> completely unaffected (clean defaults!)
+  layoutApp.state.filters.grade = 'יא';
+  const m11 = TrackingView.model(layoutApp);
+  assert.deepStrictEqual(Array.from(m11.hiddenSubjects), [], 'יא must not inherit יב hiddenCols');
+  assert.strictEqual(layoutApp.state.tracking.sort, 'class', 'יא must default to class sort');
+  assert.ok(m11.columns.some(c => c.key === 'subj:היסטוריה'), 'היסטוריה must remain visible in יא');
+
+  // Customize יא separately (hide תנ"ך)
+  TrackingView.hideCol(layoutApp, 'subj:תנ"ך');
+  TrackingView.saveGradeLayout(layoutApp, 'יא', { immediate: true });
+
+  // Switch back to יב -> restores יב exact state!
+  layoutApp.state.filters.grade = 'יב';
+  const m12Back = TrackingView.model(layoutApp);
+  assert.deepStrictEqual(Array.from(m12Back.hiddenSubjects), ['היסטוריה'], 'Returning to יב must restore its hiddenCols');
+  assert.strictEqual(layoutApp.state.tracking.sort, 'subj:אזרחות', 'Returning to יב must restore its sort');
+
+  // Resetting יב clears ONLY יב and preserves יא!
+  assert.strictEqual(TrackingView.resetGradeLayout(layoutApp), true);
+  assert.deepStrictEqual(Array.from(layoutApp.state.tracking.hiddenCols), [], 'Resetting יב must clear יב hiddenCols');
+  assert.strictEqual(layoutApp.state.tracking.sort, 'class', 'Resetting יב must reset sort to class');
+  layoutApp.state.filters.grade = 'יא';
+  const m11AfterReset = TrackingView.model(layoutApp);
+  assert.deepStrictEqual(Array.from(m11AfterReset.hiddenSubjects), ['תנ"ך'], 'Resetting יב must NOT affect יא layout');
+
+  // Unhide single & unhideAll work
+  TrackingView.unhideCol(layoutApp, 'subj:תנ"ך');
+  assert.deepStrictEqual(Array.from(layoutApp.state.tracking.hiddenCols), []);
+  TrackingView.hideCol(layoutApp, 'subj:תנ"ך');
+  TrackingView.hideCol(layoutApp, 'subj:אזרחות');
+  TrackingView.unhideAll(layoutApp);
+  assert.deepStrictEqual(Array.from(layoutApp.state.tracking.hiddenCols), []);
+
+  // Cloud snapshot update triggers sd:tracking-layout and automatically reloads active grade & pinnedWidth
+  const fakeTarget = { addEventListener: () => {} };
+  TrackingView.bind(layoutApp, fakeTarget);
+  snapshotCb({
+    exists: true,
+    metadata: { fromCache: false, hasPendingWrites: false },
+    data: () => ({
+      grades: {
+        'יא': { columnOrder: ['subj:תנ"ך', 'avg'], hiddenCols: ['subj:היסטוריה'], sort: 'subj:תנ"ך', sortDir: 'desc', showSparseCurrent: true }
+      },
+      pinnedWidth: { nameWidth: 160, notesWidth: 90 },
+      updatedAt: Date.now(),
+      updatedBy: 'peer@school.il'
+    })
+  });
+  assert.deepStrictEqual(Array.from(layoutApp.state.tracking.hiddenCols), ['subj:היסטוריה'], 'Cloud snapshot must update active grade hiddenCols');
+  assert.deepStrictEqual(Array.from(layoutApp.state.tracking.columnOrder), ['subj:תנ"ך', 'avg'], 'Cloud snapshot must update active grade columnOrder');
+  assert.strictEqual(layoutApp.state.tracking.sort, 'subj:תנ"ך', 'Cloud snapshot must update active grade sort');
+  assert.deepStrictEqual({ ...TrackingView.loadPinnedWidth(layoutApp) }, { nameWidth: 160, notesWidth: 90 }, 'Cloud snapshot must update pinnedWidth');
+} finally {
+  RealCloudSync._clearTrackingLayoutTimers();
+  context.CloudSync = origCloudSync;
+  context.SadinView = origSadinMulti;
+  context.addEventListener = origAddEventListener;
+  context.dispatchEvent = origDispatchEvent;
+  Store.raw = origRawMulti;
+  Store.rebuild();
+}
+
 console.log('tracking-bagrut.test.cjs: all assertions passed');

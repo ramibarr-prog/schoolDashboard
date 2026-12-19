@@ -338,7 +338,7 @@ const Config = {
   /* ---------- אחסון בטוח ---------- */
   _read(key) {
     try {
-      if (key === this.MAPPING_KEY || key === 'sd.tracking.columns.v1') {
+      if (key === this.MAPPING_KEY || key === 'sd.tracking.columns.v1' || key === 'sd.tracking.pinnedWidth.v1' || key === 'sd.tracking.layout.v1') {
         const raw = localStorage.getItem(key);
         return raw ? JSON.parse(raw) : null;
       }
@@ -348,7 +348,7 @@ const Config = {
   _write(key, value) {
     if (this._sessionClosing) return { ok: false, error: 'ההפעלה המקומית נסגרת; לא ניתן לשמור נתונים.' };
     try {
-      if (key === this.MAPPING_KEY || key === 'sd.tracking.columns.v1' || key === 'sd.tracking.pinnedWidth.v1') localStorage.setItem(key, JSON.stringify(value));
+      if (key === this.MAPPING_KEY || key === 'sd.tracking.columns.v1' || key === 'sd.tracking.pinnedWidth.v1' || key === 'sd.tracking.layout.v1') localStorage.setItem(key, JSON.stringify(value));
       else this._memory[key] = value;
       return { ok: true };
     }

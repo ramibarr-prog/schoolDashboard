@@ -864,6 +864,9 @@ const CloudSync = {
   _accommodationsSheetUnsubscribe: null,
   _extensionHealth: null,
   _extensionHealthUnsubscribe: null,
+  _trackingLayout: null,
+  _trackingLayoutUnsubscribe: null,
+  _trackingLayoutTimers: {},
   _extensionTelemetryUrl: '',
   _secretaryEmail: null,
   _transferDigest: null,
@@ -1785,7 +1788,10 @@ const CloudSync = {
     const generation = ++this._authGeneration;
     if (this._accommodationsSheetUnsubscribe) { this._accommodationsSheetUnsubscribe(); this._accommodationsSheetUnsubscribe = null; }
     if (this._extensionHealthUnsubscribe) { this._extensionHealthUnsubscribe(); this._extensionHealthUnsubscribe = null; }
+    if (this._trackingLayoutUnsubscribe) { this._trackingLayoutUnsubscribe(); this._trackingLayoutUnsubscribe = null; }
+    this._clearTrackingLayoutTimers();
     this._extensionHealth = null;
+    this._trackingLayout = null;
     this._extensionTelemetryUrl = '';
     this._accommodationsSheet = null;
     this._secretaryEmail = null;
@@ -1828,6 +1834,7 @@ const CloudSync = {
       this._watchGroupTransfers(generation);
       this._watchAccommodationsSheet(generation);
       this._watchExtensionHealth(generation);
+      this._watchTrackingLayout(generation);
       this._authError = '';
       this._failure = null;
       this._setAdmin(doc.data().role === 'admin');
@@ -1857,7 +1864,10 @@ const CloudSync = {
     this._authGeneration++;
     if (this._accommodationsSheetUnsubscribe) { this._accommodationsSheetUnsubscribe(); this._accommodationsSheetUnsubscribe = null; }
     if (this._extensionHealthUnsubscribe) { this._extensionHealthUnsubscribe(); this._extensionHealthUnsubscribe = null; }
+    if (this._trackingLayoutUnsubscribe) { this._trackingLayoutUnsubscribe(); this._trackingLayoutUnsubscribe = null; }
+    this._clearTrackingLayoutTimers();
     this._extensionHealth = null;
+    this._trackingLayout = null;
     this._extensionTelemetryUrl = '';
     this._secretaryEmail = null;
     this._transferDigest = null;
@@ -2089,6 +2099,163 @@ const CloudSync = {
       if (generation !== this._authGeneration) return;
       console.warn('Extension health subscription', error);
     });
+  },
+  _clearTrackingLayoutTimers() {
+    Object.values(this._trackingLayoutTimers || {}).forEach(id => clearTimeout(id));
+    this._trackingLayoutTimers = {};
+  },
+  _normalizeTrackingGradeLayout(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const columnOrder = [...new Set((Array.isArray(src.columnOrder) ? src.columnOrder : [])
+      .filter(k => typeof k === 'string' && (k === 'avg' || k.startsWith('subj:'))))];
+    const hiddenCols = [...new Set((Array.isArray(src.hiddenCols) ? src.hiddenCols : [])
+      .filter(k => typeof k === 'string' && k.startsWith('subj:')))];
+    const sortRaw = typeof src.sort === 'string' ? src.sort.trim() : '';
+    const validSort = ['class', 'status', 'notes', 'avg'].includes(sortRaw) ||
+      sortRaw.startsWith('subj:') || sortRaw.startsWith('bagrut:') || sortRaw.startsWith('bagrutSub:') || sortRaw.startsWith('currEvt:');
+    return {
+      columnOrder,
+      hiddenCols,
+      sort: validSort ? sortRaw : 'class',
+      sortDir: src.sortDir === 'desc' ? 'desc' : 'asc',
+      showSparseCurrent: !!src.showSparseCurrent
+    };
+  },
+  _normalizeTrackingPinnedWidth(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const nw = Number(raw.nameWidth), ntw = Number(raw.notesWidth);
+    if (!Number.isFinite(nw) || !Number.isFinite(ntw)) return null;
+    return {
+      nameWidth: Math.max(135, Math.min(220, Math.round(nw))),
+      notesWidth: Math.max(72, Math.min(340, Math.round(ntw)))
+    };
+  },
+  _normalizeTrackingLayout(raw) {
+    const out = { grades: {}, pinnedWidth: null, updatedAt: 0, updatedBy: '' };
+    if (!raw || typeof raw !== 'object') return out;
+    const validGrades = (typeof Util !== 'undefined' && Array.isArray(Util.GRADE_KEYS)) ? Util.GRADE_KEYS : ['י', 'יא', 'יב'];
+    if (raw.grades && typeof raw.grades === 'object') {
+      validGrades.forEach(g => {
+        if (raw.grades[g] && typeof raw.grades[g] === 'object') {
+          out.grades[g] = this._normalizeTrackingGradeLayout(raw.grades[g]);
+        }
+      });
+    }
+    out.pinnedWidth = this._normalizeTrackingPinnedWidth(raw.pinnedWidth);
+    out.updatedAt = Number(raw.updatedAt) || 0;
+    out.updatedBy = typeof raw.updatedBy === 'string' ? raw.updatedBy : '';
+    return out;
+  },
+  _readTrackingLayoutCache() {
+    try {
+      if (typeof Config !== 'undefined' && typeof Config._read === 'function') {
+        return Config._read('sd.tracking.layout.v1');
+      }
+      const raw = localStorage.getItem('sd.tracking.layout.v1');
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  },
+  _writeTrackingLayoutCache(layout) {
+    try {
+      if (typeof Config !== 'undefined' && typeof Config._write === 'function') {
+        Config._write('sd.tracking.layout.v1', layout);
+      } else {
+        localStorage.setItem('sd.tracking.layout.v1', JSON.stringify(layout));
+      }
+    } catch (e) { /* noop */ }
+  },
+  trackingLayout() {
+    if (this._trackingLayout) return this._trackingLayout;
+    const normalized = this._normalizeTrackingLayout(this._readTrackingLayoutCache());
+    this._trackingLayout = normalized;
+    return normalized;
+  },
+  _watchTrackingLayout(generation) {
+    if (this._trackingLayoutUnsubscribe) { this._trackingLayoutUnsubscribe(); this._trackingLayoutUnsubscribe = null; }
+    const db = this._firebase?.db;
+    if (!db) return;
+    this._trackingLayoutUnsubscribe = db.collection('config').doc('trackingLayout').onSnapshot(
+      { includeMetadataChanges: true }, snapshot => {
+        if (generation !== this._authGeneration || this._wiping) return;
+        if (snapshot.metadata && (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites)) return;
+        const normalized = this._normalizeTrackingLayout(snapshot.exists ? (snapshot.data() || null) : null);
+        this._trackingLayout = normalized;
+        this._writeTrackingLayoutCache(normalized);
+        window.dispatchEvent(new CustomEvent('sd:tracking-layout', { detail: normalized }));
+      }, error => {
+        if (generation !== this._authGeneration) return;
+        console.warn('Tracking layout subscription', error);
+      });
+  },
+  saveTrackingGradeLayout(grade, layout, opts = {}) {
+    const validGrades = (typeof Util !== 'undefined' && Array.isArray(Util.GRADE_KEYS)) ? Util.GRADE_KEYS : ['י', 'יא', 'יב'];
+    if (!validGrades.includes(grade)) return false;
+    const normalizedGrade = this._normalizeTrackingGradeLayout(layout);
+    const current = this._normalizeTrackingLayout(this.trackingLayout());
+    const email = this.identity()?.email || '';
+    const now = Date.now();
+    current.grades[grade] = normalizedGrade;
+    current.updatedAt = now;
+    current.updatedBy = email;
+    this._trackingLayout = current;
+    this._writeTrackingLayoutCache(current);
+
+    const timerKey = `grade:${grade}`;
+    if (this._trackingLayoutTimers[timerKey]) {
+      clearTimeout(this._trackingLayoutTimers[timerKey]);
+      delete this._trackingLayoutTimers[timerKey];
+    }
+    const commit = () => {
+      delete this._trackingLayoutTimers[timerKey];
+      const db = this._firebase?.db;
+      const id = this.identity();
+      if (!db || !id || !id.email || this._wiping) return;
+      const payload = {
+        grades: { [grade]: normalizedGrade },
+        updatedAt: Date.now(),
+        updatedBy: id.email
+      };
+      db.collection('config').doc('trackingLayout').set(payload, { merge: true }).catch(error => {
+        console.warn('Tracking grade layout cloud save failed', error);
+      });
+    };
+    if (opts && opts.immediate) commit();
+    else this._trackingLayoutTimers[timerKey] = setTimeout(commit, 350);
+    return true;
+  },
+  saveTrackingPinnedWidth(pinnedWidth, opts = {}) {
+    const normalized = this._normalizeTrackingPinnedWidth(pinnedWidth) || { nameWidth: 220, notesWidth: 136 };
+    const current = this._normalizeTrackingLayout(this.trackingLayout());
+    const email = this.identity()?.email || '';
+    const now = Date.now();
+    current.pinnedWidth = normalized;
+    current.updatedAt = now;
+    current.updatedBy = email;
+    this._trackingLayout = current;
+    this._writeTrackingLayoutCache(current);
+
+    const timerKey = 'pinnedWidth';
+    if (this._trackingLayoutTimers[timerKey]) {
+      clearTimeout(this._trackingLayoutTimers[timerKey]);
+      delete this._trackingLayoutTimers[timerKey];
+    }
+    const commit = () => {
+      delete this._trackingLayoutTimers[timerKey];
+      const db = this._firebase?.db;
+      const id = this.identity();
+      if (!db || !id || !id.email || this._wiping) return;
+      const payload = {
+        pinnedWidth: normalized,
+        updatedAt: Date.now(),
+        updatedBy: id.email
+      };
+      db.collection('config').doc('trackingLayout').set(payload, { merge: true }).catch(error => {
+        console.warn('Tracking pinned width cloud save failed', error);
+      });
+    };
+    if (opts && opts.immediate) commit();
+    else this._trackingLayoutTimers[timerKey] = setTimeout(commit, 350);
+    return true;
   },
   async getAccommodationsSheetSettings() {
     const identity = this.identity(), revision = this._settingsRevision;
