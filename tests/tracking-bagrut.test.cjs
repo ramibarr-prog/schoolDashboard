@@ -563,9 +563,9 @@ try {
 }
 
 const styleCss = read('css/style.css');
-assert.ok(styleCss.includes('.tracking-grade-low') && styleCss.includes('#fca5a5'), 'css/style.css must define strengthened red #fca5a5');
-assert.ok(styleCss.includes('.tracking-grade-mid') && styleCss.includes('#fcd34d'), 'css/style.css must define strengthened amber #fcd34d');
-assert.ok(styleCss.includes('.tracking-grade-high') && styleCss.includes('#bbf7d0'), 'css/style.css must define strengthened green #bbf7d0');
+assert.ok(styleCss.includes('.tracking-grade-low') && styleCss.includes('#f87171'), 'css/style.css must define true red #f87171');
+assert.ok(styleCss.includes('.tracking-grade-mid') && styleCss.includes('#fb923c'), 'css/style.css must define true orange #fb923c');
+assert.ok(styleCss.includes('.tracking-grade-high') && styleCss.includes('#6bd968'), 'css/style.css must define true green #6bd968');
 assert.ok(styleCss.includes('.tracking-grade-low .miss-grade'), 'css/style.css must define .tracking-grade-low .miss-grade');
 assert.ok(styleCss.includes('.tracking-grade-mid .miss-grade'), 'css/style.css must define .tracking-grade-mid .miss-grade');
 assert.ok(styleCss.includes('.tracking-grade-high .miss-grade'), 'css/style.css must define .tracking-grade-high .miss-grade');
