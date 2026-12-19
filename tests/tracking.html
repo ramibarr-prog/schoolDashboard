@@ -556,7 +556,7 @@ Object.defineProperty(window, 'indexedDB', { value: undefined });
     Tracking.removeTag('000000456', 'ללא ציונים');
     TrackingView.render(app);
     app.captureNavOrigin(normalizedTz, document.querySelector('.tracking-name'));
-    assert(app.state.navOrigin.tab === 'tracking' && app.state.navOrigin.label === 'מעקב ורמזור' &&
+    assert(app.state.navOrigin.tab === 'tracking' && app.state.navOrigin.label === 'סדין שכבתי' &&
       app.navScrollTarget('tracking') === document.querySelector('.tracking-scroll'), '360 back navigation lost tracking origin');
     app.state.navOrigin = null; app._histPushed = false;
     passed.push('Paired traffic-cell backgrounds only, filled active lights, header-only sorting with nulls last, isolated sheet toggle, RTL drag indicators, persisted column order/reset and storage failure handling');

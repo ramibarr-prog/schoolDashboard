@@ -676,7 +676,7 @@
 
   /** מכל הלשוניות: האלמנט הפנימי שגולל (עטיפת הטבלה עם הכותרת הצמודה) */
   navScrollTarget(tab) {
-    if (tab === 'tracking') return document.querySelector('#trackingRoot .tracking-scroll');
+    if (tab === 'tracking' || tab === 'bagrutPrep') return document.querySelector('#trackingRoot .tracking-scroll');
     if (tab === 'bagrut') return $('bagrut-table');
     if (tab === 'sadin') return document.querySelector('#sadin-table .sticky-scroll') || $('sadin-table');
     if (tab === 'groups') return document.querySelector(this.state.groupsViewMode === 'explorer' ? '#groups-detail .sticky-scroll' : '#groups-table .sticky-scroll');

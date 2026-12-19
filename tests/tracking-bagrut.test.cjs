@@ -735,7 +735,8 @@ try {
   assert.deepStrictEqual(Array.from(prepModelAll.prep.unassigned.notPassed.map(x => x.t.tz)).sort(), ['000000006', '000000007'], 'Unassigned students 6 and 7 must appear in notPassed check list');
 
   TrackingView.render(prepApp);
-  assert.ok(renderedHost.innerHTML.includes('data-tracking-view-mode="grade"') && renderedHost.innerHTML.includes('data-tracking-view-mode="subjectPrep"'), 'Dual-mode toggle must be rendered');
+  assert.ok(!renderedHost.innerHTML.includes('data-tracking-view-mode'), 'Dual-mode toggle must be removed from topbar now that screens have separate sidebar tabs');
+  assert.ok(renderedHost.innerHTML.includes('<h2>מיפוי מקצוע לבגרות</h2>'), 'SubjectPrep topbar must display clean screen title מיפוי מקצוע לבגרות');
   assert.ok(renderedHost.innerHTML.includes('קבוצה / מורה'), 'Group/teacher column must be shown when "all" groups selected');
   assert.ok(renderedHost.innerHTML.includes('tracking-prep-unassigned-list'), 'Unassigned students must render as a single flat neutral list');
   assert.ok(!renderedHost.innerHTML.includes('טרם עברו בגרות במקצוע'), 'Red "not passed" unassigned heading must be removed');
@@ -1492,9 +1493,8 @@ try {
     styleCss.includes('border-right:4px solid var(--forest)') &&
     styleCss.includes('.tracking-table-toolbar.tracking-toolbar-grade') &&
     styleCss.includes('.tracking-table-toolbar.tracking-toolbar-prep') &&
-    styleCss.includes('.tracking-viewmode-switch {') &&
-    styleCss.includes('border:1px solid #94a3b8'),
-    'style.css must define sharpened mode switch and distinct visual styles for grade vs prep modes'
+    !styleCss.includes('.tracking-viewmode-switch {'),
+    'style.css must define distinct visual styles for grade vs prep modes without removed dual-mode switch'
   );
 } finally {
   RealCloudSync._clearTrackingLayoutTimers();
@@ -1941,6 +1941,174 @@ try {
   context.SadinView = origSadin33;
   Store.raw = origRaw33;
   Store.rebuild();
+}
+
+// 34. Separate sidebar tabs ("סדין שכבתי" [tracking] & "מיפוי מקצוע לבגרות" [bagrutPrep]), exact bottom sidebar order, shared workspace/fullscreen routing, no dual-mode toggle, and "רמזור שכבתי" micro-copy
+{
+  const indexHtml = read('index.html');
+  const bottomGroupMatch = indexHtml.match(/<div class="side-ext-wrap">[\s\S]*?<div class="mt-2 flex flex-col gap-1 opacity-75">([\s\S]*?)<\/div>/);
+  assert.ok(bottomGroupMatch, 'index.html must have the bottom sidebar group below the voice-exam divider');
+  const visibleBottomBtns = [...bottomGroupMatch[1].matchAll(/<button[^>]*class="side-tab"[^>]*data-tab="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)]
+    .filter(m => !m[0].includes(' hidden'))
+    .map(m => ({ tab: m[1], label: m[2].replace(/<[^>]+>/g, '').trim() }));
+  assert.deepStrictEqual(
+    visibleBottomBtns.map(b => b.tab),
+    ['bagrut', 'bagrutPrep', 'tracking', 'sadin'],
+    'Bottom sidebar tabs must follow exact order: bagrut -> bagrutPrep -> tracking -> sadin (weakness)'
+  );
+  assert.ok(
+    visibleBottomBtns[0].label.includes('זכאות לבגרות') &&
+    visibleBottomBtns[1].label.includes('מיפוי מקצוע לבגרות') &&
+    visibleBottomBtns[2].label.includes('סדין שכבתי') &&
+    visibleBottomBtns[3].label.includes('מוקדי חולשה'),
+    `Bottom sidebar labels mismatch: ${visibleBottomBtns.map(b => b.label).join(' | ')}`
+  );
+
+  // Verify App.showTab routing for both 'tracking' and 'bagrutPrep'
+  const appSrc = read('js/app.js');
+  const routeEls = new Map();
+  const makeFakePanel = id => {
+    const el = { id, hidden: true, attrs: {}, setAttribute: (k, v) => { el.attrs[k] = v; }, classList: { toggle: () => {}, add: () => {}, remove: () => {} }, insertBefore: () => {}, firstChild: null };
+    routeEls.set(id, el);
+    return el;
+  };
+  ['panel-overview', 'panel-bagrut', 'panel-tracking', 'panel-sadin', 'panel-profile'].forEach(makeFakePanel);
+  routeEls.set('sidebar', { id: 'sidebar' });
+  const bodyCls34 = new Set();
+  let reqFs34 = 0, exitFs34 = 0;
+  const fakeDoc34 = {
+    readyState: 'loading',
+    body: {
+      classList: {
+        add: (...cs) => cs.forEach(c => bodyCls34.add(c)),
+        remove: (...cs) => cs.forEach(c => bodyCls34.delete(c)),
+        toggle: (c, f) => { const on = f === undefined ? !bodyCls34.has(c) : !!f; if (on) bodyCls34.add(c); else bodyCls34.delete(c); return on; },
+        contains: c => bodyCls34.has(c)
+      }
+    },
+    documentElement: {
+      requestFullscreen: () => { reqFs34++; fakeDoc34.fullscreenElement = fakeDoc34.documentElement; return Promise.resolve(); }
+    },
+    fullscreenEnabled: true,
+    fullscreenElement: null,
+    exitFullscreen: () => { exitFs34++; fakeDoc34.fullscreenElement = null; return Promise.resolve(); },
+    getElementById: id => routeEls.get(id) || null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener: () => {}
+  };
+  const routeCtx = {
+    ...context,
+    document: fakeDoc34,
+    window: {},
+    localStorage: context.localStorage,
+    Store: context.Store,
+    Config: context.Config,
+    Util: context.Util,
+    Tracking: context.Tracking,
+    TrackingView: context.TrackingView,
+    SadinView: { ...context.SadinView, closeColumnFilter: () => {} },
+    GroupsView: { closeStudentMap: () => {} },
+    ProfileView: { navScrollTarget: () => null },
+    BagrutView: {},
+    OverviewView: { animateOverviewBars: () => {} },
+    RulesView: {},
+    CloudSync: { status: { kind: 'idle' }, identity: () => null, configured: () => false, url: () => '', hasUnpublished: () => false, isAdmin: () => false }
+  };
+  routeCtx.window = routeCtx;
+  vm.createContext(routeCtx);
+  const RouteApp = vm.runInContext(appSrc + '\nApp;', routeCtx);
+  RouteApp.syncFilters = () => {};
+  RouteApp.renderChrome = () => {};
+  RouteApp.renderTab = () => {};
+  RouteApp.renderSearchChrome = () => {};
+  RouteApp.hideSuggestions = () => {};
+  RouteApp.fitTables = () => {};
+  RouteApp.syncGroupLayout = () => {};
+
+  // Override context.document temporarily so TrackingView.syncWorkspaceMode/exitWorkspace use fakeDoc34
+  const origDocBody34 = context.document.body;
+  const origDocEl34 = context.document.documentElement;
+  const origGetById34 = context.document.getElementById;
+  const origExitFs34 = context.document.exitFullscreen;
+  const origFsEnabled34 = context.document.fullscreenEnabled;
+  const origFsEl34 = context.document.fullscreenElement;
+  context.document.body = fakeDoc34.body;
+  context.document.documentElement = fakeDoc34.documentElement;
+  context.document.getElementById = id => (id === 'trackingRoot' ? renderedHost : routeEls.get(id) || null);
+  context.document.exitFullscreen = fakeDoc34.exitFullscreen;
+  context.document.fullscreenEnabled = true;
+  Object.defineProperty(context.document, 'fullscreenElement', {
+    configurable: true,
+    get: () => fakeDoc34.fullscreenElement,
+    set: v => { fakeDoc34.fullscreenElement = v; }
+  });
+  try {
+    // Enter 'tracking' from 'bagrut'
+    RouteApp.state.tab = 'bagrut';
+    RouteApp.showTab('tracking');
+    assert.strictEqual(RouteApp.state.tab, 'tracking');
+    assert.strictEqual(RouteApp.state.tracking.mode, 'current', 'Entering tracking must set mode="current"');
+    assert.strictEqual(RouteApp.state.tracking.viewMode, 'grade', 'Entering tracking must set viewMode="grade"');
+    assert.strictEqual(RouteApp._trackingReturnTab, 'bagrut', 'Must remember previous non-tracking tab bagrut');
+    assert.strictEqual(bodyCls34.has('tracking-workspace'), true, 'tracking tab must activate body.tracking-workspace');
+    assert.strictEqual(reqFs34, 1, 'tracking tab must auto-request fullscreen');
+    assert.strictEqual(routeEls.get('panel-tracking').hidden, false, 'panel-tracking must be visible on tracking tab');
+    assert.strictEqual(routeEls.get('panel-tracking').attrs['aria-labelledby'], 'tab-tracking');
+
+    TrackingView.render(RouteApp);
+    const gradeTopHtml = renderedHost.innerHTML;
+    assert.ok(gradeTopHtml.includes('<h2>סדין שכבתי</h2>'), 'tracking screen topbar must display title "סדין שכבתי"');
+    assert.ok(!gradeTopHtml.includes('data-tracking-view-mode') && !gradeTopHtml.includes('tracking-viewmode-switch'), 'tracking topbar must NOT render dual-mode toggle');
+
+    // Back returns cleanly to remembered 'bagrut', exits workspace and fullscreen
+    TrackingView.exitWorkspace(RouteApp);
+    assert.strictEqual(RouteApp.state.tab, 'bagrut', 'Back button from tracking must return to bagrut');
+    assert.strictEqual(bodyCls34.has('tracking-workspace'), false, 'Leaving tracking must deactivate body.tracking-workspace');
+    assert.strictEqual(exitFs34, 1, 'Leaving tracking must exit fullscreen');
+
+    // Enter 'bagrutPrep' from 'overview'
+    RouteApp.state.tab = 'overview';
+    RouteApp.showTab('bagrutPrep');
+    assert.strictEqual(RouteApp.state.tab, 'bagrutPrep');
+    assert.strictEqual(RouteApp.state.tracking.mode, 'prep', 'Entering bagrutPrep must set mode="prep"');
+    assert.strictEqual(RouteApp.state.tracking.viewMode, 'subjectPrep', 'Entering bagrutPrep must set viewMode="subjectPrep"');
+    assert.strictEqual(RouteApp._trackingReturnTab, 'overview', 'Must remember previous non-tracking tab overview');
+    assert.strictEqual(bodyCls34.has('tracking-workspace'), true, 'bagrutPrep tab must activate body.tracking-workspace');
+    assert.strictEqual(reqFs34, 2, 'bagrutPrep tab must auto-request fullscreen');
+    assert.strictEqual(routeEls.get('panel-tracking').hidden, false, 'panel-tracking must be visible on bagrutPrep tab');
+    assert.strictEqual(routeEls.get('panel-tracking').attrs['aria-labelledby'], 'tab-bagrutPrep');
+
+    // Switching directly from bagrutPrep -> tracking must preserve _trackingReturnTab ('overview')
+    RouteApp.showTab('tracking');
+    assert.strictEqual(RouteApp._trackingReturnTab, 'overview', 'Switching between tracking and bagrutPrep must NOT overwrite _trackingReturnTab');
+    RouteApp.showTab('bagrutPrep');
+    assert.strictEqual(RouteApp._trackingReturnTab, 'overview');
+
+    // Ensure bagrutPrep renders with a populated subject (math has enrolled students in base fixture) and verify "רמזור שכבתי" micro-copy on BOTH sort header and traffic circle button
+    RouteApp.state.tracking.prepSubject = 'core:math';
+    TrackingView.render(RouteApp);
+    const prepTopHtml = renderedHost.innerHTML;
+    assert.ok(prepTopHtml.includes('<h2>מיפוי מקצוע לבגרות</h2>'), 'bagrutPrep topbar must display title "מיפוי מקצוע לבגרות"');
+    assert.ok(!prepTopHtml.includes('data-tracking-view-mode') && !prepTopHtml.includes('tracking-viewmode-switch'), 'bagrutPrep topbar must NOT render dual-mode toggle');
+    assert.ok(prepTopHtml.includes('aria-label="מיון לפי רמזור שכבתי"') && prepTopHtml.includes('title="מיון לפי רמזור שכבתי"'), 'bagrutPrep light column sort must label "מיון לפי רמזור שכבתי"');
+    const prepCircleBtn = prepTopHtml.match(/<button[^>]*data-tracking-status-cycle[^>]*>/);
+    assert.ok(prepCircleBtn && prepCircleBtn[0].includes('aria-label="') && prepCircleBtn[0].includes('רמזור שכבתי') && prepCircleBtn[0].includes('title="'), 'bagrutPrep traffic circle button must explicitly mention "רמזור שכבתי" in aria-label and title');
+
+    // Back from bagrutPrep returns cleanly to 'overview', exits workspace and fullscreen
+    TrackingView.exitWorkspace(RouteApp);
+    assert.strictEqual(RouteApp.state.tab, 'overview', 'Back button from bagrutPrep must return to overview');
+    assert.strictEqual(bodyCls34.has('tracking-workspace'), false, 'Leaving bagrutPrep must deactivate body.tracking-workspace');
+    assert.strictEqual(exitFs34, 2, 'Leaving bagrutPrep must exit fullscreen');
+  } finally {
+    context.document.body = origDocBody34;
+    context.document.documentElement = origDocEl34;
+    context.document.getElementById = origGetById34;
+    context.document.exitFullscreen = origExitFs34;
+    context.document.fullscreenEnabled = origFsEnabled34;
+    delete context.document.fullscreenElement;
+    context.document.fullscreenElement = origFsEl34;
+  }
 }
 
 console.log('tracking-bagrut.test.cjs: all assertions passed');

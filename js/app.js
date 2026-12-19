@@ -14,10 +14,10 @@ const setText = (id, text) => { const el = $(id); if (el) el.textContent = text;
 const setVal = (id, v) => { const el = $(id); if (el) el.value = v; };
 const on = (id, ev, fn) => { const el = $(id); if (el) el.addEventListener(ev, fn); };
 
-const TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'tracking', 'sadin', 'profile', 'settings', 'aiPrivacy', 'accommodations', 'transfers', 'homerooms'];
-const SCREEN_FILTER_KEYS = ['overview', 'bagrut', 'groups', 'groupDesk', 'tracking', 'sheet', 'weakness', 'settings', 'aiPrivacy', 'accommodations'];
+const TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'tracking', 'bagrutPrep', 'sadin', 'profile', 'settings', 'aiPrivacy', 'accommodations', 'transfers', 'homerooms'];
+const SCREEN_FILTER_KEYS = ['overview', 'bagrut', 'groups', 'groupDesk', 'tracking', 'bagrutPrep', 'sheet', 'weakness', 'settings', 'aiPrivacy', 'accommodations'];
 /* לשוניות שתוכנן תלוי בסינון הגלובלי ובהערכות הזכאות */
-const FILTERED_TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'tracking', 'sadin', 'profile', 'accommodations'];
+const FILTERED_TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'tracking', 'bagrutPrep', 'sadin', 'profile', 'accommodations'];
 const BAGRUT_CORE = [['hebrew', 'עברית'], ['history', 'היסטוריה'], ['civics', 'אזרחות'], ['tanach', 'תנ"ך'], ['literature', 'ספרות'], ['english', 'אנגלית'], ['math', 'מתמטיקה']];
 
 /* סוג קובץ בממשק ← מפתח אחסון */
@@ -52,7 +52,7 @@ const App = {
     anomalySubject: 'all',
     accommodations: { query: '', selectedTz: '', active: -1, open: false },
     accomReport: { mode: 'search', subject: '', scope: 'all', hideEmpty: true },
-    tracking: { viewMode: 'grade', prepSubject: '', prepLevel: 'all', prepGroupId: 'all', prepShowCurrent: true, prepCurrentExpanded: false, prepFilter: 'all', prepFilters: [], currentExpanded: [], showSparseCurrent: false, hiddenCols: [], colWidths: {}, status: 'all', statusFilters: [], tag: '', query: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: 'all', bagrutExpanded: [], columnOrder: [], focusSubject: '', origin: null, weaknessState: null },
+    tracking: { viewMode: 'grade', mode: 'current', prepSubject: '', prepLevel: 'all', prepGroupId: 'all', prepShowCurrent: true, prepCurrentExpanded: false, prepFilter: 'all', prepFilters: [], currentExpanded: [], showSparseCurrent: false, hiddenCols: [], colWidths: {}, status: 'all', statusFilters: [], tag: '', query: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: 'all', bagrutExpanded: [], columnOrder: [], focusSubject: '', origin: null, weaknessState: null },
     /* חריגות כפילות במקצועות שגרתיים (חינוך / מגדר / מפגש בוקר) מוסתרות כברירת מחדל */
     showRoutineDuplicates: false,
     /* מיון סדין הציונים השוטפים: class_name = כיתה ואז שם (ברירת מחדל) */
@@ -465,7 +465,7 @@ const App = {
     const fn = {
       overview: this.renderOverviewPanel, bagrut: this.renderBagrutPanel, groups: this.renderGroupsPanel, groupDesk: this.renderGroupDeskPanel, sadin: this.renderSadinPanel,
       profile: this.renderTrainee360Panel, settings: this.renderSettingsPanel, aiPrivacy: this.renderAiPrivacyPanel,
-      accommodations: this.renderAccommodations, tracking() { TrackingView.render(this); },
+      accommodations: this.renderAccommodations, tracking() { TrackingView.render(this); }, bagrutPrep() { TrackingView.render(this); },
       transfers() { TransferView.renderDesktop(); },
       homerooms() { if (typeof HomeroomAuditView !== 'undefined') HomeroomAuditView.render(this); }
     }[tab];
@@ -512,11 +512,32 @@ const App = {
     if (name === 'groupDesk' && this.state.tab && this.state.tab !== 'groupDesk') {
       this.state.lastNonDeskTab = this.state.tab;
     }
-    if (name === 'tracking' && this.state.tab && this.state.tab !== 'tracking' && this.state.tab !== 'profile') {
-      this._trackingReturnTab = this.state.tab;
+    const isTrackingTab = name === 'tracking' || name === 'bagrutPrep';
+    const prevTab = this.state.tab;
+    if (isTrackingTab && prevTab && prevTab !== 'tracking' && prevTab !== 'bagrutPrep' && prevTab !== 'profile') {
+      this._trackingReturnTab = prevTab;
+    }
+    if (name === 'tracking') {
+      const st = this.state.tracking;
+      st.viewMode = 'grade';
+      st.mode = 'current';
+      st.bagrutExpanded = [];
+      if (st.sort === 'prepCurrent' || st.sort === 'prepGroup' || String(st.sort || '').startsWith('prepEvt:')) {
+        st.sort = 'class'; st.sortDir = 'asc';
+      }
+    } else if (name === 'bagrutPrep') {
+      const st = this.state.tracking;
+      st.viewMode = 'subjectPrep';
+      st.mode = 'prep';
+      st.bagrutExpanded = [];
+      if (st.prepShowCurrent === undefined) st.prepShowCurrent = true;
+      if (!st.sort || st.sort === 'class' || st.sort === 'avg' || String(st.sort).startsWith('subj:') || String(st.sort).startsWith('currEvt:')) {
+        st.sort = 'prepCurrent'; st.sortDir = 'asc';
+      }
     }
     this.state.tab = name;
-    const controls = $('localControls'), panel = $(`panel-${name}`);
+    const activePanelName = name === 'bagrutPrep' ? 'tracking' : name;
+    const controls = $('localControls'), panel = $(`panel-${activePanelName}`);
     if (controls && panel) {
       const backBar = name === 'profile' ? $('profNav') : name === 'sadin' && this.state.sadin.mode === 'full' ? $('sadin-mode') : null;
       panel.insertBefore(controls, backBar && backBar.parentElement === panel ? backBar.nextSibling : panel.firstChild);
@@ -524,11 +545,11 @@ const App = {
     }
     document.body.classList.toggle('sadin-active', name === 'sadin');
     if (typeof TrackingView !== 'undefined' && typeof TrackingView.syncWorkspaceMode === 'function') {
-      TrackingView.syncWorkspaceMode(this, name === 'tracking');
+      TrackingView.syncWorkspaceMode(this, isTrackingTab);
     } else if (document.getElementById('sidebar') || document.getElementById('appShell')) {
-      document.body.classList.toggle('tracking-workspace', name === 'tracking');
+      document.body.classList.toggle('tracking-workspace', isTrackingTab);
     }
-    if (name !== 'tracking' && document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+    if (!isTrackingTab && document.fullscreenElement && typeof document.exitFullscreen === 'function') {
       Promise.resolve(document.exitFullscreen()).catch(() => {});
     }
     const toggle = (selector, on) => document.querySelectorAll(selector).forEach(el => el.classList.toggle('hidden', !on));
@@ -551,7 +572,9 @@ const App = {
     document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', String(
       b.dataset.tab === name && (!b.dataset.sadinMode || b.dataset.sadinMode === this.state.sadin.mode)
     )));
-    TABS.forEach(t => { const p = $(`panel-${t}`); if (p) p.hidden = t !== name && t !== tabOpts.keep; });
+    TABS.forEach(t => { const p = $(`panel-${t}`); if (p) p.hidden = t !== activePanelName && t !== tabOpts.keep; });
+    const trackingPanel = $('panel-tracking');
+    if (trackingPanel) trackingPanel.setAttribute('aria-labelledby', name === 'bagrutPrep' ? 'tab-bagrutPrep' : 'tab-tracking');
     const sadinPanel = $('panel-sadin');
     if (sadinPanel) sadinPanel.setAttribute('aria-labelledby', this.state.sadin.mode === 'full' ? 'tab-sadin' : 'tab-weakness');
     this.syncFilters();
@@ -795,8 +818,9 @@ const App = {
         subject: this.state.sadin.subject, teacher: this.state.sadin.teacher, strip: this.state.sadin.strip,
         groupId: this.state.sadin.groupId || '', columnFilters: JSON.parse(JSON.stringify(this.state.sadin.columnFilters || {})),
         averageFilter: this.state.sadin.averageFilter || 'all',
-        ...(current === 'tracking' ? { tracking: {
+        ...(current === 'tracking' || current === 'bagrutPrep' ? { tracking: {
           viewMode: this.state.tracking.viewMode || 'grade',
+          mode: this.state.tracking.mode || (this.state.tracking.viewMode === 'subjectPrep' ? 'prep' : 'current'),
           prepSubject: this.state.tracking.prepSubject || '',
           prepLevel: this.state.tracking.prepLevel || 'all',
           prepGroupId: this.state.tracking.prepGroupId || 'all',
@@ -827,8 +851,9 @@ const App = {
     const saved = this._screenFilters && this._screenFilters[key];
     const defaultTrackingGrade = typeof TrackingView !== 'undefined' && typeof TrackingView.resolveGrade === 'function'
       ? TrackingView.resolveGrade('all') : 'יב';
-    this.state.filters = saved ? { ...saved.filters, q: '' } : { grade: key === 'bagrut' ? 'יב' : key === 'tracking' ? defaultTrackingGrade : 'all', cls: 'all', track: 'all', q: '' };
-    if (key === 'tracking' && typeof TrackingView !== 'undefined' && typeof TrackingView.resolveGrade === 'function') {
+    const isTrackingKey = key === 'tracking' || key === 'bagrutPrep';
+    this.state.filters = saved ? { ...saved.filters, q: '' } : { grade: key === 'bagrut' ? 'יב' : isTrackingKey ? defaultTrackingGrade : 'all', cls: 'all', track: 'all', q: '' };
+    if (isTrackingKey && typeof TrackingView !== 'undefined' && typeof TrackingView.resolveGrade === 'function') {
       const normalizedGrade = TrackingView.resolveGrade(this.state.filters.grade);
       if (this.state.filters.grade !== normalizedGrade) {
         this.state.filters.grade = normalizedGrade;
@@ -840,9 +865,12 @@ const App = {
       Object.assign(this.state.sadin, { subject: saved ? saved.subject : 'all', teacher: saved ? saved.teacher : 'all', strip: saved ? saved.strip : 'all',
         groupId: saved ? saved.groupId || '' : '', columnFilters: saved ? saved.columnFilters || {} : {}, averageFilter: saved ? saved.averageFilter || 'all' : 'all' });
     }
-    if (key === 'tracking') {
-      Object.assign(this.state.tracking, saved && saved.tracking ? { ...saved.tracking, query: '', colWidths: { ...(saved.tracking.colWidths || {}) }, statusFilters: [...(saved.tracking.statusFilters || [])], prepFilters: [...(saved.tracking.prepFilters || [])] } :
-        { viewMode: 'grade', prepSubject: '', prepLevel: 'all', prepGroupId: 'all', prepShowCurrent: true, prepCurrentExpanded: false, prepFilter: 'all', prepFilters: [], currentExpanded: [], showSparseCurrent: false, hiddenCols: [], colWidths: {}, query: '', status: 'all', statusFilters: [], tag: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: 'all', bagrutExpanded: [], columnOrder: [...(this._trackingSavedColumns || [])], focusSubject: '' });
+    if (isTrackingKey) {
+      const defaultView = key === 'bagrutPrep' ? 'subjectPrep' : 'grade';
+      const defaultMode = key === 'bagrutPrep' ? 'prep' : 'current';
+      const defaultSort = key === 'bagrutPrep' ? 'prepCurrent' : 'class';
+      Object.assign(this.state.tracking, saved && saved.tracking ? { ...saved.tracking, viewMode: defaultView, mode: defaultMode, query: '', colWidths: { ...(saved.tracking.colWidths || {}) }, statusFilters: [...(saved.tracking.statusFilters || [])], prepFilters: [...(saved.tracking.prepFilters || [])] } :
+        { viewMode: defaultView, mode: defaultMode, prepSubject: '', prepLevel: 'all', prepGroupId: 'all', prepShowCurrent: true, prepCurrentExpanded: false, prepFilter: 'all', prepFilters: [], currentExpanded: [], showSparseCurrent: false, hiddenCols: [], colWidths: {}, query: '', status: 'all', statusFilters: [], tag: '', sort: defaultSort, sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: 'all', bagrutExpanded: [], columnOrder: [...(this._trackingSavedColumns || [])], focusSubject: '' });
     }
     this.state.bagrutScope = this.scopeOfGrade(this.state.filters.grade);
     this.state.bagrutScopeSet = true;
@@ -1711,7 +1739,7 @@ const App = {
   saveProfileField(...args) { return ProfileView.saveProfileField.apply(this, args); },
   renderProfile(...args) { return this.renderTrainee360Panel(...args); },
 
-  NAV_LABELS: { overview: 'היום', bagrut: 'זכאות לבגרות', groups: 'שיבוצים לתיקון', groupDesk: 'שולחן קבוצות', tracking: 'מעקב ורמזור', sadin: 'סדין ציונים שוטפים', settings: 'הגדרות ואיכות נתונים', aiPrivacy: 'יבוא נתונים', accommodations: 'התאמות' },
+  NAV_LABELS: { overview: 'היום', bagrut: 'זכאות לבגרות', groups: 'שיבוצים לתיקון', groupDesk: 'שולחן קבוצות', tracking: 'סדין שכבתי', bagrutPrep: 'מיפוי מקצוע לבגרות', sadin: 'סדין ציונים שוטפים', settings: 'הגדרות ואיכות נתונים', aiPrivacy: 'יבוא נתונים', accommodations: 'התאמות' },
 
   /* ==================================================================
      פאנל 5 – הגדרות ומצבת חניכים
