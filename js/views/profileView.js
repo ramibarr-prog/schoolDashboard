@@ -318,7 +318,7 @@
       return `<span class="flex max-w-[11rem] items-center gap-1" title="${E(groups.map(g => `${g.teacher || 'ללא מורה'} [${g.groupId}]`).join(' · '))}"><span class="truncate min-w-0">${E(groups[0].teacher || 'ללא מורה')}</span>${groups.length > 1 ? `<span class="shrink-0">(+${groups.length - 1})</span>` : ''}</span>`;
     };
     const scoreText = (value, detail = '', compensated = false) => value == null ? '<span class="text-slate-400">—</span>' :
-      `<span class="${compensated ? 'text-amber-700 font-semibold' : value < rules.passGrade ? 'score-alert' : 'text-slate-800 font-normal'}"${detail ? ` title="${E(detail)}"` : ''}>${E(Util.fmt(value, 0))}</span>`;
+      `<span class="${compensated ? 'text-amber-700 font-semibold' : Math.round(value) < rules.passGrade ? 'score-alert' : 'text-slate-800 font-normal'}"${detail ? ` title="${E(detail)}"` : ''}>${E(Util.fmt(value, 0))}</span>`;
     const examProgress = (comps, subject) => comps.length ? `<span class="profile-360-exam-count">${comps.filter(c => !c.failed && !c.blocked && (c.state === 'pass' || c.state === 'num' && passingScore(c.reportedNum ?? c.num, subject))).length} מתוך ${comps.length}</span>` : '';
     const details = (comps, reverse, key) => `<details class="profile-360-details" data-p360-detail="${E(key)}"><summary aria-label="פתיחת פירוט שאלונים">⌄</summary><div class="profile-360-detail-content">${comps.length ? comps.map(c => {
       const value = c.state === 'num' ? Util.fmt(c.reportedNum ?? c.num, 0) : c.state === 'pass' ? 'עבר' : c.state === 'exempt' ? 'פטור' : c.failed || c.blocked ? 'לא עבר' : 'טרם דווח';

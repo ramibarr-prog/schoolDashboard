@@ -856,13 +856,13 @@
         const active = comps.filter(c => c.enabled !== false);
         const passed = c => {
           const cell = r.cells[c.codes.join(',')];
-          return cell && (cell.state === 'pass' || (cell.state === 'num' && cell.num >= pass));
+          return cell && (cell.state === 'pass' || (cell.state === 'num' && Math.round(cell.num) >= pass));
         };
         const dueNow = active.some(c => {
           const expected = c.expectedGrade || (rules.questionnaires[String(c.codes[0])] || {}).expectedGrade;
           return Util.normGrade(expected) === grade && !passed(c);
         });
-        const finalPassed = r.finalScore != null ? r.finalScore >= pass : active.length > 0 && active.every(passed);
+        const finalPassed = r.finalScore != null ? Math.round(r.finalScore) >= pass : active.length > 0 && active.every(passed);
         const pending = !finalPassed || dueNow;
         const sr = sheet.get(r.t.tz);
         const subjects = sr ? [...sr.subjects.values()].filter(s => kind === 'major'
@@ -1164,8 +1164,8 @@
         const statusTip = mechanism === 'קיזוז' ? 'קיזוז לפי טווח הציונים וכללי הזכאות.' :
           mechanism ? 'קומפנסציה מול מקצועות עוברים, לפי כללי הזכאות.' : '';
         const failed = s.comps.some(c => c.failed || c.blocked ||
-          (c.state === 'num' && (c.reportedNum ?? c.num) < rules.passGrade) ||
-          (c.incompleteAttempt && partialScore(c.code)?.value < rules.passGrade)) ||
+          (c.state === 'num' && Math.round(c.reportedNum ?? c.num) < rules.passGrade) ||
+          (c.incompleteAttempt && partialScore(c.code)?.value != null && Math.round(partialScore(c.code).value) < rules.passGrade)) ||
           (s.adj != null && Math.round(s.adj) < rules.passGrade);
         const status = b.noData ? '-' : s.exempt ? 'פטור' : mechanism
           ? `עובר (${mechanism})${simulatedForOffset ? ' (סימולציה)' : ''}` : s.status === 'pass'
@@ -1238,7 +1238,7 @@
           })) : [{ code: codes[0], codes, state: 'missing' }];
         });
         const requiredUnits = (rules.gates && rules.gates.major && rules.gates.major.requiredUnits) || 5;
-        const failed = c.failed || c.blocked || c.status === 'fail' || exams.some(e => e.state === 'num' && e.num < rules.passGrade);
+        const failed = c.failed || c.blocked || c.status === 'fail' || exams.some(e => e.state === 'num' && Math.round(e.num) < rules.passGrade);
         const status = b.noData ? '-' : c.units < requiredUnits ? `${c.units} יח״ל — לא מגמה מורחבת` : c.exempt ? 'פטור' : c.status === 'pass' ? 'עובר' : failed ? 'נכשל' : 'חסר';
         const notes = alternatives(exams);
         if (c.blocked) notes.push(`חסם בשאלון ${c.blocked}`);
@@ -1759,7 +1759,7 @@
       if (noBagrutData(signals.get(r.t.tz), this.state.sim)) return unknownCell;
       const c = cellOf(r, q);
       if (!c) return '<td class="text-slate-300">–</td>';
-      if (c.state === 'num') return `<td class="${c.num >= r.pass ? 'text-emerald-700 font-semibold' : 'text-rose-600 font-bold'}">${c.num}</td>`;
+      if (c.state === 'num') return `<td class="${Math.round(c.num) >= r.pass ? 'text-emerald-700 font-semibold' : 'text-rose-600 font-bold'}">${c.num}</td>`;
       if (c.state === 'pass') return '<td class="text-emerald-700 font-semibold">עבר</td>';
       if (c.state === 'fail') return '<td class="text-rose-600 font-bold">נכשל</td>';
       if (c.state === 'missed') return '<td class="text-rose-600 font-bold">חסר</td>';

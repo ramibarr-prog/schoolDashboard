@@ -507,13 +507,22 @@ const BagrutFacts = (() => {
     const register = (codeRaw, info) => {
       const code = Util.normQuestionnaireCode(codeRaw);
       if (!code) return;
+      const primaryCode = Util.normQuestionnaireCode(info.primaryCode || code) || code;
+      const altCodes = [...new Set((info.altCodes && info.altCodes.length ? info.altCodes : [code]).map(Util.normQuestionnaireCode).filter(Boolean))];
       const prev = byCode.get(code);
       if (!prev) {
-        byCode.set(code, { ...info, levels: info.level ? [info.level] : [] });
+        byCode.set(code, {
+          ...info,
+          primaryCode,
+          altCodes,
+          isAlternative: code !== primaryCode,
+          levels: info.level ? [info.level] : []
+        });
         return;
       }
       if (info.level && !prev.levels.includes(info.level)) prev.levels.push(info.level);
       if (info.isInternal30) prev.isInternal30 = true;
+      altCodes.forEach(c => { if (!prev.altCodes.includes(c)) prev.altCodes.push(c); });
     };
 
     coreList.forEach(s => {
@@ -523,8 +532,11 @@ const BagrutFacts = (() => {
           const active = activeOnly(comps);
           active.forEach(c => {
             const internal = isInternalComp(c, active);
-            (c.codes || []).forEach(code => register(code, {
-              lens, subjectId: s.id, subjectShort: s.name, level: String(lv), isInternal30: internal
+            const normCodes = [...new Set((c.codes || []).map(Util.normQuestionnaireCode).filter(Boolean))];
+            const primaryCode = normCodes[0] || '';
+            normCodes.forEach(code => register(code, {
+              lens, subjectId: s.id, subjectShort: s.name, level: String(lv), isInternal30: internal,
+              primaryCode, altCodes: normCodes
             }));
           });
         });
@@ -532,8 +544,11 @@ const BagrutFacts = (() => {
         const active = activeOnly(s.components);
         active.forEach(c => {
           const internal = isInternalComp(c, active);
-          (c.codes || []).forEach(code => register(code, {
-            lens, subjectId: s.id, subjectShort: s.name, level: null, isInternal30: internal
+          const normCodes = [...new Set((c.codes || []).map(Util.normQuestionnaireCode).filter(Boolean))];
+          const primaryCode = normCodes[0] || '';
+          normCodes.forEach(code => register(code, {
+            lens, subjectId: s.id, subjectShort: s.name, level: null, isInternal30: internal,
+            primaryCode, altCodes: normCodes
           }));
         });
       }
@@ -547,7 +562,8 @@ const BagrutFacts = (() => {
         const internal = !!(q && /הערכה חלופית|בית[\s\-־]?ספרי|פנימי|ביוחקר/.test(q.name || ''));
         register(code, {
           lens: 'majors', subjectId: m.id, subjectShort: shortName,
-          majorId: m.id, majorName: shortName, level: null, isInternal30: internal
+          majorId: m.id, majorName: shortName, level: null, isInternal30: internal,
+          primaryCode: code, altCodes: [code]
         });
       });
     });
@@ -728,6 +744,7 @@ const BagrutFacts = (() => {
         const core = [], math = [], english = [], majors = [], extra = [];
         const byCode = new Map();
         const majorAttemptsByMajor = new Map();
+        const immSet = immigrantCodeSet(rules);
 
         groupedAttempts.forEach((attempts, code) => {
           const best = pickBestAttempt(attempts);
@@ -737,19 +754,34 @@ const BagrutFacts = (() => {
           if (!hasValue) return;
           hasAnyBagrut = true;
           const meta = cat.get(code);
+          const primaryCode = meta && meta.primaryCode ? meta.primaryCode : code;
+          const primaryMeta = cat.get(primaryCode) || meta;
+          const isAlternative = primaryCode !== code;
           const subjectShort = meta ? meta.subjectShort
             : (best.subject ? shortMajorName(best.subject).replace(/\s*\([^)]*\)\s*$/, '').trim() : '');
           const isInternal30 = meta ? !!meta.isInternal30 : false;
           const qEntry = (rules.questionnaires || {})[code];
+          const primaryQEntry = (rules.questionnaires || {})[primaryCode];
+          const qName = (qEntry && qEntry.name) || best.subject || '';
+          const altLabel = isAlternative
+            ? (immSet.has(code) ? 'עולים' : /מותאם/.test(qName) ? 'מותאם' : code)
+            : '';
           const rawFinal = best.derived ? '' : String(best.final || '').trim();
           const rawSub = String(best.submission || '').trim();
           const rawExam = String(best.exam || '').trim();
           const item = {
             code,
+            primaryCode,
+            altCodes: meta && meta.altCodes ? meta.altCodes.slice() : [code],
+            isAlternative,
+            altLabel,
             subjectShort,
             shortLabel: formatCodeLabel(code, meta, rules, best.subject),
+            primaryShortLabel: formatCodeLabel(primaryCode, primaryMeta, rules, best.subject),
             roleLabel: shortCodeRole(code, meta, rules),
-            fullName: (qEntry && qEntry.name) || best.subject || '',
+            primaryRoleLabel: shortCodeRole(primaryCode, primaryMeta, rules),
+            fullName: qName,
+            primaryFullName: (primaryQEntry && primaryQEntry.name) || qName,
             isInternal30,
             final: rawFinal,
             submission: rawSub,
@@ -784,9 +816,22 @@ const BagrutFacts = (() => {
           }
         });
 
+        const consolidateByPrimary = items => {
+          const grouped = new Map();
+          items.forEach(item => {
+            const key = item.primaryCode || item.code;
+            if (!grouped.has(key)) grouped.set(key, []);
+            grouped.get(key).push(item);
+          });
+          return [...grouped.values()].map(arr => arr.length === 1 ? arr[0] : pickBestAttempt(arr)).filter(Boolean);
+        };
+
         byTz.set(t.tz, {
           tz: t.tz,
-          core, math, english, majors, extra, byCode,
+          core: consolidateByPrimary(core),
+          math: consolidateByPrimary(math),
+          english: consolidateByPrimary(english),
+          majors, extra, byCode,
           mathGroups: mathGroups.map(g => ({ groupId: g.groupId, subject: g.subject, teacher: g.teacher || '', units: g.units ? String(g.units) : '' })),
           englishGroups: englishGroups.map(g => ({ groupId: g.groupId, subject: g.subject, teacher: g.teacher || '', units: g.units ? String(g.units) : '' })),
           mathLevel: mathLevels.length === 1 ? mathLevels[0] : null,
@@ -821,6 +866,6 @@ const BagrutFacts = (() => {
     groupsLoadedFor, scienceMajorCount, countUnits, immigrantCodeSet, immigrantReason, isNonBagrut,
     detectPotentialException, detectForeignCodes, subjectSignature, advisoryHints, passesUnder,
     buildCtx, buildStudentFacts,
-    shortMajorName, shortCodeLabel, trackingBagrutSnapshot
+    buildTrackingCatalog, pickBestAttempt, shortMajorName, shortCodeLabel, shortCodeRole, trackingBagrutSnapshot
   };
 })();

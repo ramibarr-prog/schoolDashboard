@@ -543,14 +543,14 @@ try {
   assert.ok(cellClasses(row2, 'subj:היסטוריה').includes('tracking-grade-mid'), 'Subject score 59.6 (rounds to 60) must receive tracking-grade-mid');
   assert.ok(cellClasses(row2, 'subj:מתמטיקה').includes('tracking-grade-mid'), 'Subject score 69.4 (rounds to 69) must receive tracking-grade-mid');
 
-  // Green (70+)
-  assert.ok(cellClasses(row3, 'avg').includes('tracking-grade-high'), 'Overall avg 70 must receive tracking-grade-high');
-  assert.ok(cellClasses(row3, 'subj:היסטוריה').includes('tracking-grade-high'), 'Subject score 69.6 (rounds to 70) must receive tracking-grade-high');
-  assert.ok(cellClasses(row3, 'subj:מתמטיקה').includes('tracking-grade-high'), 'Subject score 92 must receive tracking-grade-high');
+  // Clean (70+ — regular background, no low/mid color class)
+  assert.ok(!cellClasses(row3, 'avg').some(c => c.startsWith('tracking-grade-')), 'Overall avg 70 must remain clean (no low/mid class)');
+  assert.ok(!cellClasses(row3, 'subj:היסטוריה').some(c => c.startsWith('tracking-grade-')), 'Subject score 69.6 (rounds to 70) must remain clean');
+  assert.ok(!cellClasses(row3, 'subj:מתמטיקה').some(c => c.startsWith('tracking-grade-')), 'Subject score 92 must remain clean');
 
-  // Missed without score -> red; empty without missed -> neutral
-  assert.ok(cellClasses(row4, 'subj:היסטוריה').includes('tracking-grade-low'), 'Null score with missed event must receive tracking-grade-low');
-  assert.ok(cellClasses(row4, 'avg').includes('tracking-grade-low'), 'Null overall with missed events must receive tracking-grade-low');
+  // Missed without score on subject -> red; null overall or empty subject without missed -> neutral
+  assert.ok(cellClasses(row4, 'subj:היסטוריה').includes('tracking-grade-low'), 'Null subject score with missed event must receive tracking-grade-low');
+  assert.ok(!cellClasses(row4, 'avg').some(c => c.startsWith('tracking-grade-')), 'Null overall must remain neutral');
   assert.ok(!cellClasses(row4, 'subj:מתמטיקה').some(c => c.startsWith('tracking-grade-')), 'Null score without missed event must remain neutral');
   assert.ok(!cellClasses(row5, 'avg').some(c => c.startsWith('tracking-grade-')), 'Student with no scores and no missed events must remain neutral');
 } finally {
@@ -560,13 +560,12 @@ try {
 const styleCss = read('css/style.css');
 assert.ok(styleCss.includes('.tracking-grade-low'), 'css/style.css must define .tracking-grade-low');
 assert.ok(styleCss.includes('.tracking-grade-mid'), 'css/style.css must define .tracking-grade-mid');
-assert.ok(styleCss.includes('.tracking-grade-high'), 'css/style.css must define .tracking-grade-high');
 assert.ok(styleCss.includes('.tracking-grade-low .miss-grade'), 'css/style.css must define .tracking-grade-low .miss-grade');
 assert.ok(styleCss.includes('.tracking-grade-mid .miss-grade'), 'css/style.css must define .tracking-grade-mid .miss-grade');
-assert.ok(styleCss.includes('.tracking-grade-high .miss-grade'), 'css/style.css must define .tracking-grade-high .miss-grade');
+assert.ok(styleCss.includes('.tracking-bagrut-pass'), 'css/style.css must define .tracking-bagrut-pass');
 assert.ok(styleCss.includes('.tracking-print-grade-low'), 'css/style.css must define .tracking-print-grade-low');
 assert.ok(styleCss.includes('.tracking-print-grade-mid'), 'css/style.css must define .tracking-print-grade-mid');
-assert.ok(styleCss.includes('.tracking-print-grade-high'), 'css/style.css must define .tracking-print-grade-high');
+assert.ok(styleCss.includes('.tracking-print-bagrut-pass'), 'css/style.css must define .tracking-print-bagrut-pass');
 
 // 16. Default column order in current-grades mode: avg, then core subjects, then English, then Math, then others alphabetically
 storageMap.delete('sd.tracking.columns.v1');
@@ -604,8 +603,25 @@ try {
   context.SadinView = origSadin2;
 }
 
-// 17. Bagrut mode tiered highlighting in trackingView:
-// Final external Bagrut >=54.5 (55+) = green, <54.5 = red; submission / exam / 30% = 0-59 red, 60-69 orange, 70+ green
+// 17. Final Bagrut 54.5 exception (green tracking-bagrut-pass) vs fail (<54.5 tracking-bagrut-fail) vs partial/ignored
+const fin545 = TrackingView.bagrutRawFinal({ final: '54.5', derived: false }, 55);
+assert.strictEqual(fin545.text, '55');
+assert.strictEqual(fin545.fail, false, '54.5 final Bagrut must NOT fail');
+assert.strictEqual(fin545.pass, true, '54.5 final Bagrut must pass');
+const disp545 = TrackingView.bagrutScoreDisplay({ final: '54.5', derived: false }, 55);
+assert.strictEqual(disp545.text, '55');
+assert.strictEqual(disp545.fail, false);
+assert.strictEqual(disp545.pass, true);
+
+const fin544 = TrackingView.bagrutRawFinal({ final: '54.4', derived: false }, 55);
+assert.strictEqual(fin544.text, '54');
+assert.strictEqual(fin544.fail, true, '54.4 final Bagrut must fail');
+assert.strictEqual(fin544.pass, false, '54.4 final Bagrut must NOT pass');
+const disp544 = TrackingView.bagrutScoreDisplay({ final: '54.4', derived: false }, 55);
+assert.strictEqual(disp544.text, '54');
+assert.strictEqual(disp544.fail, true);
+assert.strictEqual(disp544.pass, false);
+
 const bagrutTierApp = {
   state: {
     filters: { grade: 'יב', cls: 'all', track: 'all', q: '' },
@@ -619,41 +635,121 @@ const bagrutCellClasses = (tz, code) => {
   assert.ok(m, `Bagrut cell ${code} for ${tz} must be rendered`);
   return m[1].split(/\s+/);
 };
-assert.ok(bagrutCellClasses('000000001', '22261').includes('tracking-grade-high'), 'Final external Bagrut 82 must receive tracking-grade-high');
-assert.ok(bagrutCellClasses('000000002', '22261').includes('tracking-grade-high'), 'Final external Bagrut 63 (>=54.5) must receive tracking-grade-high (green)');
-assert.ok(bagrutCellClasses('000000003', '22261').includes('tracking-grade-low'), 'Final external Bagrut 43 (<54.5) must receive tracking-grade-low');
-assert.ok(bagrutCellClasses('000000002', '34271').includes('tracking-grade-mid'), 'Partial exam-only 66 (בחינה) must use 60-69 orange scale (tracking-grade-mid)');
-assert.ok(!bagrutCellClasses('000000006', '22261').some(c => c.startsWith('tracking-grade-')), 'Empty Bagrut cell must remain neutral');
+assert.ok(bagrutCellClasses('000000001', '22261').includes('tracking-bagrut-pass'), 'Final Bagrut 82 must receive tracking-bagrut-pass');
+assert.ok(bagrutCellClasses('000000002', '22261').includes('tracking-bagrut-pass'), 'Final Bagrut 63 (>=54.5) must receive tracking-bagrut-pass');
+assert.ok(bagrutCellClasses('000000003', '22261').includes('tracking-bagrut-fail'), 'Final Bagrut 43 (<54.5) must receive tracking-bagrut-fail');
+assert.ok(!bagrutCellClasses('000000002', '34271').includes('tracking-bagrut-pass'), 'Partial exam-only 66 (בחינה) must NOT receive final green tracking-bagrut-pass');
+assert.ok(!bagrutCellClasses('000000002', '34271').includes('tracking-bagrut-fail'), 'Partial exam-only 66 must NOT receive tracking-bagrut-fail');
+assert.ok(!bagrutCellClasses('000000006', '22261').some(c => c === 'tracking-bagrut-pass' || c === 'tracking-bagrut-fail'), 'Empty Bagrut cell must remain neutral');
 
-// Verify 54.5 final external Bagrut rounds to 55 -> green (not fail)
-const fin545 = TrackingView.bagrutRawFinal({ final: '54.5', derived: false }, 55);
-assert.strictEqual(fin545.text, '55');
-assert.strictEqual(fin545.fail, false, '54.5 final Bagrut must NOT fail (rounds to 55)');
-const fin544 = TrackingView.bagrutRawFinal({ final: '54.4', derived: false }, 55);
-assert.strictEqual(fin544.text, '54');
-assert.strictEqual(fin544.fail, true, '54.4 final Bagrut must fail (rounds to 54)');
-
-// Expanded History 22261 for student 2 (sub=70 green, exam=60 orange, final=63 green)
-const bagrutExpApp = {
-  state: {
-    filters: { grade: 'יב', cls: 'all', track: 'all', q: '' },
-    tracking: { status: 'all', tag: '', query: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'bagrut', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: ['22261'], columnOrder: [], focusSubject: '' }
-  },
-  toast: () => {}
-};
-TrackingView.render(bagrutExpApp);
-const s2RowMatch = (renderedHost.innerHTML.match(/<tr>[\s\S]*?<\/tr>/g) || []).find(r => r.includes('data-tz="000000002"'));
-assert.ok(s2RowMatch, 'Student 2 expanded row must be rendered');
-const subCells22261 = [...s2RowMatch.matchAll(/<td class="([^"]*tracking-bagrut-sub[^"]*)"[^>]*><button[^>]*data-tracking-ignore-code="22261"/g)].map(m => m[1]);
-assert.strictEqual(subCells22261.length, 3, 'Expanded 22261 must render 3 sub-cells (submission, exam, final)');
-assert.ok(subCells22261[0].includes('tracking-grade-high'), 'Expanded submission 70 must be green');
-assert.ok(subCells22261[1].includes('tracking-grade-mid'), 'Expanded exam 60 must be orange');
-assert.ok(subCells22261[2].includes('tracking-grade-high'), 'Expanded final external 63 must be green');
-
-// Ignored Bagrut cell must NOT receive any color tier
+// Ignored Bagrut cell must NOT receive pass or fail class
 Tracking.toggleIgnoredCode('000000003', '22261');
 TrackingView.render(bagrutTierApp);
-assert.ok(!bagrutCellClasses('000000003', '22261').some(c => c.startsWith('tracking-grade-')), 'Ignored Bagrut cell must NOT receive color tier');
+assert.ok(!bagrutCellClasses('000000003', '22261').includes('tracking-bagrut-fail'), 'Ignored Bagrut cell must NOT receive tracking-bagrut-fail');
+assert.ok(!bagrutCellClasses('000000003', '22261').includes('tracking-bagrut-pass'), 'Ignored Bagrut cell must NOT receive tracking-bagrut-pass');
 Tracking.toggleIgnoredCode('000000003', '22261');
+
+// 18. Consolidating alternative questionnaires (Hebrew 11281+11284, History 22261+22264) while keeping majors (36361/36371) separate
+const bagrutWithAlts = [
+  ...bagrut,
+  mkAttempt('000000006', '22264', 'היסטוריה', '60', '50', '54.5'), // alt code for History 22261 (54.5 -> 55 pass!)
+  mkAttempt('000000007', '11284', 'עברית', '75', '72', '74')       // alt code for Hebrew 11281
+];
+const groupsWithCore = [
+  ...groups,
+  // Add active History groups (2 teachers) for subjectPrep test: s1, s2 in group H1 (מורה היסט א), s3, s4 in group H2 (מורה היסט ב).
+  // s5 passed History (22261=79 + 22283 if needed -> let's give s5 22283 too), s6 & s7 NOT in any History group!
+  { tz: '000000001', gradeKey: 'יב', classKey: 'יב1', groupId: '501', groupName: 'היסטוריה יב1 [501]', subject: 'היסטוריה', teacher: 'מורה היסט א', isTeacher: false, inFile: true },
+  { tz: '000000002', gradeKey: 'יב', classKey: 'יב1', groupId: '501', groupName: 'היסטוריה יב1 [501]', subject: 'היסטוריה', teacher: 'מורה היסט א', isTeacher: false, inFile: true },
+  { tz: '000000003', gradeKey: 'יב', classKey: 'יב1', groupId: '502', groupName: 'היסטוריה יב2 [502]', subject: 'היסטוריה', teacher: 'מורה היסט ב', isTeacher: false, inFile: true },
+  { tz: '000000004', gradeKey: 'יב', classKey: 'יב1', groupId: '502', groupName: 'היסטוריה יב2 [502]', subject: 'היסטוריה', teacher: 'מורה היסט ב', isTeacher: false, inFile: true }
+];
+bagrutWithAlts.push(mkAttempt('000000005', '22283', 'היסטוריה', '', '', '85')); // so s5 passed ALL History components (22283 + 22261)
+Store.raw = { roster: traineesWithSpec, groups: groupsWithCore, grades: [], bagrut: bagrutWithAlts };
+Store.rebuild();
+const altList = Store.sortedTrainees();
+
+const altCoreModel = TrackingView.buildBagrutModel(altList, 'יב', { bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: [] });
+const altColCodes = Array.from(altCoreModel.mainCols.map(c => c.code));
+assert.ok(altColCodes.includes('11281') && !altColCodes.includes('11284'), 'Hebrew 11284 must consolidate into primary column 11281');
+assert.ok(altColCodes.includes('22261') && !altColCodes.includes('22264'), 'History 22264 must consolidate into primary column 22261');
+const histMergedCol = altCoreModel.mainCols.find(c => c.code === '22261');
+assert.ok(histMergedCol.altCodes.includes('22264'), 'History 22261 column must track alt code 22264');
+const hebMergedCol = altCoreModel.mainCols.find(c => c.code === '11281');
+assert.ok(hebMergedCol.altCodes.includes('11284'), 'Hebrew 11281 column must track alt code 11284');
+// Majors still separate
+const altMajorModel = TrackingView.buildBagrutModel(altList, 'יב', { bagrutLens: 'majors', bagrutLevel: 'all', bagrutMajor: 'physics', bagrutExpanded: [] });
+assert.deepStrictEqual(Array.from(altMajorModel.mainCols.map(c => c.code)), ['36361', '36371'], 'Majors must NOT consolidate separate codes');
+
+// Render check: alt indicator in cell + 54.5 renders green tracking-bagrut-pass!
+TrackingView.render(bagrutTierApp);
+assert.ok(renderedHost.innerHTML.includes('tracking-bagrut-alt'), 'Alternative questionnaire cell must display quiet alt indicator');
+const s6HistCell = renderedHost.innerHTML.match(/<td class="([^"]*)" data-tracking-bagrut-cell="22261"[^>]*><button[^>]*data-tz="000000006"[^>]*>([\s\S]*?)<\/button>/);
+assert.ok(s6HistCell, 'Student 6 consolidated 22264 attempt must render inside 22261 column');
+assert.ok(s6HistCell[1].includes('tracking-bagrut-pass'), 'Student 6 score 54.5 must receive tracking-bagrut-pass');
+assert.ok(!s6HistCell[1].includes('tracking-bagrut-fail'), 'Student 6 score 54.5 must NOT receive tracking-bagrut-fail');
+assert.ok(s6HistCell[2].includes('55') && s6HistCell[2].includes('tracking-bagrut-alt'), 'Student 6 cell must display rounded 55 and alt tag');
+
+// 19. Separated Bagrut sort button vs expand button + asc/desc sorting with empty & ignored always last
+assert.ok(renderedHost.innerHTML.includes('data-tracking-sort="bagrut:22261"'), 'Bagrut column header must have separate sort button');
+assert.ok(renderedHost.innerHTML.includes('data-tracking-bagrut-expand="22261"'), 'Bagrut column header must have separate expand button');
+// Ignore student 1 (score 82); student 7 has empty in 22261 -> both ignored (s1) and empty (s7) must stay at end in both asc and desc!
+Tracking.toggleIgnoredCode('000000001', '22261');
+const sortedAscModel = TrackingView.buildBagrutModel(altList, 'יב', { bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: [], sort: 'bagrut:22261', sortDir: 'asc' });
+const ascIds = Array.from(sortedAscModel.visibleStudents.map(t => t.tz));
+// Active scores in 22261: s3=43, s6=54.5, s2=63, s5=79, s4=91; ignored/empty: s1, s7
+assert.deepStrictEqual(ascIds.slice(0, 5), ['000000003', '000000006', '000000002', '000000005', '000000004'], 'Ascending Bagrut sort must put lowest/failing scores first');
+assert.deepStrictEqual(ascIds.slice(5).sort(), ['000000001', '000000007'], 'Ignored and empty cells must stay at the end in ascending sort');
+
+const sortedDescModel = TrackingView.buildBagrutModel(altList, 'יב', { bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: [], sort: 'bagrut:22261', sortDir: 'desc' });
+const descIds = Array.from(sortedDescModel.visibleStudents.map(t => t.tz));
+assert.deepStrictEqual(descIds.slice(0, 5), ['000000004', '000000005', '000000002', '000000006', '000000003'], 'Descending Bagrut sort must put highest scores first');
+assert.deepStrictEqual(descIds.slice(5).sort(), ['000000001', '000000007'], 'Ignored and empty cells must stay at the end in descending sort');
+Tracking.toggleIgnoredCode('000000001', '22261');
+
+// 20. Dual-mode toggle & Subject Prep mode (מיפוי מקצוע לקראת בגרות)
+const origSadinPrep = context.SadinView;
+context.SadinView = {
+  trackingRows: list => list.map(t => {
+    const scoreMap = { '000000001': 82, '000000002': 52, '000000003': 65, '000000004': null };
+    const avg = Object.prototype.hasOwnProperty.call(scoreMap, t.tz) ? scoreMap[t.tz] : null;
+    return { t, overall: avg, failing: avg != null && avg < 55 ? 1 : 0, subjects: new Map([['היסטוריה', mkCurrSubj('היסטוריה', avg)]]) };
+  }),
+  overallCell: () => ({ html: '—', title: '' }),
+  subjectCell: subj => (subj && subj.avg != null ? `<span class="sadin-score">${Math.round(subj.avg)}</span>` : '—')
+};
+try {
+  const prepApp = {
+    state: {
+      filters: { grade: 'יב', cls: 'all', track: 'all', q: '' },
+      tracking: { viewMode: 'subjectPrep', prepSubject: 'core:history', prepGroupId: 'all', prepShowCurrent: true, prepFilter: 'all', status: 'all', tag: '', query: '', sort: 'prepCurrent', sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: [], columnOrder: [], focusSubject: '' }
+    },
+    toast: () => {}
+  };
+  const prepModelAll = TrackingView.model(prepApp);
+  assert.strictEqual(prepModelAll.viewMode, 'subjectPrep');
+  assert.strictEqual(prepModelAll.prep.showCurrent, true, 'prepShowCurrent must default to true');
+  assert.strictEqual(prepModelAll.prep.groups.length, 2, 'History must have 2 active teaching groups');
+  // Default sort: prepCurrent asc -> s2(52), s3(65), s1(82), s4(null last)
+  assert.deepStrictEqual(Array.from(prepModelAll.prep.visibleStudents.map(t => t.tz)), ['000000002', '000000003', '000000001', '000000004'], 'Subject prep default sort must put lowest current score first and null last');
+  // Unassigned grade students: s5 (passed all History 22283 + 22261), s6 (only 22264, missing 22283 -> notPassed), s7 (no History bagrut -> notPassed)
+  assert.deepStrictEqual(Array.from(prepModelAll.prep.unassigned.passed.map(x => x.t.tz)), ['000000005'], 'Unassigned student 5 who passed all History components must appear in passed list');
+  assert.deepStrictEqual(Array.from(prepModelAll.prep.unassigned.notPassed.map(x => x.t.tz)).sort(), ['000000006', '000000007'], 'Unassigned students 6 and 7 must appear in notPassed check list');
+
+  TrackingView.render(prepApp);
+  assert.ok(renderedHost.innerHTML.includes('data-tracking-view-mode="grade"') && renderedHost.innerHTML.includes('data-tracking-view-mode="subjectPrep"'), 'Dual-mode toggle must be rendered');
+  assert.ok(renderedHost.innerHTML.includes('קבוצה / מורה'), 'Group/teacher column must be shown when "all" groups selected');
+  assert.ok(renderedHost.innerHTML.includes('טרם עברו בגרות במקצוע — לבדיקה (2)'), 'Unassigned not-passed subsection must be rendered');
+  assert.ok(renderedHost.innerHTML.includes('כבר עברו את הבגרות במקצוע (1)'), 'Unassigned passed subsection must be rendered');
+
+  // Filter to single group 501 -> only s1 & s2, and group/teacher column hidden!
+  prepApp.state.tracking.prepGroupId = '501';
+  const prepModelSingle = TrackingView.model(prepApp);
+  assert.deepStrictEqual(Array.from(prepModelSingle.prep.visibleStudents.map(t => t.tz)), ['000000002', '000000001'], 'Filtering to group 501 must return only its members');
+  TrackingView.render(prepApp);
+  assert.ok(!renderedHost.innerHTML.includes('tracking-prep-th-group'), 'Group/teacher column must be hidden when a single group is selected');
+} finally {
+  context.SadinView = origSadinPrep;
+}
 
 console.log('tracking-bagrut.test.cjs: all assertions passed');
