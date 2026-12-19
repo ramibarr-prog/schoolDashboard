@@ -460,4 +460,72 @@ assert.ok(cellNoScore0.includes('>—<') && !cellNoScore0.includes('miss-grade')
 const cellScore2 = RealSadin.subjectCell(mkSubj(81, 2), sampleTrainee);
 assert.ok(cellScore2.includes('sadin-cell-val has-num has-missed') && cellScore2.includes('>81<') && cellScore2.includes('2 הוחמצו'), 'Numeric score + 2 missed must render grid-aligned score and "2 הוחמצו" pill');
 
+// 15. Current-grades low-score (<60) highlighting on <td> (overall + subject) & CSS rules
+const origSadin = context.SadinView;
+const mkCurrSubj = (name, avg, hasMissed = false) => ({
+  name, avg, events: avg != null ? [{}] : [], missed: hasMissed ? new Map([['m1', {}]]) : new Map()
+});
+context.SadinView = {
+  trackingRows: list => list.map(t => {
+    if (t.tz === '000000001') {
+      return {
+        t, overall: 59, failing: 2,
+        subjects: new Map([
+          ['היסטוריה', mkCurrSubj('היסטוריה', 0)],
+          ['מתמטיקה', mkCurrSubj('מתמטיקה', 59.4)]
+        ])
+      };
+    }
+    if (t.tz === '000000002') {
+      return {
+        t, overall: 60, failing: 0,
+        subjects: new Map([
+          ['היסטוריה', mkCurrSubj('היסטוריה', 59.6)],
+          ['מתמטיקה', mkCurrSubj('מתמטיקה', null, true)]
+        ])
+      };
+    }
+    return { t, overall: null, failing: 0, subjects: new Map() };
+  }),
+  overallCell: row => ({ html: row.overall != null ? `<span class="sadin-score">${Math.round(row.overall)}</span>` : '—', title: '' }),
+  subjectCell: subj => (subj && subj.avg != null ? `<span class="sadin-score">${Math.round(subj.avg)}</span>` : '—')
+};
+try {
+  const currentApp = {
+    state: {
+      filters: { grade: 'יב', cls: 'all', track: 'all', q: '' },
+      tracking: { status: 'all', tag: '', query: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: [], columnOrder: [], focusSubject: 'היסטוריה' }
+    },
+    toast: () => {}
+  };
+  TrackingView.render(currentApp);
+  const rowsHtml = renderedHost.innerHTML.match(/<tr>[\s\S]*?<\/tr>/g) || [];
+  const row1 = rowsHtml.find(r => r.includes('data-tz="000000001"'));
+  const row2 = rowsHtml.find(r => r.includes('data-tz="000000002"'));
+  assert.ok(row1 && row2, 'Both sample students must be rendered in current mode');
+
+  const cellClasses = (rowHtml, colKey) => {
+    const escaped = colKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const m = rowHtml.match(new RegExp(`<td class="([^"]*)" data-tracking-cell="${escaped}"`));
+    assert.ok(m, `Cell ${colKey} must be rendered`);
+    return m[1].split(/\s+/);
+  };
+
+  assert.ok(cellClasses(row1, 'avg').includes('tracking-grade-low'), 'Overall avg 59 must receive tracking-grade-low');
+  assert.ok(cellClasses(row1, 'subj:היסטוריה').includes('tracking-grade-low'), 'Subject score 0 must receive tracking-grade-low');
+  assert.ok(cellClasses(row1, 'subj:היסטוריה').includes('tracking-column-focus'), 'Focused low subject must keep tracking-column-focus');
+  assert.ok(cellClasses(row1, 'subj:מתמטיקה').includes('tracking-grade-low'), 'Subject score 59.4 (rounds to 59) must receive tracking-grade-low');
+
+  assert.ok(!cellClasses(row2, 'avg').includes('tracking-grade-low'), 'Overall avg 60 must NOT receive tracking-grade-low');
+  assert.ok(!cellClasses(row2, 'subj:היסטוריה').includes('tracking-grade-low'), 'Subject score 59.6 (rounds to 60) must NOT receive tracking-grade-low');
+  assert.ok(!cellClasses(row2, 'subj:מתמטיקה').includes('tracking-grade-low'), 'Null score cell must NOT receive tracking-grade-low');
+} finally {
+  context.SadinView = origSadin;
+}
+
+const styleCss = read('css/style.css');
+assert.ok(styleCss.includes('.tracking-grade-low'), 'css/style.css must define .tracking-grade-low');
+assert.ok(styleCss.includes('.tracking-grade-low .miss-grade'), 'css/style.css must define .tracking-grade-low .miss-grade');
+assert.ok(styleCss.includes('.tracking-print-grade-low'), 'css/style.css must define .tracking-print-grade-low');
+
 console.log('tracking-bagrut.test.cjs: all assertions passed');

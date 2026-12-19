@@ -3370,6 +3370,10 @@ button.tracking-bagrut-chip:hover { filter:brightness(.95); }
 .sadin-cell-val.has-missed .sadin-score:not(.sadin-score-none) { font-weight:700; }
 .sadin-score-none { color:#64756c; font-size:.74rem; font-weight:500; }
 .sadin-cell-val .miss-grade, .tracking-table .miss-grade { display:inline-flex; align-items:center; padding:1px 6px; border:0; border-radius:999px; background:#fef3c7; color:#92400e; font-size:11px; font-weight:600; line-height:16px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.tracking-table tbody tr > td.tracking-grade-low, .tracking-table tbody tr > td.tracking-grade-low.tracking-column-focus { background:#fee2e2; color:#b91c1c; font-weight:700; }
+.tracking-table tbody tr > td.tracking-grade-low .sadin-score { color:#b91c1c; font-weight:700; }
+.tracking-table tbody tr > td.tracking-grade:not(.tracking-grade-low) .sadin-score.is-bad { color:var(--ink); }
+.tracking-table tbody tr > td.tracking-grade-low .miss-grade { background:#ffffff; color:#991b1b; box-shadow:inset 0 0 0 1px rgba(185, 28, 28, 0.35); }
 .tracking-pop-body { position:fixed; right:1rem; top:1rem; width:440px; max-width:calc(100% - 2rem); max-height:55vh; overflow:auto; z-index:60; padding:1rem; border-radius:1rem; background:#fffdf9; box-shadow:0 8px 40px #223a332f; border:1px solid #dfe7df; }
 .tracking-sheet-open .tracking-pin-notes:has(.tracking-pop[open]) { z-index:10; }
 .tracking-profile { padding:1rem; margin-top:1rem; }
@@ -3417,6 +3421,7 @@ button.tracking-bagrut-chip:hover { filter:brightness(.95); }
   #trackingPrint .tracking-print-empty, #trackingPrint .tracking-print-empty-row { color:#555; }
   #trackingPrint .tracking-print-empty-row { padding:3mm; text-align:center; font-weight:700; }
   #trackingPrint .tracking-print-grade { text-align:center; }
+  #trackingPrint .tracking-print-grade-low { background:#fee2e2; color:#991b1b; font-weight:700; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
 }
 /* FEATURE-HIDDEN (v1): כפתור וחלונית "שאל AI" מוסתרים זמנית מהתצוגה עד להבשלת הפיצ'ר — הקוד נשמר להפעלה עתידית. */
 .feature-hidden-ai { display: none !important; }

@@ -529,7 +529,10 @@
           <td class="${sheet ? 'tracking-pin tracking-pin-notes' : 'tracking-notes-wide'}">${sheet ? notesCell(t.tz, true, t, m.gradeFreeTags) : rowNotes(t.tz, t, m.gradeFreeTags)}</td>
           ${currentOpen ? m.columns.map(col => {
             const overall = col.key === 'avg' ? SadinView.overallCell(row) : null;
-            return `<td class="tracking-grade${col.subject && col.subject === st.focusSubject ? ' tracking-column-focus' : ''}" data-tracking-cell="${E(col.key)}"${overall ? ` title="${E(overall.title)}"` : ''}>${overall ? overall.html : SadinView.subjectCell(row.subjects.get(col.subject), t)}</td>`;
+            const subj = col.key === 'avg' ? null : row?.subjects?.get(col.subject);
+            const scoreVal = col.key === 'avg' ? row?.overall : subj?.avg;
+            const isLow = scoreVal != null && scoreVal !== '' && Number.isFinite(Number(scoreVal)) && Math.round(Number(scoreVal)) < 60;
+            return `<td class="tracking-grade${col.subject && col.subject === st.focusSubject ? ' tracking-column-focus' : ''}${isLow ? ' tracking-grade-low' : ''}" data-tracking-cell="${E(col.key)}"${overall ? ` title="${E(overall.title)}"` : ''}>${overall ? overall.html : SadinView.subjectCell(subj, t)}</td>`;
           }).join('') : bagrutOpen ? renderBagrutCells(t) : emptyCell}</tr>`;
       }).join('');
 
@@ -782,9 +785,12 @@
           `<span class="tracking-print-note">${E(n.text)} <small>(${E(date(n.createdAt))} · ${E(n.author)})</small></span>`).join('<span class="tracking-print-separator"> · </span>');
         const row = m.byId.get(t.tz);
         const grades = currentOpen ? m.columns.map(col => {
+          const subj = col.key === 'avg' ? null : row?.subjects?.get(col.subject);
+          const scoreVal = col.key === 'avg' ? row?.overall : subj?.avg;
+          const isLow = scoreVal != null && scoreVal !== '' && Number.isFinite(Number(scoreVal)) && Math.round(Number(scoreVal)) < 60;
           const value = col.key === 'avg' ? SadinView.overallCell(row).html
-            : SadinView.subjectCell(row.subjects.get(col.subject), t).replace(/<button\b[^>]*>/g, '').replace(/<\/button>/g, '');
-          return `<td class="tracking-print-grade">${value}</td>`;
+            : SadinView.subjectCell(subj, t).replace(/<button\b[^>]*>/g, '').replace(/<\/button>/g, '');
+          return `<td class="tracking-print-grade${isLow ? ' tracking-print-grade-low' : ''}">${value}</td>`;
         }).join('') : bagrutOpen ? bagrutCols.map(col => {
           const rec = bagrut.snapshot.trainees.get(t.tz);
           if (col.key === '__peek') {
