@@ -170,13 +170,10 @@
     if (Number.isFinite(manual) && manual >= 72) return Math.round(manual);
     let maxW = measureTextPx(`${col.title} (${col.cells.length})`, '700 12px Rubik, sans-serif') + 26;
     for (const cell of col.cells) {
-      const label = cell.student.homeroomLabel
-        ? `${cell.student.name} ${cell.student.homeroomLabel}`
-        : cell.student.name;
-      const w = measureTextPx(label, '600 12.5px Rubik, sans-serif') + 22;
+      const w = measureTextPx(cell.student.name, '600 12.5px Rubik, sans-serif') + 22;
       if (w > maxW) maxW = w;
     }
-    return Math.max(110, Math.min(340, maxW));
+    return Math.max(110, Math.min(320, maxW));
   }
 
   function computeCheckColWidth(col) {
@@ -204,8 +201,8 @@
     hrShowAllCols: false,
     // Tab 3: איתור חניך
     searchQuery: '',
-    searchGrade: 'all',
-    searchCategory: 'all',
+    searchOpen: false,
+    searchActiveIdx: -1,
     selectedStudentId: ''
   };
 
@@ -570,16 +567,13 @@
                       const cell = col.cells[rowIdx];
                       if (!cell) return '<td></td>';
                       const s = cell.student;
-                      const sources = [...new Set(cell.accommodations.map(a => a.source).filter(Boolean))].join(' · ');
                       const types = [...new Set(cell.accommodations.map(a => a.type).filter(Boolean))].join(', ');
                       const tip = [
-                        s.name,
                         s.homeroomLabel ? `כיתה: ${s.homeroomLabel}` : '',
-                        col.isExtra && types ? `התאמה: ${types}` : '',
-                        sources ? `מקור: ${sources}` : ''
+                        col.isExtra && types ? `התאמה: ${types}` : ''
                       ].filter(Boolean).join(' | ');
-                      return `<td title="${esc(tip)}">
-                        <button type="button" class="ac-student-link" data-act="openStudent" data-id="${esc(s.id)}">${esc(s.name)}</button>${s.homeroomLabel ? `<span class="ac-student-cls">${esc(s.homeroomLabel)}</span>` : ''}
+                      return `<td${tip ? ` title="${esc(tip)}"` : ''}>
+                        <button type="button" class="ac-student-link" data-act="openStudent" data-id="${esc(s.id)}">${esc(s.name)}</button>
                       </td>`;
                     }).join('')}
                   </tr>
@@ -621,6 +615,7 @@
     const updatedText = formatDate(state.snapshot?.updatedAt);
     const colWidths = checkMatrix.columns.map(col => computeCheckColWidth(col));
     const showResetCols = hasCustomColPrefs();
+    const showClassCol = state.hrHomeroom === 'all';
 
     host.innerHTML = `
       <div class="ac-print-header">
@@ -675,14 +670,14 @@
               <colgroup>
                 <col style="width:36px;">
                 <col style="width:185px;">
-                <col style="width:88px;">
+                ${showClassCol ? '<col style="width:88px;">' : ''}
                 ${checkMatrix.columns.map((col, i) => `<col data-col-key="${esc(col.key)}" style="width:${colWidths[i]}px;">`).join('')}
               </colgroup>
               <thead>
                 <tr>
                   <th class="ac-col-num ac-sticky-num" scope="col">#</th>
-                  <th class="is-right ac-sticky-name" scope="col">שם חניך/ה</th>
-                  <th class="is-right ac-sticky-class" scope="col">כיתה</th>
+                  <th class="is-right ac-sticky-name${showClassCol ? '' : ' is-sticky-edge'}" scope="col">שם חניך/ה</th>
+                  ${showClassCol ? '<th class="is-right ac-sticky-class" scope="col">כיתה</th>' : ''}
                   ${checkMatrix.columns.map(col => `
                     <th scope="col" draggable="true" data-col-key="${esc(col.key)}" class="ac-draggable-th">
                       <span class="ac-th-label">${esc(col.title)} <span class="ac-col-count">(${col.count})</span></span>
@@ -695,10 +690,10 @@
                 ${checkMatrix.rows.map((row, idx) => `
                   <tr>
                     <td class="ac-col-num ac-sticky-num">${idx + 1}</td>
-                    <td class="ac-sticky-name" title="${esc(row.student.name)}">
+                    <td class="ac-sticky-name${showClassCol ? '' : ' is-sticky-edge'}" title="${esc(row.student.name)}">
                       <button type="button" class="ac-student-link" data-act="openStudent" data-id="${esc(row.student.id)}">${esc(row.student.name)}</button>
                     </td>
-                    <td class="ac-sticky-class tabular">${esc(row.student.homeroomLabel || '')}</td>
+                    ${showClassCol ? `<td class="ac-sticky-class tabular">${esc(row.student.homeroomLabel || '')}</td>` : ''}
                     ${checkMatrix.columns.map(col => {
                       const matched = row.cells.get(col.title);
                       if (!matched || !matched.length) {
@@ -706,7 +701,7 @@
                       }
                       const details = matched.map(a => {
                         const subjs = (a.subjects || []).join(', ');
-                        return [a.type || a.category, subjs ? `(${subjs})` : '', a.source ? `· ${a.source}` : ''].filter(Boolean).join(' ');
+                        return [a.type || a.category, subjs ? `(${subjs})` : ''].filter(Boolean).join(' ');
                       }).join(' | ');
                       return `<td class="ac-check-cell" title="${esc(details)}"><span class="ac-check-mark" aria-label="זכאי">✓</span></td>`;
                     }).join('')}
@@ -721,97 +716,95 @@
   }
 
   // ==================== TAB 3 (Mobile Default): איתור חניך ====================
+  function formatAccomCountLabel(count) {
+    if (!count) return 'ללא התאמות';
+    if (count === 1) return 'התאמה אחת';
+    return `${count} התאמות`;
+  }
+
+  function highlightQueryInName(name, query) {
+    const raw = String(name ?? '');
+    const words = String(query ?? '').trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return esc(raw);
+    const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(`(${words.map(escRe).join('|')})`, 'gi');
+    return raw.split(pattern).map((part, i) =>
+      i % 2 === 1 ? `<mark class="ac-hl">${esc(part)}</mark>` : esc(part)
+    ).join('');
+  }
+
   function renderSearchTab(host, { autoFocus = false } = {}) {
-    const grades = availableGrades();
-    const matches = state.searchQuery.trim()
-      ? Engine.searchStudents(state.snapshot, state.searchQuery, state.searchGrade)
+    const queryTrimmed = state.searchQuery.trim();
+    const matches = queryTrimmed && state.searchOpen
+      ? Engine.searchStudents(state.snapshot, queryTrimmed, 'all')
       : [];
 
-    let activeStudent = studentById(state.selectedStudentId);
-    if (matches.length === 1) activeStudent = matches[0];
+    if (matches.length && state.searchActiveIdx >= matches.length) {
+      state.searchActiveIdx = matches.length - 1;
+    }
 
+    const activeStudent = studentById(state.selectedStudentId);
     const focused = host.contains(document.activeElement) && document.activeElement.id === 'acSearchInput'
       ? [document.activeElement.selectionStart, document.activeElement.selectionEnd]
       : null;
 
-    const categoryFilter = state.searchCategory;
-    const configured = state.snapshot?.configuredClusters || {};
-    const filteredAccs = activeStudent
-      ? (activeStudent.accommodations || []).filter(a =>
-          categoryFilter === 'all' || Engine.matchesCategory(a, categoryFilter, configured))
+    const studentAccs = activeStudent && Array.isArray(activeStudent.accommodations)
+      ? activeStudent.accommodations
       : [];
+    const showSuggestions = Boolean(queryTrimmed && state.searchOpen);
+    const cappedMatches = matches.slice(0, 25);
 
     host.innerHTML = `
       <div class="ac-print-header">
         <h2>תיכון אתגרי העתיד · ${activeStudent ? `כרטיס התאמות · ${esc(activeStudent.name)}` : 'איתור חניך'}</h2>
-        <p>${activeStudent ? `כיתה: ${esc(activeStudent.homeroomLabel || 'לא שויך')} | אשכול: ${esc(categoryFilter === 'all' ? 'כל האשכולות' : categoryFilter)} | ` : ''}עודכן: ${esc(formatDate(state.snapshot?.updatedAt))}</p>
+        <p>${activeStudent ? `כיתה: ${esc(activeStudent.homeroomLabel || 'לא שויך')} | ` : ''}עודכן: ${esc(formatDate(state.snapshot?.updatedAt))}</p>
       </div>
 
       ${topShellMarkup({ showActions: false })}
 
       <div class="ac-search-stage">
-        <section class="ac-search-card ac-no-print" aria-label="איתור חניך">
+        <div class="ac-search-combo ac-no-print">
           <div class="ac-search-field">
             <span class="ac-search-icon" aria-hidden="true">🔍</span>
             <input id="acSearchInput" class="ac-search-input-lg" type="search" value="${esc(state.searchQuery)}"
-              placeholder="הקלידו שם חניך/ה או מספר ת.ז..." autocomplete="off" aria-label="חיפוש חניך לפי שם או מספר ת.ז">
+              placeholder="הקלידו שם חניך/ה או מספר ת.ז..." autocomplete="off"
+              role="combobox" aria-autocomplete="list" aria-expanded="${showSuggestions && cappedMatches.length > 0}"
+              aria-controls="acSuggestList" aria-label="חיפוש חניך לפי שם או מספר ת.ז">
             <button type="button" class="ac-search-clear-lg" data-act="clearSearch" aria-label="ניקוי חיפוש"${state.searchQuery ? '' : ' hidden'}>×</button>
           </div>
-          <div class="ac-search-opt-filters">
-            <label class="ac-opt-filter">
-              <span>שכבה:</span>
-              <select id="acSearchGrade" class="ac-opt-select" aria-label="סינון לפי שכבה">
-                ${selectOptions([['all', 'כל השכבות'], ...grades.map(g => [g, Engine.gradeLabel(g)])], state.searchGrade)}
-              </select>
-            </label>
-            <span class="ac-opt-dot" aria-hidden="true">·</span>
-            <label class="ac-opt-filter">
-              <span>אשכול התאמות:</span>
-              <select id="acSearchCategory" class="ac-opt-select" aria-label="סינון לפי אשכול התאמות">
-                ${selectOptions([['all', 'כל האשכולות'], ...Engine.OFFICIAL_CATEGORIES.map(c => [c, c])], state.searchCategory)}
-              </select>
-            </label>
-          </div>
-        </section>
 
-        ${state.searchQuery.trim() && matches.length === 0 ? `
-          <div class="ac-notice ac-search-results-wrap">
-            <strong>לא נמצאו חניכים התואמים לחיפוש</strong>
-            <span>בדקו את האיות או העבירו את סינון השכבה ל"כל השכבות".</span>
-          </div>
-        ` : ''}
-
-        ${matches.length > 1 ? `
-          <div class="ac-table-card ac-search-results-wrap ac-no-print">
-            <div class="ac-table-scroll">
-              <table class="ac-grid-table" aria-label="תוצאות חיפוש חניכים">
-                <thead>
-                  <tr>
-                    <th class="is-right">שם חניך/ה</th>
-                    <th class="is-right" style="width:130px;">שכבה / כיתה</th>
-                    <th class="is-right" style="width:120px;">התאמות</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${matches.slice(0, 30).map(s => {
-                    const count = s.accommodations?.length || 0;
-                    return `<tr>
-                      <td><button type="button" class="ac-student-link" data-act="pickStudent" data-id="${esc(s.id)}">${esc(s.name)}</button></td>
-                      <td class="tabular">${esc([s.grade ? Engine.gradeLabel(s.grade) : '', s.homeroomLabel].filter(Boolean).join(' · '))}</td>
-                      <td class="tabular">${count ? `${count} התאמות` : 'ללא התאמות'}</td>
-                    </tr>`;
-                  }).join('')}
-                </tbody>
-              </table>
+          ${showSuggestions && cappedMatches.length > 0 ? `
+            <div id="acSuggestList" class="ac-suggest-list" role="listbox" aria-label="הצעות חיפוש חניכים">
+              <div class="ac-suggest-head">בחרו חניך/ה (${matches.length} תוצאות)</div>
+              ${cappedMatches.map((s, idx) => {
+                const count = s.accommodations?.length || 0;
+                const isSelected = idx === state.searchActiveIdx;
+                const meta = [s.grade ? Engine.gradeLabel(s.grade) : '', s.homeroomLabel].filter(Boolean).join(' · ');
+                return `<button type="button" id="ac-suggest-${idx}" class="ac-suggest-item${isSelected ? ' is-active' : ''}"
+                  role="option" aria-selected="${isSelected}" data-act="pickStudent" data-id="${esc(s.id)}">
+                  <span class="ac-suggest-main">
+                    <span class="ac-suggest-name">${highlightQueryInName(s.name, queryTrimmed)}</span>
+                    ${meta ? `<span class="ac-suggest-meta">${esc(meta)}</span>` : ''}
+                  </span>
+                  <span class="ac-suggest-side">
+                    <span class="ac-suggest-count${count ? ' has-accom' : ''}">${esc(formatAccomCountLabel(count))}</span>
+                    <span class="ac-suggest-chev" aria-hidden="true">‹</span>
+                  </span>
+                </button>`;
+              }).join('')}
             </div>
-          </div>
-        ` : ''}
+          ` : ''}
+
+          ${showSuggestions && cappedMatches.length === 0 ? `
+            <div class="ac-suggest-empty" role="status">לא נמצאו חניכים התואמים לחיפוש.</div>
+          ` : ''}
+        </div>
 
         ${activeStudent ? `
           <div class="ac-student-card-head ac-search-results-wrap ac-no-print">
             <div class="ac-metrics">
               <span class="ac-kpi-pill is-primary">${esc(activeStudent.name)}${activeStudent.homeroomLabel ? ` · ${esc(activeStudent.homeroomLabel)}` : ''}</span>
-              <span class="ac-kpi-pill is-sage">התאמות מאושרות <span>${filteredAccs.length}</span></span>
+              <span class="ac-kpi-pill is-sage">${esc(formatAccomCountLabel(studentAccs.length))}</span>
             </div>
             <div class="ac-actions">
               <button type="button" class="ac-action-btn" data-act="copyStudentCurrent">העתק</button>
@@ -819,7 +812,7 @@
             </div>
           </div>
 
-          ${filteredAccs.length ? `
+          ${studentAccs.length ? `
             <div class="ac-table-card ac-search-results-wrap">
               <div class="ac-table-scroll">
                 <table class="ac-grid-table" aria-label="פירוט התאמות חניך">
@@ -828,16 +821,14 @@
                       <th class="ac-col-num" scope="col">#</th>
                       <th class="is-right" scope="col">התאמה מאושרת</th>
                       <th class="is-right" scope="col">מקצועות / אשכול</th>
-                      <th class="is-right" scope="col">מקור</th>
                     </tr>
                   </thead>
                   <tbody>
-                    ${filteredAccs.map((a, i) => `
+                    ${studentAccs.map((a, i) => `
                       <tr>
                         <td class="ac-col-num">${i + 1}</td>
                         <td><strong>${esc(a.type || a.category)}</strong></td>
                         <td>${esc((a.subjects || []).join(', ') || '—')}</td>
-                        <td>${esc(a.source || '—')}</td>
                       </tr>
                     `).join('')}
                   </tbody>
@@ -846,9 +837,7 @@
             </div>
           ` : `
             <div class="ac-calm-empty ac-search-results-wrap">
-              ${activeStudent.accommodations?.length
-                ? `אין לחניך/ה התאמות ספציפיות לאשכול "${esc(categoryFilter)}" (יש ${activeStudent.accommodations.length} התאמות באשכולות אחרים — בחרו "כל האשכולות").`
-                : 'לא רשומות התאמות מאושרות לחניך/ה.'}
+              לא רשומות התאמות מאושרות לחניך/ה.
             </div>
           `}
         ` : ''}
@@ -863,6 +852,9 @@
       } else if (autoFocus && isDesktop()) {
         inp.focus({ preventScroll: true });
       }
+    }
+    if (showSuggestions && state.searchActiveIdx >= 0) {
+      $(`ac-suggest-${state.searchActiveIdx}`)?.scrollIntoView({ block: 'nearest' });
     }
   }
 
@@ -910,15 +902,12 @@
   }
 
   function buildCurrentStudentPlainText() {
-    const matches = state.searchQuery.trim()
-      ? Engine.searchStudents(state.snapshot, state.searchQuery, state.searchGrade)
-      : [];
-    const student = studentById(state.selectedStudentId) || (matches.length === 1 ? matches[0] : null);
+    const student = studentById(state.selectedStudentId);
     if (!student) return '';
     const header = `${student.name}${student.homeroomLabel ? ` (${student.homeroomLabel})` : ''}`;
     if (!student.accommodations?.length) return `${header}\nלא רשומות התאמות מאושרות לחניך/ה.`;
     return `${header}\n${student.accommodations.map(a =>
-      `- ${a.type || a.category}${a.subjects?.length ? ` (${a.subjects.join(', ')})` : ''}${a.source ? ` [${a.source}]` : ''}`
+      `- ${a.type || a.category}${a.subjects?.length ? ` (${a.subjects.join(', ')})` : ''}`
     ).join('\n')}`;
   }
 
@@ -1121,14 +1110,21 @@
       } else if (act === 'clearSearch') {
         state.searchQuery = '';
         state.selectedStudentId = '';
+        state.searchOpen = false;
+        state.searchActiveIdx = -1;
         render({ autoFocusSearch: true });
       } else if (act === 'pickStudent') {
+        const picked = studentById(actEl.dataset.id);
         state.selectedStudentId = actEl.dataset.id;
+        if (picked) state.searchQuery = picked.name;
+        state.searchOpen = false;
+        state.searchActiveIdx = -1;
         render();
       } else if (act === 'openStudent') {
         state.selectedStudentId = actEl.dataset.id;
         state.searchQuery = studentById(actEl.dataset.id)?.name || '';
-        state.searchCategory = 'all';
+        state.searchOpen = false;
+        state.searchActiveIdx = -1;
         state.tab = 'search';
         render();
         window.scrollTo({ top: 0, behavior: 'auto' });
@@ -1148,7 +1144,37 @@
       if (e.target.id === 'acSearchInput') {
         state.searchQuery = e.target.value;
         state.selectedStudentId = '';
+        state.searchOpen = Boolean(e.target.value.trim());
+        state.searchActiveIdx = -1;
         renderSearchTab($('acMain'));
+      }
+    });
+
+    document.addEventListener('keydown', e => {
+      if (e.target.id !== 'acSearchInput' || !state.searchOpen) return;
+      const matches = Engine.searchStudents(state.snapshot, state.searchQuery.trim(), 'all').slice(0, 25);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        state.searchOpen = false;
+        state.searchActiveIdx = -1;
+        renderSearchTab($('acMain'));
+      } else if (matches.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        e.preventDefault();
+        const delta = e.key === 'ArrowDown' ? 1 : -1;
+        state.searchActiveIdx = state.searchActiveIdx < 0
+          ? (e.key === 'ArrowDown' ? 0 : matches.length - 1)
+          : (state.searchActiveIdx + delta + matches.length) % matches.length;
+        renderSearchTab($('acMain'));
+      } else if (matches.length && e.key === 'Enter') {
+        e.preventDefault();
+        const chosen = matches[state.searchActiveIdx >= 0 ? state.searchActiveIdx : 0];
+        if (chosen) {
+          state.selectedStudentId = chosen.id;
+          state.searchQuery = chosen.name;
+          state.searchOpen = false;
+          state.searchActiveIdx = -1;
+          renderSearchTab($('acMain'));
+        }
       }
     });
 
@@ -1181,12 +1207,6 @@
         render();
       } else if (id === 'hrShowAllCols') {
         state.hrShowAllCols = e.target.checked;
-        render();
-      } else if (id === 'acSearchGrade') {
-        state.searchGrade = e.target.value;
-        render();
-      } else if (id === 'acSearchCategory') {
-        state.searchCategory = e.target.value;
         render();
       }
     });

@@ -65,7 +65,8 @@
     'attempts', 'bagrut', 'bagrutStatus', 'bagrutScore', 'bagrutEligibility',
     'ramzor', 'trafficLight', 'signal', 'signals', 'weakness',
     'note', 'notes', 'reason', 'overrideStatus', 'studentMeta', 'rosterOverrides',
-    'tracking', 'phone', 'email', 'address', 'birthDate'
+    'tracking', 'phone', 'email', 'address', 'birthDate',
+    'source', 'tags'
   ]);
 
   const text = value => String(value ?? '').replace(/\s+/g, ' ').trim();
@@ -220,11 +221,11 @@
   }
 
   function normalizeAccommodation(row) {
-    const source = text(row?.source);
-    const tags = Array.isArray(row?.tags) ? row.tags.map(text).filter(Boolean) : tagsOf(source);
+    const rawSource = text(row?.source);
+    const rawTags = Array.isArray(row?.tags) ? row.tags.map(text).filter(Boolean) : tagsOf(rawSource);
     const rawAccommodation = text(row?.type || row?.accommodation);
     const subjects = splitSubjects(row?.subjects);
-    const mapped = mapToExcelColumn(rawAccommodation, source, tags);
+    const mapped = mapToExcelColumn(rawAccommodation, rawSource, rawTags);
     const oral = norm(rawAccommodation) === norm('בחינה בעל פה') || norm(rawAccommodation) === norm('בחינה בע"פ');
     const type = oral ? mapped : (rawAccommodation || mapped);
     const category = EXCEL_COLUMNS.includes(mapped) ? mapped : (text(row?.category) || mapped || 'התאמה ללא שם');
@@ -234,7 +235,6 @@
       type: type || category,
       category,
       subjects,
-      source,
       appliesToAllSubjects
     };
   }
@@ -629,7 +629,6 @@
         const dup = student.accommodations.some(existing =>
           existing.type === acc.type &&
           existing.category === acc.category &&
-          existing.source === acc.source &&
           existing.subjects.join('|') === acc.subjects.join('|')
         );
         if (!dup) student.accommodations.push(acc);
@@ -653,7 +652,6 @@
         const dup = ghost.accommodations.some(existing =>
           existing.type === acc.type &&
           existing.category === acc.category &&
-          existing.source === acc.source &&
           existing.subjects.join('|') === acc.subjects.join('|')
         );
         if (!dup) ghost.accommodations.push(acc);
@@ -757,7 +755,18 @@
       };
     });
 
-    return { ...snapshot, groups };
+    const cleanStudents = students.map(s => {
+      if (!s || typeof s !== 'object' || !Array.isArray(s.accommodations)) return s;
+      const cleanedAccs = s.accommodations.map(a => ({
+        type: text(a?.type || a?.category),
+        category: text(a?.category || a?.type),
+        subjects: Array.isArray(a?.subjects) ? a.subjects : splitSubjects(a?.subjects),
+        appliesToAllSubjects: Boolean(a?.appliesToAllSubjects)
+      }));
+      return { ...s, accommodations: cleanedAccs };
+    });
+
+    return { ...snapshot, students: cleanStudents, groups };
   }
 
   function hasForbiddenFields(obj, path = '') {

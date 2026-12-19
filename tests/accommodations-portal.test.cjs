@@ -120,6 +120,18 @@ const snapshotDefault = Engine.buildSnapshot({
 // Zero forbidden fields — even with unknown grades ("חנמ", "ז") and NO special-case `grades` bypass!
 assert.deepStrictEqual(Engine.hasForbiddenFields(snapshotDefault), []);
 
+// Privacy: `source` & `tags` MUST be stripped from final snapshot (after oral split), and `hasForbiddenFields` MUST reject `source`
+for (const s of snapshotDefault.students) {
+  for (const a of s.accommodations || []) {
+    assert.strictEqual(a.source, undefined, 'Snapshot accommodation must NEVER include source');
+    assert.strictEqual(a.tags, undefined, 'Snapshot accommodation must NEVER include tags');
+  }
+}
+assert.ok(
+  Engine.hasForbiddenFields({ students: [{ id: '1', accommodations: [{ type: 'תוספת זמן', source: 'אבחון פסיכודידקטי' }] }] }).length > 0,
+  'hasForbiddenFields must flag any presence of source'
+);
+
 // Lean schema check: students store `groupIds` (strings only), NEVER duplicated `groups` objects
 for (const s of snapshotDefault.students) {
   assert.ok(Array.isArray(s.groupIds), 'Every student must have lean groupIds array');
@@ -330,9 +342,16 @@ assert.ok(portalJs.includes('partitionGroupsForGrade') && portalJs.includes('bui
 assert.ok(portalJs.includes('ac-underline-tab') && portalJs.includes('ac-control-card'), 'Portal must use underline tabs and unified control card');
 // KPI pills must be absent from main screen rendering (counts only remain inside ac-print-header)
 assert.ok(!reportTabSrc.includes('ac-kpi-pill') && !homeroomTabSrc.includes('ac-kpi-pill'), 'KPI pills must be removed from main exam & homeroom views');
+// Clean table cells & strict source privacy in portal UI
+assert.ok(!portalJs.includes('ac-student-cls'), 'Matrix cells must not display homeroom next to student name');
+assert.ok(!portalJs.includes('a.source') && !portalJs.includes('>מקור<'), 'Portal UI must never expose accommodation source');
+// Clean Autocomplete search without grade/cluster filters
+assert.ok(!portalJs.includes('acSearchGrade') && !portalJs.includes('acSearchCategory'), 'Search tab must not have grade/cluster selects');
+assert.ok(portalJs.includes('ac-suggest-list') && portalJs.includes('role="listbox"') && portalJs.includes('התאמה אחת'), 'Search tab must use Soft UI Autocomplete with proper Hebrew singular');
+assert.ok(portalJs.includes('state.searchOpen = false'), 'Suggestions must close immediately when a student is picked');
 assert.ok(portalJs.includes('ac-check-mark'));
 assert.ok(!portalJs.includes('xl-tag') && !portalJs.includes('ac-chip'));
 assert.ok(!portalCss.toLowerCase().includes('#1b365d'));
 assert.ok(!appJs.includes('refreshAccommodationsPortal().catch(() => {})'), 'Must not swallow cloud refresh errors silently');
 
-console.log('PASS accommodations-portal: teacher-only Eng/Math labels, underline tabs, unified card, zero KPI clutter, and privacy');
+console.log('PASS accommodations-portal: clean table cells, source privacy enforcement, Soft UI Autocomplete, and all invariants');
