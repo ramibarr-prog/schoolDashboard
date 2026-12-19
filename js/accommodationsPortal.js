@@ -56,7 +56,42 @@
     };
   }
 
-  const exportedApi = { buildStudentCheckMatrix };
+  /**
+   * Pure state transition helper for the Excel Slicer group strip.
+   * Single-select by default; multi-select via toggle or Ctrl/Cmd+Click.
+   */
+  function applyGroupSelection({ selectedGroupIds = [], multiSelectGroups = false } = {}, action = {}) {
+    const current = Array.isArray(selectedGroupIds) ? [...selectedGroupIds] : [];
+    const multi = Boolean(multiSelectGroups);
+
+    if (action.type === 'clear') {
+      return { selectedGroupIds: [], multiSelectGroups: multi };
+    }
+    if (action.type === 'toggleMulti') {
+      const nextMulti = !multi;
+      const nextIds = !nextMulti && current.length > 1 ? [current[0]] : current;
+      return { selectedGroupIds: nextIds, multiSelectGroups: nextMulti };
+    }
+    if (action.type === 'click') {
+      const gid = String(action.groupId ?? '');
+      if (!gid) return { selectedGroupIds: current, multiSelectGroups: multi };
+      const useMulti = multi || Boolean(action.ctrlOrMeta);
+      if (useMulti) {
+        const nextIds = current.includes(gid)
+          ? current.filter(id => id !== gid)
+          : [...current, gid];
+        return { selectedGroupIds: nextIds, multiSelectGroups: true };
+      }
+      // Single-select default: clicking active sole group clears back to all; otherwise replaces
+      if (current.length === 1 && current[0] === gid) {
+        return { selectedGroupIds: [], multiSelectGroups: false };
+      }
+      return { selectedGroupIds: [gid], multiSelectGroups: false };
+    }
+    return { selectedGroupIds: current, multiSelectGroups: multi };
+  }
+
+  const exportedApi = { buildStudentCheckMatrix, applyGroupSelection };
   if (typeof module === 'object' && module.exports) {
     module.exports = exportedApi;
   }
@@ -188,10 +223,11 @@
     snapshot: null,
     loading: true,
     error: '',
-    // Tab 1: דוח היערכות למבחן (Exam Prep — subjects & multi-select study groups ONLY)
+    // Tab 1: דוח היערכות למבחן (Exam Prep — subjects & Excel Slicer study groups ONLY)
     repGrade: '',
     repSelection: '', // 'subject:<mashovSubject>'
     repGroupIds: [],  // empty = all groups of selected subject
+    multiSelectGroups: false,
     repShowExtraGroups: false,
     repHideEmpty: false,
     // Tab 2: התאמות לפי כיתת אם (Homeroom — homerooms ONLY, no study groups)
@@ -442,7 +478,10 @@
       const hasEligible = exam.groupHasEligible.get(g.id);
       const lbl = exam.groupLabels.get(g.id) || Engine.formatGroupLabel(g, { omitSubject: true });
       const tip = g.composition ? ` title="${esc(g.composition)}"` : '';
-      return `<button type="button" class="ac-grp-tag${selected ? ' is-active' : ''}${!hasEligible ? ' is-zero' : ''}" data-act="toggleGroupChip" data-id="${esc(g.id)}" aria-pressed="${selected}"${tip}>${esc(lbl)}</button>`;
+      const checkBox = state.multiSelectGroups
+        ? `<span class="ac-grp-check" aria-hidden="true">${selected ? '☑' : '☐'}</span>`
+        : '';
+      return `<button type="button" class="ac-grp-tag${selected ? ' is-active' : ''}${!hasEligible ? ' is-zero' : ''}" data-act="toggleGroupChip" data-id="${esc(g.id)}" aria-pressed="${selected}"${tip}>${checkBox}<span>${esc(lbl)}</span></button>`;
     };
 
     const colWidths = matrix.columns.map(col => computeMatrixColWidth(col));
@@ -498,12 +537,19 @@
           <div class="ac-sheet-slicer ac-no-print">
             <div class="ac-slicer-row" role="group" aria-label="קבוצות לימוד של ${esc(exam.selectedSubject)}">
               <span class="ac-groups-label">קבוצות:</span>
-              <button type="button" class="ac-grp-tag${state.repGroupIds.length === 0 ? ' is-active' : ''}" data-act="clearGroupSelection" aria-pressed="${state.repGroupIds.length === 0}">כל הקבוצות</button>
+              <button type="button" class="ac-multi-toggle${state.multiSelectGroups ? ' is-active' : ''}" data-act="toggleMultiSelect" aria-pressed="${state.multiSelectGroups}" title="הפעלת בחירה מרובה (או Ctrl+לחיצה על קבוצה)">
+                <span class="ac-multi-icon" aria-hidden="true">${state.multiSelectGroups ? '☑' : '☐'}</span>
+                <span>בחירה מרובה</span>
+              </button>
+              <span class="ac-slicer-sep" aria-hidden="true"></span>
               ${exam.primaryGroups.map(renderGroupTag).join('')}
               ${exam.extraGroups.length ? `
                 <button type="button" class="ac-grp-more-btn${state.repShowExtraGroups || exam.extraSelectedCount ? ' is-open' : ''}" data-act="toggleExtraGroups" aria-expanded="${state.repShowExtraGroups}">
                   קבוצות נוספות (${exam.extraGroups.length}${exam.extraSelectedCount ? ` · ${exam.extraSelectedCount}` : ''}) ${state.repShowExtraGroups ? '▴' : '▾'}
                 </button>
+              ` : ''}
+              ${state.repGroupIds.length > 0 ? `
+                <button type="button" class="ac-slicer-clear" data-act="clearGroupSelection">הצג הכל ×</button>
               ` : ''}
               ${exam.otherGrades.length ? `
                 <span class="ac-slicer-multigrade">
@@ -1075,21 +1121,28 @@
       if (act === 'pickCoreSubject') {
         state.repSelection = `subject:${actEl.dataset.subject}`;
         state.repGroupIds = [];
+        state.multiSelectGroups = false;
         state.repShowExtraGroups = false;
         render();
       } else if (act === 'clearGroupSelection') {
-        state.repGroupIds = [];
+        const next = applyGroupSelection({ selectedGroupIds: state.repGroupIds, multiSelectGroups: state.multiSelectGroups }, { type: 'clear' });
+        state.repGroupIds = next.selectedGroupIds;
+        render();
+      } else if (act === 'toggleMultiSelect') {
+        const next = applyGroupSelection({ selectedGroupIds: state.repGroupIds, multiSelectGroups: state.multiSelectGroups }, { type: 'toggleMulti' });
+        state.repGroupIds = next.selectedGroupIds;
+        state.multiSelectGroups = next.multiSelectGroups;
         render();
       } else if (act === 'toggleExtraGroups') {
         state.repShowExtraGroups = !state.repShowExtraGroups;
         render();
       } else if (act === 'toggleGroupChip') {
-        const gid = actEl.dataset.id;
-        if (state.repGroupIds.includes(gid)) {
-          state.repGroupIds = state.repGroupIds.filter(id => id !== gid);
-        } else {
-          state.repGroupIds = [...state.repGroupIds, gid];
-        }
+        const next = applyGroupSelection(
+          { selectedGroupIds: state.repGroupIds, multiSelectGroups: state.multiSelectGroups },
+          { type: 'click', groupId: actEl.dataset.id, ctrlOrMeta: Boolean(e.ctrlKey || e.metaKey) }
+        );
+        state.repGroupIds = next.selectedGroupIds;
+        state.multiSelectGroups = next.multiSelectGroups;
         render();
       } else if (act === 'viewFullGroupInExam') {
         state.repGrade = 'all';
@@ -1174,12 +1227,14 @@
       if (id === 'repGrade') {
         state.repGrade = e.target.value;
         state.repGroupIds = [];
+        state.multiSelectGroups = false;
         state.repShowExtraGroups = false;
         render();
       } else if (id === 'repExtraSubject') {
         if (e.target.value) {
           state.repSelection = e.target.value;
           state.repGroupIds = [];
+          state.multiSelectGroups = false;
           state.repShowExtraGroups = false;
           render();
         }
@@ -1211,9 +1266,14 @@
       return;
     }
     try {
-      const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(window.FIREBASE_CONFIG);
-      const auth = firebase.auth(app);
-      const db = firebase.firestore(app);
+      const PORTAL_APP_NAME = 'accommodationsPortal';
+      const app = firebase.apps.find(a => a.name === PORTAL_APP_NAME)
+        || firebase.initializeApp(window.FIREBASE_CONFIG, PORTAL_APP_NAME);
+      const auth = app.auth();
+      const db = app.firestore();
+      if (firebase.auth?.Auth?.Persistence?.NONE && typeof auth.setPersistence === 'function') {
+        await auth.setPersistence(firebase.auth.Auth.Persistence.NONE);
+      }
       if (!auth.currentUser) await auth.signInAnonymously();
 
       db.collection(SNAPSHOT_COLLECTION).doc(SNAPSHOT_DOC).onSnapshot(doc => {

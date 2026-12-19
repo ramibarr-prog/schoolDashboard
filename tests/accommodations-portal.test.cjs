@@ -323,6 +323,34 @@ assert.deepStrictEqual(checkDefault.rows.map(r => r.student.name), ['אביגי�
 const checkAllCols = Portal.buildStudentCheckMatrix(groupRecords, { showAllColumns: true });
 assert.strictEqual(checkAllCols.columns.length, 13);
 
+// 9b. Excel Slicer group selection logic (single-select default, Ctrl+Click, multi-select toggle, clear)
+{
+  let s = { selectedGroupIds: [], multiSelectGroups: false };
+  // Single-select: click g1 -> [g1]
+  s = Portal.applyGroupSelection(s, { type: 'click', groupId: 'g1' });
+  assert.deepStrictEqual(s, { selectedGroupIds: ['g1'], multiSelectGroups: false });
+  // Single-select: click g2 -> replaces with [g2]
+  s = Portal.applyGroupSelection(s, { type: 'click', groupId: 'g2' });
+  assert.deepStrictEqual(s, { selectedGroupIds: ['g2'], multiSelectGroups: false });
+  // Single-select: click g2 again -> clears to []
+  s = Portal.applyGroupSelection(s, { type: 'click', groupId: 'g2' });
+  assert.deepStrictEqual(s, { selectedGroupIds: [], multiSelectGroups: false });
+  // Ctrl+Click turns on multi-select and appends
+  s = Portal.applyGroupSelection({ selectedGroupIds: ['g1'], multiSelectGroups: false }, { type: 'click', groupId: 'g2', ctrlOrMeta: true });
+  assert.deepStrictEqual(s, { selectedGroupIds: ['g1', 'g2'], multiSelectGroups: true });
+  // Multi-select: click g3 adds, click g1 removes
+  s = Portal.applyGroupSelection(s, { type: 'click', groupId: 'g3' });
+  assert.deepStrictEqual(s.selectedGroupIds, ['g1', 'g2', 'g3']);
+  s = Portal.applyGroupSelection(s, { type: 'click', groupId: 'g1' });
+  assert.deepStrictEqual(s.selectedGroupIds, ['g2', 'g3']);
+  // Turning off multi-select with 2+ selected keeps only the first
+  s = Portal.applyGroupSelection(s, { type: 'toggleMulti' });
+  assert.deepStrictEqual(s, { selectedGroupIds: ['g2'], multiSelectGroups: false });
+  // Clear ("הצג הכל ×") resets to []
+  s = Portal.applyGroupSelection(s, { type: 'clear' });
+  assert.deepStrictEqual(s.selectedGroupIds, []);
+}
+
 // 10. Static guards: 3-layer hierarchy, hermetic tabs, Excel resize/reorder, privacy, Autocomplete
 const portalJs = fs.readFileSync(path.join(__dirname, '..', 'js', 'accommodationsPortal.js'), 'utf8');
 const portalCss = fs.readFileSync(path.join(__dirname, '..', 'css', 'accommodationsPortal.css'), 'utf8');
@@ -352,4 +380,13 @@ assert.ok(!portalJs.includes('xl-tag') && !portalJs.includes('ac-chip'));
 assert.ok(!portalCss.toLowerCase().includes('#1b365d'));
 assert.ok(!appJs.includes('refreshAccommodationsPortal().catch(() => {})'), 'Must not swallow cloud refresh errors silently');
 
-console.log('PASS accommodations-portal: 3-layer hierarchy (.ac-top-nav, .ac-sheet-toolbar, .ac-sheet-slicer), source privacy, Autocomplete, and all invariants');
+// Firebase Auth isolation: named app 'accommodationsPortal' + Persistence.NONE, never default firebase.app()
+assert.ok(portalJs.includes("const PORTAL_APP_NAME = 'accommodationsPortal'"), 'Portal must initialize a named Firebase app');
+assert.ok(portalJs.includes('Persistence?.NONE') && portalJs.includes('setPersistence'), 'Portal must set in-memory Persistence.NONE before anonymous sign-in');
+assert.ok(!portalJs.includes('firebase.app()'), 'Portal must never use the default [DEFAULT] Firebase app shared with index.html');
+// Excel Slicer UI guards: no "כל הקבוצות" pill inside slicer, has "בחירה מרובה" toggle and "הצג הכל ×"
+const slicerSrc = portalJs.slice(portalJs.indexOf('ac-sheet-slicer'), portalJs.indexOf('ac-sheet-empty'));
+assert.ok(!slicerSrc.includes('כל הקבוצות'), 'Slicer must not render a כל הקבוצות pill');
+assert.ok(slicerSrc.includes('בחירה מרובה') && slicerSrc.includes('הצג הכל ×'), 'Slicer must include בחירה מרובה toggle and הצג הכל × reset');
+
+console.log('PASS accommodations-portal: Firebase Auth isolation, Excel Slicer single/multi selection, 3-layer hierarchy, and privacy');

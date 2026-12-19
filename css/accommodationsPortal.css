@@ -353,6 +353,71 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   white-space: nowrap;
 }
 
+.ac-multi-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid #cbd7cf;
+  background: transparent;
+  color: #465d51;
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 0.14s, color 0.14s, border-color 0.14s;
+}
+
+.ac-multi-toggle:hover {
+  background: #e7f0ea;
+  border-color: var(--sage);
+  color: var(--forest);
+}
+
+.ac-multi-toggle.is-active {
+  background: var(--forest);
+  border-color: var(--forest);
+  color: #ffffff;
+}
+
+.ac-multi-icon {
+  font-size: 0.86rem;
+  line-height: 1;
+}
+
+.ac-slicer-sep {
+  width: 1px;
+  height: 18px;
+  background: #d3dfd6;
+  margin-inline: 3px;
+  flex-shrink: 0;
+}
+
+.ac-grp-check {
+  font-size: 0.85rem;
+  line-height: 1;
+  opacity: 0.85;
+}
+
+.ac-slicer-clear {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: #5c7065;
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 0.14s, color 0.14s;
+}
+
+.ac-slicer-clear:hover {
+  background: #e5eee8;
+  color: var(--forest);
+}
+
 .ac-slicer-extra {
   display: flex;
   align-items: center;
@@ -375,6 +440,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .ac-grp-tag {
   display: inline-flex;
   align-items: center;
+  gap: 5px;
   padding: 4px 10px;
   border-radius: 8px;
   border: 0;
