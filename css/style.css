@@ -2683,6 +2683,7 @@ body.group-desk-exiting .gd-unroll-edge {
   white-space: nowrap; cursor: pointer;
   transition: background .13s ease, border-color .13s ease, opacity .13s ease, box-shadow .13s ease;
 }
+.gd-gf-btn bdi { direction: ltr; unicode-bidi: isolate; }
 .gd-gf-btn.is-low { color: #c25826; border-color: rgba(194, 88, 38, .35); }
 .gd-gf-btn.is-mid { color: #b45309; border-color: rgba(217, 119, 6, .35); }
 .gd-gf-btn.is-high { color: #2d5242; border-color: rgba(53, 87, 71, .3); }

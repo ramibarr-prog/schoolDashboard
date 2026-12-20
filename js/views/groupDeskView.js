@@ -37,13 +37,13 @@
   const INDICATOR_MODES = ['traffic', 'grades'];
   const GRADE_FILTER_KEYS = ['low', 'mid', 'high', 'none'];
   const GRADE_LABELS = {
-    low: 'מתחת ל-60',
+    low: '0–59',
     mid: '60–69',
     high: '70+',
     none: 'ללא ציון'
   };
   const GRADE_SHORT_LABELS = {
-    low: '<60',
+    low: '0–59',
     mid: '60–69',
     high: '70+',
     none: 'ללא ציון'
@@ -2768,7 +2768,9 @@
                         const filterOn = Sandbox.isGradeFilterActive(st);
                         const selected = filterOn && st.gradeFilter.includes(b);
                         const dimmed = filterOn && !selected;
-                        return `<button type="button" class="gd-gf-btn is-${b}${selected ? ' is-selected' : ''}${dimmed ? ' is-dimmed' : ''}" data-act="gdToggleGradeFilter" data-grade-bucket="${b}" aria-pressed="${String(selected)}" aria-label="סנן ציונים: ${GRADE_LABELS[b]}" title="סנן: ${GRADE_LABELS[b]}">${GRADE_SHORT_LABELS[b]}</button>`;
+                        const labelHtml = b === 'none' ? GRADE_SHORT_LABELS[b] : `<bdi dir="ltr">${GRADE_SHORT_LABELS[b]}</bdi>`;
+                        const tipLabel = b === 'none' ? GRADE_LABELS[b] : `\u2066${GRADE_LABELS[b]}\u2069`;
+                        return `<button type="button" class="gd-gf-btn is-${b}${selected ? ' is-selected' : ''}${dimmed ? ' is-dimmed' : ''}" data-act="gdToggleGradeFilter" data-grade-bucket="${b}" aria-pressed="${String(selected)}" aria-label="סנן ציונים: ${tipLabel}" title="סנן: ${tipLabel}">${labelHtml}</button>`;
                       }).join('')}</div>`
                     : `<div class="gd-dock-filter-tray is-traffic" role="group" aria-label="סינון לפי צבע רמזור">${TRAFFIC_FILTER_KEYS.map(c => {
                         const filterOn = Sandbox.isTrafficFilterActive(st);
