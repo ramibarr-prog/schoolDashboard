@@ -297,7 +297,7 @@
     if (st.viewMode === 'subjectPrep') return 'subjectPrep';
     return 'grade';
   };
-  const modeOf = st => (st && (st.sheetMode === 'current' || st.sheetMode === 'bagrut' || st.sheetMode === 'none'))
+  const modeOf = st => (st && (st.sheetMode === 'current' || st.sheetMode === 'bagrut' || st.sheetMode === 'combined' || st.sheetMode === 'none'))
     ? st.sheetMode : (st && st.sheet ? 'current' : 'none');
   const subjectMissedCount = (subj, t) => {
     if (!subj) return 0;
@@ -1955,14 +1955,16 @@
         return sign * (av - bv) || classOrder(a, b);
       });
       const bagrut = mode === 'bagrut' ? this.buildBagrutModel(students, grade, st, gradeRoster) : null;
-      return { viewMode, grade, mode, counts, activeStatuses, baseTotal, tagSummary, activeTag, gradeFreeTags, prep: null, students: bagrut ? bagrut.visibleStudents : students, allFilteredStudents: students, byId, subjects, visibleSubjects, hiddenSubjects, sparseSubjects, columns, currentEventsBySubj, currentExpanded, bagrut, unmatched, all };
+      const combined = mode === 'combined' && typeof CombinedSheet !== 'undefined'
+        ? CombinedSheet.buildModel(students, grade, st) : null;
+      return { viewMode, grade, mode, counts, activeStatuses, baseTotal, tagSummary, activeTag, gradeFreeTags, prep: null, students: bagrut ? bagrut.visibleStudents : combined ? combined.visibleStudents : students, allFilteredStudents: students, byId, subjects, visibleSubjects, hiddenSubjects, sparseSubjects, columns, currentEventsBySubj, currentExpanded, bagrut, combined, unmatched, all };
     },
     render(app) {
       const host = document.getElementById('trackingRoot');
       if (!host) return;
       const st = app.state.tracking, f = app.state.filters, m = this.model(app);
       const viewMode = m.viewMode;
-      const mode = m.mode, bagrut = m.bagrut;
+      const mode = m.mode, bagrut = m.bagrut, combined = m.combined;
       const sortState = key => `data-tracking-sort="${E(key)}" aria-sort="${st.sort === key ? st.sortDir === 'desc' ? 'descending' : 'ascending' : 'none'}"`;
       const sortButton = (key, label) => `<button type="button" class="tracking-sort" data-tracking-sort="${E(key)}">${E(label)} <span aria-hidden="true">${st.sort === key ? st.sortDir === 'desc' ? '▼' : '▲' : '⇅'}</span></button>`;
       const lightSortButton = (isPrep = false) => {
@@ -2212,7 +2214,8 @@
       const bagrutMode = mode === 'bagrut' && !!bagrut;
       const bagrutOpen = bagrutMode && (bagrut.mainCols.length > 0 || bagrut.hasExtras);
       const bagrutEmpty = bagrutMode && !bagrutOpen;
-      const sheet = currentOpen || bagrutMode;
+      const combinedOpen = mode === 'combined' && !!combined;
+      const sheet = currentOpen || bagrutMode || combinedOpen;
       const inWsIntro = !!(typeof document !== 'undefined' && document.body &&
         (document.body.classList.contains('tracking-workspace-prep') || document.body.classList.contains('tracking-workspace-entering')));
       const opening = sheet && !inWsIntro && !app._trackingClosing && (!host.querySelector('.tracking-sheet-open') || app._trackingReopening);
@@ -2236,7 +2239,7 @@
       const bagrutSubColCount = bagrutOpen
         ? bagrut.mainCols.reduce((n, col) => n + (bagrut.expanded.has(col.code) ? 3 : 1), 0) + (bagrut.hasExtras ? 1 : 0)
         : bagrutEmpty ? 1 : 0;
-      const gradeColCount = currentOpen ? currentSubColCount : bagrutMode ? bagrutSubColCount : 0;
+      const gradeColCount = currentOpen ? currentSubColCount : bagrutMode ? bagrutSubColCount : combinedOpen ? combined.columns.length : 0;
 
       const body = m.students.map((t, rowIdx) => {
         const row = m.byId.get(t.tz);
@@ -2263,7 +2266,7 @@
               return avgCell + evs.map((ev, evIdx) => renderEventCell(ev, t, evIdx === evs.length - 1 ? 'tracking-current-exp-end' : '')).join('');
             }
             return avgCell;
-          }).join('') : bagrutOpen ? renderBagrutCells(t) : emptyCell}</tr>`;
+          }).join('') : bagrutOpen ? renderBagrutCells(t) : combinedOpen ? CombinedSheet.renderRowCells(combined, t) : emptyCell}</tr>`;
       }).join('');
 
       const hasSubjectSuperRow = bagrutOpen && bagrut.subjectGroups.length > 0;
@@ -2340,13 +2343,14 @@
       const bagrutBuiltCols = buildScrollCols(bagrutColDefs, st.colWidths);
       const bagrutColsHtml = bagrutOpen ? bagrutBuiltCols.html : bagrutEmpty ? '<col class="tracking-bagrut-col-empty">' : '';
       const activeColDefs = currentOpen ? currentColDefs : bagrutOpen ? bagrutColDefs : [];
-      const colsTotalPx = currentOpen ? currentBuiltCols.total : bagrutOpen ? bagrutBuiltCols.total : 0;
+      const colsTotalPx = currentOpen ? currentBuiltCols.total : bagrutOpen ? bagrutBuiltCols.total : combinedOpen ? combined.totalWidth : 0;
       const hasCustomColWidths = !!(st.colWidths && activeColDefs.some(d => st.colWidths[d.key] != null));
       const anyGradeColWidths = Object.keys(st.colWidths || {}).length > 0;
 
       const modeButtons = [
         ['current', 'ציונים שוטפים'],
         ['bagrut', 'ציוני בגרות'],
+        ...(typeof CombinedSheet !== 'undefined' ? [['combined', 'משולב · ניסוי']] : []),
         ['none', 'הערות מעקב']
       ].map(([k, lbl]) => `<button type="button" class="tracking-context-tab tracking-mode-btn" data-tracking-mode="${k}" aria-pressed="${mode === k}">${lbl}</button>`).join('');
 
@@ -2404,15 +2408,15 @@
             <div class="tracking-toolbar-filters${hasActiveStatusFilter ? ' has-active-filters' : ''}" role="group" aria-label="סינון רמזור ותגיות">${STATUS_KEYS.map(key =>
               `<button type="button" data-tracking-filter="${key}" aria-pressed="${m.activeStatuses.includes(key)}" class="tracking-filter tracking-${key}">${labels[key]} <span>${m.counts[key]}</span></button>`).join('')}${tagChipsHtml}${filterCountHtml}</div>
           </div>
-          <div class="tracking-toolbar-tools">${mode === 'bagrut' && typeof Vault30 !== 'undefined' && typeof Vault30.isAvailable === 'function' && Vault30.isAvailable()
+          <div class="tracking-toolbar-tools">${combinedOpen ? CombinedSheet.renderLegend() : ''}${(mode === 'bagrut' || mode === 'combined') && typeof Vault30 !== 'undefined' && typeof Vault30.isAvailable === 'function' && Vault30.isAvailable()
             ? `<span class="vault30-toggle-wrap"><button type="button" class="vault30-toggle-btn" data-act="vault30Toggle" aria-pressed="${String(Vault30.useVault30)}">כולל ציוני כספת</button><button type="button" class="vault30-jump-btn" data-act="vault30OpenImport" title="ניהול ורענון כספת 30% ביבוא נתונים">${E(Vault30.syncTimeLabel() || 'כספת ↗')}</button></span>`
             : ''}${hiddenControls}${sparseControls}${resetControls}</div>
         </div>
-        <div class="tracking-scroll tracking-scroll-grade${sheet ? ' tracking-sheet-open' : ''}${bagrutOpen ? ' tracking-bagrut-open' : ''}${bagrutEmpty ? ' tracking-bagrut-empty-mode' : ''}${app._trackingClosing ? ' tracking-sheet-closing' : opening ? ' tracking-sheet-opening' : ''}" data-tracking-surface="grade" tabindex="0" role="region" aria-label="טבלת סדין שכבתי"><table id="trackingSheetTable" class="tracking-table${hasCustomColWidths ? ' tracking-has-col-widths' : ''}" style="--tracking-grade-count:${gradeColCount};--tracking-cols-width:${colsTotalPx}px">
-          <colgroup><col class="tracking-col-light"><col class="tracking-col-name"><col class="tracking-col-notes">${currentOpen ? currentColsHtml : bagrutColsHtml}</colgroup><thead><tr>
+        <div class="tracking-scroll tracking-scroll-grade${sheet ? ' tracking-sheet-open' : ''}${bagrutOpen ? ' tracking-bagrut-open' : ''}${bagrutEmpty ? ' tracking-bagrut-empty-mode' : ''}${combinedOpen ? ' tracking-combined-open' : ''}${app._trackingClosing ? ' tracking-sheet-closing' : opening ? ' tracking-sheet-opening' : ''}" data-tracking-surface="grade" tabindex="0" role="region" aria-label="טבלת סדין שכבתי"><table id="trackingSheetTable" class="tracking-table${hasCustomColWidths ? ' tracking-has-col-widths' : ''}" style="--tracking-grade-count:${gradeColCount};--tracking-cols-width:${colsTotalPx}px">
+          <colgroup><col class="tracking-col-light"><col class="tracking-col-name"><col class="tracking-col-notes">${currentOpen ? currentColsHtml : bagrutOpen || bagrutEmpty ? bagrutColsHtml : combinedOpen ? CombinedSheet.renderColGroup(combined) : ''}</colgroup><thead><tr>
           <th class="tracking-pin tracking-pin-light"${pinRowSpan} ${sortState('status')}>${lightSortButton()}</th>
           <th class="tracking-pin tracking-pin-name"${pinRowSpan} ${sortState('class')}>${sortButton('class', 'חניך')}${pinNameResizerHtml}</th>
-          <th class="${sheet ? 'tracking-pin tracking-pin-notes' : ''}"${pinRowSpan} ${sortState('notes')}><div class="tracking-notes-head">${sortButton('notes', 'הערות')}</div>${sheet ? pinResizerHtml : ''}</th>${currentOpen ? currentHeadRow1 : bagrutHeadRow1}
+          <th class="${sheet ? 'tracking-pin tracking-pin-notes' : ''}"${pinRowSpan} ${sortState('notes')}><div class="tracking-notes-head">${sortButton('notes', 'הערות')}</div>${sheet ? pinResizerHtml : ''}</th>${currentOpen ? currentHeadRow1 : bagrutOpen || bagrutEmpty ? bagrutHeadRow1 : combinedOpen ? CombinedSheet.renderHeaderCells(combined, st, sortState, sortButton) : ''}
           </tr>${currentOpen ? currentHeadRow2 : `${bagrutHeadRow2}${bagrutHeadRow3}`}</thead><tbody>${body || `<tr class="tracking-empty-row"><td colspan="${3 + gradeColCount}" class="tracking-empty-cell"><span class="tracking-empty-msg">${E(bagrutEmpty ? bagrut.emptyMessage : 'אין חניכים בסינון הנוכחי.')}</span></td></tr>`}</tbody></table></div>
         ${mode === 'current' && !currentOpen ? '<p class="tracking-muted" role="status">אין עדיין נתוני ציונים שוטפים לשכבה/כיתה שנבחרו. המעקב זמין כרגיל.</p>' : ''}
         ${m.unmatched.length ? `<details class="tracking-unmatched"><summary>חניכים עם מעקב שאינם במצבת הנוכחית (${m.unmatched.length})</summary>
@@ -2620,7 +2624,7 @@
       return true;
     },
     setSheetMode(app, nextMode) {
-      if (!['current', 'bagrut', 'none'].includes(nextMode)) return;
+      if (!['current', 'bagrut', 'combined', 'none'].includes(nextMode)) return;
       const st = app.state.tracking;
       const prevMode = modeOf(st);
       if (typeof clearTimeout === 'function') clearTimeout(app._trackingSheetTimer);
@@ -2633,6 +2637,9 @@
         st.sort = 'class'; st.sortDir = 'asc';
       }
       if (nextMode !== 'bagrut' && (String(st.sort || '').startsWith('bagrut:') || String(st.sort || '').startsWith('bagrutSub:'))) {
+        st.sort = 'class'; st.sortDir = 'asc';
+      }
+      if (nextMode !== 'combined' && String(st.sort || '').startsWith('combined:')) {
         st.sort = 'class'; st.sortDir = 'asc';
       }
       app._trackingClosing = nextMode === 'none' && visible && prevMode === 'current' &&
@@ -2824,7 +2831,7 @@
         return;
       }
 
-      const mode = m.mode, bagrut = m.bagrut;
+      const mode = m.mode, bagrut = m.bagrut, combined = m.combined;
       const currentOpen = mode === 'current' && m.subjects.length > 0;
       const bagrutOpen = mode === 'bagrut' && bagrut && (bagrut.mainCols.length > 0 || bagrut.hasMajorPeek || bagrut.hasExtras);
       const sheet = currentOpen || bagrutOpen;
