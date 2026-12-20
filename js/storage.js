@@ -862,6 +862,7 @@ const CloudSync = {
   _migrationReady: null,
   _accommodationsSheet: null,
   _accommodationsSheetUnsubscribe: null,
+  _vault30Sheet: null,
   _extensionHealth: null,
   _extensionHealthUnsubscribe: null,
   _trackingLayout: null,
@@ -1983,6 +1984,57 @@ const CloudSync = {
       window.dispatchEvent(new CustomEvent('sd:accommodations-sheet'));
     return settings;
   },
+  _normalizeVault30Sheet(raw) {
+    if (!raw || typeof raw !== 'object') return { id: '', url: '', tabs: [], updatedAt: null };
+    let id = String(raw.id || '').trim();
+    const url = String(raw.url || '').trim();
+    if (!id && url && /^https?:/i.test(url)) {
+      try {
+        const parsed = new URL(url);
+        const m = parsed.hostname === 'docs.google.com' && /^\/spreadsheets\/d\/([a-zA-Z0-9_-]+)(?:\/|$)/.exec(parsed.pathname);
+        if (m && parsed.protocol === 'https:') id = m[1];
+      } catch (e) { /* יתוקן בבדיקת התקינות מטה */ }
+    }
+    if (id && !/^[a-zA-Z0-9_-]+$/.test(id)) throw new Error('מזהה גיליון כספת 30% אינו תקין');
+    const tabs = [];
+    const seen = new Set();
+    if (Array.isArray(raw.tabs)) {
+      raw.tabs.forEach(t => {
+        if (!t || typeof t !== 'object') return;
+        const subject = String(t.subject || '').trim();
+        const sheetId = Number(t.sheetId);
+        if (!subject || !Number.isFinite(sheetId)) return;
+        const key = `${subject}|${sheetId}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        tabs.push({ subject, sheetId });
+      });
+    }
+    const updatedAt = Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : null;
+    return { id, url: url || (id ? `https://docs.google.com/spreadsheets/d/${id}/edit` : ''), tabs, updatedAt };
+  },
+  vault30SheetSettings() {
+    if (!this._vault30Sheet) {
+      try {
+        const saved = localStorage.getItem(Config.KEYS.vault30Sheet);
+        this._vault30Sheet = this._normalizeVault30Sheet(saved ? JSON.parse(saved) : null);
+      } catch (error) {
+        this._vault30Sheet = this._normalizeVault30Sheet(null);
+      }
+    }
+    return this._vault30Sheet;
+  },
+  _applyVault30Sheet(settings) {
+    const previous = this.vault30SheetSettings();
+    const normalized = this._normalizeVault30Sheet(settings);
+    this._vault30Sheet = normalized;
+    try { localStorage.setItem(Config.KEYS.vault30Sheet, JSON.stringify(normalized)); }
+    catch (error) { console.warn('Vault30 settings local backup failed', error); }
+    if (JSON.stringify(normalized) !== JSON.stringify(previous)) {
+      window.dispatchEvent(new CustomEvent('sd:vault30-sheet', { detail: normalized }));
+    }
+    return normalized;
+  },
   _applySecretaryEmail(email) {
     if (this._secretaryEmail !== email) {
       this._secretaryEmail = email;
@@ -2011,6 +2063,8 @@ const CloudSync = {
           const nextTelemetryUrl = typeof data.extensionTelemetryUrl === 'string' ? data.extensionTelemetryUrl.trim() : '';
           this._extensionTelemetryUrl = nextTelemetryUrl;
           window.dispatchEvent(new CustomEvent('sd:extension-config'));
+          try { this._applyVault30Sheet(data.vault30Sheet || null); }
+          catch (error) { this._sheetsWarning('קריאת הגדרת כספת 30% נכשלה', error); }
         }
         let settings;
         try { settings = this._normalizeAccommodationsSheet(data.accommodationsSheetId ?? '', data.accommodationsSheetName); }
@@ -2330,6 +2384,79 @@ const CloudSync = {
       lastSyncedAt: Date.now(),
       updatedAt: data.updatedAt || null
     };
+  },
+  async saveVault30Settings(rawSettings) {
+    if (!this.configured()) throw new Error('יש להתחבר כדי לשמור את הגדרת כספת 30%');
+    const identity = this.identity(), revision = this._settingsRevision;
+    const normalized = this._normalizeVault30Sheet({ ...(rawSettings || {}), updatedAt: Date.now() });
+    await this._firebase.db.collection('config').doc('rules').set({
+      vault30Sheet: normalized
+    }, { merge: true });
+    if (identity !== this.identity() || revision !== this._settingsRevision || this._wiping)
+      throw new Error('החיבור השתנה במהלך שמירת הגדרת כספת 30%');
+    return this._applyVault30Sheet(normalized);
+  },
+  async ensureVault30Tabs({ spreadsheetId, url, subjects, existingTabs, save = true } = {}) {
+    const current = this.vault30SheetSettings();
+    let id = String(spreadsheetId || '').trim();
+    if (!id && url) id = this._normalizeVault30Sheet({ url }).id;
+    if (!id) id = current.id;
+    if (!id) throw new Error('יש להזין מזהה או קישור תקין לגיליון כספת 30%');
+    const subjList = Array.isArray(subjects) && subjects.length
+      ? subjects
+      : (typeof Vault30 !== 'undefined' ? Vault30.defaultVault30Subjects() : []);
+    if (!subjList.length) throw new Error('לא נמצאו מקצועות כשירים להקמת לשוניות בכספת 30%');
+    const data = await this._postAppsScript('ensureVault30Tabs', {
+      spreadsheetId: id,
+      subjects: subjList,
+      existingTabs: Array.isArray(existingTabs) ? existingTabs : current.tabs
+    }, {
+      vault30_not_configured: 'גיליון כספת 30% אינו מוגדר.',
+      vault30_invalid_id: 'מזהה גיליון כספת 30% אינו תקין.',
+      vault30_no_subjects: 'לא נבחרו מקצועות להקמה.',
+      vault30_unavailable: 'לא ניתן לגשת לגיליון כספת 30% ב-Google Sheets.'
+    });
+    if (!Array.isArray(data.tabs)) throw new Error('תגובת הקמת לשוניות כספת 30% אינה תקינה');
+    const nextTabs = data.tabs.map(t => ({ subject: t.subject, sheetId: Number(t.sheetId) }));
+    if (save) {
+      await this.saveVault30Settings({
+        id: data.spreadsheetId || id,
+        url: url || (current.id === id ? current.url : ''),
+        tabs: nextTabs
+      });
+    }
+    return {
+      spreadsheetId: data.spreadsheetId || id,
+      tabs: data.tabs
+    };
+  },
+  async fetchVault30({ spreadsheetId, tabs } = {}) {
+    const settings = this.vault30SheetSettings();
+    const id = String(spreadsheetId || settings.id || '').trim();
+    const tabList = Array.isArray(tabs) ? tabs : settings.tabs;
+    if (!id) throw new Error('גיליון כספת 30% אינו מוגדר.');
+    const data = await this._postAppsScript('getVault30', {
+      spreadsheetId: id,
+      tabs: tabList
+    }, {
+      vault30_invalid_id: 'מזהה גיליון כספת 30% אינו תקין.',
+      vault30_unavailable: 'לא ניתן לקרוא את גיליון כספת 30% מהשרת.'
+    });
+    if (!data.configured) throw new Error('גיליון כספת 30% אינו מוגדר.');
+    if (!Array.isArray(data.rows)) throw new Error('נתוני כספת 30% אינם תקינים');
+    const payload = {
+      configured: true,
+      spreadsheetId: data.spreadsheetId || id,
+      rows: data.rows,
+      missingSheetIds: Array.isArray(data.missingSheetIds) ? data.missingSheetIds : [],
+      unmappedTabsWithData: Array.isArray(data.unmappedTabsWithData) ? data.unmappedTabsWithData : [],
+      lastSyncedAt: Date.now(),
+      updatedAt: data.updatedAt || null
+    };
+    if (typeof Vault30 !== 'undefined' && typeof Vault30.applyRaw === 'function') {
+      Vault30.applyRaw(payload);
+    }
+    return payload;
   },
 
   async teamRequest(body) {

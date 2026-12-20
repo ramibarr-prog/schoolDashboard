@@ -30,11 +30,15 @@ const BagrutEngine = (() => {
   function normalizeOpts(o) {
     const s = o || {};
     const pick = (a, b) => (s[a] !== undefined ? s[a] : s[b]);
+    const defaultVault30 = typeof Vault30 !== 'undefined' && typeof Vault30.isActive === 'function'
+      ? Vault30.isActive()
+      : false;
     return {
       ignoreInternals: !!pick('ignoreInternals', 'ignoreInternal'),
       useCurrent: !!pick('useCurrent', 'useCurrentGradesAsForecast'),
       fullMode: !!s.fullMode,
-      sim100: !!s.sim100
+      sim100: !!s.sim100,
+      useVault30: s.useVault30 !== undefined ? !!s.useVault30 : defaultVault30
     };
   }
 

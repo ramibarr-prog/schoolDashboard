@@ -204,11 +204,35 @@ const BagrutFacts = (() => {
     return Store.bagrutBest(tz, codes);
   }
 
+  /** מאתר רשומת כספת 30% עבור רכיב פנימי יחיד של מקצוע ליבה חד-רמתי בלבד */
+  function vault30EntryForComp(tz, comp, ctx, scope, subj) {
+    if (!ctx || !ctx.useVault30 || scope || typeof Vault30 === 'undefined' || typeof Vault30.get !== 'function') return null;
+    const rules = ctx.rules || Config.rules();
+    let targetSubj = subj || null;
+    if (!targetSubj && rules && Array.isArray(rules.coreSubjects)) {
+      const compCodes = new Set((comp && comp.codes || []).map(Util.normQuestionnaireCode).filter(Boolean));
+      targetSubj = activeOnly(rules.coreSubjects).find(s => {
+        if (s.variableUnits || s.levels) return false;
+        const comps = activeOnly(s.components);
+        if (comps.includes(comp)) return true;
+        if (!compCodes.size) return false;
+        return comps.some(c => (c.codes || []).some(code => compCodes.has(Util.normQuestionnaireCode(code))));
+      }) || null;
+    }
+    if (!targetSubj || targetSubj.variableUnits || targetSubj.levels || targetSubj.enabled === false) return null;
+    const activeComps = activeOnly(targetSubj.components);
+    const internals = activeComps.filter(c => isInternalComp(c, activeComps));
+    if (internals.length !== 1) return null;
+    const entry = Vault30.get(tz, targetSubj.name);
+    return entry && Number.isFinite(entry.score) ? entry : null;
+  }
+
   /**
    * ציון הרכיב הגבוה ביותר מבין כל הניסיונות ושאלונים חלופיים (Store.bagrutBest).
    * ציון בחינה ללא ציון הגשה (מגן): בתחזית משוטף משלימים את המגן מהציון השוטף, לפי משקל המגן של השאלון במחזור.
+   * קדימות קשיחה: משו"ב רשמי > כספת 30% (לרכיב פנימי יחיד במקצוע ליבה חד-רמתי) > sim100.
    */
-  function resolveComp(tz, comp, ctx, siblings, cur, scope) {
+  function resolveComp(tz, comp, ctx, siblings, cur, scope, subj) {
     const b = bestResult(tz, comp.codes);
     const partials = b && b.kind === 'none' && b.incomplete ? Store.attemptsOf(tz).filter(a =>
       comp.codes.includes(a.code) && (a.partial === 'exam' || a.partial === 'magen' || a.partial === 'submission') &&
@@ -225,8 +249,6 @@ const BagrutFacts = (() => {
       due: timing.due, pending: timing.pending, pendingCohort: timing.pendingCohort, future: timing.future, hasAttempt: timing.hasAttempt,
       takenByCohort: coh.taken, cohortPct: Math.round(coh.pct), internal
     };
-    if (ctx.sim100 && internal && (!b || b.kind === 'none') && !(b && (b.block || b.incomplete)))
-      return { ...base, state: 'num', num: 100, simulated: true };
     if (b && b.kind === 'num') {
       return { ...base, state: 'num', num: b.num };
     }
@@ -239,6 +261,17 @@ const BagrutFacts = (() => {
       }).sort((x, y) => y.num - x.num || x.a.code.localeCompare(y.a.code) || x.a.partial.localeCompare(y.a.partial) || y.score - x.score)[0] : null;
       if (forecast && !ctx.strict) return { ...base, code: forecast.a.code, state: 'num', num: forecast.num, reportedNum: forecast.score, magenForecast: true, incompleteAttempt: true };
       return { ...base, state: 'missing', incompleteAttempt: true, ...(forecast ? { forecastNum: forecast.num, magenForecast: true } : {}) };
+    }
+    if ((!b || b.kind === 'none') && !(b && (b.block || b.incomplete))) {
+      if (internal) {
+        const vaultEntry = vault30EntryForComp(tz, comp, ctx, scope, subj);
+        if (vaultEntry) {
+          return { ...base, state: 'num', num: vaultEntry.score, fromVault30: true, vaultNote: vaultEntry.note || '' };
+        }
+        if (ctx.sim100) {
+          return { ...base, state: 'num', num: 100, simulated: true };
+        }
+      }
     }
     return { ...base, state: 'missing', failed: !!(b && b.kind === 'fail'), blocked: !!(b && b.block) };
   }
@@ -300,7 +333,7 @@ const BagrutFacts = (() => {
     const { level, comps } = componentsOf(tz, subj);
     const cur = currentInfo(tz, subj.keywords).value;
     const scope = levelScope(subj, level);
-    return { comps: comps.map(c => resolveComp(tz, c, ctx, comps, cur, scope)) };
+    return { comps: comps.map(c => resolveComp(tz, c, ctx, comps, cur, scope, subj)) };
   }
 
   /**
@@ -465,6 +498,7 @@ const BagrutFacts = (() => {
       mode, rules, ord: rank, rank, gradeKey: t.gradeKey, useCurrent: opts.useCurrent,
       ignoreInternals: opts.ignoreInternals, hasGroups: Store.loaded.groups || Store.loaded.grades,
       sim100: t.gradeKey === 'יב' && !!opts.fullMode && !!opts.sim100,
+      useVault30: !!opts.useVault30,
       /* fullMode = "מצב תעודה סופית": כל השאלונים נדרשים; אחרת צפי מותאם לשלב בשנה לפי מה שהשכבה כבר נבחנה בו */
       strict: !!opts.fullMode, adaptive: !opts.fullMode
     };

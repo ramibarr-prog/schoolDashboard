@@ -403,6 +403,240 @@ function getAccommodations_(props) {
   }
 }
 
+var VAULT30_HEADERS = ['ת"ז', 'שם חניך', 'מחזור', 'ציון', 'הערה'];
+
+function vault30Norm_(s) {
+  return String(s == null ? '' : s).replace(/["'״׳”“’‘`]/g, '').replace(/\s+/g, ' ').trim();
+}
+
+function vault30ReadConfigFromFirestore_() {
+  var rulesRes = firestoreFetchJson_('/config/rules', 'get');
+  var fields = rulesRes && rulesRes.ok && rulesRes.data && rulesRes.data.fields;
+  var map = fields && fields.vault30Sheet && fields.vault30Sheet.mapValue && fields.vault30Sheet.mapValue.fields;
+  if (!map) return { id: '', tabs: [] };
+  var id = map.id && typeof map.id.stringValue === 'string' ? map.id.stringValue.trim() : '';
+  var tabs = [];
+  var rawTabs = map.tabs && map.tabs.arrayValue && Array.isArray(map.tabs.arrayValue.values)
+    ? map.tabs.arrayValue.values : [];
+  for (var i = 0; i < rawTabs.length; i++) {
+    var tf = rawTabs[i] && rawTabs[i].mapValue && rawTabs[i].mapValue.fields;
+    if (!tf) continue;
+    var subject = tf.subject && typeof tf.subject.stringValue === 'string' ? tf.subject.stringValue.trim() : '';
+    var sidRaw = tf.sheetId && (tf.sheetId.integerValue != null ? tf.sheetId.integerValue : tf.sheetId.doubleValue);
+    var sheetId = sidRaw != null ? Number(sidRaw) : NaN;
+    if (subject && isFinite(sheetId)) tabs.push({ subject: subject, sheetId: sheetId });
+  }
+  return { id: /^[a-zA-Z0-9_-]+$/.test(id) ? id : '', tabs: tabs };
+}
+
+function vault30ResolveId_(body, props) {
+  var raw = body && typeof body.spreadsheetId === 'string' ? body.spreadsheetId.trim() : '';
+  if (raw) return /^[a-zA-Z0-9_-]+$/.test(raw) ? raw : null;
+  var fromProp = (props && props.getProperty('VAULT30_SHEET_ID') || '').trim();
+  if (fromProp && /^[a-zA-Z0-9_-]+$/.test(fromProp)) return fromProp;
+  return vault30ReadConfigFromFirestore_().id || '';
+}
+
+function ensureVault30Tabs_(body, props) {
+  var id = vault30ResolveId_(body, props);
+  if (id === null) return { ok: false, error: 'vault30_invalid_id' };
+  if (!id) return { ok: false, error: 'vault30_not_configured' };
+  var rawSubjects = Array.isArray(body && body.subjects) ? body.subjects : [];
+  var subjects = [], seenSubj = {};
+  for (var i = 0; i < rawSubjects.length && subjects.length < 30; i++) {
+    var name = String(rawSubjects[i] == null ? '' : rawSubjects[i]).trim();
+    var norm = vault30Norm_(name);
+    if (!norm || seenSubj[norm]) continue;
+    seenSubj[norm] = true;
+    subjects.push(name);
+  }
+  if (!subjects.length) return { ok: false, error: 'vault30_no_subjects' };
+
+  var existingByNorm = {};
+  var existingTabs = Array.isArray(body && body.existingTabs) ? body.existingTabs : [];
+  for (var e = 0; e < existingTabs.length; e++) {
+    var et = existingTabs[e];
+    if (!et || typeof et !== 'object') continue;
+    var eNorm = vault30Norm_(et.subject);
+    var eSid = Number(et.sheetId);
+    if (eNorm && isFinite(eSid)) existingByNorm[eNorm] = eSid;
+  }
+
+  try {
+    var ss = SpreadsheetApp.openById(id);
+    var sheets = ss.getSheets();
+    var byId = {}, byNorm = {};
+    for (var s = 0; s < sheets.length; s++) {
+      byId[sheets[s].getSheetId()] = sheets[s];
+      var sNorm = vault30Norm_(sheets[s].getName());
+      if (sNorm && !byNorm[sNorm]) byNorm[sNorm] = sheets[s];
+    }
+
+    var resultTabs = [];
+    for (var j = 0; j < subjects.length; j++) {
+      var subj = subjects[j];
+      var normKey = vault30Norm_(subj);
+      var sheet = null;
+      var created = false;
+      if (Object.prototype.hasOwnProperty.call(existingByNorm, normKey) && byId[existingByNorm[normKey]]) {
+        sheet = byId[existingByNorm[normKey]];
+      } else if (byNorm[normKey]) {
+        sheet = byNorm[normKey];
+      } else {
+        sheet = ss.insertSheet(subj);
+        created = true;
+        sheet.getRange(1, 1, 1, VAULT30_HEADERS.length).setValues([VAULT30_HEADERS]);
+        try {
+          sheet.getRange(1, 1, 1, VAULT30_HEADERS.length).setFontWeight('bold');
+          sheet.setFrozenRows(1);
+        } catch (fmtErr) { /* עיצוב רשות בלבד */ }
+        byId[sheet.getSheetId()] = sheet;
+        byNorm[normKey] = sheet;
+      }
+
+      try {
+        var existingProt = typeof sheet.getProtections === 'function'
+          ? (sheet.getProtections(SpreadsheetApp.ProtectionType.RANGE) || [])
+          : [];
+        var hasRow1Prot = false;
+        for (var p = 0; p < existingProt.length; p++) {
+          var pr = existingProt[p] && existingProt[p].getRange && existingProt[p].getRange();
+          if (pr && pr.getRow() === 1 && pr.getNumRows() === 1) { hasRow1Prot = true; break; }
+        }
+        if (!hasRow1Prot) {
+          var maxCols = Math.max(VAULT30_HEADERS.length, sheet.getMaxColumns ? sheet.getMaxColumns() : VAULT30_HEADERS.length);
+          var prot = sheet.getRange(1, 1, 1, maxCols).protect();
+          if (prot && prot.setDescription) prot.setDescription('כותרות כספת 30% (שורה 1)');
+        }
+      } catch (protErr) { /* ניהול שגיאות רך להגנת כותרות */ }
+
+      resultTabs.push({
+        subject: subj,
+        sheetId: sheet.getSheetId(),
+        title: sheet.getName(),
+        created: created
+      });
+    }
+    return { ok: true, spreadsheetId: id, tabs: resultTabs };
+  } catch (err) {
+    console.warn('vault30_unavailable');
+    return { ok: false, error: 'vault30_unavailable' };
+  }
+}
+
+function vault30DetectColumns_(headerRow) {
+  var cols = { tz: -1, name: -1, cohort: -1, score: -1, note: -1 };
+  for (var i = 0; i < headerRow.length; i++) {
+    var h = vault30Norm_(headerRow[i]).toLowerCase();
+    if (!h) continue;
+    if (cols.tz === -1 && /^(תז|תעודת זהות|מספר זהות|מזהה|tz|id)$/.test(h)) cols.tz = i;
+    else if (cols.name === -1 && /^(שם חניך|שם תלמיד|שם מלא|שם)$/.test(h)) cols.name = i;
+    else if (cols.cohort === -1 && /^(מחזור|שכבה)$/.test(h)) cols.cohort = i;
+    else if (cols.score === -1 && /^(ציון|ציון 30|ציון פנימי|ציון סופי|30%|הערכה פנימית)$/.test(h)) cols.score = i;
+    else if (cols.note === -1 && /^(הערה|הערות|פירוט)$/.test(h)) cols.note = i;
+  }
+  return cols;
+}
+
+function getVault30_(body, props) {
+  var id = vault30ResolveId_(body, props);
+  if (id === null) return { ok: false, error: 'vault30_invalid_id' };
+  if (!id) {
+    return {
+      ok: true, configured: false, spreadsheetId: '', rows: [],
+      missingSheetIds: [], unmappedTabsWithData: [], updatedAt: null
+    };
+  }
+  var tabs = Array.isArray(body && body.tabs) ? body.tabs : null;
+  if (!tabs) tabs = vault30ReadConfigFromFirestore_().tabs;
+
+  try {
+    var ss = SpreadsheetApp.openById(id);
+    var allSheets = ss.getSheets();
+    var byId = {};
+    for (var s = 0; s < allSheets.length; s++) {
+      byId[allSheets[s].getSheetId()] = allSheets[s];
+    }
+
+    var mappedIds = {};
+    var missingSheetIds = [];
+    var rows = [];
+
+    for (var t = 0; t < tabs.length; t++) {
+      var tab = tabs[t];
+      if (!tab || typeof tab !== 'object') continue;
+      var subject = String(tab.subject == null ? '' : tab.subject).trim();
+      var sid = Number(tab.sheetId);
+      if (!subject || !isFinite(sid)) continue;
+      var sheet = byId[sid];
+      if (!sheet) {
+        missingSheetIds.push(sid);
+        continue;
+      }
+      mappedIds[sid] = true;
+      var lastRow = sheet.getLastRow();
+      var lastCol = sheet.getLastColumn();
+      if (lastRow < 2 || lastCol < 1) continue;
+      var headerRow = sheet.getRange(1, 1, 1, lastCol).getDisplayValues()[0] || [];
+      var colIdx = vault30DetectColumns_(headerRow);
+      var dataRows = sheet.getRange(2, 1, lastRow - 1, lastCol).getDisplayValues();
+      for (var r = 0; r < dataRows.length; r++) {
+        var row = dataRows[r];
+        var hasAny = false;
+        for (var c = 0; c < row.length; c++) {
+          if (String(row[c] == null ? '' : row[c]).trim() !== '') { hasAny = true; break; }
+        }
+        if (!hasAny) continue;
+        rows.push({
+          subject: subject,
+          sheetId: sid,
+          rowNum: r + 2,
+          tzRaw: colIdx.tz >= 0 ? String(row[colIdx.tz] == null ? '' : row[colIdx.tz]).trim() : '',
+          name: colIdx.name >= 0 ? String(row[colIdx.name] == null ? '' : row[colIdx.name]).trim() : '',
+          cohort: colIdx.cohort >= 0 ? String(row[colIdx.cohort] == null ? '' : row[colIdx.cohort]).trim() : '',
+          scoreRaw: colIdx.score >= 0 ? String(row[colIdx.score] == null ? '' : row[colIdx.score]).trim() : '',
+          note: colIdx.note >= 0 ? String(row[colIdx.note] == null ? '' : row[colIdx.note]).trim() : ''
+        });
+      }
+    }
+
+    var unmappedTabsWithData = [];
+    for (var u = 0; u < allSheets.length; u++) {
+      var sh = allSheets[u];
+      var shId = sh.getSheetId();
+      var shTitle = String(sh.getName() || '');
+      if (mappedIds[shId] || shTitle.charAt(0) === '_') continue;
+      var uRows = sh.getLastRow(), uCols = sh.getLastColumn();
+      if (uRows < 2 || uCols < 1) continue;
+      var vals = sh.getRange(2, 1, uRows - 1, uCols).getDisplayValues();
+      var foundData = false;
+      for (var ur = 0; ur < vals.length && !foundData; ur++) {
+        for (var uc = 0; uc < vals[ur].length; uc++) {
+          if (String(vals[ur][uc] == null ? '' : vals[ur][uc]).trim() !== '') { foundData = true; break; }
+        }
+      }
+      if (foundData) unmappedTabsWithData.push(shTitle);
+    }
+
+    var updatedAt = null;
+    try { updatedAt = DriveApp.getFileById(id).getLastUpdated().toISOString(); }
+    catch (dtErr) { updatedAt = new Date().toISOString(); }
+
+    return {
+      ok: true,
+      configured: true,
+      spreadsheetId: id,
+      rows: rows,
+      missingSheetIds: missingSheetIds,
+      unmappedTabsWithData: unmappedTabsWithData,
+      updatedAt: updatedAt
+    };
+  } catch (err) {
+    console.warn('vault30_unavailable');
+    return { ok: false, error: 'vault30_unavailable' };
+  }
+}
+
 var EXPORT_LIMITS = { rows: 5000, cols: 12, cell: 2000, title: 150, prompt: 8000 };
 
 function exportText_(value, max) {
@@ -1672,6 +1906,14 @@ function doPost(e) {
       if (accIdentity.error) return json_({ ok: false, error: accIdentity.error });
       if (!isAllowedHomeroomSender_(accIdentity.email, props)) return json_({ ok: false, error: deny_('forbidden').error });
       return json_(getAccommodations_(props));
+    }
+    if (body && (body.action === 'ensureVault30Tabs' || body.action === 'getVault30')) {
+      var v30Identity = body.firebaseIdToken
+        ? authenticateFirebaseToken_(body.firebaseIdToken, props)
+        : authenticate_(body, props);
+      if (v30Identity.error) return json_({ ok: false, error: v30Identity.error });
+      if (!isAllowedHomeroomSender_(v30Identity.email, props)) return json_({ ok: false, error: deny_('forbidden').error });
+      return json_(body.action === 'ensureVault30Tabs' ? ensureVault30Tabs_(body, props) : getVault30_(body, props));
     }
     var identity = authenticate_(body, props);
     if (identity.error) return json_({ ok: false, error: identity.error });

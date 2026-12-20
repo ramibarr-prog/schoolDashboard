@@ -322,6 +322,9 @@ const Config = {
     bagrutData: 'sd.bagrutData.v2',
     accommodationsCache: 'sd.accommodations.cache.v1',
     accommodationsSheet: 'sd.accommodations.sheet.v1',
+    vault30Cache: 'sd.vault30.cache.v1',
+    vault30Sheet: 'sd.vault30.sheet.v1',
+    vault30Pref: 'sd.vault30.use.v1',
     rosterCleared: 'sd.rosterClearedByUser.v1',
     ignoredIds: 'sd.ignoredIds.v1'
   },
