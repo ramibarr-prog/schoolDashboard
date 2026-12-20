@@ -83,7 +83,8 @@ function loadGroupDeskSandbox() {
   };
 
   const GroupAnalyzer = {
-    explorerModel: () => ({ groups: realGroups })
+    explorerModel: () => ({ groups: realGroups }),
+    sadinSubject: s => String(s || '').replace(/\s+\d+\s*יח.*/, '').trim()
   };
 
   const windowObj = {
@@ -901,6 +902,150 @@ function makeMockCloud(opts = {}) {
   assert.strictEqual(JSON.stringify(Tracking.data), trackingBefore);
   assert.strictEqual(env.getTrackingWriteAttempts(), 0);
   assert.ok(storage);
+
+  // 10. Dual-mode indicatorMode ('traffic' <-> 'grades'), gradeFilter OR, current-grade lookup & snapshot migration
+  {
+    const gEnv = loadGroupDeskSandbox();
+    const { Sandbox: gSandbox, Store: gStore, Tracking: gTracking, realGroupsById: gById, trainees: gTrainees, storage: gStorage } = gEnv;
+
+    // Provide read-only current grades & missed events on Store mock
+    const currentByTz = new Map([
+      ['1001', [{ groupId: 'ENG-1', subject: 'אנגלית', avg: 54.4, events: [{ score: 54 }, { score: 55 }], enrollmentStatus: 'active' }]],
+      ['1002', [{ groupId: 'ENG-1', subject: 'אנגלית', avg: 68.5, events: [{ score: 68.5 }], enrollmentStatus: 'active' }]],
+      // 1003 has a different groupId in currentOf -> tests normalized subject fallback via GroupAnalyzer.sadinSubject
+      ['1003', [{ groupId: 'ENG-OLD', subject: 'אנגלית 5 יח"ל', avg: 84, events: [{ score: 84 }, { score: 84 }], enrollmentStatus: 'active' }]],
+      // 1004 has no avg, only an active missed event in ENG-2 -> should bucket as 'low'
+      ['1004', []]
+    ]);
+    gStore.currentOf = tz => currentByTz.get(String(tz)) || [];
+    gStore.missed = [
+      { tz: '1004', groupId: 'ENG-2', subject: 'אנגלית', active: true },
+      { tz: '1004', groupId: 'ENG-2', subject: 'אנגלית', active: false }
+    ];
+    gStore.isActiveMissed = m => m.active === true;
+    // Inject sadinSubject on GroupAnalyzer mock
+    const gs = gEnv.realGroups;
+    assert.ok(gs.length === 2);
+
+    const storeSnapBefore = JSON.stringify([...gStore.trainees.entries()]);
+    const currentSnapBefore = JSON.stringify([...currentByTz.entries()]);
+    const missedSnapBefore = JSON.stringify(gStore.missed);
+    const trackingSnapBefore = JSON.stringify(gTracking.data);
+
+    const st = gSandbox.createState();
+    assert.strictEqual(st.indicatorMode, 'traffic', 'default indicatorMode is traffic');
+    assert.deepStrictEqual(plain(st.gradeFilter), []);
+
+    st.items.push(
+      { id: 'ENG-1', x: 18, y: 18, w: 286, h: 340, z: 2, isTemp: false },
+      { id: 'ENG-2', x: 320, y: 18, w: 286, h: 340, z: 3, isTemp: false }
+    );
+    const temp = gSandbox.createTempGroup(st, 'תגבור אנגלית', { x: 640, y: 18 });
+
+    // Activate traffic filter, then switch to grades -> previous trafficFilter must clear
+    gSandbox.setIndicatorMode(st, 'traffic');
+    gSandbox.toggleTrafficFilter(st, 'red');
+    assert.strictEqual(gSandbox.isTrafficFilterActive(st), true);
+
+    gSandbox.setIndicatorMode(st, 'grades');
+    assert.strictEqual(st.indicatorMode, 'grades');
+    assert.deepStrictEqual(plain(st.trafficFilter), [], 'switching to grades clears trafficFilter');
+    assert.deepStrictEqual(plain(st.gradeFilter), []);
+    assert.strictEqual(gSandbox.isTrafficFilterActive(st), false);
+    assert.strictEqual(gSandbox.isGradeFilterActive(st), false);
+
+    // Resolve ENG-1: 1001 is 54.4 (low), 1002 is 68.5 (mid)
+    let r1 = gSandbox.resolveCardMembers('ENG-1', st, gById, gTrainees);
+    assert.deepStrictEqual(plain(r1.gradeCounts), { low: 1, mid: 1, high: 0, none: 0 });
+    assert.strictEqual(r1.countLabel, '2');
+
+    // Resolve ENG-2: 1003 matches via GroupAnalyzer.sadinSubject fallback (84 -> high),
+    // 1004 has active missed event -> 'low' (inactive missed ignored)
+    let r2 = gSandbox.resolveCardMembers('ENG-2', st, gById, gTrainees);
+    const m1003 = r2.members.find(m => m.t.tz === '1003');
+    assert.strictEqual(m1003.grade.bucket, 'high', 'subject fallback via sadinSubject resolves 84 as high');
+    assert.strictEqual(m1003.grade.rounded, 84);
+    const m1004 = r2.members.find(m => m.t.tz === '1004');
+    assert.strictEqual(m1004.grade.bucket, 'low', 'active missed with null avg maps to low');
+    assert.strictEqual(m1004.grade.missedCount, 1, 'only active missed counted');
+    assert.deepStrictEqual(plain(r2.gradeCounts), { low: 1, mid: 0, high: 1, none: 0 });
+
+    // Now test dragged student in temp group: move 1001 (from ENG-1) into temp group -> still reads ENG-1 avg (54.4 -> low)
+    gSandbox.moveStudent(st, '1001', 'ENG-1', temp.id, 'דנה [ENG-1]', gById);
+    const rTemp = gSandbox.resolveCardMembers(temp.id, st, gById, gTrainees);
+    assert.strictEqual(rTemp.total, 1);
+    assert.strictEqual(rTemp.members[0].grade.rounded, 54);
+    assert.strictEqual(rTemp.members[0].grade.bucket, 'low');
+    assert.deepStrictEqual(plain(rTemp.gradeCounts), { low: 1, mid: 0, high: 0, none: 0 });
+
+    // Multi-select OR gradeFilter: select 'mid' -> ENG-1 shows 1/1 (1002), temp shows 0/1
+    gSandbox.toggleGradeFilter(st, 'mid');
+    assert.strictEqual(gSandbox.isGradeFilterActive(st), true);
+    assert.deepStrictEqual(plain(st.gradeFilter), ['mid']);
+    r1 = gSandbox.resolveCardMembers('ENG-1', st, gById, gTrainees);
+    assert.strictEqual(r1.visibleTotal, 1);
+    assert.strictEqual(r1.countLabel, '1/1');
+    assert.strictEqual(r1.filterMode, 'grades');
+    const rTempFiltered = gSandbox.resolveCardMembers(temp.id, st, gById, gTrainees);
+    assert.strictEqual(rTempFiltered.visibleTotal, 0);
+    assert.strictEqual(rTempFiltered.countLabel, '0/1');
+
+    // Copy lists under active gradeFilter shows grade-specific empty message for filtered-out temp card
+    const copyUnderGrade = gSandbox.formatCopyLists(st, gById, gTrainees);
+    assert.ok(copyUnderGrade.includes('אין חניכים בטווחי הציון שנבחרו'), 'formatCopyLists uses grade empty message');
+    assert.ok(copyUnderGrade.includes('נועה כהן'), 'visible mid student included');
+    assert.ok(!copyUnderGrade.includes('אורי לוי'), 'hidden low student excluded');
+
+    // Add 'low' -> OR filter now shows both mid & low
+    gSandbox.toggleGradeFilter(st, 'low');
+    assert.deepStrictEqual(plain(st.gradeFilter), ['low', 'mid']);
+    assert.strictEqual(gSandbox.resolveCardMembers(temp.id, st, gById, gTrainees).visibleTotal, 1);
+
+    // Selecting all 4 resets gradeFilter to []
+    gSandbox.toggleGradeFilter(st, 'high');
+    gSandbox.toggleGradeFilter(st, 'none');
+    assert.strictEqual(gSandbox.isGradeFilterActive(st), false, 'selecting all 4 resets gradeFilter');
+    assert.deepStrictEqual(plain(st.gradeFilter), []);
+
+    // Deselecting last bucket resets gradeFilter to []
+    gSandbox.toggleGradeFilter(st, 'low');
+    assert.strictEqual(gSandbox.isGradeFilterActive(st), true);
+    gSandbox.toggleGradeFilter(st, 'low');
+    assert.strictEqual(gSandbox.isGradeFilterActive(st), false);
+
+    // Snapshot persistence of indicatorMode='grades' + legacy showTraffic-only snapshot migration -> 'traffic'
+    const savedGrades = gSandbox.saveBoard(gStorage, st, 'בדיקת ציונים');
+    assert.strictEqual(savedGrades.snapshot.indicatorMode, 'grades');
+    const restoredGrades = gSandbox.createState();
+    gSandbox.applySnapshot(restoredGrades, savedGrades, gById, gTrainees);
+    assert.strictEqual(restoredGrades.indicatorMode, 'grades', 'applySnapshot restores indicatorMode=grades');
+
+    const legacyRec = gSandbox.normalizeBoardRecord({
+      id: 'legacy_1',
+      name: 'שולחן ישן',
+      updatedAt: 1700000000000,
+      snapshot: { showTraffic: true, items: [{ id: 'ENG-1', x: 18, y: 18, w: 286, h: 340, z: 2 }] }
+    });
+    assert.strictEqual(legacyRec.snapshot.indicatorMode, 'traffic', 'legacy snapshot maps to indicatorMode=traffic');
+    const restoredLegacy = gSandbox.createState();
+    gSandbox.setIndicatorMode(restoredLegacy, 'grades');
+    gSandbox.applySnapshot(restoredLegacy, legacyRec, gById, gTrainees);
+    assert.strictEqual(restoredLegacy.indicatorMode, 'traffic', 'applying legacy snapshot switches back to traffic');
+
+    // Switching back to traffic clears gradeFilter
+    gSandbox.setIndicatorMode(st, 'grades');
+    gSandbox.toggleGradeFilter(st, 'low');
+    gSandbox.setIndicatorMode(st, 'traffic');
+    assert.strictEqual(st.indicatorMode, 'traffic');
+    assert.deepStrictEqual(plain(st.gradeFilter), [], 'switching to traffic clears gradeFilter');
+
+    // Zero mutation of Store & Tracking
+    assert.strictEqual(JSON.stringify([...gStore.trainees.entries()]), storeSnapBefore);
+    assert.strictEqual(JSON.stringify([...currentByTz.entries()]), currentSnapBefore);
+    assert.strictEqual(JSON.stringify(gStore.missed), missedSnapBefore);
+    assert.strictEqual(JSON.stringify(gTracking.data), trackingSnapBefore);
+    assert.strictEqual(gEnv.getTrackingWriteAttempts(), 0);
+  }
 })().then(() => {
   console.log('PASS: groupDesk Sandbox invariants, startNewDesk + dirty tracking, Firestore groupDesks cloud sync + fallback + silent migration, cinematic studio controller, in-DOM dialogs, zero Store/Tracking mutation');
 }).catch(err => {

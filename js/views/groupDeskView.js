@@ -34,6 +34,20 @@
     green: 'ירוק',
     none: 'ללא רמזור'
   };
+  const INDICATOR_MODES = ['traffic', 'grades'];
+  const GRADE_FILTER_KEYS = ['low', 'mid', 'high', 'none'];
+  const GRADE_LABELS = {
+    low: 'מתחת ל-60',
+    mid: '60–69',
+    high: '70+',
+    none: 'ללא ציון'
+  };
+  const GRADE_SHORT_LABELS = {
+    low: '<60',
+    mid: '60–69',
+    high: '70+',
+    none: 'ללא ציון'
+  };
   const RESET_CONFIRM_MSG = 'לאפס את השולחן למצב המצבת המקורי?\nכל צבעי המברשת, גרירות החניכים והקבוצות הזמניות שלא נשמרו יימחקו.';
 
   /* מידע זמני על גרירת חניך פעילה (dataTransfer לא קריא ב-dragover בדפדפנים) */
@@ -66,11 +80,92 @@
     return s === 'red' || s === 'orange' || s === 'green' ? s : null;
   }
 
+  function normSubjectName(name) {
+    if (!name) return '';
+    const base = (typeof GroupAnalyzer !== 'undefined' && typeof GroupAnalyzer.sadinSubject === 'function')
+      ? GroupAnalyzer.sadinSubject(name)
+      : String(name);
+    if (typeof Util !== 'undefined' && typeof Util.norm === 'function') return Util.norm(base);
+    return String(base).trim().toLowerCase();
+  }
+
+  /** קריאה בלבד מ-Store: ממוצע שוטף והחמצות פעילות של חניך לפי קבוצת המקור (או fallback לפי מקצוע מנורמל) */
+  function getStudentGroupGrade(tz, sourceGroupId, realGroupsById) {
+    const sTz = String(tz);
+    const sGid = sourceGroupId != null ? String(sourceGroupId) : '';
+    const sourceGroup = realGroupsById && sGid ? realGroupsById.get(sGid) : null;
+    const sourceSubject = sourceGroup && sourceGroup.subject ? String(sourceGroup.subject) : '';
+    const sourceSubjNorm = normSubjectName(sourceSubject);
+
+    const entries = (typeof Store !== 'undefined' && typeof Store.currentOf === 'function')
+      ? (Store.currentOf(sTz) || [])
+      : [];
+
+    let entry = sGid ? entries.find(e => e && String(e.groupId) === sGid) : null;
+    if (!entry && sourceSubjNorm) {
+      const candidates = entries.filter(e => e && normSubjectName(e.subject) === sourceSubjNorm);
+      entry = candidates.find(e => e.enrollmentStatus === 'active' && e.avg != null)
+        || candidates.find(e => e.avg != null)
+        || candidates.find(e => e.enrollmentStatus === 'active')
+        || candidates[0]
+        || null;
+    }
+
+    let avg = null;
+    let eventsCount = 0;
+    if (entry) {
+      const evs = Array.isArray(entry.events) ? entry.events : null;
+      eventsCount = evs ? evs.length : (Number.isFinite(Number(entry.eventsCount)) ? Number(entry.eventsCount) : 0);
+      if (entry.avg != null && Number.isFinite(Number(entry.avg))) {
+        avg = Number(entry.avg);
+      } else if (evs && evs.length && typeof Store !== 'undefined' && typeof Store.weightedAverage === 'function') {
+        const wa = Store.weightedAverage(evs);
+        if (wa && wa.avg != null && Number.isFinite(Number(wa.avg))) avg = Number(wa.avg);
+      }
+    }
+
+    let missedCount = 0;
+    if (typeof Store !== 'undefined' && Array.isArray(Store.missed)) {
+      const entryGid = entry && entry.groupId != null ? String(entry.groupId) : '';
+      for (let i = 0; i < Store.missed.length; i++) {
+        const m = Store.missed[i];
+        if (!m || String(m.tz) !== sTz) continue;
+        if (typeof Store.isActiveMissed === 'function' && !Store.isActiveMissed(m)) continue;
+        const mGid = m.groupId != null ? String(m.groupId) : '';
+        const matchByGid = (sGid && mGid === sGid) || (entryGid && mGid === entryGid);
+        const matchBySubj = !matchByGid && !entry && sourceSubjNorm && normSubjectName(m.subject) === sourceSubjNorm;
+        if (matchByGid || matchBySubj) missedCount++;
+      }
+    }
+
+    let bucket = 'none';
+    if (avg != null) {
+      if (avg < 60) bucket = 'low';
+      else if (avg < 70) bucket = 'mid';
+      else bucket = 'high';
+    } else if (missedCount > 0) {
+      bucket = 'low';
+    }
+
+    return {
+      avg,
+      rounded: avg != null ? Math.round(avg) : null,
+      eventsCount,
+      missedCount,
+      bucket,
+      subject: (entry && entry.subject) || sourceSubject || ''
+    };
+  }
+
   function ensureSandboxFields(st) {
+    if (!INDICATOR_MODES.includes(st.indicatorMode)) st.indicatorMode = 'traffic';
     if (typeof st.showTraffic !== 'boolean') st.showTraffic = false;
     if (!Array.isArray(st.trafficFilter)) st.trafficFilter = [];
     else st.trafficFilter = TRAFFIC_FILTER_KEYS.filter(k => st.trafficFilter.includes(k));
     if (!st.showTraffic || st.trafficFilter.length >= TRAFFIC_FILTER_KEYS.length) st.trafficFilter = [];
+    if (!Array.isArray(st.gradeFilter)) st.gradeFilter = [];
+    else st.gradeFilter = GRADE_FILTER_KEYS.filter(k => st.gradeFilter.includes(k));
+    if (st.indicatorMode !== 'grades' || st.gradeFilter.length >= GRADE_FILTER_KEYS.length) st.gradeFilter = [];
     if (st.activeBrush !== null && st.activeBrush !== 'clear' && !BRUSH_KEYS.includes(st.activeBrush)) st.activeBrush = null;
     if (!st.brushMarks || typeof st.brushMarks !== 'object') st.brushMarks = {};
     if (!st.brushLabels || typeof st.brushLabels !== 'object') st.brushLabels = cloneBrushLabels(null);
@@ -98,8 +193,11 @@
     BRUSH_KEYS,
     DEFAULT_BRUSH_LABELS,
     TRAFFIC_FILTER_KEYS,
+    INDICATOR_MODES,
+    GRADE_FILTER_KEYS,
     SAVED_BOARDS_KEY,
     RESET_CONFIRM_MSG,
+    getStudentGroupGrade,
 
     enterStudio(appState, fromTab) {
       if (!appState || typeof appState !== 'object') return 'overview';
@@ -145,6 +243,48 @@
     isTrafficFilterActive(st) {
       ensureSandboxFields(st);
       return st.showTraffic && st.trafficFilter.length > 0 && st.trafficFilter.length < TRAFFIC_FILTER_KEYS.length;
+    },
+
+    setIndicatorMode(st, mode) {
+      ensureSandboxFields(st);
+      if (!INDICATOR_MODES.includes(mode)) return st.indicatorMode;
+      st.indicatorMode = mode;
+      st.showTraffic = (mode === 'traffic');
+      st.trafficFilter = [];
+      st.gradeFilter = [];
+      return st.indicatorMode;
+    },
+
+    toggleGradeFilter(st, bucket) {
+      ensureSandboxFields(st);
+      if (st.indicatorMode !== 'grades') {
+        st.indicatorMode = 'grades';
+        st.showTraffic = false;
+        st.trafficFilter = [];
+        st.gradeFilter = [];
+      }
+      if (!GRADE_FILTER_KEYS.includes(bucket)) return st.gradeFilter;
+      const set = new Set(st.gradeFilter);
+      if (set.size === 0) set.add(bucket);
+      else if (set.has(bucket)) set.delete(bucket);
+      else set.add(bucket);
+      st.gradeFilter = (set.size === 0 || set.size >= GRADE_FILTER_KEYS.length)
+        ? []
+        : GRADE_FILTER_KEYS.filter(k => set.has(k));
+      return st.gradeFilter;
+    },
+
+    isGradeFilterActive(st) {
+      ensureSandboxFields(st);
+      return st.indicatorMode === 'grades' && st.gradeFilter.length > 0 && st.gradeFilter.length < GRADE_FILTER_KEYS.length;
+    },
+
+    matchesGradeFilter(member, cardId, st, realGroupsById) {
+      if (!Sandbox.isGradeFilterActive(st)) return true;
+      const g = (member && member.grade)
+        ? member.grade
+        : getStudentGroupGrade(member && member.t ? member.t.tz : member, (member && member.origGroupId) || cardId, realGroupsById);
+      return st.gradeFilter.includes(g.bucket);
     },
 
     matchesTrafficFilter(tz, st) {
@@ -303,6 +443,7 @@
       st.brushMarks = {};
       st.activeBrush = null;
       st.trafficFilter = [];
+      st.gradeFilter = [];
       st.activeBoardId = null;
       st.activeBoardName = '';
       st.missingStudentsCount = 0;
@@ -367,6 +508,7 @@
       st.brushLabels = cloneBrushLabels(null);
       st.activeBrush = null;
       st.trafficFilter = [];
+      st.gradeFilter = [];
       st.hlTz = null;
       st.hlClass = null;
       st.missingStudentsCount = 0;
@@ -429,6 +571,7 @@
 
       const classCounts = new Map();
       const trafficCounts = { red: 0, orange: 0, green: 0 };
+      const gradeCounts = { low: 0, mid: 0, high: 0, none: 0 };
       const brushCounts = { b1: 0, b2: 0, b3: 0, b4: 0 };
 
       members.forEach(m => {
@@ -436,6 +579,9 @@
         if (ck) classCounts.set(ck, (classCounts.get(ck) || 0) + 1);
         const status = getTrackingStatus(m.t.tz);
         if (status && trafficCounts[status] !== undefined) trafficCounts[status]++;
+        const grade = getStudentGroupGrade(m.t.tz, m.origGroupId || cardId, realGroupsById);
+        m.grade = grade;
+        if (gradeCounts[grade.bucket] !== undefined) gradeCounts[grade.bucket]++;
         const b = st.brushMarks[String(m.t.tz)];
         if (b && brushCounts[b] !== undefined) brushCounts[b]++;
       });
@@ -444,9 +590,15 @@
         .map(([classKey, n]) => ({ classKey, n }))
         .sort((a, b) => natural(safeClassLabel(a.classKey), safeClassLabel(b.classKey)));
 
-      const filterActive = Sandbox.isTrafficFilterActive(st);
+      const activeMode = st.indicatorMode === 'grades' ? 'grades' : 'traffic';
+      const filterActive = activeMode === 'grades'
+        ? Sandbox.isGradeFilterActive(st)
+        : Sandbox.isTrafficFilterActive(st);
+      const filterMode = filterActive ? activeMode : null;
       const visibleMembers = filterActive
-        ? members.filter(m => Sandbox.matchesTrafficFilter(m.t.tz, st))
+        ? (activeMode === 'grades'
+          ? members.filter(m => Sandbox.matchesGradeFilter(m, cardId, st, realGroupsById))
+          : members.filter(m => Sandbox.matchesTrafficFilter(m.t.tz, st)))
         : members;
       const visibleTotal = visibleMembers.length;
       const countLabel = filterActive ? `${visibleTotal}/${members.length}` : String(members.length);
@@ -457,10 +609,12 @@
         total: members.length,
         visibleTotal,
         filterActive,
+        filterMode,
         countLabel,
         classes,
         missingCount,
         trafficCounts,
+        gradeCounts,
         brushCounts
       };
     },
@@ -482,6 +636,7 @@
           subject: st.subject || 'all',
           teacher: st.teacher || 'all',
           sort: 'alpha',
+          indicatorMode: st.indicatorMode === 'grades' ? 'grades' : 'traffic',
           showTraffic: !!st.showTraffic,
           items: st.items.map(it => ({
             id: String(it.id),
@@ -596,9 +751,18 @@
       st.sort = 'alpha';
       if (typeof snapshot.subject === 'string' && snapshot.subject) st.subject = snapshot.subject;
       if (typeof snapshot.teacher === 'string' && snapshot.teacher) st.teacher = snapshot.teacher;
-      if (typeof snapshot.showTraffic === 'boolean') st.showTraffic = snapshot.showTraffic;
+      if (INDICATOR_MODES.includes(snapshot.indicatorMode)) {
+        st.indicatorMode = snapshot.indicatorMode;
+        st.showTraffic = typeof snapshot.showTraffic === 'boolean'
+          ? snapshot.showTraffic
+          : (st.indicatorMode === 'traffic');
+      } else {
+        st.indicatorMode = 'traffic';
+        if (typeof snapshot.showTraffic === 'boolean') st.showTraffic = snapshot.showTraffic;
+      }
       st.activeBrush = null;
       st.trafficFilter = [];
+      st.gradeFilter = [];
       st.hlTz = null;
       st.hlClass = null;
       st.activeBoardId = boardId;
@@ -626,6 +790,7 @@
         subject: typeof src.subject === 'string' ? src.subject : 'all',
         teacher: typeof src.teacher === 'string' ? src.teacher : 'all',
         sort: 'alpha',
+        indicatorMode: src.indicatorMode === 'grades' ? 'grades' : 'traffic',
         showTraffic: !!src.showTraffic,
         items: Array.isArray(src.items) ? src.items.map(it => ({
           id: String(it.id),
@@ -710,7 +875,10 @@
         const sorted = sortMembersAlpha(resolved.visibleMembers);
         lines.push(`${title} (${resolved.countLabel}):`);
         if (!sorted.length) {
-          lines.push(resolved.filterActive ? '  (אין חניכים בצבעי הרמזור שנבחרו)' : '  (ללא חניכים)');
+          const emptyFiltered = resolved.filterMode === 'grades'
+            ? '  (אין חניכים בטווחי הציון שנבחרו)'
+            : '  (אין חניכים בצבעי הרמזור שנבחרו)';
+          lines.push(resolved.filterActive ? emptyFiltered : '  (ללא חניכים)');
         } else {
           sorted.forEach((m, i) => {
             const cls = safeClassLabel(m.t.classKey);
@@ -755,6 +923,7 @@
       if (!parsed || typeof parsed !== 'object') return null;
       return {
         trayOpen: parsed.trayOpen !== false,
+        indicatorMode: parsed.indicatorMode === 'grades' ? 'grades' : 'traffic',
         showTraffic: parsed.showTraffic === true,
         brushLabels: parsed.brushLabels ? cloneBrushLabels(parsed.brushLabels) : null
       };
@@ -767,6 +936,7 @@
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
         trayOpen: st.trayOpen,
+        indicatorMode: st.indicatorMode === 'grades' ? 'grades' : 'traffic',
         showTraffic: !!st.showTraffic,
         brushLabels: cloneBrushLabels(st.brushLabels)
       }));
@@ -780,9 +950,10 @@
     const saved = loadPersisted();
     if (saved) {
       st.trayOpen = saved.trayOpen;
-      st.showTraffic = saved.showTraffic;
+      st.indicatorMode = saved.indicatorMode;
       if (saved.brushLabels) st.brushLabels = saved.brushLabels;
     }
+    st.showTraffic = (st.indicatorMode !== 'grades');
     return st;
   }
 
@@ -1769,11 +1940,36 @@
     });
   }
 
+  function formatGradeTooltip(grade) {
+    if (!grade) return 'אין ציונים שוטפים במקצוע';
+    const subjPrefix = grade.subject ? `${grade.subject}: ` : '';
+    if (grade.avg != null) {
+      const evPart = grade.eventsCount ? ` · ${grade.eventsCount} אירועים` : '';
+      const missPart = grade.missedCount ? ` · ${grade.missedCount} החמצות` : '';
+      return `${subjPrefix}ממוצע ${grade.rounded}${evPart}${missPart}`;
+    }
+    if (grade.missedCount > 0) {
+      return `${subjPrefix}ללא ציון · ${grade.missedCount} החמצות`;
+    }
+    return `${subjPrefix}אין ציונים שוטפים במקצוע`;
+  }
+
   function renderHeaderColorStats(resolved, st) {
     const parts = [];
-    if (st.showTraffic) {
+    if (st.indicatorMode === 'grades') {
+      const gc = resolved.gradeCounts || { low: 0, mid: 0, high: 0, none: 0 };
+      const filterActive = resolved.filterActive && resolved.filterMode === 'grades';
+      const gItems = ['low', 'mid', 'high']
+        .filter(b => gc[b] > 0)
+        .map(b => {
+          const dimmed = filterActive && !st.gradeFilter.includes(b);
+          return `<span class="gd-stat-chip gd-stat-grade-${b}${dimmed ? ' is-dimmed' : ''}" title="${GRADE_LABELS[b]}: ${gc[b]}"><i class="gd-gdot gd-gdot-${b}" aria-hidden="true"></i>${gc[b]}</span>`;
+        })
+        .join('');
+      if (gItems) parts.push(`<span class="gd-stat-group" aria-label="סיכום ציונים שוטפים">${gItems}</span>`);
+    } else {
       const tc = resolved.trafficCounts;
-      const filterActive = resolved.filterActive;
+      const filterActive = resolved.filterActive && resolved.filterMode === 'traffic';
       const tItems = ['red', 'orange', 'green']
         .filter(c => tc[c] > 0)
         .map(c => {
@@ -1847,6 +2043,23 @@
       }
     },
 
+    gdSetIndicatorMode(el) {
+      const st = ensureLoaded(this);
+      const mode = el && el.dataset ? el.dataset.mode : '';
+      if (!INDICATOR_MODES.includes(mode)) return;
+      Sandbox.setIndicatorMode(st, mode);
+      savePersisted(st);
+      GroupDeskView.renderGroupDeskPanel.call(this);
+    },
+
+    gdToggleGradeFilter(el) {
+      const st = ensureLoaded(this);
+      const bucket = el && el.dataset ? el.dataset.gradeBucket : '';
+      Sandbox.toggleGradeFilter(st, bucket);
+      savePersisted(st);
+      GroupDeskView.renderGroupDeskPanel.call(this);
+    },
+
     gdToggleTraffic() {
       const st = ensureLoaded(this);
       Sandbox.toggleTraffic(st);
@@ -1856,6 +2069,8 @@
 
     gdToggleTrafficFilter(el) {
       const st = ensureLoaded(this);
+      if (st.indicatorMode !== 'traffic') Sandbox.setIndicatorMode(st, 'traffic');
+      else if (!st.showTraffic) st.showTraffic = true;
       const color = el && el.dataset ? el.dataset.trafficColor : '';
       Sandbox.toggleTrafficFilter(st, color);
       savePersisted(st);
@@ -2108,7 +2323,9 @@
       const traineesByTz = buildTraineesMap(allGroups);
       const text = Sandbox.formatCopyLists(st, byId, traineesByTz);
       if (!text) return;
-      const filterSuffix = Sandbox.isTrafficFilterActive(st) ? ' (מסונן לפי רמזור)' : '';
+      const filterSuffix = Sandbox.isGradeFilterActive(st)
+        ? ' (מסונן לפי ציונים)'
+        : (Sandbox.isTrafficFilterActive(st) ? ' (מסונן לפי רמזור)' : '');
       if (typeof this.copyText === 'function') {
         this.copyText(text).then(ok => {
           if (this.toast) this.toast(ok ? `הועתקו רשימות של ${st.items.length} קבוצות ללוח${filterSuffix}` : 'ההעתקה ללוח נכשלה', ok ? 'ok' : 'error');
@@ -2352,13 +2569,19 @@
         }).join('');
 
         const members = sortMembersAlpha(resolved.visibleMembers);
+        const isGradesMode = st.indicatorMode === 'grades';
         const listHtml = members.map(m => {
           const tz = String(m.t.tz);
           const brush = st.brushMarks[tz] || '';
-          const traffic = st.showTraffic ? getTrackingStatus(tz) : null;
-          const trafficHtml = st.showTraffic
-            ? `<span class="gd-tdot gd-tdot-${traffic || 'none'}" title="${traffic ? `רמזור מהסדין: ${TRAFFIC_LABELS[traffic]}` : 'ללא רמזור בסדין'}" aria-hidden="true"></span>`
-            : '';
+          let indicatorHtml = '';
+          if (isGradesMode) {
+            const gInfo = m.grade || getStudentGroupGrade(tz, m.origGroupId || it.id, byId);
+            const scoreText = gInfo.rounded != null ? String(gInfo.rounded) : '—';
+            indicatorHtml = `<span class="gd-score-pill is-${gInfo.bucket}" title="${E(formatGradeTooltip(gInfo))}">${scoreText}</span>`;
+          } else {
+            const traffic = getTrackingStatus(tz);
+            indicatorHtml = `<span class="gd-tdot gd-tdot-${traffic || 'none'}" title="${traffic ? `רמזור מהסדין: ${TRAFFIC_LABELS[traffic]}` : 'ללא רמזור בסדין'}" aria-hidden="true"></span>`;
+          }
           const origLabel = m.moved ? m.fromLabel : shortOriginLabel;
           const movedBadge = m.moved
             ? `<span class="gd-stu-origin" title="קבוצת מקור: ${E(m.fromLabel)}">מ־${E(m.fromLabel)}</span><button type="button" class="gd-stu-return" data-act="gdReturnStudent" data-tz="${E(tz)}" data-orig-group-id="${E(m.origGroupId)}" title="החזר לקבוצת המקור" aria-label="החזר את ${E(m.t.name)} לקבוצת המקור">↩</button>`
@@ -2366,7 +2589,7 @@
           const brushClass = brush ? ` is-brush-${brush}` : '';
           const movedClass = m.moved ? ' is-moved' : '';
           return `<li class="gd-stu-row${brushClass}${movedClass}" draggable="true" data-tz="${E(tz)}" data-class="${E(m.t.classKey || '')}" data-orig-group-id="${E(m.origGroupId)}" data-orig-label="${E(origLabel)}">
-              ${trafficHtml}
+              ${indicatorHtml}
               <button type="button" class="gd-stu-name" data-act="gdPickStudent" data-tz="${E(tz)}" title="${E(m.t.name)}${brush && st.brushLabels[brush] ? ` · ${E(st.brushLabels[brush])}` : ''}">${E(m.t.name)}</button>
               ${movedBadge}
               <button type="button" class="gd-stu-360" data-act="openProfile" data-tz="${E(tz)}" title="פתח כרטיס 360°" aria-label="פתח כרטיס 360° של ${E(m.t.name)}">↗</button>
@@ -2375,7 +2598,7 @@
 
         const colorStatsHtml = renderHeaderColorStats(resolved, st);
         const emptyRowText = resolved.filterActive && (resolved.total > 0 || !isTemp)
-          ? 'אין חניכים בצבעי הרמזור שנבחרו'
+          ? (isGradesMode ? 'אין חניכים בטווחי הציון שנבחרו' : 'אין חניכים בצבעי הרמזור שנבחרו')
           : (isTemp ? 'גררו לכאן חניכים מקבוצות אחרות' : 'אין חניכים בקבוצה');
 
         return `<article class="gd-card${isTemp ? ' is-temp-card' : ''}" data-group-id="${E(it.id)}" style="--gd-i:${Math.min(cardIdx || 0, 9)};left:${it.x}px;top:${it.y}px;width:${it.w}px;height:${it.h}px;z-index:${it.z};">
@@ -2539,20 +2762,25 @@
                 </div>`}
             <div class="gd-bottom-dock" role="toolbar" aria-label="פעולות שולחן">
               <div class="gd-bottom-pill">
-                ${st.showTraffic
-                  ? `<div class="gd-dock-traffic-group is-on">
-                      <span class="gd-traffic-filter-dots" role="group" aria-label="סינון לפי צבע רמזור">${TRAFFIC_FILTER_KEYS.map(c => {
+                <div class="gd-dock-indicator-wrap">
+                  ${st.indicatorMode === 'grades'
+                    ? `<div class="gd-dock-filter-tray is-grades" role="group" aria-label="סינון לפי טווח ציון שוטף">${GRADE_FILTER_KEYS.map(b => {
+                        const filterOn = Sandbox.isGradeFilterActive(st);
+                        const selected = filterOn && st.gradeFilter.includes(b);
+                        const dimmed = filterOn && !selected;
+                        return `<button type="button" class="gd-gf-btn is-${b}${selected ? ' is-selected' : ''}${dimmed ? ' is-dimmed' : ''}" data-act="gdToggleGradeFilter" data-grade-bucket="${b}" aria-pressed="${String(selected)}" aria-label="סנן ציונים: ${GRADE_LABELS[b]}" title="סנן: ${GRADE_LABELS[b]}">${GRADE_SHORT_LABELS[b]}</button>`;
+                      }).join('')}</div>`
+                    : `<div class="gd-dock-filter-tray is-traffic" role="group" aria-label="סינון לפי צבע רמזור">${TRAFFIC_FILTER_KEYS.map(c => {
                         const filterOn = Sandbox.isTrafficFilterActive(st);
                         const selected = filterOn && st.trafficFilter.includes(c);
                         const dimmed = filterOn && !selected;
                         return `<button type="button" class="gd-tf-dot-btn${selected ? ' is-selected' : ''}${dimmed ? ' is-dimmed' : ''}" data-act="gdToggleTrafficFilter" data-traffic-color="${c}" aria-pressed="${String(selected)}" aria-label="סנן רמזור: ${TRAFFIC_LABELS[c]}" title="סנן: ${TRAFFIC_LABELS[c]}"><i class="gd-tdot gd-tdot-${c}" aria-hidden="true"></i></button>`;
-                      }).join('')}</span>
-                      <button type="button" class="gd-dock-traffic-lbl" data-act="gdToggleTraffic" aria-pressed="true" title="כיבוי שכבת הרמזור וניקוי סינון">הצג רמזור</button>
-                    </div>`
-                  : `<button type="button" class="gd-dock-btn gd-dock-traffic" data-act="gdToggleTraffic" aria-pressed="false" title="הצגת צבעי הרמזור הידניים מהסדין לקריאה בלבד">
-                      <span class="gd-traffic-mini" aria-hidden="true"><i class="gd-tdot gd-tdot-red"></i><i class="gd-tdot gd-tdot-orange"></i><i class="gd-tdot gd-tdot-green"></i></span>
-                      הצג רמזור
-                    </button>`}
+                      }).join('')}</div>`}
+                  <div class="gd-dock-seg" role="group" aria-label="מצב חיווי">
+                    <button type="button" class="gd-dock-seg-btn${st.indicatorMode !== 'grades' ? ' is-active' : ''}" data-act="gdSetIndicatorMode" data-mode="traffic" aria-pressed="${String(st.indicatorMode !== 'grades')}" title="הצגת צבעי הרמזור הידניים מהסדין לקריאה בלבד">רמזור</button>
+                    <button type="button" class="gd-dock-seg-btn${st.indicatorMode === 'grades' ? ' is-active' : ''}" data-act="gdSetIndicatorMode" data-mode="grades" aria-pressed="${String(st.indicatorMode === 'grades')}" title="הצגת ממוצע הציונים השוטפים של כל חניך בקבוצת המקור">ציונים שוטפים</button>
+                  </div>
+                </div>
                 <button type="button" class="gd-dock-btn" data-act="gdTidy" ${st.items.length ? '' : 'disabled'} title="סידור הקבוצות הפתוחות ברשת אחידה">✨ סדר יפה</button>
                 <button type="button" class="gd-dock-btn" data-act="gdClear" ${st.items.length ? '' : 'disabled'} title="החזרת כל הקבוצות לסל (שומר גרירות, צבעים וקבוצות זמניות)">↩ החזר קבוצות לסל</button>
                 <span class="gd-dock-sep" aria-hidden="true"></span>

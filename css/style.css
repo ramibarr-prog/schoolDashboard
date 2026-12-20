@@ -2632,26 +2632,86 @@ body.group-desk-exiting .gd-unroll-edge {
   background: #184837; color: #FAF8F4; font-weight: 700;
 }
 
-/* קבוצת הצג רמזור + סינון אינטראקטיבי בתוך אותה גלולה */
-.gd-dock-traffic-group {
-  display: inline-flex; align-items: center; gap: .2rem;
-  padding: .2rem .55rem .2rem .7rem; border-radius: 999px;
-  background: #E8F2EC; color: #184837;
-  box-shadow: inset 0 0 0 1.5px rgba(24, 72, 55, .28);
+/* בורר דו-מצבי תמיד-פעיל (רמזור ↔ ציונים שוטפים) + פס סינון צף מעליו ללא תזוזת כפתורים */
+.gd-dock-indicator-wrap {
+  position: relative; display: inline-flex; align-items: center;
 }
+.gd-dock-seg {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 3px; border-radius: 999px;
+  background: #E8F1EC;
+  box-shadow: inset 0 0 0 1px rgba(24, 72, 55, .18);
+}
+.gd-dock-seg-btn {
+  box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center; gap: .25rem;
+  padding: .34rem .82rem; border: none; border-radius: 999px;
+  background: transparent; color: #2D5242; font-size: .86rem; font-weight: 700;
+  white-space: nowrap; cursor: pointer;
+  transition: background .15s ease, color .15s ease, box-shadow .15s ease;
+}
+.gd-dock-seg-btn:hover:not(.is-active) { background: rgba(24, 72, 55, .09); color: #143B2D; }
+.gd-dock-seg-btn:focus-visible { outline: 2px solid var(--sage); outline-offset: 1px; }
+.gd-dock-seg-btn.is-active {
+  padding-inline: .66rem .72rem;
+  background: #184837; color: #FAF8F4;
+  box-shadow: 0 2px 6px rgba(10, 38, 28, .25);
+}
+.gd-dock-seg-btn.is-active::before {
+  content: '✓'; font-size: .78rem; font-weight: 800; line-height: 1;
+}
+
+/* פס סינון קומפקטי צף ישירות מעל הבורר (אפס שינוי ברוחב הגלולה התחתונה) */
+.gd-dock-filter-tray {
+  position: absolute; bottom: calc(100% + 10px); right: 0;
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 4px 8px; border-radius: 999px;
+  background: #FCFAF5;
+  border: 1px solid rgba(255, 255, 255, .9);
+  box-shadow: 0 10px 26px rgba(5, 20, 15, .34), 0 2px 8px rgba(0, 0, 0, .14);
+  white-space: nowrap;
+}
+.gd-dock-filter-tray.is-traffic { gap: 3px; padding: 4px 7px; }
+.gd-dock-filter-tray.is-grades { gap: 4px; padding: 4px 6px; }
+
+.gd-gf-btn {
+  box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 24px; padding: 0 .52rem; border-radius: 999px;
+  border: 1px solid #d5dfd9; background: #ffffff;
+  font-size: .76rem; font-weight: 700; font-variant-numeric: tabular-nums;
+  white-space: nowrap; cursor: pointer;
+  transition: background .13s ease, border-color .13s ease, opacity .13s ease, box-shadow .13s ease;
+}
+.gd-gf-btn.is-low { color: #c25826; border-color: rgba(194, 88, 38, .35); }
+.gd-gf-btn.is-mid { color: #b45309; border-color: rgba(217, 119, 6, .35); }
+.gd-gf-btn.is-high { color: #2d5242; border-color: rgba(53, 87, 71, .3); }
+.gd-gf-btn.is-none { color: #64748b; border-color: #cbd5e1; }
+.gd-gf-btn:hover { background: #f3f7f4; }
+.gd-gf-btn:focus-visible { outline: 2px solid var(--sage); outline-offset: 1px; }
+.gd-gf-btn.is-selected {
+  box-shadow: 0 0 0 1.5px #184837; border-color: #184837; background: #eef6f1;
+}
+.gd-gf-btn.is-low.is-selected { background: #fff5f0; border-color: #c25826; box-shadow: 0 0 0 1.5px #c25826; }
+.gd-gf-btn.is-mid.is-selected { background: #fffbeb; border-color: #b45309; box-shadow: 0 0 0 1.5px #b45309; }
+.gd-gf-btn.is-high.is-selected { background: #eef6f1; border-color: #184837; box-shadow: 0 0 0 1.5px #184837; }
+.gd-gf-btn.is-none.is-selected { background: #f1f5f9; border-color: #334155; color: #1e293b; box-shadow: 0 0 0 1.5px #334155; }
+.gd-gf-btn.is-dimmed { opacity: .34; }
+.gd-gf-btn.is-dimmed:hover { opacity: .78; }
+
 .gd-traffic-filter-dots { display: inline-flex; align-items: center; gap: 2px; }
 .gd-tf-dot-btn {
-  width: 22px; height: 22px; padding: 0; border: none; border-radius: 50%;
+  width: 24px; height: 24px; padding: 0; border: none; border-radius: 50%;
   display: inline-flex; align-items: center; justify-content: center;
   background: transparent; cursor: pointer;
   transition: transform .13s ease, opacity .13s ease, background .13s ease;
 }
 .gd-tf-dot-btn:hover { background: rgba(24, 72, 55, .12); transform: scale(1.12); }
 .gd-tf-dot-btn:focus-visible, .gd-dock-traffic-lbl:focus-visible { outline: 2px solid var(--sage); outline-offset: 1px; }
-.gd-tf-dot-btn .gd-tdot { width: 11px; height: 11px; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .95); }
+.gd-tf-dot-btn .gd-tdot { width: 12px; height: 12px; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .95); }
 .gd-tf-dot-btn .gd-tdot-none { background: #94A3B8; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .95); }
 .gd-tf-dot-btn.is-selected { transform: scale(1.14); }
-.gd-tf-dot-btn.is-selected .gd-tdot { box-shadow: 0 0 0 2px #E8F2EC, 0 0 0 3.5px #184837; }
+.gd-tf-dot-btn.is-selected .gd-tdot { box-shadow: 0 0 0 2px #FCFAF5, 0 0 0 3.5px #184837; }
 .gd-tf-dot-btn.is-dimmed { opacity: .28; }
 .gd-tf-dot-btn.is-dimmed:hover { opacity: .7; }
 .gd-dock-traffic-lbl {
@@ -2768,6 +2828,28 @@ body.group-desk-exiting .gd-unroll-edge {
 .gd-tdot-orange { background: #d97706; }
 .gd-tdot-green { background: #22c55e; }
 .gd-tdot-none { background: rgba(53, 87, 71, .2); box-shadow: none; }
+
+/* בועת ציון שוטף לבנה ונקייה באותו סלוט של הרמזור בשורת החניך */
+.gd-score-pill {
+  box-sizing: border-box; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 30px; height: 20px; padding: 0 4px;
+  border-radius: 6px; background: #ffffff;
+  border: 1px solid #dce4df;
+  font-size: .74rem; line-height: 1; font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+.gd-score-pill.is-low { color: #c25826; font-weight: 700; border-color: rgba(194, 88, 38, .35); }
+.gd-score-pill.is-mid { color: #b45309; font-weight: 600; border-color: rgba(217, 119, 6, .35); }
+.gd-score-pill.is-high { color: #4a5b51; font-weight: 600; border-color: #dce4df; }
+.gd-score-pill.is-none { color: #94a3b8; font-weight: 500; border-color: #e5ebe7; }
+
+/* נקודות סיכום ציונים שוטפים בכותרת הקלף */
+.gd-gdot { display: inline-block; flex-shrink: 0; width: 7px; height: 7px; border-radius: 2px; }
+.gd-gdot-low { background: #c25826; }
+.gd-gdot-mid { background: #d97706; }
+.gd-gdot-high { background: #4a7c59; }
+.gd-gdot-none { background: #94a3b8; }
 
 .gd-bdot { display: inline-block; flex-shrink: 0; width: 12px; height: 12px; border-radius: 50%; }
 .gd-bdot-b1 { background: #3B82F6; }

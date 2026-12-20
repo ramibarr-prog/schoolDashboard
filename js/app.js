@@ -43,7 +43,7 @@ const App = {
     bagrutScope: '12',
     bagrutScopeSet: false,
     groups: { subject: 'all', teacher: 'all', subjectKey: 'all', strip: 'all', groupId: '', missingSelected: false, rosterSort: 'room', anomSort: '', anomDir: 1 },
-    groupDesk: { subject: 'all', teacher: 'all', sort: 'alpha', trayOpen: true, items: [], nextZ: 10, hlTz: null, hlClass: null, loaded: false, showTraffic: false, trafficFilter: [], activeBrush: null, brushMarks: {}, brushLabels: null, tempGroups: {}, moves: {}, activeBoardId: null, missingStudentsCount: 0, inlineForm: null, legendOpen: false },
+    groupDesk: { subject: 'all', teacher: 'all', sort: 'alpha', trayOpen: true, items: [], nextZ: 10, hlTz: null, hlClass: null, loaded: false, indicatorMode: 'traffic', showTraffic: true, trafficFilter: [], gradeFilter: [], activeBrush: null, brushMarks: {}, brushLabels: null, tempGroups: {}, moves: {}, activeBoardId: null, missingStudentsCount: 0, inlineForm: null, legendOpen: false },
     /* בקרת קבוצות: 'anomalies' (מוקד חריגי שיבוץ, ברירת מחדל) / 'explorer' (סייר קבוצות ובדיקת תפוסה) */
     groupsViewMode: 'anomalies',
     /* קטגוריית חריגים במוקד: 'all' / 'missing' / 'duplicate' / 'suspect', וסינון מקצוע (תווית מקצוע או 'all') */
@@ -287,7 +287,7 @@ const App = {
     });
     window.addEventListener('sd:tracking', () => {
       this.dirty.add('groupDesk');
-      if (this.state.tab === 'groupDesk' && this.state.groupDesk && this.state.groupDesk.showTraffic) this.renderTab('groupDesk');
+      if (this.state.tab === 'groupDesk' && this.state.groupDesk && this.state.groupDesk.indicatorMode !== 'grades') this.renderTab('groupDesk');
     });
     window.addEventListener('sd:accommodations-sheet', () => {
       if (typeof Accommodations !== 'undefined') Accommodations.settingsChanged(this.cloudService());
@@ -2439,6 +2439,8 @@ const App = {
     gdRemoveCard(el) { return GroupDeskView.gdRemoveCard.call(this, el); },
     gdToggleClassHl(el) { return GroupDeskView.gdToggleClassHl.call(this, el); },
     gdPickStudent(el) { return GroupDeskView.gdPickStudent.call(this, el); },
+    gdSetIndicatorMode(el) { return GroupDeskView.gdSetIndicatorMode.call(this, el); },
+    gdToggleGradeFilter(el) { return GroupDeskView.gdToggleGradeFilter.call(this, el); },
     gdToggleTraffic() { return GroupDeskView.gdToggleTraffic.call(this); },
     gdToggleTrafficFilter(el) { return GroupDeskView.gdToggleTrafficFilter.call(this, el); },
     gdExitStudio() { return GroupDeskView.gdExitStudio.call(this); },
