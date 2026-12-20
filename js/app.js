@@ -285,6 +285,19 @@ const App = {
       this.dirty.add('accommodations'); this.dirty.add('profile');
       if (this.state.tab === 'accommodations' || this.state.tab === 'profile') this.renderTab(this.state.tab);
     });
+    window.addEventListener('sd:vault30', () => {
+      ['overview', 'bagrut', 'profile', 'tracking', 'bagrutPrep'].forEach(t => this.dirty.add(t));
+      if (['overview', 'bagrut', 'profile', 'tracking', 'bagrutPrep'].includes(this.state.tab)) {
+        this.renderTab(this.state.tab);
+      }
+    });
+    window.addEventListener('sd:vault30-sheet', () => {
+      if (typeof Vault30 !== 'undefined') Vault30.restore(this.cloudService());
+      ['overview', 'bagrut', 'profile', 'tracking', 'bagrutPrep'].forEach(t => this.dirty.add(t));
+      if (['overview', 'bagrut', 'profile', 'tracking', 'bagrutPrep'].includes(this.state.tab)) {
+        this.renderTab(this.state.tab);
+      }
+    });
     window.addEventListener('sd:tracking', () => {
       this.dirty.add('groupDesk');
       if (this.state.tab === 'groupDesk' && this.state.groupDesk && this.state.groupDesk.indicatorMode !== 'grades') this.renderTab('groupDesk');
@@ -309,6 +322,7 @@ const App = {
     window.addEventListener('sd:cloud-signedout', () => {
       this._cloudWriteReady = false;
       if (typeof Accommodations !== 'undefined') Accommodations.clear();
+      if (typeof Vault30 !== 'undefined') Vault30.clear();
       GroupsView.anomalyRetry.call(this);
       this.renderCloudAuth(); this.renderCloudAccess();
       this.renderHomeroomsBadge();
@@ -454,6 +468,10 @@ const App = {
 
   afterDataChange() {
     Store.refresh();
+    if (typeof Vault30 !== 'undefined') {
+      if (Vault30.state && Vault30.state.configured) Vault30.reindex();
+      else Vault30.restore(this.cloudService());
+    }
     this.syncFilters();
     this.alertOut = [];
     this.invalidateAll();
@@ -2111,7 +2129,19 @@ const App = {
     cloudTeamAdd(...args) { return RulesView.cloudTeamAdd.apply(this, args); },
     cloudTeamRemove(...args) { return RulesView.cloudTeamRemove.apply(this, args); },
     cloudTeamRole(...args) { return RulesView.cloudTeamRole.apply(this, args); },
-    cloudAccommodationsSave(...args) { return RulesView.cloudAccommodationsSave.apply(this, args); },
+    cloudAccommodationsSave(...args) { return AccommodationsView.cloudAccommodationsSave.apply(this, args); },
+    accomToggleSource() { return AccommodationsView.toggleSource.call(this); },
+    vault30Toggle() {
+      if (typeof Vault30 === 'undefined') return;
+      Vault30.useVault30 = !Vault30.useVault30;
+    },
+    vault30OpenImport() {
+      this.showTab('aiPrivacy');
+      const card = $('vault30ImportCard');
+      if (card && typeof card.scrollIntoView === 'function') {
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    },
     cloudSecretarySave(...args) { return RulesView.cloudSecretarySave.apply(this, args); },
     accomSearchPick(el) { AccommodationsView.selectTrainee.call(this, el.dataset.tz); },
     accomSearchClear() {

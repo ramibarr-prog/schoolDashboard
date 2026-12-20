@@ -323,6 +323,26 @@
       return _useVault30 && this.hasData();
     },
 
+    isAvailable(cloud) {
+      if (this.hasData()) return true;
+      const svc = cloud || (typeof CloudSync !== 'undefined' ? CloudSync : null);
+      const settings = svc && typeof svc.vault30SheetSettings === 'function' ? svc.vault30SheetSettings() : null;
+      return !!(settings && settings.id);
+    },
+
+    tooltip(note) {
+      const base = 'מכספת 30% — טרם דווח למשו״ב';
+      const clean = String(note || '').trim();
+      return clean ? `${base} · ${clean}` : base;
+    },
+
+    syncTimeLabel() {
+      const ts = Number(this.state && this.state.lastSyncedAt);
+      if (!Number.isFinite(ts) || ts <= 0) return '';
+      const d = new Date(ts);
+      return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    },
+
     get(tz, subjectName) {
       const key = makeKey(tz, subjectName);
       return (key && this.state && this.state.byTzSubject) ? (this.state.byTzSubject.get(key) || null) : null;

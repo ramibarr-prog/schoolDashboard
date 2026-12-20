@@ -1133,7 +1133,9 @@
         const value = comp.simulated ? '100 (סימולציה)' : comp.state === 'num' ? Util.fmt(comp.reportedNum ?? comp.num, 1) :
           comp.state === 'pass' ? 'עבר' : comp.state === 'exempt' ? 'פטור' :
           comp.blocked ? 'חסום' : comp.failed ? 'נכשל' : '-';
-        return `<span class="bagrut-exam"><bdi dir="ltr">${E(comp.code)}</bdi> – ${comp.internal ? '30%' : 'חיצוני'}: <bdi>${E(value)}</bdi></span>`;
+        const vCls = comp.fromVault30 ? ' vault30-mark' : '';
+        const vTip = comp.fromVault30 && typeof Vault30 !== 'undefined' ? ` title="${E(Vault30.tooltip(comp.vaultNote))}"` : '';
+        return `<span class="bagrut-exam${vCls}"${vTip}><bdi dir="ltr">${E(comp.code)}</bdi> – ${comp.internal ? '30%' : 'חיצוני'}: <bdi>${E(value)}</bdi></span>`;
       };
       const alternatives = comps => comps.filter(c => c.state === 'missing' && !c.failed && !c.blocked && c.codes.length > 1)
         .map(c => `שאלונים חלופיים מוכרים: ${c.codes.join(' / ')}`);
@@ -1484,7 +1486,12 @@
         st.export30Open = false;
         st.export30Draft = null;
       }
+      const vaultAvailable = typeof Vault30 !== 'undefined' && typeof Vault30.isAvailable === 'function' && Vault30.isAvailable();
+      const vaultToggleHtml = vaultAvailable
+        ? `<span class="vault30-toggle-wrap"><button type="button" class="vault30-toggle-btn" data-act="vault30Toggle" aria-pressed="${String(Vault30.useVault30)}">כולל ציוני כספת</button><button type="button" class="vault30-jump-btn" data-act="vault30OpenImport" title="ניהול ורענון כספת 30% ביבוא נתונים">${E(Vault30.syncTimeLabel() || 'כספת ↗')}</button></span>`
+        : '';
       workControls.innerHTML = `<div class="bagrut-export-control"><button type="button" class="btn btn-ghost btn-sm bagrut-export-trigger" data-act="exportTargets30" aria-haspopup="dialog" aria-controls="bagrut-export-popover" aria-expanded="${!!st.export30Open}"${disabled}>ייצוא ציוני 30% מינימליים <span aria-hidden="true">▾</span></button></div>
+        ${vaultToggleHtml}
         <label><input type="checkbox" data-chg="bagrutWorkOption" data-key="ignoreInternals" ${st.ignoreInternals ? 'checked' : ''}${disabled}> התעלם משער 3 – מקצועות פנימיים</label>
         ${st.drill === 'all' && !st.targets ? `<label><input type="checkbox" data-chg="bagrutWorkOption" data-key="sim100" ${st.sim100 ? 'checked' : ''}${disabled}> הוסף ציון 100 ב-30%</label>` : ''}`;
       if (st.export30Open) {

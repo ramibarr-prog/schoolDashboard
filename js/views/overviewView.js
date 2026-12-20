@@ -208,7 +208,10 @@
       ? `${weakness.edgeStudents.length} חניכים למעקב · ${riskCaption}`
       : 'יש לטעון ציונים שוטפים להצגת דופק הכיתות בהיקף זה.';
 
-    const bagrutLabel = 'סגירת שנה · שכבת י״ב';
+    const vaultActiveInOverview = bagrutTileReady && typeof Vault30 !== 'undefined' && typeof Vault30.isActive === 'function' && Vault30.isActive();
+    const bagrutLabel = vaultActiveInOverview
+      ? 'סגירת שנה · שכבת י״ב <span class="vault30-ov-tag">כולל כספת 30%</span>'
+      : 'סגירת שנה · שכבת י״ב';
     const bagrutSummary = parity.eligibility;
     const eligibleTzs = bagrutSummary.known.filter(r => bagrutSummary.eligible(r.ev)).map(r => r.t.tz).sort();
     const bagrutCardAttrs = `data-go="bagrut" data-chip="all" data-scope="12" data-sids="${E(JSON.stringify(eligibleTzs))}"`;

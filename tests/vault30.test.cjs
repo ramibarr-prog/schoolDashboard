@@ -427,4 +427,61 @@ function loadEngineEnv() {
   assert.deepStrictEqual(Array.from(fetched.unmappedTabsWithData), ['לשונית זרה'], '_הנחיות ignored, unmapped tab with data reported');
 }
 
-console.log('PASS vault30: eligibility, normalization, duplicates, BagrutEngine precedence (Mashov > Vault30 > sim100), toggle, and Apps Script handlers');
+// 5. Cross-view parity (BagrutEngine / BagrutView / ProfileView / TrackingView) with Vault30 ON vs OFF & zero-noise when absent
+{
+  const env = loadEngineEnv();
+  const { sandbox, Config, Store, Vault30, BagrutEngine, setBagrut } = env;
+  const tz1 = '000001001';
+  const rules = Config.rules();
+
+  // Give tz1 official external 70% in History (80), missing internal 30% (22283)
+  setBagrut(tz1, '22261', { kind: 'num', num: 80 });
+  env.attemptsMap.set(tz1, [{ code: '22261', final: '80', finalNum: 80, subject: 'היסטוריה', cls: { kind: 'num', num: 80 } }]);
+
+  // Load Vault30 with History 30% = 90
+  Vault30.applyRaw({
+    configured: true,
+    spreadsheetId: 'sheet_cross',
+    rows: [
+      { subject: 'היסטוריה', sheetId: 10, rowNum: 2, tzRaw: tz1, scoreRaw: '90', note: 'עבודת חקר' }
+    ],
+    lastSyncedAt: Date.now()
+  });
+
+  // Load TrackingView in the same VM to verify buildBagrutModel reflects Vault30 ON vs OFF
+  sandbox.Tracking = { get: () => ({ status: null, notes: [], tags: [] }), notes: () => [], error: '' };
+  sandbox.SadinView = { overallCell: () => ({ html: '', title: '' }), subjectCell: () => '' };
+  sandbox.GroupAnalyzer = { explorerModel: () => ({ groups: [] }), sadinModel: () => ({ rows: [] }) };
+  const tvSrc = fs.readFileSync(path.join(rootDir, 'js/views/trackingView.js'), 'utf8');
+  vm.runInContext(tvSrc, sandbox, { filename: 'js/views/trackingView.js' });
+  const TrackingView = vm.runInContext('window.TrackingView', sandbox);
+
+  // When Vault30 is ON: BagrutEngine & TrackingView both show History 22283 = 90 with fromVault30=true
+  Vault30.useVault30 = true;
+  const evOn = BagrutEngine.evaluate(tz1, { fullMode: true });
+  const histCompOn = evOn.subjects.find(s => s.id === 'history').comps[0];
+  assert.strictEqual(histCompOn.num, 90);
+  assert.strictEqual(histCompOn.fromVault30, true);
+
+  const bmOn = TrackingView.buildBagrutModel([Store.trainees.get(tz1)], 'יב', { bagrutExpanded: [] });
+  const tvItemOn = bmOn.mainItemsByTz.get(tz1).get('22283');
+  assert.ok(tvItemOn, 'TrackingView shows Vault30 internal 30% score when active');
+  assert.strictEqual(tvItemOn.finalNum, 90);
+  assert.strictEqual(tvItemOn.fromVault30, true);
+
+  // When Vault30 is OFF: BOTH BagrutEngine & TrackingView omit 22283 cleanly (1:1 parity)
+  Vault30.useVault30 = false;
+  const evOff = BagrutEngine.evaluate(tz1, { fullMode: true });
+  const histCompOff = evOff.subjects.find(s => s.id === 'history').comps[0];
+  assert.strictEqual(histCompOff.state, 'missing');
+  assert.strictEqual(histCompOff.fromVault30, undefined);
+
+  const bmOff = TrackingView.buildBagrutModel([Store.trainees.get(tz1)], 'יב', { bagrutExpanded: [] });
+  assert.strictEqual(bmOff.mainItemsByTz.get(tz1).has('22283'), false, 'TrackingView hides Vault30 score when toggle is OFF');
+
+  // Verify zero-noise rule: when Vault30 is cleared and no cloud sheet configured, isAvailable() === false
+  Vault30.clear();
+  assert.strictEqual(Vault30.isAvailable(null), false, 'Zero-noise: isAvailable is false when no sheet/data');
+}
+
+console.log('PASS vault30: eligibility, normalization, duplicates, BagrutEngine precedence (Mashov > Vault30 > sim100), cross-view parity, toggle, and Apps Script handlers');

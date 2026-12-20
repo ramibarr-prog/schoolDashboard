@@ -1450,15 +1450,6 @@
     const host = $('cloudTeam'), permHost = $('cloudTeamPermissions'), isAdmin = this.cloudService().isAdmin();
     if (!host) return;
     host.innerHTML = isAdmin ? `<section class="card p-4 space-y-3">
-      <h3 class="font-semibold">גיליון התאמות</h3>
-      <label class="flex flex-col gap-1" for="cloudAccommodationsSheet">קישור או מזהה של גיליון Google Sheets
-        <input id="cloudAccommodationsSheet" class="inp" dir="ltr" autocomplete="off" disabled></label>
-      <label class="flex flex-col gap-1" for="cloudAccommodationsTab">שם הלשונית בגיליון
-        <input id="cloudAccommodationsTab" class="inp" autocomplete="off" disabled></label>
-      <p class="text-xs text-slate-500">גיליון פתוח לצפייה בקישור נטען ללא אישור Google נוסף. בגיליון מוגבל יש לשתף את המשתמשות. השארת הקישור ריק מסירה את ההגדרה.</p>
-      <button type="button" class="btn btn-primary btn-sm" data-act="cloudAccommodationsSave">שמירת גיליון</button>
-      <p id="cloudAccommodationsStatus" class="text-xs text-slate-500" role="status">טוען הגדרה...</p>
-    </section><section class="card p-4 space-y-3">
       <h3 class="font-semibold">מייל המזכירה</h3>
       <label class="flex flex-col gap-1" for="cloudSecretaryEmail">מייל המזכירה
         <input id="cloudSecretaryEmail" class="inp" type="email" dir="ltr" autocomplete="off" disabled></label>
@@ -1485,18 +1476,7 @@
         </div>
       </section>` : '';
     }
-    const cloud = this.cloudService(), input = $('cloudAccommodationsSheet'), identity = cloud.identity();
-    if (input) cloud.getAccommodationsSheetSettings().then(settings => {
-      if (input === $('cloudAccommodationsSheet') && identity === cloud.identity()) {
-        input.value = settings.id;
-        input.disabled = false;
-        $('cloudAccommodationsTab').value = settings.sheetName;
-        $('cloudAccommodationsTab').disabled = false;
-        setText('cloudAccommodationsStatus', '');
-      }
-    }).catch(error => {
-      if (input === $('cloudAccommodationsSheet')) setText('cloudAccommodationsStatus', `טעינת ההגדרה נכשלה: ${error.message}`);
-    });
+    const cloud = this.cloudService(), identity = cloud.identity();
     const secretaryInput = $('cloudSecretaryEmail');
     if (secretaryInput) cloud.getSecretaryEmail().then(email => {
       if (secretaryInput === $('cloudSecretaryEmail') && identity === cloud.identity()) {
@@ -1518,20 +1498,6 @@
       setText('cloudSecretaryStatus', 'ההגדרה נשמרה');
     } catch (error) { setText('cloudSecretaryStatus', `שמירת ההגדרה נכשלה: ${error.message}`); }
     finally { input.disabled = false; }
-  },
-  async cloudAccommodationsSave() {
-    const input = $('cloudAccommodationsSheet'), cloud = this.cloudService();
-    const tab = $('cloudAccommodationsTab');
-    if (!input || input.disabled) return;
-    try {
-      input.disabled = true;
-      tab.disabled = true;
-      input.value = await cloud.setAccommodationsSheetId(input.value, tab.value);
-      tab.value = cloud.accommodationsSheetSettings().sheetName;
-      Accommodations.settingsChanged(cloud);
-      setText('cloudAccommodationsStatus', 'ההגדרה נשמרה');
-    } catch (error) { setText('cloudAccommodationsStatus', `שמירת ההגדרה נכשלה: ${error.message}`); }
-    finally { input.disabled = false; tab.disabled = false; }
   },
   cloudTeamLoad() { return runTeamAction(this, { action: 'listAllowedEmails' }); },
   cloudTeamAdd() {

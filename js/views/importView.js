@@ -8,6 +8,234 @@
   let app = null, pending = null, pendingSource = '', received = false, starting = false, startTimer, requestId;
   let probeId, reloadRequired = false, extensionDetected = false;
   let pendingExtensionImport = null, pendingExtensionRequestId = '', autoSyncBusy = false;
+  let vault30Busy = false, vault30StatusMsg = '', vault30StatusErr = false;
+
+  const E = s => (typeof Util !== 'undefined' && typeof Util.esc === 'function')
+    ? Util.esc(s)
+    : String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  function formatVault30Time(ts) {
+    const n = Number(ts);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    const d = new Date(n);
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+
+  function downloadVault30Template() {
+    const csv = '\uFEFF"ת""ז","שם חניך","מחזור","ציון","הערה"\r\n';
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'תבנית-כספת-30.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function vault30IssueText(issue) {
+    if (!issue) return '';
+    const loc = [issue.subject, issue.rowNum ? `שורה ${issue.rowNum}` : ''].filter(Boolean).join(' · ');
+    const who = issue.name || issue.tzRaw || issue.tz || '';
+    const prefix = [loc, who].filter(Boolean).join(' — ');
+    let reason = 'שורה לא תקינה';
+    if (issue.reason === 'invalid_score') reason = 'חסר ציון תקין בין 0 ל־100';
+    else if (issue.reason === 'unknown_tz') reason = 'תעודת זהות לא נמצאה ברשימת התלמידים';
+    else if (issue.reason === 'duplicate_diff') reason = `הוזנו שני ציונים שונים — נלקח האחרון (${issue.prevScore} → ${issue.score})`;
+    else if (issue.reason === 'subject_not_eligible') reason = 'מקצוע לא מתאים לכספת 30%';
+    return prefix ? `${prefix}: ${reason}` : reason;
+  }
+
+  function renderVault30Card() {
+    const host = document.getElementById('vault30ImportCard');
+    if (!host) return;
+    if (typeof Vault30 === 'undefined' || typeof CloudSync === 'undefined' || typeof CloudSync.vault30SheetSettings !== 'function') {
+      host.hidden = true;
+      return;
+    }
+    host.hidden = false;
+    const settings = CloudSync.vault30SheetSettings();
+    const sum = Vault30.summary();
+    const connected = !!(settings && settings.id);
+    const connectedTabs = Array.isArray(settings.tabs) ? settings.tabs : [];
+    const connectedNorms = new Set(connectedTabs.map(t => Util.norm(t.subject)));
+    const rules = typeof Config !== 'undefined' && typeof Config.rules === 'function' ? Config.rules() : null;
+    const eligible = Vault30.eligibleVault30Subjects(rules);
+    const addable = eligible.filter(s => !connectedNorms.has(Util.norm(s.name)));
+    const sheetUrl = settings.url || (settings.id ? `https://docs.google.com/spreadsheets/d/${settings.id}/edit` : '');
+    const disabledAttr = vault30Busy ? ' disabled' : '';
+
+    let bodyHtml = '';
+    if (!connected) {
+      bodyHtml = `<div class="vault30-connect-row">
+        <input type="text" id="vault30SheetInput" class="inp vault30-sheet-inp" dir="ltr" autocomplete="off" placeholder="הדביקו קישור או מזהה של Google Sheet..."${disabledAttr}>
+        <button type="button" class="btn btn-primary btn-sm" data-v30-act="connect"${disabledAttr}>${vault30Busy ? 'מחבר…' : 'חבר והקם לשוניות'}</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-v30-act="template">הורד תבנית ריקה</button>
+      </div>`;
+    } else {
+      const subjCount = connectedTabs.length;
+      const timeStr = formatVault30Time(sum.lastSyncedAt);
+      const statusSummary = sum.lastSyncedAt
+        ? `${sum.totalValid} ציונים מ-${subjCount} ${subjCount === 1 ? 'מקצוע' : 'מקצועות'}${timeStr ? ` · עודכן ב-${timeStr}` : ''}`
+        : `מחובר ל-${subjCount} ${subjCount === 1 ? 'מקצוע' : 'מקצועות'} · טרם נמשכו ציונים`;
+
+      const pillsHtml = connectedTabs.map(tab => {
+        const cnt = (sum.bySubject && sum.bySubject[tab.subject]) || 0;
+        return `<span class="vault30-subj-pill">${E(tab.subject)} <strong>${cnt}</strong><button type="button" class="vault30-subj-detach" data-v30-act="detach" data-subject="${E(tab.subject)}" aria-label="${E(`נתק את ${tab.subject} מהכספת`)}" title="ניתוק מהכספת (הלשונית בגיליון אינה נמחקת)"${disabledAttr}>×</button></span>`;
+      }).join('');
+
+      const addSelectHtml = addable.length
+        ? `<select class="inp vault30-add-select" data-v30-add-subject aria-label="הוספת מקצוע לכספת"${disabledAttr}>
+            <option value="">+ הוסף מקצוע</option>
+            ${addable.map(s => `<option value="${E(s.name)}">${E(s.name)}</option>`).join('')}
+          </select>`
+        : '';
+
+      let issuesHtml = '';
+      if (sum.lastSyncedAt) {
+        if (!sum.issues.length && !sum.unmappedTabsWithData.length) {
+          issuesHtml = '<p class="vault30-ok">כל השורות תקינות.</p>';
+        } else {
+          if (sum.issues.length) {
+            issuesHtml += `<details class="vault30-issues"><summary>שורות שלא נכנסו לחישוב (${sum.issues.length})</summary><ul>${sum.issues.map(iss => `<li>${E(vault30IssueText(iss))}</li>`).join('')}</ul></details>`;
+          }
+          if (sum.unmappedTabsWithData.length) {
+            issuesHtml += `<p class="vault30-unmapped">נמצאו לשוניות נוספות בגיליון שלא נקראות: ${E(sum.unmappedTabsWithData.join(', '))}</p>`;
+          }
+        }
+      }
+
+      bodyHtml = `<div class="vault30-connected-bar">
+        <span class="vault30-summary-line">${E(statusSummary)}</span>
+        <div class="vault30-actions">
+          <button type="button" class="btn btn-primary btn-sm" data-v30-act="refresh"${disabledAttr}>${vault30Busy ? 'מרענן…' : 'רענן עכשיו'}</button>
+          <a href="${E(sheetUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">פתח בגוגל שיטס ↗</a>
+          <button type="button" class="btn btn-ghost btn-sm" data-v30-act="template">הורד תבנית ריקה</button>
+        </div>
+      </div>
+      <div class="vault30-subjects-row" aria-label="מקצועות מחוברים לכספת">
+        ${pillsHtml}
+        ${addSelectHtml}
+      </div>
+      ${issuesHtml}
+      <details class="vault30-link-edit">
+        <summary>החלפת קישור גיליון</summary>
+        <div class="vault30-connect-row">
+          <input type="text" id="vault30SheetInput" class="inp vault30-sheet-inp" dir="ltr" autocomplete="off" value="${E(sheetUrl)}" placeholder="קישור או מזהה Google Sheet..."${disabledAttr}>
+          <button type="button" class="btn btn-ghost btn-sm" data-v30-act="connect"${disabledAttr}>עדכן קישור והקם לשוניות</button>
+        </div>
+      </details>`;
+    }
+
+    host.innerHTML = `<div class="vault30-head">
+      <div>
+        <h3 id="vault30Title" class="font-semibold">כספת ציוני 30%</h3>
+        <p class="vault30-sub">ציוני הערכה פנימית בית־ספרית מ־Google Sheets · נכנסים לחישוב רק כשאין דיווח רשמי במשו״ב.</p>
+      </div>
+    </div>
+    ${bodyHtml}
+    ${vault30StatusMsg ? `<p class="vault30-msg${vault30StatusErr ? ' is-error' : ''}" role="status" aria-live="polite">${E(vault30StatusMsg)}</p>` : ''}`;
+  }
+
+  async function runVault30Action(fn) {
+    if (vault30Busy) return;
+    vault30Busy = true;
+    vault30StatusMsg = '';
+    vault30StatusErr = false;
+    renderVault30Card();
+    try {
+      await fn();
+    } catch (err) {
+      vault30StatusErr = true;
+      vault30StatusMsg = (err && err.message) ? err.message : 'פעולת כספת 30% נכשלה';
+    } finally {
+      vault30Busy = false;
+      renderVault30Card();
+    }
+  }
+
+  function bindVault30Card() {
+    const host = document.getElementById('vault30ImportCard');
+    if (!host || host._v30Bound) return;
+    host._v30Bound = true;
+
+    host.addEventListener('click', e => {
+      const btn = e.target.closest && e.target.closest('[data-v30-act]');
+      if (!btn) return;
+      const act = btn.dataset.v30Act;
+      if (act === 'template') {
+        downloadVault30Template();
+        return;
+      }
+      if (act === 'connect') {
+        const inp = document.getElementById('vault30SheetInput');
+        const rawVal = inp ? inp.value.trim() : '';
+        if (!rawVal) {
+          vault30StatusErr = true;
+          vault30StatusMsg = 'יש להדביק קישור או מזהה של Google Sheet.';
+          renderVault30Card();
+          return;
+        }
+        runVault30Action(async () => {
+          const current = CloudSync.vault30SheetSettings();
+          const isUrl = /^https?:/i.test(rawVal);
+          const subjects = current.tabs && current.tabs.length
+            ? current.tabs.map(t => t.subject)
+            : Vault30.defaultVault30Subjects(Config.rules());
+          await CloudSync.ensureVault30Tabs({
+            spreadsheetId: isUrl ? '' : rawVal,
+            url: isUrl ? rawVal : '',
+            subjects,
+            existingTabs: current.tabs,
+            save: true
+          });
+          await CloudSync.fetchVault30();
+          vault30StatusMsg = 'גיליון כספת 30% חובר והציונים נמשכו בהצלחה.';
+        });
+        return;
+      }
+      if (act === 'refresh') {
+        runVault30Action(async () => {
+          await CloudSync.fetchVault30();
+          vault30StatusMsg = 'ציוני כספת 30% רועננו מהגיליון.';
+        });
+        return;
+      }
+      if (act === 'detach') {
+        const subject = btn.dataset.subject || '';
+        if (!subject) return;
+        runVault30Action(async () => {
+          const current = CloudSync.vault30SheetSettings();
+          const nextTabs = (current.tabs || []).filter(t => Util.norm(t.subject) !== Util.norm(subject));
+          await CloudSync.saveVault30Settings({ id: current.id, url: current.url, tabs: nextTabs });
+          if (nextTabs.length) await CloudSync.fetchVault30({ spreadsheetId: current.id, tabs: nextTabs });
+          else Vault30.applyRaw({ configured: true, spreadsheetId: current.id, rows: [], lastSyncedAt: Date.now() });
+          vault30StatusMsg = `המקצוע "${subject}" נותק מהכספת (הלשונית בגיליון נשמרה).`;
+        });
+      }
+    });
+
+    host.addEventListener('change', e => {
+      const sel = e.target.closest && e.target.closest('[data-v30-add-subject]');
+      if (!sel || !sel.value) return;
+      const newSubj = sel.value;
+      sel.value = '';
+      runVault30Action(async () => {
+        const current = CloudSync.vault30SheetSettings();
+        const subjects = [...(current.tabs || []).map(t => t.subject), newSubj];
+        await CloudSync.ensureVault30Tabs({
+          spreadsheetId: current.id,
+          url: current.url,
+          subjects,
+          existingTabs: current.tabs,
+          save: true
+        });
+        await CloudSync.fetchVault30();
+        vault30StatusMsg = `המקצוע "${newSubj}" נוסף לכספת 30%.`;
+      });
+    });
+  }
 
   function needsExtensionUpdate(version) {
     if (typeof version !== 'string' || !/^\d+\.\d+\.\d+(?:\.\d+)?$/.test(version)) return true;
@@ -385,13 +613,18 @@
       maybeLoadPending();
     });
     window.addEventListener('sd:extension-health', renderExtensionHealth);
-    window.addEventListener('sd:cloud-signedout', renderExtensionHealth);
+    window.addEventListener('sd:cloud-signedout', () => { renderExtensionHealth(); renderVault30Card(); });
+    window.addEventListener('sd:cloud-auth', renderVault30Card);
+    window.addEventListener('sd:vault30', renderVault30Card);
+    window.addEventListener('sd:vault30-sheet', renderVault30Card);
     window.addEventListener('sd:extension-config', syncExtensionConfig);
+    bindVault30Card();
+    renderVault30Card();
     checkExtension();
     syncExtensionConfig();
     renderExtensionHealth();
     showPending();
   }
 
-  window.ImportView = { init, expandFiles, hasExtension: () => extensionDetected, startSync, handleAutoSyncPayload };
+  window.ImportView = { init, expandFiles, hasExtension: () => extensionDetected, startSync, handleAutoSyncPayload, renderVault30Card };
 })();

@@ -3969,3 +3969,98 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   #transferMobile .transfer-brand .brand-logo { width: 34px !important; height: 34px !important; }
   #transferMobile .transfer-brand h1 { font-size: 1rem; }
 }
+
+/* =====================================================================
+   כספת ציוני 30% + מקור גיליון התאמות (שפה פסטלית רגועה ואחידה)
+   ===================================================================== */
+.vault30-mark {
+  background: #eef2ff;
+  color: #3730a3;
+  border-radius: 6px;
+  padding: 0 5px;
+  font-weight: 600;
+}
+.tracking-table tbody tr > td.vault30-mark,
+.tracking-table tbody tr:nth-child(even) > td.vault30-mark {
+  background: #eef2ff;
+  color: #3730a3;
+  border-radius: 0;
+  padding: inherit;
+}
+.tracking-table tbody tr > td.vault30-mark .tracking-bagrut-score-btn {
+  color: #3730a3;
+  font-weight: 700;
+}
+.vault30-toggle-wrap {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 2px; border-radius: 999px;
+  background: #eef2ff; border: 1px solid #c7d2fe;
+}
+.vault30-toggle-btn {
+  box-sizing: border-box;
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 10px; border: 0; border-radius: 999px;
+  background: transparent; color: #3730a3;
+  font-size: .78rem; font-weight: 700; font-variant-numeric: tabular-nums;
+  white-space: nowrap; cursor: pointer;
+  transition: background .14s ease, color .14s ease;
+}
+.vault30-toggle-btn:hover { background: rgba(55, 48, 163, .08); }
+.vault30-toggle-btn[aria-pressed="true"] {
+  padding-inline: 7px 9px;
+  background: #4338ca; color: #ffffff;
+}
+.vault30-toggle-btn[aria-pressed="true"]::before { content: '✓'; font-weight: 800; font-size: .74rem; }
+.vault30-jump-btn {
+  border: 0; border-radius: 999px; padding: 3px 8px;
+  background: transparent; color: #4f46e5;
+  font-size: .72rem; font-weight: 600; font-variant-numeric: tabular-nums;
+  white-space: nowrap; cursor: pointer;
+}
+.vault30-jump-btn:hover { background: rgba(79, 70, 229, .1); text-decoration: underline; }
+.vault30-ov-tag {
+  display: inline-flex; align-items: center;
+  margin-inline-start: 6px; padding: 1px 7px; border-radius: 999px;
+  background: #eef2ff; color: #3730a3; font-size: .7rem; font-weight: 700;
+  vertical-align: middle;
+}
+
+/* כרטיס כספת 30% במסך יבוא נתונים */
+.vault30-card { display: flex; flex-direction: column; gap: .75rem; background: #fbfbfe; border: 1px solid #e2e8f0; }
+.vault30-sub { margin: .15rem 0 0; font-size: .8rem; color: var(--muted, #5F7068); }
+.vault30-connect-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.vault30-sheet-inp { flex: 1 1 16rem; min-width: 12rem; }
+.vault30-connected-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem;
+  padding: .5rem .75rem; border-radius: 10px; background: #eef2ff;
+}
+.vault30-summary-line { font-size: .84rem; font-weight: 700; color: #312e81; font-variant-numeric: tabular-nums; }
+.vault30-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.vault30-subjects-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.vault30-subj-pill {
+  display: inline-flex; align-items: center; gap: .3rem;
+  padding: .2rem .55rem; border-radius: 999px;
+  background: #eef2ff; color: #3730a3; font-size: .78rem; font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.vault30-subj-detach {
+  border: 0; background: transparent; color: #6366f1;
+  font-size: .9rem; line-height: 1; padding: 0 2px; cursor: pointer; border-radius: 999px;
+}
+.vault30-subj-detach:hover { background: rgba(79, 70, 229, .14); color: #312e81; }
+.vault30-add-select { font-size: .78rem; padding: .2rem .5rem; border-radius: 999px; width: auto; }
+.vault30-ok { margin: 0; font-size: .8rem; color: #2d5242; font-weight: 600; }
+.vault30-issues { font-size: .8rem; color: #475569; }
+.vault30-issues summary { cursor: pointer; font-weight: 600; color: #92400e; }
+.vault30-issues ul { margin: .4rem 0 0; padding-inline-start: 1.2rem; display: flex; flex-direction: column; gap: .2rem; }
+.vault30-unmapped { margin: 0; font-size: .78rem; color: #92400e; background: #fffbeb; padding: .35rem .6rem; border-radius: 8px; }
+.vault30-link-edit { font-size: .78rem; color: var(--muted, #5F7068); }
+.vault30-link-edit summary { cursor: pointer; margin-bottom: .4rem; }
+.vault30-msg { margin: 0; font-size: .8rem; color: #2d5242; font-weight: 600; }
+.vault30-msg.is-error { color: #b91c1c; }
+
+/* פאנל מקור הגיליון המתקפל במסך התאמות בחינה */
+.accom-source-panel { margin-bottom: .75rem; background: #f8faf8; border: 1px solid var(--card-border, #dce4df); }
+.accom-source-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .6rem; align-items: end; }
+.accom-source-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.accom-source-readonly { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; font-size: .84rem; color: var(--muted, #5F7068); }

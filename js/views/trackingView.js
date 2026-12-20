@@ -622,7 +622,11 @@
     const isAlt = !!(item && item.code && item.code !== col.code);
     const altAttr = isAlt ? ` data-tracking-alt-code="${E(item.code)}"` : '';
     const altTag = isAlt ? ` <small class="tracking-bagrut-alt">${E(item.altLabel || item.code)}</small>` : '';
+    const isVault = !!(item && item.fromVault30);
+    const vaultCls = !ignored && isVault ? ' vault30-mark' : '';
+    const vaultTip = isVault && typeof Vault30 !== 'undefined' ? Vault30.tooltip(item.vaultNote) : '';
     const tip = ignored ? IGNORED_TIP
+      : isVault ? `${vaultTip} · לחץ לסימון כלא רלוונטי למסלול`
       : (!item || d.empty) ? 'אין ציון · לחץ לסימון כלא רלוונטי למסלול'
       : `${bagrutTip(item)} · לחץ לסימון כלא רלוונטי למסלול`;
     const wrapBtn = (content, extraCls = '') => `<button type="button" class="tracking-bagrut-score-btn${ignored ? ' is-ignored' : ''}${extraCls ? ` ${extraCls}` : ''}" data-tracking-ignore-code="${E(col.code)}"${altAttr} data-tz="${E(t.tz)}" aria-pressed="${ignored}" title="${E(tip)}">${content}</button>`;
@@ -637,7 +641,7 @@
         ? (emptyIgnored ? '<span class="tracking-bagrut-ignored-empty">לא רלוונטי</span>' : '')
         : `${E(rawFin.text)}${altTag}`;
       const moed = item && item.moed ? `<small class="tracking-bagrut-moed">${E(item.moed)}</small>` : '';
-      const finStateCls = ignored ? '' : rawFin.fail ? ' tracking-bagrut-fail' : rawFin.pass ? ' tracking-bagrut-pass' : '';
+      const finStateCls = ignored ? '' : isVault ? vaultCls : rawFin.fail ? ' tracking-bagrut-fail' : rawFin.pass ? ' tracking-bagrut-pass' : '';
       return `<td class="tracking-grade tracking-bagrut-sub${grpCls}${lvlStartCls}${subjStartCls}${blkStartCls}${ignCls}${subFailCls}" title="${E(tip)}">${wrapBtn(sub, !item ? 'is-empty' : '')}</td>` +
         `<td class="tracking-grade tracking-bagrut-sub${grpCls}${ignCls}${exmFailCls}" title="${E(tip)}">${wrapBtn(exm, !item ? 'is-empty' : '')}</td>` +
         `<td class="tracking-grade tracking-bagrut-sub tracking-bagrut-sub-final${grpCls}${ignCls}${finStateCls}" title="${E(tip)}">${wrapBtn(`${finText}${moed}`, emptyIgnored ? 'is-ignored-empty' : !item ? 'is-empty' : '')}</td>`;
@@ -645,7 +649,7 @@
     const cellText = d.empty
       ? wrapBtn(ignored ? '<span class="tracking-bagrut-ignored-empty">לא רלוונטי</span>' : '', ignored ? 'is-ignored-empty' : 'is-empty')
       : wrapBtn(`${E(d.text)}${d.partialTag ? ` <small class="tracking-bagrut-subtag">${E(d.partialTag)}</small>` : ''}${altTag}`);
-    const stateCls = ignored ? '' : d.fail ? ' tracking-bagrut-fail' : (!d.partialTag && d.pass ? ' tracking-bagrut-pass' : '');
+    const stateCls = ignored ? '' : isVault ? vaultCls : d.fail ? ' tracking-bagrut-fail' : (!d.partialTag && d.pass ? ' tracking-bagrut-pass' : '');
     return `<td class="tracking-grade tracking-bagrut-cell${grpCls}${lvlStartCls}${subjStartCls}${blkStartCls}${ignCls}${stateCls}" data-tracking-bagrut-cell="${E(col.code)}" title="${E(tip)}">${cellText}</td>`;
   };
   const resolveGroupLevel = (group, members, subjDef, snapshot) => {
@@ -1205,6 +1209,21 @@
           groupAndRecord('majors', rec.majors, false);
           if (Array.isArray(rec.extra) && rec.extra.length) extras.push(...rec.extra);
         }
+        if (typeof Vault30 !== 'undefined' && typeof Vault30.isActive === 'function' && Vault30.isActive()) {
+          Vault30.eligibleVault30Subjects(rules).forEach(elig => {
+            const codes = (elig.internalComp && elig.internalComp.codes || []).map(Util.normQuestionnaireCode).filter(Boolean);
+            const pCode = codes[0];
+            if (!pCode || byCode.has(pCode)) return;
+            const v = Vault30.get(t.tz, elig.name);
+            if (!v || !Number.isFinite(v.score)) return;
+            recordItem('core', pCode, {
+              code: pCode, primaryCode: pCode,
+              final: String(v.score), finalNum: v.score,
+              fromVault30: true, vaultNote: v.note || '',
+              subjectId: elig.id, subjectShort: elig.name, isInternal30: true
+            }, t.tz, byCode);
+          });
+        }
         mainItemsByTz.set(t.tz, byCode);
         extrasByTz.set(t.tz, extras);
       });
@@ -1678,7 +1697,22 @@
               if (rec.byCode.has(c)) candidates.push(rec.byCode.get(c));
             });
           }
-          const best = candidates.length ? pickBest(candidates) : null;
+          let best = candidates.length ? pickBest(candidates) : null;
+          if (!best && col.isInternal30 && subject && subject.kind === 'core' && !subject.def.variableUnits && !subject.def.levels &&
+              typeof Vault30 !== 'undefined' && typeof Vault30.isActive === 'function' && Vault30.isActive()) {
+            const elig = Vault30.eligibleVault30Subjects(rules).find(e => e.id === subject.id);
+            if (elig) {
+              const v = Vault30.get(t.tz, elig.name);
+              if (v && Number.isFinite(v.score)) {
+                best = {
+                  code: col.code, primaryCode: col.code,
+                  final: String(v.score), finalNum: v.score,
+                  fromVault30: true, vaultNote: v.note || '',
+                  subjectId: elig.id, subjectShort: elig.name, isInternal30: true
+                };
+              }
+            }
+          }
           if (best) {
             byCol.set(col.code, best);
             if (best.code && best.code !== col.code) col.altCodesSet.add(best.code);
@@ -2142,6 +2176,9 @@
                 <div class="tracking-context-tabs tracking-prep-subjects" role="group" aria-label="בחירת מקצוע">${coreTabs}${majorSelect}</div>
               </div>
               <div class="tracking-toolbar-tools tracking-prep-tools">
+                ${typeof Vault30 !== 'undefined' && typeof Vault30.isAvailable === 'function' && Vault30.isAvailable()
+                  ? `<span class="vault30-toggle-wrap"><button type="button" class="vault30-toggle-btn" data-act="vault30Toggle" aria-pressed="${String(Vault30.useVault30)}">כולל ציוני כספת</button><button type="button" class="vault30-jump-btn" data-act="vault30OpenImport" title="ניהול ורענון כספת 30% ביבוא נתונים">${E(Vault30.syncTimeLabel() || 'כספת ↗')}</button></span>`
+                  : ''}
                 <label class="tracking-prep-current-toggle"><input type="checkbox" data-tracking-prep-current${prep.showCurrent ? ' checked' : ''}> שלב שוטף</label>
                 <button type="button" class="btn btn-ghost tracking-prep-copy" data-tracking-prep-copy>📋 העתק רשימת חיזוק</button>
                 ${anyGradeColWidths ? '<button type="button" class="tracking-reset tracking-reset-widths" data-tracking-reset-widths>איפוס רוחב עמודות</button>' : ''}
@@ -2367,7 +2404,9 @@
             <div class="tracking-toolbar-filters${hasActiveStatusFilter ? ' has-active-filters' : ''}" role="group" aria-label="סינון רמזור ותגיות">${STATUS_KEYS.map(key =>
               `<button type="button" data-tracking-filter="${key}" aria-pressed="${m.activeStatuses.includes(key)}" class="tracking-filter tracking-${key}">${labels[key]} <span>${m.counts[key]}</span></button>`).join('')}${tagChipsHtml}${filterCountHtml}</div>
           </div>
-          <div class="tracking-toolbar-tools">${hiddenControls}${sparseControls}${resetControls}</div>
+          <div class="tracking-toolbar-tools">${mode === 'bagrut' && typeof Vault30 !== 'undefined' && typeof Vault30.isAvailable === 'function' && Vault30.isAvailable()
+            ? `<span class="vault30-toggle-wrap"><button type="button" class="vault30-toggle-btn" data-act="vault30Toggle" aria-pressed="${String(Vault30.useVault30)}">כולל ציוני כספת</button><button type="button" class="vault30-jump-btn" data-act="vault30OpenImport" title="ניהול ורענון כספת 30% ביבוא נתונים">${E(Vault30.syncTimeLabel() || 'כספת ↗')}</button></span>`
+            : ''}${hiddenControls}${sparseControls}${resetControls}</div>
         </div>
         <div class="tracking-scroll tracking-scroll-grade${sheet ? ' tracking-sheet-open' : ''}${bagrutOpen ? ' tracking-bagrut-open' : ''}${bagrutEmpty ? ' tracking-bagrut-empty-mode' : ''}${app._trackingClosing ? ' tracking-sheet-closing' : opening ? ' tracking-sheet-opening' : ''}" data-tracking-surface="grade" tabindex="0" role="region" aria-label="טבלת סדין שכבתי"><table id="trackingSheetTable" class="tracking-table${hasCustomColWidths ? ' tracking-has-col-widths' : ''}" style="--tracking-grade-count:${gradeColCount};--tracking-cols-width:${colsTotalPx}px">
           <colgroup><col class="tracking-col-light"><col class="tracking-col-name"><col class="tracking-col-notes">${currentOpen ? currentColsHtml : bagrutColsHtml}</colgroup><thead><tr>

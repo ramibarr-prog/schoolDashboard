@@ -180,12 +180,36 @@
     render() {
       const host = $('accommodationsBody');
       if (!host) return;
-      Accommodations.restore(this.cloudService ? this.cloudService() : CloudSync);
+      const cloud = this.cloudService ? this.cloudService() : CloudSync;
+      Accommodations.restore(cloud);
       const focused = host.contains(document.activeElement) ? document.activeElement : null;
       const mappingOpen = !!$('accomMappingPanel')?.open;
       const searchSelection = focused && focused.id === 'accomSearch' ? [focused.selectionStart, focused.selectionEnd] : null;
       const focusAct = focused && focused.dataset.act, focusValue = focused && focused.dataset.value, focusChange = focused && focused.dataset.chg;
       const st = this.state.accommodations;
+      const sourceOpen = !!st.sourceOpen;
+      const isAdmin = !!(cloud && typeof cloud.isAdmin === 'function' && cloud.isAdmin());
+      const sheetSettings = cloud && typeof cloud.accommodationsSheetSettings === 'function'
+        ? cloud.accommodationsSheetSettings()
+        : { id: '', sheetName: '' };
+      const sheetUrl = sheetSettings.id ? `https://docs.google.com/spreadsheets/d/${sheetSettings.id}/edit` : '';
+      const sourcePanelHtml = sourceOpen ? `<section id="accomSourcePanel" class="card p-4 accom-source-panel" aria-label="מקור גיליון ההתאמות">
+        ${isAdmin ? `<div class="accom-source-grid">
+          <label class="flex flex-col gap-1 text-xs" for="cloudAccommodationsSheet">קישור או מזהה של גיליון Google Sheets
+            <input id="cloudAccommodationsSheet" class="inp" dir="ltr" autocomplete="off" value="${E(sheetSettings.id)}"></label>
+          <label class="flex flex-col gap-1 text-xs" for="cloudAccommodationsTab">שם הלשונית בגיליון
+            <input id="cloudAccommodationsTab" class="inp" autocomplete="off" value="${E(sheetSettings.sheetName)}"></label>
+          <div class="accom-source-actions">
+            <button type="button" class="btn btn-primary btn-sm" data-act="cloudAccommodationsSave">שמירת גיליון</button>
+            ${sheetUrl ? `<a href="${E(sheetUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">פתח בגוגל שיטס ↗</a>` : ''}
+          </div>
+        </div>
+        <p id="cloudAccommodationsStatus" class="text-xs text-slate-500 mt-2" role="status"></p>`
+        : `<div class="accom-source-readonly">
+          <span>${sheetUrl ? `מקור ההתאמות מחובר (${E(sheetSettings.sheetName || 'גיליון ראשי')}).` : 'גיליון ההתאמות מוגדר על ידי מנהל המערכת.'}</span>
+          ${sheetUrl ? `<a href="${E(sheetUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">פתח בגוגל שיטס ↗</a>` : ''}
+        </div>`}
+      </section>` : '';
       host.innerHTML = `<div class="accom-page">
         <header class="accom-head-bar">
           <div class="accom-head-main">
@@ -193,10 +217,12 @@
             ${status()}
           </div>
           <div class="accom-head-actions">
+            <button type="button" class="btn btn-ghost btn-sm" data-act="accomToggleSource" aria-expanded="${String(sourceOpen)}" aria-controls="accomSourcePanel">מקור הגיליון</button>
             <a href="accommodations.html" target="_blank" rel="noopener" class="btn btn-primary btn-sm accom-staff-link">דף ההתאמות לצוות ↗</a>
             <button type="button" class="btn btn-ghost btn-sm" data-act="accomCopyPortalLink">העתק קישור לצוות</button>
           </div>
         </header>
+        ${sourcePanelHtml}
         <section class="accom-search-card" aria-label="איתור חניך מוגן">
           <div class="accom-search">
             <div class="accom-search-input">
@@ -249,6 +275,43 @@
           </li>`;
         }).join('')}</ul>` : '<p class="accom-empty" role="status">לא נמצאו חניכים בשם זה.</p>') : ''}
         ${selected && selected.inRoster === true ? `<section class="accom-search-selected"><div class="accom-search-heading"><strong>${E(selected.name)} · ${E(Config.classLabel(selected.classKey))}</strong><button type="button" class="accom-link" data-act="openProfile" data-section="accommodations" data-tz="${E(selected.tz)}">פתח כרטיס חניך 360</button></div>${AccommodationsView.profileMarkup(selected)}</section>` : ''}`;
+    },
+    toggleSource() {
+      this.state.accommodations.sourceOpen = !this.state.accommodations.sourceOpen;
+      AccommodationsView.render.call(this);
+      const cloud = this.cloudService ? this.cloudService() : CloudSync;
+      const input = $('cloudAccommodationsSheet'), tab = $('cloudAccommodationsTab');
+      if (this.state.accommodations.sourceOpen && input && cloud && cloud.isAdmin && cloud.isAdmin() && cloud.getAccommodationsSheetSettings) {
+        const identity = cloud.identity();
+        cloud.getAccommodationsSheetSettings().then(settings => {
+          if (input === $('cloudAccommodationsSheet') && identity === cloud.identity()) {
+            input.value = settings.id || '';
+            if (tab) tab.value = settings.sheetName || '';
+          }
+        }).catch(err => {
+          const stEl = $('cloudAccommodationsStatus');
+          if (stEl) stEl.textContent = `טעינת ההגדרה נכשלה: ${err.message}`;
+        });
+      }
+    },
+    async cloudAccommodationsSave() {
+      const input = $('cloudAccommodationsSheet'), tab = $('cloudAccommodationsTab');
+      const statusEl = $('cloudAccommodationsStatus');
+      const cloud = this.cloudService ? this.cloudService() : CloudSync;
+      if (!input || input.disabled || !cloud) return;
+      try {
+        input.disabled = true;
+        if (tab) tab.disabled = true;
+        input.value = await cloud.setAccommodationsSheetId(input.value, tab ? tab.value : undefined);
+        if (tab) tab.value = cloud.accommodationsSheetSettings().sheetName;
+        Accommodations.settingsChanged(cloud);
+        if (statusEl) statusEl.textContent = 'ההגדרה נשמרה';
+      } catch (error) {
+        if (statusEl) statusEl.textContent = `שמירת ההגדרה נכשלה: ${error.message}`;
+      } finally {
+        input.disabled = false;
+        if (tab) tab.disabled = false;
+      }
     },
     profileMarkup(trainee) {
       const rows = Accommodations.forTrainee(trainee.tz), tags = [...new Set(rows.flatMap(row => row.tags))];
