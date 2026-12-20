@@ -85,11 +85,11 @@ const CombinedSheet = require('../js/views/combinedSheet.js');
 
   assert.strictEqual(intOnlyWithCur.tier, 'internal_only_with_current');
   assert.strictEqual(intOnlyWithCur.displayText, '77');
-  assert.strictEqual(intOnlyWithCur.secondaryText, '30%: 88');
-  assert.strictEqual(intOnlyWithCur.secondaryVault30, true);
+  assert.strictEqual(intOnlyWithCur.hasInternal30, true);
+  assert.strictEqual(intOnlyWithCur.internal30FromVault, true);
   assert.strictEqual(intOnlyWithCur.fromVault30, false);
   assert.ok(intOnlyWithCur.tooltip.includes('שוטף: 77'));
-  assert.ok(intOnlyWithCur.tooltip.includes('כספת 30%: 88'));
+  assert.ok(intOnlyWithCur.tooltip.includes('פנימי 30%: 88 · כספת 30%'));
 
   const intOnlyNoCur = CombinedSheet.resolveCellState({
     id: 'literature', name: 'ספרות', final: null, status: 'pending',
@@ -101,7 +101,6 @@ const CombinedSheet = require('../js/views/combinedSheet.js');
 
   assert.strictEqual(intOnlyNoCur.tier, 'internal_only_no_current');
   assert.strictEqual(intOnlyNoCur.displayText, '88');
-  assert.strictEqual(intOnlyNoCur.partialTag, '30%');
   assert.strictEqual(intOnlyNoCur.fromVault30, true);
 
   // Mashov 30% (not from vault)
@@ -114,8 +113,9 @@ const CombinedSheet = require('../js/views/combinedSheet.js');
   }, curInfo, { passGrade: 55 });
 
   assert.strictEqual(intMashovWithCur.tier, 'internal_only_with_current');
-  assert.strictEqual(intMashovWithCur.secondaryText, '30%: 90');
-  assert.strictEqual(intMashovWithCur.secondaryVault30, false);
+  assert.strictEqual(intMashovWithCur.hasInternal30, true);
+  assert.strictEqual(intMashovWithCur.internal30FromVault, false);
+  assert.ok(intMashovWithCur.tooltip.includes('פנימי 30%: 90 · משו"ב'));
 }
 
 // ---------------------------------------------------------------------------
@@ -228,7 +228,7 @@ const CombinedSheet = require('../js/views/combinedSheet.js');
   };
 
   const calls = [];
-  const makeMockDeps = ({ withMajor2 = false, withForeign = false } = {}) => ({
+  const makeMockDeps = ({ withMajor2 = false, withInternals = false, withForeign = false } = {}) => ({
     Config: { rulesForGrade: () => rules },
     Vault30: { isActive: () => true },
     Store: {
@@ -237,7 +237,8 @@ const CombinedSheet = require('../js/views/combinedSheet.js');
       activeCurrentOf: tz => {
         if (tz === '111') {
           return [
-            { groupId: 'p1', subject: 'פיזיקה 5 יח"ל', avg: 83, n: 3, events: [{ score: 83, date: '2026-03-10' }] }
+            { groupId: 'p1', subject: 'פיזיקה 5 יח"ל', avg: 83, n: 3, events: [{ score: 83, date: '2026-03-10' }] },
+            { groupId: 'l1', subject: 'ספרות יב1', avg: 79, n: 2, events: [{ score: 79, date: '2026-03-11' }] }
           ];
         }
         return [];
@@ -253,7 +254,25 @@ const CombinedSheet = require('../js/views/combinedSheet.js');
           diagnostic: tz === '111' ? 'זכאי' : 'חסר שאלון',
           totalUnits: 21,
           paceInfo: { isSenior: true },
-          subjects: rules.coreSubjects.map(s => ({ id: s.id, name: s.name, variableUnits: !!s.variableUnits, units: s.variableUnits ? '4' : 2, comps: [] })),
+          subjects: rules.coreSubjects.map(s => {
+            if (tz === '111' && s.id === 'civics') {
+              return {
+                id: s.id, name: s.name, comps: [
+                  { code: '34281', weight: 70, internal: false, state: 'num', num: 80 },
+                  { code: '34283', weight: 30, internal: true, state: 'missing' }
+                ]
+              };
+            }
+            if (tz === '111' && s.id === 'literature') {
+              return {
+                id: s.id, name: s.name, comps: [
+                  { code: '8281', weight: 70, internal: false, state: 'missing' },
+                  { code: '8283', weight: 30, internal: true, state: 'num', num: 88, fromVault30: true }
+                ]
+              };
+            }
+            return { id: s.id, name: s.name, variableUnits: !!s.variableUnits, units: s.variableUnits ? '4' : 2, comps: [] };
+          }),
           major: {
             cands: tz === '111'
               ? [
@@ -262,7 +281,9 @@ const CombinedSheet = require('../js/views/combinedSheet.js');
               ]
               : []
           },
-          internals: [{ id: 'pe', name: 'חינוך גופני', required: true, done: true }],
+          internals: withInternals
+            ? [{ id: 'pe', name: 'חינוך גופני', required: true, done: true }]
+            : [{ id: 'pe', name: 'חינוך גופני', required: false, done: false }],
           manualReview: {
             foreignCodes: withForeign && tz === '222' ? [{ code: '5384', grade: 78, subject: 'עברית' }] : []
           }
@@ -273,11 +294,14 @@ const CombinedSheet = require('../js/views/combinedSheet.js');
 
   const students = [{ tz: '111', name: 'אורי' }, { tz: '222', name: 'נועה' }];
 
-  // Case A: neither major2 nor foreign -> both optional columns hidden
-  const modelA = CombinedSheet.buildModel(students, 'יב', {}, makeMockDeps({ withMajor2: false, withForeign: false }));
+  // Case A: eligibility column removed; major2, internals, and foreign all hidden when empty
+  const modelA = CombinedSheet.buildModel(students, 'יב', {}, makeMockDeps({ withMajor2: false, withInternals: false, withForeign: false }));
+  assert.ok(!modelA.columns.some(c => c.key === 'eligibility'), 'eligibility column must be removed');
   assert.strictEqual(modelA.hasMajor2, false);
+  assert.strictEqual(modelA.hasInternals, false);
   assert.strictEqual(modelA.hasForeign, false);
   assert.ok(!modelA.columns.some(c => c.key === 'major2'), 'major2 must not appear when no student has 2 majors');
+  assert.ok(!modelA.columns.some(c => c.key === 'internals'), 'internals must not appear when all rows would be empty');
   assert.ok(!modelA.columns.some(c => c.key === 'foreign'), 'foreign must not appear when no student has foreign codes');
 
   // Verify BagrutEngine.evaluate was called with strict opts
@@ -289,21 +313,34 @@ const CombinedSheet = require('../js/views/combinedSheet.js');
   assert.strictEqual(r111.major1.displayText, '83');
   assert.strictEqual(r111.major1.subLabel, 'פיזיקה');
 
-  // Case B: both major2 and foreign present -> both optional columns appear
-  const modelB = CombinedSheet.buildModel(students, 'יב', {}, makeMockDeps({ withMajor2: true, withForeign: true }));
+  // Case B: major2, internals, and foreign present -> all appear
+  const modelB = CombinedSheet.buildModel(students, 'יב', {}, makeMockDeps({ withMajor2: true, withInternals: true, withForeign: true }));
   assert.strictEqual(modelB.hasMajor2, true);
+  assert.strictEqual(modelB.hasInternals, true);
   assert.strictEqual(modelB.hasForeign, true);
   assert.ok(modelB.columns.some(c => c.key === 'major2'));
+  assert.ok(modelB.columns.some(c => c.key === 'internals'));
   assert.ok(modelB.columns.some(c => c.key === 'foreign'));
   assert.strictEqual(modelB.rowsByTz.get('222').foreign.count, 1);
   assert.ok(modelB.rowsByTz.get('222').foreign.tooltip.includes('הגדרות'));
 
-  // Render smoke check
+  // Render checks: single-number cells, partial without %, current with 30% dot, units on sub-line
   const rowHtml = CombinedSheet.renderRowCells(modelB, students[0]);
-  assert.ok(rowHtml.includes('cs-elig-pass'));
-  assert.ok(rowHtml.includes('cs-pill-pass'));
-  assert.ok(rowHtml.includes('מדעי המחשב'));
-  assert.ok(CombinedSheet.renderLegend().includes('כספת 30%'));
+  assert.ok(!rowHtml.includes('cs-elig'), 'eligibility cell must not render');
+  assert.ok(rowHtml.includes('cs-pill cs-pill-pass'), 'closed bagrut uses filled pill');
+  assert.ok(rowHtml.includes('<span class="cs-partial cs-partial-ok">80</span>'), 'partial cell shows only score without % tag');
+  assert.ok(rowHtml.includes('cs-int-dot cs-int-dot-vault vault30-mark'), 'current with vault 30% shows quiet purple dot instead of text');
+  const visibleRowHtml = rowHtml.replace(/\btitle="[^"]*"/g, '');
+  assert.ok(!visibleRowHtml.includes('30%:'), 'no duplicate 30%: text inside visible cell');
+  assert.ok(!visibleRowHtml.includes('70%'), 'no percentage text inside visible partial cell');
+  assert.ok(rowHtml.includes('<span class="cs-sub-name">4 יח&quot;ל</span>'), 'units rendered on separate sub-line');
+  assert.ok(rowHtml.includes('<span class="cs-sub-name">מדעי המחשב</span>'), 'major name rendered on sub-line');
+
+  const legendHtml = CombinedSheet.renderLegend();
+  assert.ok(legendHtml.includes('בגרות סגורה'));
+  assert.ok(legendHtml.includes('בגרות חלקית'));
+  assert.ok(legendHtml.includes('שוטף'));
+  assert.ok(legendHtml.includes('כספת 30%'));
 }
 
 console.log('combined-sheet.test.cjs: ALL PASSED');

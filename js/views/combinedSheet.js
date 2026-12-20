@@ -252,8 +252,8 @@
         fail,
         fromVault30,
         partialTag: '',
-        secondaryText: '',
-        secondaryVault30: false,
+        hasInternal30: false,
+        internal30FromVault: false,
         unitsLabel,
         subLabel,
         duplicateWarning: false,
@@ -261,11 +261,11 @@
       };
     }
 
-    // 2. בגרות חלקית עם רכיב חיצוני קיים (70% קודם לשוטף!)
+    // 2. בגרות חלקית עם רכיב חיצוני קיים (70% קודם לשוטף!) — מספר אחד בלבד, האחוז ב-tooltip
     if (externalReported.length > 0 || hasMajorBagrutOnly) {
       let score = null;
       let displayText = '—';
-      let partialTag = 'חלקי';
+      let partialPct = '';
       const numExt = externalReported.filter(c => c.state === 'num' && Number.isFinite(Number(c.num)));
       if (numExt.length) {
         const wSum = numExt.reduce((a, c) => a + (Number(c.weight) || 1), 0);
@@ -275,15 +275,13 @@
         const repW = externalReported.reduce((a, c) => a + (Number(c.weight) || 0), 0);
         if (totalW > 0 && repW > 0) {
           const pct = Math.round((repW / totalW) * 100);
-          partialTag = pct > 0 && pct < 100 ? `${pct}%` : 'חלקי';
+          if (pct > 0 && pct < 100) partialPct = `${pct}%`;
         }
       } else if (hasMajorBagrutOnly && subjectEv.bagrut != null) {
         score = Number(subjectEv.bagrut);
         displayText = String(Math.round(score));
-        partialTag = 'חלקי';
       } else {
         displayText = 'עבר';
-        partialTag = 'חלקי';
       }
 
       const fail = score != null && Math.round(score) < passGrade;
@@ -295,7 +293,7 @@
 
       const tipParts = [];
       if (subjectEv && subjectEv.name) tipParts.push(`${subjectEv.name}${unitsLabel ? ` (${unitsLabel} יח"ל)` : ''}`);
-      if (externalReported.length) tipParts.push(`דווח: ${externalReported.map(formatCompSummary).join(' · ')}`);
+      if (externalReported.length) tipParts.push(`בגרות חלקית${partialPct ? ` (${partialPct})` : ''}: ${externalReported.map(formatCompSummary).join(' · ')}`);
       else tipParts.push(`בגרות חלקית: ${displayText}`);
       tipParts.push(missingDesc);
       if (curTip) tipParts.push(curTip);
@@ -307,9 +305,9 @@
         pass,
         fail,
         fromVault30: false,
-        partialTag,
-        secondaryText: '',
-        secondaryVault30: false,
+        partialTag: partialPct,
+        hasInternal30: false,
+        internal30FromVault: false,
         unitsLabel,
         subLabel,
         duplicateWarning: false,
@@ -330,7 +328,8 @@
       const fromVault30 = internalReported.some(c => c.fromVault30);
       const intWeight = internalReported.reduce((a, c) => a + (Number(c.weight) || 0), 0);
       const intPctLabel = intWeight > 0 && intWeight < 100 ? `${Math.round(intWeight)}%` : '30%';
-      const intTip = `${fromVault30 ? `כספת ${intPctLabel}` : `פנימי ${intPctLabel}`}: ${intText}`;
+      const intSource = fromVault30 ? 'כספת 30%' : 'משו"ב';
+      const intTip = `פנימי ${intPctLabel}: ${intText} · ${intSource}`;
 
       if (curInfo && curInfo.avg != null) {
         const fail = curInfo.rounded < passGrade;
@@ -347,8 +346,8 @@
           fail,
           fromVault30: false,
           partialTag: '',
-          secondaryText: `${intPctLabel}: ${intText}`,
-          secondaryVault30: fromVault30,
+          hasInternal30: true,
+          internal30FromVault: fromVault30,
           unitsLabel,
           subLabel,
           duplicateWarning: !!curInfo.duplicate,
@@ -369,8 +368,8 @@
         fail,
         fromVault30,
         partialTag: intPctLabel,
-        secondaryText: '',
-        secondaryVault30: false,
+        hasInternal30: true,
+        internal30FromVault: fromVault30,
         unitsLabel,
         subLabel,
         duplicateWarning: false,
@@ -392,8 +391,8 @@
         fail,
         fromVault30: false,
         partialTag: '',
-        secondaryText: '',
-        secondaryVault30: false,
+        hasInternal30: false,
+        internal30FromVault: false,
         unitsLabel,
         subLabel,
         duplicateWarning: !!curInfo.duplicate,
@@ -409,8 +408,8 @@
       fail: false,
       fromVault30: false,
       partialTag: '',
-      secondaryText: '',
-      secondaryVault30: false,
+      hasInternal30: false,
+      internal30FromVault: false,
       unitsLabel,
       subLabel,
       duplicateWarning: false,
@@ -421,6 +420,7 @@
   /** סיכום עמודת "פנימיים" מתוך ev.internals */
   function resolveInternalsCell(internals) {
     const list = Array.isArray(internals) ? internals : [];
+    const active = list.filter(it => it && !it.ignored && !it.exempt && (it.required || it.done || it.explicitFail));
     const required = list.filter(it => it && it.required && !it.ignored && !it.exempt);
     const tipLines = list.map(it => {
       if (!it) return '';
@@ -428,7 +428,7 @@
       return `${it.name}: ${st}`;
     }).filter(Boolean);
 
-    if (!required.length) {
+    if (!active.length) {
       return {
         state: 'none',
         text: '—',
@@ -437,7 +437,8 @@
         tooltip: tipLines.length ? tipLines.join(' · ') : 'אין רכיבים פנימיים נדרשים לשכבה'
       };
     }
-    const missing = required.filter(it => !it.done || it.explicitFail);
+    const checkPool = required.length ? required : active;
+    const missing = checkPool.filter(it => !it.done || it.explicitFail);
     if (!missing.length) {
       return {
         state: 'ok',
@@ -549,6 +550,7 @@
     const list = Array.isArray(students) ? students.slice() : [];
     const rowsByTz = new Map();
     let hasMajor2 = false;
+    let hasInternals = false;
     let hasForeign = false;
 
     for (const t of list) {
@@ -581,15 +583,14 @@
 
       const major1 = buildMajorCell(rawMajors[0] || null);
       const major2 = buildMajorCell(rawMajors[1] || null);
-      const eligibility = resolveEligibilityCell(ev);
       const internals = resolveInternalsCell(ev && ev.internals);
+      if (internals.state !== 'none') hasInternals = true;
       const foreign = resolveForeignCell(ev);
       if (foreign.count > 0) hasForeign = true;
 
       rowsByTz.set(t.tz, {
         tz: t.tz,
         ev,
-        eligibility,
         coreCells,
         major1,
         major2,
@@ -599,11 +600,10 @@
     }
 
     const columns = [
-      { key: 'eligibility', label: 'זכאות', kind: 'eligibility', width: 84 },
-      ...coreCols.map(c => ({ key: `core:${c.id}`, subjectId: c.id, label: c.name, kind: 'core', width: 78 })),
+      ...coreCols.map(c => ({ key: `core:${c.id}`, subjectId: c.id, label: c.name, kind: 'core', width: 76 })),
       { key: 'major1', label: 'מגמה א\'', kind: 'major', width: 108 },
       ...(hasMajor2 ? [{ key: 'major2', label: 'מגמה ב\'', kind: 'major', width: 108 }] : []),
-      { key: 'internals', label: 'פנימיים', kind: 'internals', width: 92 },
+      ...(hasInternals ? [{ key: 'internals', label: 'פנימיים', kind: 'internals', width: 92 }] : []),
       ...(hasForeign ? [{ key: 'foreign', label: 'חריגים', kind: 'foreign', width: 68 }] : [])
     ];
 
@@ -615,7 +615,6 @@
       const getVal = tz => {
         const r = rowsByTz.get(tz);
         if (!r) return null;
-        if (colKey === 'eligibility') return r.eligibility.sortVal;
         if (colKey.startsWith('core:')) return r.coreCells.get(colKey.slice(5))?.numericScore ?? null;
         if (colKey === 'major1') return r.major1.numericScore;
         if (colKey === 'major2') return r.major2.numericScore;
@@ -635,6 +634,7 @@
       rowsByTz,
       visibleStudents: list,
       hasMajor2,
+      hasInternals,
       hasForeign,
       passGrade,
       useVault30,
@@ -647,29 +647,32 @@
     const dupDot = cell.duplicateWarning
       ? '<span class="cs-dup-dot" aria-label="כפילות קבוצות במשו&quot;ב"></span>'
       : '';
-    const unitTag = cell.unitsLabel ? `<span class="cs-unit-tag">${E(cell.unitsLabel)}</span>` : '';
-    const subTag = cell.subLabel ? `<span class="cs-sub-name">${E(cell.subLabel)}</span>` : '';
+    const subLineText = cell.subLabel || (cell.unitsLabel ? `${cell.unitsLabel} יח"ל` : '');
+    const subLine = subLineText ? `<span class="cs-sub-name">${E(subLineText)}</span>` : '';
 
     let inner = '';
     if (cell.tier === 'full') {
       const toneCls = cell.fail ? 'cs-pill-fail' : cell.pass ? 'cs-pill-pass' : 'cs-pill-neutral';
       const vaultCls = cell.fromVault30 ? ' vault30-mark' : '';
-      inner = `<span class="cs-pill ${toneCls}${vaultCls}">${E(cell.displayText)}${unitTag}</span>${subTag}`;
+      const vaultDot = cell.fromVault30 ? '<span class="cs-vault-dot" aria-hidden="true"></span>' : '';
+      inner = `<span class="cs-pill ${toneCls}${vaultCls}">${E(cell.displayText)}${vaultDot}</span>${subLine}`;
     } else if (cell.tier === 'partial_external') {
       const toneCls = cell.fail ? 'cs-partial-fail' : 'cs-partial-ok';
-      inner = `<span class="cs-partial ${toneCls}">${E(cell.displayText)}${cell.partialTag ? `<small class="cs-partial-tag">${E(cell.partialTag)}</small>` : ''}${unitTag}</span>${subTag}`;
+      inner = `<span class="cs-partial ${toneCls}">${E(cell.displayText)}</span>${subLine}`;
     } else if (cell.tier === 'internal_only_with_current') {
       const curCls = cell.fail ? 'cs-curr-fail' : 'cs-curr-ok';
-      const secVaultCls = cell.secondaryVault30 ? ' vault30-mark' : '';
-      inner = `<span class="cs-curr-wrap"><span class="cs-curr ${curCls}">${E(cell.displayText)}${unitTag}${dupDot}</span><span class="cs-sec-30${secVaultCls}">${E(cell.secondaryText)}</span></span>${subTag}`;
+      const intDot = cell.internal30FromVault
+        ? '<span class="cs-int-dot cs-int-dot-vault vault30-mark" aria-hidden="true"></span>'
+        : '<span class="cs-int-dot cs-int-dot-mashov" aria-hidden="true"></span>';
+      inner = `<span class="cs-curr ${curCls}">${E(cell.displayText)}${intDot}${dupDot}</span>${subLine}`;
     } else if (cell.tier === 'internal_only_no_current') {
       const vaultCls = cell.fromVault30 ? ' vault30-mark' : '';
-      inner = `<span class="cs-partial cs-partial-int${vaultCls}">${E(cell.displayText)}${cell.partialTag ? `<small class="cs-partial-tag">${E(cell.partialTag)}</small>` : ''}${unitTag}</span>${subTag}`;
+      inner = `<span class="cs-partial cs-partial-int${vaultCls}">${E(cell.displayText)}</span>${subLine}`;
     } else if (cell.tier === 'current_only') {
       const curCls = cell.fail ? 'cs-curr-fail' : 'cs-curr-ok';
-      inner = `<span class="cs-curr ${curCls}">${E(cell.displayText)}${unitTag}${dupDot}</span>${subTag}`;
+      inner = `<span class="cs-curr ${curCls}">${E(cell.displayText)}${dupDot}</span>${subLine}`;
     } else {
-      inner = `<span class="cs-empty">—</span>${subTag}`;
+      inner = `<span class="cs-empty">—</span>${subLine}`;
     }
 
     return `<td class="tracking-grade cs-cell cs-tier-${E(cell.tier)}" data-cs-col="${E(colKey)}" title="${E(cell.tooltip)}"><div class="cs-cell-inner">${inner}</div></td>`;
@@ -691,10 +694,6 @@
     if (!r) return (model.columns || []).map(() => '<td class="tracking-grade cs-cell"><span class="cs-empty">—</span></td>').join('');
     const E = escHtml;
     return model.columns.map(c => {
-      if (c.kind === 'eligibility') {
-        const el = r.eligibility;
-        return `<td class="tracking-grade cs-cell cs-elig-cell" data-cs-col="eligibility" title="${E(el.tooltip)}"><span class="cs-elig cs-elig-${E(el.state)}">${E(el.text)}</span></td>`;
-      }
       if (c.kind === 'core') {
         return renderSubjectCellHtml(r.coreCells.get(c.subjectId), c.key);
       }
@@ -714,11 +713,13 @@
 
   function renderLegend() {
     return `<div class="cs-legend" aria-label="מקרא סדין משולב">` +
-      `<span class="cs-legend-item"><span class="cs-legend-swatch cs-legend-full" aria-hidden="true"></span>גלולה מלאה = בגרות סגורה</span>` +
+      `<span class="cs-legend-item"><span class="cs-legend-swatch cs-legend-full" aria-hidden="true"></span>בגרות סגורה</span>` +
       `<span class="cs-legend-sep" aria-hidden="true">·</span>` +
-      `<span class="cs-legend-item"><span class="cs-legend-swatch cs-legend-curr" aria-hidden="true"></span>טקסט נקי = שוטף</span>` +
+      `<span class="cs-legend-item"><span class="cs-legend-swatch cs-legend-partial" aria-hidden="true"></span>בגרות חלקית</span>` +
       `<span class="cs-legend-sep" aria-hidden="true">·</span>` +
-      `<span class="cs-legend-item"><span class="cs-legend-swatch cs-legend-vault" aria-hidden="true"></span>לבנדר = כספת 30%</span>` +
+      `<span class="cs-legend-item"><span class="cs-legend-swatch cs-legend-curr" aria-hidden="true"></span>שוטף</span>` +
+      `<span class="cs-legend-sep" aria-hidden="true">·</span>` +
+      `<span class="cs-legend-item"><span class="cs-legend-swatch cs-legend-vault" aria-hidden="true"></span>כספת 30%</span>` +
       `</div>`;
   }
 

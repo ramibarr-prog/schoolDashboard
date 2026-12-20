@@ -4070,19 +4070,20 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
    סדין ניסוי משולב (משולב · ניסוי) — Borderless Soft UI נקי וקומפקטי
    ===================================================================== */
 .tracking-combined-open .tracking-table {
-  width: max(100%, calc(var(--tracking-fixed-width) + var(--tracking-cols-width, 920px)));
+  width: max(100%, calc(var(--tracking-fixed-width) + var(--tracking-cols-width, 840px)));
 }
 .cs-legend {
   display: inline-flex; align-items: center; gap: 6px;
   font-size: .72rem; color: #475569; white-space: nowrap;
-  padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, .7);
+  padding: 2px 9px; border-radius: 999px; background: rgba(255, 255, 255, .75);
 }
 .cs-legend-item { display: inline-flex; align-items: center; gap: 4px; }
 .cs-legend-sep { color: #cbd5e1; }
-.cs-legend-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 999px; flex: none; }
-.cs-legend-full { background: #dcfce7; border: 1px solid #86efac; }
-.cs-legend-curr { background: transparent; border: 1.5px solid #475569; }
-.cs-legend-vault { background: #eef2ff; border: 1px solid #a5b4fc; }
+.cs-legend-swatch { display: inline-block; flex: none; }
+.cs-legend-full { width: 14px; height: 10px; border-radius: 999px; background: #dcfce7; }
+.cs-legend-partial { width: 14px; height: 10px; border-radius: 4px; background: #f0f6fc; border: 1px dashed #6482a8; }
+.cs-legend-curr { width: 10px; height: 2px; border-radius: 2px; background: #334155; }
+.cs-legend-vault { width: 8px; height: 8px; border-radius: 50%; background: #6366f1; }
 
 .cs-th { text-align: center !important; font-variant-numeric: tabular-nums; }
 .cs-cell {
@@ -4095,68 +4096,64 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 1px; max-width: 100%; line-height: 1.15;
 }
-/* גלולה מלאה ("חתום") — בגרות סגורה */
+/* גלולה מלאה ("חתום") — בגרות סגורה (100% הושלם) */
 .cs-pill {
   display: inline-flex; align-items: center; justify-content: center; gap: 3px;
-  min-width: 34px; padding: 2px 8px; border-radius: 999px;
+  min-width: 34px; padding: 2px 9px; border-radius: 999px;
   font-size: .8rem; font-weight: 700; line-height: 1.25; white-space: nowrap;
 }
-.cs-pill-pass { background: #e3f4e9; color: #1f5135; }
+.cs-pill-pass { background: #dcfce7; color: #166534; }
 .cs-pill-fail { background: #fdecec; color: #9f2c2c; }
 .cs-pill-neutral { background: #f1f5f9; color: #334155; }
-.cs-pill.vault30-mark { background: #eef2ff; color: #3730a3; padding: 2px 8px; border-radius: 999px; }
+.cs-pill.vault30-mark {
+  box-shadow: inset 0 0 0 1.5px #818cf8;
+  padding: 2px 9px; border-radius: 999px;
+}
+.cs-pill-pass.vault30-mark { background: #dcfce7; color: #166534; }
+.cs-pill-fail.vault30-mark { background: #fdecec; color: #9f2c2c; }
+.cs-vault-dot {
+  display: inline-block; width: 5px; height: 5px; border-radius: 50%;
+  background: #6366f1; flex: none;
+}
 
-/* גלולה רכה / מסגרת עדינה — בגרות חלקית (70% חיצוני או 30% ללא שוטף) */
+/* מסגרת כחלחלה-אפרפרה עדינה — בגרות חלקית (ללא ירוק וללא %) */
 .cs-partial {
-  display: inline-flex; align-items: center; justify-content: center; gap: 3px;
-  min-width: 34px; padding: 1px 6px; border-radius: 7px;
-  border: 1px dashed #94a3b8; background: #f8fafc;
-  font-size: .78rem; font-weight: 600; line-height: 1.2; white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 34px; padding: 1px 8px; border-radius: 7px;
+  border: 1px dashed #6482a8; background: #f0f6fc; color: #2b496b;
+  font-size: .79rem; font-weight: 600; line-height: 1.22; white-space: nowrap;
 }
-.cs-partial-ok { border-color: #75977d; color: #2b4e3a; background: #f4faf6; }
-.cs-partial-fail { border-color: #e09184; color: #9f2c2c; background: #fff7f7; }
-.cs-partial-int { border-color: #cbd5e1; color: #475569; background: #f8fafc; }
-.cs-partial-int.vault30-mark { border-color: #a5b4fc; background: #eef2ff; color: #3730a3; }
-.cs-partial-tag { font-size: .62rem; font-weight: 600; opacity: .78; }
+.cs-partial-fail { border-color: #e09184; background: #fff7f7; color: #9f2c2c; }
+.cs-partial-int { border-color: #94a3b8; background: #f8fafc; color: #475569; }
+.cs-partial-int.vault30-mark { border-color: #818cf8; background: #eef2ff; color: #3730a3; padding: 1px 8px; border-radius: 7px; }
 
-/* ציון שוטף — טקסט נקי ללא גלולה חתומה */
-.cs-curr-wrap { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.1; }
+/* ציון שוטף — טקסט נקי בלבד (ללא גלולה וללא מסגרת) */
 .cs-curr {
-  display: inline-flex; align-items: center; justify-content: center; gap: 2px;
-  font-size: .82rem; font-weight: 600; white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+  font-size: .82rem; font-weight: 600; line-height: 1.25; white-space: nowrap;
 }
-.cs-curr-ok { color: #334155; }
+.cs-curr-ok { color: #1e293b; }
 .cs-curr-fail { color: #b9382c; font-weight: 700; }
-.cs-sec-30 {
-  font-size: .64rem; font-weight: 600; color: #64748b; line-height: 1.1; white-space: nowrap;
-}
-.cs-sec-30.vault30-mark { padding: 0 4px; border-radius: 4px; background: #eef2ff; color: #3730a3; }
 
-/* תגית יח"ל, שם מגמה משני ונקודת אזהרת כפילות */
-.cs-unit-tag {
-  font-size: .62rem; font-weight: 700; opacity: .7;
-  padding: 0 3px; border-radius: 4px; background: rgba(15, 23, 42, .07);
+/* נקודות אינדיקציה זעירות לצד השוטף (30% קיים / כפילות קבוצות) */
+.cs-int-dot {
+  display: inline-block; width: 6px; height: 6px; border-radius: 50%; flex: none;
 }
+.cs-int-dot-mashov { background: #16a34a; }
+.cs-int-dot-vault { background: #6366f1; padding: 0; }
+.cs-dup-dot {
+  display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+  background: #d97706; flex: none;
+}
+
+/* שורת משנה זעירה ואחידה מתחת לציון (יח"ל באנגלית/מתמטיקה ושם מגמה) */
 .cs-sub-name {
   display: block; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: .65rem; font-weight: 500; color: #64748b; line-height: 1.15;
 }
-.cs-dup-dot {
-  display: inline-block; width: 6px; height: 6px; border-radius: 50%;
-  background: #d97706; flex: none; margin-inline-start: 2px;
-}
 .cs-empty { color: #cbd5e1; font-size: .8rem; }
 
-/* עמודת זכאות, פנימיים וחריגים */
-.cs-elig {
-  display: inline-flex; align-items: center; justify-content: center;
-  padding: 2px 8px; border-radius: 999px; font-size: .74rem; font-weight: 700; white-space: nowrap;
-}
-.cs-elig-pass { background: #e3f4e9; color: #1f5135; }
-.cs-elig-warn { background: #fef3c7; color: #92400e; }
-.cs-elig-fail { background: #fdecec; color: #9f2c2c; }
-.cs-elig-muted { background: #f1f5f9; color: #64748b; }
-
+/* עמודות פנימיים וחריגים */
 .cs-int { display: inline-block; font-size: .74rem; font-weight: 600; white-space: nowrap; }
 .cs-int-ok { color: #1f6b43; font-weight: 800; font-size: .86rem; }
 .cs-int-missing { padding: 1px 6px; border-radius: 6px; background: #fff7ed; color: #9a3412; }
