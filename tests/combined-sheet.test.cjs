@@ -626,7 +626,8 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
 
   const css = read('css/style.css');
   const block = css.slice(css.indexOf('סדין ניסוי משולב'));
-  assert.ok(!block.includes('repeating-linear-gradient'), 'ללא פסים אלכסוניים');
+  assert.ok(/\.cs-tl-high\s*\{\s*background:\s*#6bd968;/.test(block) && /\.cs-tl-mid\s*\{\s*background:\s*#fb923c;/.test(block) && /\.cs-tl-low\s*\{\s*background:\s*#f87171;/.test(block), 'תאי ציון מלאים במילוי אחיד ללא פסים אלכסוניים');
+  assert.ok(/\.cs-ml-green\s*\{[^}]*repeating-linear-gradient\(-45deg,\s*rgba\(107,\s*217,\s*104,/.test(block) && /\.cs-ml-orange\s*\{[^}]*repeating-linear-gradient\(-45deg,\s*rgba\(251,\s*146,\s*60,/.test(block) && /\.cs-ml-red\s*\{[^}]*repeating-linear-gradient\(-45deg,\s*rgba\(248,\s*113,\s*113,/.test(block), 'רמזור ידני משתמש בקווקוו אלכסוני בגווני הרמזור המדויקים של הסדין');
   assert.ok(!block.includes('width: max(100%,'), 'רוחב טבלה מדויק ללא מתיחת עמודות נעוצות');
   assert.ok(!block.includes('.cs-legend'), 'הוסר CSS יתום של מקרא שוטף · בגרות');
   assert.ok(/\.cs-pane-cur\s*\{[^}]*overflow-x:\s*hidden/.test(block), 'חלונית שוטף מוקפאת ללא גלילה אופקית');

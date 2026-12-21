@@ -4515,31 +4515,35 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 .tracking-table tbody tr > td.cs-cell.cs-tl-mid { background: #fb923c; color: #431407; }
 .tracking-table tbody tr > td.cs-cell.cs-tl-low { background: #f87171; color: #450a0a; }
 
-/* רמזור ידני מקווקו (גאנט) על תאי בגרות ריקים בלבד */
+/* רמזור ידני בקווקוו פסים אלכסוניים (גאנט) על תאי בגרות ריקים בלבד — גוונים זהים 1:1 לרמזור הסדין */
 .tracking-table tbody tr > td.cs-cell.cs-manual-eligible {
-  position: relative;
   cursor: pointer;
 }
-.tracking-table tbody tr > td.cs-cell.cs-manual-eligible:not(.cs-manual-light):hover::after {
-  content: '';
-  position: absolute; inset: 3px;
-  border: 2px dashed rgba(100, 116, 139, .55);
-  border-radius: 6px;
-  pointer-events: none;
+.tracking-table tbody tr > td.cs-cell.cs-manual-eligible:not(.cs-manual-light):hover {
+  background: repeating-linear-gradient(-45deg, rgba(100, 116, 139, .10) 0 5px, transparent 5px 10px) !important;
 }
-.tracking-table tbody tr > td.cs-cell.cs-manual-light::after {
-  content: '';
-  position: absolute; inset: 3px;
-  border-radius: 6px;
-  pointer-events: none;
+.tracking-table tbody tr > td.cs-cell.cs-manual-light .cs-empty { color: inherit; opacity: .75; }
+.tracking-table tbody tr > td.cs-cell.cs-ml-green {
+  background: repeating-linear-gradient(-45deg, rgba(107, 217, 104, .52) 0 5px, rgba(107, 217, 104, .14) 5px 10px) !important;
+  color: #052e16;
 }
-.tracking-table tbody tr > td.cs-cell.cs-manual-light .cs-empty { color: inherit; opacity: .7; }
-.tracking-table tbody tr > td.cs-cell.cs-ml-green { background: #eafaf0 !important; color: #14532d; }
-.tracking-table tbody tr > td.cs-cell.cs-ml-green::after { border: 2px dashed #22c55e; }
-.tracking-table tbody tr > td.cs-cell.cs-ml-orange { background: #fff4e6 !important; color: #7c2d12; }
-.tracking-table tbody tr > td.cs-cell.cs-ml-orange::after { border: 2px dashed #f97316; }
-.tracking-table tbody tr > td.cs-cell.cs-ml-red { background: #fef0f0 !important; color: #7f1d1d; }
-.tracking-table tbody tr > td.cs-cell.cs-ml-red::after { border: 2px dashed #ef4444; }
+.tracking-table tbody tr > td.cs-cell.cs-ml-green:hover {
+  background: repeating-linear-gradient(-45deg, rgba(107, 217, 104, .66) 0 5px, rgba(107, 217, 104, .20) 5px 10px) !important;
+}
+.tracking-table tbody tr > td.cs-cell.cs-ml-orange {
+  background: repeating-linear-gradient(-45deg, rgba(251, 146, 60, .52) 0 5px, rgba(251, 146, 60, .14) 5px 10px) !important;
+  color: #431407;
+}
+.tracking-table tbody tr > td.cs-cell.cs-ml-orange:hover {
+  background: repeating-linear-gradient(-45deg, rgba(251, 146, 60, .66) 0 5px, rgba(251, 146, 60, .20) 5px 10px) !important;
+}
+.tracking-table tbody tr > td.cs-cell.cs-ml-red {
+  background: repeating-linear-gradient(-45deg, rgba(248, 113, 113, .52) 0 5px, rgba(248, 113, 113, .14) 5px 10px) !important;
+  color: #450a0a;
+}
+.tracking-table tbody tr > td.cs-cell.cs-ml-red:hover {
+  background: repeating-linear-gradient(-45deg, rgba(248, 113, 113, .66) 0 5px, rgba(248, 113, 113, .20) 5px 10px) !important;
+}
 .tracking-table tbody td.cs-cell .cs-miss-badge {
   margin: 1px 0 0 !important;
   font-size: 10px;
