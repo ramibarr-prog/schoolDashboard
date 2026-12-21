@@ -6,127 +6,10 @@ const vm = require('vm');
 const CombinedSheet = require('../js/views/combinedSheet.js');
 
 // ---------------------------------------------------------------------------
-// 1. Engine flags BEFORE any numeric calculation: blocked & incompleteAttempt
-//    (even when sim100=true!)
-// ---------------------------------------------------------------------------
-{
-  const blockedSubj = {
-    id: 'history', name: 'היסטוריה',
-    comps: [
-      { code: '22261', codes: ['22261'], weight: 70, internal: false, state: 'missing', failed: true, blocked: true },
-      { code: '22283', codes: ['22283'], weight: 30, internal: true, state: 'missing' }
-    ]
-  };
-  const blockedAttempts = [{ code: '22261', submission: '88', exam: '4', final: 'חסם', cls: { kind: 'fail', block: true } }];
-
-  const blkOff = CombinedSheet.resolveCellState(blockedSubj, null, { passGrade: 55, sim100: false, attempts: blockedAttempts });
-  assert.strictEqual(blkOff.tier, 'bagrut');
-  assert.strictEqual(blkOff.displayText, 'חסם');
-  assert.strictEqual(blkOff.trafficTier, 'low');
-  assert.strictEqual(blkOff.fail, true);
-
-  const blkOn = CombinedSheet.resolveCellState(blockedSubj, null, { passGrade: 55, sim100: true, attempts: blockedAttempts });
-  assert.strictEqual(blkOn.tier, 'bagrut');
-  assert.strictEqual(blkOn.displayText, 'חסם', 'sim100 must NEVER fix a blocked exam');
-  assert.strictEqual(blkOn.trafficTier, 'low');
-  assert.strictEqual(blkOn.fail, true);
-
-  // incompleteAttempt (submission without exam -> "לא ניגש", even with sim100=true)
-  const noShowSubj = {
-    id: 'civics', name: 'אזרחות',
-    comps: [
-      { code: '34281', codes: ['34281'], weight: 70, internal: false, state: 'missing', incompleteAttempt: true },
-      { code: '34283', codes: ['34283'], weight: 30, internal: true, state: 'num', num: 90 }
-    ]
-  };
-  const noShowAttempts = [{ code: '34281', submission: '85', exam: '', final: '', partial: 'magen', cls: { kind: 'none' } }];
-
-  const nsOn = CombinedSheet.resolveCellState(noShowSubj, null, { passGrade: 55, sim100: true, attempts: noShowAttempts });
-  assert.strictEqual(nsOn.tier, 'bagrut');
-  assert.strictEqual(nsOn.displayText, 'לא ניגש', 'sim100 must NEVER turn submission-only into passing');
-  assert.strictEqual(nsOn.trafficTier, 'low');
-  assert.strictEqual(nsOn.fail, true);
-  assert.strictEqual(nsOn.breakdown.extFinalDisplay, 'לא ניגש');
-}
-
-// ---------------------------------------------------------------------------
-// 2. 70/30 scoring & traffic-light tiers (high / mid / low)
-// ---------------------------------------------------------------------------
-{
-  const civics80 = {
-    id: 'civics', name: 'אזרחות',
-    comps: [
-      { code: '34281', codes: ['34281'], weight: 70, internal: false, state: 'num', num: 80 },
-      { code: '34283', codes: ['34283'], weight: 30, internal: true, state: 'missing' }
-    ]
-  };
-  const off80 = CombinedSheet.resolveCellState(civics80, null, { passGrade: 55, sim100: false });
-  assert.strictEqual(off80.displayText, '56');
-  assert.strictEqual(off80.trafficTier, 'mid', '56 is borderline orange (55-69)');
-
-  const on80 = CombinedSheet.resolveCellState(civics80, null, { passGrade: 55, sim100: true });
-  assert.strictEqual(on80.displayText, '86');
-  assert.strictEqual(on80.trafficTier, 'high', '86 is green (70+)');
-
-  const civics70 = {
-    id: 'civics', name: 'אזרחות',
-    comps: [
-      { code: '34281', codes: ['34281'], weight: 70, internal: false, state: 'num', num: 70 },
-      { code: '34283', codes: ['34283'], weight: 30, internal: true, state: 'missing' }
-    ]
-  };
-  const off70 = CombinedSheet.resolveCellState(civics70, null, { passGrade: 55, sim100: false });
-  assert.strictEqual(off70.displayText, '49');
-  assert.strictEqual(off70.trafficTier, 'low', '49 is red (<55)');
-}
-
-// ---------------------------------------------------------------------------
-// 3. Current grade with missed exams: avg==null+missed & avg===0+missed
-// ---------------------------------------------------------------------------
-{
-  // avg == null + missed: 1 -> red cell with "ללא ציון" + "1 הוחמץ" (NOT "—")
-  const curNullMissed = CombinedSheet.pickCurrentGrade([
-    { groupId: 'g1', subject: 'מתמטיקה 4 יח"ל', avg: null, events: [], missedCount: 1 }
-  ], ['מתמטיקה']);
-  assert.ok(curNullMissed, 'must not drop entry when missedCount > 0');
-  const cellNullMissed = CombinedSheet.resolveCellState({ id: 'math', name: 'מתמטיקה', comps: [] }, curNullMissed, { passGrade: 55 });
-  assert.strictEqual(cellNullMissed.tier, 'current');
-  assert.strictEqual(cellNullMissed.trafficTier, 'low');
-  assert.strictEqual(cellNullMissed.displayText, 'ללא ציון');
-  assert.strictEqual(cellNullMissed.missedCount, 1);
-
-  // avg === 0 + missed: 1 -> red cell with "0" + "1 הוחמץ" (NOT dropped!)
-  const curZeroMissed = CombinedSheet.pickCurrentGrade([
-    { groupId: 'g2', subject: 'אנגלית 4 יח"ל', avg: 0, events: [{ score: 0, date: '2026-03-01' }], missedCount: 1 }
-  ], ['אנגלית']);
-  assert.ok(curZeroMissed, 'must keep 0 when missedCount > 0');
-  const cellZeroMissed = CombinedSheet.resolveCellState({ id: 'english', name: 'אנגלית', comps: [] }, curZeroMissed, { passGrade: 55 });
-  assert.strictEqual(cellZeroMissed.tier, 'current');
-  assert.strictEqual(cellZeroMissed.trafficTier, 'low');
-  assert.strictEqual(cellZeroMissed.displayText, '0');
-  assert.strictEqual(cellZeroMissed.missedCount, 1);
-
-  // Regular score + missed: 2 -> green cell with score + "2 הוחמצו"
-  const curGoodMissed = CombinedSheet.pickCurrentGrade([
-    { groupId: 'g3', subject: 'ספרות יב1', avg: 82, events: [{ score: 82, date: '2026-03-01' }], missedCount: 2 }
-  ], ['ספרות']);
-  const cellGoodMissed = CombinedSheet.resolveCellState({ id: 'literature', name: 'ספרות', comps: [] }, curGoodMissed, { passGrade: 55 });
-  assert.strictEqual(cellGoodMissed.tier, 'current');
-  assert.strictEqual(cellGoodMissed.trafficTier, 'high');
-  assert.strictEqual(cellGoodMissed.displayText, '82');
-  assert.strictEqual(cellGoodMissed.missedCount, 2);
-
-  // Duplicate groups without averaging still works
-  const dup = CombinedSheet.pickCurrentGrade([
-    { groupId: 'oldG', subject: 'מתמטיקה 4', avg: 40, events: [{ score: 40, date: '15/10/2025' }] },
-    { groupId: 'newG', subject: 'מתמטיקה 3', avg: 85, events: [{ score: 85, date: '20/03/2026' }] }
-  ], ['מתמטיקה']);
-  assert.strictEqual(dup.rounded, 85);
-  assert.strictEqual(dup.duplicate, true);
-}
-
-// ---------------------------------------------------------------------------
-// 4. HTML class separation (bagrut vs current full traffic fills) + expanded no-show
+// 1. Uri Ben Shlosh scenario: Math 5u (Q1=72, Q2 missing, current=5)
+//    - BagrutEngine receives real sim100 value
+//    - Collapsed shows 5 (current, red striped) — NOT 72
+//    - Expanded shows Q1=72, Q2=—, סופי מקצוע=—, שוטף=5
 // ---------------------------------------------------------------------------
 {
   const rules = {
@@ -135,74 +18,168 @@ const CombinedSheet = require('../js/views/combinedSheet.js');
       { id: 'hebrew', name: 'עברית', keywords: ['עברית'], enabled: true },
       { id: 'english', name: 'אנגלית', variableUnits: true, keywords: ['אנגלית'], enabled: true },
       { id: 'math', name: 'מתמטיקה', variableUnits: true, keywords: ['מתמטיקה'], enabled: true },
-      { id: 'history', name: 'היסטוריה', keywords: ['היסטוריה'], enabled: true },
-      { id: 'literature', name: 'ספרות', keywords: ['ספרות'], enabled: true },
-      { id: 'civics', name: 'אזרחות', keywords: ['אזרחות'], enabled: true },
-      { id: 'tanach', name: 'תנ"ך', keywords: ['תנ"ך'], enabled: true }
+      { id: 'history', name: 'היסטוריה', keywords: ['היסטוריה'], enabled: true }
     ],
     majors: [],
     questionnaires: {}
   };
-
+  const evalCalls = [];
   const deps = {
     Config: { rulesForGrade: () => rules },
     Vault30: { isActive: () => false },
     Store: {
       groups: new Map(),
-      missed: [{ tz: '111', groupId: 'm1', subject: 'מתמטיקה 4 יח"ל', eventName: 'מבחן 1' }],
+      missed: [
+        { tz: 'uri', groupId: 'h1', subject: 'היסטוריה יב1', eventName: 'מבחן 1' }
+      ],
       isActiveMissed: () => true,
       bagrutBest: () => null,
-      activeCurrentOf: tz => (tz === '111' ? [
-        { groupId: 'm1', subject: 'מתמטיקה 4 יח"ל', avg: null, events: [] },
-        { groupId: 'l1', subject: 'ספרות יב1', avg: 78, events: [{ score: 78, date: '2026-03-01' }] }
-      ] : []),
-      attemptsOf: () => [{ code: '34281', submission: '85', exam: '', final: '', partial: 'magen', cls: { kind: 'none' } }]
+      activeCurrentOf: () => [
+        { groupId: 'm5', subject: 'מתמטיקה 5 יח"ל', avg: 5, events: [{ score: 5, date: '2026-03-01' }, { score: 5, date: '2026-03-10' }] },
+        { groupId: 'e5', subject: 'אנגלית 5 יח"ל', avg: 88, events: [{ score: 88, date: '2026-03-01' }] },
+        { groupId: 'h1', subject: 'היסטוריה יב1', avg: null, events: [] }
+      ],
+      attemptsOf: () => [
+        { code: '35581', submission: '70', exam: '74', final: '72', cls: { kind: 'num', num: 72 } },
+        { code: '16582', submission: '90', exam: '', final: '', partial: 'magen', cls: { kind: 'none' } }
+      ]
     },
     BagrutEngine: {
-      evaluate: tz => ({
-        tz,
-        subjects: rules.coreSubjects.map(s => {
-          if (s.id === 'hebrew') {
-            return {
-              id: 'hebrew', name: 'עברית', comps: [
-                { code: '11281', codes: ['11281'], weight: 70, internal: false, state: 'num', num: 84 },
-                { code: '11283', codes: ['11283'], weight: 30, internal: true, state: 'num', num: 90 }
+      evaluate: (tz, opts) => {
+        evalCalls.push({ tz, opts });
+        return {
+          tz,
+          subjects: [
+            {
+              id: 'hebrew', name: 'עברית',
+              final: opts.sim100 ? 86 : null,
+              comps: [
+                { code: '11281', codes: ['11281'], weight: 70, internal: false, state: 'num', num: 80 },
+                { code: '11283', codes: ['11283'], weight: 30, internal: true, state: opts.sim100 ? 'num' : 'missing', ...(opts.sim100 ? { num: 100, simulated: true } : {}) }
               ]
-            };
-          }
-          if (s.id === 'civics') {
-            return {
-              id: 'civics', name: 'אזרחות', comps: [
-                { code: '34281', codes: ['34281'], weight: 70, internal: false, state: 'missing', incompleteAttempt: true },
-                { code: '34283', codes: ['34283'], weight: 30, internal: true, state: 'missing' }
+            },
+            {
+              // English 5u: Module E done, Module G has pre-submitted magen (incompleteAttempt), COBE missing + live current 88
+              id: 'english', name: 'אנגלית', variableUnits: true, units: '5', final: null,
+              comps: [
+                { code: '16481', codes: ['16481'], weight: 27, internal: false, state: 'num', num: 92 },
+                { code: '16582', codes: ['16582'], weight: 27, internal: false, state: 'missing', incompleteAttempt: true },
+                { code: '16583', codes: ['16583'], weight: 26, internal: true, state: 'missing' },
+                { code: '16586', codes: ['16586'], weight: 20, internal: false, state: 'missing' }
               ]
-            };
-          }
-          return { id: s.id, name: s.name, variableUnits: !!s.variableUnits, units: s.variableUnits ? '4' : 2, comps: [] };
-        }),
-        major: { cands: [] },
-        internals: [],
-        manualReview: { foreignCodes: [] }
-      })
+            },
+            {
+              // Uri Math 5u: Q1=72, Q2 missing, current=5
+              id: 'math', name: 'מתמטיקה', variableUnits: true, units: '5', final: null,
+              comps: [
+                { code: '35581', codes: ['35581'], weight: 60, internal: false, state: 'num', num: 72 },
+                { code: '35582', codes: ['35582'], weight: 40, internal: false, state: 'missing' }
+              ]
+            },
+            {
+              // History: no bagrut, avg=null + 1 missed
+              id: 'history', name: 'היסטוריה', final: null,
+              comps: [
+                { code: '22261', codes: ['22261'], weight: 70, internal: false, state: 'missing' },
+                { code: '22283', codes: ['22283'], weight: 30, internal: true, state: 'missing' }
+              ]
+            }
+          ],
+          major: { cands: [] },
+          internals: [],
+          manualReview: { foreignCodes: [] }
+        };
+      }
     }
   };
 
-  const students = [{ tz: '111', name: 'אורי' }];
-  const model = CombinedSheet.buildModel(students, 'יב', { combinedExpanded: 'core:civics', combinedSim100: true }, deps);
-  const html = CombinedSheet.renderRowCells(model, students[0]);
+  const students = [{ tz: 'uri', name: 'אורי בן שלוש' }];
 
-  assert.ok(html.includes('cs-src-bagrut cs-tl-high'), 'bagrut pass gets rich full traffic-light class');
-  assert.ok(html.includes('cs-src-current cs-tl-high'), 'current pass gets soft full traffic-light class');
-  assert.ok(html.includes('cs-src-current cs-tl-low'), 'missed current without grade gets red class');
-  assert.ok(html.includes('ללא ציון') && html.includes('1 הוחמץ'), 'missed current renders ללא ציון + 1 הוחמץ');
-  assert.ok(html.includes('data-cs-sub="core:civics:final"') && html.includes('לא ניגש') && html.includes('cs-src-bagrut cs-tl-low'), 'expanded final shows red לא ניגש even with sim100=true');
+  // 1a. Collapsed + sim100=false
+  const mOff = CombinedSheet.buildModel(students, 'יב', { combinedSim100: false }, deps);
+  assert.deepStrictEqual(evalCalls[0].opts, { useCurrent: false, sim100: false, useVault30: false });
+
+  const uriRowOff = mOff.rowsByTz.get('uri');
+  // Math 5u: must show current 5 (red), NOT 72!
+  const mathCell = uriRowOff.coreCells.get('math');
+  assert.strictEqual(mathCell.tier, 'current');
+  assert.strictEqual(mathCell.displayText, '5');
+  assert.strictEqual(mathCell.trafficTier, 'low');
+
+  // English 5u: incompleteAttempt with missing COBE + live current -> must show current 88, NOT "לא ניגש"!
+  const engCell = uriRowOff.coreCells.get('english');
+  assert.strictEqual(engCell.tier, 'current');
+  assert.strictEqual(engCell.displayText, '88');
+  assert.strictEqual(engCell.trafficTier, 'high');
+
+  // Hebrew 70/30 without 30% + sim100=false -> 80*0.70 = 56
+  const hebOff = uriRowOff.coreCells.get('hebrew');
+  assert.strictEqual(hebOff.tier, 'bagrut');
+  assert.strictEqual(hebOff.displayText, '56');
+
+  // History (avg=null + 1 missed): collapsed cell shows clean "—", NO "ללא ציון" and NO "1 הוחמץ" in HTML!
+  const histCollapsedHtml = CombinedSheet.renderRowCells(mOff, students[0]);
+  const visibleCollapsed = histCollapsedHtml.replace(/\btitle="[^"]*"/g, '');
+  assert.ok(!visibleCollapsed.includes('ללא ציון'), 'collapsed cell must never render ללא ציון');
+  assert.ok(!visibleCollapsed.includes('הוחמץ'), 'collapsed cell must never render הוחמץ');
+  assert.ok(histCollapsedHtml.includes('1 הוחמץ'), 'missed info remains in tooltip');
+
+  // 1b. Expanded Math 5u: Q1=72, Q2=—, סופי מקצוע=—, שוטף=5
+  const mExpMath = CombinedSheet.buildModel(students, 'יב', { combinedExpanded: 'core:math', combinedSim100: false }, deps);
+  const mathExpHtml = CombinedSheet.renderRowCells(mExpMath, students[0]);
+  assert.ok(mathExpHtml.includes('data-cs-sub="core:math:q0"') && mathExpHtml.includes('>72<'));
+  assert.ok(mathExpHtml.includes('data-cs-sub="core:math:q1"') && mathExpHtml.includes('cs-empty'));
+  assert.ok(mathExpHtml.includes('data-cs-sub="core:math:final"') && !mathExpHtml.includes('data-cs-sub="core:math:final" title="מתמטיקה (5 יח&quot;ל) | 72"'));
+  assert.ok(mathExpHtml.includes('data-cs-sub="core:math:current"') && mathExpHtml.includes('>5<'));
+
+  // 1c. Expanded History (70/30 core subject): includes שוטף column with ללא ציון + 1 הוחמץ!
+  const mExpHist = CombinedSheet.buildModel(students, 'יב', { combinedExpanded: 'core:history', combinedSim100: false }, deps);
+  assert.deepStrictEqual(mExpHist.expandedSubCols.map(c => c.label), ['30%', 'הגשה', 'בחינה', 'סופי שאלון', 'סופי מקצוע', 'שוטף']);
+  const histExpHtml = CombinedSheet.renderRowCells(mExpHist, students[0]);
+  assert.ok(histExpHtml.includes('data-cs-sub="core:history:current"'));
+  assert.ok(histExpHtml.includes('ללא ציון') && histExpHtml.includes('1 הוחמץ'), 'expanded current column shows ללא ציון + 1 הוחמץ');
+
+  // 1d. sim100=true passed directly to BagrutEngine -> takes sub.final = 86 directly
+  const mOn = CombinedSheet.buildModel(students, 'יב', { combinedSim100: true }, deps);
+  assert.strictEqual(evalCalls[evalCalls.length - 1].opts.sim100, true, 'real sim100 must be passed to BagrutEngine.evaluate');
+  assert.strictEqual(mOn.rowsByTz.get('uri').coreCells.get('hebrew').displayText, '86');
 }
 
 // ---------------------------------------------------------------------------
-// 5. Pinned column order in TrackingView: combined = רמזור -> הערות -> חניך -> עברית
-//    while current keeps רמזור -> חניך -> הערות, AND sort survives loadGradeLayout
+// 2. Blocked exam & no-show without current (e.g. 11th grade History closed)
 // ---------------------------------------------------------------------------
 {
+  const blocked = CombinedSheet.resolveCellState({
+    id: 'history', name: 'היסטוריה', final: null,
+    comps: [
+      { code: '22261', codes: ['22261'], weight: 70, internal: false, state: 'missing', failed: true, blocked: true },
+      { code: '22283', codes: ['22283'], weight: 30, internal: true, state: 'missing' }
+    ]
+  }, null, { passGrade: 55, sim100: true });
+  assert.strictEqual(blocked.tier, 'bagrut');
+  assert.strictEqual(blocked.displayText, 'חסם');
+  assert.strictEqual(blocked.trafficTier, 'low');
+
+  const noShowNoCurrent = CombinedSheet.resolveCellState({
+    id: 'history', name: 'היסטוריה', final: null,
+    comps: [
+      { code: '22261', codes: ['22261'], weight: 70, internal: false, state: 'missing', incompleteAttempt: true },
+      { code: '22283', codes: ['22283'], weight: 30, internal: true, state: 'num', num: 90 }
+    ]
+  }, null, { passGrade: 55, sim100: true });
+  assert.strictEqual(noShowNoCurrent.tier, 'bagrut');
+  assert.strictEqual(noShowNoCurrent.displayText, 'לא ניגש');
+  assert.strictEqual(noShowNoCurrent.trafficTier, 'low');
+}
+
+// ---------------------------------------------------------------------------
+// 3. Legend & Pinned column order (combined = light -> notes -> name -> עברית)
+// ---------------------------------------------------------------------------
+{
+  const legend = CombinedSheet.renderLegend();
+  assert.ok(legend.includes('cs-legend-bagrut') && legend.includes('בגרות'));
+  assert.ok(legend.includes('cs-legend-curr') && legend.includes('שוטף'));
+
   const root = path.join(__dirname, '..');
   const read = rel => fs.readFileSync(path.join(root, rel), 'utf8');
   const storageMap = new Map();
@@ -217,51 +194,25 @@ const CombinedSheet = require('../js/views/combinedSheet.js');
     querySelector: () => null,
     querySelectorAll: () => []
   };
-
   const rules = {
     passGrade: 55,
     coreSubjects: [{ id: 'hebrew', name: 'עברית', keywords: ['עברית'], enabled: true }],
     majors: [],
     questionnaires: {}
   };
-
   const ctx = {
-    console,
-    window: {},
-    document: {
-      getElementById: id => (id === 'trackingRoot' ? fakeHost : null),
-      querySelector: () => null,
-      querySelectorAll: () => []
-    },
-    localStorage: {
-      getItem: k => (storageMap.has(k) ? storageMap.get(k) : null),
-      setItem: (k, v) => storageMap.set(String(k), String(v)),
-      removeItem: k => storageMap.delete(k)
-    },
-    addEventListener: () => {},
-    dispatchEvent: () => {},
+    console, window: {},
+    document: { getElementById: id => (id === 'trackingRoot' ? fakeHost : null), querySelector: () => null, querySelectorAll: () => [] },
+    localStorage: { getItem: k => (storageMap.has(k) ? storageMap.get(k) : null), setItem: (k, v) => storageMap.set(String(k), String(v)), removeItem: k => storageMap.delete(k) },
+    addEventListener: () => {}, dispatchEvent: () => {},
     Util: { esc: s => String(s ?? ''), GRADE_KEYS: ['י', 'יא', 'יב'], gl: g => g, normQuestionnaireCode: s => String(s ?? '') },
-    Config: {
-      _read: k => (storageMap.has(k) ? JSON.parse(storageMap.get(k)) : null),
-      _write: () => ({ ok: true }),
-      rulesForGrade: () => rules,
-      classLabel: c => c
-    },
+    Config: { _read: k => (storageMap.has(k) ? JSON.parse(storageMap.get(k)) : null), _write: () => ({ ok: true }), rulesForGrade: () => rules, classLabel: c => c },
     Tracking: { data: {}, idKey: tz => tz, get: () => ({ status: null, notes: [] }), notes: () => [] },
     SadinView: { trackingRows: list => list.map(t => ({ t, subjects: new Map(), overall: null })) },
-    Store: {
-      trainees: new Map([['111', { tz: '111', name: 'אורי', gradeKey: 'יב', classKey: 'יב1', inRoster: true }]]),
-      groups: new Map(),
-      missed: [],
-      activeCurrentOf: () => [],
-      attemptsOf: () => []
-    },
-    BagrutEngine: {
-      evaluate: tz => ({ tz, subjects: [{ id: 'hebrew', name: 'עברית', comps: [] }], major: { cands: [] }, internals: [], manualReview: { foreignCodes: [] } })
-    }
+    Store: { trainees: new Map([['111', { tz: '111', name: 'אורי', gradeKey: 'יב', classKey: 'יב1', inRoster: true }]]), groups: new Map(), missed: [], activeCurrentOf: () => [], attemptsOf: () => [] },
+    BagrutEngine: { evaluate: tz => ({ tz, subjects: [{ id: 'hebrew', name: 'עברית', comps: [] }], major: { cands: [] }, internals: [], manualReview: { foreignCodes: [] } }) }
   };
-  ctx.window = ctx;
-  ctx.globalThis = ctx;
+  ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
   vm.runInContext(read('js/views/combinedSheet.js'), ctx);
   vm.runInContext(read('js/views/trackingView.js'), ctx);
@@ -273,16 +224,11 @@ const CombinedSheet = require('../js/views/combinedSheet.js');
     }
   };
   ctx.TrackingView.render(app);
-
-  // Verify pinned header order in combined: light -> notes -> name -> עברית
   const idxLight = renderedHtml.indexOf('tracking-pin-light');
   const idxNotes = renderedHtml.indexOf('tracking-pin-notes');
   const idxName = renderedHtml.indexOf('tracking-pin-name');
   const idxHebrew = renderedHtml.indexOf('עברית');
-  assert.ok(idxLight > 0 && idxNotes > idxLight && idxName > idxNotes && idxHebrew > idxName,
-    'combined mode pinned order must be light -> notes -> name -> עברית');
-
-  // Sort still survives loadGradeLayout
+  assert.ok(idxLight > 0 && idxNotes > idxLight && idxName > idxNotes && idxHebrew > idxName);
   ctx.TrackingView.loadGradeLayout(app, 'יב', true);
   assert.strictEqual(app.state.tracking.sort, 'combined:core:hebrew');
 }
