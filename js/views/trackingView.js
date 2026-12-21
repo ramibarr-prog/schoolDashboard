@@ -2445,7 +2445,7 @@
         ? `<div class="cs-focus-layout">
             <div class="tracking-scroll tracking-scroll-grade tracking-sheet-open tracking-combined-open cs-focus-scroll" data-tracking-surface="grade" tabindex="0" role="region" aria-label="טבלת מיקוד מקצוע" style="--tracking-name-width:${combined.nameWidth}px"><table id="trackingSheetTable" class="tracking-table" style="width:${44 + 78 + combined.nameWidth + combined.totalWidth}px">
               <colgroup><col class="tracking-col-light" style="width:44px"><col class="tracking-col-notes" style="width:78px"><col class="tracking-col-name" data-cs-col-col="__name" style="width:${combined.nameWidth}px">${CombinedSheet.renderColGroup(combined)}</colgroup><thead><tr>
-              <th class="tracking-pin tracking-pin-light"${pinRowSpan} ${sortState('status')}>${lightSortButton()}</th><th class="tracking-pin tracking-pin-notes"${pinRowSpan} ${sortState('notes')}><div class="tracking-notes-head">${sortButton('notes', 'הערות')}</div></th><th class="tracking-pin tracking-pin-name"${pinRowSpan} data-cs-col-th="__name" ${sortState('class')}>${sortButton('class', 'חניך')}${CombinedSheet.renderColResizer('__name', CombinedSheet.COL_WIDTH_BOUNDS.nameDefault)}</th>${CombinedSheet.renderHeaderRow1(combined)}
+              <th class="tracking-pin tracking-pin-light cs-th-sortable"${pinRowSpan} data-tracking-sort="status" aria-sort="${CombinedSheet.ariaSortOf(st, 'status')}">${CombinedSheet.pinLightSortButton(st)}</th><th class="tracking-pin tracking-pin-notes cs-th-sortable"${pinRowSpan} data-tracking-sort="notes" aria-sort="${CombinedSheet.ariaSortOf(st, 'notes')}"><div class="tracking-notes-head">${CombinedSheet.pinSortButton(st, 'notes', 'הערות')}</div></th><th class="tracking-pin tracking-pin-name cs-th-sortable"${pinRowSpan} data-cs-col-th="__name" data-tracking-sort="class" aria-sort="${CombinedSheet.ariaSortOf(st, 'class')}">${CombinedSheet.pinSortButton(st, 'class', 'חניך')}${CombinedSheet.renderColResizer('__name', CombinedSheet.COL_WIDTH_BOUNDS.nameDefault)}</th>${CombinedSheet.renderHeaderRow1(combined)}
               </tr>${CombinedSheet.renderHeaderRow2(combined, st)}</thead><tbody>${body || `<tr class="tracking-empty-row"><td colspan="${3 + gradeColCount}" class="tracking-empty-cell"><span class="tracking-empty-msg">אין חניכים בסינון הנוכחי.</span></td></tr>`}</tbody></table></div>
             ${CombinedSheet.renderFocusBackBtn(combined)}
           </div>`
@@ -3076,6 +3076,8 @@
           }
         }
         if (e.key === 'Escape') {
+          const tip = typeof document !== 'undefined' && typeof document.getElementById === 'function' ? document.getElementById('csCurrentTooltip') : null;
+          if (tip) tip.hidden = true;
           const openPops = [...document.querySelectorAll('.tracking-pop[open]')];
           if (openPops.length) {
             openPops.forEach(pop => { pop.open = false; pop.querySelector('summary').focus(); });
@@ -3422,15 +3424,18 @@
         app._trackingDrag = null; clearDropIndicators();
         this.reorderColumn(app, from, column.dataset.trackingColumn, e.clientX >= rect.left + rect.width / 2 ? 'before' : 'after');
       });
-      target.addEventListener('dragend', () => { app._trackingDrag = null; clearDropIndicators(); });
+      target.addEventListener('dragend', () => { app._trackingDrag = null; clearDropIndicators(); lastResizeEnd = Date.now(); });
       const hideCsTip = () => {
         const tip = typeof document !== 'undefined' && typeof document.getElementById === 'function' ? document.getElementById('csCurrentTooltip') : null;
         if (tip) tip.hidden = true;
       };
-      const showCsTip = td => {
-        if (!td || !app._combinedModel || typeof CombinedSheet === 'undefined' || typeof document === 'undefined' || !document.body) return;
-        const cell = CombinedSheet.getCurrentCellForTooltip(app._combinedModel, td.dataset.csTipTz, td.dataset.csTipCol);
-        const html = CombinedSheet.renderCurrentTooltipHtml(cell);
+      const showCsTip = el => {
+        if (!el || !app._combinedModel || typeof CombinedSheet === 'undefined' || typeof document === 'undefined' || !document.body) return;
+        const kind = el.dataset.csTipKind || 'current';
+        const key = el.dataset.csTipKey || el.dataset.csTipCol || '';
+        const html = typeof CombinedSheet.getTooltipHtml === 'function'
+          ? CombinedSheet.getTooltipHtml(app._combinedModel, el.dataset.csTipTz, kind, key, el.dataset.csTipSub)
+          : CombinedSheet.renderCurrentTooltipHtml(CombinedSheet.getCurrentCellForTooltip(app._combinedModel, el.dataset.csTipTz, key));
         if (!html) { hideCsTip(); return; }
         let tip = document.getElementById('csCurrentTooltip');
         if (!tip) {
@@ -3442,7 +3447,7 @@
         }
         tip.innerHTML = html;
         tip.hidden = false;
-        const r = td.getBoundingClientRect();
+        const r = el.getBoundingClientRect();
         const tw = tip.offsetWidth || 240;
         const th = tip.offsetHeight || 120;
         const vw = window.innerWidth || 1200;
@@ -3463,8 +3468,8 @@
           document.querySelectorAll('#trackingRoot .tracking-combined-open tbody tr.cs-row-hover').forEach(r => { if (r.dataset.tz !== tz) r.classList.remove('cs-row-hover'); });
           document.querySelectorAll(`#trackingRoot .tracking-combined-open tbody tr[data-tz="${tz}"]`).forEach(r => r.classList.add('cs-row-hover'));
         }
-        const td = e.target && e.target.closest ? e.target.closest('#trackingRoot .tracking-combined-open td[data-cs-cur-tip]') : null;
-        if (td) showCsTip(td);
+        const tipEl = e.target && e.target.closest ? e.target.closest('#trackingRoot .tracking-combined-open [data-cs-tip-kind]') : null;
+        if (tipEl) showCsTip(tipEl);
       });
       target.addEventListener('pointerout', e => {
         if (!app._combinedModel) return;
@@ -3472,9 +3477,9 @@
         if (row && (!e.relatedTarget || !e.relatedTarget.closest || !e.relatedTarget.closest(`[data-tz="${row.dataset.tz}"]`))) {
           document.querySelectorAll(`#trackingRoot .tracking-combined-open tbody tr[data-tz="${row.dataset.tz}"]`).forEach(r => r.classList.remove('cs-row-hover'));
         }
-        const td = e.target && e.target.closest ? e.target.closest('#trackingRoot .tracking-combined-open td[data-cs-cur-tip]') : null;
-        if (!td) return;
-        if (!e.relatedTarget || !td.contains(e.relatedTarget)) hideCsTip();
+        const tipEl = e.target && e.target.closest ? e.target.closest('#trackingRoot .tracking-combined-open [data-cs-tip-kind]') : null;
+        if (!tipEl) return;
+        if (!e.relatedTarget || !tipEl.contains(e.relatedTarget)) hideCsTip();
       });
       target.addEventListener('pointerdown', e => {
         if (e.button !== 0 || modeOf(app.state.tracking) !== 'combined') return;

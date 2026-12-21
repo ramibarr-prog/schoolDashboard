@@ -167,24 +167,32 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   const mathTipHtml = CombinedSheet.renderCurrentTooltipHtml(curMathCell);
   assert.ok(mathTipHtml.includes('מתמטיקה 5 יח&quot;ל · דנה'), 'כותרת עם שם הקבוצה');
   assert.ok(mathTipHtml.includes('מבחן א') && mathTipHtml.includes('>10<'), 'מבחן רגיל');
+  assert.ok(mathTipHtml.includes('cs-tip-ev-name') && mathTipHtml.includes('cs-tip-date'), 'ריווח מופרד בין שם המבחן לתאריך');
   assert.ok(mathTipHtml.includes('מבחן ב') && mathTipHtml.includes('cs-tip-zero') && mathTipHtml.includes('>0<'), 'ציון 0 מודגש באדום');
   assert.ok(mathTipHtml.includes('מבחן ג') && mathTipHtml.includes('cs-tip-miss') && mathTipHtml.includes('>חסר<'), 'מבחן קבוצתי ללא ציון -> חסר');
   assert.ok(!mathTipHtml.includes('ממוצע') && !mathTipHtml.includes('%'), 'אין ממוצע או אחוזים בטולטיפ שוטף');
+
+  // טולטיפ כהה מאוחד לאנגלית 5 יח"ל (16481, 16582, 16583, 16586) ומגמות — אפס title גולמי
+  const engTipHtml = CombinedSheet.getTooltipHtml(mOff, 'uri', 'bagrut', 'core:english');
+  assert.ok(engTipHtml.includes('אנגלית · 5 יח&quot;ל'), 'כותרת אנגלית 5 יח"ל');
+  assert.ok(engTipHtml.includes('16481') && engTipHtml.includes('16582') && engTipHtml.includes('16583') && engTipHtml.includes('16586'), 'כל שאלוני אנגלית מופיעים בשורות נפרדות');
+  assert.ok(engTipHtml.includes('cs-tip-row-bag') && !engTipHtml.includes(' | '), 'שורות נקיות ללא גוש |');
+  const majorTipHtml = CombinedSheet.getTooltipHtml(mOff, 'uri', 'bagrut', 'major1');
+  assert.ok(majorTipHtml.includes('839381') && majorTipHtml.includes('>73<'), 'טולטיפ מגמה עם עובדות המנוע');
 
   // תלמיד ללא ציון מספרי (היסטוריה) עדיין מקבל טולטיפ עם מבחני הקבוצה כ-"חסר"
   const curHistCell = CombinedSheet.getCurrentCellForTooltip(mOff, 'uri', 'cur:היסטוריה');
   const histTipHtml = CombinedSheet.renderCurrentTooltipHtml(curHistCell);
   assert.ok(histTipHtml.includes('מבחן 1') && histTipHtml.includes('>חסר<'));
 
-  // תאי שוטף ללא title דפדפני, עם data-cs-cur-tip
+  // תאי שוטף ובגרות ללא title דפדפני, עם data-cs-tip-kind מאוחד
   const rowHtml = CombinedSheet.renderRowCells(mOff, students[0]);
-  assert.ok(rowHtml.includes('data-cs-cur-tip="1"'));
-  const curTdMatch = rowHtml.match(/<td[^>]*data-cs-col="cur:מתמטיקה"[^>]*>/);
-  assert.ok(curTdMatch && !curTdMatch[0].includes('title='), 'לתא שוטף אין title דפדפני כפול');
+  assert.ok(rowHtml.includes('data-cs-cur-tip="1"') && rowHtml.includes('data-cs-tip-kind="bagrut"'));
+  assert.ok(!rowHtml.includes('title='), 'אין title דפדפני גולמי על תאי שוטף/בגרות/פנימיים/חריגים');
   assert.ok(!rowHtml.includes('לא ניגש'));
 
   // ---------------------------------------------------------------------------
-  // 3. מיקוד מגמה: עמודת שם מגמה, RTL תקין בשאלונים, כפתור ✕ חזרה בכותרת
+  // 3. מיקוד מגמה: עמודת שם מגמה, RTL תקין בשאלונים, כותרות מיון ללא ⇅
   // ---------------------------------------------------------------------------
   const fMajor = CombinedSheet.buildModel(students, 'יב', { combinedFocus: 'major1' }, { ...deps, gradeRoster });
   assert.deepStrictEqual(fMajor.focusSubCols.map(c => c.label), ['מגמה', 'שאלונים', 'סופי מקצוע']);
@@ -193,9 +201,11 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   assert.ok(majorRowHtml.includes('class="cs-q-code" dir="ltr">839381</span>'), 'סמל שאלון מבודד ב-dir="ltr"');
   assert.ok(majorRowHtml.includes('<span class="cs-q-wt">(70%)</span>'), 'משקל מבודד');
   assert.ok(majorRowHtml.includes('←</span><b class="cs-q-val">73</b>'), 'כיווניות RTL תקינה: 839381 (70%) ← 73');
-  const majorHeadHtml = CombinedSheet.renderHeaderRow2(fMajor, { sort: 'class' });
+  assert.ok(!majorRowHtml.includes('title=') && majorRowHtml.includes('data-cs-tip-kind="comp"'), 'תגית שאלון מחוברת לטולטיפ המאוחד ללא title גולמי');
+  const majorHeadHtml = CombinedSheet.renderHeaderRow2(fMajor, { sort: 'combined:bag:major1', sortDir: 'desc' });
   assert.ok(!majorHeadHtml.includes('cs-focus-close-btn') && !stripTitles(majorHeadHtml).includes('חזרה לכל המקצועות'), 'אין כפתור חזרה כפול בתוך כותרת המקצוע');
-  assert.ok(majorHeadHtml.includes('cs-label-btn-open') && majorHeadHtml.includes('data-combined-act="focusClear"'), 'לחיצה חוזרת על שם המקצוע סוגרת מיקוד');
+  assert.ok(!majorHeadHtml.includes('⇅') && !majorHeadHtml.includes('data-combined-act="focus'), 'ללא כפתורי ⇅ וללא מיקוד בלחיצה על כותרת עמודה');
+  assert.ok(majorHeadHtml.includes('data-tracking-sort="combined:bag:major1"') && majorHeadHtml.includes('▼'), 'רק העמודה הממוינת מציגה חץ כיוון');
 
   // מיקוד ליבה 70/30: תתי-עמודות + שוטף כולל הוחמץ / ללא ציון
   const fHist = CombinedSheet.buildModel(students, 'יב', { combinedFocus: 'core:history' }, { ...deps, gradeRoster });
@@ -369,6 +379,10 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   assert.ok(!renderedHtml.includes('vault30OpenImport') && !renderedHtml.includes('21:39'), 'ללא שעה וללא קישור ניהול כספת במצב combined');
   const toggleBtnCount = (renderedHtml.match(/class="cs-30-toggle-btn"/g) || []).length;
   assert.strictEqual(toggleBtnCount, 2, 'שני מתגי ה-30% חולקים את אותו class אחיד');
+  // אין כפתורי ⇅ בכותרות עמודות של combined, ורק העמודה הממוינת מציגה חץ כיוון
+  assert.ok(!renderedHtml.includes('⇅'), 'אין כפתורי ⇅ ב-combined');
+  assert.ok(!renderedHtml.includes('data-combined-act="focus"'), 'לחיצה על כותרת עמודה אינה פותחת מיקוד מקצוע');
+  assert.strictEqual((renderedHtml.match(/class="cs-sort-arrow"/g) || []).length, 1, 'חץ כיוון אחד בלבד על העמודה הממוינת');
 
   // כניסה למיקוד: כפתור חזרה יחיד בלבד (בחלל האפור), ללא Split Pane, וסגירה מיידית ב-Escape
   ctx.TrackingView.combinedAction(app, { dataset: { combinedAct: 'focus', combinedVal: 'core:hebrew' } });
@@ -614,7 +628,9 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   // במיקוד מקצוע: עמודת 30% מציגה 100 עם חיווי סימולציה וסופי מקצוע 86
   const focusOn = g.CombinedSheet.buildModel(list, 'יב', { combinedSim100: true, combinedFocus: 'core:hebrew' });
   const focusHtml = g.CombinedSheet.renderRowCells(focusOn, list[0]);
-  assert.ok(focusHtml.includes('cs-sim-val') && focusHtml.includes('100 (סימולציה)') && focusHtml.includes('>86<'));
+  assert.ok(focusHtml.includes('cs-sim-val') && focusHtml.includes('>86<') && !focusHtml.includes('title='));
+  const int30Tip = g.CombinedSheet.getTooltipHtml(focusOn, '000001001', 'sub', 'core:hebrew', 'int30');
+  assert.ok(int30Tip.includes('100 סימולציה') && int30Tip.includes('>100<'));
 
   // 8c. כספת 30% (ציון 90 בעברית) גוברת על sim100: 80*0.7 + 90*0.3 = 83
   g.Vault30.applyRaw({

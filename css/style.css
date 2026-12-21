@@ -4382,19 +4382,16 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 }
 .cs-tag-cur { background: #3f6b8c; color: #fff; }
 .cs-tag-bag { background: #2b4a3c; color: #fff; }
-.cs-label-btn {
-  border: 0; background: transparent; color: inherit; font: inherit; font-weight: 700; font-size: .82rem;
-  padding: 1px 4px; border-radius: 5px; cursor: pointer; white-space: nowrap;
+.cs-th-sortable { cursor: pointer; transition: filter .12s ease; }
+.cs-th-sortable:hover { filter: brightness(0.95); }
+.cs-label-text {
+  display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+  font-weight: 700; font-size: .82rem; white-space: nowrap;
 }
-.cs-label-btn:hover { background: rgba(255, 255, 255, .6); text-decoration: underline; }
-.cs-label-text { font-weight: 700; font-size: .82rem; white-space: nowrap; }
+.cs-sort-arrow { font-size: .68rem; line-height: 1; opacity: .9; flex: none; }
+.cs-pin-sort-btn { display: inline-flex; align-items: center; justify-content: center; gap: 3px; width: 100%; }
+.cs-light-dot { font-size: .5rem; opacity: .4; }
 .cs-drag { font-size: .8rem; line-height: 1; flex: none; }
-.cs-sort-icon {
-  border: 0; background: transparent; color: inherit;
-  font-size: .7rem; line-height: 1; padding: 2px 3px; border-radius: 4px;
-  cursor: pointer; opacity: .78; flex: none;
-}
-.cs-sort-icon:hover { opacity: 1; background: rgba(255, 255, 255, .6); }
 
 /* קו הפרדה ברור בין אזורי שוטף ובגרות במצב מיקוד */
 .tracking-table th.cs-run-end, .tracking-table td.cs-run-end { border-left: 3px solid #1e293b !important; }
@@ -4516,27 +4513,43 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 }
 .cs-demoted-toggle:hover { background: #d7dee8; }
 
-/* טולטיפ צף ומעוצב לציונים שוטפים (עובדות גולמיות — מבחני הקבוצה) */
+/* טולטיפ כהה מאוחד (ציונים שוטפים + ציוני בגרות + פנימיים + חריגים) */
 .cs-cur-tooltip {
   position: fixed; z-index: 950; pointer-events: none;
-  min-width: 210px; max-width: 320px;
-  padding: 8px 10px; border-radius: 10px;
+  min-width: 224px; max-width: 340px;
+  padding: 9px 11px; border-radius: 10px;
   background: #0f172a; color: #f8fafc;
-  box-shadow: 0 10px 28px rgba(15, 23, 42, .32);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, .34);
   border: 1px solid rgba(148, 163, 184, .28);
   font-size: .76rem; line-height: 1.4; direction: rtl; text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 .cs-cur-tooltip[hidden] { display: none; }
 .cs-tip-head {
-  font-weight: 800; font-size: .78rem; color: #e2e8f0;
+  font-weight: 800; font-size: .79rem; color: #f1f5f9;
   padding-bottom: 5px; margin-bottom: 5px; border-bottom: 1px solid rgba(148, 163, 184, .25);
 }
-.cs-tip-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
-.cs-tip-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-.cs-tip-ev { color: #cbd5e1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cs-tip-date { margin-inline-start: 5px; font-size: .68rem; color: #94a3b8; font-variant-numeric: tabular-nums; }
-.cs-tip-val { flex: none; font-weight: 800; font-variant-numeric: tabular-nums; }
+.cs-tip-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.cs-tip-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.cs-tip-row-bag { align-items: flex-start; }
+.cs-tip-ev-wrap { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.cs-tip-ev {
+  color: #cbd5e1; min-width: 0;
+  display: inline-flex; align-items: baseline; flex-wrap: nowrap; gap: 8px;
+}
+.cs-tip-ev-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cs-tip-date { flex: none; font-size: .68rem; color: #94a3b8; font-variant-numeric: tabular-nums; }
+.cs-tip-code { direction: ltr; unicode-bidi: isolate; font-weight: 700; color: #f8fafc; }
+.cs-tip-wt { unicode-bidi: isolate; font-size: .68rem; color: #94a3b8; }
+.cs-tip-tag {
+  display: inline-block; padding: 0 5px; border-radius: 999px;
+  background: rgba(148, 163, 184, .22); color: #e2e8f0;
+  font-size: .64rem; font-weight: 700; white-space: nowrap;
+}
+.cs-tip-sub { font-size: .68rem; color: #94a3b8; }
+.cs-tip-val { flex: none; min-width: 28px; text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }
 .cs-tip-num { color: #f8fafc; }
+.cs-tip-muted { color: #94a3b8; font-weight: 600; }
 .cs-tip-zero { color: #f87171; background: rgba(248, 113, 113, .16); padding: 0 5px; border-radius: 4px; }
 .cs-tip-miss { color: #fbbf24; background: rgba(251, 191, 36, .16); padding: 0 5px; border-radius: 4px; font-weight: 700; }
 .cs-tip-empty { color: #94a3b8; font-size: .74rem; }

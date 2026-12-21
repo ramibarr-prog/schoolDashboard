@@ -495,13 +495,130 @@
       ? `<ul class="cs-tip-list">${tip.exams.map(ex => {
         const valCls = ex.kind === 'zero' ? 'cs-tip-zero' : ex.kind === 'missing' ? 'cs-tip-miss' : 'cs-tip-num';
         const dt = ex.shortDate ? `<span class="cs-tip-date">${E(ex.shortDate)}</span>` : '';
-        return `<li class="cs-tip-row"><span class="cs-tip-ev">${E(ex.eventName)}${dt}</span><span class="cs-tip-val ${valCls}">${E(ex.text)}</span></li>`;
+        return `<li class="cs-tip-row"><span class="cs-tip-ev"><span class="cs-tip-ev-name">${E(ex.eventName)}</span>${dt}</span><span class="cs-tip-val ${valCls}">${E(ex.text)}</span></li>`;
       }).join('')}</ul>`
       : '<div class="cs-tip-empty">טרם הוזנו מבחנים בקבוצה</div>';
     const dupHtml = tip.otherGroups && tip.otherGroups.length
       ? `<div class="cs-tip-dup">קבוצות נוספות: ${E(tip.otherGroups.join(' · '))}</div>`
       : '';
     return `<div class="cs-tip-head">${E(title)}</div>${rowsHtml}${dupHtml}`;
+  }
+
+  function renderBagCompValSpan(cd) {
+    if (cd.valStr === 'חסם' || cd.valStr === 'נכשל') return `<span class="cs-tip-val cs-tip-zero">${E(cd.valStr)}</span>`;
+    if (cd.valStr === '—') return `<span class="cs-tip-val cs-tip-miss">—</span>`;
+    return `<span class="cs-tip-val cs-tip-num">${E(cd.valStr)}</span>`;
+  }
+
+  function renderBagCompRowHtml(cd) {
+    const codeSpan = `<span class="cs-tip-code" dir="ltr">${E(cd.code || 'שאלון')}</span>`;
+    const wtSpan = cd.weight ? `<span class="cs-tip-wt">${E(cd.weight)}%</span>` : '';
+    const badges = [];
+    if (cd.fromVault30) badges.push('<span class="cs-tip-tag">כספת 30%</span>');
+    else if (cd.simulated) badges.push('<span class="cs-tip-tag">100 סימולציה</span>');
+    else if (cd.internal) badges.push('<span class="cs-tip-tag">רכיב פנימי</span>');
+    const subParts = [];
+    if (cd.submission && cd.submission !== '—') subParts.push(`הגשה ${cd.submission}`);
+    if (cd.exam && cd.exam !== '—') subParts.push(`בחינה ${cd.exam}`);
+    const subLine = subParts.length ? `<div class="cs-tip-sub">${E(subParts.join(' · '))}</div>` : '';
+    return `<li class="cs-tip-row cs-tip-row-bag"><div class="cs-tip-ev-wrap"><div class="cs-tip-ev">${codeSpan}${wtSpan}${badges.join('')}</div>${subLine}</div>${renderBagCompValSpan(cd)}</li>`;
+  }
+
+  /** טולטיפ כהה ומעוצב לעמודת בגרות (עובדות ישירות מהמנוע בלבד) */
+  function renderBagrutTooltipHtml(cell, subjectLabel) {
+    if (!cell) return '';
+    const headParts = [];
+    if (subjectLabel) headParts.push(subjectLabel);
+    if (cell.majorFullName && (!subjectLabel || normText(cell.majorFullName) !== normText(subjectLabel))) {
+      headParts.push(cell.majorFullName);
+    } else if (cell.unitsLabel) {
+      headParts.push(`${cell.unitsLabel} יח"ל`);
+    }
+    const header = headParts.join(' · ') || cell.subLabel || 'בגרות';
+    const comps = (cell.breakdown && Array.isArray(cell.breakdown.compDetails)) ? cell.breakdown.compDetails : [];
+    const rowsHtml = comps.length
+      ? `<ul class="cs-tip-list">${comps.map(renderBagCompRowHtml).join('')}</ul>`
+      : '<div class="cs-tip-empty">טרם דווחו ציוני בגרות</div>';
+    return `<div class="cs-tip-head">${E(header)}</div>${rowsHtml}`;
+  }
+
+  function renderSingleCompTooltipHtml(cd, subjectLabel) {
+    if (!cd) return '';
+    const head = [subjectLabel || '', cd.code ? `שאלון ${cd.code}` : ''].filter(Boolean).join(' · ') || 'שאלון';
+    return `<div class="cs-tip-head">${E(head)}</div><ul class="cs-tip-list">${renderBagCompRowHtml(cd)}</ul>`;
+  }
+
+  function renderInternalsTooltipHtml(it) {
+    if (!it) return '';
+    const items = Array.isArray(it.items) ? it.items : [];
+    if (!items.length) {
+      return `<div class="cs-tip-head">פנימיים</div><div class="cs-tip-empty">אין רכיבים פנימיים נדרשים לשכבה</div>`;
+    }
+    const rows = items.map(x => {
+      const cls = x.kind === 'fail' || x.kind === 'missing' ? 'cs-tip-miss' : x.kind === 'done' ? 'cs-tip-num' : 'cs-tip-muted';
+      return `<li class="cs-tip-row"><span class="cs-tip-ev">${E(x.name)}</span><span class="cs-tip-val ${cls}">${E(x.status)}</span></li>`;
+    }).join('');
+    return `<div class="cs-tip-head">פנימיים</div><ul class="cs-tip-list">${rows}</ul>`;
+  }
+
+  function renderForeignTooltipHtml(f) {
+    if (!f || !Array.isArray(f.items) || !f.items.length) return '';
+    const rows = f.items.map(x => {
+      const lbl = x.subject ? `${x.subject}` : 'קוד לא משויך';
+      const valCls = x.grade != null ? 'cs-tip-num' : 'cs-tip-miss';
+      const valText = x.grade != null ? String(Math.round(x.grade)) : '—';
+      return `<li class="cs-tip-row"><span class="cs-tip-ev"><span class="cs-tip-code" dir="ltr">${E(x.code)}</span><span>${E(lbl)}</span></span><span class="cs-tip-val ${valCls}">${E(valText)}</span></li>`;
+    }).join('');
+    return `<div class="cs-tip-head">חריגים</div><ul class="cs-tip-list">${rows}</ul><div class="cs-tip-dup">ניתן לשייך ב'הגדרות' כדי להעביר לעמודת הליבה</div>`;
+  }
+
+  function getTooltipHtml(model, tz, kind, key, subKey) {
+    if (!model || !model.rowsByTz) return '';
+    const r = model.rowsByTz.get(tz);
+    if (!r) return '';
+    if (kind === 'current') {
+      return renderCurrentTooltipHtml(getCurrentCellForTooltip(model, tz, key));
+    }
+    if (kind === 'bagrut') {
+      const col = model.columns.find(c => c.subjectKey === key) || model.bagColumns?.find(c => c.subjectKey === key) || null;
+      return renderBagrutTooltipHtml(r.bagCells.get(key), col ? col.label : (model.focusMeta?.label || ''));
+    }
+    if (kind === 'comp') {
+      const cell = r.bagCells.get(key);
+      const cd = cell && cell.breakdown && cell.breakdown.compDetails && cell.breakdown.compDetails[Number(subKey)];
+      return renderSingleCompTooltipHtml(cd, model.focusMeta?.label || '');
+    }
+    if (kind === 'internals') return renderInternalsTooltipHtml(r.internals);
+    if (kind === 'foreign') return renderForeignTooltipHtml(r.foreign);
+    if (kind === 'sub') {
+      const cell = r.bagCells.get(key);
+      if (!cell) return '';
+      const bd = cell.breakdown || {};
+      const subjectLabel = model.focusMeta?.label || '';
+      if (subKey === 'final') return renderBagrutTooltipHtml(cell, subjectLabel);
+      if (subKey === 'majorName') {
+        const name = cell.majorFullName || cell.subLabel || '';
+        return name ? `<div class="cs-tip-head">${E(subjectLabel || 'מגמה')}</div><div class="cs-tip-empty">${E(name)}</div>` : '';
+      }
+      if (subKey === 'int30') {
+        const tag = bd.int30FromVault ? '<span class="cs-tip-tag">כספת 30%</span>' : bd.int30Simulated ? '<span class="cs-tip-tag">100 סימולציה</span>' : '';
+        const valCls = bd.int30Display === '—' ? 'cs-tip-miss' : 'cs-tip-num';
+        return `<div class="cs-tip-head">${E(`${subjectLabel} · 30%`)}</div><ul class="cs-tip-list"><li class="cs-tip-row"><span class="cs-tip-ev"><span>רכיב פנימי</span>${tag}</span><span class="cs-tip-val ${valCls}">${E(bd.int30Display)}</span></li></ul>`;
+      }
+      if (subKey === 'submission') {
+        const valCls = bd.submission === '—' ? 'cs-tip-miss' : 'cs-tip-num';
+        return `<div class="cs-tip-head">${E(`${subjectLabel} · הגשה`)}</div><ul class="cs-tip-list"><li class="cs-tip-row"><span class="cs-tip-ev">ציון הגשה</span><span class="cs-tip-val ${valCls}">${E(bd.submission)}</span></li></ul>`;
+      }
+      if (subKey === 'exam') {
+        const valCls = bd.exam === '—' ? 'cs-tip-miss' : 'cs-tip-num';
+        return `<div class="cs-tip-head">${E(`${subjectLabel} · בחינה`)}</div><ul class="cs-tip-list"><li class="cs-tip-row"><span class="cs-tip-ev">ציון בחינה</span><span class="cs-tip-val ${valCls}">${E(bd.exam)}</span></li></ul>`;
+      }
+      if (subKey === 'extFinal') {
+        const cd = (bd.compDetails || []).find(c => !c.internal) || null;
+        return cd ? renderSingleCompTooltipHtml(cd, subjectLabel) : '';
+      }
+    }
+    return '';
   }
 
   /**
@@ -669,35 +786,37 @@
     const list = Array.isArray(internals) ? internals : [];
     const active = list.filter(it => it && !it.ignored && !it.exempt && (it.required || it.done || it.explicitFail));
     const required = list.filter(it => it && it.required && !it.ignored && !it.exempt);
-    const tipLines = list.map(it => {
-      if (!it) return '';
-      const st = it.exempt ? 'פטור' : it.ignored ? 'הוחרג' : it.explicitFail ? 'נכשל' : it.done ? '✓ הושלם' : it.required ? 'חסר' : 'בתהליך';
-      return `${it.name}: ${st}`;
-    }).filter(Boolean);
+    const items = list.filter(Boolean).map(it => {
+      const kind = it.exempt ? 'exempt' : it.ignored ? 'ignored' : it.explicitFail ? 'fail' : it.done ? 'done' : it.required ? 'missing' : 'pending';
+      const status = it.exempt ? 'פטור' : it.ignored ? 'הוחרג' : it.explicitFail ? 'נכשל' : it.done ? '✓ הושלם' : it.required ? 'חסר' : 'בתהליך';
+      return { name: it.name, kind, status };
+    });
+    const tipLines = items.map(x => `${x.name}: ${x.status}`);
 
     if (!active.length) {
       return {
-        state: 'none', text: '—', missingCount: 0, sortVal: 0,
+        state: 'none', text: '—', missingCount: 0, sortVal: 0, items,
         tooltip: tipLines.length ? tipLines.join(' · ') : 'אין רכיבים פנימיים נדרשים לשכבה'
       };
     }
     const checkPool = required.length ? required : active;
     const missing = checkPool.filter(it => !it.done || it.explicitFail);
     if (!missing.length) {
-      return { state: 'ok', text: '✓', missingCount: 0, sortVal: 100, tooltip: tipLines.join(' · ') };
+      return { state: 'ok', text: '✓', missingCount: 0, sortVal: 100, items, tooltip: tipLines.join(' · ') };
     }
     const text = missing.length === 1 ? `חסר: ${shortInternalName(missing[0].name)}` : `חסרים ${missing.length}`;
-    return { state: 'missing', text, missingCount: missing.length, sortVal: -missing.length, tooltip: tipLines.join(' · ') };
+    return { state: 'missing', text, missingCount: missing.length, sortVal: -missing.length, items, tooltip: tipLines.join(' · ') };
   }
 
   /** תא "חריגים" מתוך ev.manualReview.foreignCodes */
   function resolveForeignCell(ev) {
     const codes = ev && ev.manualReview && Array.isArray(ev.manualReview.foreignCodes)
       ? ev.manualReview.foreignCodes : [];
-    if (!codes.length) return { count: 0, text: '', sortVal: 0, tooltip: '' };
+    if (!codes.length) return { count: 0, text: '', sortVal: 0, items: [], tooltip: '' };
+    const items = codes.map(f => ({ code: f.code, grade: f.grade, subject: f.subject || '' }));
     const list = codes.map(f => `${f.code}${f.grade != null ? `: ${Math.round(f.grade)}` : ''}${f.subject ? ` (${f.subject})` : ''}`).join(' · ');
     return {
-      count: codes.length, text: String(codes.length), sortVal: codes.length,
+      count: codes.length, text: String(codes.length), sortVal: codes.length, items,
       tooltip: `${list} — ניתן לשייך ב'הגדרות' כדי להעביר לעמודת הליבה`
     };
   }
@@ -1060,7 +1179,7 @@
     const edge = col.runEnd ? ' cs-run-end' : '';
     const tl = cell.trafficTier ? ` cs-tl-${cell.trafficTier}` : '';
     const tipAttrs = cell.tipData
-      ? ` data-cs-cur-tip="1" data-cs-tip-tz="${E(tz)}" data-cs-tip-col="${E(col.key)}"`
+      ? ` data-cs-cur-tip="1" data-cs-tip-kind="current" data-cs-tip-tz="${E(tz)}" data-cs-tip-key="${E(col.key)}" data-cs-tip-col="${E(col.key)}"`
       : '';
     if (opts.focus) {
       const tags = [];
@@ -1075,23 +1194,25 @@
     return `<td class="tracking-grade cs-cell cs-g-cur cs-src-current${tl}${edge}" data-cs-col="${E(col.key)}"${tipAttrs}><div class="cs-cell-inner">${inner}</div></td>`;
   }
 
-  function renderBagrutCell(cell, col) {
+  function renderBagrutCell(cell, col, tz) {
     const edge = col.runEnd ? ' cs-run-end' : '';
     const subLineText = cell.subLabel || (cell.unitsLabel ? `${cell.unitsLabel} יח"ל` : '');
     const subLine = subLineText ? `<span class="cs-sub-name">${E(subLineText)}</span>` : '';
     const tl = cell.tier === 'bagrut' && cell.trafficTier ? ` cs-src-bagrut cs-tl-${cell.trafficTier}` : '';
-    const vault = cell.fromVault30 ? ' <span class="vault30-mark" title="רכיב 30% מהכספת"></span>' : '';
+    const vault = cell.fromVault30 ? ' <span class="vault30-mark"></span>' : '';
     const val = cell.tier === 'empty'
       ? '<span class="cs-empty">—</span>'
       : `<span class="cs-score cs-score-bagrut${cell.blocked ? ' cs-blocked' : ''}">${E(cell.displayText)}</span>${vault}`;
-    return `<td class="tracking-grade cs-cell cs-g-bag cs-tier-${E(cell.tier)}${tl}${edge}" data-cs-col="${E(col.key)}" title="${E(cell.tooltip)}"><div class="cs-cell-inner"><span class="cs-val-box">${val}</span>${subLine}</div></td>`;
+    const tipAttrs = ` data-cs-tip-kind="bagrut" data-cs-tip-tz="${E(tz)}" data-cs-tip-key="${E(col.subjectKey)}"`;
+    return `<td class="tracking-grade cs-cell cs-g-bag cs-tier-${E(cell.tier)}${tl}${edge}" data-cs-col="${E(col.key)}"${tipAttrs}><div class="cs-cell-inner"><span class="cs-val-box">${val}</span>${subLine}</div></td>`;
   }
 
   /** תגית שאלון מבודדת כיווניות RTL: סמל (משקל%) ← ציון */
-  function renderQuestTag(cd) {
+  function renderQuestTag(cd, idx, tz, subjectKey) {
     const wt = cd.weight ? `<span class="cs-q-wt">(${E(cd.weight)}%)</span>` : '';
     const cls = `cs-q-tag${cd.fail ? ' cs-q-fail' : ''}${cd.fromVault30 ? ' vault30-mark' : ''}`;
-    return `<span class="${cls}" dir="rtl" title="${E(cd.tooltip)}">` +
+    const tipAttrs = ` data-cs-tip-kind="comp" data-cs-tip-tz="${E(tz)}" data-cs-tip-key="${E(subjectKey)}" data-cs-tip-sub="${E(idx)}"`;
+    return `<span class="${cls}" dir="rtl"${tipAttrs}>` +
       `<span class="cs-q-code" dir="ltr">${E(cd.code)}</span>` +
       `${wt}` +
       `<span class="cs-q-arrow" aria-hidden="true">←</span>` +
@@ -1099,36 +1220,36 @@
       `</span>`;
   }
 
-  function renderFocusBagCells(cell, col, subCols) {
+  function renderFocusBagCells(cell, col, subCols, tz) {
     const bd = cell.breakdown;
+    const sKey = col.subjectKey || '';
     return subCols.map((sc, idx) => {
       const edge = `${idx === 0 ? ' cs-exp-start' : ''}${idx === subCols.length - 1 ? ' cs-exp-end' : ''}`;
       const base = `tracking-grade cs-cell cs-g-bag cs-exp-cell${edge}`;
       const attr = `data-cs-sub="${E(col.key)}:${E(sc.subKey)}"`;
+      const tipAttrs = ` data-cs-tip-kind="sub" data-cs-tip-tz="${E(tz)}" data-cs-tip-key="${E(sKey)}" data-cs-tip-sub="${E(sc.subKey)}"`;
       if (sc.subKey === 'majorName') {
         const name = cell.subLabel || cell.majorFullName || '';
-        return `<td class="${base} cs-major-name-cell" ${attr}${cell.majorFullName ? ` title="${E(cell.majorFullName)}"` : ''}>${name ? `<span class="cs-major-name">${E(name)}</span>` : '<span class="cs-empty">—</span>'}</td>`;
+        return `<td class="${base} cs-major-name-cell" ${attr}${cell.majorFullName ? tipAttrs : ''}>${name ? `<span class="cs-major-name">${E(name)}</span>` : '<span class="cs-empty">—</span>'}</td>`;
       }
       if (sc.subKey === 'int30') {
         const cls = bd.int30FromVault ? 'cs-sub-val vault30-mark' : bd.int30Simulated ? 'cs-sub-val cs-sim-val' : 'cs-sub-val';
-        const tip = bd.int30FromVault ? `כספת 30%: ${bd.int30Display}` : bd.int30Simulated ? '100 (סימולציה)' : `30%: ${bd.int30Display}`;
-        return `<td class="${base}" ${attr} title="${E(tip)}"><span class="${cls}">${E(bd.int30Display)}</span></td>`;
+        return `<td class="${base}" ${attr}${tipAttrs}><span class="${cls}">${E(bd.int30Display)}</span></td>`;
       }
-      if (sc.subKey === 'submission') return `<td class="${base}" ${attr} title="${E(`הגשה: ${bd.submission}`)}"><span class="cs-sub-val">${E(bd.submission)}</span></td>`;
-      if (sc.subKey === 'exam') return `<td class="${base}" ${attr} title="${E(`בחינה: ${bd.exam}`)}"><span class="cs-sub-val">${E(bd.exam)}</span></td>`;
+      if (sc.subKey === 'submission') return `<td class="${base}" ${attr}${tipAttrs}><span class="cs-sub-val">${E(bd.submission)}</span></td>`;
+      if (sc.subKey === 'exam') return `<td class="${base}" ${attr}${tipAttrs}><span class="cs-sub-val">${E(bd.exam)}</span></td>`;
       if (sc.subKey === 'extFinal') {
-        const tip = [bd.extCode ? `שאלון ${bd.extCode}` : 'שאלון חיצוני', bd.submission !== '—' ? `הגשה: ${bd.submission}` : '', bd.exam !== '—' ? `בחינה: ${bd.exam}` : '', `סופי: ${bd.extFinalDisplay}`].filter(Boolean).join(' · ');
         const code = bd.extCode ? `<span class="cs-sub-name" dir="ltr">${E(bd.extCode)}</span>` : '';
-        return `<td class="${base}" ${attr} title="${E(tip)}"><div class="cs-cell-inner"><span class="cs-sub-val cs-sub-ext${bd.extFinalDisplay === 'חסם' ? ' cs-sub-fail' : ''}">${E(bd.extFinalDisplay)}</span>${code}</div></td>`;
+        return `<td class="${base}" ${attr}${tipAttrs}><div class="cs-cell-inner"><span class="cs-sub-val cs-sub-ext${bd.extFinalDisplay === 'חסם' ? ' cs-sub-fail' : ''}">${E(bd.extFinalDisplay)}</span>${code}</div></td>`;
       }
       if (sc.subKey === 'quests') {
-        const tags = (bd.compDetails || []).map(renderQuestTag).join('');
+        const tags = (bd.compDetails || []).map((cd, i) => renderQuestTag(cd, i, tz, sKey)).join('');
         return `<td class="${base} cs-quests-cell" ${attr}>${tags ? `<div class="cs-quests-wrap">${tags}</div>` : '<span class="cs-empty">—</span>'}</td>`;
       }
       if (sc.subKey === 'final') {
         const tl = cell.tier === 'bagrut' && cell.trafficTier ? ` cs-src-bagrut cs-tl-${cell.trafficTier}` : '';
         const val = cell.tier === 'empty' ? '<span class="cs-empty">—</span>' : `<span class="cs-score cs-score-bagrut${cell.blocked ? ' cs-blocked' : ''}">${E(cell.displayText)}</span>`;
-        return `<td class="${base} cs-exp-final${tl}" ${attr} title="${E(cell.tooltip)}"><span class="cs-val-box">${val}</span></td>`;
+        return `<td class="${base} cs-exp-final${tl}" ${attr}${tipAttrs}><span class="cs-val-box">${val}</span></td>`;
       }
       return `<td class="${base}"></td>`;
     }).join('');
@@ -1146,14 +1267,24 @@
     return model.runs.map((r, i) => `<th class="cs-th cs-th-super cs-g-${E(r.group)}${i < model.runs.length - 1 ? ' cs-run-end' : ''}" colspan="${r.span}">${E(GROUP_TITLE[r.group])}</th>`).join('');
   }
 
-  function sortIcon(model, st, key, label) {
-    const sk = `combined:${key}`;
-    const arrow = st.sort === sk ? (st.sortDir === 'desc' ? '▼' : '▲') : '⇅';
-    return `<button type="button" class="cs-sort-icon" data-tracking-sort="${E(sk)}" aria-label="מיון לפי ${E(label)}" title="מיון לפי ${E(label)}">${arrow}</button>`;
+  function sortArrowHtml(st, key) {
+    const sk = String(key).startsWith('combined:') || ['status', 'notes', 'class'].includes(key) ? key : `combined:${key}`;
+    if (!st || st.sort !== sk) return '';
+    return `<span class="cs-sort-arrow" aria-hidden="true">${st.sortDir === 'desc' ? '▼' : '▲'}</span>`;
+  }
+
+  function pinSortButton(st, key, label) {
+    return `<button type="button" class="tracking-sort cs-pin-sort-btn" data-tracking-sort="${E(key)}">${E(label)}${sortArrowHtml(st, key)}</button>`;
+  }
+
+  function pinLightSortButton(st) {
+    const lbl = st && st.sort === 'status' ? (st.sortDir === 'desc' ? 'מיון לפי רמזור (יורד)' : 'מיון לפי רמזור (עולה)') : 'מיון לפי רמזור';
+    const arrow = sortArrowHtml(st, 'status');
+    return `<button type="button" class="tracking-sort tracking-light-sort cs-pin-sort-btn" data-tracking-sort="status" aria-label="${lbl}" title="${lbl}">${arrow || '<span class="cs-light-dot" aria-hidden="true">●</span>'}</button>`;
   }
 
   function ariaSortOf(st, key) {
-    const sk = `combined:${key}`;
+    const sk = String(key).startsWith('combined:') || ['status', 'notes', 'class'].includes(key) ? key : `combined:${key}`;
     return st.sort === sk ? (st.sortDir === 'desc' ? 'descending' : 'ascending') : 'none';
   }
 
@@ -1162,29 +1293,30 @@
   }
 
   function renderColumnTh(model, st, c, opts = {}) {
+    const sortKey = opts.sortKey || c.key;
+    const sk = `combined:${sortKey}`;
     const tag = `<span class="cs-tag cs-tag-${E(c.group)}">${E(GROUP_LABEL[c.group])}</span>`;
     const drag = opts.noDrag ? '' : `<button type="button" draggable="true" class="tracking-column-drag cs-drag" data-tracking-drag="${E(c.key)}" data-cs-pane-group="${E(c.group)}" aria-label="${E(`סידור עמודת ${c.label}`)}" title="גרור לסידור עמודות · Alt + חץ ימינה/שמאלה">⠿</button>`;
-    const label = c.focusKey && !opts.noFocus
-      ? `<button type="button" class="cs-label-btn" data-combined-act="focus" data-combined-val="${E(c.focusKey)}" title="${E(`מיקוד מקצוע: ${c.label}`)}">${E(c.label)}</button>`
-      : `<span class="cs-label-text">${E(c.label)}</span>`;
+    const arrow = sortArrowHtml(st, sk);
+    const label = `<span class="cs-label-text">${E(c.label)}${arrow}</span>`;
     const span = opts.colspan ? ` colspan="${opts.colspan}"` : '';
     const rowspan = opts.rowspan ? ` rowspan="${opts.rowspan}"` : '';
     const edge = c.runEnd ? ' cs-run-end' : '';
     const colKey = opts.noDrag ? '' : ` data-tracking-column="${E(c.key)}" data-cs-pane-group="${E(c.group)}"`;
     const resizer = opts.noResize ? '' : renderColResizer(c.key, c.defaultWidth || c.width);
-    return `<th class="cs-th cs-th-col cs-g-${E(c.group)}${edge}"${colKey}${span}${rowspan} data-cs-col-th="${E(c.key)}" aria-sort="${ariaSortOf(st, opts.sortKey || c.key)}">` +
-      `<div class="cs-th-head">${drag}<span class="cs-th-stack">${tag}${label}</span>${sortIcon(model, st, opts.sortKey || c.key, c.label)}</div>${resizer}</th>`;
+    return `<th class="cs-th cs-th-col cs-th-sortable cs-g-${E(c.group)}${edge}"${colKey}${span}${rowspan} data-cs-col-th="${E(c.key)}" data-tracking-sort="${E(sk)}" aria-sort="${ariaSortOf(st, sk)}">` +
+      `<div class="cs-th-head">${drag}<span class="cs-th-stack">${tag}${label}</span></div>${resizer}</th>`;
   }
 
   function renderHeaderRow2(model, st) {
     if (model.hasFocus) {
       const cur = renderColumnTh(model, st, model.focusCurCol, { noDrag: true, rowspan: 2, sortKey: CUR_FOCUS_KEY });
       const bagCol = model.focusBagCol;
-      const bag = `<th class="cs-th cs-th-col cs-g-bag cs-exp-start cs-exp-end" colspan="${model.focusSubCols.length}" aria-sort="${ariaSortOf(st, `bag:${bagCol.subjectKey}`)}">` +
+      const bagSk = `combined:bag:${bagCol.subjectKey}`;
+      const bag = `<th class="cs-th cs-th-col cs-th-sortable cs-g-bag cs-exp-start cs-exp-end" colspan="${model.focusSubCols.length}" data-tracking-sort="${E(bagSk)}" aria-sort="${ariaSortOf(st, bagSk)}">` +
         `<div class="cs-th-head cs-th-focus-head">` +
           `<span class="cs-th-stack"><span class="cs-tag cs-tag-bag">בגרות</span>` +
-          `<button type="button" class="cs-label-btn cs-label-btn-open" data-combined-act="focusClear" title="חזרה לכל המקצועות">${E(bagCol.label)}</button></span>` +
-          `${sortIcon(model, st, `bag:${bagCol.subjectKey}`, bagCol.label)}` +
+          `<span class="cs-label-text">${E(bagCol.label)}${sortArrowHtml(st, bagSk)}</span></span>` +
         `</div></th>`;
       const sub = model.focusSubCols.map((sc, idx) => {
         const edge = `${idx === 0 ? ' cs-exp-start' : ''}${idx === model.focusSubCols.length - 1 ? ' cs-exp-end' : ''}`;
@@ -1199,14 +1331,15 @@
     const r = model.rowsByTz.get(t.tz);
     if (!r) return '<td class="tracking-grade cs-cell"><span class="cs-empty">—</span></td>';
     if (c.kind === 'current') return renderCurrentCell(r.curCells.get(c.name) || resolveCurrentCell(null, c.name), c, t.tz);
-    if (c.kind === 'core' || c.kind === 'major') return renderBagrutCell(r.bagCells.get(c.subjectKey), c);
+    if (c.kind === 'core' || c.kind === 'major') return renderBagrutCell(r.bagCells.get(c.subjectKey), c, t.tz);
     if (c.kind === 'internals') {
       const it = r.internals;
-      return `<td class="tracking-grade cs-cell cs-g-bag cs-int-cell${c.runEnd ? ' cs-run-end' : ''}" data-cs-col="internals" title="${E(it.tooltip)}"><span class="cs-int cs-int-${E(it.state)}">${E(it.text)}</span></td>`;
+      return `<td class="tracking-grade cs-cell cs-g-bag cs-int-cell${c.runEnd ? ' cs-run-end' : ''}" data-cs-col="internals" data-cs-tip-kind="internals" data-cs-tip-tz="${E(t.tz)}"><span class="cs-int cs-int-${E(it.state)}">${E(it.text)}</span></td>`;
     }
     if (c.kind === 'foreign') {
       const f = r.foreign;
-      return `<td class="tracking-grade cs-cell cs-g-bag cs-foreign-cell${c.runEnd ? ' cs-run-end' : ''}" data-cs-col="foreign" title="${E(f.tooltip)}">${f.count > 0 ? `<span class="cs-foreign-badge">${E(f.text)}</span>` : '<span class="cs-empty">—</span>'}</td>`;
+      const tipAttrs = f.count > 0 ? ` data-cs-tip-kind="foreign" data-cs-tip-tz="${E(t.tz)}"` : '';
+      return `<td class="tracking-grade cs-cell cs-g-bag cs-foreign-cell${c.runEnd ? ' cs-run-end' : ''}" data-cs-col="foreign"${tipAttrs}>${f.count > 0 ? `<span class="cs-foreign-badge">${E(f.text)}</span>` : '<span class="cs-empty">—</span>'}</td>`;
     }
     return '<td class="tracking-grade cs-cell"></td>';
   }
@@ -1217,7 +1350,7 @@
     if (model.hasFocus) {
       const cur = renderCurrentCell(r.curFocus || resolveCurrentCell(null), model.focusCurCol, t.tz, { focus: true });
       const cell = r.bagCells.get(model.focusKey);
-      return cur + renderFocusBagCells(cell, model.focusBagCol, model.focusSubCols);
+      return cur + renderFocusBagCells(cell, model.focusBagCol, model.focusSubCols, t.tz);
     }
     return model.columns.map(c => renderSingleColCell(model, c, t)).join('');
   }
@@ -1292,9 +1425,9 @@
 
     const pinnedHead = `<thead><tr class="cs-super-row"><th class="cs-th cs-th-super cs-g-pin" colspan="3">&nbsp;</th></tr>` +
       `<tr class="cs-col-row">` +
-        `<th class="cs-th cs-pin-th cs-pin-light-th" ${ctx.sortState('status')}>${ctx.lightSortButton()}</th>` +
-        `<th class="cs-th cs-pin-th cs-pin-notes-th" ${ctx.sortState('notes')}><div class="tracking-notes-head">${ctx.sortButton('notes', 'הערות')}</div></th>` +
-        `<th class="cs-th cs-pin-th cs-pin-name-th" data-cs-col-th="__name" ${ctx.sortState('class')}>${ctx.sortButton('class', 'חניך')}${renderColResizer('__name', COL_WIDTH_BOUNDS.nameDefault)}</th>` +
+        `<th class="cs-th cs-pin-th cs-th-sortable cs-pin-light-th" data-tracking-sort="status" aria-sort="${ariaSortOf(st, 'status')}">${pinLightSortButton(st)}</th>` +
+        `<th class="cs-th cs-pin-th cs-th-sortable cs-pin-notes-th" data-tracking-sort="notes" aria-sort="${ariaSortOf(st, 'notes')}"><div class="tracking-notes-head">${pinSortButton(st, 'notes', 'הערות')}</div></th>` +
+        `<th class="cs-th cs-pin-th cs-th-sortable cs-pin-name-th" data-cs-col-th="__name" data-tracking-sort="class" aria-sort="${ariaSortOf(st, 'class')}">${pinSortButton(st, 'class', 'חניך')}${renderColResizer('__name', COL_WIDTH_BOUNDS.nameDefault)}</th>` +
       `</tr></thead>`;
 
     const curHead = `<thead><tr class="cs-super-row"><th class="cs-th cs-th-super cs-g-cur" colspan="${Math.max(1, curCols.length)}"><div class="cs-cur-super-inner"><span>${E(GROUP_TITLE.cur)}</span><button type="button" class="cs-cur-collapse-btn" data-combined-act="toggleCurrentCollapse" aria-label="קפל ציונים שוטפים" title="קפל ציונים שוטפים">« קפל</button></div></th></tr>` +
@@ -1371,6 +1504,14 @@
     bestRawAttempt,
     resolveCurrentCell,
     renderCurrentTooltipHtml,
+    renderBagrutTooltipHtml,
+    renderSingleCompTooltipHtml,
+    renderInternalsTooltipHtml,
+    renderForeignTooltipHtml,
+    getTooltipHtml,
+    pinSortButton,
+    pinLightSortButton,
+    ariaSortOf,
     resolveBagrutCell,
     resolveInternalsCell,
     resolveForeignCell,
