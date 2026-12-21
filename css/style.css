@@ -4374,8 +4374,19 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 .tracking-table thead th.cs-th-super.cs-g-cur { background: #3f6b8c !important; }
 .tracking-table thead th.cs-th-super.cs-g-bag { background: #2b4a3c !important; }
 .tracking-table thead th.cs-th-col { height: 52px; padding-block: 3px !important; }
+.tracking-table thead th.cs-th-col.cs-th-focusable { padding-bottom: 16px !important; }
 .tracking-table thead th.cs-th-col.cs-g-cur { background: #e3eef6 !important; color: #1e3a5f; }
 .tracking-table thead th.cs-th-col.cs-g-bag { background: #e5f0e8 !important; color: #1f4a35; }
+.cs-zoom-btn {
+  position: absolute; left: 6px; bottom: 2px; z-index: 4;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; padding: 0; border: 0; border-radius: 999px;
+  background: transparent; color: #64748b; cursor: pointer;
+  transition: background .12s ease, color .12s ease;
+}
+.cs-zoom-btn:hover, .cs-zoom-btn:focus-visible {
+  background: rgba(43, 74, 60, .14); color: #1f563e; outline: none;
+}
 .cs-th-head { display: inline-flex; align-items: center; justify-content: center; gap: 3px; max-width: 100%; white-space: nowrap; }
 .cs-th-focus-head { gap: 8px; }
 .cs-th-stack { display: inline-flex; flex-direction: column; align-items: center; gap: 1px; min-width: 0; }
@@ -4419,7 +4430,13 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   font-size: .72rem; font-weight: 700;
   padding: 4px 4px !important;
 }
-.cs-subth-stack { display: inline-flex; flex-direction: column; align-items: center; gap: 1px; line-height: 1.15; }
+.cs-subth-stack { display: inline-flex; flex-direction: column; align-items: center; gap: 1px; line-height: 1.15; max-width: 100%; }
+.cs-subth-name {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; text-overflow: ellipsis; white-space: normal;
+  font-weight: 700; font-size: .72rem; line-height: 1.18; color: #1f4a35; max-width: 100%;
+}
+.cs-subth-meta { direction: ltr; unicode-bidi: isolate; font-size: .63rem; font-weight: 600; color: #5b6b64; white-space: nowrap; }
 .cs-subth-code { direction: ltr; unicode-bidi: isolate; font-weight: 800; font-size: .76rem; color: #1f4a35; }
 .cs-subth-wt { direction: ltr; unicode-bidi: isolate; font-size: .64rem; font-weight: 600; color: #5b6b64; }
 .cs-subth-label { display: inline-flex; align-items: center; gap: 3px; }
@@ -4497,6 +4514,32 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 .tracking-table tbody tr > td.cs-cell.cs-tl-high { background: #6bd968; color: #052e16; }
 .tracking-table tbody tr > td.cs-cell.cs-tl-mid { background: #fb923c; color: #431407; }
 .tracking-table tbody tr > td.cs-cell.cs-tl-low { background: #f87171; color: #450a0a; }
+
+/* רמזור ידני מקווקו (גאנט) על תאי בגרות ריקים בלבד */
+.tracking-table tbody tr > td.cs-cell.cs-manual-eligible {
+  position: relative;
+  cursor: pointer;
+}
+.tracking-table tbody tr > td.cs-cell.cs-manual-eligible:not(.cs-manual-light):hover::after {
+  content: '';
+  position: absolute; inset: 3px;
+  border: 2px dashed rgba(100, 116, 139, .55);
+  border-radius: 6px;
+  pointer-events: none;
+}
+.tracking-table tbody tr > td.cs-cell.cs-manual-light::after {
+  content: '';
+  position: absolute; inset: 3px;
+  border-radius: 6px;
+  pointer-events: none;
+}
+.tracking-table tbody tr > td.cs-cell.cs-manual-light .cs-empty { color: inherit; opacity: .7; }
+.tracking-table tbody tr > td.cs-cell.cs-ml-green { background: #eafaf0 !important; color: #14532d; }
+.tracking-table tbody tr > td.cs-cell.cs-ml-green::after { border: 2px dashed #22c55e; }
+.tracking-table tbody tr > td.cs-cell.cs-ml-orange { background: #fff4e6 !important; color: #7c2d12; }
+.tracking-table tbody tr > td.cs-cell.cs-ml-orange::after { border: 2px dashed #f97316; }
+.tracking-table tbody tr > td.cs-cell.cs-ml-red { background: #fef0f0 !important; color: #7f1d1d; }
+.tracking-table tbody tr > td.cs-cell.cs-ml-red::after { border: 2px dashed #ef4444; }
 .tracking-table tbody td.cs-cell .cs-miss-badge {
   margin: 1px 0 0 !important;
   font-size: 10px;
@@ -4585,6 +4628,7 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   background: rgba(148, 163, 184, .22); color: #e2e8f0;
   font-size: .64rem; font-weight: 700; white-space: nowrap;
 }
+.cs-tip-qname { font-size: .72rem; color: #e2e8f0; line-height: 1.3; white-space: normal; }
 .cs-tip-sub { font-size: .68rem; color: #94a3b8; }
 .cs-tip-val { flex: none; min-width: 28px; text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }
 .cs-tip-num { color: #f8fafc; }

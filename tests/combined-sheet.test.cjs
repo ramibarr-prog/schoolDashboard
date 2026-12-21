@@ -431,27 +431,38 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   assert.ok(!renderedHtml.includes('vault30OpenImport') && !renderedHtml.includes('21:39'), 'ללא שעה וללא קישור ניהול כספת במצב combined');
   const toggleBtnCount = (renderedHtml.match(/class="cs-30-toggle-btn"/g) || []).length;
   assert.strictEqual(toggleBtnCount, 2, 'שני מתגי ה-30% חולקים את אותו class אחיד');
-  // אין כפתורי ⇅ בכותרות עמודות של combined, ורק העמודה הממוינת מציגה חץ כיוון
+  // אין כפתורי ⇅ ואין תגיות בגרות/שוטף כפולות בכותרות עמודות של combined, ורק העמודה הממוינת מציגה חץ כיוון
   assert.ok(!renderedHtml.includes('⇅'), 'אין כפתורי ⇅ ב-combined');
-  assert.ok(!renderedHtml.includes('data-combined-act="focus"'), 'לחיצה על כותרת עמודה אינה פותחת מיקוד מקצוע');
+  assert.ok(!renderedHtml.includes('cs-tag-cur') && !renderedHtml.includes('cs-tag-bag'), 'הוסרו תגיות שוטף/בגרות הכפולות מכותרות העמודות');
   assert.strictEqual((renderedHtml.match(/class="cs-sort-arrow"/g) || []).length, 1, 'חץ כיוון אחד בלבד על העמודה הממוינת');
+  // אייקון זכוכית מגדלת מופיע על מקצועות בגרות הניתנים למיקוד בלבד (לא על שוטף / פנימיים / חריגים)
+  assert.ok(renderedHtml.includes('class="cs-zoom-btn" data-combined-act="focus" data-combined-val="core:hebrew"'), 'זכוכית מגדלת על עמודת בגרות הניתנת למיקוד');
+  assert.ok(!renderedHtml.includes('data-combined-val="bag:internals"') && !renderedHtml.includes('data-combined-val="bag:foreign"'), 'ללא זכוכית מגדלת על פנימיים/חריגים');
+  const curPaneSlice = renderedHtml.slice(renderedHtml.indexOf('data-cs-pane="current"'), renderedHtml.indexOf('data-cs-pane="bagrut"'));
+  assert.ok(!curPaneSlice.includes('cs-zoom-btn'), 'ללא זכוכית מגדלת בעמודות שוטף');
 
-  // כניסה למיקוד: כפתור חזרה יחיד בלבד (בחלל האפור), ללא Split Pane, וסגירה מיידית ב-Escape
+  // כניסה למיקוד דרך זכוכית המגדלת: אינה משנה מיון, מציגה כפתור חזרה יחיד ללא Esc, ו-Escape אינו סוגר מיקוד
+  const sortBeforeZoom = app.state.tracking.sort;
   ctx.TrackingView.combinedAction(app, { dataset: { combinedAct: 'focus', combinedVal: 'core:hebrew' } });
   assert.strictEqual(app.state.tracking.combinedFocus, 'core:hebrew');
+  assert.strictEqual(app.state.tracking.sort, sortBeforeZoom, 'כניסה למיקוד אינה משנה את המיון');
   assert.ok(!renderedHtml.includes('data-cs-split-shell'), 'אין Split Pane במיקוד מקצוע');
   assert.ok(renderedHtml.includes('cs-focus-aside') && renderedHtml.includes('cs-focus-back-group') && renderedHtml.includes('cs-focus-back-float'), 'כפתור חזרה יחיד ממורכז בחלל האפור');
   assert.ok(renderedHtml.includes('cs-focus-back-arrow') && renderedHtml.includes('polyline points="12 5 19 12 12 19"'), 'חץ ימינה חד לכיוון הטבלה');
   assert.ok(renderedHtml.indexOf('cs-focus-back-arrow') < renderedHtml.indexOf('cs-focus-back-text'), 'החץ ממוקם לפני הטקסט (בצד הימני ב-RTL, קרוב לטבלה)');
-  assert.ok(renderedHtml.includes('cs-focus-back-hint') && renderedHtml.includes('מוצג כעת: <strong>עברית</strong>') && renderedHtml.includes('<kbd>Esc</kbd>'), 'שורת הקשר שקטה עם שם המקצוע ורמז Esc');
+  assert.ok(renderedHtml.includes('cs-focus-back-hint') && renderedHtml.includes('מוצג כעת: <strong>עברית</strong>'), 'שורת הקשר מציגה את שם המקצוע');
+  assert.ok(!renderedHtml.includes('Esc') && !renderedHtml.includes('<kbd>'), 'הוסרה לחלוטין הכוונת Esc ממיקוד המקצוע');
   assert.strictEqual((renderedHtml.match(/class="cs-focus-back-float"/g) || []).length, 1, 'כפתור חזרה לכל המקצועות יחיד בלבד');
   assert.strictEqual((stripTitles(renderedHtml).match(/חזרה לכל המקצועות/g) || []).length, 1, 'טקסט חזרה לכל המקצועות מופיע פעם אחת בלבד');
   let prevented = false;
   (listeners.get('keydown') || []).forEach(fn => fn({
     key: 'Escape', target: { matches: () => false }, preventDefault: () => { prevented = true; }
   }));
-  assert.strictEqual(prevented, true);
-  assert.strictEqual(app.state.tracking.combinedFocus, '', 'מקש Escape סוגר מיד את מיקוד המקצוע');
+  assert.strictEqual(prevented, false, 'לחיצת Escape אינה חוסמת או מוציאה ממיקוד מקצוע');
+  assert.strictEqual(app.state.tracking.combinedFocus, 'core:hebrew', 'מקש Escape משאיר את מיקוד המקצוע פתוח');
+  // יציאה מסודרת דרך כפתור חזרה לכל המקצועות
+  ctx.TrackingView.combinedAction(app, { dataset: { combinedAct: 'focusClear' } });
+  assert.strictEqual(app.state.tracking.combinedFocus, '', 'כפתור חזרה לכל המקצועות סוגר את מיקוד המקצוע');
   assert.ok(!renderedHtml.includes('cs-focus-back-float'));
 
   // פאנל שוטף מרונדר עם כפתור « קפל; פאנל בגרות הוא הגולל האופקי היחיד
@@ -741,6 +752,130 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   assert.strictEqual(vaultModel.rowsByTz.get('000001001').bagCells.get('core:hebrew').fromVault30, true);
   // היסטוריה ללא כספת -> עדיין מקבלת 100 מדומה (79)
   assert.strictEqual(vaultModel.rowsByTz.get('000001001').bagCells.get('core:history').displayText, '79');
+
+  // ---------------------------------------------------------------------------
+  // 9. שמות שאלונים ממקור האמת (Config.rules().questionnaires) + שקיפות ברירת מחדל ליח"ל
+  // ---------------------------------------------------------------------------
+  assert.strictEqual(g.CombinedSheet.getQuestionnaireName('16586'), 'אנגלית 5 יח"ל – בחינה חיצונית בעל פה (20%)');
+  assert.strictEqual(g.CombinedSheet.getQuestionnaireName('00011281'), 'עברית – בחינה');
+  assert.strictEqual(
+    g.CombinedSheet.shortQuestionnaireLabel('אנגלית 5 יח"ל – בחינה חיצונית בעל פה (20%)', 'אנגלית'),
+    'בחינה חיצונית בעל פה'
+  );
+  assert.strictEqual(
+    g.CombinedSheet.shortQuestionnaireLabel('מתמטיקה 4 יח"ל – שאלון א', 'מתמטיקה'),
+    'שאלון א'
+  );
+
+  // תגובה אוטומטית לעדכון שם שאלון בהגדרות (ללא שמות קשיחים)
+  const rulesObj = g.Config.rulesForGrade('יב');
+  const origOralName = rulesObj.questionnaires['16586'].name;
+  rulesObj.questionnaires['16586'].name = 'אנגלית 5 יח"ל – בחינה בעל פה מתוקשבת (20%)';
+  assert.strictEqual(g.CombinedSheet.getQuestionnaireName('16586', rulesObj), 'אנגלית 5 יח"ל – בחינה בעל פה מתוקשבת (20%)');
+
+  // טולטיפ כהה מציג שם מלא לעברית ולאנגלית + תגית ברירת מחדל כש-levelSource === 'default'
+  g.Vault30.useVault30 = false;
+  const tipModel = g.CombinedSheet.buildModel(list, 'יב', { combinedSim100: false });
+  const hebTip = g.CombinedSheet.getTooltipHtml(tipModel, '000001001', 'bagrut', 'core:hebrew');
+  assert.ok(hebTip.includes('עברית – בחינה') && hebTip.includes('עברית – ציון בית-ספרי'), 'טולטיפ עברית מציג את שמות השאלונים מהקטלוג');
+  const engTip = g.CombinedSheet.getTooltipHtml(tipModel, '000001001', 'bagrut', 'core:english');
+  assert.ok(engTip.includes('ברירת מחדל'), 'טולטיפ אנגלית מציג תגית ברירת מחדל כשאין שאלון או קבוצת שוטף');
+
+  // כותרת עמודת שאלון בסינון מסלול מציגה שם מקוצר נקי + סמל · משקל
+  const engFocus5 = CombinedSheet.buildModel(
+    [{ tz: 'u1', name: 'תלמיד א' }],
+    'יב',
+    { combinedFocus: 'core:english', combinedFocusTrack: '5' },
+    {
+      Config: { rulesForGrade: () => rulesObj },
+      BagrutEngine: {
+        evaluate: tz => ({
+          tz,
+          subjects: [{
+            id: 'english', name: 'אנגלית', variableUnits: true, units: '5', levelSource: 'questionnaires', final: null, adj: null,
+            comps: [
+              { code: '16586', codes: ['16586'], weight: 20, internal: false, state: 'num', num: 90 }
+            ]
+          }],
+          major: { cands: [] }, internals: [], manualReview: { foreignCodes: [] }
+        })
+      },
+      Store: { activeCurrentOf: () => [], groupsOf: () => [], attemptsOf: () => [] },
+      currentSubjects: []
+    }
+  );
+  const engHeadHtml = CombinedSheet.renderHeaderRow2(engFocus5, {});
+  assert.ok(engHeadHtml.includes('בחינה בעל פה מתוקשבת') && engHeadHtml.includes('16586 · 20%'), 'כותרת שאלון אחידה מציגה שם מקוצר וסמל · משקל');
+  rulesObj.questionnaires['16586'].name = origOralName;
+
+  // ---------------------------------------------------------------------------
+  // 10. רמזור ידני מקווקו: מחזור קליק, סנכרון הכול<->מיקוד, עדיפות לציון סופי/sim100, שמירה ואיפוס פריסה
+  // ---------------------------------------------------------------------------
+  let mlState = {};
+  let res = CombinedSheet.cycleManualLight(mlState, '000001001', 'core:hebrew');
+  assert.strictEqual(res.color, 'green');
+  mlState = res.lights;
+  res = CombinedSheet.cycleManualLight(mlState, '000001001', 'core:hebrew');
+  assert.strictEqual(res.color, 'orange');
+  mlState = res.lights;
+  res = CombinedSheet.cycleManualLight(mlState, '000001001', 'core:hebrew');
+  assert.strictEqual(res.color, 'red');
+  mlState = res.lights;
+  res = CombinedSheet.cycleManualLight(mlState, '000001001', 'core:hebrew');
+  assert.strictEqual(res.color, '');
+  assert.deepStrictEqual(res.lights, {}, 'ניקוי סימון מוחק גם את מפתח התלמיד הריק');
+
+  // סנכרון הכול <-> מיקוד + עדיפות ל-sim100 וחזרה כשמכבים sim100
+  const savedLights = CombinedSheet.setManualLight({}, '000001001', 'core:hebrew', 'orange');
+  const allWithLight = g.CombinedSheet.buildModel(list, 'יב', { combinedSim100: false, combinedSubjectLights: savedLights });
+  const allRowHtml = g.CombinedSheet.renderRowCells(allWithLight, list[0]);
+  assert.ok(allRowHtml.includes('cs-manual-light cs-ml-orange') && allRowHtml.includes('data-cs-manual-light="core:hebrew"'), 'תא ריק בהכול מציג רמזור ידני מקווקו');
+  const tipWithManual = g.CombinedSheet.getTooltipHtml(allWithLight, '000001001', 'bagrut', 'core:hebrew');
+  assert.ok(tipWithManual.includes('סימון ידני: כתום · לחיצה להחלפה'), 'טולטיפ תא מסומן ידנית מציג שורת סימון ידני');
+
+  const focusWithLight = g.CombinedSheet.buildModel(list, 'יב', { combinedSim100: false, combinedFocus: 'core:hebrew', combinedSubjectLights: savedLights });
+  const focusRowHtml = g.CombinedSheet.renderRowCells(focusWithLight, list[0]);
+  assert.ok(focusRowHtml.includes('cs-exp-final cs-manual-eligible cs-manual-light cs-ml-orange'), 'סופי מקצוע במיקוד מסונכרן עם הסימון הידני מהכול');
+
+  // כש-sim100 דולק ומייצר ציון סופי (86) — הציון גובר, אין מסגרת מקווקוות ואין מאפיין קליק ידני
+  const allSimOn = g.CombinedSheet.buildModel(list, 'יב', { combinedSim100: true, combinedSubjectLights: savedLights });
+  const simOnHtml = g.CombinedSheet.renderRowCells(allSimOn, list[0]);
+  assert.ok(!simOnHtml.includes('data-cs-manual-light="core:hebrew"') && !simOnHtml.includes('cs-ml-orange'), 'ציון סופי (כולל sim100) גובר על רמזור ידני מקווקו');
+  // כשמכבים sim100 — הסימון הידני השמור חוזר מיד
+  const allSimOffAgain = g.CombinedSheet.buildModel(list, 'יב', { combinedSim100: false, combinedSubjectLights: savedLights });
+  assert.ok(g.CombinedSheet.renderRowCells(allSimOffAgain, list[0]).includes('cs-ml-orange'), 'הסימון הידני חוזר להופיע כשמכבים sim100');
+
+  // נרמול ושמירה ב-storage.js + הגנה מפני מחיקה באיפוס פריסה
+  const storageSrc = read('js/storage.js');
+  const iA = storageSrc.indexOf('  _normalizeTrackingGradeLayout(raw) {');
+  const iB = storageSrc.indexOf('  _readTrackingLayoutCache() {');
+  const iC = storageSrc.indexOf('  saveTrackingGradeLayout(grade, layout, opts = {}) {');
+  const iD = storageSrc.indexOf('  saveTrackingPinnedWidth(pinnedWidth, opts = {}) {');
+  const storeObj = vm.runInNewContext(`({ ${storageSrc.slice(iA, iB)}\n${storageSrc.slice(iC, iD)} })`, {
+    Util: { GRADE_KEYS: ['י', 'יא', 'יב'] },
+    setTimeout: fn => (fn(), 1), clearTimeout() {}, console
+  });
+  Object.assign(storeObj, {
+    _trackingLayout: null, _trackingLayoutTimers: {}, _firebase: null, _wiping: false,
+    identity: () => null,
+    trackingLayout() { return this._trackingLayout || this._normalizeTrackingLayout(null); },
+    _writeTrackingLayoutCache() {}
+  });
+  const normLights = storeObj._normalizeTrackingGradeLayout({
+    combinedSubjectLights: {
+      '111': { 'core:hebrew': 'green', 'core:math': 'purple' },
+      '222': { 'core:english': '' }
+    }
+  });
+  assert.deepStrictEqual(J(normLights.combinedSubjectLights), { '111': { 'core:hebrew': 'green' } }, 'נרמול מסנן צבעים לא חוקיים ומפתחות ריקים');
+  storeObj.saveTrackingGradeLayout('יב', { combinedOrder: ['bag:core:hebrew'], combinedSubjectLights: { '111': { 'core:hebrew': 'red' } } }, { immediate: true });
+  // סימולציית איפוס פריסה (ללא combinedSubjectLights) — חייב לשמר את הסימונים הידניים
+  storeObj.saveTrackingGradeLayout('יב', { combinedOrder: [], combinedColWidths: {}, combinedSplitPx: null }, { immediate: true });
+  assert.deepStrictEqual(
+    J(storeObj.trackingLayout().grades['יב'].combinedSubjectLights),
+    { '111': { 'core:hebrew': 'red' } },
+    'איפוס פריסה אינו מוחק את combinedSubjectLights'
+  );
 }
 
 console.log('combined-sheet.test.cjs: ALL PASSED');

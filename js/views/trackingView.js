@@ -889,6 +889,12 @@
         st.combinedManualUp = Array.isArray(savedGrade.combinedManualUp) ? savedGrade.combinedManualUp.slice() : [];
         st.combinedColWidths = (savedGrade.combinedColWidths && typeof savedGrade.combinedColWidths === 'object' && !Array.isArray(savedGrade.combinedColWidths)) ? { ...savedGrade.combinedColWidths } : {};
         st.combinedSplitPx = (typeof savedGrade.combinedSplitPx === 'number' && Number.isFinite(savedGrade.combinedSplitPx) && savedGrade.combinedSplitPx > 0) ? savedGrade.combinedSplitPx : null;
+        st.combinedSubjectLights = {};
+        if (savedGrade.combinedSubjectLights && typeof savedGrade.combinedSubjectLights === 'object' && !Array.isArray(savedGrade.combinedSubjectLights)) {
+          Object.entries(savedGrade.combinedSubjectLights).forEach(([tz, m]) => {
+            if (m && typeof m === 'object' && !Array.isArray(m)) st.combinedSubjectLights[tz] = { ...m };
+          });
+        }
         st.colWidths = normalizeColWidths(savedGrade.colWidths);
         app._trackingSavedColumns = colOrder.slice();
         app._trackingColumnsLoaded = true;
@@ -905,6 +911,7 @@
         st.combinedManualUp = [];
         st.combinedColWidths = {};
         st.combinedSplitPx = null;
+        st.combinedSubjectLights = {};
         st.colWidths = {};
         app._trackingSavedColumns = [];
         app._trackingColumnsLoaded = true;
@@ -929,7 +936,8 @@
         ...(Array.isArray(st.combinedManualDown) ? { combinedManualDown: st.combinedManualDown.slice() } : {}),
         ...(Array.isArray(st.combinedManualUp) ? { combinedManualUp: st.combinedManualUp.slice() } : {}),
         ...(st.combinedColWidths && typeof st.combinedColWidths === 'object' ? { combinedColWidths: { ...st.combinedColWidths } } : {}),
-        ...('combinedSplitPx' in st ? { combinedSplitPx: st.combinedSplitPx } : {})
+        ...('combinedSplitPx' in st ? { combinedSplitPx: st.combinedSplitPx } : {}),
+        ...(st.combinedSubjectLights && typeof st.combinedSubjectLights === 'object' && !Array.isArray(st.combinedSubjectLights) ? { combinedSubjectLights: st.combinedSubjectLights } : {})
       };
       if (typeof CloudSync !== 'undefined' && typeof CloudSync.saveTrackingGradeLayout === 'function') {
         CloudSync.saveTrackingGradeLayout(grade, layout, opts);
@@ -3088,16 +3096,6 @@
           const openPops = [...document.querySelectorAll('.tracking-pop[open]')];
           if (openPops.length) {
             openPops.forEach(pop => { pop.open = false; pop.querySelector('summary').focus(); });
-          } else if (
-            modeOf(app.state.tracking) === 'combined' && viewModeOf(app.state.tracking) !== 'subjectPrep' &&
-            app.state.tracking.combinedFocus &&
-            !(e.target && typeof e.target.matches === 'function' && e.target.matches('input, textarea, select')) &&
-            !document.querySelector('#modal-root > *')
-          ) {
-            e.preventDefault();
-            app.state.tracking.combinedFocus = '';
-            app.state.tracking.combinedFocusTrack = '';
-            this.render(app);
           }
         }
         if (e.key === 'Enter' && !e.isComposing && e.target.matches('[data-tracking-tag-input]')) {
@@ -3141,7 +3139,7 @@
         });
         if (e.target.closest('.tracking-sheet-toggle')) { e.stopPropagation(); this.setSheet(app, !app.state.tracking.sheet); return; }
         if (e.target.closest('[data-tracking-drag], [data-tracking-pin-resize], [data-tracking-pin-name-resize], [data-tracking-col-resize], [data-cs-col-resize], [data-cs-split-handle]')) { e.stopPropagation(); return; }
-        const el = e.target.closest('[data-tracking-back], [data-tracking-fullscreen], [data-tracking-view-mode], [data-tracking-prep-subject], [data-tracking-prep-level], [data-tracking-prep-group], [data-tracking-prep-group-step], [data-tracking-prep-filter], [data-tracking-prep-copy], [data-tracking-prep-current-expand], [data-tracking-current-expand], [data-tracking-toggle-sparse], [data-tracking-hide-col], [data-tracking-unhide-col], [data-tracking-unhide-all], [data-tracking-reset-widths], [data-tracking-status], [data-tracking-delete], [data-tracking-filter], [data-tracking-tag-filter], [data-tracking-tag-add], [data-tracking-tag-remove], [data-tracking-tag-submit], [data-tracking-ignore-code], [data-tracking-print], [data-tracking-sort], [data-tracking-reset], [data-tracking-mode], [data-tracking-bagrut-lens], [data-tracking-bagrut-level], [data-tracking-bagrut-expand], [data-combined-expand], [data-combined-sim100], [data-combined-act]');
+        const el = e.target.closest('[data-tracking-back], [data-tracking-fullscreen], [data-tracking-view-mode], [data-tracking-prep-subject], [data-tracking-prep-level], [data-tracking-prep-group], [data-tracking-prep-group-step], [data-tracking-prep-filter], [data-tracking-prep-copy], [data-tracking-prep-current-expand], [data-tracking-current-expand], [data-tracking-toggle-sparse], [data-tracking-hide-col], [data-tracking-unhide-col], [data-tracking-unhide-all], [data-tracking-reset-widths], [data-tracking-status], [data-tracking-delete], [data-tracking-filter], [data-tracking-tag-filter], [data-tracking-tag-add], [data-tracking-tag-remove], [data-tracking-tag-submit], [data-tracking-ignore-code], [data-tracking-print], [data-tracking-sort], [data-tracking-reset], [data-tracking-mode], [data-tracking-bagrut-lens], [data-tracking-bagrut-level], [data-tracking-bagrut-expand], [data-combined-expand], [data-combined-sim100], [data-combined-act], [data-cs-manual-light]');
         if (!el) {
           const csRow = e.target.closest && e.target.closest('#trackingRoot .tracking-combined-open tbody tr[data-cs-row]');
           if (csRow && !e.target.closest('button, a, input, select, textarea, summary, details')) {
@@ -3281,7 +3279,17 @@
           else if (el.hasAttribute('data-tracking-print')) this.print(app);
           else if (el.hasAttribute('data-tracking-reset')) { if (this.resetGradeLayout(app)) this.render(app); }
           else if (el.hasAttribute('data-tracking-reset-widths')) { if (this.resetColWidths(app)) this.render(app); }
+          else if (el.dataset.csManualLight && el.dataset.csManualTz) {
+            e.stopPropagation();
+            if (typeof CombinedSheet !== 'undefined' && typeof CombinedSheet.cycleManualLight === 'function') {
+              const next = CombinedSheet.cycleManualLight(app.state.tracking.combinedSubjectLights, el.dataset.csManualTz, el.dataset.csManualLight);
+              app.state.tracking.combinedSubjectLights = next.lights;
+              this.combinedPersist(app);
+              this.render(app);
+            }
+          }
           else if (el.dataset.combinedAct) {
+            e.stopPropagation();
             this.combinedAction(app, el);
           }
           else if (el.dataset.combinedExpand) {

@@ -22,6 +22,85 @@
   const AUTO_REASON = { nodata: 'אוטומטי · ללא נתונים', program: 'אוטומטי · תוכנית שונה' };
   const CUR_FOCUS_KEY = 'cur:__focus';
   const HEB_LETTERS = ["א'", "ב'", "ג'", "ד'", "ה'", "ו'", "ז'", "ח'"];
+  const MANUAL_LIGHT_CYCLE = ['', 'green', 'orange', 'red'];
+  const MANUAL_LIGHT_LABEL = { green: 'ירוק', orange: 'כתום', red: 'אדום' };
+  const ZOOM_ICON_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>';
+
+  function normQCode(code) {
+    if (typeof Util !== 'undefined' && typeof Util.normQuestionnaireCode === 'function') {
+      return Util.normQuestionnaireCode(code);
+    }
+    const s = String(code ?? '').trim();
+    return /^\d+$/.test(s) ? s.replace(/^0+(?=\d)/, '') : s;
+  }
+
+  /** מקור אמת דינמי לשם שאלון מתכנית ההיבחנות במסך ההגדרות (Config.rules().questionnaires) */
+  function getQuestionnaireName(code, rulesOpt) {
+    const raw = String(code ?? '').trim();
+    if (!raw) return '';
+    const norm = normQCode(raw);
+    const cat = (rulesOpt && rulesOpt.questionnaires && typeof rulesOpt.questionnaires === 'object')
+      ? rulesOpt.questionnaires
+      : (typeof Config !== 'undefined' && typeof Config.rules === 'function' ? (Config.rules()?.questionnaires || null) : null);
+    if (!cat || typeof cat !== 'object') return '';
+    const entry = cat[norm] || cat[raw] || null;
+    return entry && entry.name ? String(entry.name).trim() : '';
+  }
+
+  /** קיצור שם שאלון לכותרת עמודה צרה: מסיר קידומת שם מקצוע חוזרת וסוגרי משקל בסוף */
+  function shortQuestionnaireLabel(fullName, subjectName) {
+    let text = String(fullName || '').trim();
+    if (!text) return '';
+    const sepMatch = text.match(/^(.+?)\s+[–—-]\s+(.+)$/);
+    if (sepMatch) {
+      const prefix = sepMatch[1].trim();
+      const rest = sepMatch[2].trim();
+      const subjParts = String(subjectName || '').split('/').map(p => normText(p)).filter(Boolean);
+      const normPrefix = normText(prefix);
+      if (rest && subjParts.some(sp => normPrefix.startsWith(sp))) {
+        text = rest;
+      }
+    }
+    text = text.replace(/\s*\(\s*\d{1,3}%\s*\)\s*$/, '').trim();
+    return text;
+  }
+
+  function nextManualLight(current) {
+    const idx = MANUAL_LIGHT_CYCLE.indexOf(String(current || ''));
+    return MANUAL_LIGHT_CYCLE[(idx + 1) % MANUAL_LIGHT_CYCLE.length];
+  }
+
+  function setManualLight(lightsMap, tz, subjectKey, nextColor) {
+    const out = {};
+    if (lightsMap && typeof lightsMap === 'object' && !Array.isArray(lightsMap)) {
+      Object.entries(lightsMap).forEach(([k, m]) => {
+        if (m && typeof m === 'object' && !Array.isArray(m)) out[k] = { ...m };
+      });
+    }
+    const cleanTz = String(tz || '').trim();
+    const cleanSubj = String(subjectKey || '').trim();
+    if (!cleanTz || !cleanSubj) return out;
+    const valid = nextColor === 'green' || nextColor === 'orange' || nextColor === 'red' ? nextColor : '';
+    if (valid) {
+      if (!out[cleanTz]) out[cleanTz] = {};
+      out[cleanTz][cleanSubj] = valid;
+    } else if (out[cleanTz]) {
+      delete out[cleanTz][cleanSubj];
+      if (!Object.keys(out[cleanTz]).length) delete out[cleanTz];
+    }
+    return out;
+  }
+
+  function cycleManualLight(lightsMap, tz, subjectKey) {
+    const cur = (lightsMap && lightsMap[tz] && lightsMap[tz][subjectKey]) || '';
+    const color = nextManualLight(cur);
+    return { color, lights: setManualLight(lightsMap, tz, subjectKey, color) };
+  }
+
+  function manualLightFor(model, tz, subjectKey) {
+    const c = model && model.manualLights && model.manualLights[tz] && model.manualLights[tz][subjectKey];
+    return c === 'green' || c === 'orange' || c === 'red' ? c : '';
+  }
 
   function trackValueOfCell(cell, focusMeta) {
     if (!cell || !focusMeta) return '';
@@ -48,7 +127,7 @@
     return null;
   }
 
-  function buildFocusSubCols(focusMeta, bagCellsList) {
+  function buildFocusSubCols(focusMeta, bagCellsList, rules) {
     if (focusMeta.kind === 'core' && !focusMeta.variableUnits) {
       return [
         { subKey: 'int30', label: '30%', width: 58 },
@@ -66,18 +145,27 @@
     } else {
       cols.push({ subKey: 'track', label: 'יח"ל', width: 58, sortKey: 'focusTrack' });
     }
+    let subjForShort = focusMeta.label || '';
+    if (focusMeta.kind === 'major') {
+      const majorNames = [...new Set(bagCellsList.map(c => String(c && (c.majorFullName || c.subLabel) || '').trim()).filter(Boolean))];
+      if (majorNames.length === 1) subjForShort = majorNames[0];
+    }
     for (let i = 0; i < maxCols; i++) {
       const slotItems = perRow.map(arr => arr[i]?.cd).filter(Boolean);
       const first = slotItems[0] || null;
       const unified = !!(first && slotItems.every(cd => cd.code === first.code && Number(cd.weight || 0) === Number(first.weight || 0)));
+      const fullName = unified ? getQuestionnaireName(first.code, rules) : '';
+      const sharedName = unified && fullName ? shortQuestionnaireLabel(fullName, subjForShort) : '';
       cols.push({
         subKey: `q${i}`,
         qIndex: i,
         unified,
         sharedCode: unified ? first.code : '',
         sharedWeight: unified ? (Number(first.weight) || 0) : 0,
-        label: unified ? first.code : (HEB_LETTERS[i] || String(i + 1)),
-        width: unified ? 78 : 88,
+        sharedName,
+        sharedFullName: fullName,
+        label: unified ? (sharedName || first.code) : (HEB_LETTERS[i] || String(i + 1)),
+        width: unified ? (sharedName ? 96 : 78) : 88,
         sortKey: `focusQ:${i}`
       });
     }
@@ -573,22 +661,24 @@
     return `<span class="cs-tip-val cs-tip-num">${E(cd.valStr)}</span>`;
   }
 
-  function renderBagCompRowHtml(cd) {
+  function renderBagCompRowHtml(cd, rulesOpt) {
     const codeSpan = `<span class="cs-tip-code" dir="ltr">${E(cd.code || 'שאלון')}</span>`;
     const wtSpan = cd.weight ? `<span class="cs-tip-wt">${E(cd.weight)}%</span>` : '';
     const badges = [];
     if (cd.fromVault30) badges.push('<span class="cs-tip-tag">כספת 30%</span>');
     else if (cd.simulated) badges.push('<span class="cs-tip-tag">100 סימולציה</span>');
     else if (cd.internal) badges.push('<span class="cs-tip-tag">רכיב פנימי</span>');
+    const qName = getQuestionnaireName(cd.code, rulesOpt) || cd.name || '';
+    const qNameLine = qName ? `<div class="cs-tip-qname">${E(qName)}</div>` : '';
     const subParts = [];
     if (cd.submission && cd.submission !== '—') subParts.push(`הגשה ${cd.submission}`);
     if (cd.exam && cd.exam !== '—') subParts.push(`בחינה ${cd.exam}`);
     const subLine = subParts.length ? `<div class="cs-tip-sub">${E(subParts.join(' · '))}</div>` : '';
-    return `<li class="cs-tip-row cs-tip-row-bag"><div class="cs-tip-ev-wrap"><div class="cs-tip-ev">${codeSpan}${wtSpan}${badges.join('')}</div>${subLine}</div>${renderBagCompValSpan(cd)}</li>`;
+    return `<li class="cs-tip-row cs-tip-row-bag"><div class="cs-tip-ev-wrap"><div class="cs-tip-ev">${codeSpan}${wtSpan}${badges.join('')}</div>${qNameLine}${subLine}</div>${renderBagCompValSpan(cd)}</li>`;
   }
 
   /** טולטיפ כהה ומעוצב לעמודת בגרות (עובדות ישירות מהמנוע בלבד) */
-  function renderBagrutTooltipHtml(cell, subjectLabel) {
+  function renderBagrutTooltipHtml(cell, subjectLabel, rulesOpt, manualLight) {
     if (!cell) return '';
     const headParts = [];
     if (subjectLabel) headParts.push(subjectLabel);
@@ -598,17 +688,21 @@
       headParts.push(`${cell.unitsLabel} יח"ל`);
     }
     const header = headParts.join(' · ') || cell.subLabel || 'בגרות';
+    const defaultTag = cell.unitsIsDefault ? ' <span class="cs-tip-tag">ברירת מחדל</span>' : '';
     const comps = (cell.breakdown && Array.isArray(cell.breakdown.compDetails)) ? cell.breakdown.compDetails : [];
     const rowsHtml = comps.length
-      ? `<ul class="cs-tip-list">${comps.map(renderBagCompRowHtml).join('')}</ul>`
+      ? `<ul class="cs-tip-list">${comps.map(cd => renderBagCompRowHtml(cd, rulesOpt)).join('')}</ul>`
       : '<div class="cs-tip-empty">טרם דווחו ציוני בגרות</div>';
-    return `<div class="cs-tip-head">${E(header)}</div>${rowsHtml}`;
+    const manualHtml = cell.tier === 'empty' && manualLight && MANUAL_LIGHT_LABEL[manualLight]
+      ? `<div class="cs-tip-dup">סימון ידני: ${E(MANUAL_LIGHT_LABEL[manualLight])} · לחיצה להחלפה</div>`
+      : '';
+    return `<div class="cs-tip-head">${E(header)}${defaultTag}</div>${rowsHtml}${manualHtml}`;
   }
 
-  function renderSingleCompTooltipHtml(cd, subjectLabel) {
+  function renderSingleCompTooltipHtml(cd, subjectLabel, rulesOpt) {
     if (!cd) return '';
     const head = [subjectLabel || '', cd.code ? `שאלון ${cd.code}` : ''].filter(Boolean).join(' · ') || 'שאלון';
-    return `<div class="cs-tip-head">${E(head)}</div><ul class="cs-tip-list">${renderBagCompRowHtml(cd)}</ul>`;
+    return `<div class="cs-tip-head">${E(head)}</div><ul class="cs-tip-list">${renderBagCompRowHtml(cd, rulesOpt)}</ul>`;
   }
 
   function renderInternalsTooltipHtml(it) {
@@ -644,12 +738,12 @@
     }
     if (kind === 'bagrut') {
       const col = model.columns.find(c => c.subjectKey === key) || model.bagColumns?.find(c => c.subjectKey === key) || null;
-      return renderBagrutTooltipHtml(r.bagCells.get(key), col ? col.label : (model.focusMeta?.label || ''));
+      return renderBagrutTooltipHtml(r.bagCells.get(key), col ? col.label : (model.focusMeta?.label || ''), model.rules, manualLightFor(model, tz, key));
     }
     if (kind === 'comp') {
       const cell = r.bagCells.get(key);
       const cd = cell && cell.breakdown && cell.breakdown.compDetails && cell.breakdown.compDetails[Number(subKey)];
-      return renderSingleCompTooltipHtml(cd, model.focusMeta?.label || '');
+      return renderSingleCompTooltipHtml(cd, model.focusMeta?.label || '', model.rules);
     }
     if (kind === 'internals') return renderInternalsTooltipHtml(r.internals);
     if (kind === 'foreign') return renderForeignTooltipHtml(r.foreign);
@@ -658,7 +752,7 @@
       if (!cell) return '';
       const bd = cell.breakdown || {};
       const subjectLabel = model.focusMeta?.label || '';
-      if (subKey === 'final') return renderBagrutTooltipHtml(cell, subjectLabel);
+      if (subKey === 'final') return renderBagrutTooltipHtml(cell, subjectLabel, model.rules, manualLightFor(model, tz, key));
       if (subKey === 'majorName') {
         const name = cell.majorFullName || cell.subLabel || '';
         return name ? `<div class="cs-tip-head">${E(subjectLabel || 'מגמה')}</div><div class="cs-tip-empty">${E(name)}</div>` : '';
@@ -678,7 +772,7 @@
       }
       if (subKey === 'extFinal') {
         const cd = (bd.compDetails || []).find(c => !c.internal) || null;
-        return cd ? renderSingleCompTooltipHtml(cd, subjectLabel) : '';
+        return cd ? renderSingleCompTooltipHtml(cd, subjectLabel, model.rules) : '';
       }
     }
     return '';
@@ -697,6 +791,8 @@
     const attempts = Array.isArray(opts.attempts) ? opts.attempts : [];
     const ev = subjectEv || null;
     const unitsLabel = (!isMajor && ev && ev.variableUnits && ev.units) ? String(ev.units) : '';
+    const levelSource = opts.levelSource || (ev && (ev.levelSource || ev.unitsSource)) || '';
+    const unitsIsDefault = !!(unitsLabel && levelSource === 'default');
     const subLabel = isMajor && ev && ev.name ? shortMajorName(ev.name) : '';
     const majorFullName = isMajor && ev && ev.name ? String(ev.name).trim() : '';
 
@@ -746,7 +842,9 @@
       else if (c.failed && !c.incompleteAttempt) valStr = 'נכשל';
       const code = codeOfComp(c);
       const weight = Number(c.weight) || 0;
+      const qName = getQuestionnaireName(code, opts.rules);
       const tipParts = [`שאלון ${code}`];
+      if (qName) tipParts.push(qName);
       if (weight) tipParts.push(`משקל ${weight}%`);
       if (c.internal) tipParts.push(c.fromVault30 ? 'כספת 30%' : (c.simulated ? 'הדמיית 100' : 'רכיב פנימי'));
       if (subStr) tipParts.push(`הגשה: ${subStr}`);
@@ -754,6 +852,7 @@
       tipParts.push(`סופי: ${valStr}`);
       return {
         code,
+        name: qName,
         internal: !!c.internal,
         weight,
         valStr,
@@ -832,6 +931,7 @@
       fail,
       fromVault30,
       unitsLabel,
+      unitsIsDefault,
       subLabel,
       majorFullName,
       breakdown: {
@@ -925,6 +1025,7 @@
   /** בניית מודל מלא לטבלת הסדין המשולב עבור השכבה המסוננת */
   function buildModel(students, gradeKey, st = {}, deps = {}) {
     const engine = deps.BagrutEngine || (typeof BagrutEngine !== 'undefined' ? BagrutEngine : null);
+    const factsObj = deps.BagrutFacts || (typeof BagrutFacts !== 'undefined' ? BagrutFacts : null);
     const bagrutView = deps.BagrutView || (typeof BagrutView !== 'undefined' ? BagrutView : null);
     const storeObj = deps.Store || (typeof Store !== 'undefined' ? Store : null);
     const configObj = deps.Config || (typeof Config !== 'undefined' ? Config : null);
@@ -995,7 +1096,11 @@
       const bagCells = new Map();
       for (const def of coreCols) {
         const sEv = subjEvById.get(def.id) || { id: def.id, name: def.name, variableUnits: !!def.variableUnits, comps: [] };
-        bagCells.set(`core:${def.id}`, resolveBagrutCell(sEv, { passGrade, isMajor: false, attempts }));
+        let levelSource = (sEv && (sEv.levelSource || sEv.unitsSource)) || '';
+        if (!levelSource && def.variableUnits && def.levels && factsObj && typeof factsObj.levelChoice === 'function') {
+          try { levelSource = factsObj.levelChoice(t.tz, def)?.source || ''; } catch (_) { levelSource = ''; }
+        }
+        bagCells.set(`core:${def.id}`, resolveBagrutCell(sEv, { passGrade, isMajor: false, attempts, rules, levelSource }));
       }
 
       const rawMajors = ((ev && ev.major && Array.isArray(ev.major.cands)) ? ev.major.cands : []).filter(c => c && !c.coreId);
@@ -1009,7 +1114,7 @@
           ? bagrutView.majorExamsFor(t.tz, cand, rules)
           : [];
         const comps = (Array.isArray(cand.comps) && cand.comps.length) ? cand.comps : sharedExams;
-        return resolveBagrutCell({ ...cand, comps }, { passGrade, isMajor: true, attempts });
+        return resolveBagrutCell({ ...cand, comps }, { passGrade, isMajor: true, attempts, rules });
       };
       bagCells.set('major1', buildMajorCell(rawMajors[0] || null, 0));
       bagCells.set('major2', buildMajorCell(rawMajors[1] || null, 1));
@@ -1140,7 +1245,7 @@
         }
       }
       const cellsList = displayList.map(t => rowsByTz.get(t.tz).bagCells.get(focusKey)).filter(Boolean);
-      focusSubCols = buildFocusSubCols(focusMeta, cellsList).map(sc => {
+      focusSubCols = buildFocusSubCols(focusMeta, cellsList, rules).map(sc => {
         const wKey = `focus:${focusKey}:${sc.subKey}`;
         return { ...sc, widthKey: wKey, defaultWidth: sc.width, width: widthFor(wKey, sc.width, colWidths) };
       });
@@ -1214,6 +1319,9 @@
       });
     }
 
+    const manualLights = (st && st.combinedSubjectLights && typeof st.combinedSubjectLights === 'object' && !Array.isArray(st.combinedSubjectLights))
+      ? st.combinedSubjectLights : {};
+
     return {
       columns, curColumns, bagColumns, runs, focusKey, focusMeta, focusOptions, focusSubCols, focusCurCol, focusBagCol,
       hasFocus: !!focusMeta, isMultiTrackFocus, focusTrackOptions, focusTrack,
@@ -1226,7 +1334,8 @@
       demotedOpen: st.combinedDemotedOpen !== false,
       curCollapsed: !!(st && st.combinedCurCollapsed),
       visibleStudents: [...mainStudents, ...demotedStudents],
-      hasMajor2, hasInternals, hasForeign, passGrade, useVault30, sim100, totalWidth
+      hasMajor2, hasInternals, hasForeign, passGrade, useVault30, sim100, totalWidth,
+      rules, manualLights
     };
   }
 
@@ -1264,17 +1373,21 @@
     return `<td class="tracking-grade cs-cell cs-g-cur cs-src-current${tl}${edge}" data-cs-col="${E(col.key)}"${tipAttrs}><div class="cs-cell-inner">${inner}</div></td>`;
   }
 
-  function renderBagrutCell(cell, col, tz) {
+  function renderBagrutCell(cell, col, tz, manualLight) {
     const edge = col.runEnd ? ' cs-run-end' : '';
     const subLineText = cell.subLabel || (cell.unitsLabel ? `${cell.unitsLabel} יח"ל` : '');
     const subLine = subLineText ? `<span class="cs-sub-name">${E(subLineText)}</span>` : '';
     const tl = cell.tier === 'bagrut' && cell.trafficTier ? ` cs-src-bagrut cs-tl-${cell.trafficTier}` : '';
+    const eligible = cell.tier === 'empty' && !!col.subjectKey;
+    const ml = eligible && manualLight ? manualLight : '';
+    const mlCls = eligible ? ` cs-manual-eligible${ml ? ` cs-manual-light cs-ml-${ml}` : ''}` : '';
+    const mlAttrs = eligible ? ` data-cs-manual-light="${E(col.subjectKey)}" data-cs-manual-tz="${E(tz)}"${ml ? ` data-cs-light-val="${E(ml)}"` : ''}` : '';
     const vault = cell.fromVault30 ? ' <span class="vault30-mark"></span>' : '';
     const val = cell.tier === 'empty'
       ? '<span class="cs-empty">—</span>'
       : `<span class="cs-score cs-score-bagrut${cell.blocked ? ' cs-blocked' : ''}">${E(cell.displayText)}</span>${vault}`;
     const tipAttrs = ` data-cs-tip-kind="bagrut" data-cs-tip-tz="${E(tz)}" data-cs-tip-key="${E(col.subjectKey)}"`;
-    return `<td class="tracking-grade cs-cell cs-g-bag cs-tier-${E(cell.tier)}${tl}${edge}" data-cs-col="${E(col.key)}"${tipAttrs}><div class="cs-cell-inner"><span class="cs-val-box">${val}</span>${subLine}</div></td>`;
+    return `<td class="tracking-grade cs-cell cs-g-bag cs-tier-${E(cell.tier)}${tl}${mlCls}${edge}" data-cs-col="${E(col.key)}"${tipAttrs}${mlAttrs}><div class="cs-cell-inner"><span class="cs-val-box">${val}</span>${subLine}</div></td>`;
   }
 
   /** תגית שאלון מבודדת כיווניות RTL: סמל (משקל%) ← ציון */
@@ -1290,7 +1403,7 @@
       `</span>`;
   }
 
-  function renderFocusBagCells(cell, col, subCols, tz, focusMeta) {
+  function renderFocusBagCells(cell, col, subCols, tz, focusMeta, manualLight) {
     const bd = cell.breakdown;
     const sKey = col.subjectKey || '';
     const ordered = orderedCompEntries(cell);
@@ -1334,8 +1447,12 @@
       }
       if (sc.subKey === 'final') {
         const tl = cell.tier === 'bagrut' && cell.trafficTier ? ` cs-src-bagrut cs-tl-${cell.trafficTier}` : '';
+        const eligible = cell.tier === 'empty' && !!sKey;
+        const ml = eligible && manualLight ? manualLight : '';
+        const mlCls = eligible ? ` cs-manual-eligible${ml ? ` cs-manual-light cs-ml-${ml}` : ''}` : '';
+        const mlAttrs = eligible ? ` data-cs-manual-light="${E(sKey)}" data-cs-manual-tz="${E(tz)}"${ml ? ` data-cs-light-val="${E(ml)}"` : ''}` : '';
         const val = cell.tier === 'empty' ? '<span class="cs-empty">—</span>' : `<span class="cs-score cs-score-bagrut${cell.blocked ? ' cs-blocked' : ''}">${E(cell.displayText)}</span>`;
-        return `<td class="${base} cs-exp-final${tl}" ${attr}${tipAttrs}><span class="cs-val-box">${val}</span></td>`;
+        return `<td class="${base} cs-exp-final${tl}${mlCls}" ${attr}${tipAttrs}${mlAttrs}><div class="cs-cell-inner"><span class="cs-val-box">${val}</span></div></td>`;
       }
       return `<td class="${base}"></td>`;
     }).join('');
@@ -1381,17 +1498,20 @@
   function renderColumnTh(model, st, c, opts = {}) {
     const sortKey = opts.sortKey || c.key;
     const sk = `combined:${sortKey}`;
-    const tag = `<span class="cs-tag cs-tag-${E(c.group)}">${E(GROUP_LABEL[c.group])}</span>`;
     const drag = opts.noDrag ? '' : `<button type="button" draggable="true" class="tracking-column-drag cs-drag" data-tracking-drag="${E(c.key)}" data-cs-pane-group="${E(c.group)}" aria-label="${E(`סידור עמודת ${c.label}`)}" title="גרור לסידור עמודות · Alt + חץ ימינה/שמאלה">⠿</button>`;
     const arrow = sortArrowHtml(st, sk);
     const label = `<span class="cs-label-text">${E(c.label)}${arrow}</span>`;
+    const canZoom = !model.hasFocus && c.group === 'bag' && !!c.focusKey;
+    const zoomBtn = canZoom
+      ? `<button type="button" class="cs-zoom-btn" data-combined-act="focus" data-combined-val="${E(c.focusKey)}" aria-label="${E(`מיקוד מקצוע: ${c.label}`)}" title="${E(`מיקוד מקצוע: ${c.label}`)}">${ZOOM_ICON_SVG}</button>`
+      : '';
     const span = opts.colspan ? ` colspan="${opts.colspan}"` : '';
     const rowspan = opts.rowspan ? ` rowspan="${opts.rowspan}"` : '';
     const edge = c.runEnd ? ' cs-run-end' : '';
     const colKey = opts.noDrag ? '' : ` data-tracking-column="${E(c.key)}" data-cs-pane-group="${E(c.group)}"`;
     const resizer = opts.noResize ? '' : renderColResizer(c.key, c.defaultWidth || c.width);
-    return `<th class="cs-th cs-th-col cs-th-sortable cs-g-${E(c.group)}${edge}"${colKey}${span}${rowspan} data-cs-col-th="${E(c.key)}" data-tracking-sort="${E(sk)}" aria-sort="${ariaSortOf(st, sk)}">` +
-      `<div class="cs-th-head">${drag}<span class="cs-th-stack">${tag}${label}</span></div>${resizer}</th>`;
+    return `<th class="cs-th cs-th-col cs-th-sortable cs-g-${E(c.group)}${canZoom ? ' cs-th-focusable' : ''}${edge}"${colKey}${span}${rowspan} data-cs-col-th="${E(c.key)}" data-tracking-sort="${E(sk)}" aria-sort="${ariaSortOf(st, sk)}">` +
+      `<div class="cs-th-head">${drag}<span class="cs-th-stack">${label}</span></div>${zoomBtn}${resizer}</th>`;
   }
 
   function renderHeaderRow2(model, st) {
@@ -1401,8 +1521,7 @@
       const bagSk = `combined:bag:${bagCol.subjectKey}`;
       const bag = `<th class="cs-th cs-th-col cs-th-sortable cs-g-bag cs-exp-start cs-exp-end" colspan="${model.focusSubCols.length}" data-tracking-sort="${E(bagSk)}" aria-sort="${ariaSortOf(st, bagSk)}">` +
         `<div class="cs-th-head cs-th-focus-head">` +
-          `<span class="cs-th-stack"><span class="cs-tag cs-tag-bag">בגרות</span>` +
-          `<span class="cs-label-text">${E(bagCol.label)}${sortArrowHtml(st, bagSk)}</span></span>` +
+          `<span class="cs-th-stack"><span class="cs-label-text">${E(bagCol.label)}${sortArrowHtml(st, bagSk)}</span></span>` +
         `</div></th>`;
       const sub = model.focusSubCols.map((sc, idx) => {
         const edge = `${idx === 0 ? ' cs-exp-start' : ''}${idx === model.focusSubCols.length - 1 ? ' cs-exp-end' : ''}`;
@@ -1411,7 +1530,12 @@
         const arrow = sc.sortKey ? sortArrowHtml(st, `combined:${sc.sortKey}`) : '';
         let inner;
         if (sc.unified && sc.sharedCode) {
-          inner = `<div class="cs-subth-stack"><span class="cs-subth-code" dir="ltr">${E(sc.sharedCode)}${arrow}</span>${sc.sharedWeight ? `<span class="cs-subth-wt" dir="ltr">${E(sc.sharedWeight)}%</span>` : ''}</div>`;
+          if (sc.sharedName) {
+            const meta = `${sc.sharedCode}${sc.sharedWeight ? ` · ${sc.sharedWeight}%` : ''}`;
+            inner = `<div class="cs-subth-stack"><span class="cs-subth-name" title="${E(sc.sharedFullName || sc.sharedName)}">${E(sc.sharedName)}${arrow}</span><span class="cs-subth-meta" dir="ltr">${E(meta)}</span></div>`;
+          } else {
+            inner = `<div class="cs-subth-stack"><span class="cs-subth-code" dir="ltr">${E(sc.sharedCode)}${arrow}</span>${sc.sharedWeight ? `<span class="cs-subth-wt" dir="ltr">${E(sc.sharedWeight)}%</span>` : ''}</div>`;
+          }
         } else {
           inner = `<span class="cs-subth-label">${E(sc.label)}${arrow}</span>`;
         }
@@ -1426,7 +1550,7 @@
     const r = model.rowsByTz.get(t.tz);
     if (!r) return '<td class="tracking-grade cs-cell"><span class="cs-empty">—</span></td>';
     if (c.kind === 'current') return renderCurrentCell(r.curCells.get(c.name) || resolveCurrentCell(null, c.name), c, t.tz);
-    if (c.kind === 'core' || c.kind === 'major') return renderBagrutCell(r.bagCells.get(c.subjectKey), c, t.tz);
+    if (c.kind === 'core' || c.kind === 'major') return renderBagrutCell(r.bagCells.get(c.subjectKey), c, t.tz, manualLightFor(model, t.tz, c.subjectKey));
     if (c.kind === 'internals') {
       const it = r.internals;
       return `<td class="tracking-grade cs-cell cs-g-bag cs-int-cell${c.runEnd ? ' cs-run-end' : ''}" data-cs-col="internals" data-cs-tip-kind="internals" data-cs-tip-tz="${E(t.tz)}"><span class="cs-int cs-int-${E(it.state)}">${E(it.text)}</span></td>`;
@@ -1445,7 +1569,7 @@
     if (model.hasFocus) {
       const cur = renderCurrentCell(r.curFocus || resolveCurrentCell(null), model.focusCurCol, t.tz, { focus: true });
       const cell = r.bagCells.get(model.focusKey);
-      return cur + renderFocusBagCells(cell, model.focusBagCol, model.focusSubCols, t.tz, model.focusMeta);
+      return cur + renderFocusBagCells(cell, model.focusBagCol, model.focusSubCols, t.tz, model.focusMeta, manualLightFor(model, t.tz, model.focusKey));
     }
     return model.columns.map(c => renderSingleColCell(model, c, t)).join('');
   }
@@ -1555,8 +1679,8 @@
     const label = (model && model.focusMeta && model.focusMeta.label) ? String(model.focusMeta.label) : '';
     const arrowSvg = '<svg class="cs-focus-back-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>';
     const hint = label
-      ? `<div class="cs-focus-back-hint">מוצג כעת: <strong>${E(label)}</strong> · או לחצו <kbd>Esc</kbd></div>`
-      : `<div class="cs-focus-back-hint">או לחצו <kbd>Esc</kbd></div>`;
+      ? `<div class="cs-focus-back-hint">מוצג כעת: <strong>${E(label)}</strong></div>`
+      : '';
     return `<div class="cs-focus-aside"><div class="cs-focus-back-group">` +
       `<button type="button" class="cs-focus-back-float" data-combined-act="focusClear">${arrowSvg}<span class="cs-focus-back-text">חזרה לכל המקצועות</span></button>` +
       `${hint}</div></div>`;
@@ -1594,9 +1718,17 @@
   const CombinedSheet = {
     CORE_ORDER,
     CUR_FOCUS_KEY,
+    MANUAL_LIGHT_CYCLE,
+    MANUAL_LIGHT_LABEL,
     COL_WIDTH_BOUNDS,
     SPLIT_BOUNDS,
     CUR_SCALE_BOUNDS,
+    getQuestionnaireName,
+    shortQuestionnaireLabel,
+    nextManualLight,
+    setManualLight,
+    cycleManualLight,
+    manualLightFor,
     scaleCurrentWidths,
     normalizeColWidths,
     normalizeSplitPx,

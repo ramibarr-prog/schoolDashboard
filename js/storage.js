@@ -2216,6 +2216,31 @@ const CloudSync = {
         out.combinedSplitPx = Math.round(Math.min(1200, Math.max(140, sp)));
       }
     }
+    if (src.combinedSubjectLights && typeof src.combinedSubjectLights === 'object' && !Array.isArray(src.combinedSubjectLights)) {
+      const csl = {};
+      const VALID_LIGHTS = { green: true, orange: true, red: true };
+      let studentCount = 0;
+      for (const [rawTz, rawMap] of Object.entries(src.combinedSubjectLights)) {
+        if (studentCount >= 1500) break;
+        const tz = typeof rawTz === 'string' ? rawTz.trim() : '';
+        if (!tz || tz.length > 40 || !rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) continue;
+        const cleanMap = {};
+        let subjCount = 0;
+        for (const [rawSubj, rawColor] of Object.entries(rawMap)) {
+          if (subjCount >= 40) break;
+          const subjKey = typeof rawSubj === 'string' ? rawSubj.trim() : '';
+          const color = typeof rawColor === 'string' ? rawColor.trim() : '';
+          if (!subjKey || subjKey.length > 64 || !VALID_LIGHTS[color]) continue;
+          cleanMap[subjKey] = color;
+          subjCount++;
+        }
+        if (Object.keys(cleanMap).length) {
+          csl[tz] = cleanMap;
+          studentCount++;
+        }
+      }
+      out.combinedSubjectLights = csl;
+    }
     return out;
   },
   _normalizeTrackingPinnedWidth(raw) {
@@ -2302,6 +2327,33 @@ const CloudSync = {
     }
     if (!('combinedSplitPx' in normalizedGrade) && ('combinedSplitPx' in prevGrade)) {
       normalizedGrade.combinedSplitPx = prevGrade.combinedSplitPx;
+    }
+    if (!('combinedSubjectLights' in normalizedGrade) && prevGrade.combinedSubjectLights && typeof prevGrade.combinedSubjectLights === 'object') {
+      const keptLights = {};
+      Object.entries(prevGrade.combinedSubjectLights).forEach(([tz, m]) => {
+        if (m && typeof m === 'object') keptLights[tz] = { ...m };
+      });
+      normalizedGrade.combinedSubjectLights = keptLights;
+    } else if ('combinedSubjectLights' in normalizedGrade) {
+      const del = (typeof firebase !== 'undefined' && firebase && firebase.firestore && firebase.firestore.FieldValue && typeof firebase.firestore.FieldValue.delete === 'function')
+        ? () => firebase.firestore.FieldValue.delete() : null;
+      const cloudLights = {};
+      Object.entries(normalizedGrade.combinedSubjectLights).forEach(([tz, m]) => {
+        if (m && typeof m === 'object') cloudLights[tz] = { ...m };
+      });
+      if (del && prevGrade.combinedSubjectLights && typeof prevGrade.combinedSubjectLights === 'object') {
+        Object.entries(prevGrade.combinedSubjectLights).forEach(([tz, prevMap]) => {
+          if (!prevMap || typeof prevMap !== 'object') return;
+          if (!cloudLights[tz]) {
+            cloudLights[tz] = del();
+            return;
+          }
+          Object.keys(prevMap).forEach(subjKey => {
+            if (!(subjKey in cloudLights[tz])) cloudLights[tz][subjKey] = del();
+          });
+        });
+      }
+      cloudGrade.combinedSubjectLights = cloudLights;
     }
     current.grades[grade] = normalizedGrade;
     current.updatedAt = now;
