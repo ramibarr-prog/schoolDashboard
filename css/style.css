@@ -4067,11 +4067,16 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 
 
 /* =====================================================================
-   סדין ניסוי משולב (משולב · ניסוי) — Borderless Soft UI נקי ומיושר
+   סדין ניסוי משולב (משולב · ניסוי) — מילוי תא רמזור מלא + סריקת שורה
    ===================================================================== */
 .tracking-combined-open .tracking-table {
   width: max(100%, calc(var(--tracking-fixed-width) + var(--tracking-cols-width, 840px)));
 }
+/* סדר העמודות הנעוצות במצב משולב בלבד: רמזור | הערות | חניך ← עברית... */
+.tracking-combined-open .tracking-pin-light { right: 0; }
+.tracking-combined-open .tracking-pin-notes { right: var(--tracking-light-width); box-shadow: none; }
+.tracking-combined-open .tracking-pin-name { right: calc(var(--tracking-light-width) + var(--tracking-notes-width)); box-shadow: -1px 0 #94a3b8; }
+
 .cs-legend {
   display: inline-flex; align-items: center; gap: 6px;
   font-size: .72rem; color: #475569; white-space: nowrap;
@@ -4079,9 +4084,9 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 }
 .cs-legend-item { display: inline-flex; align-items: center; gap: 4px; }
 .cs-legend-sep { color: #cbd5e1; }
-.cs-legend-swatch { display: inline-block; flex: none; }
-.cs-legend-full { width: 14px; height: 10px; border-radius: 999px; background: #dcfce7; }
-.cs-legend-curr { width: 10px; height: 2px; border-radius: 2px; background: #334155; }
+.cs-legend-swatch { display: inline-block; flex: none; width: 14px; height: 11px; border-radius: 3px; }
+.cs-legend-bagrut { background: #6bd968; box-shadow: inset -3px 0 0 #14532d; }
+.cs-legend-curr { background: #bbf7d0; }
 
 /* מתג הדמיית 100 ל-30% */
 .cs-sim100-btn {
@@ -4133,15 +4138,15 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 }
 .tracking-table tbody td.cs-exp-cell { background: #f8fbf9; }
 .tracking-table tbody tr:nth-child(even) td.cs-exp-cell { background: #f2f7f4; }
-.tracking-table tbody td.cs-exp-final { background: #edf5f0; }
-.cs-exp-start { border-right: 2px solid #75977d !important; }
-.cs-exp-end { border-left: 2px solid #75977d !important; }
+.cs-exp-start { border-right: 2px solid #475569 !important; }
+.cs-exp-end { border-left: 2px solid #475569 !important; }
 .cs-sub-val {
   display: inline-flex; align-items: center; justify-content: center;
   min-width: 34px; font-size: .78rem; font-weight: 600; color: #334155;
   font-variant-numeric: tabular-nums;
 }
 .cs-sub-ext { font-weight: 700; color: #1e293b; }
+.cs-sub-fail { color: #b91c1c; font-weight: 700; }
 .cs-sim-val { color: #64748b; font-style: italic; }
 
 /* תאי ציונים ממורכזים על ציר אנכי אחד מדויק */
@@ -4161,40 +4166,89 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   min-width: 48px;
   font-variant-numeric: tabular-nums;
 }
+.cs-score { font-size: .82rem; line-height: 1.2; white-space: nowrap; }
+.cs-score-bagrut { font-weight: 800; }
+.cs-score-curr { font-weight: 600; }
+.cs-no-grade { font-size: .72rem; font-weight: 700; }
 
-/* גלולה מלאה אחידה — בגרות */
-.cs-pill {
-  display: inline-flex; align-items: center; justify-content: center;
-  min-width: 40px; padding: 2px 9px; border-radius: 999px;
-  font-size: .8rem; font-weight: 700; line-height: 1.25; white-space: nowrap;
+/* מילוי תא רמזור מלא — בגרות (עשיר + פס הדגשה ימני 3px) */
+.tracking-table tbody tr > td.cs-cell.cs-src-bagrut.cs-tl-high {
+  background: #6bd968; color: #052e16;
+  box-shadow: inset -3px 0 0 #14532d;
 }
-.cs-pill-pass { background: #dcfce7; color: #166534; }
-.cs-pill-fail { background: #fdecec; color: #9f2c2c; }
-.cs-pill-neutral { background: #f1f5f9; color: #334155; }
-.cs-pill-pass.vault30-mark { background: #dcfce7; color: #166534; padding: 2px 9px; border-radius: 999px; }
-.cs-pill-fail.vault30-mark { background: #fdecec; color: #9f2c2c; padding: 2px 9px; border-radius: 999px; }
+.tracking-table tbody tr > td.cs-cell.cs-src-bagrut.cs-tl-mid {
+  background: #fb923c; color: #431407;
+  box-shadow: inset -3px 0 0 #9a3412;
+}
+.tracking-table tbody tr > td.cs-cell.cs-src-bagrut.cs-tl-low {
+  background: #f87171; color: #450a0a;
+  box-shadow: inset -3px 0 0 #7f1d1d;
+}
 
-/* ציון שוטף — טקסט נקי בלבד (ללא גלולה וללא נקודת 30%) */
-.cs-curr {
-  display: inline-flex; align-items: center; justify-content: center;
-  font-size: .82rem; font-weight: 600; line-height: 1.25; white-space: nowrap;
+/* מילוי תא רמזור מלא — שוטף (רך ובהיר יותר, ללא פס הדגשה) */
+.tracking-table tbody tr > td.cs-cell.cs-src-current.cs-tl-high {
+  background: #bbf7d0; color: #052e16;
 }
-.cs-curr-ok { color: #1e293b; }
-.cs-curr-fail { color: #b9382c; font-weight: 700; }
+.tracking-table tbody tr > td.cs-cell.cs-src-current.cs-tl-mid {
+  background: #fed7aa; color: #431407;
+}
+.tracking-table tbody tr > td.cs-cell.cs-src-current.cs-tl-low {
+  background: #fecaca; color: #450a0a;
+}
+.tracking-table tbody td.cs-cell .cs-miss-badge {
+  margin: 1px 0 0 !important;
+  font-size: 10px;
+  padding: 0 5px;
+}
 
 /* נקודת אזהרת כפילות קבוצות בפינה (אפס דחיפה אופקית) */
 .cs-dup-dot {
-  position: absolute; top: 1px; inset-inline-end: 0;
+  position: absolute; top: 0; inset-inline-end: 0;
   width: 6px; height: 6px; border-radius: 50%;
-  background: #d97706; pointer-events: none;
+  background: #d97706; box-shadow: 0 0 0 1px rgba(255, 255, 255, .85);
+  pointer-events: none;
 }
 
 /* שורת משנה זעירה ואחידה מתחת לציון (יח"ל באנגלית/מתמטיקה ושם מגמה) */
 .cs-sub-name {
   display: block; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: .65rem; font-weight: 500; color: #64748b; line-height: 1.15; text-align: center;
+  font-size: .64rem; font-weight: 600; color: inherit; opacity: .72; line-height: 1.1; text-align: center;
 }
 .cs-empty { color: #cbd5e1; font-size: .8rem; }
+
+/* ארגונומיית סריקת שורה: Hover + שורה פעילה (ArrowUp/ArrowDown) */
+.tracking-combined-open .tracking-table tbody tr[data-cs-row]:hover > td {
+  box-shadow: inset 0 1.5px 0 rgba(15, 23, 42, .35), inset 0 -1.5px 0 rgba(15, 23, 42, .35);
+}
+.tracking-combined-open .tracking-table tbody tr[data-cs-row]:hover > td.cs-src-bagrut.cs-tl-high {
+  box-shadow: inset -3px 0 0 #14532d, inset 0 1.5px 0 rgba(15, 23, 42, .35), inset 0 -1.5px 0 rgba(15, 23, 42, .35);
+}
+.tracking-combined-open .tracking-table tbody tr[data-cs-row]:hover > td.cs-src-bagrut.cs-tl-mid {
+  box-shadow: inset -3px 0 0 #9a3412, inset 0 1.5px 0 rgba(15, 23, 42, .35), inset 0 -1.5px 0 rgba(15, 23, 42, .35);
+}
+.tracking-combined-open .tracking-table tbody tr[data-cs-row]:hover > td.cs-src-bagrut.cs-tl-low {
+  box-shadow: inset -3px 0 0 #7f1d1d, inset 0 1.5px 0 rgba(15, 23, 42, .35), inset 0 -1.5px 0 rgba(15, 23, 42, .35);
+}
+.tracking-combined-open .tracking-table tbody tr[data-cs-row]:hover > td.tracking-pin-name {
+  background: #e2ede6 !important;
+  font-weight: 700;
+}
+.tracking-combined-open .tracking-table tbody tr.cs-row-active > td {
+  box-shadow: inset 0 2px 0 #1e293b, inset 0 -2px 0 #1e293b;
+}
+.tracking-combined-open .tracking-table tbody tr.cs-row-active > td.cs-src-bagrut.cs-tl-high {
+  box-shadow: inset -3px 0 0 #14532d, inset 0 2px 0 #1e293b, inset 0 -2px 0 #1e293b;
+}
+.tracking-combined-open .tracking-table tbody tr.cs-row-active > td.cs-src-bagrut.cs-tl-mid {
+  box-shadow: inset -3px 0 0 #9a3412, inset 0 2px 0 #1e293b, inset 0 -2px 0 #1e293b;
+}
+.tracking-combined-open .tracking-table tbody tr.cs-row-active > td.cs-src-bagrut.cs-tl-low {
+  box-shadow: inset -3px 0 0 #7f1d1d, inset 0 2px 0 #1e293b, inset 0 -2px 0 #1e293b;
+}
+.tracking-combined-open .tracking-table tbody tr.cs-row-active > td.tracking-pin-name {
+  background: #d5e7dc !important;
+  font-weight: 800;
+}
 
 /* עמודות פנימיים וחריגים */
 .cs-int { display: inline-block; font-size: .74rem; font-weight: 600; white-space: nowrap; }

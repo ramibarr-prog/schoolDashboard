@@ -2248,9 +2248,13 @@
         const emptyCell = bagrutEmpty && rowIdx === 0
           ? `<td class="tracking-bagrut-empty-td" rowspan="${m.students.length}" role="status"><div class="tracking-bagrut-empty-box">${E(bagrut.emptyMessage)}</div></td>`
           : '';
-        return `<tr><td class="tracking-pin tracking-pin-light${tint}">${traffic(t.tz)}</td>
-          <td class="tracking-pin tracking-pin-name${tint}"><div class="tracking-person"><button type="button" class="tracking-name" data-act="openProfile" data-tz="${E(t.tz)}" title="${E(nameTip)}">${E(t.name)}</button></div></td>
-          <td class="${sheet ? 'tracking-pin tracking-pin-notes' : 'tracking-notes-wide'}">${sheet ? notesCell(t.tz, true, t, m.gradeFreeTags) : rowNotes(t.tz, t, m.gradeFreeTags)}</td>
+        const activeRowCls = combinedOpen && st.combinedActiveTz === t.tz ? ' class="cs-row-active"' : '';
+        const rowAttr = combinedOpen ? ` data-cs-row="${E(t.tz)}"${activeRowCls}` : '';
+        const pinLightTd = `<td class="tracking-pin tracking-pin-light${tint}">${traffic(t.tz)}</td>`;
+        const pinNameTd = `<td class="tracking-pin tracking-pin-name${tint}"><div class="tracking-person"><button type="button" class="tracking-name" data-act="openProfile" data-tz="${E(t.tz)}" title="${E(nameTip)}">${E(t.name)}</button></div></td>`;
+        const pinNotesTd = `<td class="${sheet ? 'tracking-pin tracking-pin-notes' : 'tracking-notes-wide'}">${sheet ? notesCell(t.tz, true, t, m.gradeFreeTags) : rowNotes(t.tz, t, m.gradeFreeTags)}</td>`;
+        const pinnedTds = combinedOpen ? `${pinLightTd}${pinNotesTd}${pinNameTd}` : `${pinLightTd}${pinNameTd}${pinNotesTd}`;
+        return `<tr${rowAttr}>${pinnedTds}
           ${currentOpen ? m.columns.map(col => {
             const overall = col.key === 'avg' ? SadinView.overallCell(row) : null;
             const subj = col.key === 'avg' ? null : row?.subjects?.get(col.subject);
@@ -2414,10 +2418,14 @@
             : ''}${hiddenControls}${sparseControls}${resetControls}</div>
         </div>
         <div class="tracking-scroll tracking-scroll-grade${sheet ? ' tracking-sheet-open' : ''}${bagrutOpen ? ' tracking-bagrut-open' : ''}${bagrutEmpty ? ' tracking-bagrut-empty-mode' : ''}${combinedOpen ? ' tracking-combined-open' : ''}${app._trackingClosing ? ' tracking-sheet-closing' : opening ? ' tracking-sheet-opening' : ''}" data-tracking-surface="grade" tabindex="0" role="region" aria-label="טבלת סדין שכבתי"><table id="trackingSheetTable" class="tracking-table${hasCustomColWidths ? ' tracking-has-col-widths' : ''}" style="--tracking-grade-count:${gradeColCount};--tracking-cols-width:${colsTotalPx}px">
-          <colgroup><col class="tracking-col-light"><col class="tracking-col-name"><col class="tracking-col-notes">${currentOpen ? currentColsHtml : bagrutOpen || bagrutEmpty ? bagrutColsHtml : combinedOpen ? CombinedSheet.renderColGroup(combined) : ''}</colgroup><thead><tr>
-          <th class="tracking-pin tracking-pin-light"${pinRowSpan} ${sortState('status')}>${lightSortButton()}</th>
-          <th class="tracking-pin tracking-pin-name"${pinRowSpan} ${sortState('class')}>${sortButton('class', 'חניך')}${pinNameResizerHtml}</th>
-          <th class="${sheet ? 'tracking-pin tracking-pin-notes' : ''}"${pinRowSpan} ${sortState('notes')}><div class="tracking-notes-head">${sortButton('notes', 'הערות')}</div>${sheet ? pinResizerHtml : ''}</th>${currentOpen ? currentHeadRow1 : bagrutOpen || bagrutEmpty ? bagrutHeadRow1 : combinedOpen ? CombinedSheet.renderHeaderRow1(combined, st, sortState, sortButton) : ''}
+          <colgroup>${combinedOpen ? '<col class="tracking-col-light"><col class="tracking-col-notes"><col class="tracking-col-name">' : '<col class="tracking-col-light"><col class="tracking-col-name"><col class="tracking-col-notes">'}${currentOpen ? currentColsHtml : bagrutOpen || bagrutEmpty ? bagrutColsHtml : combinedOpen ? CombinedSheet.renderColGroup(combined) : ''}</colgroup><thead><tr>
+          ${combinedOpen
+            ? `<th class="tracking-pin tracking-pin-light"${pinRowSpan} ${sortState('status')}>${lightSortButton()}</th>` +
+              `<th class="tracking-pin tracking-pin-notes"${pinRowSpan} ${sortState('notes')}><div class="tracking-notes-head">${sortButton('notes', 'הערות')}</div></th>` +
+              `<th class="tracking-pin tracking-pin-name"${pinRowSpan} ${sortState('class')}>${sortButton('class', 'חניך')}${pinNameResizerHtml}</th>`
+            : `<th class="tracking-pin tracking-pin-light"${pinRowSpan} ${sortState('status')}>${lightSortButton()}</th>` +
+              `<th class="tracking-pin tracking-pin-name"${pinRowSpan} ${sortState('class')}>${sortButton('class', 'חניך')}${pinNameResizerHtml}</th>` +
+              `<th class="${sheet ? 'tracking-pin tracking-pin-notes' : ''}"${pinRowSpan} ${sortState('notes')}><div class="tracking-notes-head">${sortButton('notes', 'הערות')}</div>${sheet ? pinResizerHtml : ''}</th>`}${currentOpen ? currentHeadRow1 : bagrutOpen || bagrutEmpty ? bagrutHeadRow1 : combinedOpen ? CombinedSheet.renderHeaderRow1(combined, st, sortState, sortButton) : ''}
           </tr>${currentOpen ? currentHeadRow2 : combinedOpen ? CombinedSheet.renderHeaderRow2(combined) : `${bagrutHeadRow2}${bagrutHeadRow3}`}</thead><tbody>${body || `<tr class="tracking-empty-row"><td colspan="${3 + gradeColCount}" class="tracking-empty-cell"><span class="tracking-empty-msg">${E(bagrutEmpty ? bagrut.emptyMessage : 'אין חניכים בסינון הנוכחי.')}</span></td></tr>`}</tbody></table></div>
         ${mode === 'current' && !currentOpen ? '<p class="tracking-muted" role="status">אין עדיין נתוני ציונים שוטפים לשכבה/כיתה שנבחרו. המעקב זמין כרגיל.</p>' : ''}
         ${m.unmatched.length ? `<details class="tracking-unmatched"><summary>חניכים עם מעקב שאינם במצבת הנוכחית (${m.unmatched.length})</summary>
@@ -2908,6 +2916,23 @@
           if (next) this.reorderColumn(app, e.target.dataset.trackingDrag, next.key);
           return;
         }
+        if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.altKey && !e.ctrlKey && !e.metaKey &&
+          modeOf(app.state.tracking) === 'combined' && viewModeOf(app.state.tracking) !== 'subjectPrep' &&
+          !e.target.matches('input, textarea, select')) {
+          const rows = [...document.querySelectorAll('#trackingRoot .tracking-combined-open tbody tr[data-cs-row]')];
+          if (rows.length) {
+            e.preventDefault();
+            const curTz = app.state.tracking.combinedActiveTz || '';
+            let idx = rows.findIndex(r => r.dataset.csRow === curTz);
+            if (idx < 0) idx = e.key === 'ArrowDown' ? 0 : rows.length - 1;
+            else idx = Math.max(0, Math.min(rows.length - 1, idx + (e.key === 'ArrowDown' ? 1 : -1)));
+            rows.forEach((r, i) => r.classList.toggle('cs-row-active', i === idx));
+            const targetRow = rows[idx];
+            app.state.tracking.combinedActiveTz = targetRow.dataset.csRow;
+            if (typeof targetRow.scrollIntoView === 'function') targetRow.scrollIntoView({ block: 'nearest' });
+            return;
+          }
+        }
         if (e.key === 'Escape') document.querySelectorAll('.tracking-pop[open]').forEach(pop => { pop.open = false; pop.querySelector('summary').focus(); });
         if (e.key === 'Enter' && !e.isComposing && e.target.matches('[data-tracking-tag-input]')) {
           e.preventDefault();
@@ -2951,7 +2976,16 @@
         if (e.target.closest('.tracking-sheet-toggle')) { e.stopPropagation(); this.setSheet(app, !app.state.tracking.sheet); return; }
         if (e.target.closest('[data-tracking-drag], [data-tracking-pin-resize], [data-tracking-pin-name-resize], [data-tracking-col-resize]')) { e.stopPropagation(); return; }
         const el = e.target.closest('[data-tracking-back], [data-tracking-fullscreen], [data-tracking-view-mode], [data-tracking-prep-subject], [data-tracking-prep-level], [data-tracking-prep-group], [data-tracking-prep-group-step], [data-tracking-prep-filter], [data-tracking-prep-copy], [data-tracking-prep-current-expand], [data-tracking-current-expand], [data-tracking-toggle-sparse], [data-tracking-hide-col], [data-tracking-unhide-col], [data-tracking-unhide-all], [data-tracking-reset-widths], [data-tracking-status], [data-tracking-delete], [data-tracking-filter], [data-tracking-tag-filter], [data-tracking-tag-add], [data-tracking-tag-remove], [data-tracking-tag-submit], [data-tracking-ignore-code], [data-tracking-print], [data-tracking-sort], [data-tracking-reset], [data-tracking-mode], [data-tracking-bagrut-lens], [data-tracking-bagrut-level], [data-tracking-bagrut-expand], [data-combined-expand], [data-combined-sim100]');
-        if (!el) return;
+        if (!el) {
+          const csRow = e.target.closest && e.target.closest('#trackingRoot .tracking-combined-open tbody tr[data-cs-row]');
+          if (csRow && !e.target.closest('button, a, input, select, textarea, summary, details')) {
+            const nextTz = app.state.tracking.combinedActiveTz === csRow.dataset.csRow ? '' : csRow.dataset.csRow;
+            app.state.tracking.combinedActiveTz = nextTz;
+            document.querySelectorAll('#trackingRoot .tracking-combined-open tbody tr[data-cs-row]')
+              .forEach(r => r.classList.toggle('cs-row-active', r.dataset.csRow === nextTz));
+          }
+          return;
+        }
         try {
           if (el.hasAttribute('data-tracking-back')) {
             e.stopPropagation();
