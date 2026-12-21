@@ -21,6 +21,33 @@
   const GROUP_TITLE = { cur: 'ציונים שוטפים', bag: 'ציוני בגרות' };
   const AUTO_REASON = { nodata: 'אוטומטי · ללא נתונים', program: 'אוטומטי · תוכנית שונה' };
   const CUR_FOCUS_KEY = 'cur:__focus';
+  const COL_WIDTH_BOUNDS = { min: 52, max: 260, nameMin: 110, nameMax: 300, nameDefault: 176 };
+  const SPLIT_BOUNDS = { min: 140, max: 1200, minBag: 220 };
+
+  function normalizeColWidths(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    for (const [k, v] of Object.entries(raw)) {
+      const key = typeof k === 'string' ? k.trim() : '';
+      const num = Number(v);
+      if (!key || !Number.isFinite(num)) continue;
+      const minW = key === '__name' ? COL_WIDTH_BOUNDS.nameMin : COL_WIDTH_BOUNDS.min;
+      const maxW = key === '__name' ? COL_WIDTH_BOUNDS.nameMax : COL_WIDTH_BOUNDS.max;
+      out[key] = Math.round(Math.min(maxW, Math.max(minW, num)));
+    }
+    return out;
+  }
+
+  function normalizeSplitPx(raw) {
+    if (raw == null || raw === '') return null;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    return Math.round(Math.min(SPLIT_BOUNDS.max, Math.max(SPLIT_BOUNDS.min, n)));
+  }
+
+  function widthFor(colKey, defaultWidth, colWidths) {
+    return colWidths && colWidths[colKey] != null ? colWidths[colKey] : defaultWidth;
+  }
 
   const escHtml = s => {
     if (typeof Util !== 'undefined' && typeof Util.esc === 'function') return Util.esc(s);
@@ -824,22 +851,64 @@
     const focusMeta = focusOptions.find(o => o.key === requestedFocus) || null;
     const focusKey = focusMeta ? focusMeta.key : '';
 
-    const allCols = new Map();
-    curNames.forEach(name => allCols.set(`cur:${name}`, {
-      key: `cur:${name}`, group: 'cur', kind: 'current', name, label: name, focusKey: focusKeyForCurrent(name), width: 76
-    }));
-    coreCols.forEach(c => allCols.set(`bag:core:${c.id}`, {
-      key: `bag:core:${c.id}`, group: 'bag', kind: 'core', subjectKey: `core:${c.id}`, label: c.name, focusKey: `core:${c.id}`, width: 84
-    }));
-    allCols.set('bag:major1', { key: 'bag:major1', group: 'bag', kind: 'major', subjectKey: 'major1', label: 'מגמה א\'', focusKey: 'major1', width: 104 });
-    if (hasMajor2) allCols.set('bag:major2', { key: 'bag:major2', group: 'bag', kind: 'major', subjectKey: 'major2', label: 'מגמה ב\'', focusKey: 'major2', width: 104 });
-    if (hasInternals) allCols.set('bag:internals', { key: 'bag:internals', group: 'bag', kind: 'internals', label: 'פנימיים', focusKey: '', width: 88 });
-    if (hasForeign) allCols.set('bag:foreign', { key: 'bag:foreign', group: 'bag', kind: 'foreign', label: 'חריגים', focusKey: '', width: 78 });
+    const colWidths = normalizeColWidths(st.combinedColWidths);
+    const hasCustomWidths = Object.keys(colWidths).length > 0;
+    const splitPx = normalizeSplitPx(st.combinedSplitPx);
+    const hasCustomSplit = splitPx != null;
+    const nameWidth = widthFor('__name', COL_WIDTH_BOUNDS.nameDefault, colWidths);
 
-    const defaultOrder = [...allCols.keys()];
+    const allCols = new Map();
+    curNames.forEach(name => {
+      const key = `cur:${name}`;
+      allCols.set(key, {
+        key, group: 'cur', kind: 'current', name, label: name, focusKey: focusKeyForCurrent(name),
+        defaultWidth: 76, width: widthFor(key, 76, colWidths)
+      });
+    });
+    coreCols.forEach(c => {
+      const key = `bag:core:${c.id}`;
+      allCols.set(key, {
+        key, group: 'bag', kind: 'core', subjectKey: `core:${c.id}`, label: c.name, focusKey: `core:${c.id}`,
+        defaultWidth: 84, width: widthFor(key, 84, colWidths)
+      });
+    });
+    allCols.set('bag:major1', {
+      key: 'bag:major1', group: 'bag', kind: 'major', subjectKey: 'major1', label: 'מגמה א\'', focusKey: 'major1',
+      defaultWidth: 104, width: widthFor('bag:major1', 104, colWidths)
+    });
+    if (hasMajor2) {
+      allCols.set('bag:major2', {
+        key: 'bag:major2', group: 'bag', kind: 'major', subjectKey: 'major2', label: 'מגמה ב\'', focusKey: 'major2',
+        defaultWidth: 104, width: widthFor('bag:major2', 104, colWidths)
+      });
+    }
+    if (hasInternals) {
+      allCols.set('bag:internals', {
+        key: 'bag:internals', group: 'bag', kind: 'internals', label: 'פנימיים', focusKey: '',
+        defaultWidth: 88, width: widthFor('bag:internals', 88, colWidths)
+      });
+    }
+    if (hasForeign) {
+      allCols.set('bag:foreign', {
+        key: 'bag:foreign', group: 'bag', kind: 'foreign', label: 'חריגים', focusKey: '',
+        defaultWidth: 78, width: widthFor('bag:foreign', 78, colWidths)
+      });
+    }
+
+    const defaultCurOrder = [...allCols.keys()].filter(k => k.startsWith('cur:'));
+    const defaultBagOrder = [...allCols.keys()].filter(k => k.startsWith('bag:'));
+    const defaultOrder = [...defaultCurOrder, ...defaultBagOrder];
     const savedOrder = Array.isArray(st.combinedOrder) ? st.combinedOrder : [];
-    const orderKeys = applyOrder(defaultOrder, savedOrder);
+    const curOrderKeys = applyOrder(defaultCurOrder, savedOrder.filter(k => k.startsWith('cur:')));
+    const bagOrderKeys = applyOrder(defaultBagOrder, savedOrder.filter(k => k.startsWith('bag:')));
+    const orderKeys = [...curOrderKeys, ...bagOrderKeys];
     const orderChanged = orderKeys.some((k, i) => k !== defaultOrder[i]);
+    const layoutChanged = orderChanged || hasCustomWidths || hasCustomSplit;
+
+    const curColumns = curOrderKeys.map(k => allCols.get(k));
+    const bagColumns = bagOrderKeys.map(k => allCols.get(k));
+    const curTotalWidth = curColumns.reduce((sum, c) => sum + c.width, 0);
+    const bagTotalWidth = bagColumns.reduce((sum, c) => sum + c.width, 0);
 
     let columns;
     let focusSubCols = [];
@@ -847,12 +916,18 @@
     let focusBagCol = null;
     if (focusMeta) {
       const cellsList = list.map(t => rowsByTz.get(t.tz).bagCells.get(focusKey)).filter(Boolean);
-      focusSubCols = buildFocusSubCols(focusMeta, cellsList);
-      focusCurCol = { key: CUR_FOCUS_KEY, group: 'cur', kind: 'current', name: '__focus', label: 'שוטף', focusKey: '', width: 92, runEnd: true };
+      focusSubCols = buildFocusSubCols(focusMeta, cellsList).map(sc => {
+        const wKey = `focus:${focusKey}:${sc.subKey}`;
+        return { ...sc, widthKey: wKey, defaultWidth: sc.width, width: widthFor(wKey, sc.width, colWidths) };
+      });
+      focusCurCol = {
+        key: CUR_FOCUS_KEY, group: 'cur', kind: 'current', name: '__focus', label: 'שוטף', focusKey: '',
+        defaultWidth: 92, width: widthFor(CUR_FOCUS_KEY, 92, colWidths), runEnd: true
+      };
       focusBagCol = { key: `bag:${focusKey}`, group: 'bag', kind: focusMeta.kind, subjectKey: focusKey, label: focusMeta.label, focusKey, width: focusSubCols.reduce((s, c) => s + c.width, 0) };
       columns = [focusCurCol, focusBagCol];
     } else {
-      columns = orderKeys.map(k => allCols.get(k));
+      columns = [...curColumns, ...bagColumns];
       columns.forEach((c, i) => { c.runEnd = !!columns[i + 1] && columns[i + 1].group !== c.group; });
     }
 
@@ -905,10 +980,13 @@
     }
 
     return {
-      columns, runs, focusKey, focusMeta, focusOptions, focusSubCols, focusCurCol, focusBagCol,
+      columns, curColumns, bagColumns, runs, focusKey, focusMeta, focusOptions, focusSubCols, focusCurCol, focusBagCol,
       hasFocus: !!focusMeta,
       headerRowCount: focusMeta ? 3 : 2,
-      defaultOrder, orderKeys, orderChanged, totalColCount,
+      defaultOrder, defaultCurOrder, defaultBagOrder, curOrderKeys, bagOrderKeys, orderKeys,
+      orderChanged, colWidths, hasCustomWidths, splitPx, hasCustomSplit, layoutChanged,
+      nameWidth, curTotalWidth, bagTotalWidth,
+      totalColCount,
       rowsByTz, rowInfo, mainStudents, demotedStudents,
       demotedOpen: st.combinedDemotedOpen !== false,
       visibleStudents: [...mainStudents, ...demotedStudents],
@@ -1032,18 +1110,23 @@
     return st.sort === sk ? (st.sortDir === 'desc' ? 'descending' : 'ascending') : 'none';
   }
 
+  function renderColResizer(colKey, defaultWidth) {
+    return `<span class="cs-col-resizer" data-cs-col-resize="${E(colKey)}" data-cs-col-default="${E(defaultWidth)}" title="גרור לשינוי רוחב · לחיצה כפולה לאיפוס" aria-hidden="true"></span>`;
+  }
+
   function renderColumnTh(model, st, c, opts = {}) {
     const tag = `<span class="cs-tag cs-tag-${E(c.group)}">${E(GROUP_LABEL[c.group])}</span>`;
-    const drag = opts.noDrag ? '' : `<button type="button" draggable="true" class="tracking-column-drag cs-drag" data-tracking-drag="${E(c.key)}" aria-label="${E(`סידור עמודת ${c.label}`)}" title="גרור לסידור עמודות · Alt + חץ ימינה/שמאלה">⠿</button>`;
+    const drag = opts.noDrag ? '' : `<button type="button" draggable="true" class="tracking-column-drag cs-drag" data-tracking-drag="${E(c.key)}" data-cs-pane-group="${E(c.group)}" aria-label="${E(`סידור עמודת ${c.label}`)}" title="גרור לסידור עמודות · Alt + חץ ימינה/שמאלה">⠿</button>`;
     const label = c.focusKey && !opts.noFocus
       ? `<button type="button" class="cs-label-btn" data-combined-act="focus" data-combined-val="${E(c.focusKey)}" title="${E(`מיקוד מקצוע: ${c.label}`)}">${E(c.label)}</button>`
       : `<span class="cs-label-text">${E(c.label)}</span>`;
     const span = opts.colspan ? ` colspan="${opts.colspan}"` : '';
     const rowspan = opts.rowspan ? ` rowspan="${opts.rowspan}"` : '';
     const edge = c.runEnd ? ' cs-run-end' : '';
-    const colKey = opts.noDrag ? '' : ` data-tracking-column="${E(c.key)}"`;
-    return `<th class="cs-th cs-th-col cs-g-${E(c.group)}${edge}"${colKey}${span}${rowspan} aria-sort="${ariaSortOf(st, opts.sortKey || c.key)}">` +
-      `<div class="cs-th-head">${drag}<span class="cs-th-stack">${tag}${label}</span>${sortIcon(model, st, opts.sortKey || c.key, c.label)}</div></th>`;
+    const colKey = opts.noDrag ? '' : ` data-tracking-column="${E(c.key)}" data-cs-pane-group="${E(c.group)}"`;
+    const resizer = opts.noResize ? '' : renderColResizer(c.key, c.defaultWidth || c.width);
+    return `<th class="cs-th cs-th-col cs-g-${E(c.group)}${edge}"${colKey}${span}${rowspan} data-cs-col-th="${E(c.key)}" aria-sort="${ariaSortOf(st, opts.sortKey || c.key)}">` +
+      `<div class="cs-th-head">${drag}<span class="cs-th-stack">${tag}${label}</span>${sortIcon(model, st, opts.sortKey || c.key, c.label)}</div>${resizer}</th>`;
   }
 
   function renderHeaderRow2(model, st) {
@@ -1055,15 +1138,30 @@
           `<span class="cs-th-stack"><span class="cs-tag cs-tag-bag">בגרות</span>` +
           `<button type="button" class="cs-label-btn cs-label-btn-open" data-combined-act="focusClear" title="חזרה לכל המקצועות">${E(bagCol.label)}</button></span>` +
           `${sortIcon(model, st, `bag:${bagCol.subjectKey}`, bagCol.label)}` +
-          `<button type="button" class="cs-focus-close-btn" data-combined-act="focusClear" aria-label="חזרה לכל המקצועות">✕ חזרה לכל המקצועות</button>` +
         `</div></th>`;
       const sub = model.focusSubCols.map((sc, idx) => {
         const edge = `${idx === 0 ? ' cs-exp-start' : ''}${idx === model.focusSubCols.length - 1 ? ' cs-exp-end' : ''}`;
-        return `<th class="cs-th cs-subth${edge}">${E(sc.label)}</th>`;
+        return `<th class="cs-th cs-subth${edge}" data-cs-col-th="${E(sc.widthKey)}">${E(sc.label)}${renderColResizer(sc.widthKey, sc.defaultWidth || sc.width)}</th>`;
       }).join('');
       return `<tr>${cur}${bag}</tr><tr>${sub}</tr>`;
     }
     return `<tr>${model.columns.map(c => renderColumnTh(model, st, c, { sortKey: c.key })).join('')}</tr>`;
+  }
+
+  function renderSingleColCell(model, c, t) {
+    const r = model.rowsByTz.get(t.tz);
+    if (!r) return '<td class="tracking-grade cs-cell"><span class="cs-empty">—</span></td>';
+    if (c.kind === 'current') return renderCurrentCell(r.curCells.get(c.name) || resolveCurrentCell(null, c.name), c, t.tz);
+    if (c.kind === 'core' || c.kind === 'major') return renderBagrutCell(r.bagCells.get(c.subjectKey), c);
+    if (c.kind === 'internals') {
+      const it = r.internals;
+      return `<td class="tracking-grade cs-cell cs-g-bag cs-int-cell${c.runEnd ? ' cs-run-end' : ''}" data-cs-col="internals" title="${E(it.tooltip)}"><span class="cs-int cs-int-${E(it.state)}">${E(it.text)}</span></td>`;
+    }
+    if (c.kind === 'foreign') {
+      const f = r.foreign;
+      return `<td class="tracking-grade cs-cell cs-g-bag cs-foreign-cell${c.runEnd ? ' cs-run-end' : ''}" data-cs-col="foreign" title="${E(f.tooltip)}">${f.count > 0 ? `<span class="cs-foreign-badge">${E(f.text)}</span>` : '<span class="cs-empty">—</span>'}</td>`;
+    }
+    return '<td class="tracking-grade cs-cell"></td>';
   }
 
   function renderRowCells(model, t) {
@@ -1074,19 +1172,7 @@
       const cell = r.bagCells.get(model.focusKey);
       return cur + renderFocusBagCells(cell, model.focusBagCol, model.focusSubCols);
     }
-    return model.columns.map(c => {
-      if (c.kind === 'current') return renderCurrentCell(r.curCells.get(c.name) || resolveCurrentCell(null, c.name), c, t.tz);
-      if (c.kind === 'core' || c.kind === 'major') return renderBagrutCell(r.bagCells.get(c.subjectKey), c);
-      if (c.kind === 'internals') {
-        const it = r.internals;
-        return `<td class="tracking-grade cs-cell cs-g-bag cs-int-cell${c.runEnd ? ' cs-run-end' : ''}" data-cs-col="internals" title="${E(it.tooltip)}"><span class="cs-int cs-int-${E(it.state)}">${E(it.text)}</span></td>`;
-      }
-      if (c.kind === 'foreign') {
-        const f = r.foreign;
-        return `<td class="tracking-grade cs-cell cs-g-bag cs-foreign-cell${c.runEnd ? ' cs-run-end' : ''}" data-cs-col="foreign" title="${E(f.tooltip)}">${f.count > 0 ? `<span class="cs-foreign-badge">${E(f.text)}</span>` : '<span class="cs-empty">—</span>'}</td>`;
-      }
-      return '<td class="tracking-grade cs-cell"></td>';
-    }).join('');
+    return model.columns.map(c => renderSingleColCell(model, c, t)).join('');
   }
 
   /** תא שם חניך מוגן דו-שורתי: שורה 1 = שם + כפתור ↓/↑, שורה 2 (באוטומטי בלבד) = תגית שקטה */
@@ -1109,29 +1195,115 @@
       `<span aria-hidden="true">${model.demotedOpen ? '▾' : '▸'}</span> חריגים / הורדו למטה (${n})</button></td></tr>`;
   }
 
-  function renderLegend() {
-    return `<div class="cs-legend" aria-label="מקרא סדין משולב">` +
-      `<span class="cs-legend-item"><span class="cs-legend-swatch cs-legend-curr" aria-hidden="true"></span>שוטף</span>` +
-      `<span class="cs-legend-sep" aria-hidden="true">·</span>` +
-      `<span class="cs-legend-item"><span class="cs-legend-swatch cs-legend-bagrut" aria-hidden="true"></span>בגרות</span>` +
-      `</div>`;
+  function renderSplitPane(model, st, ctx) {
+    const lightW = ctx.lightWidth || 44;
+    const notesW = ctx.notesWidth || 78;
+    const nameW = model.nameWidth || COL_WIDTH_BOUNDS.nameDefault;
+    const pinnedTotal = lightW + notesW + nameW;
+    const curCols = model.curColumns;
+    const bagCols = model.bagColumns;
+    const hasEmpty = model.visibleStudents.length === 0;
+    const activeTz = st && st.combinedActiveTz ? String(st.combinedActiveTz) : '';
+
+    const rowClsFor = tz => {
+      const cls = [];
+      if (activeTz === tz) cls.push('cs-row-active');
+      if (model.rowInfo.get(tz)?.demoted) cls.push('cs-row-demoted');
+      return cls.length ? ` class="${cls.join(' ')}"` : '';
+    };
+
+    const dividerBtn = (pane, colspan) => {
+      const n = model.demotedStudents.length;
+      if (!n) return '';
+      const label = pane === 'pinned'
+        ? `<span aria-hidden="true">${model.demotedOpen ? '▾' : '▸'}</span> חריגים / הורדו למטה (${n})`
+        : `<span class="cs-demoted-spacer" aria-hidden="true">&nbsp;</span>`;
+      return `<tr class="cs-demoted-head" data-cs-divider="1"><td colspan="${colspan}"><button type="button" class="cs-demoted-toggle" data-combined-act="toggleDemoted" aria-expanded="${String(model.demotedOpen)}">${label}</button></td></tr>`;
+    };
+
+    const buildBody = (pane, renderCells, colspan) => {
+      if (hasEmpty) {
+        return pane === 'pinned'
+          ? `<tr class="tracking-empty-row"><td colspan="${colspan}" class="tracking-empty-cell"><span class="tracking-empty-msg">אין חניכים בסינון הנוכחי.</span></td></tr>`
+          : `<tr class="tracking-empty-row"><td colspan="${colspan}" class="tracking-empty-cell"><span class="cs-empty-spacer">&nbsp;</span></td></tr>`;
+      }
+      const mainRows = model.mainStudents.map(t => `<tr data-cs-row="${E(t.tz)}" data-tz="${E(t.tz)}"${rowClsFor(t.tz)}>${renderCells(t)}</tr>`).join('');
+      const div = dividerBtn(pane, colspan);
+      const demRows = model.demotedOpen
+        ? model.demotedStudents.map(t => `<tr data-cs-row="${E(t.tz)}" data-tz="${E(t.tz)}"${rowClsFor(t.tz)}>${renderCells(t)}</tr>`).join('')
+        : '';
+      return mainRows + div + demRows;
+    };
+
+    const pinnedBody = buildBody('pinned', t => ctx.renderPinnedCells(t, model), 3);
+    const curBody = buildBody('current', t => curCols.map(c => renderSingleColCell(model, { ...c, runEnd: false }, t)).join(''), Math.max(1, curCols.length));
+    const bagBody = buildBody('bagrut', t => bagCols.map(c => renderSingleColCell(model, { ...c, runEnd: false }, t)).join(''), Math.max(1, bagCols.length));
+
+    const pinnedColGroup = `<colgroup><col class="tracking-col-light" style="width:${lightW}px"><col class="tracking-col-notes" style="width:${notesW}px"><col class="tracking-col-name" data-cs-col-col="__name" style="width:${nameW}px"></colgroup>`;
+    const curColGroup = `<colgroup>${curCols.map(c => `<col class="cs-col cs-col-cur" data-cs-col-col="${E(c.key)}" style="width:${c.width}px">`).join('')}</colgroup>`;
+    const bagColGroup = `<colgroup>${bagCols.map(c => `<col class="cs-col cs-col-bag" data-cs-col-col="${E(c.key)}" style="width:${c.width}px">`).join('')}</colgroup>`;
+
+    const pinnedHead = `<thead><tr class="cs-super-row"><th class="cs-th cs-th-super cs-g-pin" colspan="3">&nbsp;</th></tr>` +
+      `<tr class="cs-col-row">` +
+        `<th class="cs-th cs-pin-th cs-pin-light-th" ${ctx.sortState('status')}>${ctx.lightSortButton()}</th>` +
+        `<th class="cs-th cs-pin-th cs-pin-notes-th" ${ctx.sortState('notes')}><div class="tracking-notes-head">${ctx.sortButton('notes', 'הערות')}</div></th>` +
+        `<th class="cs-th cs-pin-th cs-pin-name-th" data-cs-col-th="__name" ${ctx.sortState('class')}>${ctx.sortButton('class', 'חניך')}${renderColResizer('__name', COL_WIDTH_BOUNDS.nameDefault)}</th>` +
+      `</tr></thead>`;
+
+    const curHead = `<thead><tr class="cs-super-row"><th class="cs-th cs-th-super cs-g-cur" colspan="${Math.max(1, curCols.length)}">${E(GROUP_TITLE.cur)}</th></tr>` +
+      `<tr class="cs-col-row">${curCols.length ? curCols.map(c => renderColumnTh(model, st, { ...c, runEnd: false }, { sortKey: c.key })).join('') : '<th class="cs-th cs-th-col cs-g-cur"><span class="cs-empty">—</span></th>'}</tr></thead>`;
+
+    const bagHead = `<thead><tr class="cs-super-row"><th class="cs-th cs-th-super cs-g-bag" colspan="${Math.max(1, bagCols.length)}">${E(GROUP_TITLE.bag)}</th></tr>` +
+      `<tr class="cs-col-row">${bagCols.length ? bagCols.map(c => renderColumnTh(model, st, { ...c, runEnd: false }, { sortKey: c.key })).join('') : '<th class="cs-th cs-th-col cs-g-bag"><span class="cs-empty">—</span></th>'}</tr></thead>`;
+
+    const splitVar = model.splitPx != null ? `--cs-split-px:${model.splitPx}px;` : `--cs-split-px:${Math.min(Math.max(SPLIT_BOUNDS.min, model.curTotalWidth + 2), 480)}px;`;
+    const shellStyle = `--cs-pinned-w:${pinnedTotal}px;${splitVar}`;
+
+    return `<div class="tracking-scroll tracking-scroll-grade tracking-sheet-open tracking-combined-open cs-split-shell" data-tracking-surface="grade" data-cs-split-shell tabindex="0" role="region" aria-label="טבלת סדין משולב" style="${shellStyle}">` +
+      `<div class="cs-pane cs-pane-pinned" data-cs-pane="pinned">` +
+        `<table class="tracking-table cs-table cs-table-pinned" style="width:${pinnedTotal}px">${pinnedColGroup}${pinnedHead}<tbody>${pinnedBody}</tbody></table>` +
+      `</div>` +
+      `<div class="cs-pane cs-pane-cur" data-cs-pane="current">` +
+        `<table class="tracking-table cs-table cs-table-cur" style="width:${Math.max(1, model.curTotalWidth)}px">${curColGroup}${curHead}<tbody>${curBody}</tbody></table>` +
+      `</div>` +
+      `<div class="cs-split-handle" data-cs-split-handle role="separator" aria-orientation="vertical" aria-label="שינוי רוחב פאנל ציונים שוטפים" title="גרור לשינוי רוחב · לחיצה כפולה לאיפוס"><span class="cs-split-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>` +
+      `<div class="cs-pane cs-pane-bag" data-cs-pane="bagrut">` +
+        `<table class="tracking-table cs-table cs-table-bag" style="width:${Math.max(1, model.bagTotalWidth)}px">${bagColGroup}${bagHead}<tbody>${bagBody}</tbody></table>` +
+      `</div>` +
+    `</div>`;
+  }
+
+  function renderFocusBackBtn() {
+    return `<div class="cs-focus-aside"><button type="button" class="cs-focus-back-float" data-combined-act="focusClear">← חזרה לכל המקצועות</button></div>`;
+  }
+
+  function render30Toggles(st, vaultAvailable, vaultActive) {
+    const active100 = !!(st && st.combinedSim100);
+    const vaultBtn = vaultAvailable
+      ? `<button type="button" class="cs-30-toggle-btn" data-combined-act="toggleVault30" aria-pressed="${String(!!vaultActive)}">כולל ציוני כספת</button>`
+      : '';
+    const sim100Btn = `<button type="button" class="cs-30-toggle-btn" data-combined-sim100 aria-pressed="${String(active100)}" title="הוסף ציון 100 ברכיב 30% שטרם דווח (זהה לזכאות לבגרות)">הוסף ציון 100 ב-30%</button>`;
+    return `<div class="cs-30-toggles" role="group" aria-label="אפשרויות 30%">${vaultBtn}${sim100Btn}</div>`;
   }
 
   function renderSim100Toggle(st) {
     const active = !!(st && st.combinedSim100);
-    return `<button type="button" class="cs-sim100-btn" data-combined-sim100 aria-pressed="${String(active)}" title="הוסף ציון 100 ברכיב 30% שטרם דווח (זהה לזכאות לבגרות)">הוסף ציון 100 ב-30%</button>`;
+    return `<button type="button" class="cs-30-toggle-btn" data-combined-sim100 aria-pressed="${String(active)}" title="הוסף ציון 100 ברכיב 30% שטרם דווח (זהה לזכאות לבגרות)">הוסף ציון 100 ב-30%</button>`;
   }
 
   function renderToolbar(model) {
     const opts = model.focusOptions.map(o => `<option value="${E(o.key)}"${o.key === model.focusKey ? ' selected' : ''}>${E(o.label)}</option>`).join('');
     return `<label class="cs-focus-label">מיקוד מקצוע: <select class="cs-focus-select" data-combined-focus aria-label="מיקוד מקצוע"><option value="">הכול</option>${opts}</select></label>` +
-      (model.hasFocus ? '<button type="button" class="cs-back-btn" data-combined-act="focusClear">← חזרה לכל המקצועות</button>' : '') +
-      (!model.hasFocus && model.orderChanged ? '<button type="button" class="cs-reset-order" data-combined-act="resetOrder" title="החזרת סדר ברירת המחדל: שוטף ואז בגרויות">איפוס סדר</button>' : '');
+      (!model.hasFocus && model.layoutChanged ? '<button type="button" class="cs-reset-layout" data-combined-act="resetLayout" title="איפוס סדר עמודות, רוחב עמודות ורוחב המחיצה">איפוס פריסה</button>' : '');
   }
 
   const CombinedSheet = {
     CORE_ORDER,
     CUR_FOCUS_KEY,
+    COL_WIDTH_BOUNDS,
+    SPLIT_BOUNDS,
+    normalizeColWidths,
+    normalizeSplitPx,
     trafficTierForScore,
     parseEventDate,
     formatShortDate,
@@ -1150,13 +1322,16 @@
     buildModel,
     getCurrentCellForTooltip,
     renderColGroup,
+    renderColResizer,
     renderHeaderRow1,
     renderHeaderRow2,
     renderRowCells,
+    renderSplitPane,
+    renderFocusBackBtn,
     renderNameCellInner,
     renderDemotedDivider,
     renderToolbar,
-    renderLegend,
+    render30Toggles,
     renderSim100Toggle
   };
 

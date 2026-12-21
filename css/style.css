@@ -4067,7 +4067,7 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 
 
 /* =====================================================================
-   סדין ניסוי משולב (משולב · ניסוי) — עמודות נפרדות לשוטף ולבגרויות
+   סדין ניסוי משולב (משולב · ניסוי) — Split Pane + רוחב עמודות נגרר
    ===================================================================== */
 .tracking-scroll.tracking-combined-open {
   overflow-x: auto;
@@ -4077,50 +4077,188 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   width: calc(var(--tracking-fixed-width) + var(--tracking-cols-width, 840px));
   min-width: 0;
 }
-/* סדר העמודות הנעוצות במצב משולב בלבד: רמזור | הערות | חניך ← שוטף ← בגרות */
+/* סדר העמודות הנעוצות במצב משולב בלבד: רמזור | הערות | חניך */
 .tracking-combined-open .tracking-pin-light { right: 0; }
 .tracking-combined-open .tracking-pin-notes { right: var(--tracking-light-width); box-shadow: none; }
 .tracking-combined-open .tracking-pin-name { right: calc(var(--tracking-light-width) + var(--tracking-notes-width)); box-shadow: -1px 0 #94a3b8; }
 
-.cs-legend {
-  display: inline-flex; align-items: center; gap: 6px;
-  font-size: .72rem; color: #475569; white-space: nowrap;
-  padding: 2px 9px; border-radius: 999px; background: rgba(255, 255, 255, .75);
-}
-.cs-legend-item { display: inline-flex; align-items: center; gap: 4px; }
-.cs-legend-sep { color: #cbd5e1; }
-.cs-legend-swatch { display: inline-block; flex: none; width: 14px; height: 12px; border-radius: 3px; }
-.cs-legend-bagrut { background: #2b4a3c; }
-.cs-legend-curr { background: #3f6b8c; }
-
-/* מיקוד מקצוע / חזרה / איפוס סדר */
+/* מיקוד מקצוע / איפוס פריסה */
 .cs-focus-label { display: inline-flex; align-items: center; gap: 5px; font-size: .78rem; font-weight: 700; color: #334155; white-space: nowrap; }
 .cs-focus-select {
   box-sizing: border-box; padding: 3px 8px; border: 1px solid #cbd5e1; border-radius: 8px;
   background: #fff; color: #1e293b; font: inherit; font-size: .78rem; font-weight: 600; cursor: pointer;
 }
-.cs-back-btn, .cs-reset-order {
+.cs-reset-layout {
   box-sizing: border-box; padding: 3px 10px; border: 1px solid #cbd5e1; border-radius: 999px;
   background: #fff; color: #334155; font: inherit; font-size: .76rem; font-weight: 700; white-space: nowrap; cursor: pointer;
 }
-.cs-back-btn:hover, .cs-reset-order:hover { background: #f1f5f9; }
+.cs-reset-layout:hover { background: #f1f5f9; }
 
-/* מתג הדמיית 100 ל-30% */
-.cs-sim100-btn {
+/* זוג מתגי 30% מאוחד (כספת + 100 ב-30%) — עיצוב זהה ללא סגול/שעה/קישור */
+.cs-30-toggles { display: inline-flex; align-items: center; gap: 6px; }
+.cs-30-toggle-btn {
   box-sizing: border-box;
-  display: inline-flex; align-items: center; gap: 4px;
-  padding: 3px 10px; border: 1px solid #cbd5e1; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  height: 28px; padding: 0 11px; border: 1px solid #cbd5e1; border-radius: 999px;
   background: #ffffff; color: #334155;
   font-size: .76rem; font-weight: 700; font-variant-numeric: tabular-nums;
   white-space: nowrap; cursor: pointer;
   transition: background .14s ease, color .14s ease, border-color .14s ease;
 }
-.cs-sim100-btn:hover { background: #f1f5f9; }
-.cs-sim100-btn[aria-pressed="true"] {
-  padding-inline: 7px 9px;
+.cs-30-toggle-btn:hover { background: #f1f5f9; border-color: #94a3b8; }
+.cs-30-toggle-btn[aria-pressed="true"] {
+  padding-inline: 8px 10px;
   background: #355747; border-color: #355747; color: #ffffff;
 }
-.cs-sim100-btn[aria-pressed="true"]::before { content: '✓'; font-weight: 800; font-size: .72rem; }
+.cs-30-toggle-btn[aria-pressed="true"]::before { content: '✓'; font-weight: 800; font-size: .72rem; }
+
+/* פריסת Split Pane (3 פאנלים + מחיצה אנכית נגררת) */
+.cs-split-shell {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  overflow: hidden !important;
+  background: #f1f5f9;
+  direction: rtl;
+}
+.cs-split-shell.is-cs-splitting, .cs-split-shell.is-cs-splitting * {
+  user-select: none !important;
+  cursor: col-resize !important;
+}
+.cs-pane {
+  box-sizing: border-box;
+  min-height: 0;
+  background: #fff;
+}
+.cs-pane-pinned {
+  flex: 0 0 var(--cs-pinned-w, 298px);
+  overflow-x: hidden;
+  overflow-y: hidden;
+  border-left: 1px solid #94a3b8;
+  scrollbar-width: none;
+}
+.cs-pane-pinned::-webkit-scrollbar { display: none; }
+.cs-pane-cur {
+  flex: 0 0 var(--cs-split-px, 280px);
+  min-width: 140px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: auto;
+  scrollbar-color: #475569 #e2e8f0;
+}
+.cs-pane-bag {
+  flex: 1 1 0;
+  min-width: 220px;
+  overflow-x: auto;
+  overflow-y: auto;
+  scrollbar-width: auto;
+  scrollbar-color: #475569 #e2e8f0;
+}
+.cs-pane-cur::-webkit-scrollbar:horizontal,
+.cs-pane-bag::-webkit-scrollbar:horizontal { height: 13px; }
+.cs-pane-cur::-webkit-scrollbar-track,
+.cs-pane-bag::-webkit-scrollbar-track { background: #e2e8f0; border-top: 1px solid #cbd5e1; }
+.cs-pane-cur::-webkit-scrollbar-thumb,
+.cs-pane-bag::-webkit-scrollbar-thumb { background: #475569; border: 2px solid #e2e8f0; border-radius: 8px; }
+.cs-pane-cur::-webkit-scrollbar-thumb:hover,
+.cs-pane-bag::-webkit-scrollbar-thumb:hover { background: #1e293b; }
+
+/* מחיצה אנכית נגררת */
+.cs-split-handle {
+  flex: 0 0 8px;
+  position: relative;
+  display: flex; align-items: center; justify-content: center;
+  background: #e2e8f0;
+  border-inline: 1px solid #cbd5e1;
+  cursor: col-resize;
+  z-index: 8;
+  transition: background .14s ease;
+}
+.cs-split-handle:hover, .cs-split-shell.is-cs-splitting .cs-split-handle {
+  background: #cbd5e1;
+}
+.cs-split-dots {
+  display: flex; flex-direction: column; gap: 4px; pointer-events: none;
+}
+.cs-split-dots i {
+  display: block; width: 3px; height: 3px; border-radius: 50%;
+  background: #64748b; transition: background .14s ease, transform .14s ease;
+}
+.cs-split-handle:hover .cs-split-dots i,
+.cs-split-shell.is-cs-splitting .cs-split-dots i {
+  background: #2b4a3c; transform: scale(1.25);
+}
+
+/* נעילת גבהי כותרת ושורות זהים לחלוטין בכל 3 הפאנלים */
+.cs-split-shell .tracking-table thead tr.cs-super-row th {
+  height: 26px; box-sizing: border-box; top: 0;
+}
+.cs-split-shell .tracking-table thead tr.cs-col-row th {
+  height: 52px; box-sizing: border-box; top: 26px;
+}
+.cs-split-shell .tracking-table tbody tr:not(.cs-row-demoted):not(.cs-demoted-head):not(.tracking-empty-row) > td {
+  height: 44px; box-sizing: border-box; padding-block: 2px;
+}
+.cs-split-shell .tracking-table tbody tr.cs-row-demoted > td {
+  height: 52px; box-sizing: border-box; padding-block: 3px;
+}
+.cs-split-shell .tracking-table tbody tr.cs-demoted-head > td {
+  height: 32px; box-sizing: border-box; padding: 0 !important;
+}
+.cs-demoted-spacer, .cs-empty-spacer { display: inline-block; line-height: 1.2; }
+
+/* ידית שינוי רוחב עמודות ידני (בקצה השמאלי ב-RTL) */
+.cs-col-resizer {
+  position: absolute;
+  top: 0; bottom: 0; left: -4px; width: 8px;
+  cursor: col-resize;
+  z-index: 9;
+}
+.cs-col-resizer::after {
+  content: ''; position: absolute; top: 6px; bottom: 6px; left: 3px; width: 2px;
+  border-radius: 2px; background: transparent; transition: background .12s ease;
+}
+.cs-col-resizer:hover::after, .is-resizing .cs-col-resizer::after { background: var(--forest, #2b4a3c); }
+.cs-table th, .cs-focus-scroll .tracking-table th { position: sticky; }
+.cs-pin-th { text-align: center !important; }
+
+/* פריסת מיקוד מקצוע + כפתור חזרה יחיד דביק בחלל האפור */
+.cs-focus-layout {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+.cs-focus-scroll {
+  flex: 0 1 auto;
+  width: auto !important;
+  max-width: calc(100% - 170px);
+}
+.cs-focus-aside {
+  flex: 1 0 156px;
+  min-height: 80px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding-top: 4px;
+}
+.cs-focus-back-float {
+  position: sticky;
+  top: 16px;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px 14px;
+  border: 1px solid #cbd5e1; border-radius: 999px;
+  background: #ffffff; color: #1f4a35;
+  font: inherit; font-size: .8rem; font-weight: 700;
+  white-space: nowrap; cursor: pointer;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, .08);
+  transition: background .14s ease, border-color .14s ease, box-shadow .14s ease;
+}
+.cs-focus-back-float:hover {
+  background: #eef6f0; border-color: #2b4a3c; box-shadow: 0 4px 14px rgba(15, 23, 42, .12);
+}
 
 /* כותרות: שורת-על (שוטף / בגרות) + כותרת עמודה עם תג גוון */
 .cs-th { text-align: center !important; font-variant-numeric: tabular-nums; padding-inline: 4px !important; }
@@ -4129,6 +4267,7 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 .tracking-table thead th.cs-th-super {
   height: 26px; padding-block: 2px !important; font-size: .74rem; letter-spacing: .02em; color: #fff;
 }
+.tracking-table thead th.cs-th-super.cs-g-pin { background: #cbd5e1 !important; color: #334155; }
 .tracking-table thead th.cs-th-super.cs-g-cur { background: #3f6b8c !important; }
 .tracking-table thead th.cs-th-super.cs-g-bag { background: #2b4a3c !important; }
 .tracking-table thead th.cs-th-col { height: 52px; padding-block: 3px !important; }
@@ -4148,12 +4287,6 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   padding: 1px 4px; border-radius: 5px; cursor: pointer; white-space: nowrap;
 }
 .cs-label-btn:hover { background: rgba(255, 255, 255, .6); text-decoration: underline; }
-.cs-focus-close-btn {
-  flex: none; padding: 2px 9px; border: 1px solid #2b4a3c; border-radius: 999px;
-  background: #2b4a3c; color: #fff; font: inherit; font-size: .72rem; font-weight: 700;
-  white-space: nowrap; cursor: pointer; line-height: 1.45;
-}
-.cs-focus-close-btn:hover { background: #1f372c; }
 .cs-label-text { font-weight: 700; font-size: .82rem; white-space: nowrap; }
 .cs-drag { font-size: .8rem; line-height: 1; flex: none; }
 .cs-sort-icon {
@@ -4163,7 +4296,7 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 }
 .cs-sort-icon:hover { opacity: 1; background: rgba(255, 255, 255, .6); }
 
-/* קו הפרדה ברור בין אזורי שוטף ובגרות (גם אחרי גרירה) */
+/* קו הפרדה ברור בין אזורי שוטף ובגרות במצב מיקוד */
 .tracking-table th.cs-run-end, .tracking-table td.cs-run-end { border-left: 3px solid #1e293b !important; }
 
 /* בלוק מקצוע ממוקד — תתי-עמודות */
@@ -4215,7 +4348,7 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 .cs-val-box {
   position: relative;
   display: inline-flex; align-items: center; justify-content: center;
-  min-width: 44px;
+  min-width: 40px;
   font-variant-numeric: tabular-nums;
 }
 .cs-score { font-size: .82rem; line-height: 1.2; white-space: nowrap; }
@@ -4251,7 +4384,6 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 
 /* הורד למטה / החזר למעלה — פריסה דו-שורתית מוגנת בתא השם הנעוץ */
 .tracking-combined-open td.tracking-pin-name { overflow: hidden; }
-.tracking-combined-open tr.cs-row-demoted td.tracking-pin-name { height: auto; padding-block: 4px; }
 .cs-person-wrap {
   display: flex; flex-direction: column; gap: 2px;
   min-width: 0; max-width: 100%; overflow: hidden;
@@ -4268,7 +4400,9 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   flex: none; padding: 0 5px; border: 1px solid #cbd5e1; border-radius: 6px;
   background: #fff; color: #64748b; font-size: .72rem; line-height: 1.45; cursor: pointer; opacity: .55;
 }
-.tracking-combined-open tbody tr:hover .cs-demote-btn, .cs-demote-btn:focus-visible { opacity: 1; }
+.tracking-combined-open tbody tr:hover .cs-demote-btn,
+.tracking-combined-open tbody tr.cs-row-hover .cs-demote-btn,
+.cs-demote-btn:focus-visible { opacity: 1; }
 .cs-demote-btn:hover { background: #f1f5f9; color: #1e293b; }
 .cs-auto-badge {
   display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -4277,8 +4411,8 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 }
 .tracking-table tbody tr.cs-demoted-head > td { padding: 0 !important; background: #e2e8f0; border-top: 2px solid #94a3b8; }
 .cs-demoted-toggle {
-  display: flex; width: 100%; align-items: center; gap: 6px; padding: 5px 10px; border: 0; background: transparent;
-  color: #334155; font: inherit; font-size: .8rem; font-weight: 800; cursor: pointer; text-align: start;
+  display: flex; width: 100%; height: 100%; align-items: center; gap: 6px; padding: 5px 10px; border: 0; background: transparent;
+  color: #334155; font: inherit; font-size: .8rem; font-weight: 800; cursor: pointer; text-align: start; white-space: nowrap;
 }
 .cs-demoted-toggle:hover { background: #d7dee8; }
 
@@ -4311,11 +4445,13 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   font-size: .68rem; color: #94a3b8;
 }
 
-/* ארגונומיית סריקת שורה: Hover + שורה פעילה (ArrowUp/ArrowDown) */
-.tracking-combined-open .tracking-table tbody tr[data-cs-row]:hover > td {
+/* ארגונומיית סריקת שורה מסונכרנת בכל 3 הפאנלים: Hover + שורה פעילה (ArrowUp/ArrowDown) */
+.tracking-combined-open .tracking-table tbody tr[data-cs-row]:hover > td,
+.tracking-combined-open .tracking-table tbody tr.cs-row-hover > td {
   box-shadow: inset 0 1.5px 0 rgba(15, 23, 42, .38), inset 0 -1.5px 0 rgba(15, 23, 42, .38);
 }
-.tracking-combined-open .tracking-table tbody tr[data-cs-row]:hover > td.tracking-pin-name {
+.tracking-combined-open .tracking-table tbody tr[data-cs-row]:hover > td.tracking-pin-name,
+.tracking-combined-open .tracking-table tbody tr.cs-row-hover > td.tracking-pin-name {
   background: #e2ede6 !important;
   font-weight: 700;
 }

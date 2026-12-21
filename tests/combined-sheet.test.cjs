@@ -194,7 +194,7 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   assert.ok(majorRowHtml.includes('<span class="cs-q-wt">(70%)</span>'), 'משקל מבודד');
   assert.ok(majorRowHtml.includes('←</span><b class="cs-q-val">73</b>'), 'כיווניות RTL תקינה: 839381 (70%) ← 73');
   const majorHeadHtml = CombinedSheet.renderHeaderRow2(fMajor, { sort: 'class' });
-  assert.ok(majorHeadHtml.includes('cs-focus-close-btn') && majorHeadHtml.includes('✕ חזרה לכל המקצועות'), 'כפתור סגירה בולט בכותרת המקצוע הפתוח');
+  assert.ok(!majorHeadHtml.includes('cs-focus-close-btn') && !stripTitles(majorHeadHtml).includes('חזרה לכל המקצועות'), 'אין כפתור חזרה כפול בתוך כותרת המקצוע');
   assert.ok(majorHeadHtml.includes('cs-label-btn-open') && majorHeadHtml.includes('data-combined-act="focusClear"'), 'לחיצה חוזרת על שם המקצוע סוגרת מיקוד');
 
   // מיקוד ליבה 70/30: תתי-עמודות + שוטף כולל הוחמץ / ללא ציון
@@ -343,27 +343,111 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
     },
     toast() {}, requireEdit: () => true
   };
+  ctx.Vault30 = { isAvailable: () => true, useVault30: true, syncTimeLabel: () => '21:39', setUseVault30(v) { this.useVault30 = !!v; } };
   ctx.TrackingView.bind(app, docTarget);
   ctx.TrackingView.render(app);
+
+  // Split Pane: 3 פאנלים + מחיצה אנכית נגררת + אותו סדר data-tz בכל הפאנלים
+  assert.ok(renderedHtml.includes('data-cs-pane="pinned"') && renderedHtml.includes('data-cs-pane="current"') && renderedHtml.includes('data-cs-pane="bagrut"'), '3 פאנלים ב-Split Pane');
+  assert.ok(renderedHtml.includes('cs-split-handle') && renderedHtml.includes('data-cs-split-handle'), 'מחיצה אנכית נגררת');
+  assert.ok(renderedHtml.includes('cs-col-resizer') && renderedHtml.includes('data-cs-col-resize="__name"'), 'ידית רוחב עמודה לחניך');
+  assert.ok(renderedHtml.includes('data-cs-col-resize="cur:מתמטיקה"') && renderedHtml.includes('data-cs-col-resize="bag:core:hebrew"'), 'ידיות רוחב לעמודות שוטף ובגרות');
   assert.ok(renderedHtml.includes('cs-person-wrap') && renderedHtml.includes('cs-person-sub'));
 
-  // כניסה למיקוד וסגירה מיידית באמצעות Escape
+  const paneTzs = name => {
+    const start = renderedHtml.indexOf(`data-cs-pane="${name}"`);
+    const slice = renderedHtml.slice(start, renderedHtml.indexOf('</table>', start));
+    return [...slice.matchAll(/<tr[^>]*\sdata-tz="([^"]+)"/g)].map(m => m[1]);
+  };
+  assert.deepStrictEqual(paneTzs('pinned'), ['111', '222']);
+  assert.deepStrictEqual(paneTzs('current'), ['111', '222']);
+  assert.deepStrictEqual(paneTzs('bagrut'), ['111', '222']);
+
+  // ניקוי UI: אין מקרא שוטף · בגרות, שני מתגי 30% מאוחדים ללא שעה וללא קישור לניהול כספת
+  assert.ok(!renderedHtml.includes('cs-legend'), 'הוסר מקרא שוטף · בגרות');
+  assert.ok(renderedHtml.includes('cs-30-toggles') && renderedHtml.includes('data-combined-act="toggleVault30"'), 'זוג מתגי 30% מאוחד');
+  assert.ok(!renderedHtml.includes('vault30OpenImport') && !renderedHtml.includes('21:39'), 'ללא שעה וללא קישור ניהול כספת במצב combined');
+  const toggleBtnCount = (renderedHtml.match(/class="cs-30-toggle-btn"/g) || []).length;
+  assert.strictEqual(toggleBtnCount, 2, 'שני מתגי ה-30% חולקים את אותו class אחיד');
+
+  // כניסה למיקוד: כפתור חזרה יחיד בלבד (בחלל האפור), ללא Split Pane, וסגירה מיידית ב-Escape
   ctx.TrackingView.combinedAction(app, { dataset: { combinedAct: 'focus', combinedVal: 'core:hebrew' } });
   assert.strictEqual(app.state.tracking.combinedFocus, 'core:hebrew');
-  assert.ok(renderedHtml.includes('✕ חזרה לכל המקצועות'));
+  assert.ok(!renderedHtml.includes('data-cs-split-shell'), 'אין Split Pane במיקוד מקצוע');
+  assert.ok(renderedHtml.includes('cs-focus-aside') && renderedHtml.includes('cs-focus-back-float'), 'כפתור חזרה יחיד בחלל האפור');
+  assert.strictEqual((renderedHtml.match(/חזרה לכל המקצועות/g) || []).filter(Boolean).length, 1 + 1 /* title="חזרה לכל המקצועות" */, 'טקסט חזרה מופיע בכפתור הצף בלבד (וב-title של שם המקצוע)');
+  assert.strictEqual((renderedHtml.match(/← חזרה לכל המקצועות/g) || []).length, 1, 'כפתור ← חזרה לכל המקצועות יחיד בלבד');
   let prevented = false;
   (listeners.get('keydown') || []).forEach(fn => fn({
     key: 'Escape', target: { matches: () => false }, preventDefault: () => { prevented = true; }
   }));
   assert.strictEqual(prevented, true);
   assert.strictEqual(app.state.tracking.combinedFocus, '', 'מקש Escape סוגר מיד את מיקוד המקצוע');
-  assert.ok(!renderedHtml.includes('✕ חזרה לכל המקצועות'));
+  assert.ok(!renderedHtml.includes('cs-focus-back-float'));
 
-  // שמירת סדר והורד למטה
+  // גרירת עמודות בתוך אותו פאנל בלבד (אי אפשר לגרור בגרות אל שוטף)
   ctx.TrackingView.reorderColumn(app, 'bag:core:hebrew', 'cur:מתמטיקה', 'before');
-  assert.strictEqual(J(saved[saved.length - 1].l.combinedOrder)[0], 'bag:core:hebrew');
+  assert.ok(!app.state.tracking.combinedOrder || app.state.tracking.combinedOrder.length === 0, 'לא ניתן לגרור עמודה בין פאנל בגרות לשוטף');
+
+  // הורדה למטה + איפוס פריסה (מאפס order/widths/split ושומר על manualDown/manualUp)
   ctx.TrackingView.combinedAction(app, { dataset: { combinedAct: 'demote', combinedVal: '111' } });
   assert.deepStrictEqual(J(saved[saved.length - 1].l.combinedManualDown), ['111']);
+  app.state.tracking.combinedColWidths = { 'cur:מתמטיקה': 130, __name: 220 };
+  app.state.tracking.combinedSplitPx = 310;
+  app.state.tracking.combinedOrder = ['bag:major1', 'bag:core:hebrew'];
+  ctx.TrackingView.render(app);
+  assert.ok(renderedHtml.includes('איפוס פריסה') && renderedHtml.includes('data-combined-act="resetLayout"'));
+  ctx.TrackingView.combinedAction(app, { dataset: { combinedAct: 'resetLayout' } });
+  const resetPayload = saved[saved.length - 1].l;
+  assert.deepStrictEqual(J(resetPayload.combinedOrder), []);
+  assert.deepStrictEqual(J(resetPayload.combinedColWidths), {});
+  assert.strictEqual(resetPayload.combinedSplitPx, null);
+  assert.deepStrictEqual(J(resetPayload.combinedManualDown), ['111'], 'איפוס פריסה אינו נוגע בהורדה למטה');
+  assert.ok(!renderedHtml.includes('איפוס פריסה'));
+}
+
+// ---------------------------------------------------------------------------
+// 6b. storage.js: נרמול ושמירה תוספתית של combinedColWidths ו-combinedSplitPx
+// ---------------------------------------------------------------------------
+{
+  const src = read('js/storage.js');
+  const a = src.indexOf('  _normalizeTrackingGradeLayout(raw) {');
+  const b = src.indexOf('  _readTrackingLayoutCache() {');
+  const c = src.indexOf('  saveTrackingGradeLayout(grade, layout, opts = {}) {');
+  const d = src.indexOf('  saveTrackingPinnedWidth(');
+  assert.ok(a > 0 && b > a && c > b && d > c);
+  const methods = `({${src.slice(a, b)}${src.slice(c, d)}})`;
+  const prevUtil = globalThis.Util;
+  globalThis.Util = { GRADE_KEYS: ['י', 'יא', 'יב'] };
+  const store = (0, eval)(methods);
+  if (prevUtil === undefined) delete globalThis.Util; else globalThis.Util = prevUtil;
+  const cloudWrites = [];
+  Object.assign(store, {
+    _trackingLayout: null, _trackingLayoutTimers: {}, _wiping: false,
+    identity: () => ({ email: 'a@b.c' }),
+    trackingLayout() { return this._trackingLayout || { grades: {}, pinnedWidth: null }; },
+    _writeTrackingLayoutCache() {},
+    _firebase: { db: { collection: () => ({ doc: () => ({ set: payload => { cloudWrites.push(payload); return Promise.resolve(); } }) }) } }
+  });
+
+  const normalized = store._normalizeTrackingGradeLayout({
+    columnOrder: ['avg'],
+    combinedColWidths: { 'cur:מתמטיקה': 140, tiny: 12, huge: 999, bad: 'abc' },
+    combinedSplitPx: 330.6
+  });
+  assert.deepStrictEqual(J(normalized.combinedColWidths), { 'cur:מתמטיקה': 140, tiny: 44, huge: 320 });
+  assert.strictEqual(normalized.combinedSplitPx, 331);
+  assert.strictEqual(store._normalizeTrackingGradeLayout({ combinedSplitPx: null }).combinedSplitPx, null);
+  assert.ok(!('combinedSplitPx' in store._normalizeTrackingGradeLayout({ combinedSplitPx: -5 })));
+
+  // שמירה של combined ואז שמירת טאב רגיל לא דורסת את combinedColWidths/combinedSplitPx
+  store.saveTrackingGradeLayout('יב', { combinedColWidths: { __name: 210 }, combinedSplitPx: 290 }, { immediate: true });
+  store.saveTrackingGradeLayout('יב', { columnOrder: ['avg'], sort: 'status' }, { immediate: true });
+  const kept = store.trackingLayout().grades['יב'];
+  assert.deepStrictEqual(J(kept.combinedColWidths), { __name: 210 });
+  assert.strictEqual(kept.combinedSplitPx, 290);
+  assert.ok(!('combinedColWidths' in cloudWrites[1].grades['יב']), 'שמירת שוטף בענן לא נוגעת ב-combinedColWidths');
+  assert.ok(!('combinedSplitPx' in cloudWrites[1].grades['יב']), 'שמירת שוטף בענן לא נוגעת ב-combinedSplitPx');
 }
 
 // ---------------------------------------------------------------------------
@@ -379,6 +463,7 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   const block = css.slice(css.indexOf('סדין ניסוי משולב'));
   assert.ok(!block.includes('repeating-linear-gradient'), 'ללא פסים אלכסוניים');
   assert.ok(!block.includes('width: max(100%,'), 'רוחב טבלה מדויק ללא מתיחת עמודות נעוצות');
+  assert.ok(!block.includes('.cs-legend'), 'הוסר CSS יתום של מקרא שוטף · בגרות');
   assert.ok(block.includes('.cs-cur-tooltip') && block.includes('unicode-bidi: isolate'));
   assert.ok(CombinedSheet.renderSim100Toggle({ combinedSim100: false }).includes('הוסף ציון 100 ב-30%'));
 }

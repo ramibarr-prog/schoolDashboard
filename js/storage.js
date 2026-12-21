@@ -2195,6 +2195,27 @@ const CloudSync = {
       if (!Array.isArray(src[field])) return;
       out[field] = [...new Set(src[field].filter(v => typeof v === 'string' && v.length > 0 && v.length <= 40))].slice(0, 3000);
     });
+    if (src.combinedColWidths && typeof src.combinedColWidths === 'object' && !Array.isArray(src.combinedColWidths)) {
+      const ccw = {};
+      let count = 0;
+      for (const [k, v] of Object.entries(src.combinedColWidths)) {
+        if (count >= 120) break;
+        const key = typeof k === 'string' ? k.trim() : '';
+        const num = Number(v);
+        if (!key || key.length > 128 || !Number.isFinite(num)) continue;
+        ccw[key] = Math.round(Math.min(320, Math.max(44, num)));
+        count++;
+      }
+      out.combinedColWidths = ccw;
+    }
+    if (src.combinedSplitPx === null) {
+      out.combinedSplitPx = null;
+    } else if (src.combinedSplitPx !== undefined) {
+      const sp = Number(src.combinedSplitPx);
+      if (Number.isFinite(sp) && sp > 0) {
+        out.combinedSplitPx = Math.round(Math.min(1200, Math.max(140, sp)));
+      }
+    }
     return out;
   },
   _normalizeTrackingPinnedWidth(raw) {
@@ -2276,6 +2297,12 @@ const CloudSync = {
     ['combinedOrder', 'combinedManualDown', 'combinedManualUp'].forEach(field => {
       if (!(field in normalizedGrade) && Array.isArray(prevGrade[field])) normalizedGrade[field] = prevGrade[field].slice();
     });
+    if (!('combinedColWidths' in normalizedGrade) && prevGrade.combinedColWidths && typeof prevGrade.combinedColWidths === 'object') {
+      normalizedGrade.combinedColWidths = { ...prevGrade.combinedColWidths };
+    }
+    if (!('combinedSplitPx' in normalizedGrade) && ('combinedSplitPx' in prevGrade)) {
+      normalizedGrade.combinedSplitPx = prevGrade.combinedSplitPx;
+    }
     current.grades[grade] = normalizedGrade;
     current.updatedAt = now;
     current.updatedBy = email;

@@ -887,6 +887,8 @@
         st.combinedOrder = Array.isArray(savedGrade.combinedOrder) ? savedGrade.combinedOrder.slice() : [];
         st.combinedManualDown = Array.isArray(savedGrade.combinedManualDown) ? savedGrade.combinedManualDown.slice() : [];
         st.combinedManualUp = Array.isArray(savedGrade.combinedManualUp) ? savedGrade.combinedManualUp.slice() : [];
+        st.combinedColWidths = (savedGrade.combinedColWidths && typeof savedGrade.combinedColWidths === 'object' && !Array.isArray(savedGrade.combinedColWidths)) ? { ...savedGrade.combinedColWidths } : {};
+        st.combinedSplitPx = (typeof savedGrade.combinedSplitPx === 'number' && Number.isFinite(savedGrade.combinedSplitPx) && savedGrade.combinedSplitPx > 0) ? savedGrade.combinedSplitPx : null;
         st.colWidths = normalizeColWidths(savedGrade.colWidths);
         app._trackingSavedColumns = colOrder.slice();
         app._trackingColumnsLoaded = true;
@@ -901,6 +903,8 @@
         st.combinedOrder = [];
         st.combinedManualDown = [];
         st.combinedManualUp = [];
+        st.combinedColWidths = {};
+        st.combinedSplitPx = null;
         st.colWidths = {};
         app._trackingSavedColumns = [];
         app._trackingColumnsLoaded = true;
@@ -923,7 +927,9 @@
         colWidths: normalizeColWidths(st.colWidths),
         ...(Array.isArray(st.combinedOrder) ? { combinedOrder: st.combinedOrder.slice() } : {}),
         ...(Array.isArray(st.combinedManualDown) ? { combinedManualDown: st.combinedManualDown.slice() } : {}),
-        ...(Array.isArray(st.combinedManualUp) ? { combinedManualUp: st.combinedManualUp.slice() } : {})
+        ...(Array.isArray(st.combinedManualUp) ? { combinedManualUp: st.combinedManualUp.slice() } : {}),
+        ...(st.combinedColWidths && typeof st.combinedColWidths === 'object' ? { combinedColWidths: { ...st.combinedColWidths } } : {}),
+        ...('combinedSplitPx' in st ? { combinedSplitPx: st.combinedSplitPx } : {})
       };
       if (typeof CloudSync !== 'undefined' && typeof CloudSync.saveTrackingGradeLayout === 'function') {
         CloudSync.saveTrackingGradeLayout(grade, layout, opts);
@@ -2418,6 +2424,39 @@
         ? `<span class="tracking-filter-count">מוצגים ${m.students.length} מתוך ${m.baseTotal}</span>`
         : '';
 
+      const vaultAvailable = typeof Vault30 !== 'undefined' && typeof Vault30.isAvailable === 'function' && Vault30.isAvailable();
+      const combinedSplitHtml = combinedOpen && !combined.hasFocus
+        ? CombinedSheet.renderSplitPane(combined, st, {
+          lightWidth: 44,
+          notesWidth: 78,
+          sortState,
+          sortButton,
+          lightSortButton,
+          renderPinnedCells: (t, cm) => {
+            const status = Tracking.get(t.tz).status, tint = status ? ` tracking-tint tracking-${status}` : '';
+            const nameTip = `${t.name} · ${Config.classLabel(t.classKey)}`;
+            return `<td class="tracking-pin tracking-pin-light${tint}">${traffic(t.tz)}</td>` +
+              `<td class="tracking-pin tracking-pin-notes">${notesCell(t.tz, true, t, m.gradeFreeTags)}</td>` +
+              `<td class="tracking-pin tracking-pin-name${tint}">${CombinedSheet.renderNameCellInner(cm, t, nameTip)}</td>`;
+          }
+        })
+        : '';
+      const combinedFocusTableHtml = combinedOpen && combined.hasFocus
+        ? `<div class="cs-focus-layout">
+            <div class="tracking-scroll tracking-scroll-grade tracking-sheet-open tracking-combined-open cs-focus-scroll" data-tracking-surface="grade" tabindex="0" role="region" aria-label="טבלת מיקוד מקצוע" style="--tracking-name-width:${combined.nameWidth}px"><table id="trackingSheetTable" class="tracking-table" style="width:${44 + 78 + combined.nameWidth + combined.totalWidth}px">
+              <colgroup><col class="tracking-col-light" style="width:44px"><col class="tracking-col-notes" style="width:78px"><col class="tracking-col-name" data-cs-col-col="__name" style="width:${combined.nameWidth}px">${CombinedSheet.renderColGroup(combined)}</colgroup><thead><tr>
+              <th class="tracking-pin tracking-pin-light"${pinRowSpan} ${sortState('status')}>${lightSortButton()}</th><th class="tracking-pin tracking-pin-notes"${pinRowSpan} ${sortState('notes')}><div class="tracking-notes-head">${sortButton('notes', 'הערות')}</div></th><th class="tracking-pin tracking-pin-name"${pinRowSpan} data-cs-col-th="__name" ${sortState('class')}>${sortButton('class', 'חניך')}${CombinedSheet.renderColResizer('__name', CombinedSheet.COL_WIDTH_BOUNDS.nameDefault)}</th>${CombinedSheet.renderHeaderRow1(combined)}
+              </tr>${CombinedSheet.renderHeaderRow2(combined, st)}</thead><tbody>${body || `<tr class="tracking-empty-row"><td colspan="${3 + gradeColCount}" class="tracking-empty-cell"><span class="tracking-empty-msg">אין חניכים בסינון הנוכחי.</span></td></tr>`}</tbody></table></div>
+            ${CombinedSheet.renderFocusBackBtn()}
+          </div>`
+        : '';
+      const mainTableHtml = combinedOpen
+        ? (combined.hasFocus ? combinedFocusTableHtml : combinedSplitHtml)
+        : `<div class="tracking-scroll tracking-scroll-grade${sheet ? ' tracking-sheet-open' : ''}${bagrutOpen ? ' tracking-bagrut-open' : ''}${bagrutEmpty ? ' tracking-bagrut-empty-mode' : ''}${app._trackingClosing ? ' tracking-sheet-closing' : opening ? ' tracking-sheet-opening' : ''}" data-tracking-surface="grade" tabindex="0" role="region" aria-label="טבלת סדין שכבתי"><table id="trackingSheetTable" class="tracking-table${hasCustomColWidths ? ' tracking-has-col-widths' : ''}" style="--tracking-grade-count:${gradeColCount};--tracking-cols-width:${colsTotalPx}px">
+          <colgroup><col class="tracking-col-light"><col class="tracking-col-name"><col class="tracking-col-notes">${currentOpen ? currentColsHtml : bagrutOpen || bagrutEmpty ? bagrutColsHtml : ''}</colgroup><thead><tr>
+          <th class="tracking-pin tracking-pin-light"${pinRowSpan} ${sortState('status')}>${lightSortButton()}</th><th class="tracking-pin tracking-pin-name"${pinRowSpan} ${sortState('class')}>${sortButton('class', 'חניך')}${pinNameResizerHtml}</th><th class="${sheet ? 'tracking-pin tracking-pin-notes' : ''}"${pinRowSpan} ${sortState('notes')}><div class="tracking-notes-head">${sortButton('notes', 'הערות')}</div>${sheet ? pinResizerHtml : ''}</th>${currentOpen ? currentHeadRow1 : bagrutOpen || bagrutEmpty ? bagrutHeadRow1 : ''}
+          </tr>${currentOpen ? currentHeadRow2 : `${bagrutHeadRow2}${bagrutHeadRow3}`}</thead><tbody>${body || `<tr class="tracking-empty-row"><td colspan="${3 + gradeColCount}" class="tracking-empty-cell"><span class="tracking-empty-msg">${E(bagrutEmpty ? bagrut.emptyMessage : 'אין חניכים בסינון הנוכחי.')}</span></td></tr>`}</tbody></table></div>`;
+
       replace(host, `${topBarHtml}
         ${Tracking.error ? `<p role="alert">${E(Tracking.error)}</p>` : ''}
         <div class="tracking-table-toolbar tracking-toolbar-grade tracking-grade-unified-bar tracking-filters${hasActiveStatusFilter ? ' has-active-filters' : ''}" data-tracking-surface="grade" role="region" aria-label="הקשר, סינון ופעולות טבלה">
@@ -2431,23 +2470,14 @@
             <div class="tracking-toolbar-filters${hasActiveStatusFilter ? ' has-active-filters' : ''}" role="group" aria-label="סינון רמזור ותגיות">${STATUS_KEYS.map(key =>
               `<button type="button" data-tracking-filter="${key}" aria-pressed="${m.activeStatuses.includes(key)}" class="tracking-filter tracking-${key}">${labels[key]} <span>${m.counts[key]}</span></button>`).join('')}${tagChipsHtml}${filterCountHtml}</div>
           </div>
-          <div class="tracking-toolbar-tools">${combinedOpen ? CombinedSheet.renderToolbar(combined) : ''}${combinedOpen ? CombinedSheet.renderLegend() : ''}${combinedOpen ? CombinedSheet.renderSim100Toggle(st) : ''}${(mode === 'bagrut' || mode === 'combined') && typeof Vault30 !== 'undefined' && typeof Vault30.isAvailable === 'function' && Vault30.isAvailable()
+          <div class="tracking-toolbar-tools">${combinedOpen ? CombinedSheet.renderToolbar(combined) : ''}${combinedOpen ? CombinedSheet.render30Toggles(st, vaultAvailable, vaultAvailable && Vault30.useVault30) : ''}${mode === 'bagrut' && vaultAvailable
             ? `<span class="vault30-toggle-wrap"><button type="button" class="vault30-toggle-btn" data-act="vault30Toggle" aria-pressed="${String(Vault30.useVault30)}">כולל ציוני כספת</button><button type="button" class="vault30-jump-btn" data-act="vault30OpenImport" title="ניהול ורענון כספת 30% ביבוא נתונים">${E(Vault30.syncTimeLabel() || 'כספת ↗')}</button></span>`
             : ''}${hiddenControls}${sparseControls}${resetControls}</div>
         </div>
-        <div class="tracking-scroll tracking-scroll-grade${sheet ? ' tracking-sheet-open' : ''}${bagrutOpen ? ' tracking-bagrut-open' : ''}${bagrutEmpty ? ' tracking-bagrut-empty-mode' : ''}${combinedOpen ? ' tracking-combined-open' : ''}${app._trackingClosing ? ' tracking-sheet-closing' : opening ? ' tracking-sheet-opening' : ''}" data-tracking-surface="grade" tabindex="0" role="region" aria-label="טבלת סדין שכבתי"><table id="trackingSheetTable" class="tracking-table${hasCustomColWidths ? ' tracking-has-col-widths' : ''}" style="--tracking-grade-count:${gradeColCount};--tracking-cols-width:${colsTotalPx}px">
-          <colgroup>${combinedOpen ? '<col class="tracking-col-light"><col class="tracking-col-notes"><col class="tracking-col-name">' : '<col class="tracking-col-light"><col class="tracking-col-name"><col class="tracking-col-notes">'}${currentOpen ? currentColsHtml : bagrutOpen || bagrutEmpty ? bagrutColsHtml : combinedOpen ? CombinedSheet.renderColGroup(combined) : ''}</colgroup><thead><tr>
-          ${combinedOpen
-            ? `<th class="tracking-pin tracking-pin-light"${pinRowSpan} ${sortState('status')}>${lightSortButton()}</th>` +
-              `<th class="tracking-pin tracking-pin-notes"${pinRowSpan} ${sortState('notes')}><div class="tracking-notes-head">${sortButton('notes', 'הערות')}</div></th>` +
-              `<th class="tracking-pin tracking-pin-name"${pinRowSpan} ${sortState('class')}>${sortButton('class', 'חניך')}${pinNameResizerHtml}</th>`
-            : `<th class="tracking-pin tracking-pin-light"${pinRowSpan} ${sortState('status')}>${lightSortButton()}</th>` +
-              `<th class="tracking-pin tracking-pin-name"${pinRowSpan} ${sortState('class')}>${sortButton('class', 'חניך')}${pinNameResizerHtml}</th>` +
-              `<th class="${sheet ? 'tracking-pin tracking-pin-notes' : ''}"${pinRowSpan} ${sortState('notes')}><div class="tracking-notes-head">${sortButton('notes', 'הערות')}</div>${sheet ? pinResizerHtml : ''}</th>`}${currentOpen ? currentHeadRow1 : bagrutOpen || bagrutEmpty ? bagrutHeadRow1 : combinedOpen ? CombinedSheet.renderHeaderRow1(combined) : ''}
-          </tr>${currentOpen ? currentHeadRow2 : combinedOpen ? CombinedSheet.renderHeaderRow2(combined, st) : `${bagrutHeadRow2}${bagrutHeadRow3}`}</thead><tbody>${body || `<tr class="tracking-empty-row"><td colspan="${3 + gradeColCount}" class="tracking-empty-cell"><span class="tracking-empty-msg">${E(bagrutEmpty ? bagrut.emptyMessage : 'אין חניכים בסינון הנוכחי.')}</span></td></tr>`}</tbody></table></div>
+        ${mainTableHtml}
         ${mode === 'current' && !currentOpen ? '<p class="tracking-muted" role="status">אין עדיין נתוני ציונים שוטפים לשכבה/כיתה שנבחרו. המעקב זמין כרגיל.</p>' : ''}
         ${m.unmatched.length ? `<details class="tracking-unmatched"><summary>חניכים עם מעקב שאינם במצבת הנוכחית (${m.unmatched.length})</summary>
-          ${m.unmatched.map(id => `<section><h3>ת״ז ${E(id)}</h3>${traffic(id)}${notesCell(id, false)}</section>`).join('')}</details>` : ''}`, () => { this.applyPinnedWidth(app); this.fitViewport(); });
+          ${m.unmatched.map(id => `<section><h3>ת״ז ${E(id)}</h3>${traffic(id)}${notesCell(id, false)}</section>`).join('')}</details>` : ''}`, () => { this.applyPinnedWidth(app); this.fitViewport(); this.syncCombinedSplit(); });
       this.positionPopovers();
     },
     fitViewport() {
@@ -2688,6 +2718,43 @@
     setSheet(app, checked) {
       this.setSheetMode(app, checked ? 'current' : 'none');
     },
+    syncCombinedSplit() {
+      const shell = typeof document !== 'undefined' && typeof document.querySelector === 'function'
+        ? document.querySelector('#trackingRoot [data-cs-split-shell]') : null;
+      if (!shell) return;
+      const pinned = shell.querySelector('[data-cs-pane="pinned"]');
+      const cur = shell.querySelector('[data-cs-pane="current"]');
+      const bag = shell.querySelector('[data-cs-pane="bagrut"]');
+      if (!pinned || !cur || !bag) return;
+      const syncHeightsAndPad = () => {
+        const sbH = Math.max(0, (bag.offsetHeight || 0) - (bag.clientHeight || 0));
+        const curSbH = Math.max(0, (cur.offsetHeight || 0) - (cur.clientHeight || 0));
+        const pad = Math.max(sbH, curSbH);
+        pinned.style.paddingBottom = `${pad}px`;
+        cur.style.paddingBottom = sbH > curSbH ? `${sbH - curSbH}px` : '';
+        bag.style.paddingBottom = curSbH > sbH ? `${curSbH - sbH}px` : '';
+      };
+      const syncTop = () => {
+        const st = bag.scrollTop;
+        if (pinned.scrollTop !== st) pinned.scrollTop = st;
+        if (cur.scrollTop !== st) cur.scrollTop = st;
+      };
+      if (!bag._csBound) {
+        bag._csBound = true;
+        bag.addEventListener('scroll', () => { syncTop(); }, { passive: true });
+        [pinned, cur].forEach(p => {
+          p.addEventListener('wheel', e => {
+            if (Math.abs(e.deltaY) >= Math.abs(e.deltaX) && e.deltaY !== 0) {
+              bag.scrollTop += e.deltaY;
+              syncTop();
+              e.preventDefault();
+            }
+          }, { passive: false });
+        });
+      }
+      syncHeightsAndPad();
+      syncTop();
+    },
     combinedGrade(app) { return resolveGrade(app.state.filters?.grade, roster()); },
     combinedPersist(app, opts) {
       if (app.state.tracking.origin === 'weakness') return false;
@@ -2698,7 +2765,17 @@
       if (act === 'focus') st.combinedFocus = val;
       else if (act === 'focusClear') st.combinedFocus = '';
       else if (act === 'toggleDemoted') st.combinedDemotedOpen = st.combinedDemotedOpen === false;
-      else if (act === 'resetOrder') {
+      else if (act === 'toggleVault30') {
+        if (typeof Vault30 !== 'undefined') {
+          if (typeof Vault30.setUseVault30 === 'function') Vault30.setUseVault30(!Vault30.useVault30);
+          else Vault30.useVault30 = !Vault30.useVault30;
+        }
+      } else if (act === 'resetLayout') {
+        st.combinedOrder = [];
+        st.combinedColWidths = {};
+        st.combinedSplitPx = null;
+        this.combinedPersist(app, { immediate: true });
+      } else if (act === 'resetOrder') {
         st.combinedOrder = [];
         this.combinedPersist(app, { immediate: true });
       } else if ((act === 'demote' || act === 'promote') && val) {
@@ -2711,9 +2788,14 @@
     },
     reorderColumn(app, from, to, side) {
       if (modeOf(app.state.tracking) === 'combined' && /^(cur|bag):/.test(String(from))) {
+        const fromGroup = String(from).startsWith('cur:') ? 'cur' : 'bag';
+        const toGroup = String(to).startsWith('cur:') ? 'cur' : (String(to).startsWith('bag:') ? 'bag' : '');
+        if (!toGroup || fromGroup !== toGroup) return;
         const cm = this.model(app).combined;
         if (!cm || cm.hasFocus) return;
-        const next = CombinedSheet.moveColumn(cm.orderKeys, from, to, side);
+        const curNext = fromGroup === 'cur' ? CombinedSheet.moveColumn(cm.curOrderKeys, from, to, side) : cm.curOrderKeys;
+        const bagNext = fromGroup === 'bag' ? CombinedSheet.moveColumn(cm.bagOrderKeys, from, to, side) : cm.bagOrderKeys;
+        const next = [...curNext, ...bagNext];
         if (next.every((key, i) => key === cm.orderKeys[i])) return;
         app.state.tracking.combinedOrder = next.every((key, i) => key === cm.defaultOrder[i]) ? [] : next;
         this.combinedPersist(app, { immediate: true });
@@ -2975,17 +3057,20 @@
         if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.altKey && !e.ctrlKey && !e.metaKey &&
           modeOf(app.state.tracking) === 'combined' && viewModeOf(app.state.tracking) !== 'subjectPrep' &&
           !e.target.matches('input, textarea, select')) {
-          const rows = [...document.querySelectorAll('#trackingRoot .tracking-combined-open tbody tr[data-cs-row]')];
-          if (rows.length) {
+          const allRows = [...document.querySelectorAll('#trackingRoot .tracking-combined-open tbody tr[data-cs-row]')];
+          const uniqueTzs = [...new Set(allRows.map(r => r.dataset.csRow).filter(Boolean))];
+          if (uniqueTzs.length) {
             e.preventDefault();
             const curTz = app.state.tracking.combinedActiveTz || '';
-            let idx = rows.findIndex(r => r.dataset.csRow === curTz);
-            if (idx < 0) idx = e.key === 'ArrowDown' ? 0 : rows.length - 1;
-            else idx = Math.max(0, Math.min(rows.length - 1, idx + (e.key === 'ArrowDown' ? 1 : -1)));
-            rows.forEach((r, i) => r.classList.toggle('cs-row-active', i === idx));
-            const targetRow = rows[idx];
-            app.state.tracking.combinedActiveTz = targetRow.dataset.csRow;
-            if (typeof targetRow.scrollIntoView === 'function') targetRow.scrollIntoView({ block: 'nearest' });
+            let idx = uniqueTzs.indexOf(curTz);
+            if (idx < 0) idx = e.key === 'ArrowDown' ? 0 : uniqueTzs.length - 1;
+            else idx = Math.max(0, Math.min(uniqueTzs.length - 1, idx + (e.key === 'ArrowDown' ? 1 : -1)));
+            const nextTz = uniqueTzs[idx];
+            app.state.tracking.combinedActiveTz = nextTz;
+            allRows.forEach(r => r.classList.toggle('cs-row-active', r.dataset.csRow === nextTz));
+            const masterRow = document.querySelector(`#trackingRoot [data-cs-pane="bagrut"] tr[data-cs-row="${nextTz}"]`)
+              || allRows.find(r => r.dataset.csRow === nextTz);
+            if (masterRow && typeof masterRow.scrollIntoView === 'function') masterRow.scrollIntoView({ block: 'nearest' });
             return;
           }
         }
@@ -3044,7 +3129,7 @@
           if (!pop.contains(e.target)) pop.open = false;
         });
         if (e.target.closest('.tracking-sheet-toggle')) { e.stopPropagation(); this.setSheet(app, !app.state.tracking.sheet); return; }
-        if (e.target.closest('[data-tracking-drag], [data-tracking-pin-resize], [data-tracking-pin-name-resize], [data-tracking-col-resize]')) { e.stopPropagation(); return; }
+        if (e.target.closest('[data-tracking-drag], [data-tracking-pin-resize], [data-tracking-pin-name-resize], [data-tracking-col-resize], [data-cs-col-resize], [data-cs-split-handle]')) { e.stopPropagation(); return; }
         const el = e.target.closest('[data-tracking-back], [data-tracking-fullscreen], [data-tracking-view-mode], [data-tracking-prep-subject], [data-tracking-prep-level], [data-tracking-prep-group], [data-tracking-prep-group-step], [data-tracking-prep-filter], [data-tracking-prep-copy], [data-tracking-prep-current-expand], [data-tracking-current-expand], [data-tracking-toggle-sparse], [data-tracking-hide-col], [data-tracking-unhide-col], [data-tracking-unhide-all], [data-tracking-reset-widths], [data-tracking-status], [data-tracking-delete], [data-tracking-filter], [data-tracking-tag-filter], [data-tracking-tag-add], [data-tracking-tag-remove], [data-tracking-tag-submit], [data-tracking-ignore-code], [data-tracking-print], [data-tracking-sort], [data-tracking-reset], [data-tracking-mode], [data-tracking-bagrut-lens], [data-tracking-bagrut-level], [data-tracking-bagrut-expand], [data-combined-expand], [data-combined-sim100], [data-combined-act]');
         if (!el) {
           const csRow = e.target.closest && e.target.closest('#trackingRoot .tracking-combined-open tbody tr[data-cs-row]');
@@ -3300,7 +3385,7 @@
       };
       target.addEventListener('input', filter); target.addEventListener('change', filter);
       target.addEventListener('dragstart', e => {
-        if (e.target.closest('[data-tracking-col-resize], [data-tracking-pin-resize], [data-tracking-pin-name-resize]')) {
+        if (e.target.closest('[data-tracking-col-resize], [data-tracking-pin-resize], [data-tracking-pin-name-resize], [data-cs-col-resize], [data-cs-split-handle]')) {
           e.preventDefault();
           return;
         }
@@ -3317,6 +3402,9 @@
         e.preventDefault();
         if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
         if (column.dataset.trackingColumn !== app._trackingDrag) {
+          const fromStr = String(app._trackingDrag || '');
+          const toStr = String(column.dataset.trackingColumn || '');
+          if (/^(cur|bag):/.test(fromStr) && fromStr.slice(0, 4) !== toStr.slice(0, 4)) return;
           const rect = column.getBoundingClientRect();
           column.classList.add(e.clientX >= rect.left + rect.width / 2 ? 'tracking-drop-before' : 'tracking-drop-after');
         }
@@ -3368,14 +3456,123 @@
       };
       target.addEventListener('pointerover', e => {
         if (!app._combinedModel) return;
+        const row = e.target && e.target.closest ? e.target.closest('#trackingRoot .tracking-combined-open tbody tr[data-tz]') : null;
+        if (row) {
+          const tz = row.dataset.tz;
+          document.querySelectorAll('#trackingRoot .tracking-combined-open tbody tr.cs-row-hover').forEach(r => { if (r.dataset.tz !== tz) r.classList.remove('cs-row-hover'); });
+          document.querySelectorAll(`#trackingRoot .tracking-combined-open tbody tr[data-tz="${tz}"]`).forEach(r => r.classList.add('cs-row-hover'));
+        }
         const td = e.target && e.target.closest ? e.target.closest('#trackingRoot .tracking-combined-open td[data-cs-cur-tip]') : null;
         if (td) showCsTip(td);
       });
       target.addEventListener('pointerout', e => {
         if (!app._combinedModel) return;
+        const row = e.target && e.target.closest ? e.target.closest('#trackingRoot .tracking-combined-open tbody tr[data-tz]') : null;
+        if (row && (!e.relatedTarget || !e.relatedTarget.closest || !e.relatedTarget.closest(`[data-tz="${row.dataset.tz}"]`))) {
+          document.querySelectorAll(`#trackingRoot .tracking-combined-open tbody tr[data-tz="${row.dataset.tz}"]`).forEach(r => r.classList.remove('cs-row-hover'));
+        }
         const td = e.target && e.target.closest ? e.target.closest('#trackingRoot .tracking-combined-open td[data-cs-cur-tip]') : null;
         if (!td) return;
         if (!e.relatedTarget || !td.contains(e.relatedTarget)) hideCsTip();
+      });
+      target.addEventListener('pointerdown', e => {
+        if (e.button !== 0 || modeOf(app.state.tracking) !== 'combined') return;
+        const splitHandle = e.target && e.target.closest ? e.target.closest('[data-cs-split-handle]') : null;
+        if (splitHandle) {
+          const shell = splitHandle.closest('[data-cs-split-shell]');
+          const curPane = shell && shell.querySelector('[data-cs-pane="current"]');
+          const bagPane = shell && shell.querySelector('[data-cs-pane="bagrut"]');
+          if (!shell || !curPane || !bagPane) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const startX = e.clientX;
+          const startW = curPane.getBoundingClientRect().width;
+          const pinnedW = (shell.querySelector('[data-cs-pane="pinned"]')?.getBoundingClientRect().width) || 298;
+          const maxW = Math.max(CombinedSheet.SPLIT_BOUNDS.min, Math.floor((shell.clientWidth || 1000) - pinnedW - CombinedSheet.SPLIT_BOUNDS.minBag - 8));
+          let liveW = Math.round(startW);
+          shell.classList.add('is-cs-splitting');
+          const onMove = ev => {
+            // RTL: dragging left (negative dx) widens current pane, dragging right shrinks it
+            const dx = startX - ev.clientX;
+            liveW = Math.round(Math.min(maxW, Math.max(CombinedSheet.SPLIT_BOUNDS.min, startW + dx)));
+            shell.style.setProperty('--cs-split-px', `${liveW}px`);
+          };
+          const onUp = () => {
+            document.removeEventListener('pointermove', onMove);
+            document.removeEventListener('pointerup', onUp);
+            shell.classList.remove('is-cs-splitting');
+            lastResizeEnd = Date.now();
+            app.state.tracking.combinedSplitPx = liveW;
+            this.combinedPersist(app, { immediate: true });
+            this.syncCombinedSplit();
+          };
+          document.addEventListener('pointermove', onMove);
+          document.addEventListener('pointerup', onUp);
+          return;
+        }
+        const csResizer = e.target && e.target.closest ? e.target.closest('[data-cs-col-resize]') : null;
+        if (csResizer) {
+          e.preventDefault();
+          e.stopPropagation();
+          const colKey = csResizer.dataset.csColResize;
+          const isName = colKey === '__name';
+          const bounds = typeof CombinedSheet !== 'undefined' ? CombinedSheet.COL_WIDTH_BOUNDS : { min: 52, max: 260, nameMin: 110, nameMax: 300 };
+          const minW = isName ? bounds.nameMin : bounds.min;
+          const maxW = isName ? bounds.nameMax : bounds.max;
+          const th = csResizer.closest('th');
+          const startW = Math.round((th && th.getBoundingClientRect().width) || Number(csResizer.dataset.csColDefault) || 84);
+          const startX = e.clientX;
+          const table = csResizer.closest('table');
+          const colEl = table && table.querySelector(`col[data-cs-col-col="${colKey}"]`);
+          const startTableW = table ? Math.round(table.getBoundingClientRect().width) : 0;
+          let liveW = startW;
+          const shell = csResizer.closest('[data-cs-split-shell], .cs-focus-scroll');
+          if (shell) shell.classList.add('is-resizing');
+          const onMove = ev => {
+            // RTL: dragging left (negative dx) widens the column
+            const dx = startX - ev.clientX;
+            liveW = Math.round(Math.min(maxW, Math.max(minW, startW + dx)));
+            if (colEl) colEl.style.width = `${liveW}px`;
+            if (table && startTableW > 0) table.style.width = `${startTableW + (liveW - startW)}px`;
+          };
+          const onUp = () => {
+            document.removeEventListener('pointermove', onMove);
+            document.removeEventListener('pointerup', onUp);
+            if (shell) shell.classList.remove('is-resizing');
+            lastResizeEnd = Date.now();
+            const next = { ...(app.state.tracking.combinedColWidths || {}), [colKey]: liveW };
+            app.state.tracking.combinedColWidths = next;
+            this.combinedPersist(app, { immediate: true });
+            this.syncCombinedSplit();
+          };
+          document.addEventListener('pointermove', onMove);
+          document.addEventListener('pointerup', onUp);
+          return;
+        }
+      });
+      target.addEventListener('dblclick', e => {
+        if (modeOf(app.state.tracking) !== 'combined') return;
+        const splitHandle = e.target && e.target.closest ? e.target.closest('[data-cs-split-handle]') : null;
+        if (splitHandle) {
+          e.preventDefault();
+          e.stopPropagation();
+          app.state.tracking.combinedSplitPx = null;
+          this.combinedPersist(app, { immediate: true });
+          this.render(app);
+          return;
+        }
+        const csResizer = e.target && e.target.closest ? e.target.closest('[data-cs-col-resize]') : null;
+        if (csResizer) {
+          e.preventDefault();
+          e.stopPropagation();
+          const colKey = csResizer.dataset.csColResize;
+          const next = { ...(app.state.tracking.combinedColWidths || {}) };
+          delete next[colKey];
+          app.state.tracking.combinedColWidths = next;
+          this.combinedPersist(app, { immediate: true });
+          this.render(app);
+          return;
+        }
       });
       target.addEventListener('scroll', hideCsTip, true);
       target.addEventListener('mousedown', e => {
