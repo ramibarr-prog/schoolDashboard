@@ -1574,17 +1574,18 @@
     return model.columns.map(c => renderSingleColCell(model, c, t)).join('');
   }
 
-  /** תא שם חניך מוגן דו-שורתי: שורה 1 = שם + כפתור ↓/↑, שורה 2 (באוטומטי בלבד) = תגית שקטה */
-  function renderNameCellInner(model, t, nameTip) {
+  /** תא שם חניך מוגן דו-שורתי: ימין = שם, שמאל = חץ ↓/↑ + אייקון עיפרון הערות, שורה 2 (באוטומטי בלבד) = תגית שקטה */
+  function renderNameCellInner(model, t, nameTip, notesHtml = '') {
     const info = model.rowInfo.get(t.tz);
     const btn = !info ? '' : info.demoted
       ? `<button type="button" class="cs-demote-btn" data-combined-act="promote" data-combined-val="${E(t.tz)}" aria-label="החזר למעלה" title="החזר למעלה">↑</button>`
       : `<button type="button" class="cs-demote-btn" data-combined-act="demote" data-combined-val="${E(t.tz)}" aria-label="הורד למטה" title="הורד למטה">↓</button>`;
+    const actions = (btn || notesHtml) ? `<span class="cs-person-actions">${btn}${notesHtml}</span>` : '';
     const sub = info && info.autoLabel
       ? `<div class="cs-person-sub"><span class="cs-auto-badge" title="זוהה אוטומטית — ניתן להחזיר למעלה">${E(info.autoLabel)}</span></div>`
       : '';
     return `<div class="cs-person-wrap">` +
-      `<div class="cs-person-main"><button type="button" class="tracking-name" data-act="openProfile" data-tz="${E(t.tz)}" title="${E(nameTip)}">${E(t.name)}</button>${btn}</div>` +
+      `<div class="cs-person-main"><button type="button" class="tracking-name" data-act="openProfile" data-tz="${E(t.tz)}" title="${E(nameTip)}">${E(t.name)}</button>${actions}</div>` +
       `${sub}</div>`;
   }
 
@@ -1596,9 +1597,8 @@
 
   function renderSplitPane(model, st, ctx) {
     const lightW = ctx.lightWidth || 44;
-    const notesW = ctx.notesWidth || 78;
     const nameW = model.nameWidth || COL_WIDTH_BOUNDS.nameDefault;
-    const pinnedTotal = lightW + notesW + nameW;
+    const pinnedTotal = lightW + nameW;
     const curCols = model.curColumns;
     const bagCols = model.bagColumns;
     const hasEmpty = model.visibleStudents.length === 0;
@@ -1634,18 +1634,17 @@
       return mainRows + div + demRows;
     };
 
-    const pinnedBody = buildBody('pinned', t => ctx.renderPinnedCells(t, model), 3);
+    const pinnedBody = buildBody('pinned', t => ctx.renderPinnedCells(t, model), 2);
     const curBody = buildBody('current', t => curCols.map(c => renderSingleColCell(model, { ...c, runEnd: false }, t)).join(''), Math.max(1, curCols.length));
     const bagBody = buildBody('bagrut', t => bagCols.map(c => renderSingleColCell(model, { ...c, runEnd: false }, t)).join(''), Math.max(1, bagCols.length));
 
-    const pinnedColGroup = `<colgroup><col class="tracking-col-light" style="width:${lightW}px"><col class="tracking-col-notes" style="width:${notesW}px"><col class="tracking-col-name" data-cs-col-col="__name" style="width:${nameW}px"></colgroup>`;
+    const pinnedColGroup = `<colgroup><col class="tracking-col-light" style="width:${lightW}px"><col class="tracking-col-name" data-cs-col-col="__name" style="width:${nameW}px"></colgroup>`;
     const curColGroup = `<colgroup>${curCols.map(c => `<col class="cs-col cs-col-cur" data-cs-col-col="${E(c.key)}" style="width:${c.width}px">`).join('')}</colgroup>`;
     const bagColGroup = `<colgroup>${bagCols.map(c => `<col class="cs-col cs-col-bag" data-cs-col-col="${E(c.key)}" style="width:${c.width}px">`).join('')}</colgroup>`;
 
-    const pinnedHead = `<thead><tr class="cs-super-row"><th class="cs-th cs-th-super cs-g-pin" colspan="3">&nbsp;</th></tr>` +
+    const pinnedHead = `<thead><tr class="cs-super-row"><th class="cs-th cs-th-super cs-g-pin" colspan="2">&nbsp;</th></tr>` +
       `<tr class="cs-col-row">` +
         `<th class="cs-th cs-pin-th cs-th-sortable cs-pin-light-th" data-tracking-sort="status" aria-sort="${ariaSortOf(st, 'status')}">${pinLightSortButton(st)}</th>` +
-        `<th class="cs-th cs-pin-th cs-th-sortable cs-pin-notes-th" data-tracking-sort="notes" aria-sort="${ariaSortOf(st, 'notes')}"><div class="tracking-notes-head">${pinSortButton(st, 'notes', 'הערות')}</div></th>` +
         `<th class="cs-th cs-pin-th cs-th-sortable cs-pin-name-th" data-cs-col-th="__name" data-tracking-sort="class" aria-sort="${ariaSortOf(st, 'class')}">${pinSortButton(st, 'class', 'חניך')}${renderColResizer('__name', COL_WIDTH_BOUNDS.nameDefault)}</th>` +
       `</tr></thead>`;
 
@@ -1675,15 +1674,40 @@
     `</div>`;
   }
 
+  /** שכבת "הסדין המלא מציץ ברקע" משמאל לטבלת מיקוד מקצוע — מטושטשת וחלבית, קליק בכל נקודה מחזיר ל"הכול" */
+  function renderFocusBackdrop(model) {
+    const arrowSvg = '<svg class="cs-focus-back-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>';
+    const otherCols = (model && Array.isArray(model.bagColumns) ? model.bagColumns : [])
+      .filter(c => c && c.subjectKey !== model.focusKey && c.key !== `bag:${model.focusKey}`);
+    let tableHtml = '';
+    if (otherCols.length) {
+      const totalW = otherCols.reduce((sum, c) => sum + (Number(c.width) || 84), 0);
+      const colGroup = `<colgroup>${otherCols.map(c => `<col style="width:${Number(c.width) || 84}px">`).join('')}</colgroup>`;
+      const thead = `<thead>` +
+        `<tr class="cs-super-row"><th class="cs-th cs-th-super cs-g-bag" colspan="${otherCols.length}">${E(GROUP_TITLE.bag)}</th></tr>` +
+        `<tr class="cs-col-row">${otherCols.map(c => `<th class="cs-th cs-th-col cs-g-bag"><div class="cs-th-head"><span class="cs-label-text">${E(c.label)}</span></div></th>`).join('')}</tr>` +
+        `<tr class="cs-backdrop-subrow">${otherCols.map(() => '<th class="cs-th cs-subth">&nbsp;</th>').join('')}</tr>` +
+        `</thead>`;
+      const rowHtml = t => {
+        const cls = model.rowInfo.get(t.tz)?.demoted ? ' class="cs-row-demoted"' : '';
+        return `<tr${cls}>${otherCols.map(c => renderSingleColCell(model, { ...c, runEnd: false }, t)).join('')}</tr>`;
+      };
+      const mainRows = (model.mainStudents || []).map(rowHtml).join('');
+      const div = (model.demotedStudents && model.demotedStudents.length)
+        ? `<tr class="cs-demoted-head"><td colspan="${otherCols.length}"><span class="cs-demoted-spacer">&nbsp;</span></td></tr>`
+        : '';
+      const demRows = model.demotedOpen ? (model.demotedStudents || []).map(rowHtml).join('') : '';
+      tableHtml = `<table class="tracking-table cs-table cs-backdrop-table" aria-hidden="true" style="width:${totalW}px">${colGroup}${thead}<tbody>${mainRows}${div}${demRows}</tbody></table>`;
+    }
+    return `<div class="cs-focus-backdrop" data-combined-act="focusClear" role="button" tabindex="0" aria-label="חזרה לכל המקצועות">` +
+      `<div class="cs-backdrop-scroll" data-cs-backdrop-scroll aria-hidden="true">${tableHtml}</div>` +
+      `<div class="cs-backdrop-veil" aria-hidden="true"></div>` +
+      `<div class="cs-backdrop-cta" aria-hidden="true"><span class="cs-backdrop-pill">${arrowSvg}<span>חזרה לכל המקצועות</span></span></div>` +
+    `</div>`;
+  }
+
   function renderFocusBackBtn(model) {
-    const label = (model && model.focusMeta && model.focusMeta.label) ? String(model.focusMeta.label) : '';
-    const arrowSvg = '<svg class="cs-focus-back-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>';
-    const hint = label
-      ? `<div class="cs-focus-back-hint">מוצג כעת: <strong>${E(label)}</strong></div>`
-      : '';
-    return `<div class="cs-focus-aside"><div class="cs-focus-back-group">` +
-      `<button type="button" class="cs-focus-back-float" data-combined-act="focusClear">${arrowSvg}<span class="cs-focus-back-text">חזרה לכל המקצועות</span></button>` +
-      `${hint}</div></div>`;
+    return renderFocusBackdrop(model);
   }
 
   function render30Toggles(st, vaultAvailable, vaultActive) {
@@ -1701,17 +1725,17 @@
   }
 
   function renderToolbar(model) {
-    const opts = model.focusOptions.map(o => `<option value="${E(o.key)}"${o.key === model.focusKey ? ' selected' : ''}>${E(o.label)}</option>`).join('');
     let trackFilter = '';
     if (model.hasFocus && model.isMultiTrackFocus && Array.isArray(model.focusTrackOptions) && model.focusTrackOptions.length > 0) {
       const pills = [
         `<button type="button" class="cs-track-pill" data-combined-act="focusTrack" data-combined-val="" aria-pressed="${String(!model.focusTrack)}">הכול</button>`,
         ...model.focusTrackOptions.map(o => `<button type="button" class="cs-track-pill" data-combined-act="focusTrack" data-combined-val="${E(o.value)}" aria-pressed="${String(model.focusTrack === o.value)}">${E(o.label)}</button>`)
       ].join('');
-      trackFilter = `<div class="cs-track-filter" role="group" aria-label="סינון מסלול">${pills}</div>`;
+      const ctxLabel = model.focusMeta && model.focusMeta.label
+        ? `<span class="cs-focus-track-title">${E(model.focusMeta.label)}:</span>` : '';
+      trackFilter = `<div class="cs-track-filter" role="group" aria-label="סינון מסלול">${ctxLabel}${pills}</div>`;
     }
-    return `<label class="cs-focus-label">מיקוד מקצוע: <select class="cs-focus-select" data-combined-focus aria-label="מיקוד מקצוע"><option value="">הכול</option>${opts}</select></label>` +
-      trackFilter +
+    return trackFilter +
       (!model.hasFocus && model.layoutChanged ? '<button type="button" class="cs-reset-layout" data-combined-act="resetLayout" title="איפוס סדר עמודות, רוחב עמודות ורוחב המחיצה">איפוס פריסה</button>' : '');
   }
 
@@ -1763,6 +1787,7 @@
     renderHeaderRow2,
     renderRowCells,
     renderSplitPane,
+    renderFocusBackdrop,
     renderFocusBackBtn,
     renderNameCellInner,
     renderDemotedDivider,

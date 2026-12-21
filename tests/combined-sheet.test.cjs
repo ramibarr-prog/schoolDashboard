@@ -380,8 +380,19 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
     Util: { esc: s => String(s ?? ''), GRADE_KEYS: ['י', 'יא', 'יב'], gl: g => g, normQuestionnaireCode: s => String(s ?? '') },
     Config: { _read: () => null, _write: () => ({ ok: true }), rulesForGrade: () => rules, classLabel: c => c },
     CloudSync: { trackingLayout: () => ({ grades: {}, pinnedWidth: null }), saveTrackingGradeLayout: (g, l, o) => saved.push({ g, l, o }) },
-    Tracking: { data: {}, idKey: tz => tz, get: () => ({ status: null, notes: [] }), notes: () => [] },
-    SadinView: { trackingRows: list => list.map(t => ({ t, subjects: t.tz === '111' ? new Map([['מתמטיקה', mathSubject]]) : new Map(), overall: null })) },
+    Tracking: {
+      data: {}, idKey: tz => tz,
+      get: tz => (tz === '111' ? { status: 'green', notes: [] } : { status: null, notes: [] }),
+      notes: tz => (tz === '111' ? [
+        { id: 'n1', text: 'שיחה', author: 'רות', createdAt: 1700000000000 },
+        { id: 'n2', text: 'מעקב', author: 'רות', createdAt: 1700000001000 }
+      ] : [])
+    },
+    SadinView: {
+      trackingRows: list => list.map(t => ({ t, subjects: t.tz === '111' ? new Map([['מתמטיקה', mathSubject]]) : new Map(), overall: null })),
+      overallCell: () => ({ html: '', title: '' }),
+      subjectCell: () => ''
+    },
     Store: {
       trainees: new Map([
         ['111', { tz: '111', name: 'אורי', gradeKey: 'יב', classKey: 'יב1', inRoster: true }],
@@ -425,12 +436,19 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   assert.deepStrictEqual(paneTzs('current'), ['111', '222']);
   assert.deepStrictEqual(paneTzs('bagrut'), ['111', '222']);
 
-  // ניקוי UI: אין מקרא שוטף · בגרות, שני מתגי 30% מאוחדים ללא שעה וללא קישור לניהול כספת
+  // ניקוי UI: אין מקרא שוטף · בגרות, אין בורר select של מיקוד מקצוע בסרגל העליון, שני מתגי 30% מאוחדים
   assert.ok(!renderedHtml.includes('cs-legend'), 'הוסר מקרא שוטף · בגרות');
+  assert.ok(!renderedHtml.includes('data-combined-focus') && !renderedHtml.includes('cs-focus-select'), 'הוסר בורר מיקוד מקצוע מהסרגל העליון');
   assert.ok(renderedHtml.includes('cs-30-toggles') && renderedHtml.includes('data-combined-act="toggleVault30"'), 'זוג מתגי 30% מאוחד');
   assert.ok(!renderedHtml.includes('vault30OpenImport') && !renderedHtml.includes('21:39'), 'ללא שעה וללא קישור ניהול כספת במצב combined');
   const toggleBtnCount = (renderedHtml.match(/class="cs-30-toggle-btn"/g) || []).length;
   assert.strictEqual(toggleBtnCount, 2, 'שני מתגי ה-30% חולקים את אותו class אחיד');
+  // 2 עמודות נעוצות בלבד ב-combined (רמזור | חניך), ללא עמודת הערות נפרדת; אייקון עיפרון מוטמע בתא חניך + בלוק צבע מלא
+  const pinnedSlice = renderedHtml.slice(renderedHtml.indexOf('data-cs-pane="pinned"'), renderedHtml.indexOf('</table>', renderedHtml.indexOf('data-cs-pane="pinned"')));
+  assert.ok(!pinnedSlice.includes('tracking-pin-notes') && !pinnedSlice.includes('cs-pin-notes-th'), 'הוסרה עמודת ההערות הנפרדת ב-combined');
+  assert.ok(pinnedSlice.includes('cs-notes-pop cs-notes-has') && pinnedSlice.includes('<span class="cs-notes-count">2</span>'), 'חניך עם הערות מציג עיפרון ומונה הערות');
+  assert.ok(pinnedSlice.includes('cs-notes-pop cs-notes-zero') && !pinnedSlice.includes('<span class="cs-notes-count">0</span>'), 'חניך ללא הערות מציג עיפרון בלבד ללא הספרה 0');
+  assert.ok(pinnedSlice.includes('tracking-pin tracking-pin-light tracking-tint tracking-green') && pinnedSlice.includes('tracking-pin tracking-pin-name tracking-tint tracking-green'), 'רמזור וחניך מקבלים בלוק צבע מלא ב-הכול');
   // אין כפתורי ⇅ ואין תגיות בגרות/שוטף כפולות בכותרות עמודות של combined, ורק העמודה הממוינת מציגה חץ כיוון
   assert.ok(!renderedHtml.includes('⇅'), 'אין כפתורי ⇅ ב-combined');
   assert.ok(!renderedHtml.includes('cs-tag-cur') && !renderedHtml.includes('cs-tag-bag'), 'הוסרו תגיות שוטף/בגרות הכפולות מכותרות העמודות');
@@ -441,29 +459,37 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   const curPaneSlice = renderedHtml.slice(renderedHtml.indexOf('data-cs-pane="current"'), renderedHtml.indexOf('data-cs-pane="bagrut"'));
   assert.ok(!curPaneSlice.includes('cs-zoom-btn'), 'ללא זכוכית מגדלת בעמודות שוטף');
 
-  // כניסה למיקוד דרך זכוכית המגדלת: אינה משנה מיון, מציגה כפתור חזרה יחיד ללא Esc, ו-Escape אינו סוגר מיקוד
+  // כניסה למיקוד דרך זכוכית המגדלת: אינה משנה מיון, מציגה "סדין מציץ ברקע" מטושטש + גלולת חזרה ללא Esc, ו-Escape אינו סוגר מיקוד
   const sortBeforeZoom = app.state.tracking.sort;
   ctx.TrackingView.combinedAction(app, { dataset: { combinedAct: 'focus', combinedVal: 'core:hebrew' } });
   assert.strictEqual(app.state.tracking.combinedFocus, 'core:hebrew');
   assert.strictEqual(app.state.tracking.sort, sortBeforeZoom, 'כניסה למיקוד אינה משנה את המיון');
   assert.ok(!renderedHtml.includes('data-cs-split-shell'), 'אין Split Pane במיקוד מקצוע');
-  assert.ok(renderedHtml.includes('cs-focus-aside') && renderedHtml.includes('cs-focus-back-group') && renderedHtml.includes('cs-focus-back-float'), 'כפתור חזרה יחיד ממורכז בחלל האפור');
-  assert.ok(renderedHtml.includes('cs-focus-back-arrow') && renderedHtml.includes('polyline points="12 5 19 12 12 19"'), 'חץ ימינה חד לכיוון הטבלה');
-  assert.ok(renderedHtml.indexOf('cs-focus-back-arrow') < renderedHtml.indexOf('cs-focus-back-text'), 'החץ ממוקם לפני הטקסט (בצד הימני ב-RTL, קרוב לטבלה)');
-  assert.ok(renderedHtml.includes('cs-focus-back-hint') && renderedHtml.includes('מוצג כעת: <strong>עברית</strong>'), 'שורת הקשר מציגה את שם המקצוע');
+  assert.ok(!renderedHtml.includes('tracking-pin-notes'), 'אין עמודת הערות נפרדת גם במיקוד מקצוע');
+  assert.ok(renderedHtml.includes('tracking-pin tracking-pin-light tracking-tint tracking-green') && renderedHtml.includes('tracking-pin tracking-pin-name tracking-tint tracking-green'), 'בלוק צבע מלא ל-רמזור | חניך גם במיקוד מקצוע');
+  assert.ok(renderedHtml.includes('class="cs-focus-backdrop" data-combined-act="focusClear" role="button" tabindex="0"'), 'אזור הסדין המציץ ברקע לחיץ להחזרה להכול');
+  assert.ok(renderedHtml.includes('class="tracking-table cs-table cs-backdrop-table" aria-hidden="true"') && renderedHtml.includes('cs-backdrop-veil'), 'טבלת רקע מטושטשת עם aria-hidden וכיסוי חלבי');
+  assert.ok(renderedHtml.includes('cs-backdrop-pill') && renderedHtml.includes('חזרה לכל המקצועות'), 'גלולת חזרה לכל המקצועות במרכז הרקע');
   assert.ok(!renderedHtml.includes('Esc') && !renderedHtml.includes('<kbd>'), 'הוסרה לחלוטין הכוונת Esc ממיקוד המקצוע');
-  assert.strictEqual((renderedHtml.match(/class="cs-focus-back-float"/g) || []).length, 1, 'כפתור חזרה לכל המקצועות יחיד בלבד');
-  assert.strictEqual((stripTitles(renderedHtml).match(/חזרה לכל המקצועות/g) || []).length, 1, 'טקסט חזרה לכל המקצועות מופיע פעם אחת בלבד');
+  const backdropSlice = renderedHtml.slice(renderedHtml.indexOf('class="cs-focus-backdrop"'));
+  assert.ok(!backdropSlice.includes('>עברית<'), 'טבלת הרקע אינה כוללת את המקצוע הממוקד הנוכחי');
   let prevented = false;
   (listeners.get('keydown') || []).forEach(fn => fn({
     key: 'Escape', target: { matches: () => false }, preventDefault: () => { prevented = true; }
   }));
   assert.strictEqual(prevented, false, 'לחיצת Escape אינה חוסמת או מוציאה ממיקוד מקצוע');
   assert.strictEqual(app.state.tracking.combinedFocus, 'core:hebrew', 'מקש Escape משאיר את מיקוד המקצוע פתוח');
-  // יציאה מסודרת דרך כפתור חזרה לכל המקצועות
+  // יציאה מסודרת בקליק על האזור המטושטש (.cs-focus-backdrop)
   ctx.TrackingView.combinedAction(app, { dataset: { combinedAct: 'focusClear' } });
-  assert.strictEqual(app.state.tracking.combinedFocus, '', 'כפתור חזרה לכל המקצועות סוגר את מיקוד המקצוע');
-  assert.ok(!renderedHtml.includes('cs-focus-back-float'));
+  assert.strictEqual(app.state.tracking.combinedFocus, '', 'קליק על האזור המטושטש מחזיר להכול');
+  assert.ok(!renderedHtml.includes('cs-focus-backdrop'));
+
+  // בדיקת טאב מוקפא (current): עמודת הערות הנפרדת נשמרת ללא שינוי
+  app.state.tracking.sheetMode = 'current';
+  ctx.TrackingView.render(app);
+  assert.ok(renderedHtml.includes('tracking-pin-notes'), 'עמודת הערות נשארת ללא שינוי בטאב ציונים שוטפים המוקפא');
+  app.state.tracking.sheetMode = 'combined';
+  ctx.TrackingView.render(app);
 
   // פאנל שוטף מרונדר עם כפתור « קפל; פאנל בגרות הוא הגולל האופקי היחיד
   assert.ok(renderedHtml.includes('cs-cur-collapse-btn') && renderedHtml.includes('« קפל'), 'כפתור קפל בכותרת-העל של שוטף');
@@ -807,6 +833,8 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   );
   const engHeadHtml = CombinedSheet.renderHeaderRow2(engFocus5, {});
   assert.ok(engHeadHtml.includes('בחינה בעל פה מתוקשבת') && engHeadHtml.includes('16586 · 20%'), 'כותרת שאלון אחידה מציגה שם מקוצר וסמל · משקל');
+  const engToolbarHtml = CombinedSheet.renderToolbar(engFocus5);
+  assert.ok(!engToolbarHtml.includes('<select') && engToolbarHtml.includes('cs-focus-track-title') && engToolbarHtml.includes('אנגלית:') && engToolbarHtml.includes('5 יח&quot;ל'), 'סרגל מיקוד רב-מסלולי מציג תווית מקצוע וגלולות מסלול ללא select');
   rulesObj.questionnaires['16586'].name = origOralName;
 
   // ---------------------------------------------------------------------------

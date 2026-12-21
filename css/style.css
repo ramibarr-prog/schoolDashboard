@@ -4077,16 +4077,15 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   width: calc(var(--tracking-fixed-width) + var(--tracking-cols-width, 840px));
   min-width: 0;
 }
-/* סדר העמודות הנעוצות במצב משולב בלבד: רמזור | הערות | חניך */
+/* סדר העמודות הנעוצות במצב משולב בלבד: רמזור | חניך (2 עמודות, אייקון הערות מוטמע בתא חניך) */
 .tracking-combined-open .tracking-pin-light { right: 0; }
-.tracking-combined-open .tracking-pin-notes { right: var(--tracking-light-width); box-shadow: none; }
-.tracking-combined-open .tracking-pin-name { right: calc(var(--tracking-light-width) + var(--tracking-notes-width)); box-shadow: -1px 0 #94a3b8; }
-
-/* מיקוד מקצוע / איפוס פריסה */
-.cs-focus-label { display: inline-flex; align-items: center; gap: 5px; font-size: .78rem; font-weight: 700; color: #334155; white-space: nowrap; }
-.cs-focus-select {
-  box-sizing: border-box; padding: 3px 8px; border: 1px solid #cbd5e1; border-radius: 8px;
-  background: #fff; color: #1e293b; font: inherit; font-size: .78rem; font-weight: 600; cursor: pointer;
+.tracking-combined-open .tracking-pin-name {
+  right: var(--tracking-light-width);
+  border-left: 3px solid #f1f5f9 !important;
+  box-shadow: -1px 0 0 #cbd5e1;
+}
+.cs-focus-track-title {
+  font-size: .76rem; font-weight: 800; color: #334155; white-space: nowrap; margin-inline-end: 2px;
 }
 .cs-reset-layout {
   box-sizing: border-box; padding: 3px 10px; border: 1px solid #cbd5e1; border-radius: 999px;
@@ -4135,11 +4134,13 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   background: #fff;
 }
 .cs-pane-pinned {
-  flex: 0 0 var(--cs-pinned-w, 298px);
+  flex: 0 0 var(--cs-pinned-w, 220px);
   min-width: 0;
   overflow-x: hidden;
   overflow-y: hidden;
-  border-left: 1px solid #94a3b8;
+  border-left: 3px solid #f1f5f9;
+  box-shadow: -1px 0 0 #cbd5e1;
+  z-index: 2;
   scrollbar-width: none;
 }
 .cs-pane-pinned::-webkit-scrollbar { display: none; }
@@ -4262,7 +4263,7 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 .cs-table th, .cs-focus-scroll .tracking-table th { position: sticky; }
 .cs-pin-th { text-align: center !important; }
 
-/* פריסת מיקוד מקצוע + כפתור חזרה יחיד ממורכז בחלל האפור */
+/* פריסת מיקוד מקצוע + שכבת "הסדין המלא מציץ ברקע" (טשטוש חזק + זכוכית חלבית, קליק בכל נקודה מחזיר להכול) */
 .cs-focus-layout {
   display: flex;
   flex-direction: row;
@@ -4271,96 +4272,101 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
+  overflow: hidden;
 }
 .cs-focus-scroll {
   flex: 0 1 auto;
   width: auto !important;
-  max-width: calc(100% - 196px);
+  max-width: calc(100% - 110px);
   min-width: 0;
+  position: relative;
+  z-index: 3;
+  border-left: 1px solid #cbd5e1;
+  box-shadow: -10px 0 24px rgba(15, 23, 42, .12);
 }
-.cs-focus-aside {
+.cs-focus-backdrop {
   flex: 1 1 0;
-  min-width: 180px;
+  min-width: 110px;
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+  background: #f1f5f9;
+  outline: none;
+}
+.cs-focus-backdrop:focus-visible {
+  box-shadow: inset 0 0 0 3px rgba(31, 86, 62, .45);
+}
+.cs-backdrop-scroll {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+.cs-backdrop-table {
+  filter: blur(5.5px) saturate(0.45);
+  opacity: 0.45;
+  transform: scale(1.01);
+  transform-origin: top right;
+  transition: opacity .16s ease, filter .16s ease;
+}
+.cs-backdrop-table thead tr.cs-super-row th { height: 26px; box-sizing: border-box; }
+.cs-backdrop-table thead tr.cs-col-row th { height: 52px; box-sizing: border-box; }
+.cs-backdrop-table thead tr.cs-backdrop-subrow th { height: 34px; box-sizing: border-box; }
+.cs-backdrop-table tbody tr:not(.cs-row-demoted):not(.cs-demoted-head) > td { height: 44px; box-sizing: border-box; padding-block: 2px; }
+.cs-backdrop-table tbody tr.cs-row-demoted > td { height: 52px; box-sizing: border-box; padding-block: 3px; }
+.cs-backdrop-table tbody tr.cs-demoted-head > td { height: 32px; box-sizing: border-box; padding: 0 !important; }
+.cs-backdrop-veil {
+  position: absolute;
+  inset: 0;
+  background: rgba(241, 245, 249, .52);
+  pointer-events: none;
+  transition: background .16s ease;
+}
+.cs-focus-backdrop:hover .cs-backdrop-veil {
+  background: rgba(241, 245, 249, .36);
+}
+.cs-focus-backdrop:hover .cs-backdrop-table {
+  opacity: 0.56;
+}
+.cs-backdrop-cta {
+  position: sticky;
+  top: clamp(64px, 30vh, 220px);
+  z-index: 4;
   display: flex;
   justify-content: center;
-  align-items: flex-start;
-  padding: 0 20px;
-  box-sizing: border-box;
+  padding: 0 12px;
+  pointer-events: none;
 }
-.cs-focus-back-group {
-  position: sticky;
-  top: clamp(44px, 24vh, 180px);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  max-width: 100%;
-  padding-inline: 4px;
-}
-.cs-focus-back-float {
+.cs-backdrop-pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  padding: 13px 26px;
-  border: none;
-  border-radius: 14px;
-  background: var(--forest, #1f563e);
-  color: #ffffff;
-  font: inherit;
-  font-size: 15px;
-  font-weight: 700;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .88);
+  border: 1px solid rgba(31, 86, 62, .25);
+  color: #1f563e;
+  font-size: .84rem;
+  font-weight: 800;
   line-height: 1.2;
   white-space: nowrap;
-  cursor: pointer;
-  box-shadow: 0 6px 18px rgba(31, 86, 62, 0.22);
-  transition: background .15s ease, transform .15s ease, box-shadow .15s ease;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, .12);
+  backdrop-filter: blur(6px);
+  transition: background .16s ease, color .16s ease, border-color .16s ease, transform .16s ease, box-shadow .16s ease;
 }
-.cs-focus-back-float:hover {
-  background: #174230;
+.cs-focus-backdrop:hover .cs-backdrop-pill,
+.cs-focus-backdrop:focus-visible .cs-backdrop-pill {
+  background: var(--forest, #1f563e);
+  border-color: var(--forest, #1f563e);
+  color: #ffffff;
   transform: translateY(-1px);
-  box-shadow: 0 10px 24px rgba(31, 86, 62, 0.3);
-}
-.cs-focus-back-float:active {
-  transform: translateY(1px);
-  box-shadow: 0 3px 10px rgba(31, 86, 62, 0.2);
-}
-.cs-focus-back-float:focus-visible {
-  outline: 3px solid rgba(31, 86, 62, 0.45);
-  outline-offset: 3px;
+  box-shadow: 0 10px 24px rgba(31, 86, 62, .28);
 }
 .cs-focus-back-arrow {
   flex: none;
   display: block;
-}
-.cs-focus-back-hint {
-  font-size: 12px;
-  color: #5b6b64;
-  text-align: center;
-  line-height: 1.4;
-  white-space: nowrap;
-}
-.cs-focus-back-hint strong {
-  color: #2f433a;
-  font-weight: 700;
-}
-.cs-focus-back-hint kbd {
-  display: inline-block;
-  padding: 1px 5px;
-  border: 1px solid #cbd5e1;
-  border-radius: 4px;
-  background: #ffffff;
-  color: #334155;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.25;
-}
-@media (max-width: 980px) {
-  .cs-focus-aside { padding: 0 10px; min-width: 150px; }
-  .cs-focus-scroll { max-width: calc(100% - 160px); }
-  .cs-focus-back-float { padding: 11px 18px; font-size: 14px; }
-  .cs-focus-back-hint { white-space: normal; }
 }
 
 /* כותרות: שורת-על (שוטף / בגרות) + כותרת עמודה עם תג גוון */
@@ -4565,28 +4571,73 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 }
 .cs-empty { color: #cbd5e1; font-size: .8rem; }
 
-/* הורד למטה / החזר למעלה — פריסה דו-שורתית מוגנת בתא השם הנעוץ */
+/* הורד למטה / החזר למעלה + אייקון עיפרון הערות מוטמע בקצה השמאלי של תא חניך */
 .tracking-combined-open td.tracking-pin-name { overflow: hidden; }
 .cs-person-wrap {
   display: flex; flex-direction: column; gap: 2px;
   min-width: 0; max-width: 100%; overflow: hidden;
 }
 .cs-person-main {
-  display: flex; align-items: center; justify-content: space-between; gap: 4px;
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
   min-width: 0; max-width: 100%;
 }
 .cs-person-main .tracking-name {
   flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.cs-person-actions {
+  flex: 0 0 auto;
+  display: inline-flex; align-items: center; gap: 6px;
+}
 .cs-person-sub { display: flex; min-width: 0; max-width: 100%; overflow: hidden; }
 .cs-demote-btn {
   flex: none; padding: 0 5px; border: 1px solid #cbd5e1; border-radius: 6px;
-  background: #fff; color: #64748b; font-size: .72rem; line-height: 1.45; cursor: pointer; opacity: .55;
+  background: transparent; color: #64748b; font-size: .72rem; line-height: 1.45; cursor: pointer; opacity: .55;
 }
 .tracking-combined-open tbody tr:hover .cs-demote-btn,
 .tracking-combined-open tbody tr.cs-row-hover .cs-demote-btn,
 .cs-demote-btn:focus-visible { opacity: 1; }
-.cs-demote-btn:hover { background: #f1f5f9; color: #1e293b; }
+.cs-demote-btn:hover { background: rgba(15, 23, 42, .08); color: #1e293b; }
+
+/* כפתור עיפרון הערות מוטמע (שקוף, ללא 0, חלונית נפתחת לבנה נקייה) */
+#trackingRoot .tracking-combined-open .cs-notes-pop { display: inline-flex; flex: none; }
+#trackingRoot .tracking-combined-open .cs-notes-pop summary {
+  list-style: none;
+  display: inline-flex; align-items: center; justify-content: center; gap: 2px;
+  height: 22px; min-width: 20px; width: auto; padding: 0 4px;
+  border: 0; border-radius: 6px;
+  background: transparent; color: inherit;
+  font-size: .76rem; line-height: 1; font-variant-numeric: tabular-nums;
+  cursor: pointer; transition: background .12s ease, opacity .12s ease;
+}
+#trackingRoot .tracking-combined-open .cs-notes-pop summary::-webkit-details-marker { display: none; }
+#trackingRoot .tracking-combined-open .cs-notes-pop.cs-notes-zero summary { opacity: .48; }
+#trackingRoot .tracking-combined-open tbody tr:hover .cs-notes-pop.cs-notes-zero summary,
+#trackingRoot .tracking-combined-open tbody tr.cs-row-hover .cs-notes-pop.cs-notes-zero summary,
+#trackingRoot .tracking-combined-open .cs-notes-pop.cs-notes-zero summary:hover,
+#trackingRoot .tracking-combined-open .cs-notes-pop.cs-notes-zero summary:focus-visible { opacity: 1; }
+#trackingRoot .tracking-combined-open .cs-notes-pop.cs-notes-has summary { opacity: 1; font-weight: 800; }
+#trackingRoot .tracking-combined-open .cs-notes-pop summary:hover { background: rgba(15, 23, 42, .10); }
+#trackingRoot .tracking-combined-open .cs-notes-pop .tracking-pop-body {
+  background: #fffdf9 !important; color: #0f172a !important; font-weight: 400;
+}
+.cs-notes-pencil { font-size: .82rem; line-height: 1; }
+.cs-notes-count { font-size: .72rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+
+/* בלוק צבע מלא ורציף לתאי רמזור | חניך בשורות מסומנות ב-combined */
+.tracking-combined-open .tracking-table tbody tr > td.tracking-pin.tracking-tint.tracking-green { background: #6bd968 !important; color: #052e16; }
+.tracking-combined-open .tracking-table tbody tr > td.tracking-pin.tracking-tint.tracking-orange { background: #fb923c !important; color: #431407; }
+.tracking-combined-open .tracking-table tbody tr > td.tracking-pin.tracking-tint.tracking-red { background: #f87171 !important; color: #450a0a; }
+.tracking-combined-open .tracking-table tbody tr > td.tracking-pin-light.tracking-tint { border-left: none !important; }
+.tracking-combined-open .tracking-table tbody tr > td.tracking-pin-name.tracking-tint { border-right: none !important; }
+.tracking-combined-open .tracking-table tbody tr > td.tracking-pin-light.tracking-tint .tracking-light.tracking-light-cycle {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, .85), 0 0 0 3.5px rgba(15, 23, 42, .24);
+}
+.tracking-combined-open .tracking-table tbody tr > td.tracking-pin-name.tracking-tint .cs-demote-btn {
+  background: transparent; border-color: rgba(15, 23, 42, .24); color: inherit; opacity: .72;
+}
+.tracking-combined-open .tracking-table tbody tr > td.tracking-pin-name.tracking-tint .cs-demote-btn:hover {
+  background: rgba(15, 23, 42, .12); color: inherit; opacity: 1;
+}
 .cs-auto-badge {
   display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   padding: 0 6px; border-radius: 999px;
@@ -4650,15 +4701,15 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 .tracking-combined-open .tracking-table tbody tr.cs-row-hover > td {
   box-shadow: inset 0 1.5px 0 rgba(15, 23, 42, .38), inset 0 -1.5px 0 rgba(15, 23, 42, .38);
 }
-.tracking-combined-open .tracking-table tbody tr[data-cs-row]:hover > td.tracking-pin-name,
-.tracking-combined-open .tracking-table tbody tr.cs-row-hover > td.tracking-pin-name {
+.tracking-combined-open .tracking-table tbody tr[data-cs-row]:hover > td.tracking-pin-name:not(.tracking-tint),
+.tracking-combined-open .tracking-table tbody tr.cs-row-hover > td.tracking-pin-name:not(.tracking-tint) {
   background: #e2ede6 !important;
   font-weight: 700;
 }
 .tracking-combined-open .tracking-table tbody tr.cs-row-active > td {
   box-shadow: inset 0 2px 0 #1e293b, inset 0 -2px 0 #1e293b;
 }
-.tracking-combined-open .tracking-table tbody tr.cs-row-active > td.tracking-pin-name {
+.tracking-combined-open .tracking-table tbody tr.cs-row-active > td.tracking-pin-name:not(.tracking-tint) {
   background: #d5e7dc !important;
   font-weight: 800;
 }
