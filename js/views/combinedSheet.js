@@ -1,10 +1,12 @@
 /* =====================================================================
    combinedSheet.js – מודול עצמאי טהור וטסטבילי עבור תת-טאב "משולב · ניסוי"
-   ב"סדין שכבתי":
-   - מריץ BagrutEngine.evaluate(tz, { useCurrent: false, sim100, useVault30 })
-     ונשען על תוצאות המנוע בלבד (ללא המצאת "סופי חלקי" כששאלון חיצוני חסר).
-   - מילוי חלק = בגרות · מילוי עם פסים אלכסוניים = שוטף.
-   - תגיות "הוחמץ" ו"ללא ציון" מוצגות בעמודת "שוטף" הפתוחה בלבד (וב-tooltip).
+   ב"סדין שכבתי": סדין משותף עם עמודות נפרדות ל"שוטף" ול"בגרויות".
+   - עמודות שוטף: אותו מקור אמת של "ציונים שוטפים" (ללא מיצוע כפילויות).
+   - עמודות בגרות: BagrutEngine.evaluate(tz, { useCurrent: false, sim100, useVault30 })
+     בלבד — ללא חישוב חלקי כשחסר שאלון חיצוני וללא המצאת חלוקות פנימיות.
+   - תא סגור = מילוי רמזור מלא + ציון נקי (ללא פסים). פירוט ב-tooltip / במיקוד מקצוע.
+   - סדר עמודות מותאם (combinedOrder) ורשימות הורד-למטה / החזר-למעלה נשמרים
+     תחת trackingGradeLayout (config/trackingLayout) — מבודדים מ"זכאות לבגרות".
    ===================================================================== */
 (function (global) {
   'use strict';
@@ -275,87 +277,109 @@
     return String(v).trim() || '—';
   }
 
+
+  const GROUP_LABEL = { cur: 'שוטף', bag: 'בגרות' };
+  const GROUP_TITLE = { cur: 'ציונים שוטפים', bag: 'ציוני בגרות' };
+  const AUTO_REASON = { nodata: 'אוטומטי · ללא נתונים', program: 'אוטומטי · תוכנית שונה' };
+  const CUR_FOCUS_KEY = 'cur:__focus';
+
+  const numOrNull = v => (v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+  const codeOfComp = c => (c && (c.code || (Array.isArray(c.codes) && c.codes[0]))) || '';
+
   /**
-   * חישוב מצב תא מקצוע + נתוני פירוט להרחבה — בהיצמדות מלאה ל-BagrutEngine:
-   * - אם חסר לפחות רכיב חיצוני נדרש אחד ← אין סופי בגרות (בפתוח '—', בסגור שוטף).
-   * - אם יש incompleteAttempt במקצוע עם שוטף פעיל ← בתא הסגור מוצג השוטף (ורק ללא שוטף: 'לא ניגש').
-   * - כשכל הרכיבים החיצוניים הושלמו:
-   *   * blocked -> 'חסם' (גם ב-sim100)
-   *   * sub.final של BagrutEngine (כולל sim100: true / כספת / משו"ב)
-   *   * רק אם חסר אך ורק 30% פנימי ב-sim100: false -> משוקלל לפי משקלי המנוע עם 0 ל-30%.
-   * - במצב סגור לעולם לא מציגים "הוחמץ" או "ללא ציון" (הם עוברים לעמודת "שוטף" הפתוחה ול-tooltip).
+   * תא שוטף סגור — ציון נקי (או —) + נתוני tooltip / תגיות (תגיות מוצגות רק במיקוד מקצוע).
+   * ללא מיצוע בין קבוצות: curInfo נבחר ע"י pickCurrentGrade.
    */
-  function resolveCellState(subjectEv, curInfo, opts = {}) {
+  function resolveCurrentCell(curInfo) {
+    const rounded = curInfo && curInfo.rounded != null ? curInfo.rounded : null;
+    const missed = curInfo ? (curInfo.missedCount || 0) : 0;
+    const hasNum = rounded != null;
+    const hasAny = hasNum || missed > 0;
+    const trafficTier = hasNum ? trafficTierForScore(rounded, 60) : (missed > 0 ? 'low' : '');
+    return {
+      tier: hasAny ? 'current' : 'empty',
+      trafficTier,
+      displayText: hasNum ? String(rounded) : '—',
+      numericScore: hasNum ? rounded : (missed > 0 ? -1 : null),
+      missedCount: missed,
+      noGrade: !hasNum && missed > 0,
+      duplicateWarning: !!(curInfo && curInfo.duplicate),
+      fail: trafficTier === 'low',
+      tooltip: hasAny ? formatCurrentTooltip(curInfo) : 'אין ציון שוטף'
+    };
+  }
+
+  /** שוטף במשקל אפס עבור רכיב פנימי חסר: Σ(w·ציון) / Σ w. מחזיר null אם אי אפשר לחשב. */
+  function weightedWithZeroInternal(comps) {
+    let sum = 0;
+    let wSum = 0;
+    for (const c of comps) {
+      const w = Number(c.weight) || 0;
+      if (w <= 0) continue;
+      if (c.state === 'num' && numOrNull(c.num) != null) {
+        sum += Number(c.num) * w;
+        wSum += w;
+      } else if (c.internal && c.state === 'missing') {
+        wSum += w; // 0 ברכיב ה-30% החסר
+      } else {
+        return null;
+      }
+    }
+    return wSum > 0 ? Math.round(sum / wSum) : null;
+  }
+
+  /**
+   * תא בגרות — בהיצמדות מלאה ל-BagrutEngine (subjectEv = אחד מ-ev.subjects / ev.major.cands):
+   * - חסם: רק כש-c.blocked === true.
+   * - חסר שאלון חיצוני נדרש / incompleteAttempt בלבד ← '—' (בלי תווית אי-הגעה ובלי סופי חלקי).
+   * - כל החיצוניים הושלמו וחסר רק רכיב פנימי: sim100 כבוי ← 0 ברכיב החסר; sim100 דולק ← sub.final של המנוע.
+   */
+  function resolveBagrutCell(subjectEv, opts = {}) {
     const passGrade = Number(opts.passGrade) || 55;
     const isMajor = !!opts.isMajor;
     const sim100 = !!opts.sim100;
     const attempts = Array.isArray(opts.attempts) ? opts.attempts : [];
-    const unitsLabel = (!isMajor && subjectEv && subjectEv.variableUnits && subjectEv.units) ? String(subjectEv.units) : '';
-    const subLabel = isMajor && subjectEv && subjectEv.name ? shortMajorName(subjectEv.name) : '';
+    const ev = subjectEv || null;
+    const unitsLabel = (!isMajor && ev && ev.variableUnits && ev.units) ? String(ev.units) : '';
+    const subLabel = isMajor && ev && ev.name ? shortMajorName(ev.name) : '';
 
-    const comps = subjectEv && Array.isArray(subjectEv.comps) ? subjectEv.comps : [];
+    const comps = ev && Array.isArray(ev.comps) ? ev.comps.filter(Boolean) : [];
     const externalComps = comps.filter(c => !c.internal);
     const internalComps = comps.filter(c => !!c.internal);
-
-    const isCleanDone = c => c && (c.state === 'num' || c.state === 'pass' || c.state === 'exempt');
-    const isMissingExt = c => c && !isCleanDone(c) && !c.blocked && !c.failed && !c.incompleteAttempt;
-
+    const isCleanDone = c => !!c && (c.state === 'num' || c.state === 'pass' || c.state === 'exempt');
+    const isMissingExt = c => !isCleanDone(c) && c.blocked !== true && !c.failed;
     const missingExternals = externalComps.filter(isMissingExt);
-    const externalReported = externalComps.filter(c => isCleanDone(c) || c.blocked || c.failed || c.incompleteAttempt);
-    const internalReported = internalComps.filter(c => isCleanDone(c));
+    const reportedExternals = externalComps.filter(c => !isMissingExt(c));
 
-    const isExempt = !!(subjectEv && subjectEv.exempt);
-    const hasBlocked = comps.some(c => c.blocked) || !!(subjectEv && subjectEv.blocked);
-    const hasIncompleteAttempt = comps.some(c => c.incompleteAttempt) || !!(subjectEv && subjectEv.incompleteAttempt);
-    const hasExplicitFail = comps.some(c => c.failed && c.state !== 'num') || !!(subjectEv && subjectEv.failed && subjectEv.bagrut == null);
-    const hasMajorComplete = isMajor && !comps.length && subjectEv && (subjectEv.complete || subjectEv.blocked || subjectEv.failed || subjectEv.exempt);
+    const isExempt = !!(ev && ev.exempt);
+    const hasBlocked = comps.some(c => c.blocked === true) || !!(ev && ev.blocked === true);
+    const hasExplicitFail = comps.some(c => c.failed && c.state !== 'num') || !!(ev && ev.failed && ev.bagrut == null);
+    const hasMajorComplete = isMajor && !comps.length && !!ev && !!(ev.complete || ev.blocked || ev.failed || ev.exempt);
+    const intMissing = internalComps.some(c => c.state === 'missing');
 
-    const hasNumericCurrent = !!(curInfo && curInfo.rounded != null);
-    const hasAnyCurrent = !!(curInfo && (curInfo.rounded != null || curInfo.missedCount > 0));
-    const curTip = formatCurrentTooltip(curInfo);
-
-    // Extract breakdown fields
     const primaryIntComp = internalComps[0] || null;
-    const primaryExtComp = externalReported[0] || externalComps[0] || null;
+    const primaryExtComp = externalComps.find(c => !isMissingExt(c)) || externalComps[0] || null;
     const extRaw = primaryExtComp ? bestRawAttempt(attempts, primaryExtComp.codes || (primaryExtComp.code ? [primaryExtComp.code] : [])) : null;
 
     let int30Display = '—';
-    let int30Num = null;
     let int30FromVault = false;
     let int30Simulated = false;
     if (primaryIntComp) {
-      if (primaryIntComp.state === 'num' && Number.isFinite(Number(primaryIntComp.num))) {
-        int30Num = Math.round(Number(primaryIntComp.num));
-        int30Display = String(int30Num);
+      if (primaryIntComp.state === 'num' && numOrNull(primaryIntComp.num) != null) {
+        int30Display = String(Math.round(Number(primaryIntComp.num)));
         int30FromVault = !!primaryIntComp.fromVault30;
         int30Simulated = !!primaryIntComp.simulated;
-      } else if (primaryIntComp.state === 'pass') {
-        int30Display = 'עבר';
-      } else if (primaryIntComp.state === 'exempt') {
-        int30Display = 'פטור';
-      } else if (sim100) {
-        int30Num = 100;
-        int30Display = '100';
-        int30Simulated = true;
-      }
+      } else if (primaryIntComp.state === 'pass') int30Display = 'עבר';
+      else if (primaryIntComp.state === 'exempt') int30Display = 'פטור';
     }
-
     const extSubmission = extRaw && extRaw.submission ? formatScoreStr(extRaw.submission) : '—';
     const extExam = extRaw && extRaw.exam ? formatScoreStr(extRaw.exam) : '—';
     let extFinalDisplay = '—';
-    let extFinalNum = null;
     if (primaryExtComp) {
-      if (primaryExtComp.blocked) extFinalDisplay = 'חסם';
-      else if (primaryExtComp.incompleteAttempt) extFinalDisplay = 'לא ניגש';
-      else if (primaryExtComp.state === 'num' && Number.isFinite(Number(primaryExtComp.num))) {
-        extFinalNum = Math.round(Number(primaryExtComp.num));
-        extFinalDisplay = String(extFinalNum);
-      } else if (extRaw && extRaw.final) extFinalDisplay = formatScoreStr(extRaw.final);
+      if (primaryExtComp.blocked === true) extFinalDisplay = 'חסם';
+      else if (primaryExtComp.state === 'num' && numOrNull(primaryExtComp.num) != null) extFinalDisplay = String(Math.round(Number(primaryExtComp.num)));
       else if (primaryExtComp.state === 'pass') extFinalDisplay = 'עבר';
-      else if (primaryExtComp.failed) extFinalDisplay = 'נכשל';
-    } else if (hasMajorComplete && subjectEv.bagrut != null) {
-      extFinalNum = Math.round(Number(subjectEv.bagrut));
-      extFinalDisplay = String(extFinalNum);
+      else if (primaryExtComp.failed && !primaryExtComp.incompleteAttempt) extFinalDisplay = 'נכשל';
     }
 
     const compDetails = comps.map(c => {
@@ -364,250 +388,105 @@
       const exStr = raw && raw.exam ? formatScoreStr(raw.exam) : '';
       let valStr = '—';
       let numVal = null;
-      if (c.blocked) valStr = 'חסם';
-      else if (c.incompleteAttempt) valStr = 'לא ניגש';
-      else if (c.state === 'num' && Number.isFinite(Number(c.num))) {
+      if (c.blocked === true) valStr = 'חסם';
+      else if (c.state === 'num' && numOrNull(c.num) != null) {
         numVal = Math.round(Number(c.num));
         valStr = String(numVal);
       } else if (c.state === 'pass') valStr = 'עבר';
       else if (c.state === 'exempt') valStr = 'פטור';
-      else if (c.failed) valStr = 'נכשל';
-      const tipParts = [`שאלון ${c.code || (c.codes && c.codes[0]) || ''}`];
+      else if (c.failed && !c.incompleteAttempt) valStr = 'נכשל';
+      const code = codeOfComp(c);
+      const weight = Number(c.weight) || 0;
+      const tipParts = [`שאלון ${code}`];
+      if (weight) tipParts.push(`משקל ${weight}%`);
+      if (c.internal) tipParts.push(c.fromVault30 ? 'כספת 30%' : (c.simulated ? 'הדמיית 100' : 'רכיב פנימי'));
       if (subStr) tipParts.push(`הגשה: ${subStr}`);
       if (exStr) tipParts.push(`בחינה: ${exStr}`);
-      if (valStr !== '—') tipParts.push(`סופי: ${valStr}`);
+      tipParts.push(`סופי: ${valStr}`);
+      if (c.incompleteAttempt) tipParts.push('הגשה ללא בחינה');
       return {
-        code: c.code || (c.codes && c.codes[0]) || '',
+        code,
         internal: !!c.internal,
-        weight: Number(c.weight) || 0,
+        weight,
         valStr,
         numVal,
         fromVault30: !!c.fromVault30,
-        fail: !!(c.blocked || c.incompleteAttempt || c.failed || (numVal != null && numVal < passGrade)),
-        pass: !!(numVal != null && numVal >= passGrade) || c.state === 'pass' || c.state === 'exempt',
+        simulated: !!c.simulated,
+        fail: !!(c.blocked === true || (c.failed && !c.incompleteAttempt) || (numVal != null && numVal < passGrade)),
         submission: subStr || '—',
         exam: exStr || '—',
         tooltip: tipParts.join(' · ')
       };
     });
 
-    const breakdown = {
-      int30Display,
-      int30Num,
-      int30FromVault,
-      int30Simulated,
-      submission: extSubmission,
-      exam: extExam,
-      extFinalDisplay,
-      extFinalNum,
-      extCode: (primaryExtComp && (primaryExtComp.code || (primaryExtComp.codes && primaryExtComp.codes[0]))) || '',
-      compDetails,
-      currentDisplay: hasNumericCurrent ? String(curInfo.rounded) : (curInfo && curInfo.missedCount > 0 ? 'ללא ציון' : '—'),
-      currentMissed: curInfo ? (curInfo.missedCount || 0) : 0,
-      currentFail: !!(curInfo && (curInfo.rounded == null ? curInfo.missedCount > 0 : curInfo.rounded < 60)),
-      currentTooltip: curTip
+    let tier = 'empty';
+    let displayText = '—';
+    let bagrutFlag = '';
+    let score = null;
+    let note = '';
+
+    if (hasBlocked) {
+      tier = 'bagrut'; displayText = 'חסם'; bagrutFlag = 'blocked';
+    } else if (isExempt) {
+      tier = 'bagrut'; displayText = 'פטור'; bagrutFlag = 'exempt';
+    } else if (missingExternals.length > 0) {
+      note = reportedExternals.length > 0
+        ? `הושלמו ${reportedExternals.length}/${externalComps.length} שאלונים חיצוניים`
+        : 'טרם הושלם שאלון חיצוני';
+    } else if (hasExplicitFail) {
+      tier = 'bagrut'; displayText = 'נכשל'; bagrutFlag = 'fail';
+    } else if (comps.length || hasMajorComplete) {
+      const engineFinal = ev ? numOrNull(ev.final) : null;
+      if (intMissing && !sim100) {
+        score = weightedWithZeroInternal(comps);
+        if (score != null) note = 'רכיב 30% חסר — מחושב כ-0';
+      } else if (engineFinal != null) {
+        score = Math.round(engineFinal);
+      } else if (hasMajorComplete && ev && numOrNull(ev.bagrut) != null) {
+        score = Math.round(Number(ev.bagrut));
+      } else if (comps.length && comps.every(isCleanDone)) {
+        const nums = comps.filter(c => c.state === 'num' && numOrNull(c.num) != null);
+        const wSum = nums.reduce((a, c) => a + (Number(c.weight) || 1), 0);
+        if (nums.length && wSum > 0) score = Math.round(nums.reduce((a, c) => a + Number(c.num) * (Number(c.weight) || 1), 0) / wSum);
+        else { tier = 'bagrut'; displayText = 'עבר'; bagrutFlag = 'pass'; }
+      }
+      if (score != null) { tier = 'bagrut'; displayText = String(score); }
+    }
+
+    const blocked = bagrutFlag === 'blocked';
+    const fail = blocked || bagrutFlag === 'fail' || (score != null && score < passGrade);
+    const trafficTier = tier !== 'bagrut' ? '' : (fail ? 'low' : (score != null ? trafficTierForScore(score, passGrade) : 'high'));
+    const fromVault30 = tier === 'bagrut' && !fail && internalComps.some(c => c.fromVault30 && c.state === 'num');
+
+    const tipParts = [];
+    if (ev && ev.name) tipParts.push(`${ev.name}${unitsLabel ? ` (${unitsLabel} יח"ל)` : ''}`);
+    else if (subLabel) tipParts.push(subLabel);
+    compDetails.forEach(cd => tipParts.push(cd.tooltip));
+    if (blocked) tipParts.push('חסם בחינה (ציון בחינה 5 ומטה)');
+    if (note) tipParts.push(note);
+    if (score != null) tipParts.push(`סופי מקצוע: ${score}`);
+    if (!tipParts.length) tipParts.push('טרם דווחו ציוני בגרות');
+
+    return {
+      tier,
+      bagrutFlag,
+      trafficTier,
+      displayText,
+      numericScore: score != null ? score : (blocked ? -3 : fail ? -1 : tier === 'bagrut' ? 101 : null),
+      blocked,
+      pass: tier === 'bagrut' && !fail,
+      fail,
+      fromVault30,
+      unitsLabel,
+      subLabel,
+      breakdown: {
+        int30Display, int30FromVault, int30Simulated,
+        submission: extSubmission, exam: extExam, extFinalDisplay,
+        extCode: primaryExtComp ? codeOfComp(primaryExtComp) : '',
+        compDetails
+      },
+      tooltip: tipParts.join(' | ')
     };
-
-    const buildCurrentOrEmpty = extraTip => {
-      if (hasNumericCurrent) {
-        const trafficTier = trafficTierForScore(curInfo.rounded, 60);
-        const fail = trafficTier === 'low';
-        const tipParts = [];
-        if (subjectEv && subjectEv.name) tipParts.push(`${subjectEv.name}${unitsLabel ? ` (${unitsLabel} יח"ל)` : ''}`);
-        tipParts.push(curTip);
-        if (extraTip) tipParts.push(extraTip);
-        if (internalReported.length > 0 && int30Display !== '—') {
-          tipParts.push(`${int30FromVault ? 'כספת 30%' : 'פנימי 30%'}: ${int30Display}`);
-        }
-        return {
-          tier: 'current',
-          bagrutFlag: '',
-          trafficTier,
-          displayText: String(curInfo.rounded),
-          missedCount: curInfo.missedCount || 0,
-          numericScore: curInfo.rounded,
-          pass: !fail,
-          fail,
-          fromVault30: false,
-          unitsLabel,
-          subLabel,
-          duplicateWarning: !!curInfo.duplicate,
-          breakdown,
-          tooltip: tipParts.join(' | ')
-        };
-      }
-      const emptyTipParts = [];
-      if (subjectEv && subjectEv.name) emptyTipParts.push(`${subjectEv.name}${unitsLabel ? ` (${unitsLabel} יח"ל)` : ''}`);
-      else if (subLabel) emptyTipParts.push(subLabel);
-      if (hasAnyCurrent && curTip) emptyTipParts.push(curTip);
-      if (extraTip) emptyTipParts.push(extraTip);
-      if (internalReported.length > 0 && int30Display !== '—') {
-        emptyTipParts.push(`${int30FromVault ? 'כספת 30%' : 'פנימי 30%'}: ${int30Display}`);
-      }
-      if (!emptyTipParts.length || (emptyTipParts.length === 1 && !hasAnyCurrent && !extraTip)) {
-        emptyTipParts.push('טרם דווחו ציונים');
-      }
-      return {
-        tier: 'empty',
-        bagrutFlag: '',
-        trafficTier: '',
-        displayText: '—',
-        missedCount: curInfo ? (curInfo.missedCount || 0) : 0,
-        numericScore: null,
-        pass: false,
-        fail: false,
-        fromVault30: false,
-        unitsLabel,
-        subLabel,
-        duplicateWarning: false,
-        breakdown,
-        tooltip: emptyTipParts.join(' | ')
-      };
-    };
-
-    // 1. אם חסר לפחות רכיב חיצוני נדרש אחד -> לא ניתן לקבוע סופי בגרות!
-    //    (סופי מקצוע בפתוח = '—', בתא הסגור = שוטף)
-    if (externalComps.length > 0 && missingExternals.length > 0) {
-      const doneNote = externalReported.length > 0
-        ? `הושלמו ${externalReported.length}/${externalComps.length} שאלונים חיצוניים`
-        : '';
-      return buildCurrentOrEmpty(doneNote);
-    }
-
-    // 2. אם יש incompleteAttempt (הגשה ללא בחינה):
-    //    אם קיים שוטף פעיל -> הצג שוטף בתא הסגור (ורק ללא שוטף כלל -> 'לא ניגש').
-    if (hasIncompleteAttempt) {
-      if (hasNumericCurrent) {
-        return buildCurrentOrEmpty(`הגשה ללא בחינה (${extSubmission})`);
-      }
-      const tipParts = [];
-      if (subjectEv && subjectEv.name) tipParts.push(`${subjectEv.name}${unitsLabel ? ` (${unitsLabel} יח"ל)` : ''}`);
-      tipParts.push(`לא ניגש לבחינה — הגשה בלבד (${extSubmission}), חסר ציון בחינה`);
-      if (curTip) tipParts.push(curTip);
-      return {
-        tier: 'bagrut',
-        bagrutFlag: 'noshow',
-        trafficTier: 'low',
-        displayText: 'לא ניגש',
-        missedCount: 0,
-        numericScore: -2,
-        pass: false,
-        fail: true,
-        fromVault30: false,
-        unitsLabel,
-        subLabel,
-        duplicateWarning: false,
-        breakdown,
-        tooltip: tipParts.join(' | ')
-      };
-    }
-
-    // 3. כל הרכיבים החיצוניים הושלמו (או מגמה סגורה) -> תוצאת BagrutEngine
-    const allExternalsComplete = (externalComps.length > 0 && missingExternals.length === 0) || hasMajorComplete || isExempt || hasBlocked || hasExplicitFail;
-    if (allExternalsComplete) {
-      let score = null;
-      let displayText = '—';
-      let bagrutFlag = '';
-
-      if (hasBlocked) {
-        displayText = 'חסם';
-        bagrutFlag = 'blocked';
-      } else if (hasExplicitFail) {
-        displayText = 'נכשל';
-        bagrutFlag = 'fail';
-      } else if (isExempt) {
-        displayText = 'פטור';
-        bagrutFlag = 'exempt';
-      } else {
-        const missingInternalOnly = internalComps.length > 0 && internalComps.some(c => c.state === 'missing');
-        if (!missingInternalOnly && subjectEv && subjectEv.final != null && Number.isFinite(Number(subjectEv.final))) {
-          // קח ישירות את sub.final של BagrutEngine (כולל sim100: true / כספת / משו"ב)
-          score = Math.round(Number(subjectEv.final));
-          displayText = String(score);
-        } else if (!missingInternalOnly && hasMajorComplete && subjectEv.bagrut != null && Number.isFinite(Number(subjectEv.bagrut))) {
-          score = Math.round(Number(subjectEv.bagrut));
-          displayText = String(score);
-        } else if (missingInternalOnly && comps.length > 0) {
-          // המקרה היחיד שבו מחשבים סופי כשחסר 30% פנימי בלבד (אם המנוע לא מילא אותו)
-          let sum = 0;
-          let wSum = 0;
-          for (const c of comps) {
-            const w = Number(c.weight) || 0;
-            if (w <= 0) continue;
-            if (c.state === 'num' && Number.isFinite(Number(c.num))) {
-              sum += Number(c.num) * w;
-              wSum += w;
-            } else if (c.internal) {
-              sum += (sim100 ? 100 : 0) * w;
-              wSum += w;
-            }
-          }
-          if (wSum > 0) {
-            score = Math.round(sum / wSum);
-            displayText = String(score);
-          } else {
-            displayText = 'עבר';
-          }
-        } else if (comps.length > 0 && comps.every(isCleanDone)) {
-          const numComps = comps.filter(c => c.state === 'num' && Number.isFinite(Number(c.num)));
-          const wSum = numComps.reduce((a, c) => a + (Number(c.weight) || 1), 0);
-          if (numComps.length && wSum > 0) {
-            score = Math.round(numComps.reduce((a, c) => a + Number(c.num) * (Number(c.weight) || 1), 0) / wSum);
-            displayText = String(score);
-          } else {
-            displayText = 'עבר';
-          }
-        } else {
-          displayText = 'עבר';
-        }
-      }
-
-      const fail = !!(hasBlocked || hasExplicitFail || (score != null && score < passGrade));
-      const pass = !fail && (score != null || isExempt || displayText === 'עבר');
-      const trafficTier = fail ? 'low' : (score != null ? trafficTierForScore(score, passGrade) : 'high');
-      const fromVault30 = !fail && internalReported.some(c => c.fromVault30);
-
-      const tipParts = [];
-      if (subjectEv && subjectEv.name) tipParts.push(`${subjectEv.name}${unitsLabel ? ` (${unitsLabel} יח"ל)` : ''}`);
-      if (hasBlocked) {
-        const extra = [extSubmission !== '—' ? `הגשה ${extSubmission}` : '', extExam !== '—' ? `בחינה ${extExam}` : ''].filter(Boolean).join(', ');
-        tipParts.push(`חסם בחינה (ציון בחינה 5 ומטה)${extra ? ` · ${extra}` : ''}`);
-      } else if (hasExplicitFail) {
-        tipParts.push('נכשל רשמי בבגרות');
-      } else {
-        if (extFinalDisplay !== '—') {
-          const extExtra = [extSubmission !== '—' ? `הגשה ${extSubmission}` : '', extExam !== '—' ? `בחינה ${extExam}` : ''].filter(Boolean).join(', ');
-          tipParts.push(`חיצוני: ${extFinalDisplay}${extExtra ? ` (${extExtra})` : ''}`);
-        }
-        if (primaryIntComp) {
-          if (int30Simulated) tipParts.push('30%: 100 (הדמיה)');
-          else if (int30Display !== '—') tipParts.push(`${int30FromVault ? 'כספת 30%' : '30%'}: ${int30Display}`);
-          else tipParts.push('30%: חסר (מחושב כ-0)');
-        }
-        if (score != null) tipParts.push(`סופי מקצוע: ${score}`);
-      }
-      if (curTip) tipParts.push(curTip);
-
-      return {
-        tier: 'bagrut',
-        bagrutFlag,
-        trafficTier,
-        displayText,
-        missedCount: 0,
-        numericScore: score != null ? score : (hasBlocked ? -3 : fail ? -1 : pass ? 101 : null),
-        pass,
-        fail,
-        fromVault30,
-        unitsLabel,
-        subLabel,
-        duplicateWarning: false,
-        breakdown,
-        tooltip: tipParts.join(' | ')
-      };
-    }
-
-    // 4. טרם בוצע אף רכיב חיצוני -> שוטף או ריק
-    return buildCurrentOrEmpty('');
   }
 
   /** סיכום עמודת "פנימיים" מתוך ev.internals */
@@ -694,44 +573,65 @@
     return built.some(c => c.state !== 'missing' || c.failed || c.blocked || c.incompleteAttempt) ? built : [];
   }
 
-  /** בונה את תתי-העמודות עבור עמודה פתוחה (עמודת "שוטף" בסוף הבלוק לכל סוגי המקצועות) */
-  function buildExpandedSubCols(col, rowsByTz, students) {
-    if (!col) return [];
-    if (col.kind === 'core' && col.variableUnits) {
-      let maxQ = 1;
-      for (const t of students) {
-        const cell = rowsByTz.get(t.tz)?.coreCells.get(col.subjectId);
-        if (!cell) continue;
-        const cnt = (cell.breakdown.compDetails || []).length;
-        if (cnt > maxQ) maxQ = cnt;
-      }
-      const subs = [];
-      for (let i = 0; i < maxQ; i++) {
-        subs.push({ subKey: `q${i}`, label: `שאלון ${i + 1}`, width: 64, qIndex: i });
-      }
-      subs.push({ subKey: 'final', label: 'סופי מקצוע', width: 78 });
-      subs.push({ subKey: 'current', label: 'שוטף', width: 88 });
-      return subs;
-    }
-    if (col.kind === 'core') {
+
+  /* ---------------------------- סדר עמודות ---------------------------- */
+  function applyOrder(defaultKeys, saved) {
+    const avail = new Set(defaultKeys);
+    const seen = new Set();
+    const out = [];
+    (Array.isArray(saved) ? saved : []).forEach(k => {
+      if (avail.has(k) && !seen.has(k)) { seen.add(k); out.push(k); }
+    });
+    defaultKeys.forEach(k => { if (!seen.has(k)) out.push(k); });
+    return out;
+  }
+
+  /** זהה לשיטת reorderColumn ב-trackingView: side = 'before' | 'after' | undefined */
+  function moveColumn(keys, from, to, side) {
+    const start = keys.indexOf(from);
+    const end = keys.indexOf(to);
+    if (start < 0 || end < 0 || start === end) return keys.slice();
+    const next = keys.slice();
+    next.splice(start, 1);
+    next.splice(side ? next.indexOf(to) + (side === 'after' ? 1 : 0) : end, 0, from);
+    return next;
+  }
+
+  /* ------------------------ הורד למטה / החזר למעלה ------------------------ */
+  function toggleDemote(lists, tz, dir) {
+    const down = new Set((lists && lists.down) || []);
+    const up = new Set((lists && lists.up) || []);
+    if (dir === 'down') { down.add(tz); up.delete(tz); } else { up.add(tz); down.delete(tz); }
+    return { down: [...down], up: [...up] };
+  }
+
+  /** manualDown גובר ראשון, אחריו manualUp (גובר על אוטומטי), אחרת אוטומטי. */
+  function isDemoted(tz, auto, downSet, upSet) {
+    if (downSet.has(tz)) return true;
+    if (upSet.has(tz)) return false;
+    return !!auto;
+  }
+
+  /** בורר את ציוני השוטף לשורה במיקוד/בעמודה לפי מילות מפתח (ללא מיצוע) */
+  function curCellFor(entries, keywords, groupsMap, missedOpts) {
+    return resolveCurrentCell(pickCurrentGrade(entries, keywords, groupsMap, missedOpts));
+  }
+
+  function buildFocusSubCols(focusMeta, bagCellsList) {
+    if (focusMeta.kind === 'core' && !focusMeta.variableUnits) {
       return [
         { subKey: 'int30', label: '30%', width: 58 },
         { subKey: 'submission', label: 'הגשה', width: 58 },
         { subKey: 'exam', label: 'בחינה', width: 58 },
         { subKey: 'extFinal', label: 'סופי שאלון', width: 74 },
-        { subKey: 'final', label: 'סופי מקצוע', width: 78 },
-        { subKey: 'current', label: 'שוטף', width: 88 }
+        { subKey: 'final', label: 'סופי מקצוע', width: 78 }
       ];
     }
-    if (col.kind === 'major') {
-      return [
-        { subKey: 'int30', label: 'פנימי (30%)', width: 74 },
-        { subKey: 'extFinal', label: 'חיצוני (70%)', width: 76 },
-        { subKey: 'final', label: 'סופי מקצוע', width: 78 },
-        { subKey: 'current', label: 'שוטף', width: 88 }
-      ];
-    }
-    return [];
+    const maxQ = bagCellsList.reduce((n, c) => Math.max(n, (c.breakdown.compDetails || []).length), 1);
+    return [
+      { subKey: 'quests', label: 'שאלונים', width: Math.min(420, Math.max(130, 74 * maxQ)) },
+      { subKey: 'final', label: 'סופי מקצוע', width: 78 }
+    ];
   }
 
   /** בניית מודל מלא לטבלת הסדין המשולב עבור השכבה המסוננת */
@@ -757,86 +657,138 @@
     const majorById = new Map((rules.majors || []).map(m => [m.id, m]));
     const groupsMap = storeObj && storeObj.groups ? storeObj.groups : null;
     const missedIdx = indexActiveMissed(storeObj, signalObj);
+    const activeCurrentOf = tz => (storeObj && typeof storeObj.activeCurrentOf === 'function' ? storeObj.activeCurrentOf(tz) : []) || [];
+    const subjectsOf = typeof deps.subjectsOf === 'function' ? deps.subjectsOf : null;
 
     const list = Array.isArray(students) ? students.slice() : [];
+
+    // עמודות שוטף: אותה קבוצת מקצועות כמו "ציונים שוטפים" (deps.currentSubjects), אחרת נגזרת מהנתונים.
+    let curNames = Array.isArray(deps.currentSubjects) ? deps.currentSubjects.filter(Boolean) : null;
+    if (!curNames) {
+      const seen = new Set();
+      curNames = [];
+      list.forEach(t => activeCurrentOf(t.tz).forEach(e => {
+        const name = e && String(e.subject || '').trim();
+        if (name && !seen.has(name) && (e.avg != null || (e.events && e.events.length))) { seen.add(name); curNames.push(name); }
+      }));
+    }
+
+    const focusKeyForCurrent = name => {
+      const def = coreCols.find(c => normText(c.name) === normText(name) || matchKeywords(name, c.keywords || [c.name]));
+      return def ? `core:${def.id}` : '';
+    };
+
     const rowsByTz = new Map();
     let hasMajor2 = false;
     let hasInternals = false;
     let hasForeign = false;
+    const requestedFocus = typeof st.combinedFocus === 'string' ? st.combinedFocus : '';
+    const focusCoreDef = requestedFocus.startsWith('core:') ? coreCols.find(c => `core:${c.id}` === requestedFocus) : null;
+    const focusIsMajor = requestedFocus === 'major1' || requestedFocus === 'major2';
 
     for (const t of list) {
       const ev = engine && typeof engine.evaluate === 'function'
         ? engine.evaluate(t.tz, { useCurrent: false, sim100, useVault30 })
         : null;
-      const activeCurrent = storeObj && typeof storeObj.activeCurrentOf === 'function'
-        ? storeObj.activeCurrentOf(t.tz) : [];
-      const attempts = storeObj && typeof storeObj.attemptsOf === 'function'
-        ? storeObj.attemptsOf(t.tz) : [];
+      const activeCurrent = activeCurrentOf(t.tz);
+      const attempts = storeObj && typeof storeObj.attemptsOf === 'function' ? storeObj.attemptsOf(t.tz) : [];
       const missedOpts = {
         byGroup: missedIdx.byTzGroup.get(t.tz) || null,
         list: missedIdx.byTzList.get(t.tz) || []
       };
+      const subjMap = subjectsOf ? subjectsOf(t.tz) : null;
 
       const subjEvById = new Map(((ev && ev.subjects) || []).map(s => [s.id, s]));
-      const coreCells = new Map();
+      const bagCells = new Map();
       for (const def of coreCols) {
         const sEv = subjEvById.get(def.id) || { id: def.id, name: def.name, variableUnits: !!def.variableUnits, comps: [] };
-        const curInfo = pickCurrentGrade(activeCurrent, def.keywords || [def.name], groupsMap, missedOpts);
-        coreCells.set(def.id, resolveCellState(sEv, curInfo, { passGrade, isMajor: false, sim100, attempts }));
+        bagCells.set(`core:${def.id}`, resolveBagrutCell(sEv, { passGrade, isMajor: false, sim100, attempts }));
       }
 
-      const rawMajors = ((ev && ev.major && Array.isArray(ev.major.cands)) ? ev.major.cands : [])
-        .filter(c => c && !c.coreId);
+      const rawMajors = ((ev && ev.major && Array.isArray(ev.major.cands)) ? ev.major.cands : []).filter(c => c && !c.coreId);
       if (rawMajors.length >= 2) hasMajor2 = true;
-
-      const buildMajorCell = cand => {
-        if (!cand) return resolveCellState(null, null, { passGrade, isMajor: true, sim100, attempts });
+      const majorKeywords = [];
+      const buildMajorCell = (cand, slot) => {
+        if (!cand) { majorKeywords[slot] = null; return resolveBagrutCell(null, { passGrade, isMajor: true, sim100, attempts }); }
         const mDef = majorById.get(cand.id) || null;
-        const keywords = (mDef && Array.isArray(mDef.keywords) && mDef.keywords.length) ? mDef.keywords : [cand.name];
-        const curInfo = pickCurrentGrade(activeCurrent, keywords, groupsMap, missedOpts);
+        majorKeywords[slot] = (mDef && Array.isArray(mDef.keywords) && mDef.keywords.length) ? mDef.keywords : [cand.name];
         const enriched = { ...cand, comps: buildMajorComps(t.tz, cand, mDef, rules, storeObj) };
-        return resolveCellState(enriched, curInfo, { passGrade, isMajor: true, sim100, attempts });
+        return resolveBagrutCell(enriched, { passGrade, isMajor: true, sim100, attempts });
       };
+      bagCells.set('major1', buildMajorCell(rawMajors[0] || null, 0));
+      bagCells.set('major2', buildMajorCell(rawMajors[1] || null, 1));
 
-      const major1 = buildMajorCell(rawMajors[0] || null);
-      const major2 = buildMajorCell(rawMajors[1] || null);
       const internals = resolveInternalsCell(ev && ev.internals);
       if (internals.state !== 'none') hasInternals = true;
       const foreign = resolveForeignCell(ev);
       if (foreign.count > 0) hasForeign = true;
 
-      rowsByTz.set(t.tz, {
-        tz: t.tz,
-        ev,
-        coreCells,
-        major1,
-        major2,
-        internals,
-        foreign
-      });
+      const curCells = new Map();
+      for (const name of curNames) {
+        const sub = subjMap && typeof subjMap.get === 'function' ? subjMap.get(name) : null;
+        const entries = sub && Array.isArray(sub.entries) ? sub.entries : activeCurrent;
+        curCells.set(name, curCellFor(entries, [name], groupsMap, missedOpts));
+      }
+
+      let curFocus = null;
+      if (focusCoreDef) curFocus = curCellFor(activeCurrent, focusCoreDef.keywords || [focusCoreDef.name], groupsMap, missedOpts);
+      else if (focusIsMajor) {
+        const kw = majorKeywords[requestedFocus === 'major1' ? 0 : 1];
+        curFocus = kw ? curCellFor(activeCurrent, kw, groupsMap, missedOpts) : resolveCurrentCell(null);
+      }
+
+      const hasCurrentData = activeCurrent.some(e => e && (e.avg != null || (e.events && e.events.length))) || missedOpts.list.length > 0;
+      const bagEmpty = [...bagCells.values()].every(c => c.tier === 'empty');
+      const hasBagrutData = (Array.isArray(attempts) && attempts.length > 0) || !bagEmpty || internals.state !== 'none' || foreign.count > 0;
+      let auto = '';
+      if (!hasCurrentData && !hasBagrutData) auto = 'nodata';
+      else if (ev && (ev.manual === true || (foreign.count > 0 && bagEmpty))) auto = 'program';
+
+      rowsByTz.set(t.tz, { tz: t.tz, ev, curCells, curFocus, bagCells, internals, foreign, auto });
     }
 
-    const columns = [
-      ...coreCols.map(c => ({
-        key: `core:${c.id}`,
-        subjectId: c.id,
-        label: c.name,
-        kind: 'core',
-        variableUnits: !!c.variableUnits,
-        expandable: true,
-        width: 84
-      })),
-      { key: 'major1', label: 'מגמה א\'', kind: 'major', expandable: true, width: 112 },
-      ...(hasMajor2 ? [{ key: 'major2', label: 'מגמה ב\'', kind: 'major', expandable: true, width: 112 }] : []),
-      ...(hasInternals ? [{ key: 'internals', label: 'פנימיים', kind: 'internals', expandable: false, width: 92 }] : []),
-      ...(hasForeign ? [{ key: 'foreign', label: 'חריגים', kind: 'foreign', expandable: false, width: 68 }] : [])
+    // ---- מיקוד מקצוע ----
+    const focusOptions = [
+      ...coreCols.map(c => ({ key: `core:${c.id}`, label: c.name, kind: 'core', variableUnits: !!c.variableUnits })),
+      { key: 'major1', label: 'מגמה א\'', kind: 'major', variableUnits: true },
+      ...(hasMajor2 ? [{ key: 'major2', label: 'מגמה ב\'', kind: 'major', variableUnits: true }] : [])
     ];
+    const focusMeta = focusOptions.find(o => o.key === requestedFocus) || null;
+    const focusKey = focusMeta ? focusMeta.key : '';
 
-    const requestedExp = typeof st.combinedExpanded === 'string' ? st.combinedExpanded : '';
-    const expandedCol = columns.find(c => c.expandable && c.key === requestedExp) || null;
-    const expandedKey = expandedCol ? expandedCol.key : '';
-    const expandedSubCols = expandedCol ? buildExpandedSubCols(expandedCol, rowsByTz, list) : [];
+    // ---- עמודות (ברירת מחדל: כל השוטף ואז כל הבגרויות) ----
+    const allCols = new Map();
+    curNames.forEach(name => allCols.set(`cur:${name}`, {
+      key: `cur:${name}`, group: 'cur', kind: 'current', name, label: name, focusKey: focusKeyForCurrent(name), width: 76
+    }));
+    coreCols.forEach(c => allCols.set(`bag:core:${c.id}`, {
+      key: `bag:core:${c.id}`, group: 'bag', kind: 'core', subjectKey: `core:${c.id}`, label: c.name, focusKey: `core:${c.id}`, width: 84
+    }));
+    allCols.set('bag:major1', { key: 'bag:major1', group: 'bag', kind: 'major', subjectKey: 'major1', label: 'מגמה א\'', focusKey: 'major1', width: 104 });
+    if (hasMajor2) allCols.set('bag:major2', { key: 'bag:major2', group: 'bag', kind: 'major', subjectKey: 'major2', label: 'מגמה ב\'', focusKey: 'major2', width: 104 });
+    if (hasInternals) allCols.set('bag:internals', { key: 'bag:internals', group: 'bag', kind: 'internals', label: 'פנימיים', focusKey: '', width: 88 });
+    if (hasForeign) allCols.set('bag:foreign', { key: 'bag:foreign', group: 'bag', kind: 'foreign', label: 'חריגים', focusKey: '', width: 68 });
+    const defaultOrder = [...allCols.keys()];
+    const savedOrder = Array.isArray(st.combinedOrder) ? st.combinedOrder : [];
+    const orderKeys = applyOrder(defaultOrder, savedOrder);
+    const orderChanged = orderKeys.some((k, i) => k !== defaultOrder[i]);
 
+    let columns;
+    let focusSubCols = [];
+    let focusCurCol = null;
+    let focusBagCol = null;
+    if (focusMeta) {
+      const cellsList = list.map(t => rowsByTz.get(t.tz).bagCells.get(focusKey)).filter(Boolean);
+      focusSubCols = buildFocusSubCols(focusMeta, cellsList);
+      focusCurCol = { key: CUR_FOCUS_KEY, group: 'cur', kind: 'current', name: '__focus', label: 'שוטף', focusKey: '', width: 92, runEnd: true };
+      focusBagCol = { key: `bag:${focusKey}`, group: 'bag', kind: focusMeta.kind, subjectKey: focusKey, label: focusMeta.label, focusKey, width: focusSubCols.reduce((s, c) => s + c.width, 0) };
+      columns = [focusCurCol, focusBagCol];
+    } else {
+      columns = orderKeys.map(k => allCols.get(k));
+      columns.forEach((c, i) => { c.runEnd = !!columns[i + 1] && columns[i + 1].group !== c.group; });
+    }
+
+    // ---- מיון ----
     const sortKey = String(st.sort || '');
     if (sortKey.startsWith('combined:')) {
       const colKey = sortKey.slice(9);
@@ -844,11 +796,11 @@
       const getVal = tz => {
         const r = rowsByTz.get(tz);
         if (!r) return null;
-        if (colKey.startsWith('core:')) return r.coreCells.get(colKey.slice(5))?.numericScore ?? null;
-        if (colKey === 'major1') return r.major1.numericScore;
-        if (colKey === 'major2') return r.major2.numericScore;
-        if (colKey === 'internals') return r.internals.sortVal;
-        if (colKey === 'foreign') return r.foreign.sortVal || null;
+        if (colKey === CUR_FOCUS_KEY) return r.curFocus ? r.curFocus.numericScore : null;
+        if (colKey.startsWith('cur:')) return r.curCells.get(colKey.slice(4))?.numericScore ?? null;
+        if (colKey === 'bag:internals') return r.internals.sortVal;
+        if (colKey === 'bag:foreign') return r.foreign.sortVal || null;
+        if (colKey.startsWith('bag:')) return r.bagCells.get(colKey.slice(4))?.numericScore ?? null;
         return null;
       };
       list.sort((a, b) => {
@@ -858,18 +810,55 @@
       });
     }
 
-    const totalColCount = columns.reduce((n, c) => n + (c.key === expandedKey ? expandedSubCols.length : 1), 0);
-    const totalWidth = columns.reduce((sum, c) => sum + (c.key === expandedKey
-      ? expandedSubCols.reduce((s, sc) => s + sc.width, 0) : c.width), 0);
+    // ---- הורד למטה / החזר למעלה ----
+    const downSet = new Set(Array.isArray(st.combinedManualDown) ? st.combinedManualDown : []);
+    const upSet = new Set(Array.isArray(st.combinedManualUp) ? st.combinedManualUp : []);
+    const rowInfo = new Map();
+    const mainStudents = [];
+    const demotedStudents = [];
+    list.forEach(t => {
+      const r = rowsByTz.get(t.tz);
+      const manual = downSet.has(t.tz) ? 'down' : (upSet.has(t.tz) ? 'up' : '');
+      const demoted = isDemoted(t.tz, r.auto, downSet, upSet);
+      rowInfo.set(t.tz, { demoted, auto: r.auto, manual, autoLabel: !manual && demoted && r.auto ? AUTO_REASON[r.auto] : '' });
+      (demoted ? demotedStudents : mainStudents).push(t);
+    });
+
+    const totalColCount = focusMeta ? 1 + focusSubCols.length : columns.length;
+    const totalWidth = focusMeta
+      ? focusCurCol.width + focusSubCols.reduce((s, c) => s + c.width, 0)
+      : columns.reduce((sum, c) => sum + c.width, 0);
+    const runs = [];
+    if (focusMeta) {
+      runs.push({ group: 'cur', span: 1 }, { group: 'bag', span: focusSubCols.length });
+    } else {
+      columns.forEach(c => {
+        const last = runs[runs.length - 1];
+        if (last && last.group === c.group) last.span += 1; else runs.push({ group: c.group, span: 1 });
+      });
+    }
 
     return {
       columns,
-      expandedKey,
-      expandedSubCols,
-      hasExpanded: expandedSubCols.length > 0,
+      runs,
+      focusKey,
+      focusMeta,
+      focusOptions,
+      focusSubCols,
+      focusCurCol,
+      focusBagCol,
+      hasFocus: !!focusMeta,
+      headerRowCount: focusMeta ? 3 : 2,
+      defaultOrder,
+      orderKeys,
+      orderChanged,
       totalColCount,
       rowsByTz,
-      visibleStudents: list,
+      rowInfo,
+      mainStudents,
+      demotedStudents,
+      demotedOpen: st.combinedDemotedOpen !== false,
+      visibleStudents: [...mainStudents, ...demotedStudents],
       hasMajor2,
       hasInternals,
       hasForeign,
@@ -880,154 +869,175 @@
     };
   }
 
-  function renderCollapsedSubjectCell(cell, colKey) {
-    const E = escHtml;
-    const dupDot = cell.duplicateWarning
-      ? '<span class="cs-dup-dot" aria-label="כפילות קבוצות במשו&quot;ב"></span>'
-      : '';
-    const subLineText = cell.subLabel || (cell.unitsLabel ? `${cell.unitsLabel} יח"ל` : '');
-    const subLine = subLineText ? `<span class="cs-sub-name">${E(subLineText)}</span>` : '';
+  /* ------------------------------ רינדור ------------------------------ */
+  const E = escHtml;
 
-    let tdExtraCls = '';
-    let valHtml = '';
-
-    if (cell.tier === 'bagrut') {
-      tdExtraCls = ` cs-src-bagrut${cell.trafficTier ? ` cs-tl-${cell.trafficTier}` : ''}`;
-      valHtml = `<span class="cs-val-box"><span class="cs-score cs-score-bagrut">${E(cell.displayText)}</span></span>`;
-    } else if (cell.tier === 'current') {
-      tdExtraCls = ` cs-src-current${cell.trafficTier ? ` cs-tl-${cell.trafficTier}` : ''}`;
-      valHtml = `<span class="cs-val-box"><span class="cs-score cs-score-curr">${E(cell.displayText)}</span>${dupDot}</span>`;
-    } else {
-      valHtml = `<span class="cs-val-box"><span class="cs-empty">—</span></span>`;
-    }
-
-    return `<td class="tracking-grade cs-cell cs-tier-${E(cell.tier)}${tdExtraCls}" data-cs-col="${E(colKey)}" title="${E(cell.tooltip)}"><div class="cs-cell-inner">${valHtml}${subLine}</div></td>`;
+  function renderDupDot(cell) {
+    return cell.duplicateWarning ? '<span class="cs-dup-dot" aria-label="כפילות קבוצות במקצוע"></span>' : '';
   }
 
-  function renderExpandedSubjectCells(cell, col, subCols) {
-    const E = escHtml;
+  function renderCurrentCell(cell, col, opts = {}) {
+    const edge = col.runEnd ? ' cs-run-end' : '';
+    const tl = cell.trafficTier ? ` cs-tl-${cell.trafficTier}` : '';
+    if (opts.focus) {
+      const tags = [];
+      if (cell.missedCount > 0) tags.push(`<span class="miss-grade cs-miss-badge">${E(formatMissedText(cell.missedCount))}</span>`);
+      if (cell.noGrade) tags.push('<span class="cs-no-grade">ללא ציון</span>');
+      return `<td class="tracking-grade cs-cell cs-g-cur cs-focus-cur cs-src-current${tl}${edge}" data-cs-col="${E(col.key)}" title="${E(cell.tooltip)}">` +
+        `<div class="cs-cell-inner"><span class="cs-val-box"><span class="cs-score cs-score-curr">${E(cell.displayText)}</span>${renderDupDot(cell)}</span>${tags.join('')}</div></td>`;
+    }
+    const inner = cell.tier === 'empty'
+      ? '<span class="cs-val-box"><span class="cs-empty">—</span></span>'
+      : `<span class="cs-val-box"><span class="cs-score cs-score-curr">${E(cell.displayText)}</span>${renderDupDot(cell)}</span>`;
+    return `<td class="tracking-grade cs-cell cs-g-cur cs-src-current${tl}${edge}" data-cs-col="${E(col.key)}" title="${E(cell.tooltip)}"><div class="cs-cell-inner">${inner}</div></td>`;
+  }
+
+  function renderBagrutCell(cell, col) {
+    const edge = col.runEnd ? ' cs-run-end' : '';
+    const subLineText = cell.subLabel || (cell.unitsLabel ? `${cell.unitsLabel} יח"ל` : '');
+    const subLine = subLineText ? `<span class="cs-sub-name">${E(subLineText)}</span>` : '';
+    const tl = cell.tier === 'bagrut' && cell.trafficTier ? ` cs-src-bagrut cs-tl-${cell.trafficTier}` : '';
+    const vault = cell.fromVault30 ? ' <span class="vault30-mark" title="רכיב 30% מהכספת"></span>' : '';
+    const val = cell.tier === 'empty'
+      ? '<span class="cs-empty">—</span>'
+      : `<span class="cs-score cs-score-bagrut${cell.blocked ? ' cs-blocked' : ''}">${E(cell.displayText)}</span>${vault}`;
+    return `<td class="tracking-grade cs-cell cs-g-bag cs-tier-${E(cell.tier)}${tl}${edge}" data-cs-col="${E(col.key)}" title="${E(cell.tooltip)}"><div class="cs-cell-inner"><span class="cs-val-box">${val}</span>${subLine}</div></td>`;
+  }
+
+  function renderFocusBagCells(cell, col, subCols) {
     const bd = cell.breakdown;
     return subCols.map((sc, idx) => {
-      const edgeCls = `${idx === 0 ? ' cs-exp-start' : ''}${idx === subCols.length - 1 ? ' cs-exp-end' : ''}`;
+      const edge = `${idx === 0 ? ' cs-exp-start' : ''}${idx === subCols.length - 1 ? ' cs-exp-end' : ''}`;
+      const base = `tracking-grade cs-cell cs-g-bag cs-exp-cell${edge}`;
+      const attr = `data-cs-sub="${E(col.key)}:${E(sc.subKey)}"`;
       if (sc.subKey === 'int30') {
         const cls = bd.int30FromVault ? 'cs-sub-val vault30-mark' : bd.int30Simulated ? 'cs-sub-val cs-sim-val' : 'cs-sub-val';
         const tip = bd.int30FromVault ? `כספת 30%: ${bd.int30Display}` : bd.int30Simulated ? 'הדמיית 100 ל-30%' : `30%: ${bd.int30Display}`;
-        return `<td class="tracking-grade cs-cell cs-exp-cell${edgeCls}" data-cs-sub="${E(col.key)}:int30" title="${E(tip)}"><span class="${cls}">${E(bd.int30Display)}</span></td>`;
+        return `<td class="${base}" ${attr} title="${E(tip)}"><span class="${cls}">${E(bd.int30Display)}</span></td>`;
       }
-      if (sc.subKey === 'submission') {
-        return `<td class="tracking-grade cs-cell cs-exp-cell${edgeCls}" data-cs-sub="${E(col.key)}:submission" title="${E(`הגשה: ${bd.submission}`)}"><span class="cs-sub-val">${E(bd.submission)}</span></td>`;
-      }
-      if (sc.subKey === 'exam') {
-        return `<td class="tracking-grade cs-cell cs-exp-cell${edgeCls}" data-cs-sub="${E(col.key)}:exam" title="${E(`בחינה: ${bd.exam}`)}"><span class="cs-sub-val">${E(bd.exam)}</span></td>`;
-      }
+      if (sc.subKey === 'submission') return `<td class="${base}" ${attr} title="${E(`הגשה: ${bd.submission}`)}"><span class="cs-sub-val">${E(bd.submission)}</span></td>`;
+      if (sc.subKey === 'exam') return `<td class="${base}" ${attr} title="${E(`בחינה: ${bd.exam}`)}"><span class="cs-sub-val">${E(bd.exam)}</span></td>`;
       if (sc.subKey === 'extFinal') {
-        const tipParts = [bd.extCode ? `שאלון ${bd.extCode}` : 'שאלון חיצוני'];
-        if (bd.submission !== '—') tipParts.push(`הגשה: ${bd.submission}`);
-        if (bd.exam !== '—') tipParts.push(`בחינה: ${bd.exam}`);
-        tipParts.push(`סופי: ${bd.extFinalDisplay}`);
-        return `<td class="tracking-grade cs-cell cs-exp-cell${edgeCls}" data-cs-sub="${E(col.key)}:extFinal" title="${E(tipParts.join(' · '))}"><span class="cs-sub-val cs-sub-ext">${E(bd.extFinalDisplay)}</span></td>`;
+        const tip = [bd.extCode ? `שאלון ${bd.extCode}` : 'שאלון חיצוני', bd.submission !== '—' ? `הגשה: ${bd.submission}` : '', bd.exam !== '—' ? `בחינה: ${bd.exam}` : '', `סופי: ${bd.extFinalDisplay}`].filter(Boolean).join(' · ');
+        const code = bd.extCode ? `<span class="cs-sub-name">${E(bd.extCode)}</span>` : '';
+        return `<td class="${base}" ${attr} title="${E(tip)}"><div class="cs-cell-inner"><span class="cs-sub-val cs-sub-ext${bd.extFinalDisplay === 'חסם' ? ' cs-sub-fail' : ''}">${E(bd.extFinalDisplay)}</span>${code}</div></td>`;
+      }
+      if (sc.subKey === 'quests') {
+        const tags = (bd.compDetails || []).map(cd => {
+          const w = cd.weight ? `·${cd.weight}%` : '';
+          return `<span class="cs-q-tag${cd.fail ? ' cs-q-fail' : ''}${cd.fromVault30 ? ' vault30-mark' : ''}" title="${E(cd.tooltip)}">${E(cd.code)}${E(w)}: <b>${E(cd.valStr)}</b></span>`;
+        }).join('');
+        return `<td class="${base} cs-quests-cell" ${attr}>${tags || '<span class="cs-empty">—</span>'}</td>`;
       }
       if (sc.subKey === 'final') {
-        if (cell.tier === 'bagrut') {
-          const tlCls = cell.trafficTier ? ` cs-src-bagrut cs-tl-${cell.trafficTier}` : '';
-          return `<td class="tracking-grade cs-cell cs-exp-cell cs-exp-final${tlCls}${edgeCls}" data-cs-sub="${E(col.key)}:final" title="${E(cell.tooltip)}"><span class="cs-val-box"><span class="cs-score cs-score-bagrut">${E(cell.displayText)}</span></span></td>`;
-        }
-        return `<td class="tracking-grade cs-cell cs-exp-cell cs-exp-final${edgeCls}" data-cs-sub="${E(col.key)}:final" title="${E(cell.tooltip)}"><span class="cs-empty">—</span></td>`;
+        const tl = cell.tier === 'bagrut' && cell.trafficTier ? ` cs-src-bagrut cs-tl-${cell.trafficTier}` : '';
+        const val = cell.tier === 'empty' ? '<span class="cs-empty">—</span>' : `<span class="cs-score cs-score-bagrut${cell.blocked ? ' cs-blocked' : ''}">${E(cell.displayText)}</span>`;
+        return `<td class="${base} cs-exp-final${tl}" ${attr} title="${E(cell.tooltip)}"><span class="cs-val-box">${val}</span></td>`;
       }
-      if (sc.subKey === 'current') {
-        const missBadge = bd.currentMissed > 0 ? `<span class="miss-grade cs-miss-badge">${E(formatMissedText(bd.currentMissed))}</span>` : '';
-        const hasVal = bd.currentDisplay !== '—';
-        const isNoGrade = bd.currentDisplay === 'ללא ציון';
-        return `<td class="tracking-grade cs-cell cs-exp-cell${edgeCls}" data-cs-sub="${E(col.key)}:current" title="${E(bd.currentTooltip || 'אין ציון שוטף')}">${hasVal ? `<div class="cs-cell-inner"><span class="cs-sub-val${bd.currentFail ? ' cs-sub-fail' : ''}${isNoGrade ? ' cs-no-grade' : ''}">${E(bd.currentDisplay)}</span>${missBadge}</div>` : '<span class="cs-empty">—</span>'}</td>`;
-      }
-      if (sc.qIndex != null) {
-        const cd = (bd.compDetails || [])[sc.qIndex] || null;
-        if (!cd || cd.valStr === '—') {
-          return `<td class="tracking-grade cs-cell cs-exp-cell${edgeCls}" data-cs-sub="${E(col.key)}:q${sc.qIndex}"><span class="cs-empty">—</span></td>`;
-        }
-        return `<td class="tracking-grade cs-cell cs-exp-cell${edgeCls}" data-cs-sub="${E(col.key)}:q${sc.qIndex}" title="${E(cd.tooltip)}"><span class="cs-sub-val${cd.fail ? ' cs-sub-fail' : ''}">${E(cd.valStr)}</span></td>`;
-      }
-      return `<td class="tracking-grade cs-cell cs-exp-cell${edgeCls}"></td>`;
+      return `<td class="${base}"></td>`;
     }).join('');
   }
 
   function renderColGroup(model) {
-    return (model.columns || []).flatMap(c => {
-      if (c.key === model.expandedKey) {
-        return model.expandedSubCols.map(sc => `<col class="cs-col cs-col-exp" style="width:${sc.width}px">`);
-      }
-      return [`<col class="cs-col cs-col-${escHtml(c.kind)}" style="width:${c.width}px">`];
-    }).join('');
+    if (model.hasFocus) {
+      return `<col class="cs-col cs-col-cur" style="width:${model.focusCurCol.width}px">` +
+        model.focusSubCols.map(sc => `<col class="cs-col cs-col-exp" style="width:${sc.width}px">`).join('');
+    }
+    return model.columns.map(c => `<col class="cs-col cs-col-${E(c.group)}" style="width:${c.width}px">`).join('');
   }
 
-  function renderHeaderRow1(model, st, sortState, sortButton) {
-    const E = escHtml;
-    const rowSpan = model.hasExpanded ? ' rowspan="2"' : '';
-    return (model.columns || []).map(c => {
-      const sk = `combined:${c.key}`;
-      const ariaSort = st.sort === sk ? (st.sortDir === 'desc' ? 'descending' : 'ascending') : 'none';
-      const arrow = st.sort === sk ? (st.sortDir === 'desc' ? '▼' : '▲') : '⇅';
-      if (c.key === model.expandedKey) {
-        return `<th class="cs-th cs-th-exp-super cs-exp-start cs-exp-end" colspan="${model.expandedSubCols.length}" aria-sort="${ariaSort}">` +
-          `<div class="cs-th-head">` +
-            `<button type="button" class="cs-exp-toggle is-open" data-combined-expand="${E(c.key)}" aria-expanded="true" title="סגור פירוט ${E(c.label)}">${E(c.label)} <span class="cs-exp-caret" aria-hidden="true">▾</span></button>` +
-            `<button type="button" class="cs-sort-icon" data-tracking-sort="${E(sk)}" aria-label="מיון לפי ${E(c.label)}" title="מיון לפי ${E(c.label)}">${arrow}</button>` +
-          `</div></th>`;
-      }
-      if (c.expandable) {
-        return `<th class="cs-th cs-th-${E(c.kind)}"${rowSpan} aria-sort="${ariaSort}">` +
-          `<div class="cs-th-head">` +
-            `<button type="button" class="cs-exp-toggle" data-combined-expand="${E(c.key)}" aria-expanded="false" title="פתח פירוט ${E(c.label)}">${E(c.label)}<span class="cs-exp-caret" aria-hidden="true">▸</span></button>` +
-            `<button type="button" class="cs-sort-icon" data-tracking-sort="${E(sk)}" aria-label="מיון לפי ${E(c.label)}" title="מיון לפי ${E(c.label)}">${arrow}</button>` +
-          `</div></th>`;
-      }
-      return `<th class="cs-th cs-th-${E(c.kind)}"${rowSpan} ${sortState(sk)}>${sortButton(sk, c.label)}</th>`;
-    }).join('');
+  function renderHeaderRow1(model) {
+    return model.runs.map((r, i) => `<th class="cs-th cs-th-super cs-g-${E(r.group)}${i < model.runs.length - 1 ? ' cs-run-end' : ''}" colspan="${r.span}">${E(GROUP_TITLE[r.group])}</th>`).join('');
   }
 
-  function renderHeaderRow2(model) {
-    if (!model.hasExpanded) return '';
-    const E = escHtml;
-    return `<tr>${model.expandedSubCols.map((sc, idx) => {
-      const edgeCls = `${idx === 0 ? ' cs-exp-start' : ''}${idx === model.expandedSubCols.length - 1 ? ' cs-exp-end' : ''}`;
-      return `<th class="cs-th cs-subth${edgeCls}">${E(sc.label)}</th>`;
-    }).join('')}</tr>`;
+  function sortIcon(model, st, key, label) {
+    const sk = `combined:${key}`;
+    const arrow = st.sort === sk ? (st.sortDir === 'desc' ? '▼' : '▲') : '⇅';
+    return `<button type="button" class="cs-sort-icon" data-tracking-sort="${E(sk)}" aria-label="מיון לפי ${E(label)}" title="מיון לפי ${E(label)}">${arrow}</button>`;
+  }
+
+  function ariaSortOf(st, key) {
+    const sk = `combined:${key}`;
+    return st.sort === sk ? (st.sortDir === 'desc' ? 'descending' : 'ascending') : 'none';
+  }
+
+  function renderColumnTh(model, st, c, opts = {}) {
+    const tag = `<span class="cs-tag cs-tag-${E(c.group)}">${E(GROUP_LABEL[c.group])}</span>`;
+    const drag = opts.noDrag ? '' : `<button type="button" draggable="true" class="tracking-column-drag cs-drag" data-tracking-drag="${E(c.key)}" aria-label="${E(`סידור עמודת ${c.label}`)}" title="גרור לסידור עמודות · Alt + חץ ימינה/שמאלה">⠿</button>`;
+    const label = c.focusKey && !opts.noFocus
+      ? `<button type="button" class="cs-label-btn" data-combined-act="focus" data-combined-val="${E(c.focusKey)}" title="${E(`מיקוד מקצוע: ${c.label}`)}">${E(c.label)}</button>`
+      : `<span class="cs-label-text">${E(c.label)}</span>`;
+    const span = opts.colspan ? ` colspan="${opts.colspan}"` : '';
+    const rowspan = opts.rowspan ? ` rowspan="${opts.rowspan}"` : '';
+    const edge = c.runEnd ? ' cs-run-end' : '';
+    const colKey = opts.noDrag ? '' : ` data-tracking-column="${E(c.key)}"`;
+    return `<th class="cs-th cs-th-col cs-g-${E(c.group)}${edge}"${colKey}${span}${rowspan} aria-sort="${ariaSortOf(st, opts.sortKey || c.key)}">` +
+      `<div class="cs-th-head">${drag}<span class="cs-th-stack">${tag}${label}</span>${sortIcon(model, st, opts.sortKey || c.key, c.label)}</div></th>`;
+  }
+
+  function renderHeaderRow2(model, st) {
+    if (model.hasFocus) {
+      const cur = renderColumnTh(model, st, model.focusCurCol, { noDrag: true, rowspan: 2, sortKey: CUR_FOCUS_KEY });
+      const bagCol = model.focusBagCol;
+      const bag = `<th class="cs-th cs-th-col cs-g-bag cs-exp-start cs-exp-end" colspan="${model.focusSubCols.length}" aria-sort="${ariaSortOf(st, bagCol.subjectKey ? `bag:${bagCol.subjectKey}` : bagCol.key)}">` +
+        `<div class="cs-th-head"><span class="cs-th-stack"><span class="cs-tag cs-tag-bag">בגרות</span><span class="cs-label-text">${E(bagCol.label)}</span></span>` +
+        `${sortIcon(model, st, `bag:${bagCol.subjectKey}`, bagCol.label)}</div></th>`;
+      const sub = model.focusSubCols.map((sc, idx) => {
+        const edge = `${idx === 0 ? ' cs-exp-start' : ''}${idx === model.focusSubCols.length - 1 ? ' cs-exp-end' : ''}`;
+        return `<th class="cs-th cs-subth${edge}">${E(sc.label)}</th>`;
+      }).join('');
+      return `<tr>${cur}${bag}</tr><tr>${sub}</tr>`;
+    }
+    return `<tr>${model.columns.map(c => renderColumnTh(model, st, c, {
+      sortKey: c.key
+    })).join('')}</tr>`;
   }
 
   function renderRowCells(model, t) {
     const r = model.rowsByTz.get(t.tz);
     if (!r) return Array(model.totalColCount).fill('<td class="tracking-grade cs-cell"><span class="cs-empty">—</span></td>').join('');
-    const E = escHtml;
+    if (model.hasFocus) {
+      const cur = renderCurrentCell(r.curFocus || resolveCurrentCell(null), model.focusCurCol, { focus: true });
+      const cell = r.bagCells.get(model.focusKey);
+      return cur + renderFocusBagCells(cell, model.focusBagCol, model.focusSubCols);
+    }
     return model.columns.map(c => {
-      if (c.kind === 'core') {
-        const cell = r.coreCells.get(c.subjectId);
-        return c.key === model.expandedKey
-          ? renderExpandedSubjectCells(cell, c, model.expandedSubCols)
-          : renderCollapsedSubjectCell(cell, c.key);
-      }
-      if (c.key === 'major1' || c.key === 'major2') {
-        const cell = c.key === 'major1' ? r.major1 : r.major2;
-        return c.key === model.expandedKey
-          ? renderExpandedSubjectCells(cell, c, model.expandedSubCols)
-          : renderCollapsedSubjectCell(cell, c.key);
-      }
+      if (c.kind === 'current') return renderCurrentCell(r.curCells.get(c.name) || resolveCurrentCell(null), c);
+      if (c.kind === 'core' || c.kind === 'major') return renderBagrutCell(r.bagCells.get(c.subjectKey), c);
       if (c.kind === 'internals') {
         const it = r.internals;
-        return `<td class="tracking-grade cs-cell cs-int-cell" data-cs-col="internals" title="${E(it.tooltip)}"><span class="cs-int cs-int-${E(it.state)}">${E(it.text)}</span></td>`;
+        return `<td class="tracking-grade cs-cell cs-g-bag cs-int-cell${c.runEnd ? ' cs-run-end' : ''}" data-cs-col="internals" title="${E(it.tooltip)}"><span class="cs-int cs-int-${E(it.state)}">${E(it.text)}</span></td>`;
       }
       if (c.kind === 'foreign') {
         const f = r.foreign;
-        return `<td class="tracking-grade cs-cell cs-foreign-cell" data-cs-col="foreign" title="${E(f.tooltip)}">${f.count > 0 ? `<span class="cs-foreign-badge">${E(f.text)}</span>` : '<span class="cs-empty">—</span>'}</td>`;
+        return `<td class="tracking-grade cs-cell cs-g-bag cs-foreign-cell${c.runEnd ? ' cs-run-end' : ''}" data-cs-col="foreign" title="${E(f.tooltip)}">${f.count > 0 ? `<span class="cs-foreign-badge">${E(f.text)}</span>` : '<span class="cs-empty">—</span>'}</td>`;
       }
       return '<td class="tracking-grade cs-cell"></td>';
     }).join('');
   }
 
+  /** כפתור ↓ / ↑ + תגית "אוטומטי" לתא השם */
+  function renderRowControls(model, tz) {
+    const info = model.rowInfo.get(tz);
+    if (!info) return '';
+    const btn = info.demoted
+      ? `<button type="button" class="cs-demote-btn" data-combined-act="promote" data-combined-val="${E(tz)}" aria-label="החזר למעלה" title="החזר למעלה">↑</button>`
+      : `<button type="button" class="cs-demote-btn" data-combined-act="demote" data-combined-val="${E(tz)}" aria-label="הורד למטה" title="הורד למטה">↓</button>`;
+    const badge = info.autoLabel ? `<span class="cs-auto-badge" title="זוהה אוטומטית — ניתן להחזיר למעלה">${E(info.autoLabel)}</span>` : '';
+    return `${btn}${badge}`;
+  }
+
+  function renderDemotedDivider(model, colspan) {
+    const n = model.demotedStudents.length;
+    return `<tr class="cs-demoted-head"><td colspan="${colspan}"><button type="button" class="cs-demoted-toggle" data-combined-act="toggleDemoted" aria-expanded="${String(model.demotedOpen)}">` +
+      `<span aria-hidden="true">${model.demotedOpen ? '▾' : '▸'}</span> חריגים / הורדו למטה (${n})</button></td></tr>`;
+  }
+
   function renderLegend() {
     return `<div class="cs-legend" aria-label="מקרא סדין משולב">` +
-      `<span class="cs-legend-item"><span class="cs-legend-swatch cs-legend-bagrut" aria-hidden="true"></span>בגרות</span>` +
-      `<span class="cs-legend-sep" aria-hidden="true">·</span>` +
       `<span class="cs-legend-item"><span class="cs-legend-swatch cs-legend-curr" aria-hidden="true"></span>שוטף</span>` +
+      `<span class="cs-legend-sep" aria-hidden="true">·</span>` +
+      `<span class="cs-legend-item"><span class="cs-legend-swatch cs-legend-bagrut" aria-hidden="true"></span>בגרות</span>` +
       `</div>`;
   }
 
@@ -1036,20 +1046,37 @@
     return `<button type="button" class="cs-sim100-btn" data-combined-sim100 aria-pressed="${String(active)}" title="הדמיית ציון 100 ברכיב 30% חסר">הדמיית 100 ל-30%</button>`;
   }
 
+  /** בורר "מיקוד מקצוע" + חזרה + איפוס סדר */
+  function renderToolbar(model) {
+    const opts = model.focusOptions.map(o => `<option value="${E(o.key)}"${o.key === model.focusKey ? ' selected' : ''}>${E(o.label)}</option>`).join('');
+    return `<label class="cs-focus-label">מיקוד מקצוע: <select class="cs-focus-select" data-combined-focus aria-label="מיקוד מקצוע"><option value="">הכול</option>${opts}</select></label>` +
+      (model.hasFocus ? '<button type="button" class="cs-back-btn" data-combined-act="focusClear">← חזרה לכל המקצועות</button>' : '') +
+      (!model.hasFocus && model.orderChanged ? '<button type="button" class="cs-reset-order" data-combined-act="resetOrder" title="החזרת סדר ברירת המחדל: שוטף ואז בגרויות">איפוס סדר</button>' : '');
+  }
+
   const CombinedSheet = {
     CORE_ORDER,
+    CUR_FOCUS_KEY,
     trafficTierForScore,
     parseEventDate,
     pickCurrentGrade,
     bestRawAttempt,
-    resolveCellState,
+    resolveCurrentCell,
+    resolveBagrutCell,
     resolveInternalsCell,
     resolveForeignCell,
+    applyOrder,
+    moveColumn,
+    toggleDemote,
+    isDemoted,
     buildModel,
     renderColGroup,
     renderHeaderRow1,
     renderHeaderRow2,
     renderRowCells,
+    renderRowControls,
+    renderDemotedDivider,
+    renderToolbar,
     renderLegend,
     renderSim100Toggle
   };

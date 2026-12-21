@@ -2179,7 +2179,7 @@ const CloudSync = {
         count++;
       }
     }
-    return {
+    const out = {
       columnOrder,
       hiddenCols,
       sort: validSort ? sortRaw : 'class',
@@ -2187,6 +2187,15 @@ const CloudSync = {
       showSparseCurrent: !!src.showSparseCurrent,
       colWidths
     };
+    /* שדות תוספתיים בלבד לתת-טאב "משולב · ניסוי" — מבודדים מ-"זכאות לבגרות" (שם "הורד למטה" נשמר ב-work.deferred). */
+    if (Array.isArray(src.combinedOrder)) {
+      out.combinedOrder = [...new Set(src.combinedOrder.filter(k => typeof k === 'string' && /^(cur|bag):.{1,120}$/.test(k)))].slice(0, 80);
+    }
+    ['combinedManualDown', 'combinedManualUp'].forEach(field => {
+      if (!Array.isArray(src[field])) return;
+      out[field] = [...new Set(src[field].filter(v => typeof v === 'string' && v.length > 0 && v.length <= 40))].slice(0, 3000);
+    });
+    return out;
   },
   _normalizeTrackingPinnedWidth(raw) {
     if (!raw || typeof raw !== 'object') return null;
@@ -2261,6 +2270,12 @@ const CloudSync = {
     const current = this._normalizeTrackingLayout(this.trackingLayout());
     const email = this.identity()?.email || '';
     const now = Date.now();
+    /* שדות combined* תוספתיים: שמירה של פריסה שלא כוללת אותם לא מוחקת את הקיים (מקומית; בענן merge לא נוגע). */
+    const prevGrade = current.grades[grade] || {};
+    const cloudGrade = { ...normalizedGrade };
+    ['combinedOrder', 'combinedManualDown', 'combinedManualUp'].forEach(field => {
+      if (!(field in normalizedGrade) && Array.isArray(prevGrade[field])) normalizedGrade[field] = prevGrade[field].slice();
+    });
     current.grades[grade] = normalizedGrade;
     current.updatedAt = now;
     current.updatedBy = email;
@@ -2278,7 +2293,7 @@ const CloudSync = {
       const id = this.identity();
       if (!db || !id || !id.email || this._wiping) return;
       const payload = {
-        grades: { [grade]: normalizedGrade },
+        grades: { [grade]: cloudGrade },
         updatedAt: Date.now(),
         updatedBy: id.email
       };
