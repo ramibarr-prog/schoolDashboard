@@ -138,7 +138,7 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   const gradeRoster = [{ tz: 'uri', name: 'אורי בן שלוש' }, { tz: 'peer', name: 'עמית' }];
 
   const mOff = CombinedSheet.buildModel(students, 'יב', { combinedSim100: false }, { ...deps, gradeRoster });
-  assert.deepStrictEqual(evalCalls[0].opts, { useCurrent: false, sim100: false, useVault30: false });
+  assert.deepStrictEqual(evalCalls[0].opts, { fullMode: true, useCurrent: false, ignoreInternals: false, sim100: false, useVault30: false });
 
   // הפרדה מלאה: שוטף תחילה ואז כל הבגרויות (כולל מגמה א' + מגמה ב')
   assert.deepStrictEqual(mOff.columns.map(c => c.key), [
@@ -380,6 +380,123 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   assert.ok(!block.includes('repeating-linear-gradient'), 'ללא פסים אלכסוניים');
   assert.ok(!block.includes('width: max(100%,'), 'רוחב טבלה מדויק ללא מתיחת עמודות נעוצות');
   assert.ok(block.includes('.cs-cur-tooltip') && block.includes('unicode-bidi: isolate'));
+  assert.ok(CombinedSheet.renderSim100Toggle({ combinedSim100: false }).includes('הוסף ציון 100 ב-30%'));
+}
+
+// ---------------------------------------------------------------------------
+// 8. אינטגרציה מול BagrutEngine / BagrutPolicies / BagrutFacts / Vault30 האמיתיים:
+//    מאמת ש-"הוסף ציון 100 ב-30%" מפעיל fullMode: true + sim100: true בדיוק כמו
+//    זכאות לבגרות, ושסדר הקדימות משו"ב > כספת 30% > 100 מדומה נשמר 1:1.
+// ---------------------------------------------------------------------------
+{
+  const storage = new Map();
+  const trainees = new Map([
+    ['000001001', { tz: '000001001', name: 'אורי לוי', gradeKey: 'יב', classKey: 'יב1', inRoster: true }],
+    ['000001002', { tz: '000001002', name: 'נועה כהן', gradeKey: 'יב', classKey: 'יב1', inRoster: true }]
+  ]);
+  const bagrutMap = new Map([
+    // עברית 70% (11281) = 80, ללא 30% (11283); היסטוריה 70% (22261) = 70, ללא 30% (22283)
+    ['000001001', new Map([
+      ['11281', { kind: 'num', num: 80, code: '11281' }],
+      ['22261', { kind: 'num', num: 70, code: '22261' }]
+    ])],
+    // תלמידה נוספת עם עברית 70% = 80 ו-30% רשמי במשו"ב = 60
+    ['000001002', new Map([
+      ['11281', { kind: 'num', num: 80, code: '11281' }],
+      ['11283', { kind: 'num', num: 60, code: '11283' }]
+    ])]
+  ]);
+  const Store = {
+    version: 1,
+    trainees,
+    groups: new Map(),
+    missed: [],
+    loaded: { bagrut: true, groups: false, grades: false },
+    _cohortCache: new Map(),
+    bagrutBest(tz, codes) {
+      const m = bagrutMap.get(String(tz));
+      if (!m) return null;
+      for (const c of codes) {
+        const key = String(c).replace(/^0+(?=\d)/, '');
+        if (m.has(key)) return m.get(key);
+      }
+      return null;
+    },
+    attemptsOf(tz) {
+      if (tz === '000001001') {
+        return [
+          { code: '11281', submission: '78', exam: '82', final: '80', cls: { kind: 'num', num: 80 } },
+          { code: '22261', submission: '70', exam: '70', final: '70', cls: { kind: 'num', num: 70 } }
+        ];
+      }
+      return [];
+    },
+    groupsOf() { return []; },
+    groupsLoaded() { return false; },
+    activeCurrentOf() { return []; }
+  };
+  const win = {
+    localStorage: {
+      getItem: k => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(String(k), String(v)),
+      removeItem: k => storage.delete(k)
+    },
+    dispatchEvent() {}
+  };
+  win.window = win;
+  const sb = {
+    window: win, globalThis: null, localStorage: win.localStorage,
+    CustomEvent: function CustomEvent(t, i) { this.type = t; this.detail = i && i.detail; },
+    Store, Parser: { roundWeightedScore: (a, b, w) => Math.round(a * w + b * (1 - w)) }, console
+  };
+  sb.globalThis = sb;
+  vm.createContext(sb);
+  const load = rel => vm.runInContext(read(rel), sb, { filename: rel });
+  load('js/config.js');
+  vm.runInContext('Config.load();', sb);
+  load('js/vault30.js');
+  load('js/bagrutFacts.js');
+  load('js/bagrutPolicies.js');
+  load('js/bagrutEngine.js');
+  load('js/views/combinedSheet.js');
+
+  const g = vm.runInContext('({ Config, Vault30, BagrutEngine, CombinedSheet: window.CombinedSheet })', sb);
+  const list = [...trainees.values()];
+
+  // 8a. sim100 כבוי -> זהה 1:1 לפלט BagrutEngine (בלי 100 מדומה)
+  const offModel = g.CombinedSheet.buildModel(list, 'יב', { combinedSim100: false });
+  const offEv = g.BagrutEngine.evaluate('000001001', { fullMode: true, useCurrent: false, ignoreInternals: false, sim100: false, useVault30: false });
+  assert.strictEqual(offEv.subjects.find(s => s.id === 'hebrew').final, null);
+  assert.strictEqual(offModel.rowsByTz.get('000001001').bagCells.get('core:hebrew').displayText, '—');
+  assert.strictEqual(offModel.rowsByTz.get('000001001').bagCells.get('core:history').displayText, '—');
+
+  // 8b. sim100 דולק -> 80*0.7 + 100*0.3 = 86 (עברית), 70*0.7 + 100*0.3 = 79 (היסטוריה), זהה 1:1 לזכאות לבגרות
+  const onModel = g.CombinedSheet.buildModel(list, 'יב', { combinedSim100: true });
+  const onEv = g.BagrutEngine.evaluate('000001001', { fullMode: true, useCurrent: false, ignoreInternals: false, sim100: true, useVault30: false });
+  assert.strictEqual(Math.round(onEv.subjects.find(s => s.id === 'hebrew').final), 86);
+  assert.strictEqual(Math.round(onEv.subjects.find(s => s.id === 'history').final), 79);
+  assert.strictEqual(onModel.rowsByTz.get('000001001').bagCells.get('core:hebrew').displayText, '86');
+  assert.strictEqual(onModel.rowsByTz.get('000001001').bagCells.get('core:history').displayText, '79');
+  // במשו"ב רשמי (000001002: 80*0.7 + 60*0.3 = 74) -> משו"ב גובר על sim100
+  assert.strictEqual(onModel.rowsByTz.get('000001002').bagCells.get('core:hebrew').displayText, '74');
+
+  // במיקוד מקצוע: עמודת 30% מציגה 100 עם חיווי סימולציה וסופי מקצוע 86
+  const focusOn = g.CombinedSheet.buildModel(list, 'יב', { combinedSim100: true, combinedFocus: 'core:hebrew' });
+  const focusHtml = g.CombinedSheet.renderRowCells(focusOn, list[0]);
+  assert.ok(focusHtml.includes('cs-sim-val') && focusHtml.includes('100 (סימולציה)') && focusHtml.includes('>86<'));
+
+  // 8c. כספת 30% (ציון 90 בעברית) גוברת על sim100: 80*0.7 + 90*0.3 = 83
+  g.Vault30.applyRaw({
+    configured: true,
+    spreadsheetId: 'vault_1',
+    rows: [{ subject: 'עברית', sheetId: 1, rowNum: 2, tzRaw: '000001001', scoreRaw: '90', note: 'כספת' }]
+  });
+  g.Vault30.useVault30 = true;
+  const vaultModel = g.CombinedSheet.buildModel(list, 'יב', { combinedSim100: true });
+  assert.strictEqual(vaultModel.rowsByTz.get('000001001').bagCells.get('core:hebrew').displayText, '83');
+  assert.strictEqual(vaultModel.rowsByTz.get('000001001').bagCells.get('core:hebrew').fromVault30, true);
+  // היסטוריה ללא כספת -> עדיין מקבלת 100 מדומה (79)
+  assert.strictEqual(vaultModel.rowsByTz.get('000001001').bagCells.get('core:history').displayText, '79');
 }
 
 console.log('combined-sheet.test.cjs: ALL PASSED');

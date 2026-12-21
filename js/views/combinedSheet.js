@@ -747,7 +747,7 @@
 
     for (const t of list) {
       const ev = engine && typeof engine.evaluate === 'function'
-        ? engine.evaluate(t.tz, { useCurrent: false, sim100, useVault30 })
+        ? engine.evaluate(t.tz, { fullMode: true, useCurrent: false, ignoreInternals: false, sim100, useVault30 })
         : null;
       const activeCurrent = activeCurrentOf(t.tz);
       const enrolledGroups = groupsOf(t.tz);
@@ -986,7 +986,7 @@
       }
       if (sc.subKey === 'int30') {
         const cls = bd.int30FromVault ? 'cs-sub-val vault30-mark' : bd.int30Simulated ? 'cs-sub-val cs-sim-val' : 'cs-sub-val';
-        const tip = bd.int30FromVault ? `כספת 30%: ${bd.int30Display}` : bd.int30Simulated ? 'הדמיית 100 ל-30%' : `30%: ${bd.int30Display}`;
+        const tip = bd.int30FromVault ? `כספת 30%: ${bd.int30Display}` : bd.int30Simulated ? '100 (סימולציה)' : `30%: ${bd.int30Display}`;
         return `<td class="${base}" ${attr} title="${E(tip)}"><span class="${cls}">${E(bd.int30Display)}</span></td>`;
       }
       if (sc.subKey === 'submission') return `<td class="${base}" ${attr} title="${E(`הגשה: ${bd.submission}`)}"><span class="cs-sub-val">${E(bd.submission)}</span></td>`;
@@ -1119,7 +1119,7 @@
 
   function renderSim100Toggle(st) {
     const active = !!(st && st.combinedSim100);
-    return `<button type="button" class="cs-sim100-btn" data-combined-sim100 aria-pressed="${String(active)}" title="הדמיית ציון 100 ברכיב 30% חסר">הדמיית 100 ל-30%</button>`;
+    return `<button type="button" class="cs-sim100-btn" data-combined-sim100 aria-pressed="${String(active)}" title="הוסף ציון 100 ברכיב 30% שטרם דווח (זהה לזכאות לבגרות)">הוסף ציון 100 ב-30%</button>`;
   }
 
   function renderToolbar(model) {
