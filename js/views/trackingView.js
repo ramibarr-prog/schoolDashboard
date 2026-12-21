@@ -2760,8 +2760,15 @@
     },
     combinedAction(app, el) {
       const st = app.state.tracking, act = el.dataset.combinedAct, val = el.dataset.combinedVal || '';
-      if (act === 'focus') st.combinedFocus = val;
-      else if (act === 'focusClear') st.combinedFocus = '';
+      if (act === 'focus') {
+        if (st.combinedFocus !== val) st.combinedFocusTrack = '';
+        st.combinedFocus = val;
+      } else if (act === 'focusClear') {
+        st.combinedFocus = '';
+        st.combinedFocusTrack = '';
+      } else if (act === 'focusTrack') {
+        st.combinedFocusTrack = val || '';
+      }
       else if (act === 'toggleDemoted') st.combinedDemotedOpen = st.combinedDemotedOpen === false;
       else if (act === 'toggleCurrentCollapse') {
         st.combinedCurCollapsed = !st.combinedCurCollapsed;
@@ -3089,6 +3096,7 @@
           ) {
             e.preventDefault();
             app.state.tracking.combinedFocus = '';
+            app.state.tracking.combinedFocusTrack = '';
             this.render(app);
           }
         }
@@ -3320,6 +3328,7 @@
       const filter = e => {
         const el = e.target;
         if (e.type === 'change' && el.hasAttribute('data-combined-focus')) {
+          if (app.state.tracking.combinedFocus !== (el.value || '')) app.state.tracking.combinedFocusTrack = '';
           app.state.tracking.combinedFocus = el.value || '';
           this.render(app);
           return;
@@ -3494,10 +3503,13 @@
           e.stopPropagation();
           const curCols = cm.curColumns;
           const curTable = curPane.querySelector('table');
+          const findColEl = key => (curTable ? [...curTable.querySelectorAll('col[data-cs-col-col]')].find(el => el.dataset.csColCol === key) : null);
+          const colEls = new Map();
           const startWidths = {};
           let startTotal = 0;
           curCols.forEach(c => {
-            const colEl = curTable && curTable.querySelector(`col[data-cs-col-col="${c.key}"]`);
+            const colEl = findColEl(c.key);
+            colEls.set(c.key, colEl);
             const w = Math.round((colEl && parseFloat(colEl.style.width)) || c.width || 76);
             startWidths[c.key] = w;
             startTotal += w;
@@ -3509,22 +3521,33 @@
             Math.floor((shell.clientWidth || 1000) - pinnedW - CombinedSheet.CUR_SCALE_BOUNDS.minBag - 8)
           );
           let lastScaled = { widths: { ...startWidths }, total: startTotal };
+          let finished = false;
           shell.classList.add('is-cs-splitting');
+          if (typeof splitHandle.setPointerCapture === 'function' && e.pointerId != null) {
+            try { splitHandle.setPointerCapture(e.pointerId); } catch (_) {}
+          }
           const onMove = ev => {
+            if (finished) return;
             // RTL: dragging left (negative dx) scales current columns up, dragging right scales them down
             const dx = startX - ev.clientX;
             lastScaled = CombinedSheet.scaleCurrentWidths(curCols, startWidths, startTotal + dx, maxTotal);
             curCols.forEach(c => {
-              const colEl = curTable && curTable.querySelector(`col[data-cs-col-col="${c.key}"]`);
+              const colEl = colEls.get(c.key);
               if (colEl) colEl.style.width = `${lastScaled.widths[c.key]}px`;
             });
             curPane.style.width = `${lastScaled.total}px`;
             if (curTable) curTable.style.width = `${lastScaled.total}px`;
             shell.style.setProperty('--cs-cur-w', `${lastScaled.total}px`);
           };
-          const onUp = () => {
+          const onUp = ev => {
+            if (finished) return;
+            finished = true;
             document.removeEventListener('pointermove', onMove);
             document.removeEventListener('pointerup', onUp);
+            document.removeEventListener('pointercancel', onUp);
+            if (typeof splitHandle.releasePointerCapture === 'function' && ev && ev.pointerId != null) {
+              try { splitHandle.releasePointerCapture(ev.pointerId); } catch (_) {}
+            }
             shell.classList.remove('is-cs-splitting');
             lastResizeEnd = Date.now();
             const nextWidths = { ...(app.state.tracking.combinedColWidths || {}) };
@@ -3536,6 +3559,7 @@
           };
           document.addEventListener('pointermove', onMove);
           document.addEventListener('pointerup', onUp);
+          document.addEventListener('pointercancel', onUp);
           return;
         }
         const csResizer = e.target && e.target.closest ? e.target.closest('[data-cs-col-resize]') : null;
@@ -3553,7 +3577,7 @@
           const startW = Math.round((th && th.getBoundingClientRect().width) || Number(csResizer.dataset.csColDefault) || 84);
           const startX = e.clientX;
           const table = csResizer.closest('table');
-          const colEl = table && table.querySelector(`col[data-cs-col-col="${colKey}"]`);
+          const colEl = table ? [...table.querySelectorAll('col[data-cs-col-col]')].find(el => el.dataset.csColCol === colKey) : null;
           const startTableW = table ? Math.round(table.getBoundingClientRect().width) : 0;
           const shell = csResizer.closest('[data-cs-split-shell], .cs-focus-scroll');
           const curPane = isCurCol && shell ? shell.querySelector('[data-cs-pane="current"]') : null;

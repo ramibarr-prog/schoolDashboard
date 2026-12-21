@@ -4200,7 +4200,7 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 .cs-pane-bag::-webkit-scrollbar-thumb { background: #475569; border: 2px solid #e2e8f0; border-radius: 8px; }
 .cs-pane-bag::-webkit-scrollbar-thumb:hover { background: #1e293b; }
 
-/* מחיצה אנכית נגררת */
+/* מחיצה אנכית נגררת — מעל ידיות רוחב עמודות (z-index: 12) ועם touch-action: none */
 .cs-split-handle {
   flex: 0 0 8px;
   position: relative;
@@ -4208,11 +4208,14 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   background: #e2e8f0;
   border-inline: 1px solid #cbd5e1;
   cursor: col-resize;
-  z-index: 8;
-  transition: background .14s ease;
+  touch-action: none;
+  user-select: none;
+  z-index: 12;
+  transition: background .14s ease, border-color .14s ease;
 }
 .cs-split-handle:hover, .cs-split-shell.is-cs-splitting .cs-split-handle {
-  background: #cbd5e1;
+  background: #d5e6dc;
+  border-color: #2b4a3c;
 }
 .cs-split-dots {
   display: flex; flex-direction: column; gap: 4px; pointer-events: none;
@@ -4223,7 +4226,7 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 }
 .cs-split-handle:hover .cs-split-dots i,
 .cs-split-shell.is-cs-splitting .cs-split-dots i {
-  background: #2b4a3c; transform: scale(1.25);
+  background: #1f563e; transform: scale(1.25);
 }
 
 /* נעילת גבהי כותרת ושורות זהים לחלוטין בכל 3 הפאנלים */
@@ -4396,12 +4399,48 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 /* קו הפרדה ברור בין אזורי שוטף ובגרות במצב מיקוד */
 .tracking-table th.cs-run-end, .tracking-table td.cs-run-end { border-left: 3px solid #1e293b !important; }
 
-/* בלוק מקצוע ממוקד — תתי-עמודות */
+/* סינון מסלול (יח"ל / מגמה) במיקוד מקצוע בלבד */
+.cs-track-filter { display: inline-flex; align-items: center; gap: 4px; flex-wrap: nowrap; }
+.cs-track-pill {
+  box-sizing: border-box; height: 26px; padding: 0 9px;
+  border: 1px solid #cbd5e1; border-radius: 999px;
+  background: #fff; color: #334155; font: inherit; font-size: .74rem; font-weight: 700;
+  white-space: nowrap; cursor: pointer; transition: background .12s ease, border-color .12s ease, color .12s ease;
+}
+.cs-track-pill:hover { background: #f1f5f9; border-color: #94a3b8; }
+.cs-track-pill[aria-pressed="true"] {
+  background: #2b4a3c; border-color: #2b4a3c; color: #fff;
+}
+
+/* עמודות שאלונים מיושרות וריווח נושם לתא שוטף במיקוד */
 .tracking-table thead th.cs-subth {
   background: #eef4f0 !important;
   color: #2c4a3b;
   font-size: .72rem; font-weight: 700;
-  padding: 3px 4px !important;
+  padding: 4px 4px !important;
+}
+.cs-subth-stack { display: inline-flex; flex-direction: column; align-items: center; gap: 1px; line-height: 1.15; }
+.cs-subth-code { direction: ltr; unicode-bidi: isolate; font-weight: 800; font-size: .76rem; color: #1f4a35; }
+.cs-subth-wt { direction: ltr; unicode-bidi: isolate; font-size: .64rem; font-weight: 600; color: #5b6b64; }
+.cs-subth-label { display: inline-flex; align-items: center; gap: 3px; }
+.cs-track-units-cell { text-align: center !important; }
+.cs-units-pill {
+  display: inline-block; min-width: 24px; padding: 1px 6px; border-radius: 999px;
+  background: #e2e8f0; color: #334155; font-size: .74rem; font-weight: 800; font-variant-numeric: tabular-nums;
+}
+.cs-q-col-cell { padding: 4px 4px !important; }
+.cs-q-score { font-weight: 800; }
+.cs-q-meta {
+  display: block; direction: ltr; unicode-bidi: isolate;
+  font-size: .62rem; font-weight: 600; color: inherit; opacity: .72; line-height: 1.15; white-space: nowrap;
+}
+.cs-q-empty-cell { background: #f8fafc !important; }
+.tracking-table tbody tr > td.cs-q-col-cell.cs-q-tl-high { background: #dcfce7; color: #14532d; }
+.tracking-table tbody tr > td.cs-q-col-cell.cs-q-tl-mid { background: #ffedd5; color: #7c2d12; }
+.tracking-table tbody tr > td.cs-q-col-cell.cs-q-tl-low { background: #fee2e2; color: #7f1d1d; }
+.tracking-table tbody tr > td.cs-cell.cs-focus-cur {
+  padding-block: 6px !important;
+  height: auto;
 }
 .tracking-table tbody td.cs-exp-cell { background: #f8fbf9; }
 .tracking-table tbody tr:nth-child(even) td.cs-exp-cell { background: #f2f7f4; }

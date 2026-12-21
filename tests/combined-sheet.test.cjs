@@ -192,20 +192,72 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   assert.ok(!rowHtml.includes('לא ניגש'));
 
   // ---------------------------------------------------------------------------
-  // 3. מיקוד מגמה: עמודת שם מגמה, RTL תקין בשאלונים, כותרות מיון ללא ⇅
+  // 3. מיקוד מגמה: עמודת מגמה + עמודות שאלונים מיושרות + כותרות מיון ללא ⇅
   // ---------------------------------------------------------------------------
   const fMajor = CombinedSheet.buildModel(students, 'יב', { combinedFocus: 'major1' }, { ...deps, gradeRoster });
-  assert.deepStrictEqual(fMajor.focusSubCols.map(c => c.label), ['מגמה', 'שאלונים', 'סופי מקצוע']);
+  assert.deepStrictEqual(fMajor.focusSubCols.map(c => c.label), ['מגמה', '839381', 'סופי מקצוע']);
   const majorRowHtml = CombinedSheet.renderRowCells(fMajor, students[0]);
   assert.ok(majorRowHtml.includes('cs-major-name') && majorRowHtml.includes('ניהול עסקי'), 'עמודת שם מגמה מוצגת בכל שורה');
-  assert.ok(majorRowHtml.includes('class="cs-q-code" dir="ltr">839381</span>'), 'סמל שאלון מבודד ב-dir="ltr"');
-  assert.ok(majorRowHtml.includes('<span class="cs-q-wt">(70%)</span>'), 'משקל מבודד');
-  assert.ok(majorRowHtml.includes('←</span><b class="cs-q-val">73</b>'), 'כיווניות RTL תקינה: 839381 (70%) ← 73');
-  assert.ok(!majorRowHtml.includes('title=') && majorRowHtml.includes('data-cs-tip-kind="comp"'), 'תגית שאלון מחוברת לטולטיפ המאוחד ללא title גולמי');
+  assert.ok(majorRowHtml.includes('cs-q-col-cell') && majorRowHtml.includes('>73<'), 'ציון שאלון מיושר בעמודה נפרדת');
+  assert.ok(!majorRowHtml.includes('title=') && majorRowHtml.includes('data-cs-tip-kind="comp"'), 'תא שאלון מחובר לטולטיפ המאוחד ללא title גולמי');
   const majorHeadHtml = CombinedSheet.renderHeaderRow2(fMajor, { sort: 'combined:bag:major1', sortDir: 'desc' });
+  assert.ok(majorHeadHtml.includes('cs-subth-code') && majorHeadHtml.includes('839381') && majorHeadHtml.includes('70%'), 'כותרת עמודה מאוחדת מציגה סמל ומשקל אמיתיים');
   assert.ok(!majorHeadHtml.includes('cs-focus-close-btn') && !stripTitles(majorHeadHtml).includes('חזרה לכל המקצועות'), 'אין כפתור חזרה כפול בתוך כותרת המקצוע');
   assert.ok(!majorHeadHtml.includes('⇅') && !majorHeadHtml.includes('data-combined-act="focus'), 'ללא כפתורי ⇅ וללא מיקוד בלחיצה על כותרת עמודה');
   assert.ok(majorHeadHtml.includes('data-tracking-sort="combined:bag:major1"') && majorHeadHtml.includes('▼'), 'רק העמודה הממוינת מציגה חץ כיוון');
+
+  // 3b. מיקוד אנגלית (יח"ל מעורבים מול סינון 5 יח"ל) + מתמטיקה (3 עמודות -> 2 בסינון 4 יח"ל)
+  const multiStudents = [{ tz: 's5', name: 'חניך 5' }, { tz: 's4', name: 'חניך 4' }, { tz: 's3', name: 'חניך 3' }];
+  const multiDeps = {
+    ...deps,
+    Store: { ...deps.Store, activeCurrentOf: () => [], groupsOf: () => [], attemptsOf: () => [] },
+    BagrutEngine: {
+      evaluate: tz => {
+        if (tz === 's5') return { tz, subjects: [
+          { id: 'english', name: 'אנגלית', variableUnits: true, units: '5', final: 88, adj: 88, status: 'pass', comps: [
+            { code: '16481', weight: 27, state: 'num', num: 92 }, { code: '16582', weight: 27, state: 'num', num: 84 },
+            { code: '16583', weight: 26, internal: true, state: 'num', num: 90 }, { code: '16586', weight: 20, state: 'num', num: 85 }
+          ] },
+          { id: 'math', name: 'מתמטיקה', variableUnits: true, units: '5', final: null, adj: null, status: 'missing', comps: [
+            { code: '35581', weight: 60, state: 'num', num: 72 }, { code: '35582', weight: 40, state: 'missing' }
+          ] }
+        ], major: { cands: [] }, internals: [], manualReview: { foreignCodes: [] } };
+        if (tz === 's4') return { tz, subjects: [
+          { id: 'english', name: 'אנגלית', variableUnits: true, units: '4', final: 80, adj: 80, status: 'pass', comps: [
+            { code: '16381', weight: 27, state: 'num', num: 80 }, { code: '16481', weight: 27, state: 'num', num: 82 }
+          ] },
+          { id: 'math', name: 'מתמטיקה', variableUnits: true, units: '4', final: 76, adj: 76, status: 'pass', comps: [
+            { code: '35481', weight: 65, state: 'num', num: 74 }, { code: '35482', weight: 35, state: 'num', num: 80 }
+          ] }
+        ], major: { cands: [] }, internals: [], manualReview: { foreignCodes: [] } };
+        return { tz, subjects: [
+          { id: 'english', name: 'אנגלית', variableUnits: true, units: '3', final: null, adj: null, status: 'missing', comps: [
+            { code: '16181', weight: 27, state: 'num', num: 70 }
+          ] },
+          { id: 'math', name: 'מתמטיקה', variableUnits: true, units: '3', final: 75, adj: 75, status: 'pass', comps: [
+            { code: '35183', weight: 25, internal: true, state: 'num', num: 80 },
+            { code: '35381', weight: 35, state: 'num', num: 70 },
+            { code: '35382', weight: 40, state: 'num', num: 76 }
+          ] }
+        ], major: { cands: [] }, internals: [], manualReview: { foreignCodes: [] } };
+      }
+    }
+  };
+  const engAll = CombinedSheet.buildModel(multiStudents, 'יב', { combinedFocus: 'core:english' }, multiDeps);
+  assert.deepStrictEqual(engAll.focusSubCols.map(c => c.label), ['יח"ל', "א'", "ב'", '16583', '16586', 'סופי מקצוע'], 'מעורב: א׳/ב׳ ללא שאלון 1/2/3/4, וסמלים אמיתיים היכן שכל השורות בעמודה חולקות אותו שאלון');
+  assert.ok(CombinedSheet.renderToolbar(engAll).includes('data-combined-act="focusTrack"') && CombinedSheet.renderToolbar(engAll).includes('5 יח&quot;ל'));
+  const eng5 = CombinedSheet.buildModel(multiStudents, 'יב', { combinedFocus: 'core:english', combinedFocusTrack: '5' }, multiDeps);
+  assert.deepStrictEqual(eng5.visibleStudents.map(t => t.tz), ['s5']);
+  assert.deepStrictEqual(eng5.focusSubCols.map(c => c.label), ['יח"ל', '16481', '16582', '16583', '16586', 'סופי מקצוע'], 'סינון 5 יח"ל מציג סמלי שאלונים אמיתיים בכותרות');
+  const eng5Html = CombinedSheet.renderRowCells(eng5, multiStudents[0]);
+  assert.ok(!eng5Html.includes('title=') && eng5Html.includes('data-cs-tip-kind="comp"'));
+
+  const mathAll = CombinedSheet.buildModel(multiStudents, 'יב', { combinedFocus: 'core:math' }, multiDeps);
+  assert.deepStrictEqual(mathAll.focusSubCols.map(c => c.label), ['יח"ל', "א'", "ב'", '35382', 'סופי מקצוע'], 'מתמטיקה הכול: 3 עמודות שאלונים (עמודה 3 מאוחדת על 35382)');
+  assert.ok(CombinedSheet.renderRowCells(mathAll, multiStudents[1]).includes('cs-q-empty-cell'), 'ל-4 יח"ל העמודה השלישית ריקה ושקטה');
+  const math4 = CombinedSheet.buildModel(multiStudents, 'יב', { combinedFocus: 'core:math', combinedFocusTrack: '4' }, multiDeps);
+  assert.deepStrictEqual(math4.focusSubCols.map(c => c.label), ['יח"ל', '35481', '35482', 'סופי מקצוע'], 'סינון 4 יח"ל מצמצם ל-2 עמודות עם סמלים אמיתיים');
+  assert.strictEqual(math4.rowsByTz.get('s4').bagCells.get('core:math').displayText, '76', 'סופי מקצוע זהה 1:1 למנוע');
 
   // מיקוד ליבה 70/30: תתי-עמודות + שוטף כולל הוחמץ / ללא ציון
   const fHist = CombinedSheet.buildModel(students, 'יב', { combinedFocus: 'core:history' }, { ...deps, gradeRoster });
@@ -441,6 +493,51 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   }));
   assert.deepStrictEqual(J(app.state.tracking.combinedColWidths), { __name: 220, 'bag:core:hebrew': 140 }, 'איפוס מחיצה מאפס שוטף בלבד');
   assert.strictEqual(app.state.tracking.combinedSplitPx, null);
+
+  // גרירת .cs-split-handle עם מפתח שמכיל גרשיים (cur:תנ"ך) — ללא SyntaxError ושינוי רוחב בפועל
+  const colTanach = { dataset: { csColCol: 'cur:תנ"ך' }, style: { width: '76px' } };
+  const fakeCurTable = { querySelectorAll: () => [colTanach], style: { width: '76px' } };
+  const fakeCurPane = { querySelector: () => fakeCurTable, style: { width: '76px' } };
+  const fakeBagPane = { offsetHeight: 400, clientHeight: 400, scrollTop: 0, addEventListener() {}, style: {} };
+  const fakePinnedPane = { getBoundingClientRect: () => ({ width: 298 }), scrollTop: 0, style: {} };
+  const fakeShell = {
+    clientWidth: 1200,
+    style: { setProperty() {} },
+    classList: { add() {}, remove() {} },
+    querySelector: sel => sel.includes('current') ? fakeCurPane : sel.includes('bagrut') ? fakeBagPane : fakePinnedPane
+  };
+  let capturedId = null;
+  const fakeHandle = {
+    closest: () => fakeShell,
+    setPointerCapture: id => { capturedId = id; },
+    releasePointerCapture() {}
+  };
+  const docEvs = new Map();
+  const prevDocAdd = ctx.document.addEventListener;
+  const prevDocRem = ctx.document.removeEventListener;
+  ctx.document.addEventListener = (ev, fn) => docEvs.set(ev, fn);
+  ctx.document.removeEventListener = ev => docEvs.delete(ev);
+  app._combinedModel = { curColumns: [{ key: 'cur:תנ"ך', width: 76 }] };
+  (listeners.get('pointerdown') || []).forEach(fn => fn({
+    button: 0, pointerId: 7, clientX: 500,
+    target: { closest: sel => (sel === '[data-cs-split-handle]' ? fakeHandle : null) },
+    preventDefault() {}, stopPropagation() {}
+  }));
+  assert.strictEqual(capturedId, 7, 'לוכד pointerId בגרירת המחיצה');
+  assert.ok(typeof docEvs.get('pointermove') === 'function');
+  docEvs.get('pointermove')({ clientX: 440 }); // 60px שמאלה -> מרחיב עמודת שוטף ל-136px
+  assert.strictEqual(colTanach.style.width, '136px', 'רוחב עמודת cur:תנ"ך מתעדכן בלי SyntaxError');
+  docEvs.get('pointerup')({ pointerId: 7 });
+  assert.strictEqual(app.state.tracking.combinedColWidths['cur:תנ"ך'], 136, 'שומר רוחב מעודכן ב-combinedColWidths');
+  assert.strictEqual(app.state.tracking.combinedSplitPx, null);
+  ctx.document.addEventListener = prevDocAdd;
+  ctx.document.removeEventListener = prevDocRem;
+
+  // מעבר מקצוע מאפס את סינון המסלול (combinedFocusTrack)
+  app.state.tracking.combinedFocus = 'core:english';
+  app.state.tracking.combinedFocusTrack = '5';
+  ctx.TrackingView.combinedAction(app, { dataset: { combinedAct: 'focus', combinedVal: 'core:math' } });
+  assert.strictEqual(app.state.tracking.combinedFocusTrack, '', 'מעבר מקצוע מאפס סינון מסלול');
 
   // גרירת עמודות בתוך אותו פאנל בלבד (אי אפשר לגרור בגרות אל שוטף)
   ctx.TrackingView.reorderColumn(app, 'bag:core:hebrew', 'cur:מתמטיקה', 'before');

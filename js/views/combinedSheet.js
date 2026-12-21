@@ -21,6 +21,69 @@
   const GROUP_TITLE = { cur: 'ציונים שוטפים', bag: 'ציוני בגרות' };
   const AUTO_REASON = { nodata: 'אוטומטי · ללא נתונים', program: 'אוטומטי · תוכנית שונה' };
   const CUR_FOCUS_KEY = 'cur:__focus';
+  const HEB_LETTERS = ["א'", "ב'", "ג'", "ד'", "ה'", "ו'", "ז'", "ח'"];
+
+  function trackValueOfCell(cell, focusMeta) {
+    if (!cell || !focusMeta) return '';
+    if (focusMeta.kind === 'major') return String(cell.subLabel || cell.majorFullName || '').trim();
+    if (focusMeta.variableUnits) return String(cell.unitsLabel || '').trim();
+    return '';
+  }
+
+  /** מיון דטרמיניסטי של שאלוני התלמיד (לפי סמל שאלון עולה) עם שמירת אינדקס מקורי לטולטיפ */
+  function orderedCompEntries(cell) {
+    const details = (cell && cell.breakdown && Array.isArray(cell.breakdown.compDetails))
+      ? cell.breakdown.compDetails : [];
+    return details
+      .map((cd, origIdx) => ({ cd, origIdx }))
+      .sort((a, b) => String(a.cd.code || '').localeCompare(String(b.cd.code || ''), 'en', { numeric: true }));
+  }
+
+  function compSortValue(cd) {
+    if (!cd) return null;
+    if (cd.valStr === 'חסם') return -3;
+    if (cd.valStr === 'נכשל') return -1;
+    if (cd.numVal != null && Number.isFinite(cd.numVal)) return cd.numVal;
+    if (cd.valStr === 'עבר' || cd.valStr === 'פטור') return 101;
+    return null;
+  }
+
+  function buildFocusSubCols(focusMeta, bagCellsList) {
+    if (focusMeta.kind === 'core' && !focusMeta.variableUnits) {
+      return [
+        { subKey: 'int30', label: '30%', width: 58 },
+        { subKey: 'submission', label: 'הגשה', width: 58 },
+        { subKey: 'exam', label: 'בחינה', width: 58 },
+        { subKey: 'extFinal', label: 'סופי שאלון', width: 74 },
+        { subKey: 'final', label: 'סופי מקצוע', width: 78 }
+      ];
+    }
+    const perRow = bagCellsList.map(orderedCompEntries);
+    const maxCols = Math.max(1, perRow.reduce((n, arr) => Math.max(n, arr.length), 0));
+    const cols = [];
+    if (focusMeta.kind === 'major') {
+      cols.push({ subKey: 'track', label: 'מגמה', width: 120, sortKey: 'focusTrack' });
+    } else {
+      cols.push({ subKey: 'track', label: 'יח"ל', width: 58, sortKey: 'focusTrack' });
+    }
+    for (let i = 0; i < maxCols; i++) {
+      const slotItems = perRow.map(arr => arr[i]?.cd).filter(Boolean);
+      const first = slotItems[0] || null;
+      const unified = !!(first && slotItems.every(cd => cd.code === first.code && Number(cd.weight || 0) === Number(first.weight || 0)));
+      cols.push({
+        subKey: `q${i}`,
+        qIndex: i,
+        unified,
+        sharedCode: unified ? first.code : '',
+        sharedWeight: unified ? (Number(first.weight) || 0) : 0,
+        label: unified ? first.code : (HEB_LETTERS[i] || String(i + 1)),
+        width: unified ? 78 : 88,
+        sortKey: `focusQ:${i}`
+      });
+    }
+    cols.push({ subKey: 'final', label: 'סופי מקצוע', width: 78, sortKey: `bag:${focusMeta.key}` });
+    return cols;
+  }
   const COL_WIDTH_BOUNDS = { min: 52, max: 260, nameMin: 110, nameMax: 300, nameDefault: 176 };
   const SPLIT_BOUNDS = { min: 140, max: 1200, minBag: 240 };
   const CUR_SCALE_BOUNDS = { min: 46, max: 180, minBag: 240 };
@@ -857,30 +920,7 @@
     return !!auto;
   }
 
-  function buildFocusSubCols(focusMeta, bagCellsList) {
-    if (focusMeta.kind === 'core' && !focusMeta.variableUnits) {
-      return [
-        { subKey: 'int30', label: '30%', width: 58 },
-        { subKey: 'submission', label: 'הגשה', width: 58 },
-        { subKey: 'exam', label: 'בחינה', width: 58 },
-        { subKey: 'extFinal', label: 'סופי שאלון', width: 74 },
-        { subKey: 'final', label: 'סופי מקצוע', width: 78 }
-      ];
-    }
-    const maxQ = bagCellsList.reduce((n, c) => Math.max(n, (c.breakdown.compDetails || []).length), 1);
-    const questsWidth = Math.min(440, Math.max(160, 128 * maxQ));
-    if (focusMeta.kind === 'major') {
-      return [
-        { subKey: 'majorName', label: 'מגמה', width: 124 },
-        { subKey: 'quests', label: 'שאלונים', width: questsWidth },
-        { subKey: 'final', label: 'סופי מקצוע', width: 78 }
-      ];
-    }
-    return [
-      { subKey: 'quests', label: 'שאלונים', width: questsWidth },
-      { subKey: 'final', label: 'סופי מקצוע', width: 78 }
-    ];
-  }
+  /* remove old buildFocusSubCols placeholder */
 
   /** בניית מודל מלא לטבלת הסדין המשולב עבור השכבה המסוננת */
   function buildModel(students, gradeKey, st = {}, deps = {}) {
@@ -1079,8 +1119,27 @@
     let focusSubCols = [];
     let focusCurCol = null;
     let focusBagCol = null;
+    let focusTrackOptions = [];
+    let focusTrack = '';
+    const isMultiTrackFocus = !!(focusMeta && (focusMeta.kind === 'major' || focusMeta.variableUnits));
+    let displayList = list;
     if (focusMeta) {
-      const cellsList = list.map(t => rowsByTz.get(t.tz).bagCells.get(focusKey)).filter(Boolean);
+      if (isMultiTrackFocus) {
+        const seenTracks = new Set();
+        list.forEach(t => {
+          const tv = trackValueOfCell(rowsByTz.get(t.tz)?.bagCells.get(focusKey), focusMeta);
+          if (tv) seenTracks.add(tv);
+        });
+        focusTrackOptions = [...seenTracks]
+          .sort((a, b) => focusMeta.kind === 'major' ? a.localeCompare(b, 'he') : (Number(a) - Number(b)))
+          .map(v => ({ value: v, label: focusMeta.kind === 'major' ? v : `${v} יח"ל` }));
+        const reqTrack = typeof st.combinedFocusTrack === 'string' ? st.combinedFocusTrack : '';
+        focusTrack = focusTrackOptions.some(o => o.value === reqTrack) ? reqTrack : '';
+        if (focusTrack) {
+          displayList = list.filter(t => trackValueOfCell(rowsByTz.get(t.tz)?.bagCells.get(focusKey), focusMeta) === focusTrack);
+        }
+      }
+      const cellsList = displayList.map(t => rowsByTz.get(t.tz).bagCells.get(focusKey)).filter(Boolean);
       focusSubCols = buildFocusSubCols(focusMeta, cellsList).map(sc => {
         const wKey = `focus:${focusKey}:${sc.subKey}`;
         return { ...sc, widthKey: wKey, defaultWidth: sc.width, width: widthFor(wKey, sc.width, colWidths) };
@@ -1105,14 +1164,25 @@
         if (!r) return null;
         if (colKey === CUR_FOCUS_KEY) return r.curFocus ? r.curFocus.numericScore : null;
         if (colKey.startsWith('cur:')) return r.curCells.get(colKey.slice(4))?.numericScore ?? null;
+        if (colKey === 'focusTrack' && focusMeta) {
+          const tv = trackValueOfCell(r.bagCells.get(focusKey), focusMeta);
+          if (!tv) return null;
+          return focusMeta.kind === 'major' ? tv : Number(tv);
+        }
+        if (colKey.startsWith('focusQ:') && focusMeta) {
+          const idx = Number(colKey.slice(7));
+          const entry = orderedCompEntries(r.bagCells.get(focusKey))[idx];
+          return entry ? compSortValue(entry.cd) : null;
+        }
         if (colKey === 'bag:internals') return r.internals.sortVal;
         if (colKey === 'bag:foreign') return r.foreign.sortVal || null;
         if (colKey.startsWith('bag:')) return r.bagCells.get(colKey.slice(4))?.numericScore ?? null;
         return null;
       };
-      list.sort((a, b) => {
+      displayList.sort((a, b) => {
         const av = getVal(a.tz), bv = getVal(b.tz);
         if (av == null || bv == null) return av == null ? (bv == null ? 0 : 1) : -1;
+        if (typeof av === 'string' && typeof bv === 'string') return sign * av.localeCompare(bv, 'he');
         return sign * (av - bv);
       });
     }
@@ -1122,7 +1192,7 @@
     const rowInfo = new Map();
     const mainStudents = [];
     const demotedStudents = [];
-    list.forEach(t => {
+    displayList.forEach(t => {
       const r = rowsByTz.get(t.tz);
       const manual = downSet.has(t.tz) ? 'down' : (upSet.has(t.tz) ? 'up' : '');
       const demoted = isDemoted(t.tz, r.auto, downSet, upSet);
@@ -1146,7 +1216,7 @@
 
     return {
       columns, curColumns, bagColumns, runs, focusKey, focusMeta, focusOptions, focusSubCols, focusCurCol, focusBagCol,
-      hasFocus: !!focusMeta,
+      hasFocus: !!focusMeta, isMultiTrackFocus, focusTrackOptions, focusTrack,
       headerRowCount: focusMeta ? 3 : 2,
       defaultOrder, defaultCurOrder, defaultBagOrder, curOrderKeys, bagOrderKeys, orderKeys,
       orderChanged, colWidths, hasCustomWidths, splitPx, hasCustomSplit, layoutChanged,
@@ -1220,17 +1290,37 @@
       `</span>`;
   }
 
-  function renderFocusBagCells(cell, col, subCols, tz) {
+  function renderFocusBagCells(cell, col, subCols, tz, focusMeta) {
     const bd = cell.breakdown;
     const sKey = col.subjectKey || '';
+    const ordered = orderedCompEntries(cell);
     return subCols.map((sc, idx) => {
       const edge = `${idx === 0 ? ' cs-exp-start' : ''}${idx === subCols.length - 1 ? ' cs-exp-end' : ''}`;
       const base = `tracking-grade cs-cell cs-g-bag cs-exp-cell${edge}`;
       const attr = `data-cs-sub="${E(col.key)}:${E(sc.subKey)}"`;
       const tipAttrs = ` data-cs-tip-kind="sub" data-cs-tip-tz="${E(tz)}" data-cs-tip-key="${E(sKey)}" data-cs-tip-sub="${E(sc.subKey)}"`;
-      if (sc.subKey === 'majorName') {
-        const name = cell.subLabel || cell.majorFullName || '';
-        return `<td class="${base} cs-major-name-cell" ${attr}${cell.majorFullName ? tipAttrs : ''}>${name ? `<span class="cs-major-name">${E(name)}</span>` : '<span class="cs-empty">—</span>'}</td>`;
+      if (sc.subKey === 'track') {
+        const tv = trackValueOfCell(cell, focusMeta);
+        if (focusMeta && focusMeta.kind === 'major') {
+          return `<td class="${base} cs-major-name-cell" ${attr}${cell.majorFullName ? ` data-cs-tip-kind="sub" data-cs-tip-tz="${E(tz)}" data-cs-tip-key="${E(sKey)}" data-cs-tip-sub="majorName"` : ''}>${tv ? `<span class="cs-major-name">${E(tv)}</span>` : '<span class="cs-empty">—</span>'}</td>`;
+        }
+        return `<td class="${base} cs-track-units-cell" ${attr}>${tv ? `<span class="cs-units-pill">${E(tv)}</span>` : '<span class="cs-empty">—</span>'}</td>`;
+      }
+      if (sc.qIndex != null) {
+        const entry = ordered[sc.qIndex] || null;
+        if (!entry) {
+          return `<td class="${base} cs-q-empty-cell" ${attr}><span class="cs-empty">—</span></td>`;
+        }
+        const { cd, origIdx } = entry;
+        const compTip = ` data-cs-tip-kind="comp" data-cs-tip-tz="${E(tz)}" data-cs-tip-key="${E(sKey)}" data-cs-tip-sub="${E(origIdx)}"`;
+        const isBlocked = cd.valStr === 'חסם';
+        const hasScore = cd.numVal != null && Number.isFinite(cd.numVal);
+        const tlTier = isBlocked || cd.valStr === 'נכשל' ? 'low' : (hasScore ? trafficTierForScore(cd.numVal, 55) : '');
+        const tlCls = tlTier ? ` cs-q-tl-${tlTier}` : '';
+        const vaultCls = cd.fromVault30 ? ' vault30-mark' : '';
+        const scoreCls = `cs-score cs-q-score${isBlocked ? ' cs-blocked' : ''}${cd.valStr === '—' ? ' cs-empty' : ''}${vaultCls}`;
+        const metaLine = sc.unified ? '' : `<span class="cs-q-meta" dir="ltr">${E(cd.code)}${cd.weight ? ` · ${E(cd.weight)}%` : ''}</span>`;
+        return `<td class="${base} cs-q-col-cell${tlCls}" ${attr}${compTip}><div class="cs-cell-inner"><span class="${scoreCls}">${E(cd.valStr)}</span>${metaLine}</div></td>`;
       }
       if (sc.subKey === 'int30') {
         const cls = bd.int30FromVault ? 'cs-sub-val vault30-mark' : bd.int30Simulated ? 'cs-sub-val cs-sim-val' : 'cs-sub-val';
@@ -1241,10 +1331,6 @@
       if (sc.subKey === 'extFinal') {
         const code = bd.extCode ? `<span class="cs-sub-name" dir="ltr">${E(bd.extCode)}</span>` : '';
         return `<td class="${base}" ${attr}${tipAttrs}><div class="cs-cell-inner"><span class="cs-sub-val cs-sub-ext${bd.extFinalDisplay === 'חסם' ? ' cs-sub-fail' : ''}">${E(bd.extFinalDisplay)}</span>${code}</div></td>`;
-      }
-      if (sc.subKey === 'quests') {
-        const tags = (bd.compDetails || []).map((cd, i) => renderQuestTag(cd, i, tz, sKey)).join('');
-        return `<td class="${base} cs-quests-cell" ${attr}>${tags ? `<div class="cs-quests-wrap">${tags}</div>` : '<span class="cs-empty">—</span>'}</td>`;
       }
       if (sc.subKey === 'final') {
         const tl = cell.tier === 'bagrut' && cell.trafficTier ? ` cs-src-bagrut cs-tl-${cell.trafficTier}` : '';
@@ -1320,7 +1406,16 @@
         `</div></th>`;
       const sub = model.focusSubCols.map((sc, idx) => {
         const edge = `${idx === 0 ? ' cs-exp-start' : ''}${idx === model.focusSubCols.length - 1 ? ' cs-exp-end' : ''}`;
-        return `<th class="cs-th cs-subth${edge}" data-cs-col-th="${E(sc.widthKey)}">${E(sc.label)}${renderColResizer(sc.widthKey, sc.defaultWidth || sc.width)}</th>`;
+        const sortAttr = sc.sortKey ? ` data-tracking-sort="combined:${E(sc.sortKey)}" aria-sort="${ariaSortOf(st, `combined:${sc.sortKey}`)}"` : '';
+        const sortCls = sc.sortKey ? ' cs-th-sortable' : '';
+        const arrow = sc.sortKey ? sortArrowHtml(st, `combined:${sc.sortKey}`) : '';
+        let inner;
+        if (sc.unified && sc.sharedCode) {
+          inner = `<div class="cs-subth-stack"><span class="cs-subth-code" dir="ltr">${E(sc.sharedCode)}${arrow}</span>${sc.sharedWeight ? `<span class="cs-subth-wt" dir="ltr">${E(sc.sharedWeight)}%</span>` : ''}</div>`;
+        } else {
+          inner = `<span class="cs-subth-label">${E(sc.label)}${arrow}</span>`;
+        }
+        return `<th class="cs-th cs-subth${sortCls}${edge}" data-cs-col-th="${E(sc.widthKey)}"${sortAttr}>${inner}${renderColResizer(sc.widthKey, sc.defaultWidth || sc.width)}</th>`;
       }).join('');
       return `<tr>${cur}${bag}</tr><tr>${sub}</tr>`;
     }
@@ -1350,7 +1445,7 @@
     if (model.hasFocus) {
       const cur = renderCurrentCell(r.curFocus || resolveCurrentCell(null), model.focusCurCol, t.tz, { focus: true });
       const cell = r.bagCells.get(model.focusKey);
-      return cur + renderFocusBagCells(cell, model.focusBagCol, model.focusSubCols, t.tz);
+      return cur + renderFocusBagCells(cell, model.focusBagCol, model.focusSubCols, t.tz, model.focusMeta);
     }
     return model.columns.map(c => renderSingleColCell(model, c, t)).join('');
   }
@@ -1483,7 +1578,16 @@
 
   function renderToolbar(model) {
     const opts = model.focusOptions.map(o => `<option value="${E(o.key)}"${o.key === model.focusKey ? ' selected' : ''}>${E(o.label)}</option>`).join('');
+    let trackFilter = '';
+    if (model.hasFocus && model.isMultiTrackFocus && Array.isArray(model.focusTrackOptions) && model.focusTrackOptions.length > 0) {
+      const pills = [
+        `<button type="button" class="cs-track-pill" data-combined-act="focusTrack" data-combined-val="" aria-pressed="${String(!model.focusTrack)}">הכול</button>`,
+        ...model.focusTrackOptions.map(o => `<button type="button" class="cs-track-pill" data-combined-act="focusTrack" data-combined-val="${E(o.value)}" aria-pressed="${String(model.focusTrack === o.value)}">${E(o.label)}</button>`)
+      ].join('');
+      trackFilter = `<div class="cs-track-filter" role="group" aria-label="סינון מסלול">${pills}</div>`;
+    }
     return `<label class="cs-focus-label">מיקוד מקצוע: <select class="cs-focus-select" data-combined-focus aria-label="מיקוד מקצוע"><option value="">הכול</option>${opts}</select></label>` +
+      trackFilter +
       (!model.hasFocus && model.layoutChanged ? '<button type="button" class="cs-reset-layout" data-combined-act="resetLayout" title="איפוס סדר עמודות, רוחב עמודות ורוחב המחיצה">איפוס פריסה</button>' : '');
   }
 
