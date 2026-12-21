@@ -1,11 +1,10 @@
 /* =====================================================================
-   combinedSheet.js – מודול עצמאי טהור וטסטבילי עבור תת-טאב "משולב · ניסוי"
-   ב"סדין שכבתי": סדין משותף עם עמודות נפרדות ל"שוטף" ול"בגרויות".
-   - עמודות שוטף: אותו מקור אמת של "ציונים שוטפים" (ללא מיצוע כפילויות).
-   - עמודות בגרות: BagrutEngine.evaluate(tz, { useCurrent: false, sim100, useVault30 })
-     בלבד — ללא חישוב חלקי כשחסר שאלון חיצוני וללא המצאת חלוקות פנימיות.
-   - תא סגור = מילוי רמזור מלא + ציון נקי (ללא פסים). פירוט ב-tooltip / במיקוד מקצוע.
-   - סדר עמודות מותאם (combinedOrder) ורשימות הורד-למטה / החזר-למעלה נשמרים
+   combinedSheet.js – שכבת תצוגה בלבד (אפס חישובים מקומיים) עבור
+   תת-טאב "משולב · ניסוי" ב"סדין שכבתי":
+   - עמודות בגרות: מקור אמת יחיד 1:1 מול BagrutEngine.evaluate ו-BagrutView.
+   - עמודות שוטף: מקור אמת יחיד מול SadinView / GroupAnalyzer + טולטיפ עשיר
+     המציג את רשימת כל המבחנים בקבוצה (כולל 0 ו-חסר), ללא חישובים.
+   - סדר עמודות (combinedOrder) ורשימות הורד-למטה / החזר-למעלה נשמרים
      תחת trackingGradeLayout (config/trackingLayout) — מבודדים מ"זכאות לבגרות".
    ===================================================================== */
 (function (global) {
@@ -18,7 +17,10 @@
     'מבוא למדעים': 'מדעים',
     'השכלה כללית': 'השכלה'
   };
-  const INTERNAL_CODE_RE = /הערכה חלופית|בית[\s\-־]?ספרי|פנימי|ביוחקר/;
+  const GROUP_LABEL = { cur: 'שוטף', bag: 'בגרות' };
+  const GROUP_TITLE = { cur: 'ציונים שוטפים', bag: 'ציוני בגרות' };
+  const AUTO_REASON = { nodata: 'אוטומטי · ללא נתונים', program: 'אוטומטי · תוכנית שונה' };
+  const CUR_FOCUS_KEY = 'cur:__focus';
 
   const escHtml = s => {
     if (typeof Util !== 'undefined' && typeof Util.esc === 'function') return Util.esc(s);
@@ -29,6 +31,7 @@
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
   };
+  const E = escHtml;
 
   const normText = s => {
     if (typeof Util !== 'undefined' && typeof Util.norm === 'function') return Util.norm(s);
@@ -61,12 +64,17 @@
     return String(name || '').split('/')[0].trim();
   };
 
-  const shortInternalName = name => {
-    const raw = String(name || '').trim();
-    return INTERNAL_SHORT[raw] || raw;
-  };
-
+  const shortInternalName = name => INTERNAL_SHORT[String(name || '').trim()] || String(name || '').trim();
   const formatMissedText = count => (count === 1 ? '1 הוחמץ' : count > 1 ? `${count} הוחמצו` : '');
+  const numOrNull = v => (v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+  const codeOfComp = c => (c && (c.code || (Array.isArray(c.codes) && c.codes[0]))) || '';
+
+  function formatScoreStr(v) {
+    if (v == null || v === '') return '—';
+    const n = Number(v);
+    if (Number.isFinite(n)) return String(Math.round(n));
+    return String(v).trim() || '—';
+  }
 
   /** מדרגת צבע רמזור: low=אדום, mid=כתום, high=ירוק */
   function trafficTierForScore(score, lowCutoff) {
@@ -96,6 +104,59 @@
     return Number.isFinite(ts) ? ts : -Infinity;
   }
 
+  /** תאריך קצר לתצוגה בטולטיפ (DD.MM) */
+  function formatShortDate(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (iso) return `${iso[3].padStart(2, '0')}.${iso[2].padStart(2, '0')}`;
+    const dmy = s.match(/^(\d{1,2})[./-](\d{1,2})(?:[./-](\d{2,4}))?$/);
+    if (dmy) return `${dmy[1].padStart(2, '0')}.${dmy[2].padStart(2, '0')}`;
+    return s;
+  }
+
+  function eventIdentityKey(ev) {
+    return `${normText(ev && (ev.eventName || ev.name) || '')}|${String((ev && ev.date) || '').trim()}`;
+  }
+
+  /** אינדקס כל אירועי ההערכה/מבחנים שהתקיימו בכל קבוצה בשכבה (מכל חניכי השכבה + missed) */
+  function indexGroupEvents(roster, storeObj) {
+    const byGroup = new Map();
+    const addEvent = (groupId, ev) => {
+      if (!groupId || !ev) return;
+      const gid = String(groupId);
+      const name = String(ev.eventName || ev.name || '').trim();
+      const date = String(ev.date || '').trim();
+      if (!name && !date) return;
+      if (!byGroup.has(gid)) byGroup.set(gid, new Map());
+      const map = byGroup.get(gid);
+      const key = `${normText(name)}|${date}`;
+      if (!map.has(key)) {
+        map.set(key, { key, eventName: name || 'אירוע הערכה', date, dateTs: parseEventDate(date) });
+      }
+    };
+    const activeCurrentOf = tz => (storeObj && typeof storeObj.activeCurrentOf === 'function' ? storeObj.activeCurrentOf(tz) : []) || [];
+    (roster || []).forEach(t => {
+      if (!t || !t.tz) return;
+      activeCurrentOf(t.tz).forEach(e => {
+        if (!e || !e.groupId) return;
+        (Array.isArray(e.events) ? e.events : []).forEach(ev => addEvent(e.groupId, ev));
+      });
+    });
+    const missed = storeObj && Array.isArray(storeObj.missed) ? storeObj.missed : [];
+    missed.forEach(m => {
+      if (!m || !m.groupId) return;
+      if (typeof storeObj.isActiveMissed === 'function' && !storeObj.isActiveMissed(m)) return;
+      addEvent(m.groupId, m);
+    });
+    const out = new Map();
+    byGroup.forEach((map, gid) => {
+      const arr = [...map.values()].sort((a, b) => (a.dateTs - b.dateTs) || a.eventName.localeCompare(b.eventName, 'he'));
+      out.set(gid, arr);
+    });
+    return out;
+  }
+
   /** ממפה החמצות מאושרות לפי (tz -> Map<groupId, count>) ולפי (tz -> list) מתוך Store.missed */
   function indexActiveMissed(storeObj, signalObj) {
     const byTzGroup = new Map();
@@ -121,23 +182,87 @@
     return { byTzGroup, byTzList };
   }
 
+  function groupDisplayName(e, groupsMap) {
+    const grpObj = groupsMap && e && e.groupId && typeof groupsMap.get === 'function' ? groupsMap.get(e.groupId) : null;
+    if (grpObj && grpObj.name) return grpObj.name;
+    const subj = (grpObj && grpObj.subject) || (e && (e.displaySubject || e.subject)) || '';
+    const teacher = (grpObj && grpObj.teacher) || (e && e.teacher) || '';
+    return teacher ? `${subj} · ${teacher}`.trim() : (String(subj).trim() || 'קבוצה');
+  }
+
+  /** בונה רשימת מבחנים גולמית לקבוצה (עובדות בלבד: ציון מספרי כולל 0, או "חסר" — ללא ממוצעים וחישובים) */
+  function buildGroupExamRows(groupId, studentEvents, groupEventsIndex, studentMissed) {
+    const catalog = new Map();
+    const pushMeta = ev => {
+      if (!ev) return;
+      const key = eventIdentityKey(ev);
+      if (!key || key === '|') return;
+      if (!catalog.has(key)) {
+        catalog.set(key, {
+          key,
+          eventName: String(ev.eventName || ev.name || 'אירוע הערכה').trim(),
+          date: String(ev.date || '').trim(),
+          dateTs: parseEventDate(ev.date)
+        });
+      }
+    };
+    const gid = groupId ? String(groupId) : '';
+    const groupCatalog = (gid && groupEventsIndex && groupEventsIndex.get(gid)) || [];
+    groupCatalog.forEach(pushMeta);
+    (Array.isArray(studentEvents) ? studentEvents : []).forEach(pushMeta);
+    (Array.isArray(studentMissed) ? studentMissed : []).forEach(m => {
+      if (!gid || !m.groupId || String(m.groupId) === gid) pushMeta(m);
+    });
+
+    const studentByKey = new Map();
+    (Array.isArray(studentEvents) ? studentEvents : []).forEach(ev => {
+      if (!ev) return;
+      const key = eventIdentityKey(ev);
+      if (!key || key === '|') return;
+      studentByKey.set(key, ev);
+    });
+
+    const sorted = [...catalog.values()].sort((a, b) => (a.dateTs - b.dateTs) || a.eventName.localeCompare(b.eventName, 'he'));
+    return sorted.map(meta => {
+      const ev = studentByKey.get(meta.key) || null;
+      const num = ev ? numOrNull(ev.score) : null;
+      if (num != null) {
+        const rounded = Math.round(num);
+        return {
+          eventName: meta.eventName,
+          shortDate: formatShortDate(meta.date),
+          kind: rounded === 0 ? 'zero' : 'num',
+          text: String(rounded)
+        };
+      }
+      const raw = ev && ev.scoreRaw != null ? String(ev.scoreRaw).trim() : '';
+      if (raw) {
+        return { eventName: meta.eventName, shortDate: formatShortDate(meta.date), kind: 'raw', text: raw };
+      }
+      return { eventName: meta.eventName, shortDate: formatShortDate(meta.date), kind: 'missing', text: 'חסר' };
+    });
+  }
+
   /**
-   * שליפת ציון שוטף + החמצות נקייה ושקופה מתוך רשומות פעילות (Store.activeCurrentOf(tz)):
-   * - ללא מיצוע בין קבוצות; בכפילות בוחר קבוצה אחת לפי תאריך אירוע אחרון (או מספר אירועים).
-   * - משמר מידע החמצות ל-tooltip ולעמודת "שוטף" הפתוחה.
+   * שליפת ציון שוטף ישירות מרשומות המקור (Store.activeCurrentOf / SadinView) — אפס חישובי ממוצע מקומיים.
+   * בכפילות קבוצות בוחר קבוצה אחת לפי תאריך אירוע אחרון (או מספר אירועים) ושומר שמות קבוצות נוספות לטולטיפ.
    */
-  function pickCurrentGrade(entries, keywords, groupsMap, missedOpts = {}) {
+  function pickCurrentGrade(entries, keywords, groupsMap, missedOpts = {}, extraOpts = {}) {
     const entryList = Array.isArray(entries) ? entries : [];
     const missedByGroup = missedOpts && missedOpts.byGroup instanceof Map ? missedOpts.byGroup : null;
     const missedList = missedOpts && Array.isArray(missedOpts.list) ? missedOpts.list : [];
+    const groupEventsIndex = extraOpts.groupEventsIndex || null;
+    const enrolledGroups = Array.isArray(extraOpts.enrolledGroups) ? extraOpts.enrolledGroups : [];
     if (!Array.isArray(keywords) || !keywords.length) return null;
 
     const candidates = [];
+    const seenGroupIds = new Set();
+
     for (const e of entryList) {
-      if (!e || !matchKeywords(e.subject, keywords)) continue;
+      if (!e || !matchKeywords(e.displaySubject || e.subject, keywords)) continue;
       const events = Array.isArray(e.events) ? e.events : [];
-      const graded = events.filter(ev => ev && ev.score != null && Number.isFinite(Number(ev.score)));
       const hasNumAvg = e.avg != null && Number.isFinite(Number(e.avg));
+      if (e.groupId) seenGroupIds.add(String(e.groupId));
 
       let missedCount = 0;
       if (typeof e.missedCount === 'number' && e.missedCount > 0) missedCount = e.missedCount;
@@ -145,37 +270,49 @@
       else if (e.missed && typeof e.missed.size === 'number') missedCount = e.missed.size;
       else if (missedByGroup && e.groupId) missedCount = missedByGroup.get(String(e.groupId)) || 0;
 
-      if (hasNumAvg && graded.length === 1 && Number(graded[0].score) === 0 && missedCount === 0) continue;
-      if (!hasNumAvg && missedCount === 0) continue;
+      const exams = buildGroupExamRows(e.groupId, events, groupEventsIndex, missedList);
+      if (!hasNumAvg && missedCount === 0 && exams.length === 0) continue;
 
       let latestDateTs = -Infinity;
-      let latestDateRaw = '';
       for (const ev of events) {
         if (!ev || !ev.date) continue;
         const ts = parseEventDate(ev.date);
-        if (ts > latestDateTs) {
-          latestDateTs = ts;
-          latestDateRaw = String(ev.date);
-        }
+        if (ts > latestDateTs) latestDateTs = ts;
       }
-      const eventCount = (graded.length > 0 ? graded.length : (Number(e.n) || events.length || 0)) + missedCount;
-      const grpObj = groupsMap && e.groupId && typeof groupsMap.get === 'function' ? groupsMap.get(e.groupId) : null;
-      const groupName = (grpObj && grpObj.name)
-        || (e.groupName)
-        || (e.teacher ? `${e.subject || ''} · ${e.teacher}`.trim() : String(e.subject || '').trim())
-        || 'קבוצה';
-
+      const eventCount = (events.length || Number(e.n) || 0) + missedCount;
       candidates.push({
         avg: hasNumAvg ? Number(e.avg) : null,
         rounded: hasNumAvg ? Math.round(Number(e.avg)) : null,
         missedCount,
-        groupId: e.groupId || '',
-        groupName,
-        subject: e.subject || '',
-        teacher: e.teacher || '',
+        groupId: e.groupId ? String(e.groupId) : '',
+        groupName: groupDisplayName(e, groupsMap),
+        subjectName: String(e.subject || keywords[0] || '').trim(),
         latestDateTs,
-        latestDate: latestDateRaw,
-        eventCount
+        eventCount,
+        exams
+      });
+    }
+
+    // קבוצות שהחניך משובץ אליהן אך טרם קיבל בהן ציון (עדיין נציג את מבחני הקבוצה כ-"חסר" בטולטיפ)
+    for (const g of enrolledGroups) {
+      if (!g || g.reinforcement || !g.groupId) continue;
+      const gid = String(g.groupId);
+      if (seenGroupIds.has(gid)) continue;
+      if (!matchKeywords(g.subject, keywords)) continue;
+      const exams = buildGroupExamRows(gid, [], groupEventsIndex, missedList);
+      const missedCount = missedByGroup ? (missedByGroup.get(gid) || 0) : 0;
+      if (!exams.length && missedCount === 0) continue;
+      seenGroupIds.add(gid);
+      candidates.push({
+        avg: null,
+        rounded: null,
+        missedCount,
+        groupId: gid,
+        groupName: groupDisplayName(g, groupsMap),
+        subjectName: String(g.subject || keywords[0] || '').trim(),
+        latestDateTs: -Infinity,
+        eventCount: missedCount,
+        exams
       });
     }
 
@@ -185,19 +322,19 @@
         return matchKeywords((g && g.subject) || m.subject || '', keywords);
       });
       if (matchedMissed.length) {
-        const g = groupsMap && matchedMissed[0].groupId && typeof groupsMap.get === 'function'
-          ? groupsMap.get(matchedMissed[0].groupId) : null;
+        const first = matchedMissed[0];
+        const gid = first.groupId ? String(first.groupId) : '';
+        const g = groupsMap && gid && typeof groupsMap.get === 'function' ? groupsMap.get(gid) : null;
         candidates.push({
           avg: null,
           rounded: null,
           missedCount: matchedMissed.length,
-          groupId: matchedMissed[0].groupId || '',
-          groupName: (g && g.name) || matchedMissed[0].subject || 'קבוצה',
-          subject: (g && g.subject) || matchedMissed[0].subject || '',
-          teacher: (g && g.teacher) || '',
+          groupId: gid,
+          groupName: groupDisplayName(g || first, groupsMap),
+          subjectName: String((g && g.subject) || first.subject || keywords[0] || '').trim(),
           latestDateTs: -Infinity,
-          latestDate: '',
-          eventCount: matchedMissed.length
+          eventCount: matchedMissed.length,
+          exams: buildGroupExamRows(gid, [], groupEventsIndex, matchedMissed)
         });
       }
     }
@@ -205,6 +342,7 @@
     if (!candidates.length) return null;
 
     candidates.sort((a, b) => {
+      if ((a.rounded != null) !== (b.rounded != null)) return a.rounded != null ? -1 : 1;
       if (a.latestDateTs !== b.latestDateTs) return b.latestDateTs - a.latestDateTs;
       return b.eventCount - a.eventCount;
     });
@@ -216,37 +354,14 @@
       missedCount: chosen.missedCount,
       groupId: chosen.groupId,
       groupName: chosen.groupName,
-      latestDate: chosen.latestDate,
-      eventCount: chosen.eventCount,
+      subjectName: chosen.subjectName,
+      exams: chosen.exams,
       duplicate: candidates.length >= 2,
-      count: candidates.length,
-      groups: candidates.map(c => ({
-        groupName: c.groupName,
-        avg: c.avg,
-        rounded: c.rounded,
-        missedCount: c.missedCount,
-        latestDate: c.latestDate,
-        eventCount: c.eventCount
-      }))
+      otherGroups: candidates.slice(1).map(c => c.groupName).filter(Boolean)
     };
   }
 
-  function formatCurrentTooltip(curInfo) {
-    if (!curInfo) return '';
-    const missStr = curInfo.missedCount > 0 ? ` · ${formatMissedText(curInfo.missedCount)}` : '';
-    if (curInfo.duplicate) {
-      const list = curInfo.groups.map(g => {
-        const v = g.rounded != null ? String(g.rounded) : 'ללא ציון';
-        const m = g.missedCount > 0 ? ` (${formatMissedText(g.missedCount)})` : '';
-        return `${g.groupName}: ${v}${m}`;
-      }).join(' | ');
-      return `רשום ל-${curInfo.count} קבוצות במקצוע (ייתכן שלא הוסר מקבוצה קודמת) — מוצגת הקבוצה העדכנית: ${list}`;
-    }
-    const scoreStr = curInfo.rounded != null ? String(curInfo.rounded) : 'ללא ציון';
-    return `שוטף: ${scoreStr}${missStr} (${curInfo.groupName})`;
-  }
-
-  /** מאתר את ניסיון הבגרות הטוב ביותר מתוך Store.attemptsOf(tz) עבור סמלי רכיב */
+  /** מאתר את ניסיון הבגרות הטוב ביותר מתוך Store.attemptsOf(tz) עבור סמלי רכיב (לשליפת הגשה/בחינה בלבד) */
   function bestRawAttempt(attempts, codes) {
     if (!Array.isArray(attempts) || !attempts.length || !Array.isArray(codes) || !codes.length) return null;
     const codeSet = new Set(codes.map(normCode).filter(Boolean));
@@ -270,29 +385,11 @@
     return hits[0];
   }
 
-  function formatScoreStr(v) {
-    if (v == null || v === '') return '—';
-    const n = Number(v);
-    if (Number.isFinite(n)) return String(Math.round(n));
-    return String(v).trim() || '—';
-  }
-
-
-  const GROUP_LABEL = { cur: 'שוטף', bag: 'בגרות' };
-  const GROUP_TITLE = { cur: 'ציונים שוטפים', bag: 'ציוני בגרות' };
-  const AUTO_REASON = { nodata: 'אוטומטי · ללא נתונים', program: 'אוטומטי · תוכנית שונה' };
-  const CUR_FOCUS_KEY = 'cur:__focus';
-
-  const numOrNull = v => (v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
-  const codeOfComp = c => (c && (c.code || (Array.isArray(c.codes) && c.codes[0]))) || '';
-
-  /**
-   * תא שוטף סגור — ציון נקי (או —) + נתוני tooltip / תגיות (תגיות מוצגות רק במיקוד מקצוע).
-   * ללא מיצוע בין קבוצות: curInfo נבחר ע"י pickCurrentGrade.
-   */
-  function resolveCurrentCell(curInfo) {
+  /** תא שוטף — תצוגה בלבד + נתונים גולמיים לטולטיפ המעוצב */
+  function resolveCurrentCell(curInfo, subjectLabel = '') {
     const rounded = curInfo && curInfo.rounded != null ? curInfo.rounded : null;
     const missed = curInfo ? (curInfo.missedCount || 0) : 0;
+    const exams = curInfo && Array.isArray(curInfo.exams) ? curInfo.exams : [];
     const hasNum = rounded != null;
     const hasAny = hasNum || missed > 0;
     const trafficTier = hasNum ? trafficTierForScore(rounded, 60) : (missed > 0 ? 'low' : '');
@@ -305,68 +402,65 @@
       noGrade: !hasNum && missed > 0,
       duplicateWarning: !!(curInfo && curInfo.duplicate),
       fail: trafficTier === 'low',
-      tooltip: hasAny ? formatCurrentTooltip(curInfo) : 'אין ציון שוטף'
+      tipData: curInfo && (exams.length > 0 || curInfo.groupName) ? {
+        subjectLabel: subjectLabel || curInfo.subjectName || '',
+        groupName: curInfo.groupName || '',
+        exams,
+        otherGroups: curInfo.otherGroups || []
+      } : null
     };
   }
 
-  /** שוטף במשקל אפס עבור רכיב פנימי חסר: Σ(w·ציון) / Σ w. מחזיר null אם אי אפשר לחשב. */
-  function weightedWithZeroInternal(comps) {
-    let sum = 0;
-    let wSum = 0;
-    for (const c of comps) {
-      const w = Number(c.weight) || 0;
-      if (w <= 0) continue;
-      if (c.state === 'num' && numOrNull(c.num) != null) {
-        sum += Number(c.num) * w;
-        wSum += w;
-      } else if (c.internal && c.state === 'missing') {
-        wSum += w; // 0 ברכיב ה-30% החסר
-      } else {
-        return null;
-      }
-    }
-    return wSum > 0 ? Math.round(sum / wSum) : null;
+  /** רינדור HTML של הטולטיפ הצף לציונים שוטפים — עובדות גולמיות בלבד, אפס חישובים */
+  function renderCurrentTooltipHtml(cell) {
+    const tip = cell && cell.tipData;
+    if (!tip) return '';
+    const title = tip.subjectLabel && tip.groupName && normText(tip.groupName) !== normText(tip.subjectLabel)
+      ? `${tip.subjectLabel} · ${tip.groupName}`
+      : (tip.groupName || tip.subjectLabel);
+    const rowsHtml = tip.exams.length
+      ? `<ul class="cs-tip-list">${tip.exams.map(ex => {
+        const valCls = ex.kind === 'zero' ? 'cs-tip-zero' : ex.kind === 'missing' ? 'cs-tip-miss' : 'cs-tip-num';
+        const dt = ex.shortDate ? `<span class="cs-tip-date">${E(ex.shortDate)}</span>` : '';
+        return `<li class="cs-tip-row"><span class="cs-tip-ev">${E(ex.eventName)}${dt}</span><span class="cs-tip-val ${valCls}">${E(ex.text)}</span></li>`;
+      }).join('')}</ul>`
+      : '<div class="cs-tip-empty">טרם הוזנו מבחנים בקבוצה</div>';
+    const dupHtml = tip.otherGroups && tip.otherGroups.length
+      ? `<div class="cs-tip-dup">קבוצות נוספות: ${E(tip.otherGroups.join(' · '))}</div>`
+      : '';
+    return `<div class="cs-tip-head">${E(title)}</div>${rowsHtml}${dupHtml}`;
   }
 
   /**
-   * תא בגרות — בהיצמדות מלאה ל-BagrutEngine (subjectEv = אחד מ-ev.subjects / ev.major.cands):
-   * - חסם: רק כש-c.blocked === true.
-   * - חסר שאלון חיצוני נדרש / incompleteAttempt בלבד ← '—' (בלי תווית אי-הגעה ובלי סופי חלקי).
-   * - כל החיצוניים הושלמו וחסר רק רכיב פנימי: sim100 כבוי ← 0 ברכיב החסר; sim100 דולק ← sub.final של המנוע.
+   * תא בגרות — שכבת תצוגה בלבד 1:1 מול BagrutEngine.evaluate ו-BagrutView (אפס חישובים מקומיים!):
+   * - חסם: רק כש-c.blocked === true (או cand.blocked).
+   * - מקצוע ליבה: קורא ישירות s.adj / s.final מהמנוע (כשלא חלקי/incomplete).
+   * - מגמה: קורא ישירות cand.adj / cand.grade / cand.final + רשימת שאלונים מ-BagrutView.majorExamsFor.
+   * - אין שיקלול מקומי, אין נוסחת 0 ל-30%, ואין תווית אי-הגעה.
    */
   function resolveBagrutCell(subjectEv, opts = {}) {
     const passGrade = Number(opts.passGrade) || 55;
     const isMajor = !!opts.isMajor;
-    const sim100 = !!opts.sim100;
     const attempts = Array.isArray(opts.attempts) ? opts.attempts : [];
     const ev = subjectEv || null;
     const unitsLabel = (!isMajor && ev && ev.variableUnits && ev.units) ? String(ev.units) : '';
     const subLabel = isMajor && ev && ev.name ? shortMajorName(ev.name) : '';
+    const majorFullName = isMajor && ev && ev.name ? String(ev.name).trim() : '';
 
     const comps = ev && Array.isArray(ev.comps) ? ev.comps.filter(Boolean) : [];
-    const externalComps = comps.filter(c => !c.internal);
     const internalComps = comps.filter(c => !!c.internal);
-    const isCleanDone = c => !!c && (c.state === 'num' || c.state === 'pass' || c.state === 'exempt');
-    const isMissingExt = c => !isCleanDone(c) && c.blocked !== true && !c.failed;
-    const missingExternals = externalComps.filter(isMissingExt);
-    const reportedExternals = externalComps.filter(c => !isMissingExt(c));
-
-    const isExempt = !!(ev && ev.exempt);
-    const hasBlocked = comps.some(c => c.blocked === true) || !!(ev && ev.blocked === true);
-    const hasExplicitFail = comps.some(c => c.failed && c.state !== 'num') || !!(ev && ev.failed && ev.bagrut == null);
-    const hasMajorComplete = isMajor && !comps.length && !!ev && !!(ev.complete || ev.blocked || ev.failed || ev.exempt);
-    const intMissing = internalComps.some(c => c.state === 'missing');
-
+    const externalComps = comps.filter(c => !c.internal);
     const primaryIntComp = internalComps[0] || null;
-    const primaryExtComp = externalComps.find(c => !isMissingExt(c)) || externalComps[0] || null;
+    const primaryExtComp = externalComps.find(c => c.state !== 'missing' || c.blocked || c.failed) || externalComps[0] || null;
     const extRaw = primaryExtComp ? bestRawAttempt(attempts, primaryExtComp.codes || (primaryExtComp.code ? [primaryExtComp.code] : [])) : null;
 
     let int30Display = '—';
     let int30FromVault = false;
     let int30Simulated = false;
     if (primaryIntComp) {
-      if (primaryIntComp.state === 'num' && numOrNull(primaryIntComp.num) != null) {
-        int30Display = String(Math.round(Number(primaryIntComp.num)));
+      const n = numOrNull(primaryIntComp.reportedNum ?? primaryIntComp.num);
+      if (primaryIntComp.state === 'num' && n != null) {
+        int30Display = String(Math.round(n));
         int30FromVault = !!primaryIntComp.fromVault30;
         int30Simulated = !!primaryIntComp.simulated;
       } else if (primaryIntComp.state === 'pass') int30Display = 'עבר';
@@ -376,8 +470,9 @@
     const extExam = extRaw && extRaw.exam ? formatScoreStr(extRaw.exam) : '—';
     let extFinalDisplay = '—';
     if (primaryExtComp) {
+      const n = numOrNull(primaryExtComp.reportedNum ?? primaryExtComp.num);
       if (primaryExtComp.blocked === true) extFinalDisplay = 'חסם';
-      else if (primaryExtComp.state === 'num' && numOrNull(primaryExtComp.num) != null) extFinalDisplay = String(Math.round(Number(primaryExtComp.num)));
+      else if (primaryExtComp.state === 'num' && n != null) extFinalDisplay = String(Math.round(n));
       else if (primaryExtComp.state === 'pass') extFinalDisplay = 'עבר';
       else if (primaryExtComp.failed && !primaryExtComp.incompleteAttempt) extFinalDisplay = 'נכשל';
     }
@@ -388,9 +483,10 @@
       const exStr = raw && raw.exam ? formatScoreStr(raw.exam) : '';
       let valStr = '—';
       let numVal = null;
+      const n = numOrNull(c.reportedNum ?? c.num);
       if (c.blocked === true) valStr = 'חסם';
-      else if (c.state === 'num' && numOrNull(c.num) != null) {
-        numVal = Math.round(Number(c.num));
+      else if (c.state === 'num' && n != null) {
+        numVal = Math.round(n);
         valStr = String(numVal);
       } else if (c.state === 'pass') valStr = 'עבר';
       else if (c.state === 'exempt') valStr = 'פטור';
@@ -403,7 +499,6 @@
       if (subStr) tipParts.push(`הגשה: ${subStr}`);
       if (exStr) tipParts.push(`בחינה: ${exStr}`);
       tipParts.push(`סופי: ${valStr}`);
-      if (c.incompleteAttempt) tipParts.push('הגשה ללא בחינה');
       return {
         code,
         internal: !!c.internal,
@@ -419,38 +514,45 @@
       };
     });
 
+    const hasBlocked = comps.some(c => c.blocked === true) || !!(ev && ev.blocked);
+    const isExempt = !!(ev && ev.exempt);
+    const hasExplicitFail = comps.some(c => c.failed && !c.incompleteAttempt && c.state !== 'num') ||
+      !!(ev && (ev.failed || ev.status === 'fail') && numOrNull(ev.adj ?? ev.grade ?? ev.final) == null);
+
     let tier = 'empty';
     let displayText = '—';
     let bagrutFlag = '';
     let score = null;
-    let note = '';
 
     if (hasBlocked) {
       tier = 'bagrut'; displayText = 'חסם'; bagrutFlag = 'blocked';
     } else if (isExempt) {
       tier = 'bagrut'; displayText = 'פטור'; bagrutFlag = 'exempt';
-    } else if (missingExternals.length > 0) {
-      note = reportedExternals.length > 0
-        ? `הושלמו ${reportedExternals.length}/${externalComps.length} שאלונים חיצוניים`
-        : 'טרם הושלם שאלון חיצוני';
-    } else if (hasExplicitFail) {
-      tier = 'bagrut'; displayText = 'נכשל'; bagrutFlag = 'fail';
-    } else if (comps.length || hasMajorComplete) {
-      const engineFinal = ev ? numOrNull(ev.final) : null;
-      if (intMissing && !sim100) {
-        score = weightedWithZeroInternal(comps);
-        if (score != null) note = 'רכיב 30% חסר — מחושב כ-0';
-      } else if (engineFinal != null) {
-        score = Math.round(engineFinal);
-      } else if (hasMajorComplete && ev && numOrNull(ev.bagrut) != null) {
-        score = Math.round(Number(ev.bagrut));
-      } else if (comps.length && comps.every(isCleanDone)) {
-        const nums = comps.filter(c => c.state === 'num' && numOrNull(c.num) != null);
-        const wSum = nums.reduce((a, c) => a + (Number(c.weight) || 1), 0);
-        if (nums.length && wSum > 0) score = Math.round(nums.reduce((a, c) => a + Number(c.num) * (Number(c.weight) || 1), 0) / wSum);
-        else { tier = 'bagrut'; displayText = 'עבר'; bagrutFlag = 'pass'; }
+    } else if (ev) {
+      if (isMajor) {
+        const majorScore = ev.complete !== false ? numOrNull(ev.adj ?? ev.grade ?? ev.final) : null;
+        if (majorScore != null) {
+          score = Math.round(majorScore);
+          tier = 'bagrut';
+          displayText = String(score);
+        } else if (ev.complete && (ev.status === 'pass' || ev.bagrutPass)) {
+          tier = 'bagrut'; displayText = 'עבר'; bagrutFlag = 'pass';
+        } else if (hasExplicitFail) {
+          tier = 'bagrut'; displayText = 'נכשל'; bagrutFlag = 'fail';
+        }
+      } else {
+        const isPartial = !!(ev.incomplete || ev.partial);
+        const coreScore = !isPartial ? numOrNull(ev.adj ?? ev.final) : null;
+        if (coreScore != null) {
+          score = Math.round(coreScore);
+          tier = 'bagrut';
+          displayText = String(score);
+        } else if (!isPartial && (ev.allPass || ev.status === 'pass')) {
+          tier = 'bagrut'; displayText = 'עבר'; bagrutFlag = 'pass';
+        } else if (hasExplicitFail) {
+          tier = 'bagrut'; displayText = 'נכשל'; bagrutFlag = 'fail';
+        }
       }
-      if (score != null) { tier = 'bagrut'; displayText = String(score); }
     }
 
     const blocked = bagrutFlag === 'blocked';
@@ -463,7 +565,6 @@
     else if (subLabel) tipParts.push(subLabel);
     compDetails.forEach(cd => tipParts.push(cd.tooltip));
     if (blocked) tipParts.push('חסם בחינה (ציון בחינה 5 ומטה)');
-    if (note) tipParts.push(note);
     if (score != null) tipParts.push(`סופי מקצוע: ${score}`);
     if (!tipParts.length) tipParts.push('טרם דווחו ציוני בגרות');
 
@@ -479,6 +580,7 @@
       fromVault30,
       unitsLabel,
       subLabel,
+      majorFullName,
       breakdown: {
         int30Display, int30FromVault, int30Simulated,
         submission: extSubmission, exam: extExam, extFinalDisplay,
@@ -502,34 +604,17 @@
 
     if (!active.length) {
       return {
-        state: 'none',
-        text: '—',
-        missingCount: 0,
-        sortVal: 0,
+        state: 'none', text: '—', missingCount: 0, sortVal: 0,
         tooltip: tipLines.length ? tipLines.join(' · ') : 'אין רכיבים פנימיים נדרשים לשכבה'
       };
     }
     const checkPool = required.length ? required : active;
     const missing = checkPool.filter(it => !it.done || it.explicitFail);
     if (!missing.length) {
-      return {
-        state: 'ok',
-        text: '✓',
-        missingCount: 0,
-        sortVal: 100,
-        tooltip: tipLines.join(' · ')
-      };
+      return { state: 'ok', text: '✓', missingCount: 0, sortVal: 100, tooltip: tipLines.join(' · ') };
     }
-    const text = missing.length === 1
-      ? `חסר: ${shortInternalName(missing[0].name)}`
-      : `חסרים ${missing.length}`;
-    return {
-      state: 'missing',
-      text,
-      missingCount: missing.length,
-      sortVal: -missing.length,
-      tooltip: tipLines.join(' · ')
-    };
+    const text = missing.length === 1 ? `חסר: ${shortInternalName(missing[0].name)}` : `חסרים ${missing.length}`;
+    return { state: 'missing', text, missingCount: missing.length, sortVal: -missing.length, tooltip: tipLines.join(' · ') };
   }
 
   /** תא "חריגים" מתוך ev.manualReview.foreignCodes */
@@ -539,40 +624,10 @@
     if (!codes.length) return { count: 0, text: '', sortVal: 0, tooltip: '' };
     const list = codes.map(f => `${f.code}${f.grade != null ? `: ${Math.round(f.grade)}` : ''}${f.subject ? ` (${f.subject})` : ''}`).join(' · ');
     return {
-      count: codes.length,
-      text: String(codes.length),
-      sortVal: codes.length,
+      count: codes.length, text: String(codes.length), sortVal: codes.length,
       tooltip: `${list} — ניתן לשייך ב'הגדרות' כדי להעביר לעמודת הליבה`
     };
   }
-
-  /** בונה רשימת רכיבים למגמה מתוך הגדרות הכללים ותוצאות הבגרות */
-  function buildMajorComps(tz, majorCand, majorDef, rules, storeObj) {
-    if (Array.isArray(majorCand.comps) && majorCand.comps.length) return majorCand.comps;
-    if (!majorDef || !Array.isArray(majorDef.codes) || !majorDef.codes.length || !storeObj || typeof storeObj.bagrutBest !== 'function') {
-      return [];
-    }
-    const qMap = (rules && rules.questionnaires) || {};
-    const codeGroups = majorDef.codeMode === 'any' ? [majorDef.codes] : majorDef.codes.map(c => [c]);
-    const built = codeGroups.map(codes => {
-      const normCodes = codes.map(normCode).filter(Boolean);
-      const firstCode = normCodes[0] || '';
-      const q = qMap[firstCode];
-      const w = Number(majorDef.weights && majorDef.weights[firstCode]) || 0;
-      const isInt = !!(q && INTERNAL_CODE_RE.test(q.name || '')) || (codeGroups.length > 1 && w > 0 && w <= 30);
-      const b = storeObj.bagrutBest(tz, normCodes);
-      const base = { code: firstCode, codes: normCodes, weight: w || (isInt ? 30 : 70), internal: isInt };
-      if (!b || b.kind === 'none') {
-        return { ...base, state: 'missing', failed: false, blocked: false, incompleteAttempt: !!(b && b.incomplete) };
-      }
-      if (b.kind === 'num') return { ...base, state: 'num', num: b.num };
-      if (b.kind === 'pass') return { ...base, state: b.exempt ? 'exempt' : 'pass' };
-      if (b.kind === 'fail') return { ...base, state: 'missing', failed: true, blocked: !!b.block };
-      return { ...base, state: 'missing', failed: false, blocked: false };
-    });
-    return built.some(c => c.state !== 'missing' || c.failed || c.blocked || c.incompleteAttempt) ? built : [];
-  }
-
 
   /* ---------------------------- סדר עמודות ---------------------------- */
   function applyOrder(defaultKeys, saved) {
@@ -586,7 +641,6 @@
     return out;
   }
 
-  /** זהה לשיטת reorderColumn ב-trackingView: side = 'before' | 'after' | undefined */
   function moveColumn(keys, from, to, side) {
     const start = keys.indexOf(from);
     const end = keys.indexOf(to);
@@ -605,16 +659,10 @@
     return { down: [...down], up: [...up] };
   }
 
-  /** manualDown גובר ראשון, אחריו manualUp (גובר על אוטומטי), אחרת אוטומטי. */
   function isDemoted(tz, auto, downSet, upSet) {
     if (downSet.has(tz)) return true;
     if (upSet.has(tz)) return false;
     return !!auto;
-  }
-
-  /** בורר את ציוני השוטף לשורה במיקוד/בעמודה לפי מילות מפתח (ללא מיצוע) */
-  function curCellFor(entries, keywords, groupsMap, missedOpts) {
-    return resolveCurrentCell(pickCurrentGrade(entries, keywords, groupsMap, missedOpts));
   }
 
   function buildFocusSubCols(focusMeta, bagCellsList) {
@@ -628,8 +676,16 @@
       ];
     }
     const maxQ = bagCellsList.reduce((n, c) => Math.max(n, (c.breakdown.compDetails || []).length), 1);
+    const questsWidth = Math.min(440, Math.max(160, 128 * maxQ));
+    if (focusMeta.kind === 'major') {
+      return [
+        { subKey: 'majorName', label: 'מגמה', width: 124 },
+        { subKey: 'quests', label: 'שאלונים', width: questsWidth },
+        { subKey: 'final', label: 'סופי מקצוע', width: 78 }
+      ];
+    }
     return [
-      { subKey: 'quests', label: 'שאלונים', width: Math.min(420, Math.max(130, 74 * maxQ)) },
+      { subKey: 'quests', label: 'שאלונים', width: questsWidth },
       { subKey: 'final', label: 'סופי מקצוע', width: 78 }
     ];
   }
@@ -637,6 +693,7 @@
   /** בניית מודל מלא לטבלת הסדין המשולב עבור השכבה המסוננת */
   function buildModel(students, gradeKey, st = {}, deps = {}) {
     const engine = deps.BagrutEngine || (typeof BagrutEngine !== 'undefined' ? BagrutEngine : null);
+    const bagrutView = deps.BagrutView || (typeof BagrutView !== 'undefined' ? BagrutView : null);
     const storeObj = deps.Store || (typeof Store !== 'undefined' ? Store : null);
     const configObj = deps.Config || (typeof Config !== 'undefined' ? Config : null);
     const vaultObj = deps.Vault30 || (typeof Vault30 !== 'undefined' ? Vault30 : null);
@@ -658,11 +715,13 @@
     const groupsMap = storeObj && storeObj.groups ? storeObj.groups : null;
     const missedIdx = indexActiveMissed(storeObj, signalObj);
     const activeCurrentOf = tz => (storeObj && typeof storeObj.activeCurrentOf === 'function' ? storeObj.activeCurrentOf(tz) : []) || [];
+    const groupsOf = tz => (storeObj && typeof storeObj.groupsOf === 'function' ? storeObj.groupsOf(tz) : []) || [];
     const subjectsOf = typeof deps.subjectsOf === 'function' ? deps.subjectsOf : null;
 
     const list = Array.isArray(students) ? students.slice() : [];
+    const rosterForEvents = Array.isArray(deps.gradeRoster) && deps.gradeRoster.length ? deps.gradeRoster : list;
+    const groupEventsIndex = indexGroupEvents(rosterForEvents, storeObj);
 
-    // עמודות שוטף: אותה קבוצת מקצועות כמו "ציונים שוטפים" (deps.currentSubjects), אחרת נגזרת מהנתונים.
     let curNames = Array.isArray(deps.currentSubjects) ? deps.currentSubjects.filter(Boolean) : null;
     if (!curNames) {
       const seen = new Set();
@@ -691,29 +750,34 @@
         ? engine.evaluate(t.tz, { useCurrent: false, sim100, useVault30 })
         : null;
       const activeCurrent = activeCurrentOf(t.tz);
+      const enrolledGroups = groupsOf(t.tz);
       const attempts = storeObj && typeof storeObj.attemptsOf === 'function' ? storeObj.attemptsOf(t.tz) : [];
       const missedOpts = {
         byGroup: missedIdx.byTzGroup.get(t.tz) || null,
         list: missedIdx.byTzList.get(t.tz) || []
       };
+      const extraOpts = { groupEventsIndex, enrolledGroups };
       const subjMap = subjectsOf ? subjectsOf(t.tz) : null;
 
       const subjEvById = new Map(((ev && ev.subjects) || []).map(s => [s.id, s]));
       const bagCells = new Map();
       for (const def of coreCols) {
         const sEv = subjEvById.get(def.id) || { id: def.id, name: def.name, variableUnits: !!def.variableUnits, comps: [] };
-        bagCells.set(`core:${def.id}`, resolveBagrutCell(sEv, { passGrade, isMajor: false, sim100, attempts }));
+        bagCells.set(`core:${def.id}`, resolveBagrutCell(sEv, { passGrade, isMajor: false, attempts }));
       }
 
       const rawMajors = ((ev && ev.major && Array.isArray(ev.major.cands)) ? ev.major.cands : []).filter(c => c && !c.coreId);
       if (rawMajors.length >= 2) hasMajor2 = true;
       const majorKeywords = [];
       const buildMajorCell = (cand, slot) => {
-        if (!cand) { majorKeywords[slot] = null; return resolveBagrutCell(null, { passGrade, isMajor: true, sim100, attempts }); }
+        if (!cand) { majorKeywords[slot] = null; return resolveBagrutCell(null, { passGrade, isMajor: true, attempts }); }
         const mDef = majorById.get(cand.id) || null;
         majorKeywords[slot] = (mDef && Array.isArray(mDef.keywords) && mDef.keywords.length) ? mDef.keywords : [cand.name];
-        const enriched = { ...cand, comps: buildMajorComps(t.tz, cand, mDef, rules, storeObj) };
-        return resolveBagrutCell(enriched, { passGrade, isMajor: true, sim100, attempts });
+        const sharedExams = bagrutView && typeof bagrutView.majorExamsFor === 'function'
+          ? bagrutView.majorExamsFor(t.tz, cand, rules)
+          : [];
+        const comps = (Array.isArray(cand.comps) && cand.comps.length) ? cand.comps : sharedExams;
+        return resolveBagrutCell({ ...cand, comps }, { passGrade, isMajor: true, attempts });
       };
       bagCells.set('major1', buildMajorCell(rawMajors[0] || null, 0));
       bagCells.set('major2', buildMajorCell(rawMajors[1] || null, 1));
@@ -726,15 +790,20 @@
       const curCells = new Map();
       for (const name of curNames) {
         const sub = subjMap && typeof subjMap.get === 'function' ? subjMap.get(name) : null;
-        const entries = sub && Array.isArray(sub.entries) ? sub.entries : activeCurrent;
-        curCells.set(name, curCellFor(entries, [name], groupsMap, missedOpts));
+        const entries = sub && Array.isArray(sub.entries) && sub.entries.length ? sub.entries : activeCurrent;
+        curCells.set(name, resolveCurrentCell(pickCurrentGrade(entries, [name], groupsMap, missedOpts, extraOpts), name));
       }
 
       let curFocus = null;
-      if (focusCoreDef) curFocus = curCellFor(activeCurrent, focusCoreDef.keywords || [focusCoreDef.name], groupsMap, missedOpts);
-      else if (focusIsMajor) {
-        const kw = majorKeywords[requestedFocus === 'major1' ? 0 : 1];
-        curFocus = kw ? curCellFor(activeCurrent, kw, groupsMap, missedOpts) : resolveCurrentCell(null);
+      if (focusCoreDef) {
+        curFocus = resolveCurrentCell(pickCurrentGrade(activeCurrent, focusCoreDef.keywords || [focusCoreDef.name], groupsMap, missedOpts, extraOpts), focusCoreDef.name);
+      } else if (focusIsMajor) {
+        const slot = requestedFocus === 'major1' ? 0 : 1;
+        const kw = majorKeywords[slot];
+        const mName = (rawMajors[slot] && shortMajorName(rawMajors[slot].name)) || '';
+        curFocus = kw
+          ? resolveCurrentCell(pickCurrentGrade(activeCurrent, kw, groupsMap, missedOpts, extraOpts), mName)
+          : resolveCurrentCell(null);
       }
 
       const hasCurrentData = activeCurrent.some(e => e && (e.avg != null || (e.events && e.events.length))) || missedOpts.list.length > 0;
@@ -747,7 +816,6 @@
       rowsByTz.set(t.tz, { tz: t.tz, ev, curCells, curFocus, bagCells, internals, foreign, auto });
     }
 
-    // ---- מיקוד מקצוע ----
     const focusOptions = [
       ...coreCols.map(c => ({ key: `core:${c.id}`, label: c.name, kind: 'core', variableUnits: !!c.variableUnits })),
       { key: 'major1', label: 'מגמה א\'', kind: 'major', variableUnits: true },
@@ -756,7 +824,6 @@
     const focusMeta = focusOptions.find(o => o.key === requestedFocus) || null;
     const focusKey = focusMeta ? focusMeta.key : '';
 
-    // ---- עמודות (ברירת מחדל: כל השוטף ואז כל הבגרויות) ----
     const allCols = new Map();
     curNames.forEach(name => allCols.set(`cur:${name}`, {
       key: `cur:${name}`, group: 'cur', kind: 'current', name, label: name, focusKey: focusKeyForCurrent(name), width: 76
@@ -767,7 +834,8 @@
     allCols.set('bag:major1', { key: 'bag:major1', group: 'bag', kind: 'major', subjectKey: 'major1', label: 'מגמה א\'', focusKey: 'major1', width: 104 });
     if (hasMajor2) allCols.set('bag:major2', { key: 'bag:major2', group: 'bag', kind: 'major', subjectKey: 'major2', label: 'מגמה ב\'', focusKey: 'major2', width: 104 });
     if (hasInternals) allCols.set('bag:internals', { key: 'bag:internals', group: 'bag', kind: 'internals', label: 'פנימיים', focusKey: '', width: 88 });
-    if (hasForeign) allCols.set('bag:foreign', { key: 'bag:foreign', group: 'bag', kind: 'foreign', label: 'חריגים', focusKey: '', width: 68 });
+    if (hasForeign) allCols.set('bag:foreign', { key: 'bag:foreign', group: 'bag', kind: 'foreign', label: 'חריגים', focusKey: '', width: 78 });
+
     const defaultOrder = [...allCols.keys()];
     const savedOrder = Array.isArray(st.combinedOrder) ? st.combinedOrder : [];
     const orderKeys = applyOrder(defaultOrder, savedOrder);
@@ -788,7 +856,6 @@
       columns.forEach((c, i) => { c.runEnd = !!columns[i + 1] && columns[i + 1].group !== c.group; });
     }
 
-    // ---- מיון ----
     const sortKey = String(st.sort || '');
     if (sortKey.startsWith('combined:')) {
       const colKey = sortKey.slice(9);
@@ -810,7 +877,6 @@
       });
     }
 
-    // ---- הורד למטה / החזר למעלה ----
     const downSet = new Set(Array.isArray(st.combinedManualDown) ? st.combinedManualDown : []);
     const upSet = new Set(Array.isArray(st.combinedManualUp) ? st.combinedManualUp : []);
     const rowInfo = new Map();
@@ -839,57 +905,49 @@
     }
 
     return {
-      columns,
-      runs,
-      focusKey,
-      focusMeta,
-      focusOptions,
-      focusSubCols,
-      focusCurCol,
-      focusBagCol,
+      columns, runs, focusKey, focusMeta, focusOptions, focusSubCols, focusCurCol, focusBagCol,
       hasFocus: !!focusMeta,
       headerRowCount: focusMeta ? 3 : 2,
-      defaultOrder,
-      orderKeys,
-      orderChanged,
-      totalColCount,
-      rowsByTz,
-      rowInfo,
-      mainStudents,
-      demotedStudents,
+      defaultOrder, orderKeys, orderChanged, totalColCount,
+      rowsByTz, rowInfo, mainStudents, demotedStudents,
       demotedOpen: st.combinedDemotedOpen !== false,
       visibleStudents: [...mainStudents, ...demotedStudents],
-      hasMajor2,
-      hasInternals,
-      hasForeign,
-      passGrade,
-      useVault30,
-      sim100,
-      totalWidth
+      hasMajor2, hasInternals, hasForeign, passGrade, useVault30, sim100, totalWidth
     };
   }
 
-  /* ------------------------------ רינדור ------------------------------ */
-  const E = escHtml;
+  /** שליפת תא שוטף לצורך הצגת טולטיפ צף ע"י trackingView */
+  function getCurrentCellForTooltip(model, tz, colKey) {
+    if (!model || !model.rowsByTz) return null;
+    const r = model.rowsByTz.get(tz);
+    if (!r) return null;
+    if (colKey === CUR_FOCUS_KEY) return r.curFocus || null;
+    if (String(colKey || '').startsWith('cur:')) return r.curCells.get(colKey.slice(4)) || null;
+    return null;
+  }
 
+  /* ------------------------------ רינדור ------------------------------ */
   function renderDupDot(cell) {
     return cell.duplicateWarning ? '<span class="cs-dup-dot" aria-label="כפילות קבוצות במקצוע"></span>' : '';
   }
 
-  function renderCurrentCell(cell, col, opts = {}) {
+  function renderCurrentCell(cell, col, tz, opts = {}) {
     const edge = col.runEnd ? ' cs-run-end' : '';
     const tl = cell.trafficTier ? ` cs-tl-${cell.trafficTier}` : '';
+    const tipAttrs = cell.tipData
+      ? ` data-cs-cur-tip="1" data-cs-tip-tz="${E(tz)}" data-cs-tip-col="${E(col.key)}"`
+      : '';
     if (opts.focus) {
       const tags = [];
       if (cell.missedCount > 0) tags.push(`<span class="miss-grade cs-miss-badge">${E(formatMissedText(cell.missedCount))}</span>`);
       if (cell.noGrade) tags.push('<span class="cs-no-grade">ללא ציון</span>');
-      return `<td class="tracking-grade cs-cell cs-g-cur cs-focus-cur cs-src-current${tl}${edge}" data-cs-col="${E(col.key)}" title="${E(cell.tooltip)}">` +
+      return `<td class="tracking-grade cs-cell cs-g-cur cs-focus-cur cs-src-current${tl}${edge}" data-cs-col="${E(col.key)}"${tipAttrs}>` +
         `<div class="cs-cell-inner"><span class="cs-val-box"><span class="cs-score cs-score-curr">${E(cell.displayText)}</span>${renderDupDot(cell)}</span>${tags.join('')}</div></td>`;
     }
     const inner = cell.tier === 'empty'
       ? '<span class="cs-val-box"><span class="cs-empty">—</span></span>'
       : `<span class="cs-val-box"><span class="cs-score cs-score-curr">${E(cell.displayText)}</span>${renderDupDot(cell)}</span>`;
-    return `<td class="tracking-grade cs-cell cs-g-cur cs-src-current${tl}${edge}" data-cs-col="${E(col.key)}" title="${E(cell.tooltip)}"><div class="cs-cell-inner">${inner}</div></td>`;
+    return `<td class="tracking-grade cs-cell cs-g-cur cs-src-current${tl}${edge}" data-cs-col="${E(col.key)}"${tipAttrs}><div class="cs-cell-inner">${inner}</div></td>`;
   }
 
   function renderBagrutCell(cell, col) {
@@ -904,12 +962,28 @@
     return `<td class="tracking-grade cs-cell cs-g-bag cs-tier-${E(cell.tier)}${tl}${edge}" data-cs-col="${E(col.key)}" title="${E(cell.tooltip)}"><div class="cs-cell-inner"><span class="cs-val-box">${val}</span>${subLine}</div></td>`;
   }
 
+  /** תגית שאלון מבודדת כיווניות RTL: סמל (משקל%) ← ציון */
+  function renderQuestTag(cd) {
+    const wt = cd.weight ? `<span class="cs-q-wt">(${E(cd.weight)}%)</span>` : '';
+    const cls = `cs-q-tag${cd.fail ? ' cs-q-fail' : ''}${cd.fromVault30 ? ' vault30-mark' : ''}`;
+    return `<span class="${cls}" dir="rtl" title="${E(cd.tooltip)}">` +
+      `<span class="cs-q-code" dir="ltr">${E(cd.code)}</span>` +
+      `${wt}` +
+      `<span class="cs-q-arrow" aria-hidden="true">←</span>` +
+      `<b class="cs-q-val">${E(cd.valStr)}</b>` +
+      `</span>`;
+  }
+
   function renderFocusBagCells(cell, col, subCols) {
     const bd = cell.breakdown;
     return subCols.map((sc, idx) => {
       const edge = `${idx === 0 ? ' cs-exp-start' : ''}${idx === subCols.length - 1 ? ' cs-exp-end' : ''}`;
       const base = `tracking-grade cs-cell cs-g-bag cs-exp-cell${edge}`;
       const attr = `data-cs-sub="${E(col.key)}:${E(sc.subKey)}"`;
+      if (sc.subKey === 'majorName') {
+        const name = cell.subLabel || cell.majorFullName || '';
+        return `<td class="${base} cs-major-name-cell" ${attr}${cell.majorFullName ? ` title="${E(cell.majorFullName)}"` : ''}>${name ? `<span class="cs-major-name">${E(name)}</span>` : '<span class="cs-empty">—</span>'}</td>`;
+      }
       if (sc.subKey === 'int30') {
         const cls = bd.int30FromVault ? 'cs-sub-val vault30-mark' : bd.int30Simulated ? 'cs-sub-val cs-sim-val' : 'cs-sub-val';
         const tip = bd.int30FromVault ? `כספת 30%: ${bd.int30Display}` : bd.int30Simulated ? 'הדמיית 100 ל-30%' : `30%: ${bd.int30Display}`;
@@ -919,15 +993,12 @@
       if (sc.subKey === 'exam') return `<td class="${base}" ${attr} title="${E(`בחינה: ${bd.exam}`)}"><span class="cs-sub-val">${E(bd.exam)}</span></td>`;
       if (sc.subKey === 'extFinal') {
         const tip = [bd.extCode ? `שאלון ${bd.extCode}` : 'שאלון חיצוני', bd.submission !== '—' ? `הגשה: ${bd.submission}` : '', bd.exam !== '—' ? `בחינה: ${bd.exam}` : '', `סופי: ${bd.extFinalDisplay}`].filter(Boolean).join(' · ');
-        const code = bd.extCode ? `<span class="cs-sub-name">${E(bd.extCode)}</span>` : '';
+        const code = bd.extCode ? `<span class="cs-sub-name" dir="ltr">${E(bd.extCode)}</span>` : '';
         return `<td class="${base}" ${attr} title="${E(tip)}"><div class="cs-cell-inner"><span class="cs-sub-val cs-sub-ext${bd.extFinalDisplay === 'חסם' ? ' cs-sub-fail' : ''}">${E(bd.extFinalDisplay)}</span>${code}</div></td>`;
       }
       if (sc.subKey === 'quests') {
-        const tags = (bd.compDetails || []).map(cd => {
-          const w = cd.weight ? `·${cd.weight}%` : '';
-          return `<span class="cs-q-tag${cd.fail ? ' cs-q-fail' : ''}${cd.fromVault30 ? ' vault30-mark' : ''}" title="${E(cd.tooltip)}">${E(cd.code)}${E(w)}: <b>${E(cd.valStr)}</b></span>`;
-        }).join('');
-        return `<td class="${base} cs-quests-cell" ${attr}>${tags || '<span class="cs-empty">—</span>'}</td>`;
+        const tags = (bd.compDetails || []).map(renderQuestTag).join('');
+        return `<td class="${base} cs-quests-cell" ${attr}>${tags ? `<div class="cs-quests-wrap">${tags}</div>` : '<span class="cs-empty">—</span>'}</td>`;
       }
       if (sc.subKey === 'final') {
         const tl = cell.tier === 'bagrut' && cell.trafficTier ? ` cs-src-bagrut cs-tl-${cell.trafficTier}` : '';
@@ -979,30 +1050,32 @@
     if (model.hasFocus) {
       const cur = renderColumnTh(model, st, model.focusCurCol, { noDrag: true, rowspan: 2, sortKey: CUR_FOCUS_KEY });
       const bagCol = model.focusBagCol;
-      const bag = `<th class="cs-th cs-th-col cs-g-bag cs-exp-start cs-exp-end" colspan="${model.focusSubCols.length}" aria-sort="${ariaSortOf(st, bagCol.subjectKey ? `bag:${bagCol.subjectKey}` : bagCol.key)}">` +
-        `<div class="cs-th-head"><span class="cs-th-stack"><span class="cs-tag cs-tag-bag">בגרות</span><span class="cs-label-text">${E(bagCol.label)}</span></span>` +
-        `${sortIcon(model, st, `bag:${bagCol.subjectKey}`, bagCol.label)}</div></th>`;
+      const bag = `<th class="cs-th cs-th-col cs-g-bag cs-exp-start cs-exp-end" colspan="${model.focusSubCols.length}" aria-sort="${ariaSortOf(st, `bag:${bagCol.subjectKey}`)}">` +
+        `<div class="cs-th-head cs-th-focus-head">` +
+          `<span class="cs-th-stack"><span class="cs-tag cs-tag-bag">בגרות</span>` +
+          `<button type="button" class="cs-label-btn cs-label-btn-open" data-combined-act="focusClear" title="חזרה לכל המקצועות">${E(bagCol.label)}</button></span>` +
+          `${sortIcon(model, st, `bag:${bagCol.subjectKey}`, bagCol.label)}` +
+          `<button type="button" class="cs-focus-close-btn" data-combined-act="focusClear" aria-label="חזרה לכל המקצועות">✕ חזרה לכל המקצועות</button>` +
+        `</div></th>`;
       const sub = model.focusSubCols.map((sc, idx) => {
         const edge = `${idx === 0 ? ' cs-exp-start' : ''}${idx === model.focusSubCols.length - 1 ? ' cs-exp-end' : ''}`;
         return `<th class="cs-th cs-subth${edge}">${E(sc.label)}</th>`;
       }).join('');
       return `<tr>${cur}${bag}</tr><tr>${sub}</tr>`;
     }
-    return `<tr>${model.columns.map(c => renderColumnTh(model, st, c, {
-      sortKey: c.key
-    })).join('')}</tr>`;
+    return `<tr>${model.columns.map(c => renderColumnTh(model, st, c, { sortKey: c.key })).join('')}</tr>`;
   }
 
   function renderRowCells(model, t) {
     const r = model.rowsByTz.get(t.tz);
     if (!r) return Array(model.totalColCount).fill('<td class="tracking-grade cs-cell"><span class="cs-empty">—</span></td>').join('');
     if (model.hasFocus) {
-      const cur = renderCurrentCell(r.curFocus || resolveCurrentCell(null), model.focusCurCol, { focus: true });
+      const cur = renderCurrentCell(r.curFocus || resolveCurrentCell(null), model.focusCurCol, t.tz, { focus: true });
       const cell = r.bagCells.get(model.focusKey);
       return cur + renderFocusBagCells(cell, model.focusBagCol, model.focusSubCols);
     }
     return model.columns.map(c => {
-      if (c.kind === 'current') return renderCurrentCell(r.curCells.get(c.name) || resolveCurrentCell(null), c);
+      if (c.kind === 'current') return renderCurrentCell(r.curCells.get(c.name) || resolveCurrentCell(null, c.name), c, t.tz);
       if (c.kind === 'core' || c.kind === 'major') return renderBagrutCell(r.bagCells.get(c.subjectKey), c);
       if (c.kind === 'internals') {
         const it = r.internals;
@@ -1016,15 +1089,18 @@
     }).join('');
   }
 
-  /** כפתור ↓ / ↑ + תגית "אוטומטי" לתא השם */
-  function renderRowControls(model, tz) {
-    const info = model.rowInfo.get(tz);
-    if (!info) return '';
-    const btn = info.demoted
-      ? `<button type="button" class="cs-demote-btn" data-combined-act="promote" data-combined-val="${E(tz)}" aria-label="החזר למעלה" title="החזר למעלה">↑</button>`
-      : `<button type="button" class="cs-demote-btn" data-combined-act="demote" data-combined-val="${E(tz)}" aria-label="הורד למטה" title="הורד למטה">↓</button>`;
-    const badge = info.autoLabel ? `<span class="cs-auto-badge" title="זוהה אוטומטית — ניתן להחזיר למעלה">${E(info.autoLabel)}</span>` : '';
-    return `${btn}${badge}`;
+  /** תא שם חניך מוגן דו-שורתי: שורה 1 = שם + כפתור ↓/↑, שורה 2 (באוטומטי בלבד) = תגית שקטה */
+  function renderNameCellInner(model, t, nameTip) {
+    const info = model.rowInfo.get(t.tz);
+    const btn = !info ? '' : info.demoted
+      ? `<button type="button" class="cs-demote-btn" data-combined-act="promote" data-combined-val="${E(t.tz)}" aria-label="החזר למעלה" title="החזר למעלה">↑</button>`
+      : `<button type="button" class="cs-demote-btn" data-combined-act="demote" data-combined-val="${E(t.tz)}" aria-label="הורד למטה" title="הורד למטה">↓</button>`;
+    const sub = info && info.autoLabel
+      ? `<div class="cs-person-sub"><span class="cs-auto-badge" title="זוהה אוטומטית — ניתן להחזיר למעלה">${E(info.autoLabel)}</span></div>`
+      : '';
+    return `<div class="cs-person-wrap">` +
+      `<div class="cs-person-main"><button type="button" class="tracking-name" data-act="openProfile" data-tz="${E(t.tz)}" title="${E(nameTip)}">${E(t.name)}</button>${btn}</div>` +
+      `${sub}</div>`;
   }
 
   function renderDemotedDivider(model, colspan) {
@@ -1046,7 +1122,6 @@
     return `<button type="button" class="cs-sim100-btn" data-combined-sim100 aria-pressed="${String(active)}" title="הדמיית ציון 100 ברכיב 30% חסר">הדמיית 100 ל-30%</button>`;
   }
 
-  /** בורר "מיקוד מקצוע" + חזרה + איפוס סדר */
   function renderToolbar(model) {
     const opts = model.focusOptions.map(o => `<option value="${E(o.key)}"${o.key === model.focusKey ? ' selected' : ''}>${E(o.label)}</option>`).join('');
     return `<label class="cs-focus-label">מיקוד מקצוע: <select class="cs-focus-select" data-combined-focus aria-label="מיקוד מקצוע"><option value="">הכול</option>${opts}</select></label>` +
@@ -1059,9 +1134,12 @@
     CUR_FOCUS_KEY,
     trafficTierForScore,
     parseEventDate,
+    formatShortDate,
+    indexGroupEvents,
     pickCurrentGrade,
     bestRawAttempt,
     resolveCurrentCell,
+    renderCurrentTooltipHtml,
     resolveBagrutCell,
     resolveInternalsCell,
     resolveForeignCell,
@@ -1070,11 +1148,12 @@
     toggleDemote,
     isDemoted,
     buildModel,
+    getCurrentCellForTooltip,
     renderColGroup,
     renderHeaderRow1,
     renderHeaderRow2,
     renderRowCells,
-    renderRowControls,
+    renderNameCellInner,
     renderDemotedDivider,
     renderToolbar,
     renderLegend,

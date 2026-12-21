@@ -1232,13 +1232,7 @@
       const majors = ev.major.cands.filter(c => !c.coreId).map(c => {
         const def = rules.majors.find(m => m.id === c.id);
         if (!def) throw new Error(`חסרה הגדרת מגמה: ${c.id}`);
-        const groups = def.codeMode === 'any' ? [def.codes] : def.codes.map(code => [code]);
-        const exams = groups.flatMap(codes => {
-          const reported = codes.map(code => BagrutFacts.bestResult(t.tz, [code])).filter(result => result && result.kind !== 'none');
-          return reported.length ? reported.map(result => ({
-            code: result.code, codes, state: result.exempt ? 'exempt' : result.kind, num: result.num, blocked: result.block, failed: result.kind === 'fail'
-          })) : [{ code: codes[0], codes, state: 'missing' }];
-        });
+        const exams = BagrutView.majorExamsFor(t.tz, c, rules);
         const requiredUnits = (rules.gates && rules.gates.major && rules.gates.major.requiredUnits) || 5;
         const failed = c.failed || c.blocked || c.status === 'fail' || exams.some(e => e.state === 'num' && Math.round(e.num) < rules.passGrade);
         const status = b.noData ? '-' : c.units < requiredUnits ? `${c.units} יח״ל — לא מגמה מורחבת` : c.exempt ? 'פטור' : c.status === 'pass' ? 'עובר' : failed ? 'נכשל' : 'חסר';
@@ -1436,6 +1430,34 @@
     return lines.length ? `<span class="${cls} whitespace-nowrap" title="${E(lines.join(' | '))}">🔎 נדרשת בדיקה ידנית</span>` : '';
   },
 
+
+  /** פונקציית עזר טהורה לקריאה בלבד: רשימת שאלוני מגמה של חניך לפי הגדרות הכללים ותוצאות BagrutFacts */
+  majorExamsFor(tz, cand, rules) {
+    const def = cand && rules && Array.isArray(rules.majors) ? rules.majors.find(m => m.id === cand.id) : null;
+    if (!def || !Array.isArray(def.codes) || !def.codes.length || typeof BagrutFacts === 'undefined' || typeof BagrutFacts.bestResult !== 'function') {
+      return [];
+    }
+    const groups = def.codeMode === 'any' ? [def.codes] : def.codes.map(code => [code]);
+    return groups.flatMap(codes => {
+      const reported = codes.map(code => BagrutFacts.bestResult(tz, [code])).filter(result => result && result.kind !== 'none');
+      return reported.length
+        ? reported.map(result => ({
+          code: result.code,
+          codes,
+          weight: Number(def.weights && def.weights[result.code || codes[0]]) || 0,
+          state: result.exempt ? 'exempt' : result.kind,
+          num: result.num,
+          blocked: result.block,
+          failed: result.kind === 'fail'
+        }))
+        : [{
+          code: codes[0],
+          codes,
+          weight: Number(def.weights && def.weights[codes[0]]) || 0,
+          state: 'missing'
+        }];
+    });
+  },
 
   majorDisplayCell(ev) {
     const exempt = ev.major.cands.find(c => c.exempt);

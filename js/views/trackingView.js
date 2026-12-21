@@ -1965,7 +1965,7 @@
       });
       const bagrut = mode === 'bagrut' ? this.buildBagrutModel(students, grade, st, gradeRoster) : null;
       const combined = mode === 'combined' && typeof CombinedSheet !== 'undefined'
-        ? CombinedSheet.buildModel(students, grade, st, { currentSubjects: visibleSubjects, subjectsOf: tz => byId.get(tz)?.subjects }) : null;
+        ? CombinedSheet.buildModel(students, grade, st, { currentSubjects: visibleSubjects, subjectsOf: tz => byId.get(tz)?.subjects, gradeRoster }) : null;
       return { viewMode, grade, mode, counts, activeStatuses, baseTotal, tagSummary, activeTag, gradeFreeTags, prep: null, students: bagrut ? bagrut.visibleStudents : combined ? combined.visibleStudents : students, allFilteredStudents: students, byId, subjects, visibleSubjects, hiddenSubjects, sparseSubjects, columns, currentEventsBySubj, currentExpanded, bagrut, combined, unmatched, all };
     },
     render(app) {
@@ -2224,6 +2224,9 @@
       const bagrutOpen = bagrutMode && (bagrut.mainCols.length > 0 || bagrut.hasExtras);
       const bagrutEmpty = bagrutMode && !bagrutOpen;
       const combinedOpen = mode === 'combined' && !!combined;
+      app._combinedModel = combinedOpen ? combined : null;
+      const oldCsTip = typeof document !== 'undefined' && typeof document.getElementById === 'function' ? document.getElementById('csCurrentTooltip') : null;
+      if (oldCsTip) oldCsTip.hidden = true;
       const sheet = currentOpen || bagrutMode || combinedOpen;
       const inWsIntro = !!(typeof document !== 'undefined' && document.body &&
         (document.body.classList.contains('tracking-workspace-prep') || document.body.classList.contains('tracking-workspace-entering')));
@@ -2263,7 +2266,7 @@
         const pinLightTd = `<td class="tracking-pin tracking-pin-light${tint}">${traffic(t.tz)}</td>`;
         const pinNameTd = `<td class="tracking-pin tracking-pin-name${tint}"><div class="tracking-person"><button type="button" class="tracking-name" data-act="openProfile" data-tz="${E(t.tz)}" title="${E(nameTip)}">${E(t.name)}</button></div></td>`;
         const pinNotesTd = `<td class="${sheet ? 'tracking-pin tracking-pin-notes' : 'tracking-notes-wide'}">${sheet ? notesCell(t.tz, true, t, m.gradeFreeTags) : rowNotes(t.tz, t, m.gradeFreeTags)}</td>`;
-        const pinNameTdCombined = combinedOpen ? pinNameTd.replace('</button></div></td>', `</button>${CombinedSheet.renderRowControls(combined, t.tz)}</div></td>`) : pinNameTd;
+        const pinNameTdCombined = combinedOpen ? `<td class="tracking-pin tracking-pin-name${tint}">${CombinedSheet.renderNameCellInner(combined, t, nameTip)}</td>` : pinNameTd;
         const pinnedTds = combinedOpen ? `${pinLightTd}${pinNotesTd}${pinNameTdCombined}` : `${pinLightTd}${pinNameTd}${pinNotesTd}`;
         return `<tr${rowAttr}>${pinnedTds}
           ${currentOpen ? m.columns.map(col => {
@@ -2468,8 +2471,13 @@
       const unscrolledOffset = Math.max(0, (effectiveTop - baseTop) + scrollTop);
       const containerH = mainScrollable ? main.clientHeight : vpHeight;
       const hasBelow = !!document.querySelector('#trackingRoot .tracking-prep-unassigned, #trackingRoot .tracking-unmatched');
-      const reserveBottom = hasBelow ? (inWorkspace ? 52 : 56) : 16;
-      const rawAvail = Math.floor(containerH - unscrolledOffset - reserveBottom);
+      const isCombined = !!(scroll.classList && scroll.classList.contains('tracking-combined-open'));
+      const reserveBottom = hasBelow ? (inWorkspace ? 52 : 56) : (inWorkspace && isCombined ? 20 : 16);
+      let rawAvail = Math.floor(containerH - unscrolledOffset - reserveBottom);
+      const inIntro = !!(document.body && (document.body.classList.contains('tracking-workspace-prep') || document.body.classList.contains('tracking-workspace-entering')));
+      if (inWorkspace && isCombined && !inIntro && rectTop > 0) {
+        rawAvail = Math.min(rawAvail, Math.floor(vpHeight - rectTop - (hasBelow ? 52 : 16)));
+      }
       const available = inWorkspace
         ? Math.max(280, rawAvail)
         : Math.max(260, Math.min(Math.floor(vpHeight * 0.78), rawAvail));
@@ -2981,7 +2989,21 @@
             return;
           }
         }
-        if (e.key === 'Escape') document.querySelectorAll('.tracking-pop[open]').forEach(pop => { pop.open = false; pop.querySelector('summary').focus(); });
+        if (e.key === 'Escape') {
+          const openPops = [...document.querySelectorAll('.tracking-pop[open]')];
+          if (openPops.length) {
+            openPops.forEach(pop => { pop.open = false; pop.querySelector('summary').focus(); });
+          } else if (
+            modeOf(app.state.tracking) === 'combined' && viewModeOf(app.state.tracking) !== 'subjectPrep' &&
+            app.state.tracking.combinedFocus &&
+            !(e.target && typeof e.target.matches === 'function' && e.target.matches('input, textarea, select')) &&
+            !document.querySelector('#modal-root > *')
+          ) {
+            e.preventDefault();
+            app.state.tracking.combinedFocus = '';
+            this.render(app);
+          }
+        }
         if (e.key === 'Enter' && !e.isComposing && e.target.matches('[data-tracking-tag-input]')) {
           e.preventDefault();
           const el = e.target, text = el.value;
@@ -3312,6 +3334,50 @@
         this.reorderColumn(app, from, column.dataset.trackingColumn, e.clientX >= rect.left + rect.width / 2 ? 'before' : 'after');
       });
       target.addEventListener('dragend', () => { app._trackingDrag = null; clearDropIndicators(); });
+      const hideCsTip = () => {
+        const tip = typeof document !== 'undefined' && typeof document.getElementById === 'function' ? document.getElementById('csCurrentTooltip') : null;
+        if (tip) tip.hidden = true;
+      };
+      const showCsTip = td => {
+        if (!td || !app._combinedModel || typeof CombinedSheet === 'undefined' || typeof document === 'undefined' || !document.body) return;
+        const cell = CombinedSheet.getCurrentCellForTooltip(app._combinedModel, td.dataset.csTipTz, td.dataset.csTipCol);
+        const html = CombinedSheet.renderCurrentTooltipHtml(cell);
+        if (!html) { hideCsTip(); return; }
+        let tip = document.getElementById('csCurrentTooltip');
+        if (!tip) {
+          tip = document.createElement('div');
+          tip.id = 'csCurrentTooltip';
+          tip.className = 'cs-cur-tooltip';
+          tip.setAttribute('role', 'tooltip');
+          document.body.appendChild(tip);
+        }
+        tip.innerHTML = html;
+        tip.hidden = false;
+        const r = td.getBoundingClientRect();
+        const tw = tip.offsetWidth || 240;
+        const th = tip.offsetHeight || 120;
+        const vw = window.innerWidth || 1200;
+        const vh = window.innerHeight || 800;
+        let left = r.right - tw;
+        if (left < 10) left = Math.max(10, Math.min(r.left, vw - tw - 10));
+        if (left + tw > vw - 10) left = Math.max(10, vw - tw - 10);
+        let top = r.bottom + 6;
+        if (top + th > vh - 10) top = Math.max(10, r.top - th - 6);
+        tip.style.left = `${Math.round(left)}px`;
+        tip.style.top = `${Math.round(top)}px`;
+      };
+      target.addEventListener('pointerover', e => {
+        if (!app._combinedModel) return;
+        const td = e.target && e.target.closest ? e.target.closest('#trackingRoot .tracking-combined-open td[data-cs-cur-tip]') : null;
+        if (td) showCsTip(td);
+      });
+      target.addEventListener('pointerout', e => {
+        if (!app._combinedModel) return;
+        const td = e.target && e.target.closest ? e.target.closest('#trackingRoot .tracking-combined-open td[data-cs-cur-tip]') : null;
+        if (!td) return;
+        if (!e.relatedTarget || !td.contains(e.relatedTarget)) hideCsTip();
+      });
+      target.addEventListener('scroll', hideCsTip, true);
       target.addEventListener('mousedown', e => {
         if (e.button !== 0) return;
         const colResizer = e.target.closest('[data-tracking-col-resize]');
