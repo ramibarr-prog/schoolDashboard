@@ -2447,7 +2447,7 @@
               <colgroup><col class="tracking-col-light" style="width:44px"><col class="tracking-col-notes" style="width:78px"><col class="tracking-col-name" data-cs-col-col="__name" style="width:${combined.nameWidth}px">${CombinedSheet.renderColGroup(combined)}</colgroup><thead><tr>
               <th class="tracking-pin tracking-pin-light"${pinRowSpan} ${sortState('status')}>${lightSortButton()}</th><th class="tracking-pin tracking-pin-notes"${pinRowSpan} ${sortState('notes')}><div class="tracking-notes-head">${sortButton('notes', 'הערות')}</div></th><th class="tracking-pin tracking-pin-name"${pinRowSpan} data-cs-col-th="__name" ${sortState('class')}>${sortButton('class', 'חניך')}${CombinedSheet.renderColResizer('__name', CombinedSheet.COL_WIDTH_BOUNDS.nameDefault)}</th>${CombinedSheet.renderHeaderRow1(combined)}
               </tr>${CombinedSheet.renderHeaderRow2(combined, st)}</thead><tbody>${body || `<tr class="tracking-empty-row"><td colspan="${3 + gradeColCount}" class="tracking-empty-cell"><span class="tracking-empty-msg">אין חניכים בסינון הנוכחי.</span></td></tr>`}</tbody></table></div>
-            ${CombinedSheet.renderFocusBackBtn()}
+            ${CombinedSheet.renderFocusBackBtn(combined)}
           </div>`
         : '';
       const mainTableHtml = combinedOpen

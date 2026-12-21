@@ -1323,8 +1323,15 @@
     `</div>`;
   }
 
-  function renderFocusBackBtn() {
-    return `<div class="cs-focus-aside"><button type="button" class="cs-focus-back-float" data-combined-act="focusClear">← חזרה לכל המקצועות</button></div>`;
+  function renderFocusBackBtn(model) {
+    const label = (model && model.focusMeta && model.focusMeta.label) ? String(model.focusMeta.label) : '';
+    const arrowSvg = '<svg class="cs-focus-back-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>';
+    const hint = label
+      ? `<div class="cs-focus-back-hint">מוצג כעת: <strong>${E(label)}</strong> · או לחצו <kbd>Esc</kbd></div>`
+      : `<div class="cs-focus-back-hint">או לחצו <kbd>Esc</kbd></div>`;
+    return `<div class="cs-focus-aside"><div class="cs-focus-back-group">` +
+      `<button type="button" class="cs-focus-back-float" data-combined-act="focusClear">${arrowSvg}<span class="cs-focus-back-text">חזרה לכל המקצועות</span></button>` +
+      `${hint}</div></div>`;
   }
 
   function render30Toggles(st, vaultAvailable, vaultActive) {

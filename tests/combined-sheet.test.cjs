@@ -374,9 +374,12 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   ctx.TrackingView.combinedAction(app, { dataset: { combinedAct: 'focus', combinedVal: 'core:hebrew' } });
   assert.strictEqual(app.state.tracking.combinedFocus, 'core:hebrew');
   assert.ok(!renderedHtml.includes('data-cs-split-shell'), 'אין Split Pane במיקוד מקצוע');
-  assert.ok(renderedHtml.includes('cs-focus-aside') && renderedHtml.includes('cs-focus-back-float'), 'כפתור חזרה יחיד בחלל האפור');
-  assert.strictEqual((renderedHtml.match(/חזרה לכל המקצועות/g) || []).filter(Boolean).length, 1 + 1 /* title="חזרה לכל המקצועות" */, 'טקסט חזרה מופיע בכפתור הצף בלבד (וב-title של שם המקצוע)');
-  assert.strictEqual((renderedHtml.match(/← חזרה לכל המקצועות/g) || []).length, 1, 'כפתור ← חזרה לכל המקצועות יחיד בלבד');
+  assert.ok(renderedHtml.includes('cs-focus-aside') && renderedHtml.includes('cs-focus-back-group') && renderedHtml.includes('cs-focus-back-float'), 'כפתור חזרה יחיד ממורכז בחלל האפור');
+  assert.ok(renderedHtml.includes('cs-focus-back-arrow') && renderedHtml.includes('polyline points="12 5 19 12 12 19"'), 'חץ ימינה חד לכיוון הטבלה');
+  assert.ok(renderedHtml.indexOf('cs-focus-back-arrow') < renderedHtml.indexOf('cs-focus-back-text'), 'החץ ממוקם לפני הטקסט (בצד הימני ב-RTL, קרוב לטבלה)');
+  assert.ok(renderedHtml.includes('cs-focus-back-hint') && renderedHtml.includes('מוצג כעת: <strong>עברית</strong>') && renderedHtml.includes('<kbd>Esc</kbd>'), 'שורת הקשר שקטה עם שם המקצוע ורמז Esc');
+  assert.strictEqual((renderedHtml.match(/class="cs-focus-back-float"/g) || []).length, 1, 'כפתור חזרה לכל המקצועות יחיד בלבד');
+  assert.strictEqual((stripTitles(renderedHtml).match(/חזרה לכל המקצועות/g) || []).length, 1, 'טקסט חזרה לכל המקצועות מופיע פעם אחת בלבד');
   let prevented = false;
   (listeners.get('keydown') || []).forEach(fn => fn({
     key: 'Escape', target: { matches: () => false }, preventDefault: () => { prevented = true; }
