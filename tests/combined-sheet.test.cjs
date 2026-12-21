@@ -385,6 +385,46 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   assert.strictEqual(app.state.tracking.combinedFocus, '', 'מקש Escape סוגר מיד את מיקוד המקצוע');
   assert.ok(!renderedHtml.includes('cs-focus-back-float'));
 
+  // פאנל שוטף מרונדר עם כפתור « קפל; פאנל בגרות הוא הגולל האופקי היחיד
+  assert.ok(renderedHtml.includes('cs-cur-collapse-btn') && renderedHtml.includes('« קפל'), 'כפתור קפל בכותרת-העל של שוטף');
+  assert.ok(renderedHtml.includes('data-combined-act="toggleCurrentCollapse"'));
+
+  // קיפול ציונים שוטפים: מציג פס פתיחה צר, מסתיר cs-split-handle, שומר סדר data-tz זהה בנעוץ ובבגרויות (ללא כתיבה ל-Firestore)
+  const savedBeforeCollapse = saved.length;
+  ctx.TrackingView.combinedAction(app, { dataset: { combinedAct: 'toggleCurrentCollapse' } });
+  assert.strictEqual(app.state.tracking.combinedCurCollapsed, true);
+  assert.strictEqual(saved.length, savedBeforeCollapse, 'מצב קיפול הוא זמני בסשן ולא נכתב ל-Firestore');
+  assert.ok(renderedHtml.includes('cs-pane-cur-collapsed') && renderedHtml.includes('cs-cur-expand-strip'), 'פס פתיחה צר מוצג במצב מקופל');
+  assert.ok(!renderedHtml.includes('data-cs-split-handle'), 'מחיצת split מוסתרת כשהשוטף מקופל');
+  assert.deepStrictEqual(paneTzs('pinned'), ['111', '222']);
+  assert.deepStrictEqual(paneTzs('bagrut'), ['111', '222']);
+  // פתיחה חזרה
+  ctx.TrackingView.combinedAction(app, { dataset: { combinedAct: 'toggleCurrentCollapse' } });
+  assert.strictEqual(app.state.tracking.combinedCurCollapsed, false);
+  assert.ok(renderedHtml.includes('data-cs-split-handle'), 'מחיצת split חוזרת לאחר פתיחה');
+
+  // סקיילינג פרופורציונלי של עמודות שוטף (46..180px לעמודה, חסם maxTotal ששומר לפחות 240px לבגרויות)
+  const sCols = [{ key: 'cur:א', width: 60 }, { key: 'cur:ב', width: 100 }];
+  const sUp = CombinedSheet.scaleCurrentWidths(sCols, { 'cur:א': 60, 'cur:ב': 100 }, 240, 400);
+  assert.strictEqual(sUp.total, 240);
+  assert.ok(sUp.widths['cur:א'] < sUp.widths['cur:ב'], 'סקיילינג שומר על פרופורציה');
+  const sMin = CombinedSheet.scaleCurrentWidths(sCols, { 'cur:א': 60, 'cur:ב': 100 }, 40, 400);
+  assert.deepStrictEqual(J(sMin.widths), { 'cur:א': 46, 'cur:ב': 46 }, 'גבול תחתון 46px לעמודה');
+  const sMax = CombinedSheet.scaleCurrentWidths(sCols, { 'cur:א': 60, 'cur:ב': 100 }, 600, 400);
+  assert.deepStrictEqual(J(sMax.widths), { 'cur:א': 180, 'cur:ב': 180 }, 'גבול עליון 180px לעמודה');
+  const sCap = CombinedSheet.scaleCurrentWidths(sCols, { 'cur:א': 60, 'cur:ב': 100 }, 360, 200);
+  assert.strictEqual(sCap.total, 200, 'מכבד maxTotal כדי להשאיר לפחות 240px לבגרויות');
+
+  // דאבל-קליק על המחיצה מאפס רק את עמודות השוטף ושומר על חניך ובגרויות
+  app.state.tracking.combinedColWidths = { 'cur:מתמטיקה': 130, __name: 220, 'bag:core:hebrew': 140 };
+  app.state.tracking.combinedSplitPx = 310;
+  (listeners.get('dblclick') || []).forEach(fn => fn({
+    target: { closest: sel => (sel === '[data-cs-split-handle]' ? {} : null) },
+    preventDefault() {}, stopPropagation() {}
+  }));
+  assert.deepStrictEqual(J(app.state.tracking.combinedColWidths), { __name: 220, 'bag:core:hebrew': 140 }, 'איפוס מחיצה מאפס שוטף בלבד');
+  assert.strictEqual(app.state.tracking.combinedSplitPx, null);
+
   // גרירת עמודות בתוך אותו פאנל בלבד (אי אפשר לגרור בגרות אל שוטף)
   ctx.TrackingView.reorderColumn(app, 'bag:core:hebrew', 'cur:מתמטיקה', 'before');
   assert.ok(!app.state.tracking.combinedOrder || app.state.tracking.combinedOrder.length === 0, 'לא ניתן לגרור עמודה בין פאנל בגרות לשוטף');
@@ -464,6 +504,9 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   assert.ok(!block.includes('repeating-linear-gradient'), 'ללא פסים אלכסוניים');
   assert.ok(!block.includes('width: max(100%,'), 'רוחב טבלה מדויק ללא מתיחת עמודות נעוצות');
   assert.ok(!block.includes('.cs-legend'), 'הוסר CSS יתום של מקרא שוטף · בגרות');
+  assert.ok(/\.cs-pane-cur\s*\{[^}]*overflow-x:\s*hidden/.test(block), 'חלונית שוטף מוקפאת ללא גלילה אופקית');
+  assert.ok(/\.cs-pane-bag\s*\{[^}]*overflow-x:\s*auto/.test(block) && /\.cs-pane-bag\s*\{[^}]*min-width:\s*240px/.test(block), 'פאנל בגרות הוא הגולל האופקי היחיד עם min-width 240px');
+  assert.ok(/\.cs-split-shell\s*\{[^}]*width:\s*100%/.test(block), 'מיכל Split Pane תחום ב-100% למניעת חיתוך רמזור');
   assert.ok(block.includes('.cs-cur-tooltip') && block.includes('unicode-bidi: isolate'));
   assert.ok(CombinedSheet.renderSim100Toggle({ combinedSim100: false }).includes('הוסף ציון 100 ב-30%'));
 }

@@ -22,7 +22,53 @@
   const AUTO_REASON = { nodata: 'אוטומטי · ללא נתונים', program: 'אוטומטי · תוכנית שונה' };
   const CUR_FOCUS_KEY = 'cur:__focus';
   const COL_WIDTH_BOUNDS = { min: 52, max: 260, nameMin: 110, nameMax: 300, nameDefault: 176 };
-  const SPLIT_BOUNDS = { min: 140, max: 1200, minBag: 220 };
+  const SPLIT_BOUNDS = { min: 140, max: 1200, minBag: 240 };
+  const CUR_SCALE_BOUNDS = { min: 46, max: 180, minBag: 240 };
+
+  /** סקיילינג פרופורציונלי של כל עמודות השוטף יחד בגבולות 46..180px לעמודה ולפחות 240px לבגרויות */
+  function scaleCurrentWidths(curCols, startWidths, targetTotal, maxTotal) {
+    const cols = Array.isArray(curCols) ? curCols : [];
+    if (!cols.length) return { widths: {}, total: 0 };
+    const minW = CUR_SCALE_BOUNDS.min;
+    const maxW = CUR_SCALE_BOUNDS.max;
+    const base = cols.map(c => {
+      const raw = startWidths && startWidths[c.key] != null ? Number(startWidths[c.key]) : Number(c.width);
+      return Number.isFinite(raw) && raw > 0 ? raw : 76;
+    });
+    const baseSum = base.reduce((a, b) => a + b, 0) || cols.length * 76;
+    const hardMin = cols.length * minW;
+    const capByMaxTotal = Number.isFinite(maxTotal) && maxTotal > 0 ? Math.max(hardMin, Math.floor(maxTotal)) : cols.length * maxW;
+    const hardMax = Math.min(cols.length * maxW, capByMaxTotal);
+    const desired = Math.max(hardMin, Math.min(hardMax, Number(targetTotal) || baseSum));
+    const ratio = baseSum > 0 ? desired / baseSum : 1;
+
+    const scaled = desired <= hardMin
+      ? cols.map(() => minW)
+      : (desired >= cols.length * maxW ? cols.map(() => maxW) : base.map(w => Math.round(Math.max(minW, Math.min(maxW, w * ratio)))));
+    let diff = Math.round(desired) - scaled.reduce((a, b) => a + b, 0);
+    let guard = Math.abs(diff) + cols.length * 2;
+    while (diff !== 0 && guard-- > 0) {
+      const step = diff > 0 ? 1 : -1;
+      let changed = false;
+      for (let i = 0; i < scaled.length && diff !== 0; i++) {
+        const next = scaled[i] + step;
+        if (next >= minW && next <= maxW) {
+          scaled[i] = next;
+          diff -= step;
+          changed = true;
+        }
+      }
+      if (!changed) break;
+    }
+
+    const widths = {};
+    let total = 0;
+    cols.forEach((c, i) => {
+      widths[c.key] = scaled[i];
+      total += scaled[i];
+    });
+    return { widths, total };
+  }
 
   function normalizeColWidths(raw) {
     const out = {};
@@ -989,6 +1035,7 @@
       totalColCount,
       rowsByTz, rowInfo, mainStudents, demotedStudents,
       demotedOpen: st.combinedDemotedOpen !== false,
+      curCollapsed: !!(st && st.combinedCurCollapsed),
       visibleStudents: [...mainStudents, ...demotedStudents],
       hasMajor2, hasInternals, hasForeign, passGrade, useVault30, sim100, totalWidth
     };
@@ -1250,23 +1297,26 @@
         `<th class="cs-th cs-pin-th cs-pin-name-th" data-cs-col-th="__name" ${ctx.sortState('class')}>${ctx.sortButton('class', 'חניך')}${renderColResizer('__name', COL_WIDTH_BOUNDS.nameDefault)}</th>` +
       `</tr></thead>`;
 
-    const curHead = `<thead><tr class="cs-super-row"><th class="cs-th cs-th-super cs-g-cur" colspan="${Math.max(1, curCols.length)}">${E(GROUP_TITLE.cur)}</th></tr>` +
+    const curHead = `<thead><tr class="cs-super-row"><th class="cs-th cs-th-super cs-g-cur" colspan="${Math.max(1, curCols.length)}"><div class="cs-cur-super-inner"><span>${E(GROUP_TITLE.cur)}</span><button type="button" class="cs-cur-collapse-btn" data-combined-act="toggleCurrentCollapse" aria-label="קפל ציונים שוטפים" title="קפל ציונים שוטפים">« קפל</button></div></th></tr>` +
       `<tr class="cs-col-row">${curCols.length ? curCols.map(c => renderColumnTh(model, st, { ...c, runEnd: false }, { sortKey: c.key })).join('') : '<th class="cs-th cs-th-col cs-g-cur"><span class="cs-empty">—</span></th>'}</tr></thead>`;
 
     const bagHead = `<thead><tr class="cs-super-row"><th class="cs-th cs-th-super cs-g-bag" colspan="${Math.max(1, bagCols.length)}">${E(GROUP_TITLE.bag)}</th></tr>` +
       `<tr class="cs-col-row">${bagCols.length ? bagCols.map(c => renderColumnTh(model, st, { ...c, runEnd: false }, { sortKey: c.key })).join('') : '<th class="cs-th cs-th-col cs-g-bag"><span class="cs-empty">—</span></th>'}</tr></thead>`;
 
-    const splitVar = model.splitPx != null ? `--cs-split-px:${model.splitPx}px;` : `--cs-split-px:${Math.min(Math.max(SPLIT_BOUNDS.min, model.curTotalWidth + 2), 480)}px;`;
-    const shellStyle = `--cs-pinned-w:${pinnedTotal}px;${splitVar}`;
+    const curW = Math.max(curCols.length ? curCols.length * CUR_SCALE_BOUNDS.min : 46, model.curTotalWidth);
+    const shellStyle = `--cs-pinned-w:${pinnedTotal}px;--cs-cur-w:${model.curCollapsed ? 32 : curW}px;`;
+    const curPaneHtml = model.curCollapsed
+      ? `<div class="cs-pane cs-pane-cur-collapsed" data-cs-pane="current-collapsed"><button type="button" class="cs-cur-expand-strip" data-combined-act="toggleCurrentCollapse" aria-label="פתח ציונים שוטפים" title="פתח ציונים שוטפים"><span class="cs-cur-expand-icon" aria-hidden="true">»</span><span class="cs-cur-expand-label">${E(GROUP_TITLE.cur)}</span></button></div>`
+      : `<div class="cs-pane cs-pane-cur" data-cs-pane="current" style="width:${curW}px">` +
+          `<table class="tracking-table cs-table cs-table-cur" style="width:${curW}px">${curColGroup}${curHead}<tbody>${curBody}</tbody></table>` +
+        `</div>` +
+        `<div class="cs-split-handle" data-cs-split-handle role="separator" aria-orientation="vertical" aria-label="שינוי רוחב עמודות ציונים שוטפים" title="גרור לשינוי רוחב עמודות שוטף · לחיצה כפולה לאיפוס"><span class="cs-split-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>`;
 
-    return `<div class="tracking-scroll tracking-scroll-grade tracking-sheet-open tracking-combined-open cs-split-shell" data-tracking-surface="grade" data-cs-split-shell tabindex="0" role="region" aria-label="טבלת סדין משולב" style="${shellStyle}">` +
+    return `<div class="tracking-scroll tracking-scroll-grade tracking-sheet-open tracking-combined-open cs-split-shell${model.curCollapsed ? ' is-cur-collapsed' : ''}" data-tracking-surface="grade" data-cs-split-shell tabindex="0" role="region" aria-label="טבלת סדין משולב" style="${shellStyle}">` +
       `<div class="cs-pane cs-pane-pinned" data-cs-pane="pinned">` +
         `<table class="tracking-table cs-table cs-table-pinned" style="width:${pinnedTotal}px">${pinnedColGroup}${pinnedHead}<tbody>${pinnedBody}</tbody></table>` +
       `</div>` +
-      `<div class="cs-pane cs-pane-cur" data-cs-pane="current">` +
-        `<table class="tracking-table cs-table cs-table-cur" style="width:${Math.max(1, model.curTotalWidth)}px">${curColGroup}${curHead}<tbody>${curBody}</tbody></table>` +
-      `</div>` +
-      `<div class="cs-split-handle" data-cs-split-handle role="separator" aria-orientation="vertical" aria-label="שינוי רוחב פאנל ציונים שוטפים" title="גרור לשינוי רוחב · לחיצה כפולה לאיפוס"><span class="cs-split-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>` +
+      curPaneHtml +
       `<div class="cs-pane cs-pane-bag" data-cs-pane="bagrut">` +
         `<table class="tracking-table cs-table cs-table-bag" style="width:${Math.max(1, model.bagTotalWidth)}px">${bagColGroup}${bagHead}<tbody>${bagBody}</tbody></table>` +
       `</div>` +
@@ -1302,6 +1352,8 @@
     CUR_FOCUS_KEY,
     COL_WIDTH_BOUNDS,
     SPLIT_BOUNDS,
+    CUR_SCALE_BOUNDS,
+    scaleCurrentWidths,
     normalizeColWidths,
     normalizeSplitPx,
     trafficTierForScore,

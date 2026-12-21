@@ -2725,24 +2725,22 @@
       const pinned = shell.querySelector('[data-cs-pane="pinned"]');
       const cur = shell.querySelector('[data-cs-pane="current"]');
       const bag = shell.querySelector('[data-cs-pane="bagrut"]');
-      if (!pinned || !cur || !bag) return;
+      if (!pinned || !bag) return;
       const syncHeightsAndPad = () => {
-        const sbH = Math.max(0, (bag.offsetHeight || 0) - (bag.clientHeight || 0));
-        const curSbH = Math.max(0, (cur.offsetHeight || 0) - (cur.clientHeight || 0));
-        const pad = Math.max(sbH, curSbH);
-        pinned.style.paddingBottom = `${pad}px`;
-        cur.style.paddingBottom = sbH > curSbH ? `${sbH - curSbH}px` : '';
-        bag.style.paddingBottom = curSbH > sbH ? `${curSbH - sbH}px` : '';
+        const hScroll = Math.max(0, (bag.offsetHeight || 0) - (bag.clientHeight || 0));
+        pinned.style.paddingBottom = hScroll ? `${hScroll}px` : '';
+        if (cur) cur.style.paddingBottom = hScroll ? `${hScroll}px` : '';
+        bag.style.paddingBottom = '';
       };
       const syncTop = () => {
         const st = bag.scrollTop;
         if (pinned.scrollTop !== st) pinned.scrollTop = st;
-        if (cur.scrollTop !== st) cur.scrollTop = st;
+        if (cur && cur.scrollTop !== st) cur.scrollTop = st;
       };
       if (!bag._csBound) {
         bag._csBound = true;
         bag.addEventListener('scroll', () => { syncTop(); }, { passive: true });
-        [pinned, cur].forEach(p => {
+        [pinned, cur].filter(Boolean).forEach(p => {
           p.addEventListener('wheel', e => {
             if (Math.abs(e.deltaY) >= Math.abs(e.deltaX) && e.deltaY !== 0) {
               bag.scrollTop += e.deltaY;
@@ -2765,6 +2763,9 @@
       if (act === 'focus') st.combinedFocus = val;
       else if (act === 'focusClear') st.combinedFocus = '';
       else if (act === 'toggleDemoted') st.combinedDemotedOpen = st.combinedDemotedOpen === false;
+      else if (act === 'toggleCurrentCollapse') {
+        st.combinedCurCollapsed = !st.combinedCurCollapsed;
+      }
       else if (act === 'toggleVault30') {
         if (typeof Vault30 !== 'undefined') {
           if (typeof Vault30.setUseVault30 === 'function') Vault30.setUseVault30(!Vault30.useVault30);
@@ -3482,27 +3483,49 @@
           const shell = splitHandle.closest('[data-cs-split-shell]');
           const curPane = shell && shell.querySelector('[data-cs-pane="current"]');
           const bagPane = shell && shell.querySelector('[data-cs-pane="bagrut"]');
-          if (!shell || !curPane || !bagPane) return;
+          const cm = app._combinedModel;
+          if (!shell || !curPane || !bagPane || !cm || !cm.curColumns || !cm.curColumns.length) return;
           e.preventDefault();
           e.stopPropagation();
+          const curCols = cm.curColumns;
+          const curTable = curPane.querySelector('table');
+          const startWidths = {};
+          let startTotal = 0;
+          curCols.forEach(c => {
+            const colEl = curTable && curTable.querySelector(`col[data-cs-col-col="${c.key}"]`);
+            const w = Math.round((colEl && parseFloat(colEl.style.width)) || c.width || 76);
+            startWidths[c.key] = w;
+            startTotal += w;
+          });
           const startX = e.clientX;
-          const startW = curPane.getBoundingClientRect().width;
           const pinnedW = (shell.querySelector('[data-cs-pane="pinned"]')?.getBoundingClientRect().width) || 298;
-          const maxW = Math.max(CombinedSheet.SPLIT_BOUNDS.min, Math.floor((shell.clientWidth || 1000) - pinnedW - CombinedSheet.SPLIT_BOUNDS.minBag - 8));
-          let liveW = Math.round(startW);
+          const maxTotal = Math.max(
+            curCols.length * CombinedSheet.CUR_SCALE_BOUNDS.min,
+            Math.floor((shell.clientWidth || 1000) - pinnedW - CombinedSheet.CUR_SCALE_BOUNDS.minBag - 8)
+          );
+          let lastScaled = { widths: { ...startWidths }, total: startTotal };
           shell.classList.add('is-cs-splitting');
           const onMove = ev => {
-            // RTL: dragging left (negative dx) widens current pane, dragging right shrinks it
+            // RTL: dragging left (negative dx) scales current columns up, dragging right scales them down
             const dx = startX - ev.clientX;
-            liveW = Math.round(Math.min(maxW, Math.max(CombinedSheet.SPLIT_BOUNDS.min, startW + dx)));
-            shell.style.setProperty('--cs-split-px', `${liveW}px`);
+            lastScaled = CombinedSheet.scaleCurrentWidths(curCols, startWidths, startTotal + dx, maxTotal);
+            curCols.forEach(c => {
+              const colEl = curTable && curTable.querySelector(`col[data-cs-col-col="${c.key}"]`);
+              if (colEl) colEl.style.width = `${lastScaled.widths[c.key]}px`;
+            });
+            curPane.style.width = `${lastScaled.total}px`;
+            if (curTable) curTable.style.width = `${lastScaled.total}px`;
+            shell.style.setProperty('--cs-cur-w', `${lastScaled.total}px`);
           };
           const onUp = () => {
             document.removeEventListener('pointermove', onMove);
             document.removeEventListener('pointerup', onUp);
             shell.classList.remove('is-cs-splitting');
             lastResizeEnd = Date.now();
-            app.state.tracking.combinedSplitPx = liveW;
+            const nextWidths = { ...(app.state.tracking.combinedColWidths || {}) };
+            Object.entries(lastScaled.widths).forEach(([k, v]) => { nextWidths[k] = v; });
+            app.state.tracking.combinedColWidths = nextWidths;
+            app.state.tracking.combinedSplitPx = null;
             this.combinedPersist(app, { immediate: true });
             this.syncCombinedSplit();
           };
@@ -3516,24 +3539,38 @@
           e.stopPropagation();
           const colKey = csResizer.dataset.csColResize;
           const isName = colKey === '__name';
+          const isCurCol = colKey.startsWith('cur:');
           const bounds = typeof CombinedSheet !== 'undefined' ? CombinedSheet.COL_WIDTH_BOUNDS : { min: 52, max: 260, nameMin: 110, nameMax: 300 };
-          const minW = isName ? bounds.nameMin : bounds.min;
-          const maxW = isName ? bounds.nameMax : bounds.max;
+          const curScaleBounds = typeof CombinedSheet !== 'undefined' && CombinedSheet.CUR_SCALE_BOUNDS ? CombinedSheet.CUR_SCALE_BOUNDS : { min: 46, max: 180, minBag: 240 };
+          const minW = isName ? bounds.nameMin : isCurCol ? curScaleBounds.min : bounds.min;
+          let maxW = isName ? bounds.nameMax : isCurCol ? curScaleBounds.max : bounds.max;
           const th = csResizer.closest('th');
           const startW = Math.round((th && th.getBoundingClientRect().width) || Number(csResizer.dataset.csColDefault) || 84);
           const startX = e.clientX;
           const table = csResizer.closest('table');
           const colEl = table && table.querySelector(`col[data-cs-col-col="${colKey}"]`);
           const startTableW = table ? Math.round(table.getBoundingClientRect().width) : 0;
-          let liveW = startW;
           const shell = csResizer.closest('[data-cs-split-shell], .cs-focus-scroll');
+          const curPane = isCurCol && shell ? shell.querySelector('[data-cs-pane="current"]') : null;
+          if (curPane && shell) {
+            const pinnedW = (shell.querySelector('[data-cs-pane="pinned"]')?.getBoundingClientRect().width) || 298;
+            const availForCur = Math.floor((shell.clientWidth || 1000) - pinnedW - curScaleBounds.minBag - 8);
+            const maxByBag = startW + (availForCur - startTableW);
+            maxW = Math.max(minW, Math.min(maxW, maxByBag));
+          }
+          let liveW = startW;
           if (shell) shell.classList.add('is-resizing');
           const onMove = ev => {
             // RTL: dragging left (negative dx) widens the column
             const dx = startX - ev.clientX;
             liveW = Math.round(Math.min(maxW, Math.max(minW, startW + dx)));
+            const nextTableW = startTableW + (liveW - startW);
             if (colEl) colEl.style.width = `${liveW}px`;
-            if (table && startTableW > 0) table.style.width = `${startTableW + (liveW - startW)}px`;
+            if (table && startTableW > 0) table.style.width = `${nextTableW}px`;
+            if (curPane && shell && startTableW > 0) {
+              curPane.style.width = `${nextTableW}px`;
+              shell.style.setProperty('--cs-cur-w', `${nextTableW}px`);
+            }
           };
           const onUp = () => {
             document.removeEventListener('pointermove', onMove);
@@ -3556,6 +3593,9 @@
         if (splitHandle) {
           e.preventDefault();
           e.stopPropagation();
+          const next = { ...(app.state.tracking.combinedColWidths || {}) };
+          Object.keys(next).forEach(k => { if (k.startsWith('cur:')) delete next[k]; });
+          app.state.tracking.combinedColWidths = next;
           app.state.tracking.combinedSplitPx = null;
           this.combinedPersist(app, { immediate: true });
           this.render(app);
