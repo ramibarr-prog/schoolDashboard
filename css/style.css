@@ -4308,7 +4308,7 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   opacity: 0.45;
   transform: scale(1.01);
   transform-origin: top right;
-  transition: opacity .16s ease, filter .16s ease;
+  transition: filter .2s ease, opacity .2s ease;
 }
 .cs-backdrop-table thead tr.cs-super-row th { height: 26px; box-sizing: border-box; }
 .cs-backdrop-table thead tr.cs-col-row th { height: 52px; box-sizing: border-box; }
@@ -4321,13 +4321,14 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   inset: 0;
   background: rgba(241, 245, 249, .52);
   pointer-events: none;
-  transition: background .16s ease;
+  transition: background .2s ease;
 }
 .cs-focus-backdrop:hover .cs-backdrop-veil {
   background: rgba(241, 245, 249, .36);
 }
 .cs-focus-backdrop:hover .cs-backdrop-table {
-  opacity: 0.56;
+  filter: blur(3.5px) saturate(0.6);
+  opacity: 0.58;
 }
 .cs-backdrop-cta {
   position: sticky;
@@ -4338,35 +4339,50 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   padding: 0 12px;
   pointer-events: none;
 }
-.cs-backdrop-pill {
+.cs-backdrop-cue {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  text-align: center;
+  text-shadow: 0 1px 14px rgba(255, 255, 255, .95);
+}
+.cs-backdrop-cue-main {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 10px 18px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, .88);
-  border: 1px solid rgba(31, 86, 62, .25);
-  color: #1f563e;
-  font-size: .84rem;
+  gap: 7px;
+  color: #334155;
+  font-size: .88rem;
   font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+  transition: color .2s ease;
+}
+.cs-backdrop-cue-sub {
+  color: #64748b;
+  font-size: .74rem;
+  font-weight: 600;
   line-height: 1.2;
   white-space: nowrap;
-  box-shadow: 0 6px 20px rgba(15, 23, 42, .12);
-  backdrop-filter: blur(6px);
-  transition: background .16s ease, color .16s ease, border-color .16s ease, transform .16s ease, box-shadow .16s ease;
+  transition: color .2s ease;
 }
-.cs-focus-backdrop:hover .cs-backdrop-pill,
-.cs-focus-backdrop:focus-visible .cs-backdrop-pill {
-  background: var(--forest, #1f563e);
-  border-color: var(--forest, #1f563e);
-  color: #ffffff;
-  transform: translateY(-1px);
-  box-shadow: 0 10px 24px rgba(31, 86, 62, .28);
+.cs-focus-backdrop:hover .cs-backdrop-cue-main,
+.cs-focus-backdrop:focus-visible .cs-backdrop-cue-main {
+  color: #1b4332;
+}
+.cs-focus-backdrop:hover .cs-backdrop-cue-sub,
+.cs-focus-backdrop:focus-visible .cs-backdrop-cue-sub {
+  color: #2f4f3f;
 }
 .cs-focus-back-arrow {
   flex: none;
   display: block;
+  transition: transform .2s ease;
+}
+.cs-focus-backdrop:hover .cs-focus-back-arrow,
+.cs-focus-backdrop:focus-visible .cs-focus-back-arrow {
+  transform: translateX(3px);
 }
 
 /* כותרות: שורת-על (שוטף / בגרות) + כותרת עמודה עם תג גוון */

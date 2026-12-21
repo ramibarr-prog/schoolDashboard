@@ -1699,10 +1699,10 @@
       const demRows = model.demotedOpen ? (model.demotedStudents || []).map(rowHtml).join('') : '';
       tableHtml = `<table class="tracking-table cs-table cs-backdrop-table" aria-hidden="true" style="width:${totalW}px">${colGroup}${thead}<tbody>${mainRows}${div}${demRows}</tbody></table>`;
     }
-    return `<div class="cs-focus-backdrop" data-combined-act="focusClear" role="button" tabindex="0" aria-label="חזרה לכל המקצועות">` +
+    return `<div class="cs-focus-backdrop" data-combined-act="focusClear" role="button" tabindex="0" aria-label="לחצו לחזרה לטבלה המלאה">` +
       `<div class="cs-backdrop-scroll" data-cs-backdrop-scroll aria-hidden="true">${tableHtml}</div>` +
       `<div class="cs-backdrop-veil" aria-hidden="true"></div>` +
-      `<div class="cs-backdrop-cta" aria-hidden="true"><span class="cs-backdrop-pill">${arrowSvg}<span>חזרה לכל המקצועות</span></span></div>` +
+      `<div class="cs-backdrop-cta" aria-hidden="true"><div class="cs-backdrop-cue"><span class="cs-backdrop-cue-main">${arrowSvg}<span>לחצו לחזרה לטבלה המלאה</span></span><span class="cs-backdrop-cue-sub">בכל מקום על הרקע</span></div></div>` +
     `</div>`;
   }
 

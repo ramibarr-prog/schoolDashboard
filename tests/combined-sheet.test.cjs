@@ -469,7 +469,7 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   assert.ok(renderedHtml.includes('tracking-pin tracking-pin-light tracking-tint tracking-green') && renderedHtml.includes('tracking-pin tracking-pin-name tracking-tint tracking-green'), 'בלוק צבע מלא ל-רמזור | חניך גם במיקוד מקצוע');
   assert.ok(renderedHtml.includes('class="cs-focus-backdrop" data-combined-act="focusClear" role="button" tabindex="0"'), 'אזור הסדין המציץ ברקע לחיץ להחזרה להכול');
   assert.ok(renderedHtml.includes('class="tracking-table cs-table cs-backdrop-table" aria-hidden="true"') && renderedHtml.includes('cs-backdrop-veil'), 'טבלת רקע מטושטשת עם aria-hidden וכיסוי חלבי');
-  assert.ok(renderedHtml.includes('cs-backdrop-pill') && renderedHtml.includes('חזרה לכל המקצועות'), 'גלולת חזרה לכל המקצועות במרכז הרקע');
+  assert.ok(renderedHtml.includes('cs-backdrop-cue') && renderedHtml.includes('לחצו לחזרה לטבלה המלאה') && renderedHtml.includes('בכל מקום על הרקע') && !renderedHtml.includes('cs-backdrop-pill'), 'חיווי טקסטואלי נקי ללא צורת כפתור על הרקע המטושטש');
   assert.ok(!renderedHtml.includes('Esc') && !renderedHtml.includes('<kbd>'), 'הוסרה לחלוטין הכוונת Esc ממיקוד המקצוע');
   const backdropSlice = renderedHtml.slice(renderedHtml.indexOf('class="cs-focus-backdrop"'));
   assert.ok(!backdropSlice.includes('>עברית<'), 'טבלת הרקע אינה כוללת את המקצוע הממוקד הנוכחי');
