@@ -1676,7 +1676,6 @@
 
   /** שכבת "הסדין המלא מציץ ברקע" משמאל לטבלת מיקוד מקצוע — מטושטשת וחלבית, קליק בכל נקודה מחזיר ל"הכול" */
   function renderFocusBackdrop(model) {
-    const arrowSvg = '<svg class="cs-focus-back-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>';
     const otherCols = (model && Array.isArray(model.bagColumns) ? model.bagColumns : [])
       .filter(c => c && c.subjectKey !== model.focusKey && c.key !== `bag:${model.focusKey}`);
     let tableHtml = '';
@@ -1702,7 +1701,7 @@
     return `<div class="cs-focus-backdrop" data-combined-act="focusClear" role="button" tabindex="0" aria-label="לחצו לחזרה לטבלה המלאה">` +
       `<div class="cs-backdrop-scroll" data-cs-backdrop-scroll aria-hidden="true">${tableHtml}</div>` +
       `<div class="cs-backdrop-veil" aria-hidden="true"></div>` +
-      `<div class="cs-backdrop-cta" aria-hidden="true"><div class="cs-backdrop-cue"><span class="cs-backdrop-cue-main">${arrowSvg}<span>לחצו לחזרה לטבלה המלאה</span></span><span class="cs-backdrop-cue-sub">בכל מקום על הרקע</span></div></div>` +
+      `<div class="cs-backdrop-cta" aria-hidden="true"><div class="cs-backdrop-cue"><span class="cs-backdrop-cue-main">לחצו לחזרה לטבלה המלאה</span><span class="cs-backdrop-cue-sub">בכל מקום על הרקע</span></div></div>` +
     `</div>`;
   }
 
