@@ -879,7 +879,7 @@
           .filter(k => typeof k === 'string' && k.startsWith('subj:')))];
         st.columnOrder = colOrder.slice();
         st.hiddenCols = hidden.slice();
-        if (viewModeOf(st) !== 'subjectPrep') {
+        if (viewModeOf(st) !== 'subjectPrep' && modeOf(st) !== 'combined') {
           st.sort = typeof savedGrade.sort === 'string' && savedGrade.sort ? savedGrade.sort : 'class';
           st.sortDir = savedGrade.sortDir === 'desc' ? 'desc' : 'asc';
         }
@@ -890,7 +890,7 @@
       } else if (force || switchedGrade) {
         st.columnOrder = [];
         st.hiddenCols = [];
-        if (viewModeOf(st) !== 'subjectPrep') {
+        if (viewModeOf(st) !== 'subjectPrep' && modeOf(st) !== 'combined') {
           st.sort = 'class';
           st.sortDir = 'asc';
         }
@@ -911,8 +911,8 @@
       const layout = {
         columnOrder: [...new Set((st.columnOrder || []).filter(k => typeof k === 'string' && (k === 'avg' || k.startsWith('subj:'))))],
         hiddenCols: [...new Set((st.hiddenCols || []).filter(k => typeof k === 'string' && k.startsWith('subj:')))],
-        sort: viewModeOf(st) === 'subjectPrep' ? (readLayoutStore().grades?.[grade]?.sort || 'class') : (st.sort || 'class'),
-        sortDir: viewModeOf(st) === 'subjectPrep' ? (readLayoutStore().grades?.[grade]?.sortDir || 'asc') : (st.sortDir === 'desc' ? 'desc' : 'asc'),
+        sort: (viewModeOf(st) === 'subjectPrep' || modeOf(st) === 'combined') ? (readLayoutStore().grades?.[grade]?.sort || 'class') : (st.sort || 'class'),
+        sortDir: (viewModeOf(st) === 'subjectPrep' || modeOf(st) === 'combined') ? (readLayoutStore().grades?.[grade]?.sortDir || 'asc') : (st.sortDir === 'desc' ? 'desc' : 'asc'),
         showSparseCurrent: !!st.showSparseCurrent,
         colWidths: normalizeColWidths(st.colWidths)
       };
@@ -2239,7 +2239,7 @@
       const bagrutSubColCount = bagrutOpen
         ? bagrut.mainCols.reduce((n, col) => n + (bagrut.expanded.has(col.code) ? 3 : 1), 0) + (bagrut.hasExtras ? 1 : 0)
         : bagrutEmpty ? 1 : 0;
-      const gradeColCount = currentOpen ? currentSubColCount : bagrutMode ? bagrutSubColCount : combinedOpen ? combined.columns.length : 0;
+      const gradeColCount = currentOpen ? currentSubColCount : bagrutMode ? bagrutSubColCount : combinedOpen ? combined.totalColCount : 0;
 
       const body = m.students.map((t, rowIdx) => {
         const row = m.byId.get(t.tz);
@@ -2271,7 +2271,8 @@
 
       const hasSubjectSuperRow = bagrutOpen && bagrut.subjectGroups.length > 0;
       const hasExpandedBagrut = bagrutOpen && bagrut.expanded.size > 0;
-      const headerRowCount = hasSubjectSuperRow ? (hasExpandedBagrut ? 3 : 2) : (hasExpandedCurrent ? 2 : 1);
+      const hasExpandedCombined = combinedOpen && combined.hasExpanded;
+      const headerRowCount = hasSubjectSuperRow ? (hasExpandedBagrut ? 3 : 2) : ((hasExpandedCurrent || hasExpandedCombined) ? 2 : 1);
       const pinRowSpan = headerRowCount > 1 ? ` rowspan="${headerRowCount}"` : '';
 
       const currentColDefs = currentOpen ? m.columns.flatMap(col =>
@@ -2408,7 +2409,7 @@
             <div class="tracking-toolbar-filters${hasActiveStatusFilter ? ' has-active-filters' : ''}" role="group" aria-label="סינון רמזור ותגיות">${STATUS_KEYS.map(key =>
               `<button type="button" data-tracking-filter="${key}" aria-pressed="${m.activeStatuses.includes(key)}" class="tracking-filter tracking-${key}">${labels[key]} <span>${m.counts[key]}</span></button>`).join('')}${tagChipsHtml}${filterCountHtml}</div>
           </div>
-          <div class="tracking-toolbar-tools">${combinedOpen ? CombinedSheet.renderLegend() : ''}${(mode === 'bagrut' || mode === 'combined') && typeof Vault30 !== 'undefined' && typeof Vault30.isAvailable === 'function' && Vault30.isAvailable()
+          <div class="tracking-toolbar-tools">${combinedOpen ? CombinedSheet.renderLegend() : ''}${combinedOpen ? CombinedSheet.renderSim100Toggle(st) : ''}${(mode === 'bagrut' || mode === 'combined') && typeof Vault30 !== 'undefined' && typeof Vault30.isAvailable === 'function' && Vault30.isAvailable()
             ? `<span class="vault30-toggle-wrap"><button type="button" class="vault30-toggle-btn" data-act="vault30Toggle" aria-pressed="${String(Vault30.useVault30)}">כולל ציוני כספת</button><button type="button" class="vault30-jump-btn" data-act="vault30OpenImport" title="ניהול ורענון כספת 30% ביבוא נתונים">${E(Vault30.syncTimeLabel() || 'כספת ↗')}</button></span>`
             : ''}${hiddenControls}${sparseControls}${resetControls}</div>
         </div>
@@ -2416,8 +2417,8 @@
           <colgroup><col class="tracking-col-light"><col class="tracking-col-name"><col class="tracking-col-notes">${currentOpen ? currentColsHtml : bagrutOpen || bagrutEmpty ? bagrutColsHtml : combinedOpen ? CombinedSheet.renderColGroup(combined) : ''}</colgroup><thead><tr>
           <th class="tracking-pin tracking-pin-light"${pinRowSpan} ${sortState('status')}>${lightSortButton()}</th>
           <th class="tracking-pin tracking-pin-name"${pinRowSpan} ${sortState('class')}>${sortButton('class', 'חניך')}${pinNameResizerHtml}</th>
-          <th class="${sheet ? 'tracking-pin tracking-pin-notes' : ''}"${pinRowSpan} ${sortState('notes')}><div class="tracking-notes-head">${sortButton('notes', 'הערות')}</div>${sheet ? pinResizerHtml : ''}</th>${currentOpen ? currentHeadRow1 : bagrutOpen || bagrutEmpty ? bagrutHeadRow1 : combinedOpen ? CombinedSheet.renderHeaderCells(combined, st, sortState, sortButton) : ''}
-          </tr>${currentOpen ? currentHeadRow2 : `${bagrutHeadRow2}${bagrutHeadRow3}`}</thead><tbody>${body || `<tr class="tracking-empty-row"><td colspan="${3 + gradeColCount}" class="tracking-empty-cell"><span class="tracking-empty-msg">${E(bagrutEmpty ? bagrut.emptyMessage : 'אין חניכים בסינון הנוכחי.')}</span></td></tr>`}</tbody></table></div>
+          <th class="${sheet ? 'tracking-pin tracking-pin-notes' : ''}"${pinRowSpan} ${sortState('notes')}><div class="tracking-notes-head">${sortButton('notes', 'הערות')}</div>${sheet ? pinResizerHtml : ''}</th>${currentOpen ? currentHeadRow1 : bagrutOpen || bagrutEmpty ? bagrutHeadRow1 : combinedOpen ? CombinedSheet.renderHeaderRow1(combined, st, sortState, sortButton) : ''}
+          </tr>${currentOpen ? currentHeadRow2 : combinedOpen ? CombinedSheet.renderHeaderRow2(combined) : `${bagrutHeadRow2}${bagrutHeadRow3}`}</thead><tbody>${body || `<tr class="tracking-empty-row"><td colspan="${3 + gradeColCount}" class="tracking-empty-cell"><span class="tracking-empty-msg">${E(bagrutEmpty ? bagrut.emptyMessage : 'אין חניכים בסינון הנוכחי.')}</span></td></tr>`}</tbody></table></div>
         ${mode === 'current' && !currentOpen ? '<p class="tracking-muted" role="status">אין עדיין נתוני ציונים שוטפים לשכבה/כיתה שנבחרו. המעקב זמין כרגיל.</p>' : ''}
         ${m.unmatched.length ? `<details class="tracking-unmatched"><summary>חניכים עם מעקב שאינם במצבת הנוכחית (${m.unmatched.length})</summary>
           ${m.unmatched.map(id => `<section><h3>ת״ז ${E(id)}</h3>${traffic(id)}${notesCell(id, false)}</section>`).join('')}</details>` : ''}`, () => { this.applyPinnedWidth(app); this.fitViewport(); });
@@ -2949,7 +2950,7 @@
         });
         if (e.target.closest('.tracking-sheet-toggle')) { e.stopPropagation(); this.setSheet(app, !app.state.tracking.sheet); return; }
         if (e.target.closest('[data-tracking-drag], [data-tracking-pin-resize], [data-tracking-pin-name-resize], [data-tracking-col-resize]')) { e.stopPropagation(); return; }
-        const el = e.target.closest('[data-tracking-back], [data-tracking-fullscreen], [data-tracking-view-mode], [data-tracking-prep-subject], [data-tracking-prep-level], [data-tracking-prep-group], [data-tracking-prep-group-step], [data-tracking-prep-filter], [data-tracking-prep-copy], [data-tracking-prep-current-expand], [data-tracking-current-expand], [data-tracking-toggle-sparse], [data-tracking-hide-col], [data-tracking-unhide-col], [data-tracking-unhide-all], [data-tracking-reset-widths], [data-tracking-status], [data-tracking-delete], [data-tracking-filter], [data-tracking-tag-filter], [data-tracking-tag-add], [data-tracking-tag-remove], [data-tracking-tag-submit], [data-tracking-ignore-code], [data-tracking-print], [data-tracking-sort], [data-tracking-reset], [data-tracking-mode], [data-tracking-bagrut-lens], [data-tracking-bagrut-level], [data-tracking-bagrut-expand]');
+        const el = e.target.closest('[data-tracking-back], [data-tracking-fullscreen], [data-tracking-view-mode], [data-tracking-prep-subject], [data-tracking-prep-level], [data-tracking-prep-group], [data-tracking-prep-group-step], [data-tracking-prep-filter], [data-tracking-prep-copy], [data-tracking-prep-current-expand], [data-tracking-current-expand], [data-tracking-toggle-sparse], [data-tracking-hide-col], [data-tracking-unhide-col], [data-tracking-unhide-all], [data-tracking-reset-widths], [data-tracking-status], [data-tracking-delete], [data-tracking-filter], [data-tracking-tag-filter], [data-tracking-tag-add], [data-tracking-tag-remove], [data-tracking-tag-submit], [data-tracking-ignore-code], [data-tracking-print], [data-tracking-sort], [data-tracking-reset], [data-tracking-mode], [data-tracking-bagrut-lens], [data-tracking-bagrut-level], [data-tracking-bagrut-expand], [data-combined-expand], [data-combined-sim100]');
         if (!el) return;
         try {
           if (el.hasAttribute('data-tracking-back')) {
@@ -3080,11 +3081,21 @@
           else if (el.hasAttribute('data-tracking-print')) this.print(app);
           else if (el.hasAttribute('data-tracking-reset')) { if (this.resetGradeLayout(app)) this.render(app); }
           else if (el.hasAttribute('data-tracking-reset-widths')) { if (this.resetColWidths(app)) this.render(app); }
+          else if (el.dataset.combinedExpand) {
+            const key = el.dataset.combinedExpand;
+            app.state.tracking.combinedExpanded = app.state.tracking.combinedExpanded === key ? '' : key;
+            this.render(app);
+          }
+          else if (el.hasAttribute('data-combined-sim100')) {
+            app.state.tracking.combinedSim100 = !app.state.tracking.combinedSim100;
+            this.render(app);
+          }
           else if (el.dataset.trackingSort) {
             if (Date.now() - lastResizeEnd < 250) return;
+            e.stopPropagation();
             const st = app.state.tracking;
             st.sortDir = st.sort === el.dataset.trackingSort && st.sortDir !== 'desc' ? 'desc' : 'asc'; st.sort = el.dataset.trackingSort;
-            if (viewModeOf(st) !== 'subjectPrep') {
+            if (viewModeOf(st) !== 'subjectPrep' && modeOf(st) !== 'combined') {
               const grade = resolveGrade(app.state.filters?.grade, roster());
               this.saveGradeLayout(app, grade);
             }

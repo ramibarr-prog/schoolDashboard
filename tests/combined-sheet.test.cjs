@@ -1,126 +1,113 @@
 'use strict';
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
 const CombinedSheet = require('../js/views/combinedSheet.js');
 
 // ---------------------------------------------------------------------------
-// 1. Full Bagrut (pass & fail) overrides current, current goes into tooltip
+// 1. 70/30 scoring: missing 30% = 0 when sim100=false, 100 when sim100=true
 // ---------------------------------------------------------------------------
 {
   const curInfo = CombinedSheet.pickCurrentGrade([
-    { groupId: 'g1', subject: 'היסטוריה יב1', teacher: 'דני', avg: 62, n: 3, events: [{ score: 62, date: '2026-02-01' }] }
-  ], ['היסטוריה']);
-
-  const fullPass = CombinedSheet.resolveCellState({
-    id: 'history', name: 'היסטוריה', final: 84, status: 'pass',
-    comps: [
-      { code: '22261', weight: 70, internal: false, state: 'num', num: 82 },
-      { code: '22283', weight: 30, internal: true, state: 'num', num: 89, fromVault30: true }
-    ]
-  }, curInfo, { passGrade: 55 });
-
-  assert.strictEqual(fullPass.tier, 'full');
-  assert.strictEqual(fullPass.displayText, '84');
-  assert.strictEqual(fullPass.pass, true);
-  assert.strictEqual(fullPass.fail, false);
-  assert.strictEqual(fullPass.fromVault30, true);
-  assert.ok(fullPass.tooltip.includes('שוטף: 62'), 'current grade should be in tooltip');
-  assert.ok(fullPass.tooltip.includes('כספת 30%'), 'vault30 should be mentioned in tooltip');
-
-  const fullFail = CombinedSheet.resolveCellState({
-    id: 'history', name: 'היסטוריה', final: 48, status: 'fail',
-    comps: [
-      { code: '22261', weight: 70, internal: false, state: 'num', num: 45 },
-      { code: '22283', weight: 30, internal: true, state: 'num', num: 55 }
-    ]
-  }, curInfo, { passGrade: 55 });
-
-  assert.strictEqual(fullFail.tier, 'full');
-  assert.strictEqual(fullFail.displayText, '48');
-  assert.strictEqual(fullFail.pass, false);
-  assert.strictEqual(fullFail.fail, true);
-  assert.strictEqual(fullFail.fromVault30, false);
-  assert.ok(fullFail.tooltip.includes('שוטף: 62'));
-}
-
-// ---------------------------------------------------------------------------
-// 2. 70% external present without 30% -> 70% overrides current
-// ---------------------------------------------------------------------------
-{
-  const curInfo = CombinedSheet.pickCurrentGrade([
-    { groupId: 'g2', subject: 'אזרחות יב2', avg: 91, n: 4, events: [{ score: 91, date: '2026-03-01' }] }
+    { groupId: 'g1', subject: 'אזרחות יב1', avg: 91, n: 4, events: [{ score: 91, date: '2026-03-01' }] }
   ], ['אזרחות']);
 
-  const partialExt = CombinedSheet.resolveCellState({
-    id: 'civics', name: 'אזרחות', final: null, status: 'await',
+  const civics80 = {
+    id: 'civics', name: 'אזרחות',
     comps: [
-      { code: '34281', weight: 70, internal: false, state: 'num', num: 74 },
-      { code: '34283', weight: 30, internal: true, state: 'missing' }
+      { code: '34281', codes: ['34281'], weight: 70, internal: false, state: 'num', num: 80 },
+      { code: '34283', codes: ['34283'], weight: 30, internal: true, state: 'missing' }
     ]
-  }, curInfo, { passGrade: 55 });
+  };
+  const attempts80 = [{ code: '34281', submission: '84', exam: '78', final: '80', cls: { kind: 'num', num: 80 } }];
 
-  assert.strictEqual(partialExt.tier, 'partial_external');
-  assert.strictEqual(partialExt.displayText, '74');
-  assert.strictEqual(partialExt.partialTag, '70%');
-  assert.ok(partialExt.tooltip.includes('34281'));
-  assert.ok(partialExt.tooltip.includes('חסר: 30%'));
-  assert.ok(partialExt.tooltip.includes('שוטף: 91'));
+  const off80 = CombinedSheet.resolveCellState(civics80, curInfo, { passGrade: 55, sim100: false, attempts: attempts80 });
+  assert.strictEqual(off80.tier, 'bagrut');
+  assert.strictEqual(off80.displayText, '56', '80 * 0.70 + 0 * 0.30 = 56');
+  assert.strictEqual(off80.pass, true);
+  assert.strictEqual(off80.fail, false);
+  assert.strictEqual(off80.breakdown.int30Display, '—');
+  assert.strictEqual(off80.breakdown.submission, '84');
+  assert.strictEqual(off80.breakdown.exam, '78');
+  assert.strictEqual(off80.breakdown.extFinalDisplay, '80');
+
+  const on80 = CombinedSheet.resolveCellState(civics80, curInfo, { passGrade: 55, sim100: true, attempts: attempts80 });
+  assert.strictEqual(on80.tier, 'bagrut');
+  assert.strictEqual(on80.displayText, '86', '80 * 0.70 + 100 * 0.30 = 86');
+  assert.strictEqual(on80.pass, true);
+  assert.strictEqual(on80.breakdown.int30Display, '100');
+  assert.strictEqual(on80.breakdown.int30Simulated, true);
+
+  // External 70 without 30%: 49 (fail) when sim100=false, 79 (pass) when sim100=true
+  const civics70 = {
+    id: 'civics', name: 'אזרחות',
+    comps: [
+      { code: '34281', codes: ['34281'], weight: 70, internal: false, state: 'num', num: 70 },
+      { code: '34283', codes: ['34283'], weight: 30, internal: true, state: 'missing' }
+    ]
+  };
+  const off70 = CombinedSheet.resolveCellState(civics70, curInfo, { passGrade: 55, sim100: false });
+  assert.strictEqual(off70.tier, 'bagrut');
+  assert.strictEqual(off70.displayText, '49', '70 * 0.70 = 49');
+  assert.strictEqual(off70.fail, true);
+  assert.strictEqual(off70.pass, false);
+
+  const on70 = CombinedSheet.resolveCellState(civics70, curInfo, { passGrade: 55, sim100: true });
+  assert.strictEqual(on70.tier, 'bagrut');
+  assert.strictEqual(on70.displayText, '79', '70 * 0.70 + 100 * 0.30 = 79');
+  assert.strictEqual(on70.fail, false);
+  assert.strictEqual(on70.pass, true);
 }
 
 // ---------------------------------------------------------------------------
-// 3. 30% internal only (Mashov or Vault30) -> current overrides 30%;
-//    without current -> displays 30% so cell does not appear empty
+// 2. Full 70/30 with Mashov/Vault30 30% -> weighted average
+// ---------------------------------------------------------------------------
+{
+  const historyEv = {
+    id: 'history', name: 'היסטוריה',
+    comps: [
+      { code: '22261', codes: ['22261'], weight: 70, internal: false, state: 'num', num: 82 },
+      { code: '22283', codes: ['22283'], weight: 30, internal: true, state: 'num', num: 89, fromVault30: true }
+    ]
+  };
+  const cell = CombinedSheet.resolveCellState(historyEv, null, { passGrade: 55, sim100: false });
+  assert.strictEqual(cell.tier, 'bagrut');
+  assert.strictEqual(cell.displayText, '84', 'round(82*0.7 + 89*0.3) = 84');
+  assert.strictEqual(cell.fromVault30, true);
+  assert.strictEqual(cell.breakdown.int30Display, '89');
+  assert.strictEqual(cell.breakdown.int30FromVault, true);
+}
+
+// ---------------------------------------------------------------------------
+// 3. No external score (even if 30% exists) -> current grade ONLY, no 30% dot;
+//    and without current -> '—'
 // ---------------------------------------------------------------------------
 {
   const curInfo = CombinedSheet.pickCurrentGrade([
     { groupId: 'g3', subject: 'ספרות יב1', avg: 77, n: 2, events: [{ score: 77, date: '2026-04-10' }] }
   ], ['ספרות']);
 
-  const intOnlyWithCur = CombinedSheet.resolveCellState({
-    id: 'literature', name: 'ספרות', final: null, status: 'pending',
+  const litOnly30 = {
+    id: 'literature', name: 'ספרות',
     comps: [
-      { code: '8281', weight: 70, internal: false, state: 'missing' },
-      { code: '8283', weight: 30, internal: true, state: 'num', num: 88, fromVault30: true }
+      { code: '8281', codes: ['8281'], weight: 70, internal: false, state: 'missing' },
+      { code: '8283', codes: ['8283'], weight: 30, internal: true, state: 'num', num: 88, fromVault30: true }
     ]
-  }, curInfo, { passGrade: 55 });
+  };
 
-  assert.strictEqual(intOnlyWithCur.tier, 'internal_only_with_current');
-  assert.strictEqual(intOnlyWithCur.displayText, '77');
-  assert.strictEqual(intOnlyWithCur.hasInternal30, true);
-  assert.strictEqual(intOnlyWithCur.internal30FromVault, true);
-  assert.strictEqual(intOnlyWithCur.fromVault30, false);
-  assert.ok(intOnlyWithCur.tooltip.includes('שוטף: 77'));
-  assert.ok(intOnlyWithCur.tooltip.includes('פנימי 30%: 88 · כספת 30%'));
+  const withCur = CombinedSheet.resolveCellState(litOnly30, curInfo, { passGrade: 55 });
+  assert.strictEqual(withCur.tier, 'current');
+  assert.strictEqual(withCur.displayText, '77');
+  assert.strictEqual(withCur.breakdown.int30Display, '88');
 
-  const intOnlyNoCur = CombinedSheet.resolveCellState({
-    id: 'literature', name: 'ספרות', final: null, status: 'pending',
-    comps: [
-      { code: '8281', weight: 70, internal: false, state: 'missing' },
-      { code: '8283', weight: 30, internal: true, state: 'num', num: 88, fromVault30: true }
-    ]
-  }, null, { passGrade: 55 });
-
-  assert.strictEqual(intOnlyNoCur.tier, 'internal_only_no_current');
-  assert.strictEqual(intOnlyNoCur.displayText, '88');
-  assert.strictEqual(intOnlyNoCur.fromVault30, true);
-
-  // Mashov 30% (not from vault)
-  const intMashovWithCur = CombinedSheet.resolveCellState({
-    id: 'tanach', name: 'תנ"ך', final: null, status: 'pending',
-    comps: [
-      { code: '1281', weight: 70, internal: false, state: 'missing' },
-      { code: '1283', weight: 30, internal: true, state: 'num', num: 90, fromVault30: false }
-    ]
-  }, curInfo, { passGrade: 55 });
-
-  assert.strictEqual(intMashovWithCur.tier, 'internal_only_with_current');
-  assert.strictEqual(intMashovWithCur.hasInternal30, true);
-  assert.strictEqual(intMashovWithCur.internal30FromVault, false);
-  assert.ok(intMashovWithCur.tooltip.includes('פנימי 30%: 90 · משו"ב'));
+  const withoutCur = CombinedSheet.resolveCellState(litOnly30, null, { passGrade: 55 });
+  assert.strictEqual(withoutCur.tier, 'empty');
+  assert.strictEqual(withoutCur.displayText, '—');
 }
 
 // ---------------------------------------------------------------------------
-// 4. Not tested at all -> clean current; 2 duplicate groups -> NO averaging,
-//    picks latest event date (or largest event count if no dates), sets warning
+// 4. Duplicate current groups: NO averaging, latest date / largest event count
 // ---------------------------------------------------------------------------
 {
   const groupsMap = new Map([
@@ -132,81 +119,23 @@ const CombinedSheet = require('../js/views/combinedSheet.js');
     { groupId: 'newG', subject: 'מתמטיקה 3 יח"ל', avg: 85, n: 2, events: [{ score: 85, date: '20/03/2026' }] }
   ], ['מתמטיקה'], groupsMap);
 
-  assert.strictEqual(dupByDate.rounded, 85, 'must pick latest event date without averaging');
+  assert.strictEqual(dupByDate.rounded, 85);
   assert.strictEqual(dupByDate.duplicate, true);
-  assert.strictEqual(dupByDate.count, 2);
 
-  const cellDup = CombinedSheet.resolveCellState({
-    id: 'math', name: 'מתמטיקה', variableUnits: true, units: '3', comps: [
-      { code: '35381', weight: 100, internal: false, state: 'missing' }
-    ]
-  }, dupByDate, { passGrade: 55 });
-
-  assert.strictEqual(cellDup.tier, 'current_only');
-  assert.strictEqual(cellDup.displayText, '85');
-  assert.strictEqual(cellDup.unitsLabel, '3');
-  assert.strictEqual(cellDup.duplicateWarning, true);
-  assert.ok(cellDup.tooltip.includes('רשום ל-2 קבוצות במקצוע'));
-  assert.ok(cellDup.tooltip.includes('מתמטיקה 4 יח"ל קבוצה ישנה [oldG]: 40'));
-  assert.ok(cellDup.tooltip.includes('מתמטיקה 3 יח"ל קבוצה חדשה [newG]: 85'));
-
-  // Tie-breaker when no dates exist: largest event count wins (still no averaging)
   const dupByCount = CombinedSheet.pickCurrentGrade([
     { groupId: 'a', subject: 'אנגלית 4 יח"ל', avg: 50, n: 1, events: [{ score: 50 }] },
     { groupId: 'b', subject: 'אנגלית 5 יח"ל', avg: 92, n: 4, events: [{ score: 90 }, { score: 94 }, { score: 92 }, { score: 92 }] }
   ], ['אנגלית']);
+  assert.strictEqual(dupByCount.rounded, 92);
 
-  assert.strictEqual(dupByCount.rounded, 92, 'must pick group with more events when no dates exist');
-  assert.strictEqual(dupByCount.duplicate, true);
-
-  // Single event with score 0 is ignored (missed quiz guard)
   const singleZero = CombinedSheet.pickCurrentGrade([
     { groupId: 'z', subject: 'עברית', avg: 0, n: 1, events: [{ score: 0, date: '2026-01-05' }] }
   ], ['עברית']);
-  assert.strictEqual(singleZero, null, 'single event with score 0 must not be treated as failing current grade');
-
-  // Empty cell when no bagrut and no current
-  const emptyCell = CombinedSheet.resolveCellState({ id: 'hebrew', name: 'עברית', comps: [] }, null, { passGrade: 55 });
-  assert.strictEqual(emptyCell.tier, 'empty');
-  assert.strictEqual(emptyCell.displayText, '—');
+  assert.strictEqual(singleZero, null);
 }
 
 // ---------------------------------------------------------------------------
-// 5. Internals column: ok vs single missing vs multiple missing vs none
-// ---------------------------------------------------------------------------
-{
-  const allOk = CombinedSheet.resolveInternalsCell([
-    { id: 'pe', name: 'חינוך גופני', required: true, done: true },
-    { id: 'social', name: 'מעורבות חברתית', required: true, done: true }
-  ]);
-  assert.strictEqual(allOk.state, 'ok');
-  assert.strictEqual(allOk.text, '✓');
-
-  const oneMissing = CombinedSheet.resolveInternalsCell([
-    { id: 'pe', name: 'חינוך גופני', required: true, done: false },
-    { id: 'social', name: 'מעורבות חברתית', required: true, done: true }
-  ]);
-  assert.strictEqual(oneMissing.state, 'missing');
-  assert.strictEqual(oneMissing.text, 'חסר: חנ"ג');
-
-  const twoMissing = CombinedSheet.resolveInternalsCell([
-    { id: 'pe', name: 'חינוך גופני', required: true, done: false },
-    { id: 'social', name: 'מעורבות חברתית', required: true, done: false, explicitFail: true },
-    { id: 'science', name: 'מבוא למדעים', required: true, done: true }
-  ]);
-  assert.strictEqual(twoMissing.state, 'missing');
-  assert.strictEqual(twoMissing.text, 'חסרים 2');
-
-  const noneReq = CombinedSheet.resolveInternalsCell([
-    { id: 'pe', name: 'חינוך גופני', required: false, done: false }
-  ]);
-  assert.strictEqual(noneReq.state, 'none');
-  assert.strictEqual(noneReq.text, '—');
-}
-
-// ---------------------------------------------------------------------------
-// 6. buildModel: enrolled major without bagrut, dynamic major2 & foreign cols,
-//    exact BagrutEngine.evaluate opts, and HTML rendering
+// 5. buildModel: 5-column breakdown, single expanded subject, sorting, legend
 // ---------------------------------------------------------------------------
 {
   const rules = {
@@ -221,126 +150,155 @@ const CombinedSheet = require('../js/views/combinedSheet.js');
       { id: 'tanach', name: 'תנ"ך', keywords: ['תנ"ך'], enabled: true }
     ],
     majors: [
-      { id: 'physics', name: 'פיזיקה', keywords: ['פיזיקה'], codes: ['36381'], enabled: true },
-      { id: 'cs', name: 'מדעי המחשב', keywords: ['מדעי המחשב'], codes: ['899381'], enabled: true }
+      { id: 'physics', name: 'פיזיקה', keywords: ['פיזיקה'], codes: ['36381'], enabled: true }
     ],
     questionnaires: {}
   };
 
-  const calls = [];
-  const makeMockDeps = ({ withMajor2 = false, withInternals = false, withForeign = false } = {}) => ({
+  const makeMockDeps = () => ({
     Config: { rulesForGrade: () => rules },
-    Vault30: { isActive: () => true },
+    Vault30: { isActive: () => false },
     Store: {
       groups: new Map(),
       bagrutBest: () => null,
-      activeCurrentOf: tz => {
-        if (tz === '111') {
-          return [
-            { groupId: 'p1', subject: 'פיזיקה 5 יח"ל', avg: 83, n: 3, events: [{ score: 83, date: '2026-03-10' }] },
-            { groupId: 'l1', subject: 'ספרות יב1', avg: 79, n: 2, events: [{ score: 79, date: '2026-03-11' }] }
-          ];
-        }
+      activeCurrentOf: tz => (tz === '111' ? [{ groupId: 'p1', subject: 'ספרות יב1', avg: 75, n: 2, events: [{ score: 75, date: '2026-03-01' }] }] : []),
+      attemptsOf: tz => {
+        if (tz === '111') return [{ code: '22261', submission: '85', exam: '75', final: '80', cls: { kind: 'num', num: 80 } }];
+        if (tz === '222') return [{ code: '22261', submission: '95', exam: '95', final: '95', cls: { kind: 'num', num: 95 } }];
         return [];
       }
     },
     BagrutEngine: {
-      evaluate: (tz, opts) => {
-        calls.push({ tz, opts });
-        return {
-          tz,
-          tier: tz === '111' ? 1 : 3,
-          tierText: tz === '111' ? 'זכאי מלא' : 'בסיכון',
-          diagnostic: tz === '111' ? 'זכאי' : 'חסר שאלון',
-          totalUnits: 21,
-          paceInfo: { isSenior: true },
-          subjects: rules.coreSubjects.map(s => {
-            if (tz === '111' && s.id === 'civics') {
+      evaluate: tz => ({
+        tz,
+        subjects: rules.coreSubjects.map(s => {
+          if (s.id === 'history') {
+            if (tz === '111') {
               return {
-                id: s.id, name: s.name, comps: [
-                  { code: '34281', weight: 70, internal: false, state: 'num', num: 80 },
-                  { code: '34283', weight: 30, internal: true, state: 'missing' }
+                id: 'history', name: 'היסטוריה', comps: [
+                  { code: '22261', codes: ['22261'], weight: 70, internal: false, state: 'num', num: 80 },
+                  { code: '22283', codes: ['22283'], weight: 30, internal: true, state: 'missing' }
                 ]
               };
             }
-            if (tz === '111' && s.id === 'literature') {
+            if (tz === '222') {
               return {
-                id: s.id, name: s.name, comps: [
-                  { code: '8281', weight: 70, internal: false, state: 'missing' },
-                  { code: '8283', weight: 30, internal: true, state: 'num', num: 88, fromVault30: true }
+                id: 'history', name: 'היסטוריה', comps: [
+                  { code: '22261', codes: ['22261'], weight: 70, internal: false, state: 'num', num: 95 },
+                  { code: '22283', codes: ['22283'], weight: 30, internal: true, state: 'num', num: 90 }
                 ]
               };
             }
-            return { id: s.id, name: s.name, variableUnits: !!s.variableUnits, units: s.variableUnits ? '4' : 2, comps: [] };
-          }),
-          major: {
-            cands: tz === '111'
-              ? [
-                { id: 'physics', name: 'פיזיקה', enrolled: true, complete: false, bagrut: null, missing: ['36381'] },
-                ...(withMajor2 ? [{ id: 'cs', name: 'מדעי המחשב', enrolled: true, complete: true, bagrut: 95, missing: [] }] : [])
-              ]
-              : []
-          },
-          internals: withInternals
-            ? [{ id: 'pe', name: 'חינוך גופני', required: true, done: true }]
-            : [{ id: 'pe', name: 'חינוך גופני', required: false, done: false }],
-          manualReview: {
-            foreignCodes: withForeign && tz === '222' ? [{ code: '5384', grade: 78, subject: 'עברית' }] : []
           }
-        };
-      }
+          if (s.id === 'literature' && tz === '111') {
+            return {
+              id: 'literature', name: 'ספרות', comps: [
+                { code: '8281', codes: ['8281'], weight: 70, internal: false, state: 'missing' },
+                { code: '8283', codes: ['8283'], weight: 30, internal: true, state: 'num', num: 88 }
+              ]
+            };
+          }
+          return { id: s.id, name: s.name, variableUnits: !!s.variableUnits, units: s.variableUnits ? '4' : 2, comps: [] };
+        }),
+        major: { cands: [] },
+        internals: [],
+        manualReview: { foreignCodes: [] }
+      })
     }
   });
 
-  const students = [{ tz: '111', name: 'אורי' }, { tz: '222', name: 'נועה' }];
+  const students = [
+    { tz: '333', name: 'גיל' },   // empty history
+    { tz: '111', name: 'אורי' },  // history: 80*0.7 = 56
+    { tz: '222', name: 'נועה' }   // history: 95*0.7 + 90*0.3 = 94
+  ];
 
-  // Case A: eligibility column removed; major2, internals, and foreign all hidden when empty
-  const modelA = CombinedSheet.buildModel(students, 'יב', {}, makeMockDeps({ withMajor2: false, withInternals: false, withForeign: false }));
-  assert.ok(!modelA.columns.some(c => c.key === 'eligibility'), 'eligibility column must be removed');
-  assert.strictEqual(modelA.hasMajor2, false);
-  assert.strictEqual(modelA.hasInternals, false);
-  assert.strictEqual(modelA.hasForeign, false);
-  assert.ok(!modelA.columns.some(c => c.key === 'major2'), 'major2 must not appear when no student has 2 majors');
-  assert.ok(!modelA.columns.some(c => c.key === 'internals'), 'internals must not appear when all rows would be empty');
-  assert.ok(!modelA.columns.some(c => c.key === 'foreign'), 'foreign must not appear when no student has foreign codes');
+  // Expand history -> 5 sub-columns (30%, הגשה, בחינה, סופי שאלון, סופי מקצוע)
+  const modelExp = CombinedSheet.buildModel(students, 'יב', {
+    combinedExpanded: 'core:history',
+    combinedSim100: false,
+    sort: 'combined:core:history',
+    sortDir: 'desc'
+  }, makeMockDeps());
 
-  // Verify BagrutEngine.evaluate was called with strict opts
-  assert.deepStrictEqual(calls[0].opts, { useCurrent: false, sim100: false, useVault30: true });
+  assert.strictEqual(modelExp.expandedKey, 'core:history');
+  assert.deepStrictEqual(modelExp.expandedSubCols.map(c => c.label), ['30%', 'הגשה', 'בחינה', 'סופי שאלון', 'סופי מקצוע']);
 
-  // Enrolled major without bagrut gets current grade (83)
-  const r111 = modelA.rowsByTz.get('111');
-  assert.strictEqual(r111.major1.tier, 'current_only');
-  assert.strictEqual(r111.major1.displayText, '83');
-  assert.strictEqual(r111.major1.subLabel, 'פיזיקה');
+  // Verify descending sort order with empty ('333') always at the end
+  assert.deepStrictEqual(modelExp.visibleStudents.map(s => s.tz), ['222', '111', '333']);
 
-  // Case B: major2, internals, and foreign present -> all appear
-  const modelB = CombinedSheet.buildModel(students, 'יב', {}, makeMockDeps({ withMajor2: true, withInternals: true, withForeign: true }));
-  assert.strictEqual(modelB.hasMajor2, true);
-  assert.strictEqual(modelB.hasInternals, true);
-  assert.strictEqual(modelB.hasForeign, true);
-  assert.ok(modelB.columns.some(c => c.key === 'major2'));
-  assert.ok(modelB.columns.some(c => c.key === 'internals'));
-  assert.ok(modelB.columns.some(c => c.key === 'foreign'));
-  assert.strictEqual(modelB.rowsByTz.get('222').foreign.count, 1);
-  assert.ok(modelB.rowsByTz.get('222').foreign.tooltip.includes('הגדרות'));
+  // Verify ascending sort order still keeps empty ('333') at the end
+  const modelAsc = CombinedSheet.buildModel(students, 'יב', {
+    combinedExpanded: 'core:civics', // opening another subject automatically replaces history
+    sort: 'combined:core:history',
+    sortDir: 'asc'
+  }, makeMockDeps());
+  assert.strictEqual(modelAsc.expandedKey, 'core:civics');
+  assert.deepStrictEqual(modelAsc.visibleStudents.map(s => s.tz), ['111', '222', '333']);
 
-  // Render checks: single-number cells, partial without %, current with 30% dot, units on sub-line
-  const rowHtml = CombinedSheet.renderRowCells(modelB, students[0]);
-  assert.ok(!rowHtml.includes('cs-elig'), 'eligibility cell must not render');
-  assert.ok(rowHtml.includes('cs-pill cs-pill-pass'), 'closed bagrut uses filled pill');
-  assert.ok(rowHtml.includes('<span class="cs-partial cs-partial-ok">80</span>'), 'partial cell shows only score without % tag');
-  assert.ok(rowHtml.includes('cs-int-dot cs-int-dot-vault vault30-mark'), 'current with vault 30% shows quiet purple dot instead of text');
-  const visibleRowHtml = rowHtml.replace(/\btitle="[^"]*"/g, '');
-  assert.ok(!visibleRowHtml.includes('30%:'), 'no duplicate 30%: text inside visible cell');
-  assert.ok(!visibleRowHtml.includes('70%'), 'no percentage text inside visible partial cell');
-  assert.ok(rowHtml.includes('<span class="cs-sub-name">4 יח&quot;ל</span>'), 'units rendered on separate sub-line');
-  assert.ok(rowHtml.includes('<span class="cs-sub-name">מדעי המחשב</span>'), 'major name rendered on sub-line');
+  // Verify rendered HTML of expanded row has all 5 cells and NO partial/30%-dot markup
+  const row111Html = CombinedSheet.renderRowCells(modelExp, students[1]);
+  assert.ok(row111Html.includes('data-cs-sub="core:history:int30"'));
+  assert.ok(row111Html.includes('data-cs-sub="core:history:submission"'));
+  assert.ok(row111Html.includes('>85<'));
+  assert.ok(row111Html.includes('data-cs-sub="core:history:exam"'));
+  assert.ok(row111Html.includes('>75<'));
+  assert.ok(row111Html.includes('data-cs-sub="core:history:extFinal"'));
+  assert.ok(row111Html.includes('>80<'));
+  assert.ok(row111Html.includes('data-cs-sub="core:history:final"'));
+  assert.ok(row111Html.includes('>56<'));
+  assert.ok(!row111Html.includes('cs-partial'), 'no dashed partial class');
+  assert.ok(!row111Html.includes('cs-int-dot'), 'no 30% dot next to current');
 
-  const legendHtml = CombinedSheet.renderLegend();
-  assert.ok(legendHtml.includes('בגרות סגורה'));
-  assert.ok(legendHtml.includes('בגרות חלקית'));
-  assert.ok(legendHtml.includes('שוטף'));
-  assert.ok(legendHtml.includes('כספת 30%'));
+  // Legend has exactly 2 items
+  const legend = CombinedSheet.renderLegend();
+  assert.ok(legend.includes('גלולה = בגרות'));
+  assert.ok(legend.includes('טקסט נקי = שוטף'));
+  assert.ok(!legend.includes('בגרות חלקית'));
+}
+
+// ---------------------------------------------------------------------------
+// 6. Regression test: TrackingView.loadGradeLayout must NOT reset combined sort
+// ---------------------------------------------------------------------------
+{
+  const root = path.join(__dirname, '..');
+  const read = rel => fs.readFileSync(path.join(root, rel), 'utf8');
+  const storageMap = new Map();
+  storageMap.set('sd.tracking.layout.v1', JSON.stringify({
+    grades: { 'יב': { columnOrder: [], hiddenCols: [], sort: 'class', sortDir: 'asc', showSparseCurrent: false, colWidths: {} } }
+  }));
+  const ctx = {
+    console,
+    window: {},
+    document: { getElementById: () => null, querySelector: () => null, querySelectorAll: () => [] },
+    localStorage: {
+      getItem: k => (storageMap.has(k) ? storageMap.get(k) : null),
+      setItem: (k, v) => storageMap.set(String(k), String(v)),
+      removeItem: k => storageMap.delete(k)
+    },
+    addEventListener: () => {},
+    dispatchEvent: () => {},
+    Util: { esc: s => String(s ?? ''), GRADE_KEYS: ['י', 'יא', 'יב'], normQuestionnaireCode: s => String(s ?? '') },
+    Config: { _read: k => (storageMap.has(k) ? JSON.parse(storageMap.get(k)) : null), _write: () => ({ ok: true }) },
+    Tracking: { get: () => ({ status: null, notes: [] }), notes: () => [] },
+    Store: { trainees: new Map() },
+    CombinedSheet
+  };
+  ctx.window = ctx;
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(read('js/views/trackingView.js'), ctx);
+
+  const app = {
+    state: {
+      filters: { grade: 'יב', cls: 'all' },
+      tracking: { viewMode: 'grade', sheetMode: 'combined', sheet: true, sort: 'combined:core:history', sortDir: 'desc', combinedExpanded: 'core:history' }
+    }
+  };
+  // Simulate Firestore sd:tracking-layout snapshot echo triggering force reload
+  ctx.TrackingView.loadGradeLayout(app, 'יב', true);
+  assert.strictEqual(app.state.tracking.sort, 'combined:core:history', 'combined sort must survive loadGradeLayout');
+  assert.strictEqual(app.state.tracking.sortDir, 'desc', 'combined sortDir must survive loadGradeLayout');
 }
 
 console.log('combined-sheet.test.cjs: ALL PASSED');
