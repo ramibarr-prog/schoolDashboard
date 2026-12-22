@@ -91,22 +91,91 @@
     return String(base).trim().toLowerCase();
   }
 
+  function hasMajorPrefix(value) {
+    return /^(?:מג['׳]|מגמת)/.test(String(value || '').trim());
+  }
+
+  function normKey(value) {
+    if (!value) return '';
+    if (typeof Util !== 'undefined' && typeof Util.norm === 'function') return Util.norm(value);
+    return String(value).trim().toLowerCase();
+  }
+
+  function matchAnyKeyword(text, keywords) {
+    if (!text || !Array.isArray(keywords) || !keywords.length) return false;
+    if (typeof Util !== 'undefined' && typeof Util.matchKeywords === 'function') {
+      return !!Util.matchKeywords(text, keywords);
+    }
+    const t = normKey(text);
+    if (!t) return false;
+    return keywords.some(k => {
+      const n = normKey(k);
+      return n && t.includes(n);
+    });
+  }
+
+  function getConfigRulesSafe() {
+    if (typeof Config === 'undefined' || typeof Config.rules !== 'function') return null;
+    try { return Config.rules() || null; } catch (_) { return null; }
+  }
+
+  function isCoreSubjectText(subjectText, rules) {
+    if (!subjectText || !rules || !Array.isArray(rules.coreSubjects)) return false;
+    return rules.coreSubjects.some(s => s && s.enabled !== false && matchAnyKeyword(subjectText, s.keywords));
+  }
+
+  function isInternalSubjectText(subjectText, rules) {
+    if (!subjectText || !rules || !Array.isArray(rules.internals)) return false;
+    return rules.internals.some(i => i && i.enabled !== false && (
+      (Array.isArray(i.groupKeywords) && matchAnyKeyword(subjectText, i.groupKeywords))
+      || (i.name && normKey(subjectText) === normKey(i.name))
+    ));
+  }
+
   function isMajorGroup(group) {
     if (!group || typeof group !== 'object') return false;
+    const subj = group.subject || '';
+    const name = group.name || '';
+    if (group.major === true || hasMajorPrefix(subj) || hasMajorPrefix(name)) return true;
+
     if (typeof GroupAnalyzer !== 'undefined' && typeof GroupAnalyzer.isMajorGroup === 'function') {
-      return !!GroupAnalyzer.isMajorGroup(group);
+      if (GroupAnalyzer.isMajorGroup(group)) return true;
     }
-    return group.major === true;
+
+    const rules = getConfigRulesSafe();
+    if (!rules || !Array.isArray(rules.majors)) return false;
+    if (isCoreSubjectText(subj, rules)) return false;
+    const isInternal = isInternalSubjectText(subj, rules);
+
+    return rules.majors.some(m => {
+      if (!m || m.enabled === false) return false;
+      if (matchAnyKeyword(subj, m.keywords) || matchAnyKeyword(name, m.keywords)) return true;
+      /* majorNames מזהה שמות מגמה חלופיים (כגון "אומנות המוסיקה והמחול"),
+         בלי לבלוע יחידות פנימיות רגילות (כגון "חינוך גופני") ללא קידומת מגמה או "מוגבר". */
+      if (!isInternal && Array.isArray(m.majorNames) && matchAnyKeyword(subj, m.majorNames)) return true;
+      return false;
+    });
+  }
+
+  function collectMajorSubjectKeys(groups) {
+    const majorKeys = new Set();
+    const list = Array.isArray(groups) ? groups : [];
+    list.forEach(g => {
+      if (!g || !g.subject) return;
+      if (isMajorGroup(g)) majorKeys.add(normKey(g.subject));
+    });
+    return majorKeys;
   }
 
   function buildSubjectOptions(groups) {
     const list = Array.isArray(groups) ? groups : [];
+    const majorKeys = collectMajorSubjectKeys(list);
     const regular = new Set();
     const majorSubjects = new Set();
     let hasMajors = false;
     list.forEach(g => {
       if (!g || !g.subject) return;
-      if (isMajorGroup(g)) {
+      if (majorKeys.has(normKey(g.subject)) || isMajorGroup(g)) {
         hasMajors = true;
         majorSubjects.add(g.subject);
       } else {
@@ -115,23 +184,27 @@
     });
     const options = [...regular].sort(natural).map(s => ({ value: s, label: s }));
     if (hasMajors) options.push({ value: MAJORS_SUBJECT_KEY, label: MAJORS_SUBJECT_LABEL });
-    return { options, hasMajors, majorSubjects };
+    return { options, hasMajors, majorSubjects, majorKeys };
   }
 
   function normalizeSubjectSelection(subject, groups) {
     const cur = typeof subject === 'string' && subject ? subject : 'all';
     if (cur === 'all') return 'all';
-    const { options, hasMajors, majorSubjects } = buildSubjectOptions(groups);
+    const { options, hasMajors, majorKeys } = buildSubjectOptions(groups);
     if (cur === MAJORS_SUBJECT_KEY) return hasMajors ? MAJORS_SUBJECT_KEY : 'all';
-    if (majorSubjects.has(cur)) return hasMajors ? MAJORS_SUBJECT_KEY : 'all';
+    if (majorKeys.has(normKey(cur))) return hasMajors ? MAJORS_SUBJECT_KEY : 'all';
     if (options.some(o => o.value === cur)) return cur;
     return 'all';
   }
 
-  function groupMatchesSubject(group, subject) {
+  function groupMatchesSubject(group, subject, majorKeys) {
     if (!subject || subject === 'all') return true;
-    if (subject === MAJORS_SUBJECT_KEY) return isMajorGroup(group);
-    return group && group.subject === subject;
+    if (!group) return false;
+    if (subject === MAJORS_SUBJECT_KEY) {
+      if (majorKeys instanceof Set && majorKeys.has(normKey(group.subject))) return true;
+      return isMajorGroup(group);
+    }
+    return group.subject === subject;
   }
 
   /** קריאה בלבד מ-Store: ממוצע שוטף והחמצות פעילות של חניך לפי קבוצת המקור (או fallback לפי מקצוע מנורמל) */
@@ -2508,9 +2581,10 @@
       const grade = this.state.filters.grade;
       const all = GroupAnalyzer.explorerModel().groups;
       const gradeGroups = all.filter(g => grade === 'all' || g.members.some(m => m.t.gradeKey === grade));
+      const { majorKeys } = buildSubjectOptions(gradeGroups);
       const activeSubject = normalizeSubjectSelection(st.subject, gradeGroups);
       return gradeGroups.filter(g => {
-        if (!groupMatchesSubject(g, activeSubject)) return false;
+        if (!groupMatchesSubject(g, activeSubject, majorKeys)) return false;
         if (st.teacher !== 'all' && (g.teacher || 'ללא מורה') !== st.teacher) return false;
         return true;
       }).sort((a, b) => natural(a.subject, b.subject) || natural(a.teacher || '', b.teacher || '') || natural(a.groupId, b.groupId));
@@ -2553,10 +2627,10 @@
       const grade = this.state.filters.grade;
       const grades = Store.gradeKeys();
       const gradeGroups = allGroups.filter(g => grade === 'all' || g.members.some(m => m.t.gradeKey === grade));
-      const { options: subjectOptions } = buildSubjectOptions(gradeGroups);
+      const { options: subjectOptions, majorKeys } = buildSubjectOptions(gradeGroups);
       st.subject = normalizeSubjectSelection(st.subject, gradeGroups);
 
-      const subjGroups = gradeGroups.filter(g => groupMatchesSubject(g, st.subject));
+      const subjGroups = gradeGroups.filter(g => groupMatchesSubject(g, st.subject, majorKeys));
       const teachers = [...new Set(subjGroups.map(g => g.teacher || 'ללא מורה'))].sort(natural);
       if (st.teacher !== 'all' && !teachers.includes(st.teacher)) st.teacher = 'all';
 
