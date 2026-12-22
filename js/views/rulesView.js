@@ -3,6 +3,26 @@
   const E = UI.esc;
   const SHOW_EXAM_PLAN = false;
   const SHOW_HOMEROOM_ORG_TAB = false;
+  const SHOW_ACCOMMODATION_CLUSTERS_IN_RULES = false;
+  const clampPct = v => Math.max(0, Math.min(100, Math.round(Number(v) || 0)));
+  const fmtPct = v => {
+    const n = Math.round((Number(v) || 0) * 10) / 10;
+    return Number.isInteger(n) ? String(n) : n.toFixed(1);
+  };
+  const magenSplitMeta = (magenVal, compWeight) => {
+    const m = clampPct(magenVal);
+    const exam = 100 - m;
+    const w = Math.max(0, Math.min(100, Number(compWeight) || 0));
+    const effMagen = (w * m) / 100;
+    const effExam = (w * exam) / 100;
+    return {
+      magen: m,
+      exam,
+      weight: w,
+      examText: `בחינה ${exam}%`,
+      title: `חלוקה בתוך השאלון (משקלו במקצוע: ${fmtPct(w)}%): מגן ${fmtPct(effMagen)}% + בחינה ${fmtPct(effExam)}% מהציון הסופי`
+    };
+  };
   const $ = id => document.getElementById(id);
   const setHtml = (id, html) => { const el = $(id); if (el) el.innerHTML = html; return el; };
   const setText = (id, text) => { const el = $(id); if (el) el.textContent = text; };
@@ -112,14 +132,19 @@
 
   renderRulesDrawer() {
     this.renderCohortUi();
-    const configured = Config.data.accommodationClusters || {};
-    const groupSubjects = Store.groups instanceof Map ? [...Store.groups.values()].filter(g => g.inFile && g.subject).map(g => g.subject) : [];
-    const schoolSubjects = [...new Set([...groupSubjects, ...Object.keys(configured)])].sort(natural);
-    setHtml('accomClusterSettings', schoolSubjects.map(subject => `<label>${E(subject)}
-      <select class="inp" data-chg="accomClusterSetting" data-subject="${E(subject)}" aria-label="${E(`אשכול התאמות משה"ח: ${subject}`)}">
-      ${[['', 'ללא שיוך'], ...Config.ACCOMMODATION_CLUSTERS.map(cluster => [cluster, cluster])].map(([value, label]) =>
-        `<option value="${E(value)}"${Accommodations.resolveAccommodationCluster(subject) === value ? ' selected' : ''}>${E(label)}</option>`).join('')}</select></label>`).join('') ||
-      '<p class="text-sm text-slate-500">יש לטעון שיבוצי משו"ב כדי להציג מקצועות לשיוך.</p>');
+    const accomHost = $('accomClusterSettings');
+    const accomCard = accomHost && accomHost.closest ? accomHost.closest('details.cohort-card') : null;
+    if (accomCard) accomCard.hidden = !SHOW_ACCOMMODATION_CLUSTERS_IN_RULES;
+    if (SHOW_ACCOMMODATION_CLUSTERS_IN_RULES) {
+      const configured = Config.data.accommodationClusters || {};
+      const groupSubjects = Store.groups instanceof Map ? [...Store.groups.values()].filter(g => g.inFile && g.subject).map(g => g.subject) : [];
+      const schoolSubjects = [...new Set([...groupSubjects, ...Object.keys(configured)])].sort(natural);
+      setHtml('accomClusterSettings', schoolSubjects.map(subject => `<label>${E(subject)}
+        <select class="inp" data-chg="accomClusterSetting" data-subject="${E(subject)}" aria-label="${E(`אשכול התאמות משה"ח: ${subject}`)}">
+        ${[['', 'ללא שיוך'], ...Config.ACCOMMODATION_CLUSTERS.map(cluster => [cluster, cluster])].map(([value, label]) =>
+          `<option value="${E(value)}"${Accommodations.resolveAccommodationCluster(subject) === value ? ' selected' : ''}>${E(label)}</option>`).join('')}</select></label>`).join('') ||
+        '<p class="text-sm text-slate-500">יש לטעון שיבוצי משו"ב כדי להציג מקצועות לשיוך.</p>');
+    }
     const r = Config.editRules();
     if (!r.coreSubjects.some(s => s.id === this.state.selectedCoreSubjectId))
       this.state.selectedCoreSubjectId = r.coreSubjects.length ? r.coreSubjects[0].id : '';
@@ -146,16 +171,23 @@
       const q = r.questionnaires[c.codes[0]];
       const grade = c.expectedGrade || (q ? q.expectedGrade : 'יב');
       const comps = (s.variableUnits ? (s.levels || {})[level] : s.components) || [c];
+      const defaultMagen = Config.magenWeight(null, r);
+      const effectiveMagen = c.magenWeight ?? defaultMagen;
+      const split = magenSplitMeta(effectiveMagen, c.weight);
       const magen = BagrutFacts.isInternalComp(c, comps) ? ''
-        : `<label class="flex items-center gap-1 whitespace-nowrap">מגן<input type="number" min="0" max="100" class="inp w-14" placeholder="${Config.magenWeight(null, r)}" value="${c.magenWeight ?? ''}" title="משקל ציון הגשה/מגן לשאלון (ריק = ברירת מחדל של המחזור)" data-chg="compMagen" ${attrs('core', s.id, level, i)}>%</label>`;
+        : `<div class="q-magen-group" data-magen-group data-default-magen="${E(defaultMagen)}" data-comp-weight="${E(c.weight)}" title="${E(split.title)}">
+            <label class="q-magen-label">מגן<input type="number" min="0" max="100" class="inp q-num q-magen" dir="ltr" placeholder="${E(defaultMagen)}" value="${E(c.magenWeight ?? '')}" data-chg="compMagen" ${attrs('core', s.id, level, i)}>%</label>
+            <span class="q-magen-sep" aria-hidden="true">·</span>
+            <span class="q-exam-complement" data-exam-complement>${E(split.examText)}</span>
+          </div>`;
       return `<div class="q-row ${c.enabled === false ? 'opacity-50' : ''}">
-        <input type="checkbox" class="w-4 h-4" aria-label="פעיל" data-chg="compEnabled" ${attrs('core', s.id, level, i)} ${c.enabled === false ? '' : 'checked'}>
+        <input type="checkbox" class="w-4 h-4 shrink-0" aria-label="פעיל" data-chg="compEnabled" ${attrs('core', s.id, level, i)} ${c.enabled === false ? '' : 'checked'}>
         <input type="text" class="inp q-codes" dir="ltr" aria-label="סמלי שאלון" value="${E(c.codes.join(', '))}" data-chg="compCodes" ${attrs('core', s.id, level, i)}>
-        <label class="flex items-center gap-1 whitespace-nowrap">משקל<input type="number" min="0" max="100" class="inp q-weight" value="${c.weight}" data-chg="compWeight" ${attrs('core', s.id, level, i)}>%</label>
+        <label class="q-weight-label">משקל<input type="number" min="0" max="100" class="inp q-num q-weight" dir="ltr" value="${E(c.weight)}" data-chg="compWeight" ${attrs('core', s.id, level, i)}>%</label>
         ${magen}
         <select class="inp q-grade" aria-label="נדרש עד שכבה" title="נדרש עד שכבה" data-chg="compGrade" ${attrs('core', s.id, level, i)}>${GRADE_OPTS.map(g => `<option value="${g}" ${grade === g ? 'selected' : ''}>${Util.gl(g)}</option>`).join('')}</select>
         <input type="text" class="inp q-name" aria-label="שם השאלון" placeholder="שם השאלון" title="שם השאלון בקטלוג" value="${E(q ? q.name : '')}" data-chg="qName" data-code="${E(c.codes[0])}">
-        <button type="button" class="btn btn-danger btn-sm" aria-label="הסרת שאלון" data-act="compRemove" ${attrs('core', s.id, level, i)}>✕</button></div>`;
+        <button type="button" class="btn btn-danger btn-sm shrink-0" aria-label="הסרת שאלון" data-act="compRemove" ${attrs('core', s.id, level, i)}>✕</button></div>`;
     };
     const compBlock = (s, level, label, comps) => {
       const active = comps.filter(c => c.enabled !== false);
@@ -2007,10 +2039,33 @@
   },
   compEnabled(el) { this.patchComp(el, { enabled: el.checked }); },
   compCodes(el) { this.patchComp(el, { codes: el.value.split(',').map(x => x.trim()).filter(Boolean) }); },
-  compWeight(el) { this.patchComp(el, { weight: Number(el.value) }); },
+  magenSplitMeta,
+  updateMagenComplement(el) {
+    if (!el || !el.closest) return;
+    const row = el.closest('.q-row');
+    if (!row) return;
+    const group = row.querySelector('[data-magen-group]');
+    if (!group) return;
+    const magenInput = group.querySelector('[data-chg="compMagen"]');
+    const weightInput = row.querySelector('[data-chg="compWeight"]');
+    const rawMagen = magenInput ? String(magenInput.value ?? '').trim() : '';
+    const defaultMagen = group.dataset.defaultMagen ?? '30';
+    const magenVal = rawMagen === '' ? defaultMagen : rawMagen;
+    const compWeight = weightInput ? weightInput.value : (group.dataset.compWeight ?? '0');
+    const split = magenSplitMeta(magenVal, compWeight);
+    group.dataset.compWeight = String(split.weight);
+    group.title = split.title;
+    const out = group.querySelector('[data-exam-complement]');
+    if (out) out.textContent = split.examText;
+  },
+  compWeight(el) {
+    if (this.updateMagenComplement) this.updateMagenComplement(el);
+    this.patchComp(el, { weight: Number(el.value) });
+  },
   compGrade(el) { this.patchComp(el, { expectedGrade: el.value }); this.renderRulesDrawer(); },
   /* ריק = מחיקת הדריסה וירושת ברירת המחדל של המחזור; ציונים נגזרים מחושבים מחדש מיד */
   compMagen(el) {
+    if (this.updateMagenComplement) this.updateMagenComplement(el);
     const v = el.value.trim(), n = Number(v);
     if (v !== '' && !(isFinite(n) && n >= 0 && n <= 100)) { this.toast('משקל המגן חייב להיות בין 0 ל-100', 'error'); this.renderRulesDrawer(); return; }
     this.patchComp(el, { magenWeight: v === '' ? null : n });
@@ -2246,6 +2301,8 @@
           .sort((a, b) => natural(`${a.firstName} ${a.lastName}`.trim(), `${b.firstName} ${b.lastName}`.trim()));
         const filtered = q ? members.filter(r => Util.norm(`${r.firstName} ${r.lastName} ${r.tz}`).toLocaleLowerCase().includes(q)) : members;
         setHtml('hrPopList', RulesView.hrClassPopoverRowsHtml.call(this, filtered));
+      } else if (e.target.dataset && (e.target.dataset.chg === 'compMagen' || e.target.dataset.chg === 'compWeight')) {
+        RulesView.updateMagenComplement(e.target);
       }
     });
     document.addEventListener('change', e => {

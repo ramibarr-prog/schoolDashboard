@@ -5061,3 +5061,85 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
     padding-top: .85rem;
   }
 }
+
+/* עורך חוקי בגרות: שורת שאלון אחת נקייה, שדות מספריים ללא חיתוך 100 וחיווי חי לבחינה */
+#panel-settings #rulesCore .q-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: .5rem;
+}
+@media (max-width: 1100px) {
+  #panel-settings #rulesCore .q-row {
+    flex-wrap: wrap;
+  }
+}
+#panel-settings #rulesCore .q-row .q-codes {
+  flex: 1 1 8.5rem;
+  min-width: 5.5rem;
+  width: auto;
+  padding-inline: .55rem;
+}
+#panel-settings #rulesCore .q-row .q-name {
+  flex: 1.25 1 9.5rem;
+  min-width: 6rem;
+  width: auto;
+  padding-inline: .55rem;
+}
+#panel-settings #rulesCore .q-row .q-num,
+#panel-settings #rulesCore .q-row .q-weight,
+#panel-settings #rulesCore .q-row .q-magen {
+  box-sizing: border-box;
+  width: 78px;
+  min-width: 78px;
+  text-align: center;
+  padding-inline: .35rem;
+  font-variant-numeric: tabular-nums;
+  direction: ltr;
+}
+#panel-settings #rulesCore .q-row .q-weight-label {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+#panel-settings #rulesCore .q-row .q-magen-group {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  padding: .18rem .5rem;
+  border-radius: 10px;
+  background: #F4F1E8;
+  border: 1px solid rgba(53, 87, 71, .14);
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+#panel-settings #rulesCore .q-row .q-magen-label {
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  white-space: nowrap;
+}
+#panel-settings #rulesCore .q-row .q-magen-sep {
+  color: #75977D;
+  font-weight: 700;
+}
+#panel-settings #rulesCore .q-row .q-exam-complement {
+  display: inline-block;
+  min-width: 5.5rem;
+  text-align: start;
+  color: #355747;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#panel-settings #rulesCore .q-row .q-grade {
+  flex: 0 0 auto;
+  min-width: 66px;
+  padding-inline-start: .5rem;
+  padding-inline-end: 1.55rem;
+}
+#panel-settings #rulesCore .q-row [data-act="compRemove"] {
+  flex: 0 0 auto;
+}
