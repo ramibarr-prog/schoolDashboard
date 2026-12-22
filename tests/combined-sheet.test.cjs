@@ -450,14 +450,15 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
     }
   });
 
-  // בסיידבר ב-index.html, סדין שכבתי ומיפוי מקצוע לבגרות ממוקמים בין שולחן קבוצות לבין התאמות
+  // בסיידבר ב-index.html, סדין שכבתי ומיפוי מקצוע לבגרות ממוקמים בין כיתות אם לבין התאמות, ושולחן קבוצות נמצא בקבוצת כלי עזר
   const indexHtml = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-  const groupDeskIdx = indexHtml.indexOf('id="tab-groupDesk"');
+  const homeroomsIdx = indexHtml.indexOf('id="tab-homerooms"');
   const trackingIdx = indexHtml.indexOf('id="tab-tracking"');
   const bagrutPrepIdx = indexHtml.indexOf('id="tab-bagrutPrep"');
   const accommodationsIdx = indexHtml.indexOf('id="tab-accommodations"');
-  assert.ok(groupDeskIdx > -1 && trackingIdx > -1 && bagrutPrepIdx > -1 && accommodationsIdx > -1, 'כל ארבעת כפתורי הניווט קיימים בסיידבר');
-  assert.ok(groupDeskIdx < trackingIdx && trackingIdx < bagrutPrepIdx && bagrutPrepIdx < accommodationsIdx, 'סדר הסיידבר: שולחן קבוצות → סדין שכבתי → מיפוי מקצוע לבגרות → התאמות');
+  const groupDeskIdx = indexHtml.indexOf('id="tab-groupDesk"');
+  assert.ok(homeroomsIdx > -1 && trackingIdx > -1 && bagrutPrepIdx > -1 && accommodationsIdx > -1 && groupDeskIdx > -1, 'כל חמשת כפתורי הניווט קיימים בסיידבר');
+  assert.ok(homeroomsIdx < trackingIdx && trackingIdx < bagrutPrepIdx && bagrutPrepIdx < accommodationsIdx && accommodationsIdx < groupDeskIdx, 'סדר הסיידבר: כיתות אם → סדין שכבתי → מיפוי מקצוע לבגרות → התאמות → שולחן קבוצות');
 
   // אתחול ברירת מחדל ב-app.js הוא combined (ולא current), ושחזור state שמור ישן (current/bagrut) מומר ל-combined
   const appSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');

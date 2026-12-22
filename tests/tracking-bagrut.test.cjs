@@ -1962,28 +1962,30 @@ try {
   Store.rebuild();
 }
 
-// 34. Separate sidebar tabs ("סדין שכבתי" [tracking] and "מיפוי מקצוע לבגרות" [bagrutPrep] between groupDesk & accommodations), shared workspace/fullscreen routing, no dual-mode toggle, and "רמזור שכבתי" micro-copy
+// 34. Separate sidebar tabs ("סדין שכבתי" [tracking] and "מיפוי מקצוע לבגרות" [bagrutPrep] between homerooms & accommodations, groupDesk in tools), shared workspace/fullscreen routing, no dual-mode toggle, and "רמזור שכבתי" micro-copy
 {
   const indexHtml = read('index.html');
-  const gdPos = indexHtml.indexOf('id="tab-groupDesk"');
+  const hrPos = indexHtml.indexOf('id="tab-homerooms"');
   const trPos = indexHtml.indexOf('id="tab-tracking"');
   const bpPos = indexHtml.indexOf('id="tab-bagrutPrep"');
   const accPos = indexHtml.indexOf('id="tab-accommodations"');
-  assert.ok(gdPos > -1 && trPos > -1 && bpPos > -1 && accPos > -1 && gdPos < trPos && trPos < bpPos && bpPos < accPos, 'סדר הסיידבר חייב להיות: שולחן קבוצות -> סדין שכבתי -> מיפוי מקצוע לבגרות -> התאמות');
-  const bottomGroupMatch = indexHtml.match(/<div class="side-ext-wrap">([\s\S]*?)<\/nav>/);
-  assert.ok(bottomGroupMatch, 'index.html must have the bottom sidebar group below the voice-exam divider');
-  const visibleBottomBtns = [...bottomGroupMatch[1].matchAll(/<button[^>]*class="side-tab(?:\s[^"]*)?"[^>]*data-tab="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)]
+  const gdPos = indexHtml.indexOf('id="tab-groupDesk"');
+  assert.ok(hrPos > -1 && trPos > -1 && bpPos > -1 && accPos > -1 && gdPos > -1 && hrPos < trPos && trPos < bpPos && bpPos < accPos && accPos < gdPos, 'סדר הסיידבר חייב להיות: כיתות אם -> סדין שכבתי -> מיפוי מקצוע לבגרות -> התאמות -> שולחן קבוצות');
+  const toolsGroupMatch = indexHtml.match(/<div class="side-group side-group-tools"[\s\S]*?>([\s\S]*?)<\/div>\s*<div class="side-utils"/);
+  assert.ok(toolsGroupMatch, 'index.html must have the tools sidebar group ("כלי עזר") above the bottom system row');
+  const visibleToolsBtns = [...toolsGroupMatch[1].matchAll(/<button[^>]*class="side-tab(?:\s[^"]*)?"[^>]*data-tab="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)]
     .filter(m => !m[0].includes(' hidden'))
     .map(m => ({ tab: m[1], label: m[2].replace(/<[^>]+>/g, '').trim() }));
   assert.deepStrictEqual(
-    visibleBottomBtns.map(b => b.tab),
-    ['bagrut', 'sadin'],
-    'Bottom sidebar tabs must follow exact order: bagrut -> sadin (weakness)'
+    visibleToolsBtns.map(b => b.tab),
+    ['groupDesk', 'bagrut', 'sadin'],
+    'Tools sidebar tabs must follow exact order: groupDesk -> bagrut -> sadin (weakness)'
   );
   assert.ok(
-    visibleBottomBtns[0].label.includes('זכאות לבגרות') &&
-    visibleBottomBtns[1].label.includes('מוקדי חולשה'),
-    `Bottom sidebar labels mismatch: ${visibleBottomBtns.map(b => b.label).join(' | ')}`
+    visibleToolsBtns[0].label.includes('שולחן קבוצות') &&
+    visibleToolsBtns[1].label.includes('זכאות לבגרות') &&
+    visibleToolsBtns[2].label.includes('מוקדי חולשה'),
+    `Tools sidebar labels mismatch: ${visibleToolsBtns.map(b => b.label).join(' | ')}`
   );
 
   // Verify App.showTab routing for both 'tracking' and 'bagrutPrep'

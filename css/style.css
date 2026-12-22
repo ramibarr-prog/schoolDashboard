@@ -4821,3 +4821,242 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   min-width: 22px; height: 20px; padding: 0 6px; border-radius: 999px;
   background: #fef3c7; color: #92400e; font-size: .74rem; font-weight: 700;
 }
+
+/* ===== ליטוש סיידבר ניווט ראשי (קבוצות שקטות, אייקוני SVG אחידים, שורת מערכת בתחתית) ===== */
+#sidebar .side-nav {
+  padding: .35rem .7rem .75rem;
+  display: flex;
+  flex-direction: column;
+  gap: .15rem;
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  z-index: 1;
+}
+
+#sidebar .side-anchor {
+  margin-bottom: .55rem;
+}
+
+#sidebar .side-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: .55rem;
+}
+
+#sidebar .side-group-label {
+  padding: 0 .78rem .22rem;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .015em;
+  line-height: 1.2;
+  color: rgba(205, 224, 210, .62);
+  text-align: right;
+  user-select: none;
+}
+
+#sidebar .side-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: .58rem;
+  width: 100%;
+  min-height: 35px;
+  padding: .42rem .76rem;
+  border-radius: 9px;
+  font-size: .86rem;
+  font-weight: 500;
+  line-height: 1.25;
+  color: rgba(250, 247, 239, .92);
+  text-align: right;
+  text-decoration: none;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background .15s ease, color .15s ease;
+}
+
+#sidebar .side-tab:hover,
+#sidebar .side-tab:focus-visible {
+  background: rgba(250, 247, 239, .12);
+  color: #fff;
+}
+
+#sidebar .side-tab:focus-visible {
+  outline: 2px solid var(--mustard);
+  outline-offset: -2px;
+}
+
+#sidebar .side-tab[hidden] {
+  display: none;
+}
+
+#sidebar .side-icon {
+  flex: 0 0 17px;
+  width: 17px;
+  height: 17px;
+  color: rgba(226, 239, 229, .78);
+  transition: color .15s ease, opacity .15s ease;
+}
+
+#sidebar .side-tab:hover .side-icon,
+#sidebar .side-tab:focus-visible .side-icon {
+  color: #fff;
+}
+
+#sidebar .side-label {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#sidebar .side-tag {
+  margin-inline-start: auto;
+  flex-shrink: 0;
+  padding: .08rem .42rem;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: .01em;
+  color: rgba(235, 244, 237, .72);
+  background: rgba(250, 247, 239, .09);
+  white-space: nowrap;
+}
+
+#sidebar .side-ext-arrow {
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+  margin-inline-start: .28rem;
+  color: rgba(235, 244, 237, .62);
+  transition: color .15s ease, transform .15s ease;
+}
+
+#sidebar .side-ext-link:hover .side-ext-arrow,
+#sidebar .side-ext-link:focus-visible .side-ext-arrow {
+  color: #fff;
+  transform: translate(-1px, -1px);
+}
+
+#sidebar .side-tab .hm-nav-badge {
+  margin-inline-start: auto;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+#sidebar .side-tab[aria-selected="true"],
+#sidebar .side-tool-tab[aria-selected="true"],
+#sidebar .side-tool-tab.active {
+  background: var(--cream-bg);
+  color: var(--forest);
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgba(18, 36, 28, .18);
+}
+
+#sidebar .side-tab[aria-selected="true"]::before,
+#sidebar .side-tool-tab.active::before {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 22%;
+  bottom: 22%;
+  width: 3.5px;
+  border-radius: 4px 0 0 4px;
+  background: var(--mustard);
+}
+
+#sidebar .side-tab[aria-selected="true"] .side-icon,
+#sidebar .side-tool-tab[aria-selected="true"] .side-icon,
+#sidebar .side-tool-tab.active .side-icon {
+  color: var(--forest);
+}
+
+#sidebar .side-tab[aria-selected="true"] .side-tag,
+#sidebar .side-tool-tab.active .side-tag {
+  background: rgba(53, 87, 71, .11);
+  color: var(--forest);
+}
+
+#sidebar .side-tab[aria-selected="true"]:not(.side-util):not(:has(.hm-nav-badge:not([hidden]))):not(:has(.side-tag))::after {
+  content: "";
+  margin-inline-start: auto;
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sage);
+}
+
+/* שורת כלי מערכת בתחתית (50% / 50%) */
+#sidebar .side-utils {
+  margin-top: auto;
+  padding-top: .75rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: .38rem;
+}
+
+#sidebar .side-util {
+  min-height: 34px;
+  padding: .38rem .5rem;
+  justify-content: center;
+  gap: .34rem;
+  font-size: .78rem;
+  font-weight: 500;
+  border-radius: 9px;
+  background: rgba(250, 247, 239, .06);
+  color: rgba(250, 247, 239, .86);
+  white-space: nowrap;
+}
+
+#sidebar .side-util .side-icon {
+  flex: 0 0 15px;
+  width: 15px;
+  height: 15px;
+}
+
+#sidebar .side-util:hover,
+#sidebar .side-util:focus-visible {
+  background: rgba(250, 247, 239, .14);
+  color: #fff;
+}
+
+#sidebar .side-util[aria-selected="true"] {
+  background: var(--cream-bg);
+  color: var(--forest);
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgba(18, 36, 28, .2);
+}
+
+#sidebar .side-util[aria-selected="true"]::before {
+  display: none;
+}
+
+#sidebar .side-util[aria-selected="true"] .side-icon {
+  color: var(--forest);
+}
+
+/* ריכוך איור העלים בתחתית הסיידבר כך שלא יפריע לקריאות התפריט */
+#sidebar .side-leaves {
+  position: absolute;
+  inset: auto 0 0 0;
+  z-index: 0;
+  height: 210px;
+  pointer-events: none;
+  opacity: .14;
+  -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, .95) 0%, rgba(0, 0, 0, .45) 55%, rgba(0, 0, 0, 0) 100%);
+  mask-image: linear-gradient(to top, rgba(0, 0, 0, .95) 0%, rgba(0, 0, 0, .45) 55%, rgba(0, 0, 0, 0) 100%);
+}
+
+@media (max-width: 1023px) {
+  #sidebar .side-nav {
+    padding-bottom: max(.85rem, env(safe-area-inset-bottom, 0px));
+  }
+  #sidebar .side-utils {
+    padding-top: .85rem;
+  }
+}
