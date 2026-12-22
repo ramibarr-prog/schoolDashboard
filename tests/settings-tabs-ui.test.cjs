@@ -321,7 +321,7 @@ assert.match(rulesSrc, /const\s+SHOW_ACCOMMODATION_CLUSTERS_IN_RULES\s*=\s*false
   gradeApp.renderRulesDrawer();
   gradeApp.state.selectedCoreSubjectId = 'history';
   gradeApp.renderRulesDrawer();
-  assert.match(rulesCoreHtml, /שכבות יעד:[^<]*י"א/, 'Target grades summary retains י"א after switching subjects');
+  assert.ok(!rulesCoreHtml.includes('שכבות יעד:'), 'Duplicate target grades summary line must be removed');
   assert.match(rulesCoreHtml, /<option value="יא" selected>י"א<\/option>/, 'Select keeps י"א selected after switching subjects');
 
   // 9. Natural RTL DOM order in .q-row: checkbox -> q-name -> q-codes -> q-weight -> magen -> q-grade -> remove
@@ -339,6 +339,8 @@ assert.match(styleCss, /#panel-settings\s+#rulesCore\s+\.q-row\s+\.q-num[\s\S]*?
 assert.match(styleCss, /#panel-settings\s+#rulesCore\s+\.q-row\s+\.q-magen\s*\{[\s\S]*?font-variant-numeric:\s*tabular-nums/, 'Numeric inputs must use tabular-nums');
 assert.match(styleCss, /#panel-settings\s+\.sd-weight-magen\s*\{\s*background:\s*#6b947e;/, 'Magen bar segment must use distinct sage green');
 assert.match(styleCss, /#panel-settings\s+\.sd-weight-internal[\s\S]*?transition:\s*width\s+160ms\s+ease/, 'Bar segments must animate width smoothly');
-assert.match(styleCss, /grid-template-columns:\s*auto\s+minmax\(150px,\s*1\.3fr\)\s+minmax\(110px,\s*1fr\)\s+auto\s+148px\s+auto\s+auto/, 'Desktop .q-row uses aligned CSS Grid columns');
+assert.match(styleCss, /grid-template-columns:\s*auto\s+minmax\(120px,\s*1\.25fr\)\s+minmax\(92px,\s*\.9fr\)\s+auto\s+136px\s+auto\s+auto/, 'Desktop .q-row uses tighter aligned CSS Grid columns');
+assert.match(styleCss, /#panel-settings\s+#rulesCore\s+\.q-row\s+\.q-codes\s*\{[\s\S]*?direction:\s*ltr;[\s\S]*?text-align:\s*right;/, '.q-codes aligns questionnaire codes flush right in LTR order');
+assert.match(styleCss, /@media\s*\(max-width:\s*860px\)\s*\{[\s\S]*?\.q-magen-slot-empty\s*\{\s*display:\s*none;/, 'Narrow fallback hides empty magen slot to avoid blank gap');
 
 console.log('settings-tabs-ui.test.cjs: ALL PASSED');

@@ -256,7 +256,6 @@
         magenWeight: c.magenWeight,
         internal: BagrutFacts.isInternalComp(c, comps)
       })), defaultMagen);
-      const grades = [...new Set(active.map(c => c.expectedGrade || ((r.questionnaires[c.codes[0]] || {}).expectedGrade) || 'יב'))];
       return `<div class="mt-3 space-y-2" data-comp-block data-level="${E(level)}" data-default-magen="${E(defaultMagen)}">${label ? `<div class="text-sm font-semibold">${E(label)}</div>` : ''}
         <div class="sd-weight-bar" data-weight-bar aria-label="${E(breakdown.ariaLabel)}">
           <div class="sd-weight-external" data-seg="exam" style="width:${breakdown.examWidth}%" title="${E(breakdown.examTitle)}">${E(breakdown.examText)}</div>
@@ -267,7 +266,6 @@
           <div class="text-xs ${breakdown.isOk ? 'sd-weight-ok' : 'sd-weight-warning'}" data-weight-total>${E(breakdown.totalText)}</div>
           <span class="sd-saved-badge" data-saved-badge aria-live="polite">✓ נשמר</span>
         </div>
-        <div class="text-xs text-slate-500">שכבות יעד: ${grades.length ? grades.map(g => E(Util.gl(g))).join(', ') : 'אין רכיבים פעילים'}</div>
         ${comps.map((c, i) => compRow(s, level, c, i)).join('')}
         <button type="button" class="btn btn-ghost btn-sm" data-act="compAdd" ${attrs('core', s.id, level, '')}>+ שאלון</button></div>`;
     };
