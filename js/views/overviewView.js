@@ -6,6 +6,24 @@
   const prerequisites = list => new Map([...new Set(list.map(t => t.gradeKey))]
     .map(grade => [grade, SignalEngine.prerequisitesFor(grade)]));
 
+  function defaultAnomaliesModel(am) {
+    if (!am || !Array.isArray(am.rows)) return am;
+    const rows = am.rows.filter(r => !r.isRoutineDuplicate);
+    if (rows.length === am.rows.length) return am;
+    const byCategory = { missing: 0, duplicate: 0, suspect: 0 }, byTrainee = new Map();
+    rows.forEach(r => {
+      byCategory[r.category === 'missing_major' ? 'missing' : r.category]++;
+      if (!byTrainee.has(r.tz)) byTrainee.set(r.tz, { tz: r.tz, items: [], severe: false, text: '' });
+      const a = byTrainee.get(r.tz);
+      a.items.push(r);
+      if (r.kind !== 'nomajor') a.severe = true;
+    });
+    byTrainee.forEach(a => {
+      a.text = a.items.map(r => `${GroupAnalyzer.ANOMALY_LABEL[r.kind] || r.kindLabel}: ${r.subject}`).join(' • ');
+    });
+    return { ...am, rows, total: rows.length, studentsCount: byTrainee.size, byCategory, byTrainee };
+  }
+
   document.addEventListener('click', event => {
     const target = event.target.closest && event.target.closest('[data-act="bagrutPin"], [data-act="weaknessRiskApply"]');
     if (target && window.App) window.App.dirty.add('overview');
@@ -68,23 +86,7 @@
     return { items, unreportedItems, message: models.length ? '' : 'אין שאלוני בגרות מתוכננים לשנה זו באוכלוסיית הייחוס.' };
   },
 
-  defaultAnomaliesModel(am) {
-    if (!am || !Array.isArray(am.rows)) return am;
-    const rows = am.rows.filter(r => !r.isRoutineDuplicate);
-    if (rows.length === am.rows.length) return am;
-    const byCategory = { missing: 0, duplicate: 0, suspect: 0 }, byTrainee = new Map();
-    rows.forEach(r => {
-      byCategory[r.category === 'missing_major' ? 'missing' : r.category]++;
-      if (!byTrainee.has(r.tz)) byTrainee.set(r.tz, { tz: r.tz, items: [], severe: false, text: '' });
-      const a = byTrainee.get(r.tz);
-      a.items.push(r);
-      if (r.kind !== 'nomajor') a.severe = true;
-    });
-    byTrainee.forEach(a => {
-      a.text = a.items.map(r => `${GroupAnalyzer.ANOMALY_LABEL[r.kind] || r.kindLabel}: ${r.subject}`).join(' • ');
-    });
-    return { ...am, rows, total: rows.length, studentsCount: byTrainee.size, byCategory, byTrainee };
-  },
+  defaultAnomaliesModel,
 
   overviewModel() {
     const list = this.overviewList();
@@ -94,7 +96,7 @@
     const stats = bench.pace ? BagrutAdvisor.summarizePace(benchEvals) : BagrutAdvisor.summarize(benchEvals);
     const sheet = Store.loaded.grades ? GroupAnalyzer.sadinSheet(list, {}) : [];
     const benchSheet = !Store.loaded.grades ? [] : bench.rows.length === rows.length ? sheet : GroupAnalyzer.sadinSheet(bench.rows.map(r => r.t), {});
-    const anomaliesModel = this.defaultAnomaliesModel(this.placementAnomaliesModel(list));
+    const anomaliesModel = defaultAnomaliesModel(this.placementAnomaliesModel(list));
     const signals = SignalEngine.computeAll(this.state.sim);
     const att = this.attentionModel(list, rows, sheet, signals.byTz);
     const { bagrutRisk, multi, tzSet } = att;

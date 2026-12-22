@@ -217,4 +217,19 @@ assert.ok(tableHtml.includes('<span>1 לבדיקה</span>'), 'Suspect table row 
 assert.ok(!tableHtml.includes("מס' חריגות"), 'Suspect table header does not say "מס\' חריגות"');
 assert.ok(tableHtml.includes('לבדיקה'), 'Suspect table header says "לבדיקה"');
 
+// 3. Regression: app.js delegates explicitly to OverviewView without mixing in defaultAnomaliesModel
+const detachedApp = makeApp(true);
+delete detachedApp.defaultAnomaliesModel;
+detachedApp.overviewList = (...args) => ctx.OverviewView.overviewList.call(detachedApp, ...args);
+detachedApp.attentionModel = (...args) => ctx.OverviewView.attentionModel.call(detachedApp, ...args);
+detachedApp.bagrutBenchmark = (...args) => ctx.OverviewView.bagrutBenchmark.call(detachedApp, ...args);
+detachedApp.overviewModel = (...args) => ctx.OverviewView.overviewModel.call(detachedApp, ...args);
+detachedApp.overviewParityModel = (...args) => ctx.OverviewView.overviewParityModel.call(detachedApp, ...args);
+detachedApp.renderOverviewPanel = (...args) => ctx.OverviewView.renderOverviewPanel.call(detachedApp, ...args);
+
+const detachedModel = detachedApp.overviewModel();
+assert.strictEqual(detachedApp.overviewParityModel(detachedModel).confirmedCount, 3, 'Detached App.overviewModel works without this.defaultAnomaliesModel');
+detachedApp.renderOverviewPanel();
+assert.ok(elements.get('overview-body').innerHTML.includes('3 חריגות'), 'Detached App.renderOverviewPanel renders cleanly');
+
 console.log('overview-groups-parity.test.cjs: ALL PASSED');
