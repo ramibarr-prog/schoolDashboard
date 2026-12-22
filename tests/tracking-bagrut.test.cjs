@@ -1970,9 +1970,9 @@ try {
   const bpPos = indexHtml.indexOf('id="tab-bagrutPrep"');
   const accPos = indexHtml.indexOf('id="tab-accommodations"');
   assert.ok(gdPos > -1 && trPos > -1 && bpPos > -1 && accPos > -1 && gdPos < trPos && trPos < bpPos && bpPos < accPos, 'סדר הסיידבר חייב להיות: שולחן קבוצות -> סדין שכבתי -> מיפוי מקצוע לבגרות -> התאמות');
-  const bottomGroupMatch = indexHtml.match(/<div class="side-ext-wrap">[\s\S]*?<div class="mt-2 flex flex-col gap-1 opacity-75">([\s\S]*?)<\/div>/);
+  const bottomGroupMatch = indexHtml.match(/<div class="side-ext-wrap">([\s\S]*?)<\/nav>/);
   assert.ok(bottomGroupMatch, 'index.html must have the bottom sidebar group below the voice-exam divider');
-  const visibleBottomBtns = [...bottomGroupMatch[1].matchAll(/<button[^>]*class="side-tab"[^>]*data-tab="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)]
+  const visibleBottomBtns = [...bottomGroupMatch[1].matchAll(/<button[^>]*class="side-tab(?:\s[^"]*)?"[^>]*data-tab="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)]
     .filter(m => !m[0].includes(' hidden'))
     .map(m => ({ tab: m[1], label: m[2].replace(/<[^>]+>/g, '').trim() }));
   assert.deepStrictEqual(
