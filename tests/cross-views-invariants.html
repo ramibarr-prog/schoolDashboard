@@ -186,7 +186,9 @@ window.CloudSync = {
       const items = am.rows.filter(r => r.category === cat);
       const ids = [...new Set(items.map(r => r.tz))].sort();
       same(Number(card.querySelector('.n').textContent), ids.length, `${label}/${cat}: unique-student count`);
-      check(card.querySelector('.s').textContent.includes(`${items.length} חריגות`), `${label}/${cat}: finding count`);
+      const expectedLabel = cat === 'suspect' ? `${items.length} לבדיקה` : `${items.length} חריגות`;
+      check(card.querySelector('.s').textContent.includes(expectedLabel), `${label}/${cat}: finding count`);
+      if (cat === 'suspect') check(!card.querySelector('.s').textContent.includes('חריגות'), `${label}/${cat}: suspect card must not say חריגות`);
       app.acts.anCat.call(app, card);
       same($id('groups-kpis').querySelector(`[data-cat="${cat}"]`).getAttribute('aria-pressed'), 'true', `${label}/${cat}: selected`);
       const table = $id('groups-table');
@@ -2325,7 +2327,8 @@ window.CloudSync = {
               const m = app.overviewModel(), am = app.placementAnomaliesModel(list);
               const raw = GroupAnalyzer.placementAnomalies(list);
               const expected = raw.rows.filter(r => showRoutineDuplicates || !r.isRoutineDuplicate);
-              same([m.anomaliesModel.total, m.anomaliesModel.studentsCount], [am.total, am.studentsCount], `${label}/${showRoutineDuplicates}: shared placement model`);
+              const defaultExpected = raw.rows.filter(r => !r.isRoutineDuplicate);
+              same([m.anomaliesModel.total, m.anomaliesModel.studentsCount], [defaultExpected.length, new Set(defaultExpected.map(r => r.tz)).size], `${label}/${showRoutineDuplicates}: overview always uses default non-routine placement model`);
               same([am.total, am.studentsCount, am.hiddenRoutineCount], [expected.length, new Set(expected.map(r => r.tz)).size, raw.rows.filter(r => r.isRoutineDuplicate).length], `${label}/${showRoutineDuplicates}: exact source rows`);
               same(am.byCategory, {
                 missing: expected.filter(r => ['missing', 'missing_major'].includes(r.category)).length,
@@ -2353,6 +2356,8 @@ window.CloudSync = {
                 if (parity.suspectTzs.length > 0) {
                   check(!!suspectBtn && Number(suspectBtn.querySelector('strong').textContent) === parity.suspectTzs.length,
                     `${label}: secondary suspect row displays exact suspect count`);
+                  check(suspectBtn.textContent.includes('חשד לשיבוץ שגוי') && !suspectBtn.textContent.includes('חריגות'),
+                    `${label}: secondary suspect row uses לבדיקה (חשד לשיבוץ שגוי) wording without חריגות`);
                 } else {
                   check(!suspectBtn, `${label}: secondary suspect row is hidden when suspect count is 0`);
                 }
@@ -2361,7 +2366,7 @@ window.CloudSync = {
                 [...$id('overview-body').querySelectorAll('.ov-pill-groups')].forEach(pill => {
                   const shown = parseInt(pill.querySelector('.ov-pill-badge').textContent, 10);
                   check(pill.dataset.cat !== 'suspect', `${label}: hotspot must never include suspect category`);
-                  const expected = GroupsView.anomalyCategoryRows.call(app, am, pill.dataset.cat)
+                  const expected = GroupsView.anomalyCategoryRows.call(app, m.anomaliesModel, pill.dataset.cat)
                     .filter(r => r.subject === pill.dataset.subject).length;
                   same(shown, expected, `${label}: placement hotspot (${pill.dataset.cat}/${pill.dataset.subject}) matches groupsView anomaly count`);
                   hotspotSums[pill.dataset.cat] = (hotspotSums[pill.dataset.cat] || 0) + shown;

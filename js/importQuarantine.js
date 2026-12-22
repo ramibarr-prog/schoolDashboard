@@ -280,8 +280,7 @@
       const rawPlacement = Store.loaded.groups || Store.loaded.grades
         ? GroupAnalyzer.placementAnomalies(model.list).rows : [];
       const excluded = GroupsView.duplicateSubjectExclusions.call(app);
-      const activePlacement = rawPlacement.filter(r => !Config.data.dismissedGroupAnomalies?.[GroupAnalyzer.anomalyKey(r)] &&
-        (app.state.showRoutineDuplicates || !r.isRoutineDuplicate));
+      const activePlacement = rawPlacement.filter(r => !Config.data.dismissedGroupAnomalies?.[GroupAnalyzer.anomalyKey(r)] && !r.isRoutineDuplicate);
       summary.placement = activePlacement.length;
       const categoryTargets = {}, categoryCounts = {};
       ['missing', 'missing_major', 'duplicate', 'suspect'].forEach(category => {

@@ -68,6 +68,24 @@
     return { items, unreportedItems, message: models.length ? '' : 'אין שאלוני בגרות מתוכננים לשנה זו באוכלוסיית הייחוס.' };
   },
 
+  defaultAnomaliesModel(am) {
+    if (!am || !Array.isArray(am.rows)) return am;
+    const rows = am.rows.filter(r => !r.isRoutineDuplicate);
+    if (rows.length === am.rows.length) return am;
+    const byCategory = { missing: 0, duplicate: 0, suspect: 0 }, byTrainee = new Map();
+    rows.forEach(r => {
+      byCategory[r.category === 'missing_major' ? 'missing' : r.category]++;
+      if (!byTrainee.has(r.tz)) byTrainee.set(r.tz, { tz: r.tz, items: [], severe: false, text: '' });
+      const a = byTrainee.get(r.tz);
+      a.items.push(r);
+      if (r.kind !== 'nomajor') a.severe = true;
+    });
+    byTrainee.forEach(a => {
+      a.text = a.items.map(r => `${GroupAnalyzer.ANOMALY_LABEL[r.kind] || r.kindLabel}: ${r.subject}`).join(' • ');
+    });
+    return { ...am, rows, total: rows.length, studentsCount: byTrainee.size, byCategory, byTrainee };
+  },
+
   overviewModel() {
     const list = this.overviewList();
     const rows = list.map(t => ({ t, ev: this.getEval(t.tz) }));
@@ -76,7 +94,7 @@
     const stats = bench.pace ? BagrutAdvisor.summarizePace(benchEvals) : BagrutAdvisor.summarize(benchEvals);
     const sheet = Store.loaded.grades ? GroupAnalyzer.sadinSheet(list, {}) : [];
     const benchSheet = !Store.loaded.grades ? [] : bench.rows.length === rows.length ? sheet : GroupAnalyzer.sadinSheet(bench.rows.map(r => r.t), {});
-    const anomaliesModel = this.placementAnomaliesModel(list);
+    const anomaliesModel = this.defaultAnomaliesModel(this.placementAnomaliesModel(list));
     const signals = SignalEngine.computeAll(this.state.sim);
     const att = this.attentionModel(list, rows, sheet, signals.byTz);
     const { bagrutRisk, multi, tzSet } = att;
@@ -241,7 +259,7 @@
       `<button type="button" class="ov-category ov-category-${category}" data-act="ovGo" data-go="groups" data-view="anomalies" data-cat="${category}" data-sids="${E(JSON.stringify(tzs))}">${categoryLabels[category]} <strong>${count}</strong></button>`
     ).join('');
     const suspectRow = groupsOn && parity.suspectTzs.length > 0
-      ? `<button type="button" class="ov-suspect-row" data-act="ovGo" data-go="groups" data-view="anomalies" data-cat="suspect" data-sids="${E(JSON.stringify(parity.suspectTzs))}"><span>+ <strong>${parity.suspectTzs.length}</strong> לבדיקה (חשד לאי־התאמה)</span><span aria-hidden="true">←</span></button>`
+      ? `<button type="button" class="ov-suspect-row" data-act="ovGo" data-go="groups" data-view="anomalies" data-cat="suspect" data-sids="${E(JSON.stringify(parity.suspectTzs))}"><span>+ <strong>${parity.suspectTzs.length}</strong> ${parity.suspectTzs.length === 1 ? 'חניך' : 'חניכים'} לבדיקה (חשד לשיבוץ שגוי)</span><span aria-hidden="true">←</span></button>`
       : '';
     const card = (attrs, domain, label, title, value, detail, ready, body, action) => `<section class="card ov-task ${domain}">
       <button type="button" class="ov-card" data-act="ovGo" ${attrs}>

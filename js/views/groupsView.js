@@ -693,9 +693,10 @@
     const card = (id, cls, label) => {
       const items = forCategory(id), n = studentCount(items);
       const explanation = explanations[id];
+      const countLabel = id === 'suspect' ? `${items.length} לבדיקה` : `${items.length} חריגות`;
       return `<button type="button" class="an-card ${cls}" data-act="anCat" data-cat="${id}" aria-pressed="${cat === id}" title="${E(explanation)}">
         <span class="top"><span class="t"><span class="ga-dot" aria-hidden="true"></span>${label}</span><span class="ga-count"><span class="n">${n}</span> חניכים</span></span>
-        <span class="s">${items.length} חריגות <span class="ga-visually-hidden">· ${explanation}</span></span></button>`;
+        <span class="s">${countLabel} <span class="ga-visually-hidden">· ${explanation}</span></span></button>`;
     };
     setHtml('groups-kpis',
       card('missing', 'an-sage', 'היעדר מקצוע ליבה') +
@@ -729,7 +730,7 @@
         <div class="ga-duplicate-actions"><button type="button" data-dup-action="all">בחר הכל</button><button type="button" data-dup-action="none">נקה הכל</button></div>
         <div class="ga-duplicate-list">${subjects.map(s => `<label class="ga-duplicate-option"><input type="checkbox" data-dup-subject="${E(s)}" ${duplicateSelected(s) ? 'checked' : ''}><span>${E(s)} <small>(${categoryRows.filter(r => r.subject === s).length} חריגים)</small></span></label>`).join('')}</div>
       </div></div>` :
-      `<label class="ga-subject-wrap"><span class="ga-filter-label">מקצוע</span><select class="inp ga-subject" data-chg="anSubject" aria-label="סינון לפי מקצוע" title="סינון לפי מקצוע"><option value="all">כל המקצועות</option>${subjects.map(s => `<option value="${E(s)}" ${s === subject ? 'selected' : ''}>${E(s)} (${categoryRows.filter(r => r.subject === s).length} חריגות)</option>`).join('')}</select></label>`;
+      `<label class="ga-subject-wrap"><span class="ga-filter-label">מקצוע</span><select class="inp ga-subject" data-chg="anSubject" aria-label="סינון לפי מקצוע" title="סינון לפי מקצוע"><option value="all">כל המקצועות</option>${subjects.map(s => `<option value="${E(s)}" ${s === subject ? 'selected' : ''}>${E(s)} (${categoryRows.filter(r => r.subject === s).length} ${cat === 'suspect' ? 'לבדיקה' : 'חריגות'})</option>`).join('')}</select></label>`;
     const routineToggleBtn = `<button type="button" class="routine-toggle ga-routine" data-act="toggleRoutine" aria-pressed="${state.showRoutineDuplicates}" title="כפילות רישום במקצועות שגרתיים היא בדרך כלל תקינה"><span class="ga-routine-check" aria-hidden="true">${state.showRoutineDuplicates ? '✓' : '☐'}</span><span>הצג גם חינוך / מגדר / מפגש בוקר (${am.hiddenRoutineCount})</span></button>`;
     setHtml('groups-mode-extra', `${subjectFilter}
       <button type="button" class="ga-help" title="${E(help)}" aria-label="${E(help)}">i</button>`);
@@ -769,6 +770,7 @@
         <button type="button" class="${labelClass}" data-act="inspectGroups" data-tz="${E(r.tz)}" data-subject="${E(key)}" title="${E(title)}" aria-label="${E(`${title} עבור ${r.t.name}`)}">${E(displayLabel)}</button>${findingDetails ? ` <span class="ga-finding-details">${findingDetails}</span>` : ''}
         </div>${anomalyActions(item, transfers, majorsByGrade.get(item.t.gradeKey))}</div>`;
     }).join('');
+    const rowCountLabel = n => cat === 'suspect' ? `${n} לבדיקה` : `${n} חריגות`;
     const renderRow = (items, index) => {
       const r = items[0], isTreated = treated.has(r.tz);
       return `<tr class="ga-clickable-row${index % 2 ? ' ga-striped' : ''}${isTreated ? ' ga-treated' : ''}" data-act="studentMap" data-tz="${E(r.tz)}">
@@ -777,7 +779,7 @@
           <button type="button" class="ga-student" data-act="openProfile" data-tz="${E(r.tz)}" title="ת.ז ${E(r.tz)}">${E(r.t.name)}</button>
         </div></td>
         <td class="text-right whitespace-nowrap"><div class="ga-cell">${E(Config.classLabel(r.t.classKey))}${this.overrideBadge(r.tz)}</div></td>
-        <td class="text-right whitespace-nowrap"><div class="ga-cell"><button type="button" class="ga-map-trigger" data-act="studentMap" data-tz="${E(r.tz)}" title="פתיחת מפת שיבוצים" aria-label="פתיחת מפת שיבוצים עבור ${E(r.t.name)}">${MAP_ICON_SVG}<span>${items.length} חריגות</span></button></div></td>
+        <td class="text-right whitespace-nowrap"><div class="ga-cell"><button type="button" class="ga-map-trigger" data-act="studentMap" data-tz="${E(r.tz)}" title="פתיחת מפת שיבוצים" aria-label="פתיחת מפת שיבוצים עבור ${E(r.t.name)}">${MAP_ICON_SVG}<span>${rowCountLabel(items.length)}</span></button></div></td>
         <td class="text-right ga-findings">${renderFindings(items, r)}</td></tr>`;
     };
     const renderDeferredRow = (items, index) => {
@@ -788,7 +790,7 @@
           <button type="button" class="ga-student" data-act="openProfile" data-tz="${E(r.tz)}" title="ת.ז ${E(r.tz)}">${E(r.t.name)}</button>
         </div></td>
         <td class="text-right whitespace-nowrap"><div class="ga-cell">${E(Config.classLabel(r.t.classKey))}${this.overrideBadge(r.tz)}</div></td>
-        <td class="text-right whitespace-nowrap"><div class="ga-cell"><button type="button" class="ga-map-trigger ga-deferred-count" data-act="studentMap" data-tz="${E(r.tz)}" title="פתיחת מפת שיבוצים" aria-label="פתיחת מפת שיבוצים עבור ${E(r.t.name)}">${MAP_ICON_SVG}<span>${items.length} חריגות</span></button></div></td>
+        <td class="text-right whitespace-nowrap"><div class="ga-cell"><button type="button" class="ga-map-trigger ga-deferred-count" data-act="studentMap" data-tz="${E(r.tz)}" title="פתיחת מפת שיבוצים" aria-label="פתיחת מפת שיבוצים עבור ${E(r.t.name)}">${MAP_ICON_SVG}<span>${rowCountLabel(items.length)}</span></button></div></td>
         <td class="text-right"><div class="ga-cell"><button type="button" class="ga-defer-toggle" data-groups-defer-toggle="${E(r.tz)}" aria-expanded="${expanded}">${expanded ? 'הסתר ▴' : 'הצג ▾'}</button></div></td></tr>`;
       return expanded ? `${summary}<tr class="ga-deferred-details" data-act="studentMap" data-tz="${E(r.tz)}"><td colspan="4" class="text-right ga-findings">${renderFindings(items, r)}</td></tr>` : summary;
     };
@@ -806,8 +808,8 @@
     const hasHomeroom = !!(state.filters.cls && state.filters.cls !== 'all');
     const canReview = ps.reviewTzs.length > 0 || (hasHomeroom && this.filtered().length > 0);
     const reviewHint = hasHomeroom
-      ? `סקירת מפת השיבוצים של כיתה ${Config.classLabel(state.filters.cls)} (${ps.reviewTzs.length} חניכים עם חריגות מכל הקטגוריות)`
-      : `סקירה רציפה של ${ps.reviewTzs.length} חניכים עם חריגות פתוחות מכל 4 הקטגוריות`;
+      ? `סקירת מפת השיבוצים של כיתה ${Config.classLabel(state.filters.cls)} (${ps.reviewTzs.length} חניכים עם ממצאים מכל הקטגוריות)`
+      : `סקירה רציפה של ${ps.reviewTzs.length} חניכים עם ממצאים פתוחים (חריגות ומקרים לבדיקה)`;
     const filteredSummary = `<div class="ga-table-bar">
       <div class="ga-table-bar-start">
         <div class="ga-table-summary">${byTrainee.size} חניכים</div>
@@ -827,8 +829,8 @@
     const scrollTop = previousScroll?.scrollTop || 0, scrollLeft = previousScroll?.scrollLeft || 0;
     setHtml('groups-table', `${filteredSummary}${transferNotice}
       <div class="ga-table-scroll" role="region" aria-label="טבלת חריגי שיבוץ לטיפול" tabindex="0"><table class="grid w-full ga-anomalies-table" data-category="${E(cat)}" aria-label="טבלת חריגי שיבוץ לטיפול"><thead><tr>
-        ${th('name', 'שם החניך')}${th('cls', 'כיתת אם')}${th('count', "מס' חריגות")}<th class="text-right">ממצאים ופעולות</th></tr></thead>
-        <tbody>${body || `<tr><td colspan="4" class="text-center text-[#355747] py-8"><span${this.filtered().length ? ' class="feel-calm"' : ''}>לא נמצאו חריגות שיבוץ בסינון הנוכחי</span></td></tr>`}</tbody></table></div>${signals}${approved}`);
+        ${th('name', 'שם החניך')}${th('cls', 'כיתת אם')}${th('count', cat === 'suspect' ? 'לבדיקה' : "מס' חריגות")}<th class="text-right">ממצאים ופעולות</th></tr></thead>
+        <tbody>${body || `<tr><td colspan="4" class="text-center text-[#355747] py-8"><span${this.filtered().length ? ' class="feel-calm"' : ''}>${cat === 'suspect' ? 'לא נמצאו מקרים לבדיקה בסינון הנוכחי' : 'לא נמצאו חריגות שיבוץ בסינון הנוכחי'}</span></td></tr>`}</tbody></table></div>${signals}${approved}`);
     const tableScroll = $('groups-table').querySelector('.ga-table-scroll');
     tableScroll.scrollTop = scrollTop; tableScroll.scrollLeft = scrollLeft;
     bindAnomalyActionControls($('groups-table'), transfers, tableScroll);
