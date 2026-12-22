@@ -25,6 +25,11 @@
       title: `בתוך השאלון: ${m}% מגן + ${exam}% בחינה • מהציון הסופי: מגן ${fmtPct(effMagen)}% + בחינה ${fmtPct(effExam)}%`
     };
   };
+  const segText = (shortLabel, val, widthPct) => {
+    if (val <= 0 || widthPct < 7) return '';
+    if (widthPct < 15) return `${fmtPct(val)}%`;
+    return `${shortLabel} ${fmtPct(val)}%`;
+  };
   const computeWeightBreakdown = (items, defaultMagen) => {
     let exam = 0, magen = 0, internal = 0;
     (items || []).forEach(it => {
@@ -43,33 +48,39 @@
     internal = round1(internal);
     const sum = round1(exam + magen + internal);
     const scale = sum > 100 ? (100 / sum) : 1;
+    const examWidth = round1(exam * scale);
+    const magenWidth = round1(magen * scale);
+    const internalWidth = round1(internal * scale);
     const parts = [
       { key: 'exam', label: 'בחינה', value: exam },
       { key: 'magen', label: 'מגן', value: magen },
-      { key: 'internal', label: 'הערכה פנימית', value: internal }
+      { key: 'internal', label: 'פנימית', value: internal }
     ].filter(p => p.value > 0);
     const text = parts.map(p => `${p.label} ${fmtPct(p.value)}%`).join(' • ') || 'אין רכיבים פעילים';
-    const legendHtml = parts.length
-      ? parts.map(p => `<span class="sd-weight-item"><span class="sd-weight-dot is-${p.key}" aria-hidden="true"></span>${p.label} ${fmtPct(p.value)}%</span>`).join('<span class="sd-weight-sep" aria-hidden="true">•</span>')
-      : 'אין רכיבים פעילים';
     const isOk = Math.round(sum) === 100;
     return {
       exam,
       magen,
       internal,
       sum,
-      examWidth: round1(exam * scale),
-      magenWidth: round1(magen * scale),
-      internalWidth: round1(internal * scale),
+      examWidth,
+      magenWidth,
+      internalWidth,
+      examText: segText('בחינה', exam, examWidth),
+      magenText: segText('מגן', magen, magenWidth),
+      internalText: segText('פנימית', internal, internalWidth),
+      examTitle: exam > 0 ? `בחינה ${fmtPct(exam)}%` : '',
+      magenTitle: magen > 0 ? `מגן ${fmtPct(magen)}%` : '',
+      internalTitle: internal > 0 ? `פנימית ${fmtPct(internal)}%` : '',
       ariaLabel: text,
       text,
-      legendHtml,
       isOk,
       totalText: `סה"כ ${fmtPct(sum)}% ${isOk ? '✓' : '— סכום המשקלים אינו 100%'}`
     };
   };
   const pendingCompPatches = new Map();
   let compSaveTimer = null;
+  let savedBadgeTimer = null;
   const $ = id => document.getElementById(id);
   const setHtml = (id, html) => { const el = $(id); if (el) el.innerHTML = html; return el; };
   const setText = (id, text) => { const el = $(id); if (el) el.textContent = text; };
@@ -222,17 +233,18 @@
       const defaultMagen = Config.magenWeight(null, r);
       const effectiveMagen = c.magenWeight ?? defaultMagen;
       const split = magenSplitMeta(effectiveMagen, c.weight);
-      const magen = isInternal ? ''
+      const magen = isInternal
+        ? `<div class="q-magen-slot-empty" aria-hidden="true"></div>`
         : `<div class="q-magen-group" data-magen-group data-default-magen="${E(defaultMagen)}" data-comp-weight="${E(c.weight)}" title="${E(split.title)}">
             <label class="q-magen-label"><span>מגן</span><input type="number" min="0" max="100" step="1" class="inp q-num q-magen" dir="ltr" placeholder="${E(defaultMagen)}" value="${E(c.magenWeight ?? '')}" data-chg="compMagen" ${attrs('core', s.id, level, i)}><span>%</span></label>
           </div>`;
       return `<div class="q-row ${c.enabled === false ? 'opacity-50' : ''}" data-internal="${isInternal ? '1' : '0'}">
         <input type="checkbox" class="w-4 h-4 shrink-0" aria-label="פעיל" data-chg="compEnabled" ${attrs('core', s.id, level, i)} ${c.enabled === false ? '' : 'checked'}>
+        <input type="text" class="inp q-name" aria-label="שם השאלון" placeholder="שם השאלון" title="שם השאלון בקטלוג" value="${E(q ? q.name : '')}" data-chg="qName" data-code="${E(c.codes[0])}">
         <input type="text" class="inp q-codes" dir="ltr" aria-label="סמלי שאלון" value="${E(c.codes.join(', '))}" data-chg="compCodes" ${attrs('core', s.id, level, i)}>
         <label class="q-weight-label"><span>משקל</span><input type="number" min="0" max="100" step="1" class="inp q-num q-weight" dir="ltr" value="${E(c.weight)}" data-chg="compWeight" ${attrs('core', s.id, level, i)}><span>%</span></label>
         ${magen}
         <select class="inp q-grade" aria-label="נדרש עד שכבה" title="נדרש עד שכבה" data-chg="compGrade" ${attrs('core', s.id, level, i)}>${GRADE_OPTS.map(g => `<option value="${g}" ${grade === g ? 'selected' : ''}>${Util.gl(g)}</option>`).join('')}</select>
-        <input type="text" class="inp q-name" aria-label="שם השאלון" placeholder="שם השאלון" title="שם השאלון בקטלוג" value="${E(q ? q.name : '')}" data-chg="qName" data-code="${E(c.codes[0])}">
         <button type="button" class="btn btn-danger btn-sm shrink-0" aria-label="הסרת שאלון" data-act="compRemove" ${attrs('core', s.id, level, i)}>✕</button></div>`;
     };
     const compBlock = (s, level, label, comps) => {
@@ -245,14 +257,16 @@
         internal: BagrutFacts.isInternalComp(c, comps)
       })), defaultMagen);
       const grades = [...new Set(active.map(c => c.expectedGrade || ((r.questionnaires[c.codes[0]] || {}).expectedGrade) || 'יב'))];
-      return `<div class="mt-3 space-y-2" data-comp-block data-default-magen="${E(defaultMagen)}">${label ? `<div class="text-sm font-semibold">${E(label)}</div>` : ''}
+      return `<div class="mt-3 space-y-2" data-comp-block data-level="${E(level)}" data-default-magen="${E(defaultMagen)}">${label ? `<div class="text-sm font-semibold">${E(label)}</div>` : ''}
         <div class="sd-weight-bar" data-weight-bar aria-label="${E(breakdown.ariaLabel)}">
-          <div class="sd-weight-external" data-seg="exam" style="width:${breakdown.examWidth}%"></div>
-          <div class="sd-weight-magen" data-seg="magen" style="width:${breakdown.magenWidth}%"></div>
-          <div class="sd-weight-internal" data-seg="internal" style="width:${breakdown.internalWidth}%"></div>
+          <div class="sd-weight-external" data-seg="exam" style="width:${breakdown.examWidth}%" title="${E(breakdown.examTitle)}">${E(breakdown.examText)}</div>
+          <div class="sd-weight-magen" data-seg="magen" style="width:${breakdown.magenWidth}%" title="${E(breakdown.magenTitle)}">${E(breakdown.magenText)}</div>
+          <div class="sd-weight-internal" data-seg="internal" style="width:${breakdown.internalWidth}%" title="${E(breakdown.internalTitle)}">${E(breakdown.internalText)}</div>
         </div>
-        <div class="sd-weight-key" data-weight-key>${breakdown.legendHtml}</div>
-        <div class="text-xs ${breakdown.isOk ? 'sd-weight-ok' : 'sd-weight-warning'}" data-weight-total>${E(breakdown.totalText)}</div>
+        <div class="sd-weight-status">
+          <div class="text-xs ${breakdown.isOk ? 'sd-weight-ok' : 'sd-weight-warning'}" data-weight-total>${E(breakdown.totalText)}</div>
+          <span class="sd-saved-badge" data-saved-badge aria-live="polite">✓ נשמר</span>
+        </div>
         <div class="text-xs text-slate-500">שכבות יעד: ${grades.length ? grades.map(g => E(Util.gl(g))).join(', ') : 'אין רכיבים פעילים'}</div>
         ${comps.map((c, i) => compRow(s, level, c, i)).join('')}
         <button type="button" class="btn btn-ghost btn-sm" data-act="compAdd" ${attrs('core', s.id, level, '')}>+ שאלון</button></div>`;
@@ -2027,9 +2041,9 @@
     this.toast('כל השינויים הידניים בוטלו – חזרו השיוכים שבקובץ', 'ok');
     this.afterDataChange();
   },
-  rulesTab(el) { this.flushPendingCompSaves(); this.state.rulesTab = el.dataset.sub; this.renderRulesDrawer(); },
+  rulesTab(el) { RulesView.flushPendingCompSaves.call(this); this.state.rulesTab = el.dataset.sub; this.renderRulesDrawer(); },
   cohortEdit(el) {
-    this.flushPendingCompSaves();
+    RulesView.flushPendingCompSaves.call(this);
     Config.setActiveCohort(el.dataset.id);
     ['settings'].forEach(t => this.dirty.add(t));
     this.renderTab('settings');
@@ -2089,8 +2103,30 @@
     else this.toast(`שכבת ${Util.gl(Util.GRADE_KEYS.find(k => String(Util.ord(k)) === el.dataset.grade))} נבדקת כעת לפי ${this.cohortName(el.value)}`, 'ok');
     this.renderRulesDrawer();
   },
-  compEnabled(el) { this.patchComp(el, { enabled: el.checked }); },
-  compCodes(el) { this.patchComp(el, { codes: el.value.split(',').map(x => x.trim()).filter(Boolean) }); },
+  showSavedBadge(el) {
+    const scope = (el && el.closest && el.closest('[data-comp-block]')) || (typeof document !== 'undefined' && document.getElementById ? document.getElementById('rulesCore') : null);
+    const badge = scope && scope.querySelector ? scope.querySelector('[data-saved-badge]') : null;
+    if (!badge || !badge.classList) return;
+    badge.classList.add('is-visible');
+    if (savedBadgeTimer) { clearTimeout(savedBadgeTimer); savedBadgeTimer = null; }
+    if (typeof setTimeout === 'function') {
+      savedBadgeTimer = setTimeout(() => {
+        savedBadgeTimer = null;
+        if (badge.classList) badge.classList.remove('is-visible');
+      }, 1800);
+    }
+  },
+  compEnabled(el) {
+    RulesView.flushPendingCompSaves.call(this);
+    this.patchComp(el, { enabled: el.checked });
+    RulesView.updateCompBlockBar.call(this, el);
+    RulesView.showSavedBadge(el);
+  },
+  compCodes(el) {
+    RulesView.flushPendingCompSaves.call(this);
+    this.patchComp(el, { codes: el.value.split(',').map(x => x.trim()).filter(Boolean) });
+    RulesView.showSavedBadge(el);
+  },
   magenSplitMeta,
   computeWeightBreakdown,
   updateCompBlockBar(el) {
@@ -2115,16 +2151,17 @@
     const bar = block.querySelector('[data-weight-bar]');
     if (bar) {
       if (bar.setAttribute) bar.setAttribute('aria-label', breakdown.ariaLabel);
-      const setSeg = (seg, w) => {
+      const setSeg = (seg, w, text, title) => {
         const node = bar.querySelector(`[data-seg="${seg}"]`);
-        if (node && node.style) node.style.width = `${w}%`;
+        if (!node) return;
+        if (node.style) node.style.width = `${w}%`;
+        node.textContent = text;
+        node.title = title;
       };
-      setSeg('exam', breakdown.examWidth);
-      setSeg('magen', breakdown.magenWidth);
-      setSeg('internal', breakdown.internalWidth);
+      setSeg('exam', breakdown.examWidth, breakdown.examText, breakdown.examTitle);
+      setSeg('magen', breakdown.magenWidth, breakdown.magenText, breakdown.magenTitle);
+      setSeg('internal', breakdown.internalWidth, breakdown.internalText, breakdown.internalTitle);
     }
-    const keyEl = block.querySelector('[data-weight-key]');
-    if (keyEl) keyEl.innerHTML = breakdown.legendHtml;
     const totalEl = block.querySelector('[data-weight-total]');
     if (totalEl) {
       totalEl.textContent = breakdown.totalText;
@@ -2149,7 +2186,7 @@
         group.title = split.title;
       }
     }
-    this.updateCompBlockBar(el);
+    RulesView.updateCompBlockBar.call(this, el);
   },
   scheduleCompCommit(el, patch, delayMs = 350) {
     if (!el || !el.dataset) return;
@@ -2173,27 +2210,38 @@
     pendingCompPatches.clear();
     entries.forEach(({ el, ctx, patch }) => {
       const target = ctx && typeof ctx.patchComp === 'function' ? ctx : this;
-      if (target && typeof target.patchComp === 'function') target.patchComp(el, patch);
+      if (target && typeof target.patchComp === 'function') {
+        target.patchComp(el, patch);
+        RulesView.showSavedBadge(el);
+      }
     });
   },
   handleCompNumInput(el) {
     if (!el || !el.dataset) return;
-    this.updateMagenComplement(el);
+    RulesView.updateMagenComplement.call(this, el);
     if (el.dataset.chg === 'compWeight') {
       const v = String(el.value ?? '').trim();
       const n = Number(v);
-      if (v !== '' && isFinite(n) && n >= 0 && n <= 100) this.scheduleCompCommit(el, { weight: n });
+      if (v !== '' && isFinite(n) && n >= 0 && n <= 100) RulesView.scheduleCompCommit.call(this, el, { weight: n });
     } else if (el.dataset.chg === 'compMagen') {
       const v = String(el.value ?? '').trim();
       const n = Number(v);
-      if (v === '') this.scheduleCompCommit(el, { magenWeight: null });
-      else if (isFinite(n) && n >= 0 && n <= 100) this.scheduleCompCommit(el, { magenWeight: n });
+      if (v === '') RulesView.scheduleCompCommit.call(this, el, { magenWeight: null });
+      else if (isFinite(n) && n >= 0 && n <= 100) RulesView.scheduleCompCommit.call(this, el, { magenWeight: n });
     }
   },
   compWeight(el) {
     RulesView.handleCompNumInput.call(this, el);
   },
-  compGrade(el) { this.flushPendingCompSaves(); this.patchComp(el, { expectedGrade: el.value }); this.renderRulesDrawer(); },
+  compGrade(el) {
+    RulesView.flushPendingCompSaves.call(this);
+    const level = el && el.dataset ? el.dataset.level : '';
+    this.patchComp(el, { expectedGrade: el.value });
+    this.renderRulesDrawer();
+    const host = typeof document !== 'undefined' && document.getElementById ? document.getElementById('rulesCore') : null;
+    const block = host && host.querySelector ? host.querySelector(`[data-comp-block][data-level="${level}"]`) : null;
+    RulesView.showSavedBadge(block || host);
+  },
   /* ריק = מחיקת הדריסה וירושת ברירת המחדל של המחזור; ציונים נגזרים מחושבים מחדש לאחר השהיה קצרה */
   compMagen(el) {
     const v = String(el.value ?? '').trim(), n = Number(v);
@@ -2207,7 +2255,7 @@
   clauseGrade(el) { this.applyRule(Config.patchClause(el.dataset.kind, el.dataset.id, { expectedGrade: el.value })); this.renderRulesDrawer(); },
   gateToggle(el) { this.applyRule(Config.setGateEnabled(el.dataset.gate, el.checked)); },
   gateUnits(el) { this.applyRule(Config.updateRules(r => { r.gates.major.requiredUnits = Math.max(1, Math.min(5, Number(el.value) || 5)); })); },
-  qName(el) { this.applyRule(Config.setQuestionnaire(el.dataset.code, { name: el.value.trim() })); },
+  qName(el) { this.applyRule(Config.setQuestionnaire(el.dataset.code, { name: el.value.trim() })); RulesView.showSavedBadge(el); },
   qGrade(el) {
     let res;
     el.dataset.code.split(',').filter(Boolean).forEach(code => { res = Config.setQuestionnaire(code, { expectedGrade: el.value }); });
@@ -2291,6 +2339,7 @@
     on('rulesDrawer', 'click', e => {
       const button = e.target.closest('[data-core-select]');
       if (!button) return;
+      RulesView.flushPendingCompSaves.call(this);
       this.state.rulesTab = 'core';
       this.state.selectedCoreSubjectId = button.dataset.coreSelect;
       this.renderRulesDrawer();

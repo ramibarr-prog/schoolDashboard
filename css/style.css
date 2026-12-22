@@ -5062,12 +5062,13 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   }
 }
 
-/* עורך חוקי בגרות: בר חלוקת ציון 3 חלקים, שורת שאלון נקייה ושדות מספריים ללא חיתוך 100 */
+/* עורך חוקי בגרות: בר חלוקת ציון 3 חלקים עם תוויות בפנים, שורת שאלון RTL מיושרת ב-Grid ושדות מספריים ללא חיתוך 100 */
 #panel-settings .sd-weight-bar {
   display: flex;
   overflow: hidden;
-  min-height: 1.55rem;
-  border-radius: .55rem;
+  height: 29px;
+  min-height: 29px;
+  border-radius: 10px;
   background: var(--sage-tint);
 }
 #panel-settings .sd-weight-external,
@@ -5076,60 +5077,63 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   flex: 0 0 auto;
   min-width: 0;
   padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
   transition: width 160ms ease;
 }
-#panel-settings .sd-weight-external { background: var(--forest); }
-#panel-settings .sd-weight-magen { background: #6b947e; }
-#panel-settings .sd-weight-internal { background: var(--mustard); }
-#panel-settings .sd-weight-key {
+#panel-settings .sd-weight-external { background: var(--forest); color: #fff; }
+#panel-settings .sd-weight-magen { background: #6b947e; color: #fff; }
+#panel-settings .sd-weight-internal { background: var(--mustard); color: #3d2e0a; }
+#panel-settings .sd-weight-status {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: .35rem .5rem;
-  color: var(--muted);
-  font-size: .78rem;
-  font-variant-numeric: tabular-nums;
+  gap: .6rem;
+  min-height: 1.2rem;
 }
-#panel-settings .sd-weight-item {
-  display: inline-flex;
-  align-items: center;
-  gap: .32rem;
-  white-space: nowrap;
-}
-#panel-settings .sd-weight-dot {
-  width: .52rem;
-  height: .52rem;
+#panel-settings .sd-saved-badge {
+  font-size: .75rem;
+  font-weight: 600;
+  color: var(--forest);
+  background: #E3F1E6;
+  padding: .08rem .48rem;
   border-radius: 999px;
-  display: inline-block;
-  flex: 0 0 auto;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 220ms ease;
 }
-#panel-settings .sd-weight-dot.is-exam { background: var(--forest); }
-#panel-settings .sd-weight-dot.is-magen { background: #6b947e; }
-#panel-settings .sd-weight-dot.is-internal { background: var(--mustard); }
-#panel-settings .sd-weight-sep {
-  opacity: .55;
+#panel-settings .sd-saved-badge.is-visible {
+  opacity: 1;
 }
 #panel-settings #rulesCore .q-row {
-  display: flex;
-  flex-wrap: nowrap;
+  display: grid;
+  grid-template-columns: auto minmax(150px, 1.3fr) minmax(110px, 1fr) auto 148px auto auto;
   align-items: center;
   gap: .5rem;
 }
-@media (max-width: 1100px) {
+@media (max-width: 1099px) {
   #panel-settings #rulesCore .q-row {
+    display: flex;
     flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
   }
 }
-#panel-settings #rulesCore .q-row .q-codes {
-  flex: 1 1 9.5rem;
-  min-width: 5.5rem;
-  width: auto;
+#panel-settings #rulesCore .q-row .q-name {
+  width: 100%;
+  min-width: 0;
   padding-inline: .55rem;
 }
-#panel-settings #rulesCore .q-row .q-name {
-  flex: 1.35 1 10.5rem;
-  min-width: 6.5rem;
-  width: auto;
+#panel-settings #rulesCore .q-row .q-codes {
+  width: 100%;
+  min-width: 0;
   padding-inline: .55rem;
 }
 #panel-settings #rulesCore .q-row .q-num,
@@ -5148,18 +5152,23 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   align-items: center;
   gap: 6px;
   white-space: nowrap;
-  flex: 0 0 auto;
 }
 #panel-settings #rulesCore .q-row .q-magen-group {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 7px;
   padding: 3px 9px;
   border-radius: 10px;
   background: #F4F1E8;
   border: 1px solid rgba(53, 87, 71, .14);
   white-space: nowrap;
-  flex: 0 0 auto;
+  width: 148px;
+  box-sizing: border-box;
+}
+#panel-settings #rulesCore .q-row .q-magen-slot-empty {
+  width: 148px;
+  min-height: 1px;
 }
 #panel-settings #rulesCore .q-row .q-magen-label {
   display: inline-flex;
@@ -5168,7 +5177,6 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   white-space: nowrap;
 }
 #panel-settings #rulesCore .q-row .q-grade {
-  flex: 0 0 auto;
   min-width: 66px;
   padding-inline-start: .5rem;
   padding-inline-end: 1.55rem;
