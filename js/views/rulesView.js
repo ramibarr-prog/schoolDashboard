@@ -5,24 +5,71 @@
   const SHOW_HOMEROOM_ORG_TAB = false;
   const SHOW_ACCOMMODATION_CLUSTERS_IN_RULES = false;
   const clampPct = v => Math.max(0, Math.min(100, Math.round(Number(v) || 0)));
+  const round1 = v => Math.round((Number(v) || 0) * 10) / 10;
   const fmtPct = v => {
-    const n = Math.round((Number(v) || 0) * 10) / 10;
+    const n = round1(v);
     return Number.isInteger(n) ? String(n) : n.toFixed(1);
   };
   const magenSplitMeta = (magenVal, compWeight) => {
     const m = clampPct(magenVal);
     const exam = 100 - m;
     const w = Math.max(0, Math.min(100, Number(compWeight) || 0));
-    const effMagen = (w * m) / 100;
-    const effExam = (w * exam) / 100;
+    const effMagen = Math.round(w * m) / 100;
+    const effExam = Math.round((w - effMagen) * 100) / 100;
     return {
       magen: m,
       exam,
       weight: w,
-      examText: `בחינה ${exam}%`,
-      title: `חלוקה בתוך השאלון (משקלו במקצוע: ${fmtPct(w)}%): מגן ${fmtPct(effMagen)}% + בחינה ${fmtPct(effExam)}% מהציון הסופי`
+      effMagen,
+      effExam,
+      title: `בתוך השאלון: ${m}% מגן + ${exam}% בחינה • מהציון הסופי: מגן ${fmtPct(effMagen)}% + בחינה ${fmtPct(effExam)}%`
     };
   };
+  const computeWeightBreakdown = (items, defaultMagen) => {
+    let exam = 0, magen = 0, internal = 0;
+    (items || []).forEach(it => {
+      if (!it || it.enabled === false) return;
+      const w = Math.max(0, Number(it.weight) || 0);
+      if (it.internal) { internal += w; return; }
+      const rawM = it.magenWeight;
+      const mPct = (rawM === null || rawM === undefined || String(rawM).trim() === '') ? clampPct(defaultMagen) : clampPct(rawM);
+      const mShare = Math.round(w * mPct) / 100;
+      const eShare = Math.round((w - mShare) * 100) / 100;
+      magen += mShare;
+      exam += eShare;
+    });
+    exam = round1(exam);
+    magen = round1(magen);
+    internal = round1(internal);
+    const sum = round1(exam + magen + internal);
+    const scale = sum > 100 ? (100 / sum) : 1;
+    const parts = [
+      { key: 'exam', label: 'בחינה', value: exam },
+      { key: 'magen', label: 'מגן', value: magen },
+      { key: 'internal', label: 'הערכה פנימית', value: internal }
+    ].filter(p => p.value > 0);
+    const text = parts.map(p => `${p.label} ${fmtPct(p.value)}%`).join(' • ') || 'אין רכיבים פעילים';
+    const legendHtml = parts.length
+      ? parts.map(p => `<span class="sd-weight-item"><span class="sd-weight-dot is-${p.key}" aria-hidden="true"></span>${p.label} ${fmtPct(p.value)}%</span>`).join('<span class="sd-weight-sep" aria-hidden="true">•</span>')
+      : 'אין רכיבים פעילים';
+    const isOk = Math.round(sum) === 100;
+    return {
+      exam,
+      magen,
+      internal,
+      sum,
+      examWidth: round1(exam * scale),
+      magenWidth: round1(magen * scale),
+      internalWidth: round1(internal * scale),
+      ariaLabel: text,
+      text,
+      legendHtml,
+      isOk,
+      totalText: `סה"כ ${fmtPct(sum)}% ${isOk ? '✓' : '— סכום המשקלים אינו 100%'}`
+    };
+  };
+  const pendingCompPatches = new Map();
+  let compSaveTimer = null;
   const $ = id => document.getElementById(id);
   const setHtml = (id, html) => { const el = $(id); if (el) el.innerHTML = html; return el; };
   const setText = (id, text) => { const el = $(id); if (el) el.textContent = text; };
@@ -171,37 +218,41 @@
       const q = r.questionnaires[c.codes[0]];
       const grade = c.expectedGrade || (q ? q.expectedGrade : 'יב');
       const comps = (s.variableUnits ? (s.levels || {})[level] : s.components) || [c];
+      const isInternal = BagrutFacts.isInternalComp(c, comps);
       const defaultMagen = Config.magenWeight(null, r);
       const effectiveMagen = c.magenWeight ?? defaultMagen;
       const split = magenSplitMeta(effectiveMagen, c.weight);
-      const magen = BagrutFacts.isInternalComp(c, comps) ? ''
+      const magen = isInternal ? ''
         : `<div class="q-magen-group" data-magen-group data-default-magen="${E(defaultMagen)}" data-comp-weight="${E(c.weight)}" title="${E(split.title)}">
-            <label class="q-magen-label">מגן<input type="number" min="0" max="100" class="inp q-num q-magen" dir="ltr" placeholder="${E(defaultMagen)}" value="${E(c.magenWeight ?? '')}" data-chg="compMagen" ${attrs('core', s.id, level, i)}>%</label>
-            <span class="q-magen-sep" aria-hidden="true">·</span>
-            <span class="q-exam-complement" data-exam-complement>${E(split.examText)}</span>
+            <label class="q-magen-label"><span>מגן</span><input type="number" min="0" max="100" step="1" class="inp q-num q-magen" dir="ltr" placeholder="${E(defaultMagen)}" value="${E(c.magenWeight ?? '')}" data-chg="compMagen" ${attrs('core', s.id, level, i)}><span>%</span></label>
           </div>`;
-      return `<div class="q-row ${c.enabled === false ? 'opacity-50' : ''}">
+      return `<div class="q-row ${c.enabled === false ? 'opacity-50' : ''}" data-internal="${isInternal ? '1' : '0'}">
         <input type="checkbox" class="w-4 h-4 shrink-0" aria-label="פעיל" data-chg="compEnabled" ${attrs('core', s.id, level, i)} ${c.enabled === false ? '' : 'checked'}>
         <input type="text" class="inp q-codes" dir="ltr" aria-label="סמלי שאלון" value="${E(c.codes.join(', '))}" data-chg="compCodes" ${attrs('core', s.id, level, i)}>
-        <label class="q-weight-label">משקל<input type="number" min="0" max="100" class="inp q-num q-weight" dir="ltr" value="${E(c.weight)}" data-chg="compWeight" ${attrs('core', s.id, level, i)}>%</label>
+        <label class="q-weight-label"><span>משקל</span><input type="number" min="0" max="100" step="1" class="inp q-num q-weight" dir="ltr" value="${E(c.weight)}" data-chg="compWeight" ${attrs('core', s.id, level, i)}><span>%</span></label>
         ${magen}
         <select class="inp q-grade" aria-label="נדרש עד שכבה" title="נדרש עד שכבה" data-chg="compGrade" ${attrs('core', s.id, level, i)}>${GRADE_OPTS.map(g => `<option value="${g}" ${grade === g ? 'selected' : ''}>${Util.gl(g)}</option>`).join('')}</select>
         <input type="text" class="inp q-name" aria-label="שם השאלון" placeholder="שם השאלון" title="שם השאלון בקטלוג" value="${E(q ? q.name : '')}" data-chg="qName" data-code="${E(c.codes[0])}">
         <button type="button" class="btn btn-danger btn-sm shrink-0" aria-label="הסרת שאלון" data-act="compRemove" ${attrs('core', s.id, level, i)}>✕</button></div>`;
     };
     const compBlock = (s, level, label, comps) => {
+      const defaultMagen = Config.magenWeight(null, r);
       const active = comps.filter(c => c.enabled !== false);
-      const internal = active.filter(c => BagrutFacts.isInternalComp(c, comps)).reduce((a, c) => a + (Number(c.weight) || 0), 0);
-      const external = active.filter(c => !BagrutFacts.isInternalComp(c, comps)).reduce((a, c) => a + (Number(c.weight) || 0), 0);
-      const sum = internal + external;
+      const breakdown = computeWeightBreakdown(active.map(c => ({
+        enabled: true,
+        weight: c.weight,
+        magenWeight: c.magenWeight,
+        internal: BagrutFacts.isInternalComp(c, comps)
+      })), defaultMagen);
       const grades = [...new Set(active.map(c => c.expectedGrade || ((r.questionnaires[c.codes[0]] || {}).expectedGrade) || 'יב'))];
-      return `<div class="mt-3 space-y-2">${label ? `<div class="text-sm font-semibold">${E(label)}</div>` : ''}
-        <div class="sd-weight-bar" aria-label="${E(`בחינה חיצונית ${external}% · הערכה פנימית ${internal}%`)}">
-          ${external > 0 ? `<div class="sd-weight-external" style="flex:${external}"></div>` : ''}
-          ${internal > 0 ? `<div class="sd-weight-internal" style="flex:${internal}"></div>` : ''}
+      return `<div class="mt-3 space-y-2" data-comp-block data-default-magen="${E(defaultMagen)}">${label ? `<div class="text-sm font-semibold">${E(label)}</div>` : ''}
+        <div class="sd-weight-bar" data-weight-bar aria-label="${E(breakdown.ariaLabel)}">
+          <div class="sd-weight-external" data-seg="exam" style="width:${breakdown.examWidth}%"></div>
+          <div class="sd-weight-magen" data-seg="magen" style="width:${breakdown.magenWidth}%"></div>
+          <div class="sd-weight-internal" data-seg="internal" style="width:${breakdown.internalWidth}%"></div>
         </div>
-        <div class="sd-weight-key">בחינה חיצונית ${E(external)}% · הערכה פנימית ${E(internal)}%</div>
-        <div class="text-xs ${Math.round(sum) === 100 ? 'sd-weight-ok' : 'sd-weight-warning'}">סה"כ ${E(Math.round(sum))}% ${Math.round(sum) === 100 ? '✓' : '— סכום המשקלים אינו 100%'}</div>
+        <div class="sd-weight-key" data-weight-key>${breakdown.legendHtml}</div>
+        <div class="text-xs ${breakdown.isOk ? 'sd-weight-ok' : 'sd-weight-warning'}" data-weight-total>${E(breakdown.totalText)}</div>
         <div class="text-xs text-slate-500">שכבות יעד: ${grades.length ? grades.map(g => E(Util.gl(g))).join(', ') : 'אין רכיבים פעילים'}</div>
         ${comps.map((c, i) => compRow(s, level, c, i)).join('')}
         <button type="button" class="btn btn-ghost btn-sm" data-act="compAdd" ${attrs('core', s.id, level, '')}>+ שאלון</button></div>`;
@@ -1976,8 +2027,9 @@
     this.toast('כל השינויים הידניים בוטלו – חזרו השיוכים שבקובץ', 'ok');
     this.afterDataChange();
   },
-  rulesTab(el) { this.state.rulesTab = el.dataset.sub; this.renderRulesDrawer(); },
+  rulesTab(el) { this.flushPendingCompSaves(); this.state.rulesTab = el.dataset.sub; this.renderRulesDrawer(); },
   cohortEdit(el) {
+    this.flushPendingCompSaves();
     Config.setActiveCohort(el.dataset.id);
     ['settings'].forEach(t => this.dirty.add(t));
     this.renderTab('settings');
@@ -2040,36 +2092,113 @@
   compEnabled(el) { this.patchComp(el, { enabled: el.checked }); },
   compCodes(el) { this.patchComp(el, { codes: el.value.split(',').map(x => x.trim()).filter(Boolean) }); },
   magenSplitMeta,
+  computeWeightBreakdown,
+  updateCompBlockBar(el) {
+    if (!el || !el.closest) return null;
+    const block = el.closest('[data-comp-block]');
+    if (!block) return null;
+    const defaultMagen = block.dataset.defaultMagen ?? '30';
+    const rows = block.querySelectorAll ? [...block.querySelectorAll('.q-row')] : [];
+    const items = rows.map(row => {
+      const enabledEl = row.querySelector('[data-chg="compEnabled"]');
+      const weightEl = row.querySelector('[data-chg="compWeight"]');
+      const magenEl = row.querySelector('[data-chg="compMagen"]');
+      const isInternal = row.dataset && row.dataset.internal === '1';
+      return {
+        enabled: enabledEl ? enabledEl.checked !== false : true,
+        weight: weightEl ? weightEl.value : 0,
+        magenWeight: magenEl ? magenEl.value : null,
+        internal: isInternal
+      };
+    });
+    const breakdown = computeWeightBreakdown(items, defaultMagen);
+    const bar = block.querySelector('[data-weight-bar]');
+    if (bar) {
+      if (bar.setAttribute) bar.setAttribute('aria-label', breakdown.ariaLabel);
+      const setSeg = (seg, w) => {
+        const node = bar.querySelector(`[data-seg="${seg}"]`);
+        if (node && node.style) node.style.width = `${w}%`;
+      };
+      setSeg('exam', breakdown.examWidth);
+      setSeg('magen', breakdown.magenWidth);
+      setSeg('internal', breakdown.internalWidth);
+    }
+    const keyEl = block.querySelector('[data-weight-key]');
+    if (keyEl) keyEl.innerHTML = breakdown.legendHtml;
+    const totalEl = block.querySelector('[data-weight-total]');
+    if (totalEl) {
+      totalEl.textContent = breakdown.totalText;
+      totalEl.className = `text-xs ${breakdown.isOk ? 'sd-weight-ok' : 'sd-weight-warning'}`;
+    }
+    return breakdown;
+  },
   updateMagenComplement(el) {
     if (!el || !el.closest) return;
     const row = el.closest('.q-row');
-    if (!row) return;
-    const group = row.querySelector('[data-magen-group]');
-    if (!group) return;
-    const magenInput = group.querySelector('[data-chg="compMagen"]');
-    const weightInput = row.querySelector('[data-chg="compWeight"]');
-    const rawMagen = magenInput ? String(magenInput.value ?? '').trim() : '';
-    const defaultMagen = group.dataset.defaultMagen ?? '30';
-    const magenVal = rawMagen === '' ? defaultMagen : rawMagen;
-    const compWeight = weightInput ? weightInput.value : (group.dataset.compWeight ?? '0');
-    const split = magenSplitMeta(magenVal, compWeight);
-    group.dataset.compWeight = String(split.weight);
-    group.title = split.title;
-    const out = group.querySelector('[data-exam-complement]');
-    if (out) out.textContent = split.examText;
+    if (row) {
+      const group = row.querySelector('[data-magen-group]');
+      if (group) {
+        const magenInput = group.querySelector('[data-chg="compMagen"]');
+        const weightInput = row.querySelector('[data-chg="compWeight"]');
+        const rawMagen = magenInput ? String(magenInput.value ?? '').trim() : '';
+        const defaultMagen = group.dataset.defaultMagen ?? '30';
+        const magenVal = rawMagen === '' ? defaultMagen : rawMagen;
+        const compWeight = weightInput ? weightInput.value : (group.dataset.compWeight ?? '0');
+        const split = magenSplitMeta(magenVal, compWeight);
+        group.dataset.compWeight = String(split.weight);
+        group.title = split.title;
+      }
+    }
+    this.updateCompBlockBar(el);
+  },
+  scheduleCompCommit(el, patch, delayMs = 350) {
+    if (!el || !el.dataset) return;
+    const key = `${el.dataset.kind || ''}|${el.dataset.id || ''}|${el.dataset.level || ''}|${el.dataset.i || ''}`;
+    const prev = pendingCompPatches.get(key);
+    pendingCompPatches.set(key, {
+      el,
+      ctx: this,
+      patch: { ...(prev ? prev.patch : {}), ...patch }
+    });
+    if (compSaveTimer) { clearTimeout(compSaveTimer); compSaveTimer = null; }
+    compSaveTimer = setTimeout(() => {
+      compSaveTimer = null;
+      RulesView.flushPendingCompSaves.call(this);
+    }, delayMs);
+  },
+  flushPendingCompSaves() {
+    if (compSaveTimer) { clearTimeout(compSaveTimer); compSaveTimer = null; }
+    if (!pendingCompPatches.size) return;
+    const entries = [...pendingCompPatches.values()];
+    pendingCompPatches.clear();
+    entries.forEach(({ el, ctx, patch }) => {
+      const target = ctx && typeof ctx.patchComp === 'function' ? ctx : this;
+      if (target && typeof target.patchComp === 'function') target.patchComp(el, patch);
+    });
+  },
+  handleCompNumInput(el) {
+    if (!el || !el.dataset) return;
+    this.updateMagenComplement(el);
+    if (el.dataset.chg === 'compWeight') {
+      const v = String(el.value ?? '').trim();
+      const n = Number(v);
+      if (v !== '' && isFinite(n) && n >= 0 && n <= 100) this.scheduleCompCommit(el, { weight: n });
+    } else if (el.dataset.chg === 'compMagen') {
+      const v = String(el.value ?? '').trim();
+      const n = Number(v);
+      if (v === '') this.scheduleCompCommit(el, { magenWeight: null });
+      else if (isFinite(n) && n >= 0 && n <= 100) this.scheduleCompCommit(el, { magenWeight: n });
+    }
   },
   compWeight(el) {
-    if (this.updateMagenComplement) this.updateMagenComplement(el);
-    this.patchComp(el, { weight: Number(el.value) });
+    RulesView.handleCompNumInput.call(this, el);
   },
-  compGrade(el) { this.patchComp(el, { expectedGrade: el.value }); this.renderRulesDrawer(); },
-  /* ריק = מחיקת הדריסה וירושת ברירת המחדל של המחזור; ציונים נגזרים מחושבים מחדש מיד */
+  compGrade(el) { this.flushPendingCompSaves(); this.patchComp(el, { expectedGrade: el.value }); this.renderRulesDrawer(); },
+  /* ריק = מחיקת הדריסה וירושת ברירת המחדל של המחזור; ציונים נגזרים מחושבים מחדש לאחר השהיה קצרה */
   compMagen(el) {
-    if (this.updateMagenComplement) this.updateMagenComplement(el);
-    const v = el.value.trim(), n = Number(v);
+    const v = String(el.value ?? '').trim(), n = Number(v);
     if (v !== '' && !(isFinite(n) && n >= 0 && n <= 100)) { this.toast('משקל המגן חייב להיות בין 0 ל-100', 'error'); this.renderRulesDrawer(); return; }
-    this.patchComp(el, { magenWeight: v === '' ? null : n });
-    this.renderRulesDrawer();
+    RulesView.handleCompNumInput.call(this, el);
   },
   ruleToggle(el) { this.applyRule(Config.toggleClause(el.dataset.kind, el.dataset.id)); },
   clauseCodes(el) { this.applyRule(Config.setClauseCodes(el.dataset.kind, el.dataset.id, el.value)); },
@@ -2302,9 +2431,31 @@
         const filtered = q ? members.filter(r => Util.norm(`${r.firstName} ${r.lastName} ${r.tz}`).toLocaleLowerCase().includes(q)) : members;
         setHtml('hrPopList', RulesView.hrClassPopoverRowsHtml.call(this, filtered));
       } else if (e.target.dataset && (e.target.dataset.chg === 'compMagen' || e.target.dataset.chg === 'compWeight')) {
-        RulesView.updateMagenComplement(e.target);
+        RulesView.handleCompNumInput.call(this, e.target);
       }
     });
+    document.addEventListener('keydown', e => {
+      const target = e.target;
+      if (!target || !target.dataset || !e.shiftKey) return;
+      if (target.dataset.chg !== 'compMagen' && target.dataset.chg !== 'compWeight') return;
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      e.preventDefault();
+      const row = target.closest && target.closest('.q-row');
+      const group = row && row.querySelector('[data-magen-group]');
+      const raw = String(target.value ?? '').trim();
+      const base = raw !== '' ? (Number(raw) || 0) : (target.dataset.chg === 'compMagen' && group ? (Number(group.dataset.defaultMagen) || 0) : 0);
+      const next = Math.max(0, Math.min(100, base + (e.key === 'ArrowUp' ? 5 : -5)));
+      target.value = String(next);
+      RulesView.handleCompNumInput.call(this, target);
+    });
+    document.addEventListener('focusout', e => {
+      if (e.target && e.target.dataset && (e.target.dataset.chg === 'compMagen' || e.target.dataset.chg === 'compWeight')) {
+        RulesView.flushPendingCompSaves.call(this);
+      }
+    });
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      window.addEventListener('beforeunload', () => RulesView.flushPendingCompSaves.call(this));
+    }
     document.addEventListener('change', e => {
       const chk = e.target.dataset && e.target.dataset.hrCheck;
       if (chk) {

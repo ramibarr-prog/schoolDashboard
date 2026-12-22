@@ -5062,7 +5062,53 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   }
 }
 
-/* עורך חוקי בגרות: שורת שאלון אחת נקייה, שדות מספריים ללא חיתוך 100 וחיווי חי לבחינה */
+/* עורך חוקי בגרות: בר חלוקת ציון 3 חלקים, שורת שאלון נקייה ושדות מספריים ללא חיתוך 100 */
+#panel-settings .sd-weight-bar {
+  display: flex;
+  overflow: hidden;
+  min-height: 1.55rem;
+  border-radius: .55rem;
+  background: var(--sage-tint);
+}
+#panel-settings .sd-weight-external,
+#panel-settings .sd-weight-magen,
+#panel-settings .sd-weight-internal {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 0;
+  transition: width 160ms ease;
+}
+#panel-settings .sd-weight-external { background: var(--forest); }
+#panel-settings .sd-weight-magen { background: #6b947e; }
+#panel-settings .sd-weight-internal { background: var(--mustard); }
+#panel-settings .sd-weight-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem .5rem;
+  color: var(--muted);
+  font-size: .78rem;
+  font-variant-numeric: tabular-nums;
+}
+#panel-settings .sd-weight-item {
+  display: inline-flex;
+  align-items: center;
+  gap: .32rem;
+  white-space: nowrap;
+}
+#panel-settings .sd-weight-dot {
+  width: .52rem;
+  height: .52rem;
+  border-radius: 999px;
+  display: inline-block;
+  flex: 0 0 auto;
+}
+#panel-settings .sd-weight-dot.is-exam { background: var(--forest); }
+#panel-settings .sd-weight-dot.is-magen { background: #6b947e; }
+#panel-settings .sd-weight-dot.is-internal { background: var(--mustard); }
+#panel-settings .sd-weight-sep {
+  opacity: .55;
+}
 #panel-settings #rulesCore .q-row {
   display: flex;
   flex-wrap: nowrap;
@@ -5075,14 +5121,14 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   }
 }
 #panel-settings #rulesCore .q-row .q-codes {
-  flex: 1 1 8.5rem;
+  flex: 1 1 9.5rem;
   min-width: 5.5rem;
   width: auto;
   padding-inline: .55rem;
 }
 #panel-settings #rulesCore .q-row .q-name {
-  flex: 1.25 1 9.5rem;
-  min-width: 6rem;
+  flex: 1.35 1 10.5rem;
+  min-width: 6.5rem;
   width: auto;
   padding-inline: .55rem;
 }
@@ -5100,15 +5146,15 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 #panel-settings #rulesCore .q-row .q-weight-label {
   display: inline-flex;
   align-items: center;
-  gap: .3rem;
+  gap: 6px;
   white-space: nowrap;
   flex: 0 0 auto;
 }
 #panel-settings #rulesCore .q-row .q-magen-group {
   display: inline-flex;
   align-items: center;
-  gap: .35rem;
-  padding: .18rem .5rem;
+  gap: 7px;
+  padding: 3px 9px;
   border-radius: 10px;
   background: #F4F1E8;
   border: 1px solid rgba(53, 87, 71, .14);
@@ -5118,20 +5164,7 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 #panel-settings #rulesCore .q-row .q-magen-label {
   display: inline-flex;
   align-items: center;
-  gap: .25rem;
-  white-space: nowrap;
-}
-#panel-settings #rulesCore .q-row .q-magen-sep {
-  color: #75977D;
-  font-weight: 700;
-}
-#panel-settings #rulesCore .q-row .q-exam-complement {
-  display: inline-block;
-  min-width: 5.5rem;
-  text-align: start;
-  color: #355747;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
+  gap: 7px;
   white-space: nowrap;
 }
 #panel-settings #rulesCore .q-row .q-grade {
