@@ -34,6 +34,8 @@
     green: 'ירוק',
     none: 'ללא רמזור'
   };
+  const MAJORS_SUBJECT_KEY = '__majors__';
+  const MAJORS_SUBJECT_LABEL = 'מגמות';
   const INDICATOR_MODES = ['traffic', 'grades'];
   const GRADE_FILTER_KEYS = ['low', 'mid', 'high', 'none'];
   const GRADE_LABELS = {
@@ -87,6 +89,49 @@
       : String(name);
     if (typeof Util !== 'undefined' && typeof Util.norm === 'function') return Util.norm(base);
     return String(base).trim().toLowerCase();
+  }
+
+  function isMajorGroup(group) {
+    if (!group || typeof group !== 'object') return false;
+    if (typeof GroupAnalyzer !== 'undefined' && typeof GroupAnalyzer.isMajorGroup === 'function') {
+      return !!GroupAnalyzer.isMajorGroup(group);
+    }
+    return group.major === true;
+  }
+
+  function buildSubjectOptions(groups) {
+    const list = Array.isArray(groups) ? groups : [];
+    const regular = new Set();
+    const majorSubjects = new Set();
+    let hasMajors = false;
+    list.forEach(g => {
+      if (!g || !g.subject) return;
+      if (isMajorGroup(g)) {
+        hasMajors = true;
+        majorSubjects.add(g.subject);
+      } else {
+        regular.add(g.subject);
+      }
+    });
+    const options = [...regular].sort(natural).map(s => ({ value: s, label: s }));
+    if (hasMajors) options.push({ value: MAJORS_SUBJECT_KEY, label: MAJORS_SUBJECT_LABEL });
+    return { options, hasMajors, majorSubjects };
+  }
+
+  function normalizeSubjectSelection(subject, groups) {
+    const cur = typeof subject === 'string' && subject ? subject : 'all';
+    if (cur === 'all') return 'all';
+    const { options, hasMajors, majorSubjects } = buildSubjectOptions(groups);
+    if (cur === MAJORS_SUBJECT_KEY) return hasMajors ? MAJORS_SUBJECT_KEY : 'all';
+    if (majorSubjects.has(cur)) return hasMajors ? MAJORS_SUBJECT_KEY : 'all';
+    if (options.some(o => o.value === cur)) return cur;
+    return 'all';
+  }
+
+  function groupMatchesSubject(group, subject) {
+    if (!subject || subject === 'all') return true;
+    if (subject === MAJORS_SUBJECT_KEY) return isMajorGroup(group);
+    return group && group.subject === subject;
   }
 
   /** קריאה בלבד מ-Store: ממוצע שוטף והחמצות פעילות של חניך לפי קבוצת המקור (או fallback לפי מקצוע מנורמל) */
@@ -195,9 +240,15 @@
     TRAFFIC_FILTER_KEYS,
     INDICATOR_MODES,
     GRADE_FILTER_KEYS,
+    MAJORS_SUBJECT_KEY,
+    MAJORS_SUBJECT_LABEL,
     SAVED_BOARDS_KEY,
     RESET_CONFIRM_MSG,
     getStudentGroupGrade,
+    isMajorGroup,
+    buildSubjectOptions,
+    normalizeSubjectSelection,
+    groupMatchesSubject,
 
     enterStudio(appState, fromTab) {
       if (!appState || typeof appState !== 'object') return 'overview';
@@ -2335,7 +2386,12 @@
 
     gdSubjectChange(value) {
       const st = ensureLoaded(this);
-      st.subject = value || 'all';
+      const grade = this.state && this.state.filters ? this.state.filters.grade : 'all';
+      const all = (typeof GroupAnalyzer !== 'undefined' && typeof GroupAnalyzer.explorerModel === 'function')
+        ? GroupAnalyzer.explorerModel().groups
+        : [];
+      const gradeGroups = all.filter(g => grade === 'all' || g.members.some(m => m.t.gradeKey === grade));
+      st.subject = normalizeSubjectSelection(value || 'all', gradeGroups);
       st.teacher = 'all';
       GroupDeskView.renderGroupDeskPanel.call(this);
     },
@@ -2451,9 +2507,10 @@
       const st = ensureLoaded(this);
       const grade = this.state.filters.grade;
       const all = GroupAnalyzer.explorerModel().groups;
-      return all.filter(g => {
-        if (grade !== 'all' && !g.members.some(m => m.t.gradeKey === grade)) return false;
-        if (st.subject !== 'all' && g.subject !== st.subject) return false;
+      const gradeGroups = all.filter(g => grade === 'all' || g.members.some(m => m.t.gradeKey === grade));
+      const activeSubject = normalizeSubjectSelection(st.subject, gradeGroups);
+      return gradeGroups.filter(g => {
+        if (!groupMatchesSubject(g, activeSubject)) return false;
         if (st.teacher !== 'all' && (g.teacher || 'ללא מורה') !== st.teacher) return false;
         return true;
       }).sort((a, b) => natural(a.subject, b.subject) || natural(a.teacher || '', b.teacher || '') || natural(a.groupId, b.groupId));
@@ -2496,10 +2553,10 @@
       const grade = this.state.filters.grade;
       const grades = Store.gradeKeys();
       const gradeGroups = allGroups.filter(g => grade === 'all' || g.members.some(m => m.t.gradeKey === grade));
-      const subjects = [...new Set(gradeGroups.map(g => g.subject).filter(Boolean))].sort(natural);
-      if (st.subject !== 'all' && !subjects.includes(st.subject)) st.subject = 'all';
+      const { options: subjectOptions } = buildSubjectOptions(gradeGroups);
+      st.subject = normalizeSubjectSelection(st.subject, gradeGroups);
 
-      const subjGroups = gradeGroups.filter(g => st.subject === 'all' || g.subject === st.subject);
+      const subjGroups = gradeGroups.filter(g => groupMatchesSubject(g, st.subject));
       const teachers = [...new Set(subjGroups.map(g => g.teacher || 'ללא מורה'))].sort(natural);
       if (st.teacher !== 'all' && !teachers.includes(st.teacher)) st.teacher = 'all';
 
@@ -2708,7 +2765,7 @@
             </button>
             <span class="gd-top-sep" aria-hidden="true"></span>
             <select class="inp gd-sel-compact" data-chg="gdGrade" aria-label="שכבה" title="סינון לפי שכבה">${opt('all', 'כל השכבות', grade)}${grades.map(g => opt(g, Util.gl(g), grade)).join('')}</select>
-            <select class="inp gd-sel-compact" data-chg="gdSubject" aria-label="מקצוע" title="סינון לפי מקצוע">${opt('all', 'כל המקצועות', st.subject)}${subjects.map(s => opt(s, s, st.subject)).join('')}</select>
+            <select class="inp gd-sel-compact" data-chg="gdSubject" aria-label="מקצוע" title="סינון לפי מקצוע">${opt('all', 'כל המקצועות', st.subject)}${subjectOptions.map(o => opt(o.value, o.label, st.subject)).join('')}</select>
             <select class="inp gd-sel-compact" data-chg="gdTeacher" aria-label="מורה" title="סינון לפי מורה">${opt('all', 'כל המורים', st.teacher)}${teachers.map(t => opt(t, t, st.teacher)).join('')}</select>
           </div>
 

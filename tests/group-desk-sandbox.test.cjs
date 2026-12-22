@@ -1046,6 +1046,172 @@ function makeMockCloud(opts = {}) {
     assert.strictEqual(JSON.stringify(gTracking.data), trackingSnapBefore);
     assert.strictEqual(gEnv.getTrackingWriteAttempts(), 0);
   }
+
+  // -------------------------------------------------------------------
+  // 10. Unifying all majors under a single 'מגמות' subject
+  // -------------------------------------------------------------------
+  {
+    const groups12 = [
+      { groupId: 'MATH-1', subject: 'מתמטיקה', teacher: 'אבי', major: false, total: 1, members: [{ t: { tz: '1', name: 'א', gradeKey: 'יב', classKey: 'יב-1' } }] },
+      { groupId: 'ENG-1', subject: 'אנגלית', teacher: 'דנה', major: false, total: 1, members: [{ t: { tz: '2', name: 'ב', gradeKey: 'יב', classKey: 'יב-1' } }] },
+      { groupId: 'PHY-1', subject: 'פיזיקה', teacher: 'יוסי', major: false, total: 1, members: [{ t: { tz: '3', name: 'ג', gradeKey: 'יב', classKey: 'יב-1' } }] },
+      { groupId: 'CS-2', subject: 'מדעי המחשב', teacher: 'שיר', major: true, total: 1, members: [{ t: { tz: '4', name: 'ד', gradeKey: 'יב', classKey: 'יב-2' } }] },
+      { groupId: 'CS-1', subject: 'מדעי המחשב', teacher: 'גיל', major: true, total: 1, members: [{ t: { tz: '5', name: 'ה', gradeKey: 'יב', classKey: 'יב-2' } }] },
+      { groupId: 'BIO-1', subject: 'ביולוגיה', teacher: 'יעל', major: true, total: 1, members: [{ t: { tz: '6', name: 'ו', gradeKey: 'יב', classKey: 'יב-1' } }] },
+      // Grade 10 has no majors at all
+      { groupId: 'MATH-10', subject: 'מתמטיקה', teacher: 'רון', major: false, total: 1, members: [{ t: { tz: '7', name: 'ז', gradeKey: 'י', classKey: 'י-1' } }] },
+      { groupId: 'HIST-10', subject: 'היסטוריה', teacher: 'תמר', major: false, total: 1, members: [{ t: { tz: '8', name: 'ח', gradeKey: 'י', classKey: 'י-1' } }] }
+    ];
+    const majorRules = [
+      { id: 'physics', enabled: true, keywords: ['פיזיקה'] },
+      { id: 'cs', enabled: true, keywords: ['מדעי המחשב'] },
+      { id: 'biology', enabled: true, keywords: ['ביולוגיה'] }
+    ];
+    const mockRoot = {
+      innerHTML: '',
+      classList: { toggle() {}, add() {}, remove() {}, contains() { return false; } },
+      dataset: {},
+      addEventListener() {},
+      querySelector: () => null,
+      querySelectorAll: () => []
+    };
+    const mockDoc = {
+      getElementById: id => (id === 'groupDeskRoot' ? mockRoot : null),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener() {},
+      head: { appendChild() {} },
+      body: { appendChild() {}, classList: { contains: () => false, add() {}, remove() {} } },
+      createElement: () => ({ id: '', rel: '', href: '' })
+    };
+    const mockMem = new Map();
+    const mockStorage = {
+      getItem: k => (mockMem.has(k) ? mockMem.get(k) : null),
+      setItem: (k, v) => mockMem.set(k, String(v)),
+      removeItem: k => mockMem.delete(k)
+    };
+    const mockGroupAnalyzer = {
+      explorerModel: () => ({ groups: groups12 }),
+      sadinSubject: s => String(s || '').trim(),
+      isMajorGroup: g => {
+        if (!g || typeof g !== 'object') return false;
+        const hasPrefix = v => /^(?:מג['׳]|מגמת)/.test(String(v || '').trim());
+        return g.major === true || hasPrefix(g.subject) || hasPrefix(g.name) ||
+          majorRules.some(m => m.enabled !== false && String(g.subject || '').includes(m.keywords[0]));
+      }
+    };
+    const mockConfig = {
+      classLabel: k => String(k),
+      rules: () => ({ majors: majorRules })
+    };
+    const mockUtil = {
+      esc: s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
+      norm: s => String(s || '').trim().toLowerCase(),
+      gl: g => `שכבת ${g}`,
+      ord: g => ({ 'י': 1, 'יא': 2, 'יב': 3 }[g] || 9)
+    };
+    const mockStore = {
+      trainees: new Map(),
+      loaded: { groups: true },
+      hasData: () => true,
+      gradeKeys: () => ['י', 'יב']
+    };
+    const mockTracking = { get: () => null };
+    const w = {
+      localStorage: mockStorage,
+      addEventListener() {},
+      Store: mockStore,
+      Config: mockConfig,
+      Util: mockUtil,
+      Tracking: mockTracking,
+      GroupAnalyzer: mockGroupAnalyzer
+    };
+    w.window = w;
+    const sbx = {
+      window: w,
+      document: mockDoc,
+      Store: mockStore,
+      Config: mockConfig,
+      Util: mockUtil,
+      Tracking: mockTracking,
+      GroupAnalyzer: mockGroupAnalyzer,
+      console
+    };
+    vm.createContext(sbx);
+    vm.runInContext(fs.readFileSync(path.join(rootDir, 'js/views/groupDeskView.js'), 'utf8'), sbx, { filename: 'js/views/groupDeskView.js' });
+
+    const GD = sbx.window.GroupDeskView;
+    sbx.GroupDeskView = GD;
+    const SB = GD.Sandbox;
+
+    // 1. Core subjects remain separate, all majors unify into a single 'מגמות' item
+    const grade12Groups = groups12.filter(g => g.members.some(m => m.t.gradeKey === 'יב'));
+    const opts12 = SB.buildSubjectOptions(grade12Groups);
+    assert.strictEqual(opts12.hasMajors, true);
+    assert.deepStrictEqual(
+      plain(opts12.options),
+      [
+        { value: 'אנגלית', label: 'אנגלית' },
+        { value: 'מתמטיקה', label: 'מתמטיקה' },
+        { value: '__majors__', label: 'מגמות' }
+      ],
+      'regular subjects remain separate while all majors collapse into one מגמות option'
+    );
+
+    // Grade with no majors does NOT show 'מגמות'
+    const grade10Groups = groups12.filter(g => g.members.some(m => m.t.gradeKey === 'י'));
+    const opts10 = SB.buildSubjectOptions(grade10Groups);
+    assert.strictEqual(opts10.hasMajors, false);
+    assert.ok(!opts10.options.some(o => o.value === '__majors__' || o.label === 'מגמות'), 'no empty מגמות option when grade has no majors');
+
+    // 2. Selecting '__majors__' returns all major groups sorted by subject, teacher, groupId, preserving real subject
+    const appCtx = {
+      state: {
+        filters: { grade: 'יב' },
+        groupDesk: SB.createState()
+      }
+    };
+    appCtx.state.groupDesk.items = [{ id: 'PHY-1', x: 18, y: 18, w: 286, h: 340, z: 10, isTemp: false }];
+
+    // 3. Normalizing incoming/saved specific major name to '__majors__'
+    GD.gdSubjectChange.call(appCtx, 'פיזיקה');
+    assert.strictEqual(appCtx.state.groupDesk.subject, '__majors__', 'specific major name normalizes to __majors__');
+
+    const majorFiltered = GD._filteredGroups.call(appCtx);
+    assert.deepStrictEqual(
+      majorFiltered.map(g => g.groupId),
+      ['BIO-1', 'CS-1', 'CS-2', 'PHY-1'],
+      'selecting מגמות returns all grade majors sorted by subject, teacher, groupId'
+    );
+    assert.deepStrictEqual(
+      majorFiltered.map(g => g.subject),
+      ['ביולוגיה', 'מדעי המחשב', 'מדעי המחשב', 'פיזיקה'],
+      'real subject is preserved on every major group'
+    );
+
+    // Verify rendered HTML keeps real major names visible in basket and desk card
+    assert.ok(mockRoot.innerHTML.includes('<option value="__majors__" selected>מגמות</option>'), 'select shows unified מגמות option selected');
+    assert.ok(mockRoot.innerHTML.includes('ביולוגיה · [BIO-1]'), 'tray item keeps real major subject name');
+    assert.ok(mockRoot.innerHTML.includes('פיזיקה · [PHY-1]'), 'tray item keeps real major subject name');
+    assert.ok(mockRoot.innerHTML.includes('פיזיקה · יוסי'), 'desk card keeps real major subject name');
+
+    // Verify saved state with specific major name normalizes automatically on render
+    appCtx.state.groupDesk.subject = 'מדעי המחשב';
+    GD.renderGroupDeskPanel.call(appCtx);
+    assert.strictEqual(appCtx.state.groupDesk.subject, '__majors__', 'saved specific major normalizes on render');
+
+    // Verify switching to a grade without majors normalizes '__majors__' to 'all'
+    appCtx.state.filters.grade = 'י';
+    GD.renderGroupDeskPanel.call(appCtx);
+    assert.strictEqual(appCtx.state.groupDesk.subject, 'all', 'switching to grade without majors resets __majors__ to all');
+    assert.ok(!mockRoot.innerHTML.includes('value="__majors__"'), 'no מגמות option rendered when grade has no majors');
+
+    // Verify regular subjects still filter normally
+    appCtx.state.filters.grade = 'יב';
+    GD.gdSubjectChange.call(appCtx, 'מתמטיקה');
+    assert.strictEqual(appCtx.state.groupDesk.subject, 'מתמטיקה');
+    assert.deepStrictEqual(GD._filteredGroups.call(appCtx).map(g => g.groupId), ['MATH-1']);
+  }
 })().then(() => {
   console.log('PASS: groupDesk Sandbox invariants, startNewDesk + dirty tracking, Firestore groupDesks cloud sync + fallback + silent migration, cinematic studio controller, in-DOM dialogs, zero Store/Tracking mutation');
 }).catch(err => {
