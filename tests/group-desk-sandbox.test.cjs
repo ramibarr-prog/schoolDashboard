@@ -1186,7 +1186,7 @@ function makeMockCloud(opts = {}) {
     const grade12Groups = groups12.filter(g => g.members.some(m => m.t.gradeKey === 'יב'));
     const opts12 = SB.buildSubjectOptions(grade12Groups);
     assert.strictEqual(opts12.hasMajors, true);
-    const expectedRegular = ['אזרחות', 'אנגלית', 'היסטוריה', 'חינוך', 'חינוך גופני', 'מעורבות חברתית', 'מפגש בוקר', 'מתמטיקה', 'ספרות', 'עברית', 'תנ"ך'];
+    const expectedRegular = ['אזרחות', 'אנגלית', 'היסטוריה', 'חינוך', 'חינוך גופני', 'מגדר', 'מעורבות חברתית', 'מפגש בוקר', 'מתמטיקה', 'ספרות', 'עברית', 'תנ"ך'];
     assert.deepStrictEqual(
       plain(opts12.options.map(o => o.value)),
       [...expectedRegular, '__majors__'],
@@ -1219,7 +1219,7 @@ function makeMockCloud(opts = {}) {
     );
     const leakedMajors = [
       'גאוגרפיה', 'חנ"ג אנטומיה', 'חנ"ג מעשי כ"ג', 'חנ"ג תורת כושר גופני',
-      'הרכב י', 'גוף ונפש', 'כלכלה חברתית', 'מגדר',
+      'הרכב י', 'גוף ונפש', 'כלכלה חברתית',
       'פיזיקה', 'מדעי המחשב', 'ביולוגיה', 'אומנות המוסיקה והמחול', 'פסיכולוגיה'
     ];
     leakedMajors.forEach(name => {
@@ -1240,7 +1240,7 @@ function makeMockCloud(opts = {}) {
     );
     assert.ok(majorFiltered.some(g => g.groupId === 'PE-ANAT' && g.subject === 'חנ"ג אנטומיה'));
     assert.ok(majorFiltered.some(g => g.groupId === 'GEO-1' && g.subject === 'גאוגרפיה'));
-    assert.ok(majorFiltered.some(g => g.groupId === 'GEN-1' && g.subject === 'מגדר'));
+    assert.ok(!majorFiltered.some(g => g.groupId === 'GEN-1'), 'מגדר must stay outside __majors__');
     assert.ok(majorFiltered.some(g => g.groupId === 'ENS-1' && g.subject === 'הרכב י'));
     assert.ok(majorFiltered.some(g => g.groupId === 'MIND-1' && g.subject === 'גוף ונפש'));
     assert.ok(majorFiltered.some(g => g.groupId === 'ECON-1' && g.subject === 'כלכלה חברתית'));
@@ -1270,6 +1270,9 @@ function makeMockCloud(opts = {}) {
     GD.gdSubjectChange.call(appCtx, 'מפגש בוקר');
     assert.strictEqual(appCtx.state.groupDesk.subject, 'מפגש בוקר');
     assert.deepStrictEqual(GD._filteredGroups.call(appCtx).map(g => g.groupId), ['MORNING-1']);
+    GD.gdSubjectChange.call(appCtx, 'מגדר');
+    assert.strictEqual(appCtx.state.groupDesk.subject, 'מגדר');
+    assert.deepStrictEqual(GD._filteredGroups.call(appCtx).map(g => g.groupId), ['GEN-1']);
   }
 })().then(() => {
   console.log('PASS: groupDesk Sandbox invariants, startNewDesk + dirty tracking, Firestore groupDesks cloud sync + fallback + silent migration, cinematic studio controller, in-DOM dialogs, zero Store/Tracking mutation');

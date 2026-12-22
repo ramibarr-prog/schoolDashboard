@@ -131,7 +131,7 @@
    * רשימה לבנה של מקצועות עצמאיים שאינם מגמות (כל השאר מתאחד תחת "מגמות"):
    * 1. מקצועות הליבה/החובה מתוך Config.rules().coreSubjects
    * 2. חינוך גופני הרגיל בלבד (ללא מילות המשך כגון "חנ"ג אנטומיה" / "חנ"ג מעשי כ"ג")
-   * 3. קבוצות מסגרת שאינן מגמה: חינוך, מפגש בוקר, מעורבות חברתית
+   * 3. קבוצות מסגרת שאינן מגמה: חינוך, מפגש בוקר, מעורבות חברתית, מגדר
    */
   function isStandaloneNonMajorSubject(subjectName) {
     const raw = String(subjectName || '').trim();
@@ -143,7 +143,7 @@
     const peNames = ['חינוך גופני', 'חנ"ג', 'חנג', 'חנ״ג'];
     if (peNames.some(p => normKey(p) === norm)) return true;
 
-    const frameworkNames = ['חינוך', 'מפגש בוקר', 'מעורבות חברתית'];
+    const frameworkNames = ['חינוך', 'מפגש בוקר', 'מעורבות חברתית', 'מגדר'];
     if (frameworkNames.some(f => normKey(f) === norm)) return true;
 
     const rules = getConfigRulesSafe();
