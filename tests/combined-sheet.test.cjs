@@ -418,7 +418,7 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   };
   ctx.Vault30 = { isAvailable: () => true, useVault30: true, syncTimeLabel: () => '21:39', setUseVault30(v) { this.useVault30 = !!v; } };
   ctx.TrackingView.bind(app, docTarget);
-  // שם הטאב הרשמי "סדין ציונים" (ללא "ניסוי"), סדר RTL ['combined', 'current', 'bagrut', 'none'], וברירת מחדל 'combined' עם מחלקת active
+  // שם הטאב הרשמי "סדין ציונים" (ללא "ניסוי"), סדר RTL ['combined', 'none'], וברירת מחדל 'combined' עם מחלקת active
   const defaultApp = {
     state: {
       filters: { grade: 'יב', cls: 'all' },
@@ -428,20 +428,35 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   };
   ctx.TrackingView.render(defaultApp);
   const tabMatches = [...renderedHtml.matchAll(/<button[^>]*data-tracking-mode="([^"]+)"[^>]*>([^<]+)<\/button>/g)];
-  assert.deepStrictEqual(tabMatches.map(m => m[1]), ['combined', 'current', 'bagrut', 'none'], 'סדר טאבים RTL: סדין ציונים ראשון');
+  assert.deepStrictEqual(tabMatches.map(m => m[1]), ['combined', 'none'], 'סדר טאבים RTL: סדין ציונים והערות מעקב בלבד');
   assert.strictEqual(tabMatches[0][2], 'סדין ציונים', 'שם הטאב עודכן ל-סדין ציונים');
+  assert.strictEqual(tabMatches[1][2], 'הערות מעקב', 'טאב שני הוא הערות מעקב');
   assert.ok(!renderedHtml.includes('ניסוי'), 'הוסרה התווית ניסוי');
   assert.ok(/data-tracking-mode="combined"/.test(tabMatches[0][0]) && /\bactive\b/.test(tabMatches[0][0]) && /aria-pressed="true"/.test(tabMatches[0][0]), 'בכניסה רגילה combined הוא הטאב הפעיל עם class active');
 
-  // ניווט מפורש ל-current / bagrut / none ממשיך לכבד את הפרמטר
+  // הקוד של current / bagrut נשאר שמור ופועל כשהוא מופעל ישירות ב-sheetMode מפורש; ל-none הכפתור עדיין פעיל בסרגל
   ['current', 'bagrut', 'none'].forEach(explicitMode => {
     defaultApp.state.tracking.sheetMode = explicitMode;
     ctx.TrackingView.render(defaultApp);
-    const activeTab = [...renderedHtml.matchAll(/<button[^>]*data-tracking-mode="([^"]+)"[^>]*>/g)]
-      .filter(m => /aria-pressed="true"/.test(m[0]))
-      .map(m => m[1]);
-    assert.deepStrictEqual(activeTab, [explicitMode], `ניווט מפורש ל-${explicitMode} נשמר`);
+    if (explicitMode === 'none') {
+      const activeTab = [...renderedHtml.matchAll(/<button[^>]*data-tracking-mode="([^"]+)"[^>]*>/g)]
+        .filter(m => /aria-pressed="true"/.test(m[0]))
+        .map(m => m[1]);
+      assert.deepStrictEqual(activeTab, ['none'], 'ניווט מפורש ל-none מסמן את טאב הערות מעקב כפעיל');
+    } else if (explicitMode === 'current') {
+      assert.ok(renderedHtml.includes('tracking-sheet-open') && !renderedHtml.includes('tracking-combined-open'), 'מצב current מפורש ממשיך לרנדר את הטבלה השמורה');
+    } else if (explicitMode === 'bagrut') {
+      assert.ok((renderedHtml.includes('tracking-bagrut-open') || renderedHtml.includes('tracking-bagrut-empty-mode')) && !renderedHtml.includes('tracking-combined-open'), 'מצב bagrut מפורש ממשיך לרנדר את מצב הבגרות השמור');
+    }
   });
+
+  // בסיידבר ב-index.html, סדין שכבתי ממוקם אחרי שולחן קבוצות ולפני התאמות
+  const indexHtml = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const groupDeskIdx = indexHtml.indexOf('id="tab-groupDesk"');
+  const trackingIdx = indexHtml.indexOf('id="tab-tracking"');
+  const accommodationsIdx = indexHtml.indexOf('id="tab-accommodations"');
+  assert.ok(groupDeskIdx > -1 && trackingIdx > -1 && accommodationsIdx > -1, 'כל שלושת כפתורי הניווט קיימים בסיידבר');
+  assert.ok(groupDeskIdx < trackingIdx && trackingIdx < accommodationsIdx, 'סדין שכבתי ממוקם בין שולחן קבוצות לבין התאמות');
 
   ctx.TrackingView.render(app);
 

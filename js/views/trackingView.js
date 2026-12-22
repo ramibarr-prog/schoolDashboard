@@ -2400,10 +2400,10 @@
       const hasCustomColWidths = !!(st.colWidths && activeColDefs.some(d => st.colWidths[d.key] != null));
       const anyGradeColWidths = Object.keys(st.colWidths || {}).length > 0;
 
+      const SHOW_LEGACY_SHEET_TABS = false;
       const modeButtons = [
         ...(typeof CombinedSheet !== 'undefined' ? [['combined', 'סדין ציונים']] : []),
-        ['current', 'ציונים שוטפים'],
-        ['bagrut', 'ציוני בגרות'],
+        ...(SHOW_LEGACY_SHEET_TABS ? [['current', 'ציונים שוטפים'], ['bagrut', 'ציוני בגרות']] : []),
         ['none', 'הערות מעקב']
       ].map(([k, lbl]) => `<button type="button" class="tracking-context-tab tracking-mode-btn${mode === k ? ' active' : ''}" data-tracking-mode="${k}" aria-pressed="${mode === k}">${lbl}</button>`).join('');
 

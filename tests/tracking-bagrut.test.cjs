@@ -1962,9 +1962,13 @@ try {
   Store.rebuild();
 }
 
-// 34. Separate sidebar tabs ("סדין שכבתי" [tracking] & "מיפוי מקצוע לבגרות" [bagrutPrep]), exact bottom sidebar order, shared workspace/fullscreen routing, no dual-mode toggle, and "רמזור שכבתי" micro-copy
+// 34. Separate sidebar tabs ("סדין שכבתי" [tracking] between groupDesk & accommodations, "מיפוי מקצוע לבגרות" [bagrutPrep] in bottom group), shared workspace/fullscreen routing, no dual-mode toggle, and "רמזור שכבתי" micro-copy
 {
   const indexHtml = read('index.html');
+  const gdPos = indexHtml.indexOf('id="tab-groupDesk"');
+  const trPos = indexHtml.indexOf('id="tab-tracking"');
+  const accPos = indexHtml.indexOf('id="tab-accommodations"');
+  assert.ok(gdPos > -1 && trPos > -1 && accPos > -1 && gdPos < trPos && trPos < accPos, 'סדין שכבתי must sit between שולחן קבוצות and התאמות in the sidebar');
   const bottomGroupMatch = indexHtml.match(/<div class="side-ext-wrap">[\s\S]*?<div class="mt-2 flex flex-col gap-1 opacity-75">([\s\S]*?)<\/div>/);
   assert.ok(bottomGroupMatch, 'index.html must have the bottom sidebar group below the voice-exam divider');
   const visibleBottomBtns = [...bottomGroupMatch[1].matchAll(/<button[^>]*class="side-tab"[^>]*data-tab="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)]
@@ -1972,14 +1976,13 @@ try {
     .map(m => ({ tab: m[1], label: m[2].replace(/<[^>]+>/g, '').trim() }));
   assert.deepStrictEqual(
     visibleBottomBtns.map(b => b.tab),
-    ['bagrut', 'bagrutPrep', 'tracking', 'sadin'],
-    'Bottom sidebar tabs must follow exact order: bagrut -> bagrutPrep -> tracking -> sadin (weakness)'
+    ['bagrut', 'bagrutPrep', 'sadin'],
+    'Bottom sidebar tabs must follow exact order: bagrut -> bagrutPrep -> sadin (weakness)'
   );
   assert.ok(
     visibleBottomBtns[0].label.includes('זכאות לבגרות') &&
     visibleBottomBtns[1].label.includes('מיפוי מקצוע לבגרות') &&
-    visibleBottomBtns[2].label.includes('סדין שכבתי') &&
-    visibleBottomBtns[3].label.includes('מוקדי חולשה'),
+    visibleBottomBtns[2].label.includes('מוקדי חולשה'),
     `Bottom sidebar labels mismatch: ${visibleBottomBtns.map(b => b.label).join(' | ')}`
   );
 
