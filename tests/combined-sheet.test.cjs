@@ -450,13 +450,19 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
     }
   });
 
-  // בסיידבר ב-index.html, סדין שכבתי ממוקם אחרי שולחן קבוצות ולפני התאמות
+  // בסיידבר ב-index.html, סדין שכבתי ומיפוי מקצוע לבגרות ממוקמים בין שולחן קבוצות לבין התאמות
   const indexHtml = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const groupDeskIdx = indexHtml.indexOf('id="tab-groupDesk"');
   const trackingIdx = indexHtml.indexOf('id="tab-tracking"');
+  const bagrutPrepIdx = indexHtml.indexOf('id="tab-bagrutPrep"');
   const accommodationsIdx = indexHtml.indexOf('id="tab-accommodations"');
-  assert.ok(groupDeskIdx > -1 && trackingIdx > -1 && accommodationsIdx > -1, 'כל שלושת כפתורי הניווט קיימים בסיידבר');
-  assert.ok(groupDeskIdx < trackingIdx && trackingIdx < accommodationsIdx, 'סדין שכבתי ממוקם בין שולחן קבוצות לבין התאמות');
+  assert.ok(groupDeskIdx > -1 && trackingIdx > -1 && bagrutPrepIdx > -1 && accommodationsIdx > -1, 'כל ארבעת כפתורי הניווט קיימים בסיידבר');
+  assert.ok(groupDeskIdx < trackingIdx && trackingIdx < bagrutPrepIdx && bagrutPrepIdx < accommodationsIdx, 'סדר הסיידבר: שולחן קבוצות → סדין שכבתי → מיפוי מקצוע לבגרות → התאמות');
+
+  // אתחול ברירת מחדל ב-app.js הוא combined (ולא current), ושחזור state שמור ישן (current/bagrut) מומר ל-combined
+  const appSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
+  assert.ok(/tracking:\s*\{[^\r\n]*sheetMode:\s*'combined'/.test(appSrc), 'ברירת המחדל של App.state.tracking.sheetMode היא combined');
+  assert.ok(/savedTracking\.sheetMode === 'current' \|\| savedTracking\.sheetMode === 'bagrut'/.test(appSrc) && /savedTracking\.sheetMode = 'combined'/.test(appSrc), 'שחזור state שמור ישן ממיר current/bagrut ל-combined');
 
   ctx.TrackingView.render(app);
 

@@ -52,7 +52,7 @@ const App = {
     anomalySubject: 'all',
     accommodations: { query: '', selectedTz: '', active: -1, open: false },
     accomReport: { mode: 'search', subject: '', scope: 'all', hideEmpty: true },
-    tracking: { viewMode: 'grade', mode: 'current', prepSubject: '', prepLevel: 'all', prepGroupId: 'all', prepShowCurrent: true, prepCurrentExpanded: false, prepFilter: 'all', prepFilters: [], currentExpanded: [], showSparseCurrent: false, hiddenCols: [], colWidths: {}, status: 'all', statusFilters: [], tag: '', query: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: 'all', bagrutExpanded: [], columnOrder: [], focusSubject: '', origin: null, weaknessState: null },
+    tracking: { viewMode: 'grade', mode: 'current', prepSubject: '', prepLevel: 'all', prepGroupId: 'all', prepShowCurrent: true, prepCurrentExpanded: false, prepFilter: 'all', prepFilters: [], currentExpanded: [], showSparseCurrent: false, hiddenCols: [], colWidths: {}, status: 'all', statusFilters: [], tag: '', query: '', sort: 'class', sortDir: 'asc', sheet: true, sheetMode: 'combined', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: 'all', bagrutExpanded: [], columnOrder: [], focusSubject: '', origin: null, weaknessState: null },
     /* חריגות כפילות במקצועות שגרתיים (חינוך / מגדר / מפגש בוקר) מוסתרות כברירת מחדל */
     showRoutineDuplicates: false,
     /* מיון סדין הציונים השוטפים: class_name = כיתה ואז שם (ברירת מחדל) */
@@ -853,7 +853,7 @@ const App = {
           colWidths: { ...(this.state.tracking.colWidths || {}) },
           query: '', status: this.state.tracking.status, statusFilters: [...(this.state.tracking.statusFilters || [])], tag: this.state.tracking.tag || '', sort: this.state.tracking.sort,
           sortDir: this.state.tracking.sortDir, sheet: this.state.tracking.sheet,
-          sheetMode: this.state.tracking.sheetMode || (this.state.tracking.sheet ? 'current' : 'none'),
+          sheetMode: this.state.tracking.sheetMode || (this.state.tracking.sheet ? (typeof CombinedSheet !== 'undefined' ? 'combined' : 'current') : 'none'),
           bagrutLens: this.state.tracking.bagrutLens || 'core',
           bagrutLevel: this.state.tracking.bagrutLevel || 'all',
           bagrutMajor: this.state.tracking.bagrutMajor || '',
@@ -888,8 +888,12 @@ const App = {
       const defaultView = key === 'bagrutPrep' ? 'subjectPrep' : 'grade';
       const defaultMode = key === 'bagrutPrep' ? 'prep' : 'current';
       const defaultSort = key === 'bagrutPrep' ? 'prepCurrent' : 'class';
-      Object.assign(this.state.tracking, saved && saved.tracking ? { ...saved.tracking, viewMode: defaultView, mode: defaultMode, query: '', colWidths: { ...(saved.tracking.colWidths || {}) }, statusFilters: [...(saved.tracking.statusFilters || [])], prepFilters: [...(saved.tracking.prepFilters || [])] } :
-        { viewMode: defaultView, mode: defaultMode, prepSubject: '', prepLevel: 'all', prepGroupId: 'all', prepShowCurrent: true, prepCurrentExpanded: false, prepFilter: 'all', prepFilters: [], currentExpanded: [], showSparseCurrent: false, hiddenCols: [], colWidths: {}, query: '', status: 'all', statusFilters: [], tag: '', sort: defaultSort, sortDir: 'asc', sheet: true, sheetMode: 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: 'all', bagrutExpanded: [], columnOrder: [...(this._trackingSavedColumns || [])], focusSubject: '' });
+      const savedTracking = saved && saved.tracking ? { ...saved.tracking } : null;
+      if (savedTracking && typeof CombinedSheet !== 'undefined' && (savedTracking.sheetMode === 'current' || savedTracking.sheetMode === 'bagrut')) {
+        savedTracking.sheetMode = 'combined';
+      }
+      Object.assign(this.state.tracking, savedTracking ? { ...savedTracking, viewMode: defaultView, mode: defaultMode, query: '', colWidths: { ...(savedTracking.colWidths || {}) }, statusFilters: [...(savedTracking.statusFilters || [])], prepFilters: [...(savedTracking.prepFilters || [])] } :
+        { viewMode: defaultView, mode: defaultMode, prepSubject: '', prepLevel: 'all', prepGroupId: 'all', prepShowCurrent: true, prepCurrentExpanded: false, prepFilter: 'all', prepFilters: [], currentExpanded: [], showSparseCurrent: false, hiddenCols: [], colWidths: {}, query: '', status: 'all', statusFilters: [], tag: '', sort: defaultSort, sortDir: 'asc', sheet: true, sheetMode: typeof CombinedSheet !== 'undefined' ? 'combined' : 'current', bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: 'all', bagrutExpanded: [], columnOrder: [...(this._trackingSavedColumns || [])], focusSubject: '' });
     }
     this.state.bagrutScope = this.scopeOfGrade(this.state.filters.grade);
     this.state.bagrutScopeSet = true;

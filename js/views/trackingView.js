@@ -2742,7 +2742,7 @@
       }, 240);
     },
     setSheet(app, checked) {
-      this.setSheetMode(app, checked ? 'current' : 'none');
+      this.setSheetMode(app, checked ? (typeof CombinedSheet !== 'undefined' ? 'combined' : 'current') : 'none');
     },
     syncCombinedSplit() {
       if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return;
