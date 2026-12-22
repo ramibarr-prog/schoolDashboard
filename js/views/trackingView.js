@@ -2481,7 +2481,7 @@
 
       replace(host, `${topBarHtml}
         ${Tracking.error ? `<p role="alert">${E(Tracking.error)}</p>` : ''}
-        <div class="tracking-table-toolbar tracking-toolbar-grade tracking-grade-unified-bar tracking-filters${hasActiveStatusFilter ? ' has-active-filters' : ''}" data-tracking-surface="grade" role="region" aria-label="הקשר, סינון ופעולות טבלה">
+        <div class="tracking-table-toolbar tracking-toolbar-grade tracking-grade-unified-bar tracking-filters${hasActiveStatusFilter ? ' has-active-filters' : ''}${combinedOpen ? ' is-combined-mode' : ''}" data-tracking-surface="grade" role="region" aria-label="הקשר, סינון ופעולות טבלה">
           <div class="tracking-toolbar-start">
             <div class="tracking-context-selects tracking-controls">
               <label><span class="tracking-filter-label">שכבה</span><select data-tracking-field="grade" aria-label="שכבה" title="שכבה">${Util.GRADE_KEYS.map(g => option(g, Util.gl(g), m.grade)).join('')}</select></label>
@@ -2500,7 +2500,8 @@
         ${mode === 'current' && !currentOpen ? '<p class="tracking-muted" role="status">אין עדיין נתוני ציונים שוטפים לשכבה/כיתה שנבחרו. המעקב זמין כרגיל.</p>' : ''}
         ${m.unmatched.length ? `<details class="tracking-unmatched"><summary>חניכים עם מעקב שאינם במצבת הנוכחית (${m.unmatched.length})</summary>
           ${m.unmatched.map(id => `<section><h3>ת״ז ${E(id)}</h3>${traffic(id)}${notesCell(id, false)}</section>`).join('')}</details>` : ''}`, () => { this.applyPinnedWidth(app); this.fitViewport(); this.syncCombinedSplit(); });
-      this.positionPopovers();
+      this.closeCsHiddenPortal();
+      this.positionPopovers(app);
     },
     fitViewport() {
       const inWorkspace = !!(typeof document !== 'undefined' && document.body && document.body.classList.contains('tracking-workspace'));
@@ -2946,8 +2947,68 @@
       }
       document.querySelectorAll('[data-tracking-profile]').forEach(host => replace(host, this.profileBody(host.dataset.trackingProfile)));
     },
-    positionPopovers() {
+    closeCsHiddenPortal(opts = {}) {
+      if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return;
+      const portal = document.querySelector('[data-cs-hidden-portal="1"]');
+      if (portal && typeof portal.remove === 'function') portal.remove();
+      if (opts.keepDetailsOpen) return;
+      if (typeof document.querySelectorAll === 'function') {
+        document.querySelectorAll('.cs-hidden-cur-pop[open]').forEach(pop => {
+          pop.open = false;
+          if (opts.focus) pop.querySelector?.('summary')?.focus?.();
+        });
+      }
+    },
+    positionCsHiddenPortal(app, pop) {
+      if (typeof document === 'undefined' || !document.body || typeof document.body.appendChild !== 'function') return;
+      if (!pop || !pop.open) { this.closeCsHiddenPortal({ keepDetailsOpen: true }); return; }
+      const summary = pop.querySelector && pop.querySelector('summary');
+      const sourceBody = pop.querySelector && pop.querySelector('.cs-hidden-cur-body');
+      if (!summary || !sourceBody) return;
+      let portal = document.querySelector('[data-cs-hidden-portal="1"]');
+      if (!portal || portal._csSourcePop !== pop) {
+        this.closeCsHiddenPortal({ keepDetailsOpen: true });
+        portal = sourceBody.cloneNode(true);
+        portal.setAttribute('data-cs-hidden-portal', '1');
+        portal._csSourcePop = pop;
+        portal.style.position = 'fixed';
+        portal.style.zIndex = '960';
+        portal.style.background = '#ffffff';
+        portal.style.color = '#0f172a';
+        portal.style.display = 'block';
+        portal.addEventListener('click', ev => {
+          const closeBtn = ev.target && ev.target.closest ? ev.target.closest('[data-tracking-pop-close]') : null;
+          if (closeBtn) {
+            ev.stopPropagation();
+            this.closeCsHiddenPortal({ focus: true });
+            return;
+          }
+          const actBtn = ev.target && ev.target.closest ? ev.target.closest('[data-combined-act]') : null;
+          if (actBtn) {
+            ev.stopPropagation();
+            this.closeCsHiddenPortal();
+            this.combinedAction(app, actBtn);
+          }
+        });
+        document.body.appendChild(portal);
+      }
+      const anchor = summary.getBoundingClientRect();
+      const vw = document.documentElement.clientWidth || window.innerWidth || 1200;
+      const vh = window.innerHeight || 800;
+      const popW = portal.offsetWidth || 190;
+      const popH = portal.offsetHeight || 160;
+      const left = Math.max(8, Math.min(vw - popW - 8, anchor.left));
+      const top = Math.max(8, Math.min(vh - popH - 8, anchor.bottom + 6));
+      portal.style.right = 'auto';
+      portal.style.left = `${Math.round(left)}px`;
+      portal.style.top = `${Math.round(top)}px`;
+    },
+    positionPopovers(app) {
       document.querySelectorAll('.tracking-pop[open]').forEach(pop => {
+        if (pop.classList && pop.classList.contains('cs-hidden-cur-pop')) {
+          if (app) this.positionCsHiddenPortal(app, pop);
+          return;
+        }
         const anchor = pop.querySelector('summary').getBoundingClientRect(), body = pop.querySelector('.tracking-pop-body');
         const width = document.documentElement.clientWidth;
         body.style.right = `${Math.max(16, Math.min(width - body.offsetWidth - 16, width - anchor.right))}px`;
@@ -3155,6 +3216,7 @@
         if (e.key === 'Escape') {
           const tip = typeof document !== 'undefined' && typeof document.getElementById === 'function' ? document.getElementById('csCurrentTooltip') : null;
           if (tip) tip.hidden = true;
+          this.closeCsHiddenPortal();
           const openPops = [...document.querySelectorAll('.tracking-pop[open]')];
           if (openPops.length) {
             openPops.forEach(pop => { pop.open = false; pop.querySelector('summary').focus(); });
@@ -3192,9 +3254,14 @@
       target.addEventListener('click', e => {
         const closeBtn = e.target.closest('[data-tracking-pop-close]');
         if (closeBtn) {
+          this.closeCsHiddenPortal();
           const pop = closeBtn.closest('.tracking-pop');
           if (pop) { pop.open = false; pop.querySelector('summary')?.focus(); }
           return;
+        }
+        const activePortal = typeof document.querySelector === 'function' ? document.querySelector('[data-cs-hidden-portal="1"]') : null;
+        if (activePortal && !activePortal.contains(e.target) && !e.target.closest('.cs-hidden-cur-pop')) {
+          this.closeCsHiddenPortal();
         }
         document.querySelectorAll('.tracking-pop[open]').forEach(pop => {
           if (!pop.contains(e.target)) pop.open = false;
@@ -3568,11 +3635,61 @@
           const curPane = shell && shell.querySelector('[data-cs-pane="current"]');
           const bagPane = shell && shell.querySelector('[data-cs-pane="bagrut"]');
           const cm = app._combinedModel;
-          if (!shell || !curPane || !bagPane || !cm || !cm.curColumns || !cm.curColumns.length) return;
+          if (!shell || !curPane || !bagPane || !cm) return;
           e.preventDefault();
           e.stopPropagation();
-          const curCols = cm.curColumns;
+          const curCols = Array.isArray(cm.curColumns) ? cm.curColumns : [];
           const curTable = curPane.querySelector('table');
+          const startX = e.clientX;
+          const pinnedW = (shell.querySelector('[data-cs-pane="pinned"]')?.getBoundingClientRect().width) || 298;
+          const minBag = CombinedSheet.CUR_SCALE_BOUNDS.minBag || 240;
+
+          if (!curCols.length) {
+            const hasHidden = Array.isArray(cm.hiddenCurColumns) && cm.hiddenCurColumns.length > 0;
+            const minEmpty = hasHidden ? 210 : (CombinedSheet.SPLIT_BOUNDS?.min || 140);
+            const maxEmpty = Math.max(
+              minEmpty,
+              Math.min(CombinedSheet.SPLIT_BOUNDS?.max || 1200, Math.floor((shell.clientWidth || 1000) - pinnedW - minBag - 8))
+            );
+            const rectW = curPane.getBoundingClientRect ? curPane.getBoundingClientRect().width : 0;
+            const startEmptyW = Math.round(rectW || parseFloat(curPane.style.width) || (curTable && parseFloat(curTable.style.width)) || (hasHidden ? 224 : 96));
+            const emptyColEl = curTable ? curTable.querySelector('col') : null;
+            let liveEmptyW = startEmptyW;
+            let finished = false;
+            shell.classList.add('is-cs-splitting');
+            if (typeof splitHandle.setPointerCapture === 'function' && e.pointerId != null) {
+              try { splitHandle.setPointerCapture(e.pointerId); } catch (_) {}
+            }
+            const onMove = ev => {
+              if (finished) return;
+              const dx = startX - ev.clientX;
+              liveEmptyW = Math.round(Math.max(minEmpty, Math.min(maxEmpty, startEmptyW + dx)));
+              curPane.style.width = `${liveEmptyW}px`;
+              if (curTable) curTable.style.width = `${liveEmptyW}px`;
+              if (emptyColEl) emptyColEl.style.width = `${liveEmptyW}px`;
+              shell.style.setProperty('--cs-cur-w', `${liveEmptyW}px`);
+            };
+            const onUp = ev => {
+              if (finished) return;
+              finished = true;
+              document.removeEventListener('pointermove', onMove);
+              document.removeEventListener('pointerup', onUp);
+              document.removeEventListener('pointercancel', onUp);
+              if (typeof splitHandle.releasePointerCapture === 'function' && ev && ev.pointerId != null) {
+                try { splitHandle.releasePointerCapture(ev.pointerId); } catch (_) {}
+              }
+              shell.classList.remove('is-cs-splitting');
+              lastResizeEnd = Date.now();
+              app.state.tracking.combinedSplitPx = liveEmptyW;
+              this.combinedPersist(app, { immediate: true });
+              this.syncCombinedSplit();
+            };
+            document.addEventListener('pointermove', onMove);
+            document.addEventListener('pointerup', onUp);
+            document.addEventListener('pointercancel', onUp);
+            return;
+          }
+
           const findColEl = key => (curTable ? [...curTable.querySelectorAll('col[data-cs-col-col]')].find(el => el.dataset.csColCol === key) : null);
           const colEls = new Map();
           const startWidths = {};
@@ -3584,11 +3701,9 @@
             startWidths[c.key] = w;
             startTotal += w;
           });
-          const startX = e.clientX;
-          const pinnedW = (shell.querySelector('[data-cs-pane="pinned"]')?.getBoundingClientRect().width) || 298;
           const maxTotal = Math.max(
             curCols.length * CombinedSheet.CUR_SCALE_BOUNDS.min,
-            Math.floor((shell.clientWidth || 1000) - pinnedW - CombinedSheet.CUR_SCALE_BOUNDS.minBag - 8)
+            Math.floor((shell.clientWidth || 1000) - pinnedW - minBag - 8)
           );
           let lastScaled = { widths: { ...startWidths }, total: startTotal };
           let finished = false;
@@ -3856,14 +3971,23 @@
         this.applyPinnedWidth(app);
         this.positionPopovers();
       });
-      target.addEventListener('toggle', e => { if (e.target.matches('.tracking-pop')) this.positionPopovers(); }, true);
-      target.addEventListener('scroll', () => {
-        this.positionPopovers();
+      target.addEventListener('toggle', e => {
+        if (!e.target.matches('.tracking-pop')) return;
+        if (e.target.classList && e.target.classList.contains('cs-hidden-cur-pop')) {
+          if (e.target.open) this.positionCsHiddenPortal(app, e.target);
+          else this.closeCsHiddenPortal({ keepDetailsOpen: true });
+          return;
+        }
+        this.positionPopovers(app);
       }, true);
-      const resize = () => { this.fitViewport(); this.positionPopovers(); };
+      target.addEventListener('scroll', () => {
+        this.closeCsHiddenPortal();
+        this.positionPopovers(app);
+      }, true);
+      const resize = () => { this.fitViewport(); this.closeCsHiddenPortal(); this.positionPopovers(app); };
       window.addEventListener('resize', resize);
       window.visualViewport?.addEventListener('resize', resize);
-      window.visualViewport?.addEventListener('scroll', () => this.positionPopovers());
+      window.visualViewport?.addEventListener('scroll', () => { this.closeCsHiddenPortal(); this.positionPopovers(app); });
       if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
         const onFsChange = () => {
           this.syncFullscreenButton();

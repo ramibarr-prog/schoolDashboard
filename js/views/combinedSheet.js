@@ -1648,10 +1648,10 @@
     const bagBody = buildBody('bagrut', t => bagCols.map(c => renderSingleColCell(model, { ...c, runEnd: false }, t)).join(''), Math.max(1, bagCols.length));
 
     const hiddenCols = Array.isArray(model.hiddenCurColumns) ? model.hiddenCurColumns : [];
-    const curW = Math.max(
-      curCols.length ? curCols.length * CUR_SCALE_BOUNDS.min : (hiddenCols.length ? 186 : 46),
-      model.curTotalWidth
-    );
+    const curEmptyMinW = hiddenCols.length ? 224 : 96;
+    const curW = curCols.length
+      ? Math.max(curCols.length * CUR_SCALE_BOUNDS.min, model.curTotalWidth)
+      : (model.splitPx != null ? Math.max(curEmptyMinW, model.splitPx) : curEmptyMinW);
 
     const pinnedColGroup = `<colgroup><col class="tracking-col-light" style="width:${lightW}px"><col class="tracking-col-name" data-cs-col-col="__name" style="width:${nameW}px"></colgroup>`;
     const curColGroup = `<colgroup>${curCols.length ? curCols.map(c => `<col class="cs-col cs-col-cur" data-cs-col-col="${E(c.key)}" style="width:${c.width}px">`).join('') : `<col class="cs-col cs-col-cur" style="width:${curW}px">`}</colgroup>`;
@@ -1665,7 +1665,7 @@
 
     const hiddenMenuHtml = hiddenCols.length
       ? `<details class="tracking-pop cs-hidden-cur-pop" data-tracking-details="cs-hidden-cur">` +
-          `<summary class="cs-hidden-cur-pill" title="הצגת עמודות מוסתרות">מוסתרות (${hiddenCols.length})</summary>` +
+          `<summary class="cs-hidden-cur-pill cs-hidden-cols-btn" title="הצגת עמודות מוסתרות">מוסתרות (${hiddenCols.length})</summary>` +
           `<div class="tracking-pop-body cs-hidden-cur-body">` +
             `<div class="cs-hidden-cur-head"><span>עמודות מוסתרות</span><button type="button" class="tracking-pop-close" data-tracking-pop-close aria-label="סגור" title="סגור">×</button></div>` +
             `<div class="cs-hidden-cur-list">${hiddenCols.map(c => `<button type="button" class="cs-hidden-cur-item" data-combined-act="unhideCurCol" data-combined-val="${E(c.key)}">${E(c.label)}</button>`).join('')}</div>` +

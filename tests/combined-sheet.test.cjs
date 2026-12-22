@@ -626,6 +626,34 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   docEvs.get('pointerup')({ pointerId: 7 });
   assert.strictEqual(app.state.tracking.combinedColWidths['cur:תנ"ך'], 136, 'שומר רוחב מעודכן ב-combinedColWidths');
   assert.strictEqual(app.state.tracking.combinedSplitPx, null);
+  // גרירת .cs-split-handle כשכל עמודות השוטף מוסתרות (0 עמודות גלויות) -> מעדכן combinedSplitPx בלי NaN
+  const emptyColEl = { style: { width: '224px' } };
+  const emptyCurTable = { querySelector: () => emptyColEl, querySelectorAll: () => [], style: { width: '224px' } };
+  const emptyCurPane = { querySelector: () => emptyCurTable, getBoundingClientRect: () => ({ width: 224 }), style: { width: '224px' } };
+  const emptyShell = {
+    clientWidth: 1200,
+    style: { setProperty() {} },
+    classList: { add() {}, remove() {} },
+    querySelector: sel => sel.includes('current') ? emptyCurPane : sel.includes('bagrut') ? fakeBagPane : fakePinnedPane
+  };
+  const emptyHandle = {
+    closest: () => emptyShell,
+    setPointerCapture() {},
+    releasePointerCapture() {}
+  };
+  ctx.document.addEventListener = (ev, fn) => docEvs.set(ev, fn);
+  ctx.document.removeEventListener = ev => docEvs.delete(ev);
+  app._combinedModel = { curColumns: [], hiddenCurColumns: [{ key: 'cur:מתמטיקה', label: 'מתמטיקה' }] };
+  (listeners.get('pointerdown') || []).forEach(fn => fn({
+    button: 0, pointerId: 9, clientX: 500,
+    target: { closest: sel => (sel === '[data-cs-split-handle]' ? emptyHandle : null) },
+    preventDefault() {}, stopPropagation() {}
+  }));
+  docEvs.get('pointermove')({ clientX: 430 }); // 70px שמאלה -> 294px
+  assert.strictEqual(emptyCurPane.style.width, '294px', 'גרירה עם 0 עמודות שוטף מרחיבה את הפאנל');
+  assert.strictEqual(emptyColEl.style.width, '294px', 'רוחב עמודת השלד מתעדכן');
+  docEvs.get('pointerup')({ pointerId: 9 });
+  assert.strictEqual(app.state.tracking.combinedSplitPx, 294, 'שומר combinedSplitPx בלי NaN');
   ctx.document.addEventListener = prevDocAdd;
   ctx.document.removeEventListener = prevDocRem;
 
@@ -713,8 +741,16 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
 
   const css = read('css/style.css');
   const block = css.slice(css.indexOf('סדין ציונים — Split Pane'));
-  assert.ok(/\.cs-tl-high\s*\{\s*background:\s*#6bd968;/.test(block) && /\.cs-tl-mid\s*\{\s*background:\s*#fb923c;/.test(block) && /\.cs-tl-low\s*\{\s*background:\s*#f87171;/.test(block), 'תאי ציון מלאים במילוי אחיד ללא פסים אלכסוניים');
-  assert.ok(/\.cs-ml-green\s*\{[^}]*repeating-linear-gradient\(-45deg,\s*rgba\(107,\s*217,\s*104,/.test(block) && /\.cs-ml-orange\s*\{[^}]*repeating-linear-gradient\(-45deg,\s*rgba\(251,\s*146,\s*60,/.test(block) && /\.cs-ml-red\s*\{[^}]*repeating-linear-gradient\(-45deg,\s*rgba\(248,\s*113,\s*113,/.test(block), 'רמזור ידני משתמש בקווקוו אלכסוני בגווני הרמזור המדויקים של הסדין');
+  assert.ok(/\.cs-tl-high\s*\{\s*background:\s*#6bd968;/.test(block) && /\.cs-tl-mid\s*\{\s*background:\s*#fb923c;/.test(block) && /\.cs-tl-low\s*\{\s*background:\s*#dc2626;\s*color:\s*#ffffff;/.test(block), 'תאי ציון מלאים במילוי אחיד עם אדום אמיתי #dc2626 וטקסט לבן');
+  assert.ok(/\.cs-ml-green\s*\{[^}]*repeating-linear-gradient\(-45deg,\s*rgba\(107,\s*217,\s*104,/.test(block) && /\.cs-ml-orange\s*\{[^}]*repeating-linear-gradient\(-45deg,\s*rgba\(251,\s*146,\s*60,/.test(block) && /\.cs-ml-red\s*\{[^}]*repeating-linear-gradient\(-45deg,\s*rgba\(220,\s*38,\s*38,/.test(block), 'רמזור ידני משתמש בקווקוו אלכסוני בגווני הרמזור המדויקים כולל אדום #dc2626');
+  assert.ok(/tracking-pin\.tracking-tint\.tracking-red\s*\{\s*background:\s*#dc2626\s*!important;\s*color:\s*#ffffff;/.test(block), 'בלוק רמזור אדום נעוץ בצבע #dc2626 וטקסט לבן');
+  assert.ok(/is-combined-mode\s+\.tracking-filter\.tracking-red\s*\{[^}]*background:\s*#dc2626;[^}]*color:\s*#ffffff;/.test(block), 'כפתור סינון אדום בסרגל תחום ל-combined בלבד');
+  assert.ok(css.includes('.tracking-filter.tracking-red { background:#f87171; border-color:#dc2626; color:#450a0a; font-weight:700; }'), 'הטאבים הישנים נשארים ללא שינוי');
+  assert.ok(/\.cs-hidden-cur-pill,\s*\.cs-hidden-cols-btn\s*\{[^}]*background:\s*#ffffff;[^}]*color:\s*#1e3a5f;/.test(block), 'כפתור מוסתרות (N) בניגודיות חדה');
+  assert.ok(/\.cs-hidden-cur-body\s*\{[^}]*position:\s*fixed;[^}]*background:\s*#ffffff;[^}]*color:\s*#0f172a;/.test(block), 'פופאובר השחזור ב-position: fixed עם רקע לבן וטקסט כהה מפורש');
+  assert.ok(/\.cs-hidden-cur-item\s*\{[^}]*background:\s*#ffffff;[^}]*color:\s*#0f172a;/.test(block), 'כפתורי הפריטים בפופאובר השחזור בצבע כהה מפורש');
+  assert.ok(/\.cs-cur-super-inner\s*\{[^}]*white-space:\s*nowrap;/.test(block), 'כותרת ציונים שוטפים נעולה בשורה אחת');
+  assert.ok(!block.includes('#f87171') && !block.includes('248, 113, 113'), 'אין שאריות של האדום הוורדרד בתצוגת combined');
   assert.ok(!block.includes('width: max(100%,'), 'רוחב טבלה מדויק ללא מתיחת עמודות נעוצות');
   assert.ok(!block.includes('.cs-legend'), 'הוסר CSS יתום של מקרא שוטף · בגרות');
   assert.ok(/\.cs-pane-cur\s*\{[^}]*overflow-x:\s*hidden/.test(block), 'חלונית שוטף מוקפאת ללא גלילה אופקית');

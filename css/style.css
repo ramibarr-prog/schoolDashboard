@@ -4179,48 +4179,62 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 .cs-cur-super-inner {
   display: flex; align-items: center; justify-content: space-between;
   gap: 6px; padding-inline: 6px; width: 100%; box-sizing: border-box;
+  white-space: nowrap;
+}
+.cs-cur-super-inner > span {
+  white-space: nowrap;
 }
 .cs-cur-super-actions {
   display: inline-flex; align-items: center; gap: 4px; flex: none;
+  white-space: nowrap;
 }
 .cs-hidden-cur-pop { position: relative; display: inline-flex; flex: none; }
-.cs-hidden-cur-pill {
-  list-style: none; padding: 0 7px; border: 1px solid rgba(255, 255, 255, .55); border-radius: 999px;
-  background: rgba(255, 255, 255, .2); color: #fff;
+.cs-hidden-cur-pop[open] > .cs-hidden-cur-body { display: none; }
+.cs-hidden-cur-pill,
+.cs-hidden-cols-btn {
+  list-style: none; padding: 0 7px; border: 1px solid rgba(255, 255, 255, .75); border-radius: 999px;
+  background: #ffffff; color: #1e3a5f;
   font: inherit; font-size: .66rem; font-weight: 700; line-height: 1.5;
   white-space: nowrap; cursor: pointer; user-select: none;
-  transition: background .14s ease;
+  transition: background .14s ease, color .14s ease;
 }
-.cs-hidden-cur-pill::-webkit-details-marker { display: none; }
-.cs-hidden-cur-pill:hover, .cs-hidden-cur-pop[open] .cs-hidden-cur-pill { background: rgba(255, 255, 255, .34); }
+.cs-hidden-cur-pill::-webkit-details-marker,
+.cs-hidden-cols-btn::-webkit-details-marker { display: none; }
+.cs-hidden-cur-pill:hover,
+.cs-hidden-cols-btn:hover,
+.cs-hidden-cur-pop[open] .cs-hidden-cur-pill,
+.cs-hidden-cur-pop[open] .cs-hidden-cols-btn { background: #eff6ff; color: #1e3a5f; }
 .cs-hidden-cur-body {
-  position: absolute; top: calc(100% + 4px); left: 0; right: auto; z-index: 60;
-  min-width: 168px; max-width: 240px; padding: 6px;
-  background: #fff; color: #1e293b; border: 1px solid #cbd5e1; border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, .18);
+  position: fixed; z-index: 960;
+  min-width: 176px; max-width: 248px; padding: 6px;
+  background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 8px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, .22);
   text-align: right; font-weight: 400;
 }
 .cs-hidden-cur-head {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 2px 4px 5px; margin-bottom: 4px; border-bottom: 1px solid #e2e8f0;
-  font-size: .74rem; font-weight: 700; color: #334155;
+  font-size: .74rem; font-weight: 700; color: #0f172a;
+}
+.cs-hidden-cur-head .tracking-pop-close {
+  color: #475569;
 }
 .cs-hidden-cur-list {
   display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow-y: auto;
 }
 .cs-hidden-cur-item {
-  display: block; width: 100%; padding: 4px 8px; border: 0; border-radius: 5px;
-  background: transparent; color: #1e3a5f; font: inherit; font-size: .76rem; font-weight: 600;
+  display: block; width: 100%; padding: 5px 8px; border: 0; border-radius: 5px;
+  background: #ffffff; color: #0f172a; font: inherit; font-size: .76rem; font-weight: 600;
   text-align: right; white-space: nowrap; cursor: pointer;
 }
-.cs-hidden-cur-item:hover, .cs-hidden-cur-item:focus-visible { background: #e3eef6; outline: none; }
+.cs-hidden-cur-item:hover, .cs-hidden-cur-item:focus-visible { background: #f1f5f9; color: #0f172a; outline: none; }
 .cs-hidden-cur-all {
-  display: block; width: 100%; margin-top: 5px; padding: 4px 8px;
+  display: block; width: 100%; margin-top: 5px; padding: 5px 8px;
   border: 0; border-top: 1px solid #e2e8f0; border-radius: 0 0 5px 5px;
-  background: #f8fafc; color: #1e3a5f; font: inherit; font-size: .74rem; font-weight: 700;
+  background: #f8fafc; color: #0f172a; font: inherit; font-size: .74rem; font-weight: 700;
   text-align: center; cursor: pointer;
 }
-.cs-hidden-cur-all:hover, .cs-hidden-cur-all:focus-visible { background: #e3eef6; outline: none; }
+.cs-hidden-cur-all:hover, .cs-hidden-cur-all:focus-visible { background: #f1f5f9; color: #0f172a; outline: none; }
 .tracking-table thead th.cs-th-super.cs-g-cur:has(.cs-hidden-cur-pop[open]) { overflow: visible; z-index: 40; }
 .cs-cur-collapse-btn {
   flex: none; padding: 0 7px; border: 1px solid rgba(255, 255, 255, .45); border-radius: 999px;
@@ -4421,6 +4435,7 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 .tracking-combined-open .tracking-table thead tr:nth-child(3) th:not(.tracking-pin) { top: 78px; }
 .tracking-table thead th.cs-th-super {
   height: 26px; padding-block: 2px !important; font-size: .74rem; letter-spacing: .02em; color: #fff;
+  white-space: nowrap;
 }
 .tracking-table thead th.cs-th-super.cs-g-pin { background: #cbd5e1 !important; color: #334155; }
 .tracking-table thead th.cs-th-super.cs-g-cur { background: #3f6b8c !important; }
@@ -4517,7 +4532,7 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 .cs-q-empty-cell { background: #f8fafc !important; }
 .tracking-table tbody tr > td.cs-q-col-cell.cs-q-tl-high { background: #dcfce7; color: #14532d; }
 .tracking-table tbody tr > td.cs-q-col-cell.cs-q-tl-mid { background: #ffedd5; color: #7c2d12; }
-.tracking-table tbody tr > td.cs-q-col-cell.cs-q-tl-low { background: #fee2e2; color: #7f1d1d; }
+.tracking-table tbody tr > td.cs-q-col-cell.cs-q-tl-low { background: rgba(220, 38, 38, .14); color: #7f1d1d; }
 .tracking-table tbody tr > td.cs-cell.cs-focus-cur {
   padding-block: 6px !important;
   height: auto;
@@ -4547,7 +4562,7 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 .cs-q-wt { unicode-bidi: isolate; font-size: .66rem; color: #64748b; }
 .cs-q-arrow { unicode-bidi: isolate; font-size: .68rem; color: #94a3b8; }
 .cs-q-val { unicode-bidi: isolate; font-weight: 800; color: #0f172a; }
-.cs-q-fail { background: #fee2e2; color: #991b1b; }
+.cs-q-fail { background: rgba(220, 38, 38, .14); color: #991b1b; }
 .cs-q-fail .cs-q-val { color: #991b1b; }
 
 /* תאי ציונים ממורכזים על ציר אנכי אחד מדויק */
@@ -4576,7 +4591,17 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 /* מילוי תא רמזור מלא וחלק (ללא פסים אלכסוניים) — שוטף ובגרות */
 .tracking-table tbody tr > td.cs-cell.cs-tl-high { background: #6bd968; color: #052e16; }
 .tracking-table tbody tr > td.cs-cell.cs-tl-mid { background: #fb923c; color: #431407; }
-.tracking-table tbody tr > td.cs-cell.cs-tl-low { background: #f87171; color: #450a0a; }
+.tracking-table tbody tr > td.cs-cell.cs-tl-low { background: #dc2626; color: #ffffff; }
+.tracking-table tbody tr > td.cs-cell.cs-tl-low .cs-blocked { color: #ffffff; }
+.tracking-table tbody tr > td.cs-cell.cs-tl-low .cs-miss-badge {
+  background: rgba(255, 255, 255, .20); color: #ffffff; border-color: rgba(255, 255, 255, .55);
+}
+
+/* כפתור סינון אדום בסרגל העליון — אדום אמיתי רק כשטאב סדין ציונים (combined) פעיל */
+.tracking-toolbar-grade:has([data-tracking-mode="combined"][aria-pressed="true"]) .tracking-filter.tracking-red,
+.tracking-toolbar-grade.is-combined-mode .tracking-filter.tracking-red {
+  background: #dc2626; border-color: #b91c1c; color: #ffffff; font-weight: 700;
+}
 
 /* רמזור ידני בקווקוו פסים אלכסוניים (גאנט) על תאי בגרות ריקים בלבד — גוונים זהים 1:1 לרמזור הסדין */
 .tracking-table tbody tr > td.cs-cell.cs-manual-eligible {
@@ -4601,11 +4626,11 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   background: repeating-linear-gradient(-45deg, rgba(251, 146, 60, .66) 0 5px, rgba(251, 146, 60, .20) 5px 10px) !important;
 }
 .tracking-table tbody tr > td.cs-cell.cs-ml-red {
-  background: repeating-linear-gradient(-45deg, rgba(248, 113, 113, .52) 0 5px, rgba(248, 113, 113, .14) 5px 10px) !important;
-  color: #450a0a;
+  background: repeating-linear-gradient(-45deg, rgba(220, 38, 38, .50) 0 5px, rgba(220, 38, 38, .13) 5px 10px) !important;
+  color: #7f1d1d;
 }
 .tracking-table tbody tr > td.cs-cell.cs-ml-red:hover {
-  background: repeating-linear-gradient(-45deg, rgba(248, 113, 113, .66) 0 5px, rgba(248, 113, 113, .20) 5px 10px) !important;
+  background: repeating-linear-gradient(-45deg, rgba(220, 38, 38, .64) 0 5px, rgba(220, 38, 38, .19) 5px 10px) !important;
 }
 .tracking-table tbody td.cs-cell .cs-miss-badge {
   margin: 1px 0 0 !important;
@@ -4683,17 +4708,33 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 /* בלוק צבע מלא ורציף לתאי רמזור | חניך בשורות מסומנות ב-combined */
 .tracking-combined-open .tracking-table tbody tr > td.tracking-pin.tracking-tint.tracking-green { background: #6bd968 !important; color: #052e16; }
 .tracking-combined-open .tracking-table tbody tr > td.tracking-pin.tracking-tint.tracking-orange { background: #fb923c !important; color: #431407; }
-.tracking-combined-open .tracking-table tbody tr > td.tracking-pin.tracking-tint.tracking-red { background: #f87171 !important; color: #450a0a; }
+.tracking-combined-open .tracking-table tbody tr > td.tracking-pin.tracking-tint.tracking-red { background: #dc2626 !important; color: #ffffff; }
 .tracking-combined-open .tracking-table tbody tr > td.tracking-pin-light.tracking-tint { border-left: none !important; }
 .tracking-combined-open .tracking-table tbody tr > td.tracking-pin-name.tracking-tint { border-right: none !important; }
 .tracking-combined-open .tracking-table tbody tr > td.tracking-pin-light.tracking-tint .tracking-light.tracking-light-cycle {
   box-shadow: 0 0 0 2px rgba(255, 255, 255, .85), 0 0 0 3.5px rgba(15, 23, 42, .24);
+}
+.tracking-combined-open .tracking-table tbody tr > td.tracking-pin-light.tracking-tint.tracking-red .tracking-light.tracking-light-cycle {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, .95), 0 0 0 3.5px rgba(127, 29, 29, .35);
 }
 .tracking-combined-open .tracking-table tbody tr > td.tracking-pin-name.tracking-tint .cs-demote-btn {
   background: transparent; border-color: rgba(15, 23, 42, .24); color: inherit; opacity: .72;
 }
 .tracking-combined-open .tracking-table tbody tr > td.tracking-pin-name.tracking-tint .cs-demote-btn:hover {
   background: rgba(15, 23, 42, .12); color: inherit; opacity: 1;
+}
+.tracking-combined-open .tracking-table tbody tr > td.tracking-pin-name.tracking-tint.tracking-red .tracking-name { color: #ffffff; }
+.tracking-combined-open .tracking-table tbody tr > td.tracking-pin-name.tracking-tint.tracking-red .cs-demote-btn {
+  border-color: rgba(255, 255, 255, .55); color: #ffffff; opacity: .9;
+}
+.tracking-combined-open .tracking-table tbody tr > td.tracking-pin-name.tracking-tint.tracking-red .cs-demote-btn:hover {
+  background: rgba(255, 255, 255, .18); color: #ffffff; opacity: 1;
+}
+#trackingRoot .tracking-combined-open .tracking-table tbody tr > td.tracking-pin-name.tracking-tint.tracking-red .cs-notes-pop summary {
+  color: #ffffff;
+}
+#trackingRoot .tracking-combined-open .tracking-table tbody tr > td.tracking-pin-name.tracking-tint.tracking-red .cs-notes-pop summary:hover {
+  background: rgba(255, 255, 255, .18);
 }
 .cs-auto-badge {
   display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -4745,7 +4786,7 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 .cs-tip-val { flex: none; min-width: 28px; text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }
 .cs-tip-num { color: #f8fafc; }
 .cs-tip-muted { color: #94a3b8; font-weight: 600; }
-.cs-tip-zero { color: #f87171; background: rgba(248, 113, 113, .16); padding: 0 5px; border-radius: 4px; }
+.cs-tip-zero { color: #fca5a5; background: rgba(220, 38, 38, .28); padding: 0 5px; border-radius: 4px; }
 .cs-tip-miss { color: #fbbf24; background: rgba(251, 191, 36, .16); padding: 0 5px; border-radius: 4px; font-weight: 700; }
 .cs-tip-empty { color: #94a3b8; font-size: .74rem; }
 .cs-tip-dup {
