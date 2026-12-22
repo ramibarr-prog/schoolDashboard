@@ -121,15 +121,40 @@
 
   function isCoreSubjectText(subjectText, rules) {
     if (!subjectText || !rules || !Array.isArray(rules.coreSubjects)) return false;
-    return rules.coreSubjects.some(s => s && s.enabled !== false && matchAnyKeyword(subjectText, s.keywords));
+    const normSubj = normKey(subjectText);
+    return rules.coreSubjects.some(s => s && s.enabled !== false && (
+      matchAnyKeyword(subjectText, s.keywords) || (s.name && normSubj === normKey(s.name))
+    ));
   }
 
-  function isInternalSubjectText(subjectText, rules) {
-    if (!subjectText || !rules || !Array.isArray(rules.internals)) return false;
-    return rules.internals.some(i => i && i.enabled !== false && (
-      (Array.isArray(i.groupKeywords) && matchAnyKeyword(subjectText, i.groupKeywords))
-      || (i.name && normKey(subjectText) === normKey(i.name))
-    ));
+  /**
+   * רשימה לבנה של מקצועות עצמאיים שאינם מגמות (כל השאר מתאחד תחת "מגמות"):
+   * 1. מקצועות הליבה/החובה מתוך Config.rules().coreSubjects
+   * 2. חינוך גופני הרגיל בלבד (ללא מילות המשך כגון "חנ"ג אנטומיה" / "חנ"ג מעשי כ"ג")
+   * 3. קבוצות מסגרת שאינן מגמה: חינוך, מפגש בוקר, מעורבות חברתית
+   */
+  function isStandaloneNonMajorSubject(subjectName) {
+    const raw = String(subjectName || '').trim();
+    if (!raw) return false;
+    if (hasMajorPrefix(raw)) return false;
+    const norm = normKey(raw);
+    if (!norm) return false;
+
+    const peNames = ['חינוך גופני', 'חנ"ג', 'חנג', 'חנ״ג'];
+    if (peNames.some(p => normKey(p) === norm)) return true;
+
+    const frameworkNames = ['חינוך', 'מפגש בוקר', 'מעורבות חברתית'];
+    if (frameworkNames.some(f => normKey(f) === norm)) return true;
+
+    const rules = getConfigRulesSafe();
+    if (isCoreSubjectText(raw, rules)) return true;
+
+    // Fallback בסיסי למקרה ש-Config.rules אינו זמין בסביבת בדיקה מצומצמת
+    if (!rules || !Array.isArray(rules.coreSubjects)) {
+      const defaultCore = ['אזרחות', 'אנגלית', 'היסטוריה', 'מתמטיקה', 'ספרות', 'עברית', 'לשון', 'הבעה', 'תנ"ך', 'תנך', 'מקרא'];
+      if (matchAnyKeyword(raw, defaultCore)) return true;
+    }
+    return false;
   }
 
   function isMajorGroup(group) {
@@ -137,24 +162,8 @@
     const subj = group.subject || '';
     const name = group.name || '';
     if (group.major === true || hasMajorPrefix(subj) || hasMajorPrefix(name)) return true;
-
-    if (typeof GroupAnalyzer !== 'undefined' && typeof GroupAnalyzer.isMajorGroup === 'function') {
-      if (GroupAnalyzer.isMajorGroup(group)) return true;
-    }
-
-    const rules = getConfigRulesSafe();
-    if (!rules || !Array.isArray(rules.majors)) return false;
-    if (isCoreSubjectText(subj, rules)) return false;
-    const isInternal = isInternalSubjectText(subj, rules);
-
-    return rules.majors.some(m => {
-      if (!m || m.enabled === false) return false;
-      if (matchAnyKeyword(subj, m.keywords) || matchAnyKeyword(name, m.keywords)) return true;
-      /* majorNames מזהה שמות מגמה חלופיים (כגון "אומנות המוסיקה והמחול"),
-         בלי לבלוע יחידות פנימיות רגילות (כגון "חינוך גופני") ללא קידומת מגמה או "מוגבר". */
-      if (!isInternal && Array.isArray(m.majorNames) && matchAnyKeyword(subj, m.majorNames)) return true;
-      return false;
-    });
+    if (!String(subj).trim()) return false;
+    return !isStandaloneNonMajorSubject(subj);
   }
 
   function collectMajorSubjectKeys(groups) {
@@ -318,6 +327,7 @@
     SAVED_BOARDS_KEY,
     RESET_CONFIRM_MSG,
     getStudentGroupGrade,
+    isStandaloneNonMajorSubject,
     isMajorGroup,
     buildSubjectOptions,
     normalizeSubjectSelection,

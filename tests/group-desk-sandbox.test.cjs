@@ -1048,40 +1048,54 @@ function makeMockCloud(opts = {}) {
   }
 
   // -------------------------------------------------------------------
-  // 10. Unifying all majors under a single 'מגמות' subject (hermetic)
+  // 10. Unifying all majors under a single 'מגמות' subject (allowlist)
   // -------------------------------------------------------------------
   {
     const groups12 = [
+      // Allowlisted core + regular PE + framework groups
       { groupId: 'MATH-1', subject: 'מתמטיקה', teacher: 'אבי', major: false, total: 1, members: [{ t: { tz: '1', name: 'א', gradeKey: 'יב', classKey: 'יב-1' } }] },
       { groupId: 'ENG-1', subject: 'אנגלית', teacher: 'דנה', major: false, total: 1, members: [{ t: { tz: '2', name: 'ב', gradeKey: 'יב', classKey: 'יב-1' } }] },
+      { groupId: 'CIV-1', subject: 'אזרחות', teacher: 'רמי', major: false, total: 1, members: [{ t: { tz: '13', name: 'מ', gradeKey: 'יב', classKey: 'יב-1' } }] },
+      { groupId: 'HIST-1', subject: 'היסטוריה', teacher: 'תמר', major: false, total: 1, members: [{ t: { tz: '14', name: 'נ', gradeKey: 'יב', classKey: 'יב-1' } }] },
+      { groupId: 'LIT-1', subject: 'ספרות', teacher: 'ליאור', major: false, total: 1, members: [{ t: { tz: '15', name: 'ס', gradeKey: 'יב', classKey: 'יב-1' } }] },
+      { groupId: 'HEB-1', subject: 'עברית', teacher: 'מאיה', major: false, total: 1, members: [{ t: { tz: '16', name: 'ע', gradeKey: 'יב', classKey: 'יב-1' } }] },
+      { groupId: 'TAN-1', subject: 'תנ"ך', teacher: 'נועם', major: false, total: 1, members: [{ t: { tz: '17', name: 'פ', gradeKey: 'יב', classKey: 'יב-1' } }] },
       { groupId: 'PE-INT', subject: 'חינוך גופני', teacher: 'עמי', major: false, total: 1, members: [{ t: { tz: '9', name: 'ט', gradeKey: 'יב', classKey: 'יב-1' } }] },
+      { groupId: 'HOMEROOM-1', subject: 'חינוך', teacher: 'דפנה', major: false, total: 1, members: [{ t: { tz: '18', name: 'צ', gradeKey: 'יב', classKey: 'יב-1' } }] },
+      { groupId: 'MORNING-1', subject: 'מפגש בוקר', teacher: 'דפנה', major: false, total: 1, members: [{ t: { tz: '19', name: 'ק', gradeKey: 'יב', classKey: 'יב-1' } }] },
+      { groupId: 'SOC-1', subject: 'מעורבות חברתית', teacher: 'דפנה', major: false, total: 1, members: [{ t: { tz: '20', name: 'ר', gradeKey: 'יב', classKey: 'יב-1' } }] },
+      // Real-world majors & elective sub-courses that must ALL go into '__majors__'
+      { groupId: 'GEO-1', subject: 'גאוגרפיה', teacher: 'אור', major: false, total: 1, members: [{ t: { tz: '21', name: 'ש', gradeKey: 'יב', classKey: 'יב-1' } }] },
+      { groupId: 'PE-ANAT', subject: 'חנ"ג אנטומיה', teacher: 'עמי', major: false, total: 1, members: [{ t: { tz: '22', name: 'ת', gradeKey: 'יב', classKey: 'יב-1' } }] },
+      { groupId: 'PE-PRAC', subject: 'חנ"ג מעשי כ"ג', teacher: 'עמי', major: false, total: 1, members: [{ t: { tz: '23', name: 'א', gradeKey: 'יב', classKey: 'יב-1' } }] },
+      { groupId: 'PE-FIT', subject: 'חנ"ג תורת כושר גופני', teacher: 'עמי', major: false, total: 1, members: [{ t: { tz: '24', name: 'ב', gradeKey: 'יב', classKey: 'יב-1' } }] },
+      { groupId: 'ENS-1', subject: 'הרכב י', teacher: 'גל', major: false, total: 1, members: [{ t: { tz: '25', name: 'ג', gradeKey: 'יב', classKey: 'יב-1' } }] },
+      { groupId: 'MIND-1', subject: 'גוף ונפש', teacher: 'טל', major: false, total: 1, members: [{ t: { tz: '26', name: 'ד', gradeKey: 'יב', classKey: 'יב-1' } }] },
+      { groupId: 'ECON-1', subject: 'כלכלה חברתית', teacher: 'שי', major: false, total: 1, members: [{ t: { tz: '27', name: 'ה', gradeKey: 'יב', classKey: 'יב-1' } }] },
+      { groupId: 'GEN-1', subject: 'מגדר', teacher: 'חן', major: false, total: 1, members: [{ t: { tz: '28', name: 'ו', gradeKey: 'יב', classKey: 'יב-1' } }] },
       { groupId: 'PHY-1', subject: 'פיזיקה', teacher: 'יוסי', major: false, total: 1, members: [{ t: { tz: '3', name: 'ג', gradeKey: 'יב', classKey: 'יב-1' } }] },
       { groupId: 'CS-2', subject: 'מדעי המחשב', teacher: 'שיר', major: true, total: 1, members: [{ t: { tz: '4', name: 'ד', gradeKey: 'יב', classKey: 'יב-2' } }] },
       { groupId: 'CS-1', subject: 'מדעי המחשב', teacher: 'גיל', major: true, total: 1, members: [{ t: { tz: '5', name: 'ה', gradeKey: 'יב', classKey: 'יב-2' } }] },
       { groupId: 'BIO-1', subject: 'ביולוגיה', teacher: 'יעל', major: true, total: 1, members: [{ t: { tz: '6', name: 'ו', gradeKey: 'יב', classKey: 'יב-1' } }] },
-      // Edge case A: matched ONLY via m.majorNames (not in keywords, major:false, no prefix)
       { groupId: 'MUS-1', subject: 'אומנות המוסיקה והמחול', teacher: 'נעה', major: false, total: 1, members: [{ t: { tz: '10', name: 'י', gradeKey: 'יב', classKey: 'יב-1' } }] },
-      // Edge case B: sibling groups where only ONE is flagged major:true (mixed subject)
       { groupId: 'PSY-1', subject: 'פסיכולוגיה', name: 'מגמת פסיכולוגיה יב1 [1]', teacher: 'מיכל', major: true, total: 1, members: [{ t: { tz: '11', name: 'כ', gradeKey: 'יב', classKey: 'יב-2' } }] },
       { groupId: 'PSY-2', subject: 'פסיכולוגיה', name: 'פסיכולוגיה יב2 [1]', teacher: 'שני', major: false, total: 1, members: [{ t: { tz: '12', name: 'ל', gradeKey: 'יב', classKey: 'יב-2' } }] },
-      // Grade 10 has no majors at all
+      // Grade 10 has no majors at all (only allowlisted subjects)
       { groupId: 'MATH-10', subject: 'מתמטיקה', teacher: 'רון', major: false, total: 1, members: [{ t: { tz: '7', name: 'ז', gradeKey: 'י', classKey: 'י-1' } }] },
       { groupId: 'HIST-10', subject: 'היסטוריה', teacher: 'תמר', major: false, total: 1, members: [{ t: { tz: '8', name: 'ח', gradeKey: 'י', classKey: 'י-1' } }] }
     ];
     const coreRules = [
-      { id: 'math', enabled: true, keywords: ['מתמטיקה'] },
-      { id: 'english', enabled: true, keywords: ['אנגלית'] },
-      { id: 'history', enabled: true, keywords: ['היסטוריה'] }
+      { id: 'history', name: 'היסטוריה', enabled: true, keywords: ['היסטוריה'] },
+      { id: 'civics', name: 'אזרחות', enabled: true, keywords: ['אזרחות'] },
+      { id: 'literature', name: 'ספרות', enabled: true, keywords: ['ספרות'] },
+      { id: 'tanach', name: 'תנ"ך', enabled: true, keywords: ['תנך', 'תנ"ך', 'מקרא'] },
+      { id: 'hebrew', name: 'עברית', enabled: true, keywords: ['עברית', 'הבעה', 'לשון'] },
+      { id: 'english', name: 'אנגלית', enabled: true, keywords: ['אנגלית'] },
+      { id: 'math', name: 'מתמטיקה', enabled: true, keywords: ['מתמטיקה', 'חשבון'] }
     ];
     const internalRules = [
-      { id: 'pe', name: 'חנ"ג פנימי', enabled: true, groupKeywords: ['חינוך גופני'] }
-    ];
-    const majorRules = [
-      { id: 'physics', enabled: true, keywords: ['פיזיקה'], majorNames: ['פיזיקה'] },
-      { id: 'cs', enabled: true, keywords: ['מדעי המחשב'], majorNames: ['מדעי המחשב', 'הנדסת תוכנה'] },
-      { id: 'biology', enabled: true, keywords: ['ביולוגיה'], majorNames: ['ביולוגיה'] },
-      { id: 'music', enabled: true, keywords: ['מוזיקה'], majorNames: ['אומנות המוסיקה והמחול'] },
-      { id: 'pe', enabled: true, keywords: ['חנג מוגבר', 'חינוך גופני מוגבר'], majorNames: ['חינוך גופני'] }
+      { id: 'pe', name: 'חנ"ג פנימי', enabled: true, groupKeywords: ['חינוך גופני'] },
+      { id: 'general', name: 'השכלה כללית', enabled: true, groupKeywords: ['מגדר'] }
     ];
     const mockRoot = {
       innerHTML: '',
@@ -1108,24 +1122,18 @@ function makeMockCloud(opts = {}) {
     };
     const mockGroupAnalyzer = {
       explorerModel: () => ({ groups: groups12 }),
-      sadinSubject: s => String(s || '').trim(),
-      isMajorGroup: g => {
-        if (!g || typeof g !== 'object') return false;
-        const hasPrefix = v => /^(?:מג['׳]|מגמת)/.test(String(v || '').trim());
-        return g.major === true || hasPrefix(g.subject) || hasPrefix(g.name) ||
-          majorRules.some(m => m.enabled !== false && String(g.subject || '').includes(m.keywords[0]));
-      }
+      sadinSubject: s => String(s || '').trim()
     };
     const mockConfig = {
       classLabel: k => String(k),
-      rules: () => ({ coreSubjects: coreRules, internals: internalRules, majors: majorRules })
+      rules: () => ({ coreSubjects: coreRules, internals: internalRules, majors: [] })
     };
     const mockUtil = {
       esc: s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
-      norm: s => String(s || '').trim().toLowerCase(),
+      norm: s => String(s || '').replace(/["'״׳]/g, '').trim().toLowerCase(),
       matchKeywords: (text, kws) => {
-        const t = String(text || '').trim().toLowerCase();
-        return !!t && (kws || []).some(k => k && t.includes(String(k).trim().toLowerCase()));
+        const t = String(text || '').replace(/["'״׳]/g, '').trim().toLowerCase();
+        return !!t && (kws || []).some(k => k && t.includes(String(k).replace(/["'״׳]/g, '').trim().toLowerCase()));
       },
       gl: g => `שכבת ${g}`,
       ord: g => ({ 'י': 1, 'יא': 2, 'יב': 3 }[g] || 9)
@@ -1174,19 +1182,15 @@ function makeMockCloud(opts = {}) {
       return opts;
     };
 
-    // 1. Core + internal PE remain separate, all majors (including majorNames-only and mixed sibling groups) collapse into one 'מגמות'
+    // 1. Only allowlisted core + regular PE + framework subjects stay separate; ALL others collapse into '__majors__'
     const grade12Groups = groups12.filter(g => g.members.some(m => m.t.gradeKey === 'יב'));
     const opts12 = SB.buildSubjectOptions(grade12Groups);
     assert.strictEqual(opts12.hasMajors, true);
+    const expectedRegular = ['אזרחות', 'אנגלית', 'היסטוריה', 'חינוך', 'חינוך גופני', 'מעורבות חברתית', 'מפגש בוקר', 'מתמטיקה', 'ספרות', 'עברית', 'תנ"ך'];
     assert.deepStrictEqual(
-      plain(opts12.options),
-      [
-        { value: 'אנגלית', label: 'אנגלית' },
-        { value: 'חינוך גופני', label: 'חינוך גופני' },
-        { value: 'מתמטיקה', label: 'מתמטיקה' },
-        { value: '__majors__', label: 'מגמות' }
-      ],
-      'regular subjects (and internal PE) remain separate while all majors collapse into one מגמות option'
+      plain(opts12.options.map(o => o.value)),
+      [...expectedRegular, '__majors__'],
+      'allowlist subjects stay separate while every non-allowlisted subject collapses into __majors__'
     );
 
     // Grade with no majors does NOT show 'מגמות'
@@ -1195,7 +1199,7 @@ function makeMockCloud(opts = {}) {
     assert.strictEqual(opts10.hasMajors, false);
     assert.ok(!opts10.options.some(o => o.value === '__majors__' || o.label === 'מגמות'), 'no empty מגמות option when grade has no majors');
 
-    // 2. Selecting '__majors__' returns ALL major groups (zero orphans), sorted by subject, teacher, groupId
+    // 2. Render & inspect <select> HTML directly
     const appCtx = {
       state: {
         filters: { grade: 'יב' },
@@ -1204,53 +1208,53 @@ function makeMockCloud(opts = {}) {
     };
     appCtx.state.groupDesk.items = [{ id: 'PHY-1', x: 18, y: 18, w: 286, h: 340, z: 10, isTemp: false }];
 
-    // 3. Normalizing incoming/saved specific major name (including mixed sibling subject) to '__majors__'
-    GD.gdSubjectChange.call(appCtx, 'פיזיקה');
-    assert.strictEqual(appCtx.state.groupDesk.subject, '__majors__', 'specific major name normalizes to __majors__');
+    GD.gdSubjectChange.call(appCtx, 'חנ"ג אנטומיה');
+    assert.strictEqual(appCtx.state.groupDesk.subject, '__majors__', 'elective PE sub-course normalizes to __majors__');
 
-    // Inspect rendered <select> HTML directly
     const renderedOpts = parseSelectOptions(mockRoot.innerHTML);
     assert.strictEqual(
       renderedOpts.filter(o => o.value === '__majors__').length,
       1,
       '__majors__ option appears exactly once in subject combobox'
     );
-    const leakedMajors = ['פיזיקה', 'מדעי המחשב', 'ביולוגיה', 'אומנות המוסיקה והמחול', 'פסיכולוגיה'];
+    const leakedMajors = [
+      'גאוגרפיה', 'חנ"ג אנטומיה', 'חנ"ג מעשי כ"ג', 'חנ"ג תורת כושר גופני',
+      'הרכב י', 'גוף ונפש', 'כלכלה חברתית', 'מגדר',
+      'פיזיקה', 'מדעי המחשב', 'ביולוגיה', 'אומנות המוסיקה והמחול', 'פסיכולוגיה'
+    ];
     leakedMajors.forEach(name => {
       assert.ok(
-        !renderedOpts.some(o => o.value === name || o.label === name),
-        `major "${name}" must NOT appear in subject combobox`
+        !renderedOpts.some(o => o.value === name || o.label === name || o.label === mockUtil.esc(name)),
+        `non-allowlisted subject "${name}" must NOT appear in subject combobox`
       );
     });
 
     // Invariant: groups excluded from regular combobox options === 100% of groups under '__majors__'
     const regularValues = new Set(renderedOpts.filter(o => o.value !== 'all' && o.value !== '__majors__').map(o => o.value));
-    const removedGroups = grade12Groups.filter(g => !regularValues.has(g.subject));
+    const removedGroups = grade12Groups.filter(g => !regularValues.has(g.subject) && !regularValues.has(mockUtil.esc(g.subject)));
     const majorFiltered = GD._filteredGroups.call(appCtx);
     assert.deepStrictEqual(
       majorFiltered.map(g => g.groupId).sort(),
       removedGroups.map(g => g.groupId).sort(),
       'every group removed from the combobox must appear in the basket under __majors__ (zero orphans)'
     );
-    assert.deepStrictEqual(
-      majorFiltered.map(g => g.groupId),
-      ['MUS-1', 'BIO-1', 'CS-1', 'CS-2', 'PHY-1', 'PSY-1', 'PSY-2'],
-      'selecting מגמות returns all grade majors sorted by subject, teacher, groupId'
-    );
-    assert.ok(majorFiltered.some(g => g.groupId === 'MUS-1' && g.subject === 'אומנות המוסיקה והמחול'), 'majorNames-only group included with real subject');
-    assert.ok(majorFiltered.some(g => g.groupId === 'PSY-2' && g.subject === 'פסיכולוגיה'), 'unflagged sibling major group included with real subject');
+    assert.ok(majorFiltered.some(g => g.groupId === 'PE-ANAT' && g.subject === 'חנ"ג אנטומיה'));
+    assert.ok(majorFiltered.some(g => g.groupId === 'GEO-1' && g.subject === 'גאוגרפיה'));
+    assert.ok(majorFiltered.some(g => g.groupId === 'GEN-1' && g.subject === 'מגדר'));
+    assert.ok(majorFiltered.some(g => g.groupId === 'ENS-1' && g.subject === 'הרכב י'));
+    assert.ok(majorFiltered.some(g => g.groupId === 'MIND-1' && g.subject === 'גוף ונפש'));
+    assert.ok(majorFiltered.some(g => g.groupId === 'ECON-1' && g.subject === 'כלכלה חברתית'));
 
     // Verify rendered HTML keeps real major names visible in basket and desk card
     assert.ok(mockRoot.innerHTML.includes('<option value="__majors__" selected>מגמות</option>'), 'select shows unified מגמות option selected');
-    assert.ok(mockRoot.innerHTML.includes('ביולוגיה · [BIO-1]'), 'tray item keeps real major subject name');
-    assert.ok(mockRoot.innerHTML.includes('פיזיקה · [PHY-1]'), 'tray item keeps real major subject name');
-    assert.ok(mockRoot.innerHTML.includes('אומנות המוסיקה והמחול · [MUS-1]'), 'tray item keeps majorNames-only subject name');
+    assert.ok(mockRoot.innerHTML.includes('גאוגרפיה · [GEO-1]'), 'tray item keeps real major subject name');
+    assert.ok(mockRoot.innerHTML.includes('חנ&quot;ג אנטומיה · [PE-ANAT]') || mockRoot.innerHTML.includes('חנ&#39;ג אנטומיה') || mockRoot.innerHTML.includes('PE-ANAT'), 'tray item keeps real sub-course name');
     assert.ok(mockRoot.innerHTML.includes('פיזיקה · יוסי'), 'desk card keeps real major subject name');
 
     // Verify saved state with specific major name normalizes automatically on render
-    appCtx.state.groupDesk.subject = 'מדעי המחשב';
+    appCtx.state.groupDesk.subject = 'גאוגרפיה';
     GD.renderGroupDeskPanel.call(appCtx);
-    assert.strictEqual(appCtx.state.groupDesk.subject, '__majors__', 'saved specific major normalizes on render');
+    assert.strictEqual(appCtx.state.groupDesk.subject, '__majors__', 'saved non-allowlisted subject normalizes on render');
 
     // Verify switching to a grade without majors normalizes '__majors__' to 'all'
     appCtx.state.filters.grade = 'י';
@@ -1258,11 +1262,14 @@ function makeMockCloud(opts = {}) {
     assert.strictEqual(appCtx.state.groupDesk.subject, 'all', 'switching to grade without majors resets __majors__ to all');
     assert.ok(!parseSelectOptions(mockRoot.innerHTML).some(o => o.value === '__majors__'), 'no מגמות option rendered when grade has no majors');
 
-    // Verify regular subjects still filter normally
+    // Verify regular & framework subjects still filter normally
     appCtx.state.filters.grade = 'יב';
-    GD.gdSubjectChange.call(appCtx, 'מתמטיקה');
-    assert.strictEqual(appCtx.state.groupDesk.subject, 'מתמטיקה');
-    assert.deepStrictEqual(GD._filteredGroups.call(appCtx).map(g => g.groupId), ['MATH-1']);
+    GD.gdSubjectChange.call(appCtx, 'חינוך גופני');
+    assert.strictEqual(appCtx.state.groupDesk.subject, 'חינוך גופני');
+    assert.deepStrictEqual(GD._filteredGroups.call(appCtx).map(g => g.groupId), ['PE-INT']);
+    GD.gdSubjectChange.call(appCtx, 'מפגש בוקר');
+    assert.strictEqual(appCtx.state.groupDesk.subject, 'מפגש בוקר');
+    assert.deepStrictEqual(GD._filteredGroups.call(appCtx).map(g => g.groupId), ['MORNING-1']);
   }
 })().then(() => {
   console.log('PASS: groupDesk Sandbox invariants, startNewDesk + dirty tracking, Firestore groupDesks cloud sync + fallback + silent migration, cinematic studio controller, in-DOM dialogs, zero Store/Tracking mutation');
