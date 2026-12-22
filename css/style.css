@@ -543,8 +543,6 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 .sign-in-actions button { padding: 4px; color: #0b57d0; font-size: 12px; cursor: pointer; }
 .sign-in-actions button[hidden], #settingsTabs .seg-tab[hidden] { display: none; }
 #panel-settings #settingsTabs { display: flex; width: 100%; }
-#settingsTabs .settings-admin-tab { margin-inline-start: auto; color: #64746a; font-weight: 500; }
-#settingsTabs .settings-admin-tab[aria-selected="true"] { color: var(--cream-bg); }
 .settings-subnav { margin-inline-start: .75rem; padding-inline-start: .75rem; border-inline-start: 3px solid var(--sage-soft); }
 .settings-subnav-group, .settings-subtabs { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .settings-subnav-label { color: #64746a; font-size: .8rem; }

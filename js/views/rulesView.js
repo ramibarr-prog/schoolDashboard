@@ -2,6 +2,7 @@
   'use strict';
   const E = UI.esc;
   const SHOW_EXAM_PLAN = false;
+  const SHOW_HOMEROOM_ORG_TAB = false;
   const $ = id => document.getElementById(id);
   const setHtml = (id, html) => { const el = $(id); if (el) el.innerHTML = html; return el; };
   const setText = (id, text) => { const el = $(id); if (el) el.textContent = text; };
@@ -286,10 +287,16 @@
 
   renderSettingsNav() {
     const admin = this.cloudService().isAdmin();
+    const overridesTab = document.querySelector('#settingsTabs [data-view="overrides"]');
+    if (overridesTab) overridesTab.hidden = !SHOW_HOMEROOM_ORG_TAB;
     const adminTab = document.querySelector('#settingsTabs [data-view="system"]');
     if (adminTab) adminTab.hidden = !admin;
-    const view = ['overrides', 'rules'].includes(this.state.settingsView) || (admin && this.state.settingsView === 'system')
-      ? this.state.settingsView : 'overrides';
+    const allowedViews = [
+      ...(SHOW_HOMEROOM_ORG_TAB ? ['overrides'] : []),
+      'rules',
+      ...(admin ? ['system'] : [])
+    ];
+    const view = allowedViews.includes(this.state.settingsView) ? this.state.settingsView : allowedViews[0];
     this.state.settingsView = view;
     document.querySelectorAll('[data-settings-pane]').forEach(p => { p.hidden = p.dataset.settingsPane !== view; });
     document.querySelectorAll('#settingsTabs [data-view]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.view === view)));
@@ -807,7 +814,7 @@
 
   openHomeroomOrganize(el) {
     this.closeModal();
-    this.state.settingsView = 'overrides';
+    this.state.settingsView = SHOW_HOMEROOM_ORG_TAB ? 'overrides' : 'rules';
     this.state.ovMode = (el && el.dataset.ovMode) === 'log' ? 'log' : 'organize';
     if (el && el.dataset.bankFilter) {
       this.state.hrBankFilter = el.dataset.bankFilter;
