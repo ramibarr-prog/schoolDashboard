@@ -6,6 +6,27 @@
   const prerequisites = list => new Map([...new Set(list.map(t => t.gradeKey))]
     .map(grade => [grade, SignalEngine.prerequisitesFor(grade)]));
 
+  const studentCountText = n => n === 1 ? 'חניך אחד' : `${n} חניכים`;
+  const anomalyCountText = n => n === 1 ? 'חריגה אחת' : `${n} חריגות`;
+
+  function buildGroupHotspots(rows, limit = 3) {
+    const validCats = ['missing', 'missing_major', 'duplicate'];
+    const byPair = new Map();
+    (Array.isArray(rows) ? rows : []).forEach(r => {
+      if (!r || r.isRoutineDuplicate || !validCats.includes(r.category)) return;
+      const subject = r.subject || '';
+      const key = `${r.category}::${subject}`;
+      let e = byPair.get(key);
+      if (!e) { e = { category: r.category, subject, tzs: new Set(), rowsCount: 0 }; byPair.set(key, e); }
+      e.tzs.add(r.tz);
+      e.rowsCount++;
+    });
+    const all = [...byPair.values()]
+      .map(e => ({ category: e.category, subject: e.subject, students: e.tzs.size, count: e.tzs.size, studentsCount: e.tzs.size, rowsCount: e.rowsCount, tzs: [...e.tzs].sort() }))
+      .sort((a, b) => b.students - a.students || b.rowsCount - a.rowsCount || natural(a.subject, b.subject) || natural(a.category, b.category));
+    return { total: all.length, items: all.slice(0, limit), all };
+  }
+
   function defaultAnomaliesModel(am) {
     if (!am || !Array.isArray(am.rows)) return am;
     const rows = am.rows.filter(r => !r.isRoutineDuplicate);
@@ -97,6 +118,10 @@
     const sheet = Store.loaded.grades ? GroupAnalyzer.sadinSheet(list, {}) : [];
     const benchSheet = !Store.loaded.grades ? [] : bench.rows.length === rows.length ? sheet : GroupAnalyzer.sadinSheet(bench.rows.map(r => r.t), {});
     const anomaliesModel = defaultAnomaliesModel(this.placementAnomaliesModel(list));
+    const missingStudents = new Set(anomaliesModel && Array.isArray(anomaliesModel.rows) ? anomaliesModel.rows.filter(r => r.category === 'missing').map(r => r.tz) : []).size;
+    const noMajorStudents = new Set(anomaliesModel && Array.isArray(anomaliesModel.rows) ? anomaliesModel.rows.filter(r => r.category === 'missing_major').map(r => r.tz) : []).size;
+    const dupStudents = new Set(anomaliesModel && Array.isArray(anomaliesModel.rows) ? anomaliesModel.rows.filter(r => r.category === 'duplicate').map(r => r.tz) : []).size;
+    const uniqueStudents = new Set(anomaliesModel && Array.isArray(anomaliesModel.rows) ? anomaliesModel.rows.filter(r => r.category !== 'suspect').map(r => r.tz) : []).size;
     const signals = SignalEngine.computeAll(this.state.sim);
     const att = this.attentionModel(list, rows, sheet, signals.byTz);
     const { bagrutRisk, multi, tzSet } = att;
@@ -105,6 +130,7 @@
     const coverage = prerequisites(list);
     return {
       list, rows, bench, stats, sheet, benchSheet, anomaliesModel, att, bagrutRisk, multi, graded,
+      missingStudents, noMajorStudents, dupStudents, uniqueStudents,
       coverage, signals: list.map(t => signals.byTz.get(t.tz)),
       bagrutOn: Store.loaded.bagrut && stats.counted > 0 && [...bench.grades].every(g => coverage.get(g).hasBagrut),
       attention: tzSet,
@@ -187,15 +213,25 @@
     const weakness = SadinView.overviewWeaknessModel.call(this, m.list);
     const categories = ['missing', 'missing_major', 'duplicate', 'suspect'].map(category => {
       const rows = GroupsView.anomalyCategoryRows.call(this, m.anomaliesModel, category);
-      return { category, count: rows.length, tzs: [...new Set(rows.map(r => r.tz))].sort() };
+      const tzs = [...new Set(rows.map(r => r.tz))].sort();
+      return { category, count: rows.length, studentsCount: tzs.length, rows, tzs };
     });
     const confirmedCategories = categories.filter(c => c.category !== 'suspect');
+    const confirmedRows = confirmedCategories.flatMap(c => c.rows);
     const confirmedCount = confirmedCategories.reduce((sum, c) => sum + c.count, 0);
     const confirmedTzs = [...new Set(confirmedCategories.flatMap(c => c.tzs))].sort();
+    const byCat = Object.fromEntries(confirmedCategories.map(c => [c.category, c]));
+    const missingStudents = byCat.missing ? byCat.missing.studentsCount : 0;
+    const noMajorStudents = byCat.missing_major ? byCat.missing_major.studentsCount : 0;
+    const dupStudents = byCat.duplicate ? byCat.duplicate.studentsCount : 0;
+    const uniqueStudents = confirmedTzs.length;
     const suspectTzs = (categories.find(c => c.category === 'suspect') || { tzs: [] }).tzs;
     const seniorRows = m.rows.filter(r => r.t.gradeKey === 'יב');
     const eligibility = BagrutView.eligibilitySummary.call(this, seniorRows);
-    return { weakness, categories, confirmedCategories, confirmedCount, confirmedTzs, suspectTzs, eligibility };
+    return {
+      weakness, categories, confirmedCategories, confirmedRows, confirmedCount, confirmedTzs,
+      missingStudents, noMajorStudents, dupStudents, uniqueStudents, suspectTzs, eligibility
+    };
   },
 
   renderOverviewPanel() {
@@ -241,11 +277,11 @@
       : seniorScope ? 'לא ניתן לקבוע — חסר קובץ בגרות לשכבת י״ב' : 'המדד זמין לשכבת י״ב בלבד';
 
     const catLabel = { missing: 'חוסר', missing_major: 'ללא מגמה', duplicate: 'כפילות' };
-    const groupHotspots = groupsOn && window.GroupsView && GroupsView.topAnomalyHotspots
-      ? GroupsView.topAnomalyHotspots.call(this, am, 3)
+    const groupHotspots = groupsOn
+      ? buildGroupHotspots(parity.confirmedRows, 3)
       : { total: 0, items: [] };
     const groupAnomalyList = groupHotspots.items.map(item =>
-      `<li><button type="button" class="ov-domain-pill ov-pill-groups" data-act="ovGo" data-go="groups" data-view="anomalies" data-cat="${E(item.category)}" data-subject="${E(item.subject)}" data-sids="${E(JSON.stringify(item.tzs || []))}"><span class="ov-pill-main">${E(item.subject || catLabel[item.category])}<small class="ov-pill-sub">${catLabel[item.category]}</small></span><strong class="ov-pill-badge">${item.rowsCount === 1 ? '1 חריגה' : `${item.rowsCount} חריגות`}</strong></button></li>`
+      `<li><button type="button" class="ov-domain-pill ov-pill-groups" data-act="ovGo" data-go="groups" data-view="anomalies" data-cat="${E(item.category)}" data-subject="${E(item.subject)}" data-sids="${E(JSON.stringify(item.tzs || []))}" title="${E(`${studentCountText(item.students)} • ${anomalyCountText(item.rowsCount)}`)}"><span class="ov-pill-main">${E(item.subject || catLabel[item.category])}<small class="ov-pill-sub">${catLabel[item.category]}</small></span><strong class="ov-pill-badge">${studentCountText(item.students)}</strong></button></li>`
     ).join('');
 
     const hotspotList = (sadinOn ? weakness.subjects.slice(0, 3) : []).map(s =>
@@ -257,11 +293,14 @@
     const weakSubjCount = sadinOn ? weakness.subjects.length : 0;
     const weakSubjBadge = `${weakSubjCount} ${weakSubjCount === 1 ? 'מקצוע' : 'מקצועות'}`;
     const categoryLabels = { missing: 'היעדר ליבה', missing_major: 'ללא מגמה', duplicate: 'כפילות' };
-    const categoryButtons = parity.confirmedCategories.map(({ category, count, tzs }) =>
-      `<button type="button" class="ov-category ov-category-${category}" data-act="ovGo" data-go="groups" data-view="anomalies" data-cat="${category}" data-sids="${E(JSON.stringify(tzs))}">${categoryLabels[category]} <strong>${count}</strong></button>`
+    const categoryButtons = parity.confirmedCategories.map(({ category, count, studentsCount, tzs }) =>
+      `<button type="button" class="ov-category ov-category-${category}" data-act="ovGo" data-go="groups" data-view="anomalies" data-cat="${category}" data-sids="${E(JSON.stringify(tzs))}" title="${E(`${studentCountText(studentsCount)} • ${anomalyCountText(count)}`)}">${categoryLabels[category]} <strong>${studentsCount}</strong></button>`
     ).join('');
+    const suspectLabel = parity.suspectTzs.length === 1
+      ? '<strong>חניך אחד</strong>'
+      : `<strong>${parity.suspectTzs.length}</strong> חניכים`;
     const suspectRow = groupsOn && parity.suspectTzs.length > 0
-      ? `<button type="button" class="ov-suspect-row" data-act="ovGo" data-go="groups" data-view="anomalies" data-cat="suspect" data-sids="${E(JSON.stringify(parity.suspectTzs))}"><span>+ <strong>${parity.suspectTzs.length}</strong> ${parity.suspectTzs.length === 1 ? 'חניך' : 'חניכים'} לבדיקה (חשד לשיבוץ שגוי)</span><span aria-hidden="true">←</span></button>`
+      ? `<button type="button" class="ov-suspect-row" data-act="ovGo" data-go="groups" data-view="anomalies" data-cat="suspect" data-sids="${E(JSON.stringify(parity.suspectTzs))}"><span>לבדיקה: ${suspectLabel} (חשד לשיבוץ שגוי)</span><span aria-hidden="true">←</span></button>`
       : '';
     const card = (attrs, domain, label, title, value, detail, ready, body, action) => `<section class="card ov-task ${domain}">
       <button type="button" class="ov-card" data-act="ovGo" ${attrs}>
@@ -306,8 +345,8 @@
           </div>
         </section>
         <div class="ov-task-grid">
-          ${card(`data-go="groups" data-view="anomalies" data-sids="${E(JSON.stringify(parity.confirmedTzs))}"`, 'ov-domain-groups', 'שיבוצים', 'שיבוצים לתיקון', `${parity.confirmedCount === 1 ? '1 חריגה' : `${parity.confirmedCount} חריגות`}`,
-            groupsOn ? 'חריגות שיבוץ פעילות' : 'לא ניתן לקבוע — חסר קובץ קבוצות לשכבה', groupsOn,
+          ${card(`data-go="groups" data-view="anomalies" data-sids="${E(JSON.stringify(parity.confirmedTzs))}"`, 'ov-domain-groups', 'שיבוצים', 'שיבוצים לתיקון', studentCountText(parity.uniqueStudents),
+            groupsOn ? (parity.confirmedCount === 1 ? 'חריגת שיבוץ פעילה אחת' : `${parity.confirmedCount} חריגות שיבוץ פעילות`) : 'לא ניתן לקבוע — חסר קובץ קבוצות לשכבה', groupsOn,
             `${groupsOn ? `<div class="ov-task-chips">${categoryButtons}</div>${suspectRow}` : ''}<div class="ov-pond-box"><div class="ov-pond-head"><h4>מוקדי שיבוץ בולטים</h4></div><ul class="ov-task-list">${groupAnomalyList || `<li class="ov-empty-pill">${groupsOn ? 'לא נמצאו חריגות שיבוץ בסינון הנוכחי' : 'אין נתוני קבוצות זמינים'}</li>`}</ul></div>`, 'לתיקון שיבוצים')}
           ${card(`data-go="sadin" data-strip="all" data-sids="${E(JSON.stringify(weakness.edgeStudents.map(s => s.t.tz).sort()))}"`, 'ov-domain-weakness', 'מבט שכבתי', 'מוקדי חולשה', `${weakness.edgeStudents.length} חניכים`,
             weaknessDetail, sadinOn,

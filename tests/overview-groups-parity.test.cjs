@@ -49,6 +49,7 @@ const fixtureTrainees = [
 
 const fixtureAnomalies = [
   { tz: '101', t: fixtureTrainees[0], category: 'missing', kind: 'none', kindLabel: 'חוסר', subject: 'מתמטיקה', groups: [], sadinGroups: [], isRoutineDuplicate: false },
+  { tz: '101', t: fixtureTrainees[0], category: 'duplicate', kind: 'dup', kindLabel: 'כפילות', subject: 'אנגלית', groups: [{ groupId: 'G3', teacher: 'מורה' }, { groupId: 'G4', teacher: 'מורה' }], sadinGroups: [], isRoutineDuplicate: false },
   { tz: '102', t: fixtureTrainees[1], category: 'missing_major', kind: 'nomajor', kindLabel: 'ללא מגמה', subject: 'מגמה', groups: [], sadinGroups: [], isRoutineDuplicate: false },
   { tz: '103', t: fixtureTrainees[2], category: 'duplicate', kind: 'dup', kindLabel: 'כפילות', subject: 'אנגלית', groups: [{ groupId: 'G1', teacher: 'מורה' }, { groupId: 'G2', teacher: 'מורה' }], sadinGroups: [], isRoutineDuplicate: false },
   { tz: '103', t: fixtureTrainees[2], category: 'duplicate', kind: 'dup', kindLabel: 'כפילות', subject: 'מגדר', groups: [{ groupId: 'M1', teacher: 'מורה' }, { groupId: 'M2', teacher: 'מורה' }], sadinGroups: [], isRoutineDuplicate: true },
@@ -183,23 +184,37 @@ const mRoutineOn = appRoutineOn.overviewModel();
 const pDefault = appDefault.overviewParityModel(mDefault);
 const pRoutineOn = appRoutineOn.overviewParityModel(mRoutineOn);
 
-assert.strictEqual(pDefault.confirmedCount, 3, 'Default overview counts only missing + missing_major + non-routine duplicate');
-assert.strictEqual(pRoutineOn.confirmedCount, 3, 'Overview stays at 3 even when groupsView showRoutineDuplicates is true');
+assert.strictEqual(pDefault.confirmedCount, 4, 'Default overview anomaly count keeps missing + missing_major + non-routine duplicate rows');
+assert.strictEqual(pRoutineOn.confirmedCount, 4, 'Overview anomaly count stays at 4 even when groupsView showRoutineDuplicates is true');
+assert.strictEqual(mDefault.missingStudents, 1, 'overviewModel exposes missingStudents');
+assert.strictEqual(mDefault.noMajorStudents, 1, 'overviewModel exposes noMajorStudents');
+assert.strictEqual(mDefault.dupStudents, 2, 'overviewModel exposes dupStudents excluding routine duplicates');
+assert.strictEqual(mDefault.uniqueStudents, 3, 'overviewModel uniqueStudents unions categories without double-counting trainee 101');
+assert.strictEqual(pRoutineOn.missingStudents, 1, 'parity missingStudents matches big KPI');
+assert.strictEqual(pRoutineOn.noMajorStudents, 1, 'parity noMajorStudents matches big KPI');
+assert.strictEqual(pRoutineOn.dupStudents, 2, 'parity dupStudents excludes routine duplicates (מגדר, מפגש בוקר)');
+assert.strictEqual(pRoutineOn.uniqueStudents, 3, 'parity uniqueStudents counts trainee 101 only once');
 assert.strictEqual(
   pRoutineOn.confirmedCategories.find(c => c.category === 'duplicate').count,
-  1,
-  'Overview duplicate pill excludes routine duplicates (מגדר, מפגש בוקר)'
+  2,
+  'Original anomaly count field on duplicate category is preserved'
 );
 assert.deepStrictEqual(Array.from(pRoutineOn.suspectTzs), ['104'], 'Suspect trainee is tracked separately');
 
 appRoutineOn.renderOverviewPanel();
 const ovHtml = elements.get('overview-body').innerHTML;
-assert.ok(ovHtml.includes('3 חריגות'), 'Overview headline shows 3 חריגות');
+assert.ok(ovHtml.includes('3 חניכים'), 'Overview headline shows uniqueStudents in חניכים');
+assert.ok(ovHtml.includes('4 חריגות שיבוץ פעילות'), 'Overview subtitle shows confirmed anomaly count');
+assert.ok(ovHtml.includes('היעדר ליבה <strong>1</strong>'), 'Missing core pill displays missingStudents');
+assert.ok(ovHtml.includes('ללא מגמה <strong>1</strong>'), 'No major pill displays noMajorStudents');
+assert.ok(ovHtml.includes('כפילות <strong>2</strong>'), 'Duplicate pill displays dupStudents');
 assert.ok(!ovHtml.includes('מגדר'), 'Routine subject מגדר must not appear in overview hotspots');
 assert.ok(!ovHtml.includes('מפגש בוקר'), 'Routine subject מפגש בוקר must not appear in overview hotspots');
-assert.ok(ovHtml.includes('לבדיקה (חשד לשיבוץ שגוי)'), 'Suspect row uses exact לבדיקה (חשד לשיבוץ שגוי) wording');
-assert.ok(ovHtml.includes('<strong>1</strong> חניך לבדיקה (חשד לשיבוץ שגוי)'), 'Suspect row uses clear student unit');
+assert.ok(ovHtml.includes('לבדיקה: <strong>חניך אחד</strong> (חשד לשיבוץ שגוי)'), 'Suspect row uses exact wording without leading +');
+assert.ok(!ovHtml.includes('<span>+ '), 'Suspect row must not show misleading + prefix');
 assert.ok(!ovHtml.includes('חשד לאי־התאמה'), 'Old wording חשד לאי־התאמה is removed');
+assert.ok(ovHtml.includes('<strong class="ov-pill-badge">2 חניכים</strong>'), 'Hotspot badge shows unique students for אנגלית');
+assert.ok(ovHtml.includes('title="2 חניכים • 2 חריגות"'), 'Hotspot title includes students and anomalies counts');
 
 // 2. GroupsView suspect tab labels findings as לבדיקה and never as חריגות
 const groupsApp = makeApp(false, 'suspect');
@@ -228,8 +243,17 @@ detachedApp.overviewParityModel = (...args) => ctx.OverviewView.overviewParityMo
 detachedApp.renderOverviewPanel = (...args) => ctx.OverviewView.renderOverviewPanel.call(detachedApp, ...args);
 
 const detachedModel = detachedApp.overviewModel();
-assert.strictEqual(detachedApp.overviewParityModel(detachedModel).confirmedCount, 3, 'Detached App.overviewModel works without this.defaultAnomaliesModel');
+const detachedParity = detachedApp.overviewParityModel(detachedModel);
+assert.strictEqual(detachedParity.confirmedCount, 4, 'Detached App.overviewModel preserves confirmedCount');
+assert.strictEqual(detachedParity.uniqueStudents, 3, 'Detached App.overviewModel computes uniqueStudents without this helpers');
+assert.strictEqual(detachedParity.missingStudents, 1, 'Detached App.overviewModel computes missingStudents');
+assert.strictEqual(detachedParity.noMajorStudents, 1, 'Detached App.overviewModel computes noMajorStudents');
+assert.strictEqual(detachedParity.dupStudents, 2, 'Detached App.overviewModel computes dupStudents');
 detachedApp.renderOverviewPanel();
-assert.ok(elements.get('overview-body').innerHTML.includes('3 חריגות'), 'Detached App.renderOverviewPanel renders cleanly');
+const detachedHtml = elements.get('overview-body').innerHTML;
+assert.ok(detachedHtml.includes('3 חניכים'), 'Detached App.renderOverviewPanel renders uniqueStudents headline');
+assert.ok(detachedHtml.includes('4 חריגות שיבוץ פעילות'), 'Detached App.renderOverviewPanel renders anomaly subtitle');
+assert.ok(detachedHtml.includes('<strong class="ov-pill-badge">2 חניכים</strong>'), 'Detached App.renderOverviewPanel renders hotspot student count');
+assert.ok(detachedHtml.includes('לבדיקה: <strong>חניך אחד</strong> (חשד לשיבוץ שגוי)'), 'Detached App.renderOverviewPanel renders suspect row without +');
 
 console.log('overview-groups-parity.test.cjs: ALL PASSED');
