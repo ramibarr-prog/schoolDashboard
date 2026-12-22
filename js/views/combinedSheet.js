@@ -1,6 +1,6 @@
 /* =====================================================================
    combinedSheet.js – שכבת תצוגה בלבד (אפס חישובים מקומיים) עבור
-   תת-טאב "משולב · ניסוי" ב"סדין שכבתי":
+   תת-טאב "סדין ציונים" ב"סדין שכבתי":
    - עמודות בגרות: מקור אמת יחיד 1:1 מול BagrutEngine.evaluate ו-BagrutView.
    - עמודות שוטף: מקור אמת יחיד מול SadinView / GroupAnalyzer + טולטיפ עשיר
      המציג את רשימת כל המבחנים בקבוצה (כולל 0 ו-חסר), ללא חישובים.
@@ -25,6 +25,7 @@
   const MANUAL_LIGHT_CYCLE = ['', 'green', 'orange', 'red'];
   const MANUAL_LIGHT_LABEL = { green: 'ירוק', orange: 'כתום', red: 'אדום' };
   const ZOOM_ICON_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>';
+  const HIDE_COL_ICON_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>';
 
   function normQCode(code) {
     if (typeof Util !== 'undefined' && typeof Util.normQuestionnaireCode === 'function') {
@@ -1212,10 +1213,14 @@
     const curOrderKeys = applyOrder(defaultCurOrder, savedOrder.filter(k => k.startsWith('cur:')));
     const bagOrderKeys = applyOrder(defaultBagOrder, savedOrder.filter(k => k.startsWith('bag:')));
     const orderKeys = [...curOrderKeys, ...bagOrderKeys];
+    const hiddenCurrentRaw = Array.isArray(st.combinedHiddenCurrent) ? st.combinedHiddenCurrent : [];
+    const hiddenCurrentSet = new Set(hiddenCurrentRaw.filter(k => typeof k === 'string' && k.startsWith('cur:') && allCols.has(k)));
+    const hiddenCurColumns = curOrderKeys.filter(k => hiddenCurrentSet.has(k)).map(k => allCols.get(k));
+    const hiddenCurKeys = hiddenCurColumns.map(c => c.key);
     const orderChanged = orderKeys.some((k, i) => k !== defaultOrder[i]);
-    const layoutChanged = orderChanged || hasCustomWidths || hasCustomSplit;
+    const layoutChanged = orderChanged || hasCustomWidths || hasCustomSplit || hiddenCurColumns.length > 0;
 
-    const curColumns = curOrderKeys.map(k => allCols.get(k));
+    const curColumns = curOrderKeys.filter(k => !hiddenCurrentSet.has(k)).map(k => allCols.get(k));
     const bagColumns = bagOrderKeys.map(k => allCols.get(k));
     const curTotalWidth = curColumns.reduce((sum, c) => sum + c.width, 0);
     const bagTotalWidth = bagColumns.reduce((sum, c) => sum + c.width, 0);
@@ -1323,7 +1328,7 @@
       ? st.combinedSubjectLights : {};
 
     return {
-      columns, curColumns, bagColumns, runs, focusKey, focusMeta, focusOptions, focusSubCols, focusCurCol, focusBagCol,
+      columns, curColumns, bagColumns, hiddenCurColumns, hiddenCurKeys, runs, focusKey, focusMeta, focusOptions, focusSubCols, focusCurCol, focusBagCol,
       hasFocus: !!focusMeta, isMultiTrackFocus, focusTrackOptions, focusTrack,
       headerRowCount: focusMeta ? 3 : 2,
       defaultOrder, defaultCurOrder, defaultBagOrder, curOrderKeys, bagOrderKeys, orderKeys,
@@ -1505,13 +1510,17 @@
     const zoomBtn = canZoom
       ? `<button type="button" class="cs-zoom-btn" data-combined-act="focus" data-combined-val="${E(c.focusKey)}" aria-label="${E(`מיקוד מקצוע: ${c.label}`)}" title="${E(`מיקוד מקצוע: ${c.label}`)}">${ZOOM_ICON_SVG}</button>`
       : '';
+    const canHide = !model.hasFocus && c.group === 'cur' && !opts.noHide;
+    const hideBtn = canHide
+      ? `<button type="button" class="cs-hide-col-btn" data-combined-act="hideCurCol" data-combined-val="${E(c.key)}" aria-label="${E(`הסתר עמודה: ${c.label}`)}" title="הסתר עמודה">${HIDE_COL_ICON_SVG}</button>`
+      : '';
     const span = opts.colspan ? ` colspan="${opts.colspan}"` : '';
     const rowspan = opts.rowspan ? ` rowspan="${opts.rowspan}"` : '';
     const edge = c.runEnd ? ' cs-run-end' : '';
     const colKey = opts.noDrag ? '' : ` data-tracking-column="${E(c.key)}" data-cs-pane-group="${E(c.group)}"`;
     const resizer = opts.noResize ? '' : renderColResizer(c.key, c.defaultWidth || c.width);
-    return `<th class="cs-th cs-th-col cs-th-sortable cs-g-${E(c.group)}${canZoom ? ' cs-th-focusable' : ''}${edge}"${colKey}${span}${rowspan} data-cs-col-th="${E(c.key)}" data-tracking-sort="${E(sk)}" aria-sort="${ariaSortOf(st, sk)}">` +
-      `<div class="cs-th-head">${drag}<span class="cs-th-stack">${label}</span></div>${zoomBtn}${resizer}</th>`;
+    return `<th class="cs-th cs-th-col cs-th-sortable cs-g-${E(c.group)}${canZoom ? ' cs-th-focusable' : ''}${canHide ? ' cs-th-hideable' : ''}${edge}"${colKey}${span}${rowspan} data-cs-col-th="${E(c.key)}" data-tracking-sort="${E(sk)}" aria-sort="${ariaSortOf(st, sk)}">` +
+      `<div class="cs-th-head">${drag}<span class="cs-th-stack">${label}</span></div>${zoomBtn}${hideBtn}${resizer}</th>`;
   }
 
   function renderHeaderRow2(model, st) {
@@ -1635,11 +1644,17 @@
     };
 
     const pinnedBody = buildBody('pinned', t => ctx.renderPinnedCells(t, model), 2);
-    const curBody = buildBody('current', t => curCols.map(c => renderSingleColCell(model, { ...c, runEnd: false }, t)).join(''), Math.max(1, curCols.length));
+    const curBody = buildBody('current', t => curCols.length ? curCols.map(c => renderSingleColCell(model, { ...c, runEnd: false }, t)).join('') : '<td class="tracking-grade cs-cell cs-g-cur cs-cur-all-hidden-cell"><span class="cs-empty">—</span></td>', Math.max(1, curCols.length));
     const bagBody = buildBody('bagrut', t => bagCols.map(c => renderSingleColCell(model, { ...c, runEnd: false }, t)).join(''), Math.max(1, bagCols.length));
 
+    const hiddenCols = Array.isArray(model.hiddenCurColumns) ? model.hiddenCurColumns : [];
+    const curW = Math.max(
+      curCols.length ? curCols.length * CUR_SCALE_BOUNDS.min : (hiddenCols.length ? 186 : 46),
+      model.curTotalWidth
+    );
+
     const pinnedColGroup = `<colgroup><col class="tracking-col-light" style="width:${lightW}px"><col class="tracking-col-name" data-cs-col-col="__name" style="width:${nameW}px"></colgroup>`;
-    const curColGroup = `<colgroup>${curCols.map(c => `<col class="cs-col cs-col-cur" data-cs-col-col="${E(c.key)}" style="width:${c.width}px">`).join('')}</colgroup>`;
+    const curColGroup = `<colgroup>${curCols.length ? curCols.map(c => `<col class="cs-col cs-col-cur" data-cs-col-col="${E(c.key)}" style="width:${c.width}px">`).join('') : `<col class="cs-col cs-col-cur" style="width:${curW}px">`}</colgroup>`;
     const bagColGroup = `<colgroup>${bagCols.map(c => `<col class="cs-col cs-col-bag" data-cs-col-col="${E(c.key)}" style="width:${c.width}px">`).join('')}</colgroup>`;
 
     const pinnedHead = `<thead><tr class="cs-super-row"><th class="cs-th cs-th-super cs-g-pin" colspan="2">&nbsp;</th></tr>` +
@@ -1648,13 +1663,23 @@
         `<th class="cs-th cs-pin-th cs-th-sortable cs-pin-name-th" data-cs-col-th="__name" data-tracking-sort="class" aria-sort="${ariaSortOf(st, 'class')}">${pinSortButton(st, 'class', 'חניך')}${renderColResizer('__name', COL_WIDTH_BOUNDS.nameDefault)}</th>` +
       `</tr></thead>`;
 
-    const curHead = `<thead><tr class="cs-super-row"><th class="cs-th cs-th-super cs-g-cur" colspan="${Math.max(1, curCols.length)}"><div class="cs-cur-super-inner"><span>${E(GROUP_TITLE.cur)}</span><button type="button" class="cs-cur-collapse-btn" data-combined-act="toggleCurrentCollapse" aria-label="קפל ציונים שוטפים" title="קפל ציונים שוטפים">« קפל</button></div></th></tr>` +
-      `<tr class="cs-col-row">${curCols.length ? curCols.map(c => renderColumnTh(model, st, { ...c, runEnd: false }, { sortKey: c.key })).join('') : '<th class="cs-th cs-th-col cs-g-cur"><span class="cs-empty">—</span></th>'}</tr></thead>`;
+    const hiddenMenuHtml = hiddenCols.length
+      ? `<details class="tracking-pop cs-hidden-cur-pop" data-tracking-details="cs-hidden-cur">` +
+          `<summary class="cs-hidden-cur-pill" title="הצגת עמודות מוסתרות">מוסתרות (${hiddenCols.length})</summary>` +
+          `<div class="tracking-pop-body cs-hidden-cur-body">` +
+            `<div class="cs-hidden-cur-head"><span>עמודות מוסתרות</span><button type="button" class="tracking-pop-close" data-tracking-pop-close aria-label="סגור" title="סגור">×</button></div>` +
+            `<div class="cs-hidden-cur-list">${hiddenCols.map(c => `<button type="button" class="cs-hidden-cur-item" data-combined-act="unhideCurCol" data-combined-val="${E(c.key)}">${E(c.label)}</button>`).join('')}</div>` +
+            `<button type="button" class="cs-hidden-cur-all" data-combined-act="unhideAllCurCols">הצג הכול</button>` +
+          `</div>` +
+        `</details>`
+      : '';
+
+    const curHead = `<thead><tr class="cs-super-row"><th class="cs-th cs-th-super cs-g-cur" colspan="${Math.max(1, curCols.length)}"><div class="cs-cur-super-inner"><span>${E(GROUP_TITLE.cur)}</span><div class="cs-cur-super-actions">${hiddenMenuHtml}<button type="button" class="cs-cur-collapse-btn" data-combined-act="toggleCurrentCollapse" aria-label="קפל ציונים שוטפים" title="קפל ציונים שוטפים">« קפל</button></div></div></th></tr>` +
+      `<tr class="cs-col-row">${curCols.length ? curCols.map(c => renderColumnTh(model, st, { ...c, runEnd: false }, { sortKey: c.key })).join('') : '<th class="cs-th cs-th-col cs-g-cur cs-cur-all-hidden-th"><span class="cs-empty">—</span></th>'}</tr></thead>`;
 
     const bagHead = `<thead><tr class="cs-super-row"><th class="cs-th cs-th-super cs-g-bag" colspan="${Math.max(1, bagCols.length)}">${E(GROUP_TITLE.bag)}</th></tr>` +
       `<tr class="cs-col-row">${bagCols.length ? bagCols.map(c => renderColumnTh(model, st, { ...c, runEnd: false }, { sortKey: c.key })).join('') : '<th class="cs-th cs-th-col cs-g-bag"><span class="cs-empty">—</span></th>'}</tr></thead>`;
 
-    const curW = Math.max(curCols.length ? curCols.length * CUR_SCALE_BOUNDS.min : 46, model.curTotalWidth);
     const shellStyle = `--cs-pinned-w:${pinnedTotal}px;--cs-cur-w:${model.curCollapsed ? 32 : curW}px;`;
     const curPaneHtml = model.curCollapsed
       ? `<div class="cs-pane cs-pane-cur-collapsed" data-cs-pane="current-collapsed"><button type="button" class="cs-cur-expand-strip" data-combined-act="toggleCurrentCollapse" aria-label="פתח ציונים שוטפים" title="פתח ציונים שוטפים"><span class="cs-cur-expand-icon" aria-hidden="true">»</span><span class="cs-cur-expand-label">${E(GROUP_TITLE.cur)}</span></button></div>`

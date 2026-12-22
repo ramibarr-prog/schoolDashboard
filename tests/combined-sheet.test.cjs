@@ -418,6 +418,31 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   };
   ctx.Vault30 = { isAvailable: () => true, useVault30: true, syncTimeLabel: () => '21:39', setUseVault30(v) { this.useVault30 = !!v; } };
   ctx.TrackingView.bind(app, docTarget);
+  // שם הטאב הרשמי "סדין ציונים" (ללא "ניסוי"), סדר RTL ['combined', 'current', 'bagrut', 'none'], וברירת מחדל 'combined' עם מחלקת active
+  const defaultApp = {
+    state: {
+      filters: { grade: 'יב', cls: 'all' },
+      tracking: { viewMode: 'grade', sort: 'class', sortDir: 'asc' }
+    },
+    toast() {}, requireEdit: () => true
+  };
+  ctx.TrackingView.render(defaultApp);
+  const tabMatches = [...renderedHtml.matchAll(/<button[^>]*data-tracking-mode="([^"]+)"[^>]*>([^<]+)<\/button>/g)];
+  assert.deepStrictEqual(tabMatches.map(m => m[1]), ['combined', 'current', 'bagrut', 'none'], 'סדר טאבים RTL: סדין ציונים ראשון');
+  assert.strictEqual(tabMatches[0][2], 'סדין ציונים', 'שם הטאב עודכן ל-סדין ציונים');
+  assert.ok(!renderedHtml.includes('ניסוי'), 'הוסרה התווית ניסוי');
+  assert.ok(/data-tracking-mode="combined"/.test(tabMatches[0][0]) && /\bactive\b/.test(tabMatches[0][0]) && /aria-pressed="true"/.test(tabMatches[0][0]), 'בכניסה רגילה combined הוא הטאב הפעיל עם class active');
+
+  // ניווט מפורש ל-current / bagrut / none ממשיך לכבד את הפרמטר
+  ['current', 'bagrut', 'none'].forEach(explicitMode => {
+    defaultApp.state.tracking.sheetMode = explicitMode;
+    ctx.TrackingView.render(defaultApp);
+    const activeTab = [...renderedHtml.matchAll(/<button[^>]*data-tracking-mode="([^"]+)"[^>]*>/g)]
+      .filter(m => /aria-pressed="true"/.test(m[0]))
+      .map(m => m[1]);
+    assert.deepStrictEqual(activeTab, [explicitMode], `ניווט מפורש ל-${explicitMode} נשמר`);
+  });
+
   ctx.TrackingView.render(app);
 
   // Split Pane: 3 פאנלים + מחיצה אנכית נגררת + אותו סדר data-tz בכל הפאנלים
@@ -459,9 +484,42 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   const curPaneSlice = renderedHtml.slice(renderedHtml.indexOf('data-cs-pane="current"'), renderedHtml.indexOf('data-cs-pane="bagrut"'));
   assert.ok(!curPaneSlice.includes('cs-zoom-btn'), 'ללא זכוכית מגדלת בעמודות שוטף');
 
+  // כפתור הסתר (.cs-hide-col-btn) מופיע רק על עמודות שוטף בתצוגת הכול (לא על בגרות / לא במיקוד / לא בטאבים מוקפאים)
+  assert.ok(curPaneSlice.includes('class="cs-hide-col-btn" data-combined-act="hideCurCol" data-combined-val="cur:מתמטיקה"'), 'עין-חצויה על עמודת שוטף ב-הכול');
+  const bagPaneSlice = renderedHtml.slice(renderedHtml.indexOf('data-cs-pane="bagrut"'));
+  assert.ok(!bagPaneSlice.includes('cs-hide-col-btn'), 'ללא כפתור הסתר בעמודות בגרות');
+  assert.ok(!renderedHtml.includes('cs-hidden-cur-pill'), 'כשאין עמודות מוסתרות אין גלולת מוסתרות (N)');
+
+  // הסתרת עמודה שהטבלה ממוינת לפיה -> fallback בטוח ל-class, הצגת מוסתרות (N), ושמירת header כשכל השוטף מוסתר
+  app.state.tracking.sort = 'combined:cur:מתמטיקה';
+  app.state.tracking.sortDir = 'desc';
+  ctx.TrackingView.combinedAction(app, { dataset: { combinedAct: 'hideCurCol', combinedVal: 'cur:מתמטיקה' } });
+  assert.deepStrictEqual(J(app.state.tracking.combinedHiddenCurrent), ['cur:מתמטיקה']);
+  assert.strictEqual(app.state.tracking.sort, 'class', 'מיון לפי עמודה שהוסתרה חוזר ל-class');
+  assert.strictEqual(app.state.tracking.sortDir, 'asc');
+  assert.deepStrictEqual(J(saved[saved.length - 1].l.combinedHiddenCurrent), ['cur:מתמטיקה'], 'נשמר ב-combinedHiddenCurrent');
+  assert.ok(renderedHtml.includes('cs-hidden-cur-pill') && renderedHtml.includes('מוסתרות (1)'), 'מוצגת גלולת מוסתרות (1)');
+  assert.ok(renderedHtml.includes('cs-cur-super-inner') && renderedHtml.includes('« קפל'), 'פס הראש הכחול נשאר גלוי גם כשכל עמודות השוטף הוסתרו');
+  assert.ok(renderedHtml.includes('data-combined-act="unhideCurCol" data-combined-val="cur:מתמטיקה"'), 'כפתור שחזור בודד בפופאובר');
+  assert.ok(renderedHtml.includes('data-combined-act="unhideAllCurCols"') && renderedHtml.includes('הצג הכול'), 'כפתור הצג הכול בפופאובר');
+
+  // שחזור עמודה בודדת
+  ctx.TrackingView.combinedAction(app, { dataset: { combinedAct: 'unhideCurCol', combinedVal: 'cur:מתמטיקה' } });
+  assert.deepStrictEqual(J(app.state.tracking.combinedHiddenCurrent), []);
+  assert.ok(!renderedHtml.includes('cs-hidden-cur-pill'));
+  assert.ok(renderedHtml.includes('data-cs-col-th="cur:מתמטיקה"'));
+
+  // הסתרה ושחזור דרך "הצג הכול"
+  ctx.TrackingView.combinedAction(app, { dataset: { combinedAct: 'hideCurCol', combinedVal: 'cur:מתמטיקה' } });
+  assert.ok(renderedHtml.includes('מוסתרות (1)'));
+  ctx.TrackingView.combinedAction(app, { dataset: { combinedAct: 'unhideAllCurCols' } });
+  assert.deepStrictEqual(J(app.state.tracking.combinedHiddenCurrent), []);
+  assert.ok(!renderedHtml.includes('cs-hidden-cur-pill'));
+
   // כניסה למיקוד דרך זכוכית המגדלת: אינה משנה מיון, מציגה "סדין מציץ ברקע" מטושטש + גלולת חזרה ללא Esc, ו-Escape אינו סוגר מיקוד
   const sortBeforeZoom = app.state.tracking.sort;
   ctx.TrackingView.combinedAction(app, { dataset: { combinedAct: 'focus', combinedVal: 'core:hebrew' } });
+  assert.ok(!renderedHtml.includes('cs-hide-col-btn'), 'ללא כפתור הסתר במיקוד מקצוע');
   assert.strictEqual(app.state.tracking.combinedFocus, 'core:hebrew');
   assert.strictEqual(app.state.tracking.sort, sortBeforeZoom, 'כניסה למיקוד אינה משנה את המיון');
   assert.ok(!renderedHtml.includes('data-cs-split-shell'), 'אין Split Pane במיקוד מקצוע');
@@ -484,10 +542,11 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   assert.strictEqual(app.state.tracking.combinedFocus, '', 'קליק על האזור המטושטש מחזיר להכול');
   assert.ok(!renderedHtml.includes('cs-focus-backdrop'));
 
-  // בדיקת טאב מוקפא (current): עמודת הערות הנפרדת נשמרת ללא שינוי
+  // בדיקת טאב מוקפא (current): עמודת הערות הנפרדת נשמרת ללא שינוי וללא cs-hide-col-btn
   app.state.tracking.sheetMode = 'current';
   ctx.TrackingView.render(app);
   assert.ok(renderedHtml.includes('tracking-pin-notes'), 'עמודת הערות נשארת ללא שינוי בטאב ציונים שוטפים המוקפא');
+  assert.ok(!renderedHtml.includes('cs-hide-col-btn'), 'ללא cs-hide-col-btn בטאב current המוקפא');
   app.state.tracking.sheetMode = 'combined';
   ctx.TrackingView.render(app);
 
@@ -580,17 +639,19 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   ctx.TrackingView.reorderColumn(app, 'bag:core:hebrew', 'cur:מתמטיקה', 'before');
   assert.ok(!app.state.tracking.combinedOrder || app.state.tracking.combinedOrder.length === 0, 'לא ניתן לגרור עמודה בין פאנל בגרות לשוטף');
 
-  // הורדה למטה + איפוס פריסה (מאפס order/widths/split ושומר על manualDown/manualUp)
+  // הורדה למטה + איפוס פריסה (מאפס order/hiddenCurrent/widths/split ושומר על manualDown/manualUp)
   ctx.TrackingView.combinedAction(app, { dataset: { combinedAct: 'demote', combinedVal: '111' } });
   assert.deepStrictEqual(J(saved[saved.length - 1].l.combinedManualDown), ['111']);
   app.state.tracking.combinedColWidths = { 'cur:מתמטיקה': 130, __name: 220 };
   app.state.tracking.combinedSplitPx = 310;
   app.state.tracking.combinedOrder = ['bag:major1', 'bag:core:hebrew'];
+  app.state.tracking.combinedHiddenCurrent = ['cur:מתמטיקה'];
   ctx.TrackingView.render(app);
   assert.ok(renderedHtml.includes('איפוס פריסה') && renderedHtml.includes('data-combined-act="resetLayout"'));
   ctx.TrackingView.combinedAction(app, { dataset: { combinedAct: 'resetLayout' } });
   const resetPayload = saved[saved.length - 1].l;
   assert.deepStrictEqual(J(resetPayload.combinedOrder), []);
+  assert.deepStrictEqual(J(resetPayload.combinedHiddenCurrent), []);
   assert.deepStrictEqual(J(resetPayload.combinedColWidths), {});
   assert.strictEqual(resetPayload.combinedSplitPx, null);
   assert.deepStrictEqual(J(resetPayload.combinedManualDown), ['111'], 'איפוס פריסה אינו נוגע בהורדה למטה');
@@ -651,7 +712,7 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   assert.ok(!cs.includes('לא ניגש'), 'ללא תווית לא ניגש');
 
   const css = read('css/style.css');
-  const block = css.slice(css.indexOf('סדין ניסוי משולב'));
+  const block = css.slice(css.indexOf('סדין ציונים — Split Pane'));
   assert.ok(/\.cs-tl-high\s*\{\s*background:\s*#6bd968;/.test(block) && /\.cs-tl-mid\s*\{\s*background:\s*#fb923c;/.test(block) && /\.cs-tl-low\s*\{\s*background:\s*#f87171;/.test(block), 'תאי ציון מלאים במילוי אחיד ללא פסים אלכסוניים');
   assert.ok(/\.cs-ml-green\s*\{[^}]*repeating-linear-gradient\(-45deg,\s*rgba\(107,\s*217,\s*104,/.test(block) && /\.cs-ml-orange\s*\{[^}]*repeating-linear-gradient\(-45deg,\s*rgba\(251,\s*146,\s*60,/.test(block) && /\.cs-ml-red\s*\{[^}]*repeating-linear-gradient\(-45deg,\s*rgba\(248,\s*113,\s*113,/.test(block), 'רמזור ידני משתמש בקווקוו אלכסוני בגווני הרמזור המדויקים של הסדין');
   assert.ok(!block.includes('width: max(100%,'), 'רוחב טבלה מדויק ללא מתיחת עמודות נעוצות');
@@ -891,15 +952,21 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
     _writeTrackingLayoutCache() {}
   });
   const normLights = storeObj._normalizeTrackingGradeLayout({
+    combinedHiddenCurrent: ['cur:מתמטיקה', 'cur:מתמטיקה', 'bag:core:hebrew', 'bad'],
     combinedSubjectLights: {
       '111': { 'core:hebrew': 'green', 'core:math': 'purple' },
       '222': { 'core:english': '' }
     }
   });
+  assert.deepStrictEqual(J(normLights.combinedHiddenCurrent), ['cur:מתמטיקה'], 'נרמול combinedHiddenCurrent מנקה כפילויות וקידומות לא תקינות');
   assert.deepStrictEqual(J(normLights.combinedSubjectLights), { '111': { 'core:hebrew': 'green' } }, 'נרמול מסנן צבעים לא חוקיים ומפתחות ריקים');
-  storeObj.saveTrackingGradeLayout('יב', { combinedOrder: ['bag:core:hebrew'], combinedSubjectLights: { '111': { 'core:hebrew': 'red' } } }, { immediate: true });
-  // סימולציית איפוס פריסה (ללא combinedSubjectLights) — חייב לשמר את הסימונים הידניים
-  storeObj.saveTrackingGradeLayout('יב', { combinedOrder: [], combinedColWidths: {}, combinedSplitPx: null }, { immediate: true });
+  storeObj.saveTrackingGradeLayout('יב', { combinedOrder: ['bag:core:hebrew'], combinedHiddenCurrent: ['cur:מתמטיקה'], combinedSubjectLights: { '111': { 'core:hebrew': 'red' } } }, { immediate: true });
+  // שמירה ללא combinedHiddenCurrent (למשל טאב שוטף רגיל) אינה דורסת את הקיים
+  storeObj.saveTrackingGradeLayout('יב', { columnOrder: ['avg'] }, { immediate: true });
+  assert.deepStrictEqual(J(storeObj.trackingLayout().grades['יב'].combinedHiddenCurrent), ['cur:מתמטיקה'], 'שמירה חלקית לא דורסת combinedHiddenCurrent');
+  // סימולציית איפוס פריסה (ללא combinedSubjectLights) — מאפס combinedHiddenCurrent וחייב לשמר את הסימונים הידניים
+  storeObj.saveTrackingGradeLayout('יב', { combinedOrder: [], combinedHiddenCurrent: [], combinedColWidths: {}, combinedSplitPx: null }, { immediate: true });
+  assert.deepStrictEqual(J(storeObj.trackingLayout().grades['יב'].combinedHiddenCurrent), [], 'איפוס פריסה מאפס את combinedHiddenCurrent');
   assert.deepStrictEqual(
     J(storeObj.trackingLayout().grades['יב'].combinedSubjectLights),
     { '111': { 'core:hebrew': 'red' } },

@@ -2187,9 +2187,12 @@ const CloudSync = {
       showSparseCurrent: !!src.showSparseCurrent,
       colWidths
     };
-    /* שדות תוספתיים בלבד לתת-טאב "משולב · ניסוי" — מבודדים מ-"זכאות לבגרות" (שם "הורד למטה" נשמר ב-work.deferred). */
+    /* שדות תוספתיים בלבד לתת-טאב "סדין ציונים" — מבודדים מ-"זכאות לבגרות" (שם "הורד למטה" נשמר ב-work.deferred). */
     if (Array.isArray(src.combinedOrder)) {
       out.combinedOrder = [...new Set(src.combinedOrder.filter(k => typeof k === 'string' && /^(cur|bag):.{1,120}$/.test(k)))].slice(0, 80);
+    }
+    if (Array.isArray(src.combinedHiddenCurrent)) {
+      out.combinedHiddenCurrent = [...new Set(src.combinedHiddenCurrent.filter(k => typeof k === 'string' && /^cur:.{1,120}$/.test(k)))].slice(0, 80);
     }
     ['combinedManualDown', 'combinedManualUp'].forEach(field => {
       if (!Array.isArray(src[field])) return;
@@ -2319,7 +2322,7 @@ const CloudSync = {
     /* שדות combined* תוספתיים: שמירה של פריסה שלא כוללת אותם לא מוחקת את הקיים (מקומית; בענן merge לא נוגע). */
     const prevGrade = current.grades[grade] || {};
     const cloudGrade = { ...normalizedGrade };
-    ['combinedOrder', 'combinedManualDown', 'combinedManualUp'].forEach(field => {
+    ['combinedOrder', 'combinedHiddenCurrent', 'combinedManualDown', 'combinedManualUp'].forEach(field => {
       if (!(field in normalizedGrade) && Array.isArray(prevGrade[field])) normalizedGrade[field] = prevGrade[field].slice();
     });
     if (!('combinedColWidths' in normalizedGrade) && prevGrade.combinedColWidths && typeof prevGrade.combinedColWidths === 'object') {

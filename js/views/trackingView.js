@@ -286,7 +286,7 @@
       ${last ? note(last, tz) : '<span class="tracking-muted">טרם נוספו עדכונים</span>'}
       ${input(tz)}`;
   };
-  /** אייקון עיפרון הערות מוטמע בתא חניך של משולב · ניסוי (ללא ספרת 0 כשאין הערות) */
+  /** אייקון עיפרון הערות מוטמע בתא חניך של סדין ציונים (ללא ספרת 0 כשאין הערות) */
   const combinedNotesCell = (tz, trainee = null, gradeFreeTags = []) => {
     const notes = Tracking.notes(tz), last = notes[notes.length - 1];
     const countLabel = notes.length > 0 ? `${notes.length} הערות צוות` : 'הוספת הערת צוות';
@@ -311,7 +311,7 @@
     return 'grade';
   };
   const modeOf = st => (st && (st.sheetMode === 'current' || st.sheetMode === 'bagrut' || st.sheetMode === 'combined' || st.sheetMode === 'none'))
-    ? st.sheetMode : (st && st.sheet ? 'current' : 'none');
+    ? st.sheetMode : (typeof CombinedSheet !== 'undefined' ? 'combined' : (st && st.sheet ? 'current' : 'none'));
   const subjectMissedCount = (subj, t) => {
     if (!subj) return 0;
     if (typeof SignalEngine !== 'undefined' && typeof SignalEngine.prerequisitesFor === 'function' && typeof SignalEngine.subjectState === 'function') {
@@ -898,6 +898,7 @@
         }
         st.showSparseCurrent = !!savedGrade.showSparseCurrent;
         st.combinedOrder = Array.isArray(savedGrade.combinedOrder) ? savedGrade.combinedOrder.slice() : [];
+        st.combinedHiddenCurrent = Array.isArray(savedGrade.combinedHiddenCurrent) ? savedGrade.combinedHiddenCurrent.slice() : [];
         st.combinedManualDown = Array.isArray(savedGrade.combinedManualDown) ? savedGrade.combinedManualDown.slice() : [];
         st.combinedManualUp = Array.isArray(savedGrade.combinedManualUp) ? savedGrade.combinedManualUp.slice() : [];
         st.combinedColWidths = (savedGrade.combinedColWidths && typeof savedGrade.combinedColWidths === 'object' && !Array.isArray(savedGrade.combinedColWidths)) ? { ...savedGrade.combinedColWidths } : {};
@@ -920,6 +921,7 @@
         }
         st.showSparseCurrent = false;
         st.combinedOrder = [];
+        st.combinedHiddenCurrent = [];
         st.combinedManualDown = [];
         st.combinedManualUp = [];
         st.combinedColWidths = {};
@@ -946,6 +948,7 @@
         showSparseCurrent: !!st.showSparseCurrent,
         colWidths: normalizeColWidths(st.colWidths),
         ...(Array.isArray(st.combinedOrder) ? { combinedOrder: st.combinedOrder.slice() } : {}),
+        ...(Array.isArray(st.combinedHiddenCurrent) ? { combinedHiddenCurrent: st.combinedHiddenCurrent.slice() } : {}),
         ...(Array.isArray(st.combinedManualDown) ? { combinedManualDown: st.combinedManualDown.slice() } : {}),
         ...(Array.isArray(st.combinedManualUp) ? { combinedManualUp: st.combinedManualUp.slice() } : {}),
         ...(st.combinedColWidths && typeof st.combinedColWidths === 'object' ? { combinedColWidths: { ...st.combinedColWidths } } : {}),
@@ -2398,11 +2401,11 @@
       const anyGradeColWidths = Object.keys(st.colWidths || {}).length > 0;
 
       const modeButtons = [
+        ...(typeof CombinedSheet !== 'undefined' ? [['combined', 'סדין ציונים']] : []),
         ['current', 'ציונים שוטפים'],
         ['bagrut', 'ציוני בגרות'],
-        ...(typeof CombinedSheet !== 'undefined' ? [['combined', 'משולב · ניסוי']] : []),
         ['none', 'הערות מעקב']
-      ].map(([k, lbl]) => `<button type="button" class="tracking-context-tab tracking-mode-btn" data-tracking-mode="${k}" aria-pressed="${mode === k}">${lbl}</button>`).join('');
+      ].map(([k, lbl]) => `<button type="button" class="tracking-context-tab tracking-mode-btn${mode === k ? ' active' : ''}" data-tracking-mode="${k}" aria-pressed="${mode === k}">${lbl}</button>`).join('');
 
       const hiddenControls = mode === 'current' && m.hiddenSubjects && m.hiddenSubjects.length > 0 ? (() => {
         const n = m.hiddenSubjects.length;
@@ -2824,8 +2827,21 @@
           if (typeof Vault30.setUseVault30 === 'function') Vault30.setUseVault30(!Vault30.useVault30);
           else Vault30.useVault30 = !Vault30.useVault30;
         }
+      } else if (act === 'hideCurCol' && val && val.startsWith('cur:')) {
+        const cur = Array.isArray(st.combinedHiddenCurrent) ? st.combinedHiddenCurrent.slice() : [];
+        if (!cur.includes(val)) cur.push(val);
+        st.combinedHiddenCurrent = cur;
+        if (st.sort === `combined:${val}`) { st.sort = 'class'; st.sortDir = 'asc'; }
+        this.combinedPersist(app, { immediate: true });
+      } else if (act === 'unhideCurCol' && val) {
+        st.combinedHiddenCurrent = (Array.isArray(st.combinedHiddenCurrent) ? st.combinedHiddenCurrent : []).filter(k => k !== val);
+        this.combinedPersist(app, { immediate: true });
+      } else if (act === 'unhideAllCurCols') {
+        st.combinedHiddenCurrent = [];
+        this.combinedPersist(app, { immediate: true });
       } else if (act === 'resetLayout') {
         st.combinedOrder = [];
+        st.combinedHiddenCurrent = [];
         st.combinedColWidths = {};
         st.combinedSplitPx = null;
         this.combinedPersist(app, { immediate: true });

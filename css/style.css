@@ -4067,7 +4067,7 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 
 
 /* =====================================================================
-   סדין ניסוי משולב (משולב · ניסוי) — Split Pane + רוחב עמודות נגרר
+   סדין ציונים — Split Pane + רוחב עמודות נגרר
    ===================================================================== */
 .tracking-scroll.tracking-combined-open {
   overflow-x: auto;
@@ -4180,6 +4180,48 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   display: flex; align-items: center; justify-content: space-between;
   gap: 6px; padding-inline: 6px; width: 100%; box-sizing: border-box;
 }
+.cs-cur-super-actions {
+  display: inline-flex; align-items: center; gap: 4px; flex: none;
+}
+.cs-hidden-cur-pop { position: relative; display: inline-flex; flex: none; }
+.cs-hidden-cur-pill {
+  list-style: none; padding: 0 7px; border: 1px solid rgba(255, 255, 255, .55); border-radius: 999px;
+  background: rgba(255, 255, 255, .2); color: #fff;
+  font: inherit; font-size: .66rem; font-weight: 700; line-height: 1.5;
+  white-space: nowrap; cursor: pointer; user-select: none;
+  transition: background .14s ease;
+}
+.cs-hidden-cur-pill::-webkit-details-marker { display: none; }
+.cs-hidden-cur-pill:hover, .cs-hidden-cur-pop[open] .cs-hidden-cur-pill { background: rgba(255, 255, 255, .34); }
+.cs-hidden-cur-body {
+  position: absolute; top: calc(100% + 4px); left: 0; right: auto; z-index: 60;
+  min-width: 168px; max-width: 240px; padding: 6px;
+  background: #fff; color: #1e293b; border: 1px solid #cbd5e1; border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, .18);
+  text-align: right; font-weight: 400;
+}
+.cs-hidden-cur-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 2px 4px 5px; margin-bottom: 4px; border-bottom: 1px solid #e2e8f0;
+  font-size: .74rem; font-weight: 700; color: #334155;
+}
+.cs-hidden-cur-list {
+  display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow-y: auto;
+}
+.cs-hidden-cur-item {
+  display: block; width: 100%; padding: 4px 8px; border: 0; border-radius: 5px;
+  background: transparent; color: #1e3a5f; font: inherit; font-size: .76rem; font-weight: 600;
+  text-align: right; white-space: nowrap; cursor: pointer;
+}
+.cs-hidden-cur-item:hover, .cs-hidden-cur-item:focus-visible { background: #e3eef6; outline: none; }
+.cs-hidden-cur-all {
+  display: block; width: 100%; margin-top: 5px; padding: 4px 8px;
+  border: 0; border-top: 1px solid #e2e8f0; border-radius: 0 0 5px 5px;
+  background: #f8fafc; color: #1e3a5f; font: inherit; font-size: .74rem; font-weight: 700;
+  text-align: center; cursor: pointer;
+}
+.cs-hidden-cur-all:hover, .cs-hidden-cur-all:focus-visible { background: #e3eef6; outline: none; }
+.tracking-table thead th.cs-th-super.cs-g-cur:has(.cs-hidden-cur-pop[open]) { overflow: visible; z-index: 40; }
 .cs-cur-collapse-btn {
   flex: none; padding: 0 7px; border: 1px solid rgba(255, 255, 255, .45); border-radius: 999px;
   background: rgba(255, 255, 255, .14); color: #fff;
@@ -4384,7 +4426,8 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 .tracking-table thead th.cs-th-super.cs-g-cur { background: #3f6b8c !important; }
 .tracking-table thead th.cs-th-super.cs-g-bag { background: #2b4a3c !important; }
 .tracking-table thead th.cs-th-col { height: 52px; padding-block: 3px !important; }
-.tracking-table thead th.cs-th-col.cs-th-focusable { padding-bottom: 16px !important; }
+.tracking-table thead th.cs-th-col.cs-th-focusable,
+.tracking-table thead th.cs-th-col.cs-th-hideable { padding-bottom: 16px !important; }
 .tracking-table thead th.cs-th-col.cs-g-cur { background: #e3eef6 !important; color: #1e3a5f; }
 .tracking-table thead th.cs-th-col.cs-g-bag { background: #e5f0e8 !important; color: #1f4a35; }
 .cs-zoom-btn {
@@ -4396,6 +4439,16 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 }
 .cs-zoom-btn:hover, .cs-zoom-btn:focus-visible {
   background: rgba(43, 74, 60, .14); color: #1f563e; outline: none;
+}
+.cs-hide-col-btn {
+  position: absolute; left: 6px; bottom: 2px; z-index: 4;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; padding: 0; border: 0; border-radius: 999px;
+  background: transparent; color: #64748b; opacity: .55; cursor: pointer;
+  transition: background .12s ease, color .12s ease, opacity .12s ease;
+}
+.cs-hide-col-btn:hover, .cs-hide-col-btn:focus-visible {
+  background: rgba(30, 58, 95, .14); color: #1e3a5f; opacity: 1; outline: none;
 }
 .cs-th-head { display: inline-flex; align-items: center; justify-content: center; gap: 3px; max-width: 100%; white-space: nowrap; }
 .cs-th-focus-head { gap: 8px; }
