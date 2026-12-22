@@ -4827,7 +4827,7 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   padding: .35rem .7rem .75rem;
   display: flex;
   flex-direction: column;
-  gap: .15rem;
+  gap: 0;
   flex: 1 1 auto;
   min-height: 0;
   position: relative;
@@ -4835,18 +4835,18 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 }
 
 #sidebar .side-anchor {
-  margin-bottom: .55rem;
+  margin-bottom: 0;
 }
 
 #sidebar .side-group {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin-top: .55rem;
+  margin-top: 20px;
 }
 
 #sidebar .side-group-label {
-  padding: 0 .78rem .22rem;
+  padding: 0 .78rem 3px;
   font-size: 11px;
   font-weight: 600;
   letter-spacing: .015em;
@@ -4916,14 +4916,14 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 #sidebar .side-tag {
   margin-inline-start: auto;
   flex-shrink: 0;
-  padding: .08rem .42rem;
-  border-radius: 999px;
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: .01em;
-  color: rgba(235, 244, 237, .72);
-  background: rgba(250, 247, 239, .09);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.25;
+  color: rgba(235, 244, 237, .62);
   white-space: nowrap;
 }
 
@@ -4931,7 +4931,7 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   flex-shrink: 0;
   width: 12px;
   height: 12px;
-  margin-inline-start: .28rem;
+  margin-inline-start: auto;
   color: rgba(235, 244, 237, .62);
   transition: color .15s ease, transform .15s ease;
 }
@@ -4977,8 +4977,9 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 
 #sidebar .side-tab[aria-selected="true"] .side-tag,
 #sidebar .side-tool-tab.active .side-tag {
-  background: rgba(53, 87, 71, .11);
+  background: transparent;
   color: var(--forest);
+  opacity: .65;
 }
 
 #sidebar .side-tab[aria-selected="true"]:not(.side-util):not(:has(.hm-nav-badge:not([hidden]))):not(:has(.side-tag))::after {
