@@ -1970,8 +1970,25 @@ try {
   const trPos = indexHtml.indexOf('id="tab-tracking"');
   const bpPos = indexHtml.indexOf('id="tab-bagrutPrep"');
   const accPos = indexHtml.indexOf('id="tab-accommodations"');
+  const profPos = indexHtml.indexOf('id="tab-profile"');
+  const weakPos = indexHtml.indexOf('id="tab-weakness"');
   const gdPos = indexHtml.indexOf('id="tab-groupDesk"');
-  assert.ok(hrPos > -1 && trPos > -1 && bpPos > -1 && accPos > -1 && gdPos > -1 && hrPos < trPos && trPos < bpPos && bpPos < accPos && accPos < gdPos, 'סדר הסיידבר חייב להיות: כיתות אם -> סדין שכבתי -> מיפוי מקצוע לבגרות -> התאמות -> שולחן קבוצות');
+  assert.ok(hrPos > -1 && trPos > -1 && bpPos > -1 && accPos > -1 && profPos > -1 && weakPos > -1 && gdPos > -1 && hrPos < trPos && trPos < bpPos && bpPos < accPos && accPos < profPos && profPos < weakPos && weakPos < gdPos, 'סדר הסיידבר חייב להיות: כיתות אם -> סדין שכבתי -> מיפוי מקצוע לבגרות -> התאמות -> תיק חניך -> מוקדי חולשה -> שולחן קבוצות');
+  const personalGroupMatch = indexHtml.match(/<div class="side-group"[^>]*aria-labelledby="side-grp-personal"[^>]*>([\s\S]*?)<\/div>\s*<div class="side-group side-group-tools"/);
+  assert.ok(personalGroupMatch, 'index.html must have the personal sidebar group ("מבט אישי") directly above "כלי עזר"');
+  const visiblePersonalBtns = [...personalGroupMatch[1].matchAll(/<button[^>]*class="side-tab(?:\s[^"]*)?"[^>]*data-tab="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)]
+    .filter(m => !m[0].includes(' hidden'))
+    .map(m => ({ tab: m[1], label: m[2].replace(/<[^>]+>/g, '').trim() }));
+  assert.deepStrictEqual(
+    visiblePersonalBtns.map(b => b.tab),
+    ['profile', 'sadin'],
+    'Personal sidebar tabs must follow exact order: profile (תיק חניך) -> sadin (מוקדי חולשה)'
+  );
+  assert.ok(
+    visiblePersonalBtns[0].label === 'תיק חניך' &&
+    visiblePersonalBtns[1].label.includes('מוקדי חולשה'),
+    `Personal sidebar labels mismatch: ${visiblePersonalBtns.map(b => b.label).join(' | ')}`
+  );
   const toolsGroupMatch = indexHtml.match(/<div class="side-group side-group-tools"[\s\S]*?>([\s\S]*?)<\/div>\s*<div class="side-utils"/);
   assert.ok(toolsGroupMatch, 'index.html must have the tools sidebar group ("כלי עזר") above the bottom system row');
   const visibleToolsBtns = [...toolsGroupMatch[1].matchAll(/<button[^>]*class="side-tab(?:\s[^"]*)?"[^>]*data-tab="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)]
@@ -1979,13 +1996,12 @@ try {
     .map(m => ({ tab: m[1], label: m[2].replace(/<[^>]+>/g, '').trim() }));
   assert.deepStrictEqual(
     visibleToolsBtns.map(b => b.tab),
-    ['groupDesk', 'bagrut', 'sadin'],
-    'Tools sidebar tabs must follow exact order: groupDesk -> bagrut -> sadin (weakness)'
+    ['groupDesk', 'bagrut'],
+    'Tools sidebar tabs must follow exact order: groupDesk -> bagrut'
   );
   assert.ok(
     visibleToolsBtns[0].label.includes('שולחן קבוצות') &&
-    visibleToolsBtns[1].label.includes('זכאות לבגרות') &&
-    visibleToolsBtns[2].label.includes('מוקדי חולשה'),
+    visibleToolsBtns[1].label.includes('זכאות לבגרות'),
     `Tools sidebar labels mismatch: ${visibleToolsBtns.map(b => b.label).join(' | ')}`
   );
 

@@ -61,7 +61,7 @@ const App = {
     sadinColWidths: {},
     sadin: { subject: 'all', teacher: 'all', view: 'sheet', mode: 'early', strip: 'all', alertBy: 'teacher', initials: false, weakLens: 'classes', weakClassKey: '', weakSubjectKey: '', weakGroupKey: null, weakSubjectKind: 'all', weakStudentFilter: 'all', weakStudentTz: null },
     profileTz: null,
-    profile: { sectionsTz: null, openSections: {}, sadinTab: 'events' },
+    profile: { sectionsTz: null, openSections: {}, sadinTab: 'events', activeTab: 'current', searchQuery: '', searchClass: 'all' },
     selectedSearchTz: null,
     /* חניך שחלונית "מפת שיבוצים" הצפה פתוחה עבורו במסך שיבוצים לתיקון (null = סגורה) */
     studentMapTz: null,
@@ -557,9 +557,9 @@ const App = {
     const activePanelName = name === 'bagrutPrep' ? 'tracking' : name;
     const controls = $('localControls'), panel = $(`panel-${activePanelName}`);
     if (controls && panel) {
-      const backBar = name === 'profile' ? $('profNav') : name === 'sadin' && this.state.sadin.mode === 'full' ? $('sadin-mode') : null;
+      const backBar = name === 'sadin' && this.state.sadin.mode === 'full' ? $('sadin-mode') : null;
       panel.insertBefore(controls, backBar && backBar.parentElement === panel ? backBar.nextSibling : panel.firstChild);
-      controls.classList.toggle('hidden', !['groups', 'bagrut', 'sadin', 'profile'].includes(name));
+      controls.classList.toggle('hidden', !['groups', 'bagrut', 'sadin'].includes(name));
     }
     const wasTrackingTab = prevTab === 'tracking' || prevTab === 'bagrutPrep';
     document.body.classList.toggle('sadin-active', name === 'sadin');
@@ -578,7 +578,7 @@ const App = {
     toggle('[data-profile-only]', name === 'profile');
     toggle('[data-profile-exclude]', name !== 'profile');
     document.querySelectorAll('[data-hide-overview]').forEach(el => el.classList.toggle('hidden', !['groups', 'bagrut', 'sadin'].includes(name)));
-    [['groupActions', 'groups'], ['sadinActions', 'sadin'], ['bagrutActions', 'bagrut'], ['profileSwitcher', 'profile']].forEach(([id, tab]) => {
+    [['groupActions', 'groups'], ['sadinActions', 'sadin'], ['bagrutActions', 'bagrut']].forEach(([id, tab]) => {
       const el = $(id);
       if (el) el.classList.toggle('flex', name === tab);
     });
@@ -1762,7 +1762,7 @@ const App = {
   saveProfileField(...args) { return ProfileView.saveProfileField.apply(this, args); },
   renderProfile(...args) { return this.renderTrainee360Panel(...args); },
 
-  NAV_LABELS: { overview: 'היום', bagrut: 'זכאות לבגרות', groups: 'שיבוצים לתיקון', groupDesk: 'שולחן קבוצות', tracking: 'סדין שכבתי', bagrutPrep: 'מיפוי מקצוע לבגרות', sadin: 'סדין ציונים שוטפים', settings: 'הגדרות ואיכות נתונים', aiPrivacy: 'יבוא נתונים', accommodations: 'התאמות' },
+  NAV_LABELS: { overview: 'היום', bagrut: 'זכאות לבגרות', groups: 'שיבוצים לתיקון', groupDesk: 'שולחן קבוצות', tracking: 'סדין שכבתי', bagrutPrep: 'מיפוי מקצוע לבגרות', sadin: 'סדין ציונים שוטפים', profile: 'תיק חניך', settings: 'הגדרות ואיכות נתונים', aiPrivacy: 'יבוא נתונים', accommodations: 'התאמות' },
 
   /* ==================================================================
      פאנל 5 – הגדרות ומצבת חניכים
@@ -1878,6 +1878,14 @@ const App = {
         if (tab.dataset.tab === 'settings') {
           this.state.settingsView = 'overrides';
           this.dirty.add('settings');
+        }
+        if (tab.dataset.tab === 'profile') {
+          this.state.navOrigin = null;
+          this._histPushed = false;
+          this.state.profileTz = null;
+          this.state.profile.searchQuery = '';
+          this.state.profile.searchClass = 'all';
+          this.dirty.add('profile');
         }
         this.showTab(tab.dataset.tab);
         return;
@@ -2189,7 +2197,15 @@ const App = {
     },
     accomPrintReport() { AccommodationsView.printReport.call(this); },
     accomPrintProfile(el) { AccommodationsView.printProfile.call(this, el); },
-    profileSection(el) { this.state.profileSection = el.dataset.section; this.dirty.add('profile'); this.renderTab('profile'); },
+    profileSection(el) {
+      const next = el.dataset.tab || (el.dataset.section === 'accommodations' ? 'accommodations' : 'current');
+      ProfileView.selectMainTab.call(this, next);
+    },
+    profileMainTab(el) { ProfileView.selectMainTab.call(this, el.dataset.tab); },
+    profFindAnother() { ProfileView.openFinder.call(this); },
+    profPickStudent(el) { ProfileView.pickStudent.call(this, el.dataset.tz); },
+    profPrev() { this.profileStep(-1); },
+    profNext() { this.profileStep(1); },
     cloudGoogleSignOut(...args) { return RulesView.cloudGoogleSignOut.apply(this, args); },
     backupExport(...args) { return RulesView.backupExport.apply(this, args); },
     cloudWipeLocal(...args) { return RulesView.cloudWipeLocal.apply(this, args); },
@@ -2390,8 +2406,6 @@ const App = {
     bagrutSort(el) { return BagrutView.bagrutSort.call(this, el); },
     bagrutPin(el) {
       BagrutView.bagrutPin.call(this, el);
-      this.dirty.add('profile');
-      if (this.state.tab === 'profile') this.renderTab('profile');
     },
     profileSubjectToggle(el, event) {
       if (event.target.closest('summary, button, a, input, select')) return;

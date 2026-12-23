@@ -1070,12 +1070,28 @@
       this.saveGradeLayout(app, grade, { immediate: true });
       return true;
     },
+    trafficMarkup(tz) {
+      return traffic(tz);
+    },
     profileMarkup(t) {
-      return `<section class="card tracking-profile" data-tracking-profile="${E(t.tz)}" aria-label="מעקב ורמזור">
+      return `<section class="card tracking-profile" data-tracking-profile="${E(t.tz)}" aria-label="מעקב וצוות">
         ${this.profileBody(t.tz)}</section>`;
     },
     profileBody(tz) {
-      return `<header class="tracking-profile-head"><h3>מעקב ורמזור</h3>${traffic(tz)}</header>
+      const trainee = Store.trainees.get(tz) || { tz };
+      const { auto, manual } = traineeTags(trainee);
+      const tagsHtml = `<div class="tracking-profile-tags" aria-label="תגיות חניך">
+        <div class="tracking-tag-current">${auto.length || manual.length
+          ? `${auto.map(tag => `<span class="tracking-tag-chip tracking-tag-chip-assigned tracking-tag-chip-auto" title="זוהה אוטומטית מהכיתה / מסלול"><span class="tracking-tag-auto-mark" aria-hidden="true">✦</span>${E(tag)}</span>`).join('')}` +
+            `${manual.map(tag => `<span class="tracking-tag-chip tracking-tag-chip-assigned tracking-tag-chip-manual">${E(tag)}<button type="button" class="tracking-tag-rm" data-tracking-tag-remove="${E(tag)}" data-tz="${E(tz)}" aria-label="${E(`הסרת תגית ${tag}`)}" title="הסר תגית">×</button></span>`).join('')}`
+          : '<span class="tracking-tag-empty">אין תגיות משויכות</span>'}</div>
+        <div class="tracking-tag-add-row">
+          <input type="text" class="tracking-tag-input" data-tracking-tag-input="${E(tz)}" data-tracking-tag-scope="profile" maxlength="30" placeholder="הוספת תגית..." aria-label="הוספת תגית לחניך">
+          <button type="button" class="tracking-tag-add-btn" data-tracking-tag-submit="${E(tz)}" data-tracking-tag-scope="profile">הוסף</button>
+        </div>
+      </div>`;
+      return `<header class="tracking-profile-head"><h3>מעקב וצוות</h3><span class="tracking-profile-legacy-light">${traffic(tz)}</span></header>
+        ${tagsHtml}
         ${Tracking.error ? `<p role="alert">${E(Tracking.error)}</p>` : ''}
         <div class="tracking-journal">${history(tz, Tracking.notes(tz))}</div>${input(tz)}`;
     },
@@ -2946,6 +2962,7 @@
         app.dirty.delete('tracking'); app.dirty.delete('bagrutPrep');
       }
       document.querySelectorAll('[data-tracking-profile]').forEach(host => replace(host, this.profileBody(host.dataset.trackingProfile)));
+      document.querySelectorAll('[data-tracking-traffic]').forEach(host => replace(host, this.trafficMarkup(host.dataset.trackingTraffic)));
     },
     closeCsHiddenPortal(opts = {}) {
       if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return;

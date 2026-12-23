@@ -147,8 +147,8 @@ window.CloudSync = {
     <div id="overview-body"></div><div id="trackingRoot"></div><div id="groupDeskRoot"></div>
     <select id="sadinSubjectSelect"></select><select id="sadinTeacherSelect"></select><select id="sadinFilterSelect"></select><div id="sadin-table"></div>
     <div id="groups-head"><div id="groups-mode"></div></div><div id="groups-kpis"></div><div id="groups-student-map" class="hidden"></div><div id="groups-table"></div><div id="groups-strip"></div><div id="groups-master"></div><div id="groups-detail"></div><select id="groupSubjectSelect"></select><select id="groupTeacherSelect"></select>
-    <select id="profSelect"></select><div id="profName"></div><div id="profMeta"></div><div id="profBadges"></div><div id="profKpis"></div><div id="profBody"></div>
-    <button id="profPrev"></button><button id="profNext"></button><span id="profPos"></span><button id="profBack"></button><select id="excTrack"></select><textarea id="excNote"></textarea><button id="excOpen"></button><button id="profilePin"></button>
+    <select id="profSelect"></select><div id="profTraffic"></div><div id="profName"></div><div id="profMeta"></div><div id="profBadges"></div><div id="profBody"></div>
+    <button id="profPrev"></button><button id="profNext"></button><span id="profPos"></span><button id="profBack"></button><select id="excTrack"></select><textarea id="excNote"></textarea><button id="excOpen"></button>
     <div id="overridesModeTabs"><button data-act="ovMode" data-mode="organize" aria-selected="true"></button><button data-act="ovMode" data-mode="log" aria-selected="false"><span id="ovLogBadge" class="hidden"></span></button></div>
     <div id="homeroomWorkspace" class="hr-workspace"></div><div id="hrClassPopover" class="hr-class-popover hidden"></div>
     <div id="rosterOverridesCard" hidden><div id="ovTableCard"><div id="ovTableSection"><input id="ovTableSearch"><select id="ovTableFilter"><option value="all"></option></select><span id="ovCount"></span><button id="ovClearAll"></button><p id="ovExceptionsHint"></p><div id="ovTable"></div><div id="ovTableFooter"></div></div></div><aside id="ovSidePanel"><h3 id="ovFormTitle"></h3><input id="overrideTraineeSearch"><div id="ovResults" class="hidden"></div><div id="ovInfo"></div><select id="ovGrade"><option value=""></option><option value="י"></option><option value="יא"></option><option value="יב"></option></select><select id="ovHomeroom"></select><input id="ovOtherHomeroom" class="hidden"><select id="ovTrack"><option value=""></option></select><input id="ovNote"><label id="ovNameWrap" class="hidden"><input id="ovName"></label><input type="checkbox" id="ovHidden"></aside></div>`;
@@ -1188,52 +1188,60 @@ window.CloudSync = {
         try {
           app.state.profileTz = T(1);
           app.state.tab = 'profile';
+          app.state.profile.activeTab = 'current';
           app.renderTrainee360Panel();
           const body = $id('profBody'), sheet = body.querySelector('.p360-sheet');
-          same(body.querySelector('[data-p360-sec="internals"] summary strong').textContent,
-            'שער 3 – מקצועות פנימיים', 'Profile gate 3 title');
-          const sections = [...body.querySelectorAll('details.p360-sec')];
+          check(!body.querySelector('details.p360-sec'), 'Legacy collapsible accordions are removed from profile');
+          same([...body.querySelectorAll('[data-p360-tabs] [role="tab"]')].map(el => el.dataset.tab),
+            ['current', 'bagrut', 'groups', 'accommodations'], 'Profile exposes the 4 unified tabs');
+          same(body.querySelector('[data-p360-internals] .p360-subhead').textContent.trim(),
+            'מקצועות פנימיים', 'Internals heading omits technical gate jargon');
           const source = $id('profile-more'), subject = body.querySelector('details.profile-360-details');
-          sections.forEach(el => { el.open = true; });
           source.open = true; subject.open = true;
           await tick();
           check(app.state.profile.openSections['detail:source'] && app.state.profile.openSections[`detail:${subject.dataset.p360Detail}`],
             'Nested open state is recorded in profile state');
           same(source.querySelector('summary').textContent.trim(), 'נתוני מקור: שאלונים וקבוצות', 'Source section has the updated title');
           same([...source.querySelectorAll('[role="tab"]')].map(el => el.dataset.sub), ['bagrut', 'groups'], 'Source has exactly the two relevant tabs');
-          const sadin = body.querySelector('[data-p360-sec="sadin"]');
-          check(sadin.querySelector('[data-sub="events"][role="tab"]').textContent.includes('ציר אירועי הערכה') &&
+          const curPanel = $id('p360-panel-current');
+          check(!curPanel.hidden && curPanel.querySelector('[data-sub="events"][role="tab"]').textContent.includes('ציר אירועי הערכה') &&
             $id('profile-sadin-events').textContent.includes('מבחן ראשון') && !$id('profile-sadin-events').hidden &&
-            !source.textContent.includes('ציר אירועי הערכה'), 'Event timeline is visible in current grades and absent from source data');
-          check(sadin.querySelector('summary').textContent.includes('ממוצע 80'), 'Current grades summary remains in the section heading');
+            !source.textContent.includes('ציר אירועי הערכה'), 'Current grades and event timeline are visible immediately by default');
+          check(curPanel.querySelector('.p360-current-context').textContent.includes('80'), 'Current grades context line shows student average');
 
+          body.querySelector('[data-p360-tabs] [data-tab="bagrut"]').click();
+          check(!$id('p360-panel-bagrut').hidden && curPanel.hidden && app.state.profile.activeTab === 'bagrut',
+            'Switching to bagrut tab updates visible panel and persists in state.profile.activeTab');
           source.querySelector('[data-sub="groups"][role="tab"]').click();
-          check(body.querySelector('.p360-sheet') === sheet && source.open && sections.every(el => el.open) && subject.open,
-            'Clicking a source tab does not rerender or close any section');
+          check(body.querySelector('.p360-sheet') === sheet && source.open && subject.open,
+            'Clicking a source tab does not rerender or close nested details');
           check(!$id('profile-source-groups').hidden && $id('profile-source-bagrut').hidden &&
             source.querySelector('[data-sub="groups"][role="tab"]').getAttribute('aria-selected') === 'true',
             'The selected source tab alone is visible and marked selected');
-          sadin.querySelector('[data-sub="summary"][role="tab"]').click();
-          check(body.querySelector('.p360-sheet') === sheet && sadin.open && source.open &&
+          body.querySelector('[data-p360-tabs] [data-tab="current"]').click();
+          curPanel.querySelector('[data-sub="summary"][role="tab"]').click();
+          check(body.querySelector('.p360-sheet') === sheet && source.open &&
             !$id('profile-sadin-summary').hidden && $id('profile-sadin-events').hidden &&
-            $id('profile-sadin-summary').textContent.includes('אנגלית'), 'Current grades switch to the subject summary without collapsing');
-          sadin.querySelector('[data-sub="events"][role="tab"]').click();
-          check(!$id('profile-sadin-events').hidden && $id('profile-sadin-summary').hidden && sadin.open,
-            'Switching back restores the event timeline without collapsing');
+            $id('profile-sadin-summary').textContent.includes('אנגלית'), 'Current grades switch to the subject summary cleanly');
+          curPanel.querySelector('[data-sub="events"][role="tab"]').click();
+          check(!$id('profile-sadin-events').hidden && $id('profile-sadin-summary').hidden,
+            'Switching back restores the event timeline');
 
           app.renderTrainee360Panel();
-          check([...body.querySelectorAll('details.p360-sec')].every(el => el.open) && $id('profile-more').open &&
+          check($id('profile-more').open &&
             body.querySelector(`details[data-p360-detail="${subject.dataset.p360Detail}"]`).open,
-            'A full rerender restores all main and nested sections');
+            'A full rerender restores nested details');
           $id('profile-more').open = false;
           app.renderTrainee360Panel();
-          check(!$id('profile-more').open && body.querySelector('[data-p360-sec="bagrut"]').open,
+          check(!$id('profile-more').open,
             'Closing a nested section is preserved even if rerender happens before the toggle event');
+          app.state.profile.activeTab = 'bagrut';
           app.setProfile(T(2));
-          check([...body.querySelectorAll('details.p360-sec')].every(el => !el.open) && !$id('profile-more').open,
-            'Open sections do not leak to another student');
+          check(!$id('profile-more').open && app.state.profile.activeTab === 'bagrut' && !$id('p360-panel-bagrut').hidden,
+            'Open nested details do not leak to another student while activeTab is preserved across stepping');
+          app.state.profile.activeTab = 'current';
           app.setProfile(T(1));
-          check([...body.querySelectorAll('details.p360-sec')].every(el => !el.open), 'Returning to a student starts with closed sections');
+          check(!$id('profile-more').open && !$id('p360-panel-current').hidden, 'Returning to a student starts with closed nested details');
         } finally {
           stage.removeEventListener('click', delegate.fn);
         }
@@ -2053,7 +2061,7 @@ window.CloudSync = {
         Config.setException(A, { isException: true, overrideStatus: 'noteligible', reason: 'REASON-A', note: 'NOTE-A' });
         const app = newApp();
         const snapshot = () => ({
-          name: $id('profName').textContent, meta: $id('profMeta').innerHTML, badges: $id('profBadges').innerHTML, kpis: $id('profKpis').innerHTML, body: $id('profBody').innerHTML,
+          name: $id('profName').textContent, meta: $id('profMeta').innerHTML, badges: $id('profBadges').innerHTML, traffic: $id('profTraffic').innerHTML, body: $id('profBody').innerHTML,
           note: $id('excNote').value, openText: $id('excOpen').textContent, openTz: $id('excOpen').dataset.tz, pos: $id('profPos').textContent
         });
         const tokensA = ['ALPHA-A', A, 'TEACHER-A', 'EVENT-A', 'MOED-A', 'SUBJ-A', 'REASON-A', 'NOTE-A'];
@@ -2192,9 +2200,9 @@ window.CloudSync = {
           check(badges.length === 0, `${label}: 360 header must not show legacy eval-mode badge (got ${badges.length})`);
           check(!/צפי מותאם לשלב בשנה|במרחק נגיעה|קצב צבירה \(מותאם לשלב בשנה\)/.test($id('profBadges').textContent),
             `${label}: 360 header must not show legacy forecast status text`);
-          const bagrutSec = $id('profBody').querySelector('details.p360-sec[data-p360-sec="bagrut"]');
-          check(bagrutSec && !bagrutSec.querySelector(':scope > summary .p360-sec-sub'),
-            `${label}: bagrut collapsible header must not show a secondary summary subtitle`);
+          const bagrutPanel = $id('p360-panel-bagrut');
+          check(bagrutPanel && !$id('profBody').querySelector('details.p360-sec'),
+            `${label}: bagrut tab renders without legacy collapsible accordion`);
         };
         checkNoLegacyForecastBadges(T(1), true, 'Grade 12 in final mode');
         checkNoLegacyForecastBadges(T(1), false, 'Grade 12 in adaptive mode');
@@ -2384,15 +2392,14 @@ window.CloudSync = {
               const mapIssues = mapModel ? mapModel.tiles.filter(x => x.status !== 'ok') : [];
               const issueCount = mapIssues.length;
               app.state.profileTz = t.tz;
+              app.state.profile.activeTab = 'current';
               app.renderTrainee360Panel();
-              const placement = $id('profKpis').lastElementChild;
-              same(placement.querySelector('.v').textContent, issueCount ? issueCount === 1 ? 'חריגה אחת' : `${issueCount} חריגות` : '✓ תקין', `${label}: 360 placement count matches studentMapModel 1:1`);
-              if (issueCount) same(placement.querySelector('.s').textContent, mapIssues.map(x => `${x.label}: ${x.sub}`).join(' · '), `${label}: 360 placement detail matches studentMapModel`);
-              const sections = [...$id('profBody').querySelectorAll('details.p360-sec')];
-              check(sections.length === 4 && sections.every(d => !d.open), `${label}: all 4 collapsible 360 sections start closed by default`);
+              const groupsPanel = $id('p360-panel-groups');
+              const gapEls = groupsPanel ? [...groupsPanel.querySelectorAll('.p360-row-gap')] : [];
+              same(gapEls.length, issueCount, `${label}: 360 groups tab inline gap indicators match studentMapModel 1:1`);
+              check(!$id('profBody').querySelector('details.p360-sec'), `${label}: legacy 360 accordions are removed`);
               check(!$id('profBody').querySelector('#excNote, .p360-note-box'), `${label}: legacy coordinator note box is removed from 360 profile`);
-              const bagrutSec = $id('profBody').querySelector('details.p360-sec[data-p360-sec="bagrut"]');
-              check(bagrutSec && !bagrutSec.querySelector(':scope > summary .p360-sec-sub'), `${label}: bagrut section has no legacy secondary summary line`);
+              check(!!$id('p360-panel-current') && !$id('p360-panel-current').hidden, `${label}: current grades tab is visible by default`);
             }
             const m = app.overviewModel(), attention = app.attentionModel(list, m.rows, m.sheet);
             same([...app.attentionTzs()].sort(), [...m.attention].sort(), `${label}: attentionTzs`);
@@ -2875,9 +2882,11 @@ window.CloudSync = {
       listeners.forEach(({ type, fn, options }) => $id('stage').addEventListener(type, fn, options));
       const index = new DOMParser().parseFromString(await (await fetch('../index.html')).text(), 'text/html');
       const weakNav = index.querySelector('#tab-weakness'), sheetNav = index.querySelector('#tab-sadin');
-      const trackingNav = index.querySelector('#tab-tracking');
-      check(weakNav && sheetNav && trackingNav && sheetNav.hidden && sheetNav.classList.contains('hidden') &&
-        weakNav.dataset.sadinMode === 'early', 'Main navigation exposes weakness/tracking and hides the legacy sheet');
+      const trackingNav = index.querySelector('#tab-tracking'), profileNav = index.querySelector('#tab-profile');
+      const personalGrp = index.querySelector('[aria-labelledby="side-grp-personal"]');
+      check(weakNav && sheetNav && trackingNav && profileNav && !profileNav.hidden && sheetNav.hidden && sheetNav.classList.contains('hidden') &&
+        personalGrp && personalGrp.contains(profileNav) && personalGrp.contains(weakNav) &&
+        weakNav.dataset.sadinMode === 'early', 'Main navigation exposes personal group (profile + weakness) and hides the legacy sheet');
       $id('stage').append(weakNav, sheetNav, trackingNav);
       weakNav.click();
       app.changeGradeFilter('יא');
@@ -4097,8 +4106,8 @@ window.CloudSync = {
         'Clicking detail star pins student and increments pinned chip count');
       app.state.profileTz = T(101);
       app.renderTrainee360Panel();
-      check($id('profilePin').getAttribute('aria-pressed') === 'true' && $id('profilePin').textContent.includes('★'),
-        'Pinning from eligibility detail immediately reflects in 360 profile');
+      check(!$id('profilePin') && !$id('profBody').querySelector('#profilePin'),
+        'Profile no longer renders legacy #profilePin button');
       app.state.bagrut.chip = 'pinned';
       app.renderBagrutPanel();
       app.acts.bagrutPin.call(app, starBtn());
@@ -4109,8 +4118,8 @@ window.CloudSync = {
       check(starBtn() && starBtn().textContent.trim() === '☆' && starBtn().getAttribute('aria-pressed') === 'false',
         'Detail star returns to unpinned state');
       app.renderTrainee360Panel();
-      check($id('profilePin').getAttribute('aria-pressed') === 'false' && $id('profilePin').textContent.includes('☆'),
-        'Unpinning from eligibility detail immediately reflects in 360 profile');
+      check(!$id('profilePin') && !$id('profBody').querySelector('#profilePin'),
+        'Unpinning in eligibility leaves profile clean without #profilePin');
       same(errorsOf(app), [], 'No panel errors');
 
       app.state.filters.grade = 'all';
