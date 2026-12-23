@@ -1815,7 +1815,7 @@ const App = {
       'compGrade', 'compMagen', 'ruleToggle', 'clauseCodes', 'clauseKeywords', 'internalGrade',
       'clauseGrade', 'gateToggle', 'gateUnits', 'qName', 'qGrade', 'specialEd', 'classMove', 'classTrack',
       'hrClassReview', 'accomClusterSetting']);
-    const editIds = new Set(['excTrack', 'excNote', 'ruleCompEnabled', 'ruleCompPoints', 'ruleCompMin',
+    const editIds = new Set(['ruleCompEnabled', 'ruleCompPoints', 'ruleCompMin',
       'ruleCompMax', 'ruleCompCount', 'ruleCompExcluded', 'ruleParamPass', 'ruleParamBorderline',
       'ruleParamMagen']);
     const originalControls = new WeakMap();
@@ -1835,10 +1835,7 @@ const App = {
       }
       const original = originalControls.get(el);
       if (original) { el.value = original.value; el.checked = original.checked; }
-      else if (el.id === 'excTrack' || el.id === 'excNote') {
-        const ex = Config.getException(this.state.profileTz);
-        el.value = el.id === 'excTrack' ? ex.trackOverride : ex.note;
-      } else if (el.closest('#rulesDrawer')) this.renderRulesDrawer();
+      else if (el.closest('#rulesDrawer')) this.renderRulesDrawer();
       e.preventDefault(); e.stopImmediatePropagation();
     }, true);
     document.addEventListener('submit', e => {
@@ -1941,8 +1938,6 @@ const App = {
 
     /* כרטיס חניך */
     on('profSelect', 'change', e => this.setProfile(e.target.value));
-    on('excTrack', 'change', e => this.saveProfileField({ trackOverride: e.target.value }));
-    on('excNote', 'change', e => this.saveProfileField({ note: e.target.value.trim() }));
 
     /* דפדוף חצים ב-RTL במפת השיבוצים (חץ שמאלה = הבא, חץ ימינה = הקודם) ו-Esc לסגירה */
     document.addEventListener('keydown', e => {

@@ -119,7 +119,7 @@
   };
   const classOrder = (a, b) => natural(a.classKey, b.classKey) || natural(a.name, b.name);
   const roster = () => [...Store.trainees.values()].filter(t => t.inRoster === true);
-  const QUICK_TAGS = ['חנ"מ', '12 שנות לימוד'];
+  const QUICK_TAGS = [];
   const GRADE_FALLBACK_ORDER = ['יב', 'יא', 'י'];
   const PREP_CORE_ORDER = ['english', 'math', 'hebrew', 'history', 'civics', 'literature', 'tanach'];
   const PREP_FILTER_KEYS = ['low', 'mid', 'high', 'noGrade', 'unmarked'];
@@ -213,6 +213,12 @@
         `${manual.map(tag => `<span class="tracking-tag-chip tracking-tag-chip-assigned tracking-tag-chip-manual">${E(tag)}<button type="button" class="tracking-tag-rm" data-tracking-tag-remove="${E(tag)}" data-tz="${E(t.tz)}" aria-label="${E(`הסרת תגית ${tag}`)}" title="הסר תגית">×</button></span>`).join('')}`
       : '<span class="tracking-tag-empty">אין תגיות משויכות כרגע</span>';
     const picks = [...quick, ...existingFree];
+    const quickSection = picks.length ? `<hr class="tracking-tag-divider">
+      <div class="tracking-tag-section" data-tracking-tag-section="quick">
+        <div class="tracking-tag-section-label">הוספה מהירה</div>
+        <div class="tracking-tag-picks">${picks.map(tag =>
+          `<button type="button" class="tracking-tag-pick" data-tracking-tag-add="${E(tag)}" data-tz="${E(t.tz)}">+ ${E(tag)}</button>`).join('')}</div>
+      </div>` : '';
     const title = t && t.name ? `תגיות · ${t.name}` : 'תגיות חניך';
     return `<div class="tracking-tag-editor" data-tracking-tag-editor="${E(scope)}:${E(t.tz)}">
       <div class="tracking-tag-editor-head">
@@ -223,13 +229,7 @@
         <div class="tracking-tag-section-label">משויכות לחניך</div>
         <div class="tracking-tag-current">${currentHtml}</div>
       </div>
-      <hr class="tracking-tag-divider">
-      <div class="tracking-tag-section" data-tracking-tag-section="quick">
-        <div class="tracking-tag-section-label">הוספה מהירה</div>
-        ${picks.length ? `<div class="tracking-tag-picks">${picks.map(tag =>
-          `<button type="button" class="tracking-tag-pick" data-tracking-tag-add="${E(tag)}" data-tz="${E(t.tz)}">+ ${E(tag)}</button>`).join('')}</div>`
-          : '<span class="tracking-tag-empty">כל התגיות המהירות כבר משויכות</span>'}
-      </div>
+      ${quickSection}
       <div class="tracking-tag-add-row">
         <input type="text" class="tracking-tag-input" data-tracking-tag-input="${E(t.tz)}" data-tracking-tag-scope="${E(scope)}" maxlength="30" placeholder="הוסף תגית חדשה..." aria-label="הוסף תגית חדשה">
         <button type="button" class="tracking-tag-add-btn" data-tracking-tag-submit="${E(t.tz)}" data-tracking-tag-scope="${E(scope)}">הוסף</button>

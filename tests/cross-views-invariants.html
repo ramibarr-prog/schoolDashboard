@@ -2183,20 +2183,22 @@ window.CloudSync = {
           'With grade 12 in scope the final toggle works and its title states it applies to grade 12 only');
         check(errorsOf(app).length === 0, 'No panel error');
 
-        const modeBadge = (tz, fullMode) => {
+        const checkNoLegacyForecastBadges = (tz, fullMode, label) => {
           app.state.sim = { ...FULL, fullMode };
           app.evals.clear();
           app.state.profileTz = tz;
           app.renderTrainee360Panel();
           const badges = [...$id('profBadges').querySelectorAll('[data-eval-mode]')];
-          check(badges.length === 1, `360 mode badge appears exactly once (got ${badges.length})`);
-          check(!badges[0] || (!badges[0].closest('button,select') && badges[0].title.includes('במערכת') || badges[0].title.includes('בדיקה במסך הזכאות')), '360 mode badge is read-only and explains its source');
-          check($id('profBadges').firstElementChild.classList.contains('prof-status'), 'Status badge stays first');
-          return badges[0] ? [badges[0].dataset.evalMode, badges[0].textContent.trim()] : null;
+          check(badges.length === 0, `${label}: 360 header must not show legacy eval-mode badge (got ${badges.length})`);
+          check(!/צפי מותאם לשלב בשנה|במרחק נגיעה|קצב צבירה \(מותאם לשלב בשנה\)/.test($id('profBadges').textContent),
+            `${label}: 360 header must not show legacy forecast status text`);
+          const bagrutSec = $id('profBody').querySelector('details.p360-sec[data-p360-sec="bagrut"]');
+          check(bagrutSec && !bagrutSec.querySelector(':scope > summary .p360-sec-sub'),
+            `${label}: bagrut collapsible header must not show a secondary summary subtitle`);
         };
-        same(modeBadge(T(1), true), ['final', '🎓 מצב תעודה סופית (סוף י"ב)'], 'Grade 12 in final mode');
-        same(modeBadge(T(1), false), ['adaptive', '📅 צפי מותאם לשלב בשנה'], 'Grade 12 in adaptive mode');
-        for (const fullMode of [true, false]) same(modeBadge(T(3), fullMode), ['pace', '📅 קצב צבירה (מותאם לשלב בשנה)'], `Grade 11 is always pace (fullMode ${fullMode})`);
+        checkNoLegacyForecastBadges(T(1), true, 'Grade 12 in final mode');
+        checkNoLegacyForecastBadges(T(1), false, 'Grade 12 in adaptive mode');
+        for (const fullMode of [true, false]) checkNoLegacyForecastBadges(T(3), fullMode, `Grade 11 (fullMode ${fullMode})`);
       });
 
       await part('Regression: bagrut grade selector and the top grade/class filters stay in two-way sync', async () => {
@@ -2388,7 +2390,9 @@ window.CloudSync = {
               if (issueCount) same(placement.querySelector('.s').textContent, mapIssues.map(x => `${x.label}: ${x.sub}`).join(' · '), `${label}: 360 placement detail matches studentMapModel`);
               const sections = [...$id('profBody').querySelectorAll('details.p360-sec')];
               check(sections.length === 4 && sections.every(d => !d.open), `${label}: all 4 collapsible 360 sections start closed by default`);
-              check($id('profBody').contains($id('excNote')) && !$id('excNote').closest('details'), `${label}: coordinator note stays always visible outside collapsible sections`);
+              check(!$id('profBody').querySelector('#excNote, .p360-note-box'), `${label}: legacy coordinator note box is removed from 360 profile`);
+              const bagrutSec = $id('profBody').querySelector('details.p360-sec[data-p360-sec="bagrut"]');
+              check(bagrutSec && !bagrutSec.querySelector(':scope > summary .p360-sec-sub'), `${label}: bagrut section has no legacy secondary summary line`);
             }
             const m = app.overviewModel(), attention = app.attentionModel(list, m.rows, m.sheet);
             same([...app.attentionTzs()].sort(), [...m.attention].sort(), `${label}: attentionTzs`);

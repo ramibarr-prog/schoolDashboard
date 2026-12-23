@@ -358,7 +358,8 @@ assert.deepStrictEqual(Array.from(tagFilteredModel.students.map(t => t.tz)).sort
 TrackingView.render(tagFilterApp);
 assert.ok(!renderedHost.innerHTML.includes('data-tracking-tag-add="אתגר"'), 'Must not hardcode default tag אתגר');
 assert.ok(!renderedHost.innerHTML.includes('data-tracking-tag-add="מב&quot;ר"'), 'Must not hardcode default tag מב"ר');
-assert.ok(renderedHost.innerHTML.includes('data-tracking-tag-add="12 שנות לימוד"'), 'Quick-pick for 12 שנות לימוד must be available');
+assert.ok(!renderedHost.innerHTML.includes('data-tracking-tag-add="חנ&quot;מ"'), 'Must not offer cosmetic quick-pick for system tag חנ"מ');
+assert.ok(!renderedHost.innerHTML.includes('data-tracking-tag-add="12 שנות לימוד"'), 'Must not offer cosmetic quick-pick for system tag 12 שנות לימוד');
 assert.ok(renderedHost.innerHTML.includes('data-tracking-tag-add="עולה חדש"'), 'Existing grade free tag must appear as quick-pick');
 assert.ok(renderedHost.innerHTML.includes('זוהה אוטומטית מהכיתה / מסלול'), 'Auto tag must include explanatory tooltip');
 // Tag popover UI/UX: close button × + separated "משויכות לחניך" and "הוספה מהירה" sections

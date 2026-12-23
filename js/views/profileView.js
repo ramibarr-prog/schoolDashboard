@@ -33,7 +33,7 @@
   function restoreProfileControls() {
     const body = $('profBody'), parent = $('profile-stable') || (body && body.parentElement);
     if (!body || !parent) return;
-    ['profKpis', 'excNote'].forEach(id => {
+    ['profKpis'].forEach(id => {
       const el = $(id);
       if (el && body.contains(el)) parent.appendChild(el);
     });
@@ -273,7 +273,7 @@
       if (sel) sel.innerHTML = '';
       setText('profName', Store.hasData() ? 'אין חניכים בסינון הנוכחי' : 'טרם נטענה מצבת חניכים');
       ['profMeta', 'profBadges', 'profBody', 'profKpis'].forEach(id => setHtml(id, ''));
-      ['excTrack', 'excNote', 'excOpen', 'profilePin'].forEach(id => { if ($(id)) $(id).disabled = true; });
+      ['excOpen', 'profilePin'].forEach(id => { if ($(id)) $(id).disabled = true; });
       const pin = $('profilePin');
       if (pin) { pin.dataset.tz = ''; pin.setAttribute('aria-pressed', 'false'); pin.textContent = '☆ מעקב צמוד'; }
       this.renderProfileNav(0, 0);
@@ -292,18 +292,17 @@
     const signal = SignalEngine.computeForTrainee(t.tz, this.state.sim);
     const bagrutUnknown = signal.pedagogical.some(f => f.id === 'bagrut.unknown');
     const breakdown = UI.buildBagrutBreakdown(t, ev, { noData: bagrutUnknown, className: Config.classLabel(t.classKey) });
-    ['excTrack', 'excNote', 'excOpen', 'profilePin'].forEach(id => { if ($(id)) $(id).disabled = false; });
+    ['excOpen', 'profilePin'].forEach(id => { if ($(id)) $(id).disabled = false; });
 
     if (sel) sel.innerHTML = list.map(x => `<option value="${E(x.tz)}" ${x.tz === t.tz ? 'selected' : ''}>${E(Config.classLabel(x.classKey))} · ${E(x.name)}</option>`).join('');
     this.renderProfileNav(idx + 1, list.length);
     setText('profName', t.name);
     setHtml('profMeta', `ת.ז ${E(t.tz)} · שכבה ${E(Util.gl(t.gradeKey))} · ${E(Config.classLabel(t.classKey))}${this.overrideBadge(t.tz)} · מסלול ${E(this.trackOf(t))}`);
-    const units = breakdown.totalUnits;
-    const unitsLabel = units == null ? 'לא ניתן לקבוע יח״ל' : breakdown.enforceUnits ? `${units} מתוך 21 יח״ל` : `${units} יח״ל נצברו עד כה`;
     const mainStatusBadge = bagrutUnknown ? UI.signalBadge('bagrut.unknown').replace('class="badge', 'class="badge prof-status') :
       ev.manualReview.required ? `<span class="badge tier-3 prof-status" title="${E(`חישוב אוטומטי: ${ev.tierText} | ${this.manualReviewLines(ev).join(' | ')}`)}">נדרשת החלטת רכזת</span>` :
-      this.tierBased(ev) ? `<span class="badge tier-${ev.tier} prof-status" title="${E(ev.diagnostic)}">${E(ev.tierText)}</span>` : this.paceBadge(ev).replace('class="badge', 'class="prof-status badge');
-    setHtml('profBadges', `${mainStatusBadge}${this.profileModeBadge(t, ev)}`);
+      breakdown.isTrack12 ? `<span class="badge tier-5 prof-status" title="${E(ev.diagnostic)}">מסלול 12 שנות לימוד</span>` :
+      ev.manual && this.tierBased(ev) ? `<span class="badge tier-${ev.tier} prof-status" title="${E(ev.diagnostic)}">${E(ev.tierText)}</span>` : '';
+    setHtml('profBadges', mainStatusBadge);
     const pin = $('profilePin');
     if (pin) {
       const pinned = BagrutView.chipMatch.call(this, { t, ev }, 'pinned', signal);
@@ -435,13 +434,6 @@
     const hasGrades = ev.subjects.some(s => s.comps.some(c => c.state === 'num' || c.state === 'pass')) || majors.some(c => c.bagrut != null);
     const focusHtml = breakdown.isTrack12 ? '<p class="text-slate-600">החניך נמצא במסלול 12 שנות לימוד.</p>' : bagrutUnknown ? '<p class="text-slate-600">לא ניתן לקבוע יעדי בגרות — חסרים נתוני בגרות לשכבה.</p>' : focus.length ? actionList(visibleFocus) :
       ev.tier === 0 && !ev.manual || !hasGrades ? '<p class="text-slate-600">אין מספיק נתוני בגרות להצגת יעדים.</p>' : ev.manualReview.required ? '<p class="text-slate-600">לא אותרו חסמים פדגוגיים נוספים.</p>' : '<p class="text-emerald-700 font-semibold">✓ אין חסמים פתוחים — כל הבחינות שהתקיימו עברו בהצלחה</p>';
-    const paceLine = bagrutUnknown || this.tierBased(ev) ? '' : `<p class="mb-1.5 flex flex-wrap items-center gap-1.5">${this.paceBadge(ev)}<span>${ev.paceInfo.passedDueCount} מתוך ${ev.paceInfo.dueCount} שאלונים שמועדם הגיע עברו${ev.paceInfo.futureCount ? ` · ${ev.paceInfo.futureCount} עתידיים` : ''}</span></p>`;
-
-    /* 1. תמצית זכאות לבגרות */
-    const bagrutStatusLabel = bagrutUnknown ? 'חסרים נתוני בגרות לשכבה' : ev.manualReview.required ? 'נדרשת החלטת רכזת' : this.tierBased(ev) ? ev.tierText : ev.paceText;
-    const bagrutCountsText = breakdown.isTrack12 ? 'מסלול 12 שנות לימוד' : breakdown.noData ? 'לא ניתן לקבוע חסמים' : `${breakdown.subjectCount} מקצועות חוסמים · ${breakdown.internalCount} חסמים פנימיים`;
-    const bagrutSummary = [bagrutStatusLabel, unitsLabel, !breakdown.noData && !breakdown.isTrack12 ? bagrutCountsText : ''].filter(Boolean).join(' · ');
-    const bagrutTone = !bagrutUnknown && !breakdown.isTrack12 && (ev.atRisk || breakdown.subjectCount > 0) ? 'is-warn' : '';
 
     /* 2. תמצית וטבלת שיבוצים וקבוצות (1:1 מול studentMapModel) */
     const placementSummary = !signal.prereqs.hasGroups ? 'לא ניתן לבדוק שיבוץ ללא קובץ קבוצות לשכבה' :
@@ -503,9 +495,9 @@
         <section class="card p360-snapshot" aria-label="תמונת מצב קצרה"><div id="profile-kpi-slot"></div></section>
         <div class="card p360-accordion">
           <details class="p360-sec" data-p360-sec="bagrut">
-            <summary><div class="p360-sec-head"><strong>זכאות לבגרות</strong><span class="p360-sec-sub ${bagrutTone}">${E(bagrutSummary)}</span></div><span class="p360-chevron" aria-hidden="true">⌄</span></summary>
+            <summary><div class="p360-sec-head"><strong>זכאות לבגרות</strong></div><span class="p360-chevron" aria-hidden="true">⌄</span></summary>
             <div class="p360-sec-body">
-              <div class="p360-focus"><h3 class="p360-subhead">מיקוד פדגוגי ויעדים לחניך</h3>${paceLine}${focusHtml}${remainingFocus.length ? `<details data-p360-detail="focus"><summary class="profile-360-more">עוד ${remainingFocus.length} פעולות</summary>${actionList(remainingFocus)}</details>` : ''}${bagrutUnknown || breakdown.isTrack12 ? '' : this.advisoryHtml(ev)}</div>
+              <div class="p360-focus"><h3 class="p360-subhead">מיקוד פדגוגי ויעדים לחניך</h3>${focusHtml}${remainingFocus.length ? `<details data-p360-detail="focus"><summary class="profile-360-more">עוד ${remainingFocus.length} פעולות</summary>${actionList(remainingFocus)}</details>` : ''}${bagrutUnknown || breakdown.isTrack12 ? '' : this.advisoryHtml(ev)}</div>
               <section id="profile-academic" class="profile-360-academic">
                 <div class="tbl-wrap"><table class="grid w-full" aria-label="מקצועות בגרות — ליבה ומגמות"><thead><tr><th>מקצוע ויח״ל</th><th>בחינה חיצונית</th><th>הערכה פנימית</th><th>סופי / מצטבר</th><th>סטטוס</th><th>פירוט</th></tr></thead><tbody>
                   <tr class="room-divider"><td colspan="6">מקצועות ליבה (שער 1)</td></tr>${g1 || '<tr><td colspan="6" class="text-slate-500">אין מקצועות פעילים</td></tr>'}
@@ -549,10 +541,6 @@
             </div>
           </details>
         </div>
-        <section class="p360-note-box" aria-label="הערת רכזת">
-          <div class="p360-note-head"><h3>הערת רכזת</h3><small id="profile-note-status" role="status">נשמר בשינוי השדה</small></div>
-          <div id="profile-note-slot"></div>
-        </section>
         ${typeof TrackingView !== 'undefined' ? TrackingView.profileMarkup(t) : ''}
         </div>
         <div ${this.state.profileSection !== 'accommodations' ? 'hidden' : ''}>${typeof AccommodationsView !== 'undefined' ? AccommodationsView.profileMarkup(t) : ''}</div>
@@ -561,13 +549,9 @@
       const key = detailKey(el);
       if (key && this.state.profile.openSections[key]) el.open = true;
     });
-    const kpiSlot = $('profile-kpi-slot'), noteSlot = $('profile-note-slot');
+    const kpiSlot = $('profile-kpi-slot');
     if (kpiSlot && $('profKpis')) kpiSlot.appendChild($('profKpis'));
-    if (noteSlot && $('excNote')) noteSlot.appendChild($('excNote'));
 
-    setHtml('excTrack', `<option value="">לפי המצבת (${E(Config.defaultTrack(t.track, t.classKey))})</option>` +
-      Config.TRACKS.map(x => `<option value="${E(x)}" ${ex.trackOverride === x ? 'selected' : ''}>${E(x)}</option>`).join(''));
-    setVal('excNote', ex.note);
     const openBtn = $('excOpen');
     if (openBtn) {
       openBtn.dataset.tz = t.tz;
