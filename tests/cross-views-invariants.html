@@ -1192,7 +1192,7 @@ window.CloudSync = {
           app.renderTrainee360Panel();
           const body = $id('profBody'), sheet = body.querySelector('.p360-sheet');
           check(!body.querySelector('details.p360-sec'), 'Legacy collapsible accordions are removed from profile');
-          same([...body.querySelectorAll('[data-p360-tabs] [role="tab"]')].map(el => el.dataset.tab),
+          same([...body.querySelectorAll('[data-p360-tabs] [role="tab"]')].map(el => el.dataset.profileTab),
             ['current', 'bagrut', 'groups', 'accommodations'], 'Profile exposes the 4 unified tabs');
           same(body.querySelector('[data-p360-internals] .p360-subhead').textContent.trim(),
             'מקצועות פנימיים', 'Internals heading omits technical gate jargon');
@@ -1209,7 +1209,7 @@ window.CloudSync = {
             !source.textContent.includes('ציר אירועי הערכה'), 'Current grades and event timeline are visible immediately by default');
           check(curPanel.querySelector('.p360-current-context').textContent.includes('80'), 'Current grades context line shows student average');
 
-          body.querySelector('[data-p360-tabs] [data-tab="bagrut"]').click();
+          body.querySelector('[data-p360-tabs] [data-profile-tab="bagrut"]').click();
           check(!$id('p360-panel-bagrut').hidden && curPanel.hidden && app.state.profile.activeTab === 'bagrut',
             'Switching to bagrut tab updates visible panel and persists in state.profile.activeTab');
           source.querySelector('[data-sub="groups"][role="tab"]').click();
@@ -1218,7 +1218,7 @@ window.CloudSync = {
           check(!$id('profile-source-groups').hidden && $id('profile-source-bagrut').hidden &&
             source.querySelector('[data-sub="groups"][role="tab"]').getAttribute('aria-selected') === 'true',
             'The selected source tab alone is visible and marked selected');
-          body.querySelector('[data-p360-tabs] [data-tab="current"]').click();
+          body.querySelector('[data-p360-tabs] [data-profile-tab="current"]').click();
           curPanel.querySelector('[data-sub="summary"][role="tab"]').click();
           check(body.querySelector('.p360-sheet') === sheet && source.open &&
             !$id('profile-sadin-summary').hidden && $id('profile-sadin-events').hidden &&

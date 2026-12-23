@@ -1745,6 +1745,7 @@ const App = {
   profileFocus(...args) { return ProfileView.profileFocus.apply(this, args); },
   profileList(...args) { return ProfileView.profileList.apply(this, args); },
   renderTrainee360Panel(...args) { return ProfileView.renderTrainee360Panel.apply(this, args); },
+  renderProfileFinder(...args) { return ProfileView.renderProfileFinder.apply(this, args); },
   profileModeBadge(...args) { return ProfileView.profileModeBadge.apply(this, args); },
   renderTrainee360Inner(...args) { return ProfileView.renderTrainee360Inner.apply(this, args); },
   profileCurrentModel(...args) { return ProfileView.profileCurrentModel.apply(this, args); },
@@ -2198,10 +2199,10 @@ const App = {
     accomPrintReport() { AccommodationsView.printReport.call(this); },
     accomPrintProfile(el) { AccommodationsView.printProfile.call(this, el); },
     profileSection(el) {
-      const next = el.dataset.tab || (el.dataset.section === 'accommodations' ? 'accommodations' : 'current');
+      const next = el.dataset.profileTab || el.dataset.tab || (el.dataset.section === 'accommodations' ? 'accommodations' : 'current');
       ProfileView.selectMainTab.call(this, next);
     },
-    profileMainTab(el) { ProfileView.selectMainTab.call(this, el.dataset.tab); },
+    profileMainTab(el) { ProfileView.selectMainTab.call(this, el.dataset.profileTab); },
     profFindAnother() { ProfileView.openFinder.call(this); },
     profPickStudent(el) { ProfileView.pickStudent.call(this, el.dataset.tz); },
     profPrev() { this.profileStep(-1); },

@@ -1008,6 +1008,8 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 }
 #panel-profile.profile-360 { display: block; padding-bottom: 1.5rem; }
 #panel-profile.profile-360[hidden] { display: none; }
+#panel-profile.is-finder .p360-nav,
+#panel-profile.is-finder .profile-360-header { display: none; }
 #panel-profile .profile-360-header,
 #panel-profile #profBody,
 #panel-profile #profNav { max-width: 1120px; margin-inline: auto; }
@@ -1174,25 +1176,35 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 
 /* פס 4 הלשוניות השטוח והרגוע */
 #panel-profile .p360-tabs {
-  display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; padding: .28rem;
-  background: rgba(255, 255, 255, .72); border-radius: 14px; border: 1px solid rgba(53, 87, 71, .08);
+  display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; padding: .3rem;
+  background: rgba(255, 255, 255, .78); border-radius: 14px; border: 1px solid rgba(53, 87, 71, .09);
 }
 #panel-profile .p360-tab {
-  display: inline-flex; align-items: center; gap: .38rem; padding: .5rem .95rem;
-  border-radius: 10px; border: 0; background: transparent; color: var(--muted);
+  display: inline-flex; align-items: center; gap: .38rem; padding: .48rem 1rem;
+  border-radius: 999px; border: 0; background: transparent; color: var(--muted);
   font-size: .85rem; font-weight: 600; cursor: pointer; white-space: nowrap;
   transition: background .15s, color .15s, box-shadow .15s;
 }
-#panel-profile .p360-tab:hover { color: var(--forest); background: rgba(255, 255, 255, .8); }
-#panel-profile .p360-tab[aria-selected="true"] {
-  background: #fff; color: var(--forest); font-weight: 700;
-  box-shadow: 0 2px 8px -3px rgba(34, 51, 43, .14);
+#panel-profile .p360-tab:hover { color: var(--forest); background: rgba(53, 87, 71, .08); }
+#panel-profile .p360-tab[aria-selected="true"],
+#panel-profile .p360-tab.is-active {
+  background: var(--forest); color: #fff; font-weight: 700;
+  box-shadow: 0 2px 8px -3px rgba(34, 51, 43, .22);
 }
-#panel-profile .p360-tab:focus-visible { outline: 2px solid var(--sage); outline-offset: 1px; }
+#panel-profile .p360-tab[aria-selected="true"]:hover,
+#panel-profile .p360-tab.is-active:hover { background: #2c4a3c; color: #fff; }
+#panel-profile .p360-tab:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
 #panel-profile .p360-tab-count {
   display: inline-flex; align-items: center; justify-content: center; min-width: 1.25rem; height: 1.25rem;
   padding: 0 .35rem; border-radius: 999px; background: var(--sage-tint); color: var(--forest);
   font-size: .72rem; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+#panel-profile .p360-tab[aria-selected="true"] .p360-tab-count,
+#panel-profile .p360-tab.is-active .p360-tab-count {
+  background: rgba(255, 255, 255, .22); color: #fff;
+}
+#panel-profile .p360-date {
+  display: inline-block; font-variant-numeric: tabular-nums; unicode-bidi: isolate; white-space: nowrap;
 }
 
 /* משטחי תוכן רגועים */

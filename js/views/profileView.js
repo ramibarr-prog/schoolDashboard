@@ -8,6 +8,16 @@
   const RECENT_MAX = 6;
   const MAIN_TABS = ['current', 'bagrut', 'groups', 'accommodations'];
   const passingScore = (score, subject) => SignalEngine.isPassingScore(score, { social: Util.norm(subject) === Util.norm('מעורבות חברתית') });
+  function formatDisplayDate(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return '—';
+    const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T)/);
+    return m ? `${m[3]}.${m[2]}.${m[1]}` : s;
+  }
+  function dateMarkup(raw) {
+    const formatted = formatDisplayDate(raw);
+    return formatted === '—' ? '—' : `<span class="p360-date" dir="ltr">${E(formatted)}</span>`;
+  }
   const detailKey = el => el.dataset.p360Sec ? `section:${el.dataset.p360Sec}` :
     el.dataset.p360Detail ? `detail:${el.dataset.p360Detail}` :
       el.dataset.trackingDetails ? `tracking:${el.dataset.trackingDetails}` : '';
@@ -233,8 +243,9 @@
       return;
     }
     body.querySelectorAll('[data-p360-tabs] [role="tab"]').forEach(el => {
-      const selected = el.dataset.tab === next;
+      const selected = el.dataset.profileTab === next;
       el.setAttribute('aria-selected', String(selected));
+      el.classList.toggle('is-active', selected);
     });
     body.querySelectorAll('[data-p360-panel]').forEach(el => {
       el.hidden = el.dataset.p360Panel !== next;
@@ -394,7 +405,8 @@
   },
 
   renderProfileFinder() {
-    const nav = $('profNav'), header = $('profHeader');
+    const panel = $('panel-profile'), nav = $('profNav'), header = $('profHeader');
+    if (panel) panel.classList.add('is-finder');
     if (nav) nav.hidden = true;
     if (header) header.hidden = true;
 
@@ -482,7 +494,7 @@
         else if (e.key === 'Enter') {
           const items = resHost ? [...resHost.querySelectorAll('[role="option"]')] : [];
           const chosen = items[activeIdx >= 0 ? activeIdx : 0];
-          if (chosen && chosen.dataset.tz) { e.preventDefault(); this.acts.profPickStudent.call(this, chosen); }
+          if (chosen && chosen.dataset.tz) { e.preventDefault(); ProfileView.pickStudent.call(this, chosen.dataset.tz); }
         }
       });
       if (typeof requestAnimationFrame === 'function') {
@@ -504,10 +516,11 @@
 
     /* כניסה ישירה דרך הסיידבר ללא חניך נבחר ← מסך איתור שקט */
     if (this.state.tab === 'profile' && !this.state.profileTz && !this.state.navOrigin) {
-      return this.renderProfileFinder();
+      return ProfileView.renderProfileFinder.call(this);
     }
 
-    const nav = $('profNav'), header = $('profHeader');
+    const panel = $('panel-profile'), nav = $('profNav'), header = $('profHeader');
+    if (panel) panel.classList.remove('is-finder');
     if (nav) nav.hidden = false;
     if (header) header.hidden = false;
 
@@ -667,7 +680,7 @@
       const value = x.inferred ? (x.confirmed ? 'חסר (הוסק משיבוץ)' : 'לא ניתן לאמת שיבוץ') :
         x.score != null ? `${x.score}${x.score === 0 && missed ? ' · הוחמץ' : ''}` :
           x.scoreRaw || (!active || missed ? 'חסר' : missedEvents.has(eventId(x)) ? 'לא ניתן לאמת שיבוץ' : '—');
-      return `<tr><td>${E(x.date || '—')}</td><td>${E(x.subj)}${!active ? ` <span class="text-slate-500 text-xs">${x.enrollmentStatus === 'moved' ? 'קבוצה קודמת' : 'ללא שיבוץ'}</span>` : ''}</td><td>${E(x.eventName)}</td><td>${E(x.weight)}</td>
+      return `<tr><td>${dateMarkup(x.date)}</td><td>${E(x.subj)}${!active ? ` <span class="text-slate-500 text-xs">${x.enrollmentStatus === 'moved' ? 'קבוצה קודמת' : 'ללא שיבוץ'}</span>` : ''}</td><td>${E(x.eventName)}</td><td>${E(x.weight)}</td>
         <td class="${!active || (x.inferred && !x.confirmed) ? 'text-slate-500' : x.score == null || x.score === 0 ? 'text-amber-600' : !passingScore(x.score, x.subj) ? 'text-red-600 font-semibold' : ''}">${E(value)}</td></tr>`;
     }).join('');
     const attRows = Store.attemptsOf(t.tz).sort((a, b) => natural(a.code, b.code) || natural(a.moed, b.moed)).map(a => {
@@ -748,10 +761,10 @@
       <div class="p360-sheet p360-layout" data-profile-tz="${E(t.tz)}">
         <div class="p360-main">
           <div class="p360-tabs" role="tablist" aria-label="לשוניות תיק חניך" data-p360-tabs>
-            <button type="button" class="p360-tab" role="tab" data-act="profileMainTab" data-tab="current" aria-controls="p360-panel-current" aria-selected="${activeTab === 'current'}">ציונים שוטפים</button>
-            <button type="button" class="p360-tab" role="tab" data-act="profileMainTab" data-tab="bagrut" aria-controls="p360-panel-bagrut" aria-selected="${activeTab === 'bagrut'}">בגרות ופנימיים</button>
-            <button type="button" class="p360-tab" role="tab" data-act="profileMainTab" data-tab="groups" aria-controls="p360-panel-groups" aria-selected="${activeTab === 'groups'}">קבוצות ומורים</button>
-            <button type="button" class="p360-tab" role="tab" data-act="profileMainTab" data-tab="accommodations" aria-controls="p360-panel-accommodations" aria-selected="${activeTab === 'accommodations'}">התאמות${accomCount ? ` <span class="p360-tab-count">${accomCount}</span>` : ''}</button>
+            <button type="button" class="p360-tab${activeTab === 'current' ? ' is-active' : ''}" role="tab" data-act="profileMainTab" data-profile-tab="current" aria-controls="p360-panel-current" aria-selected="${activeTab === 'current'}">ציונים שוטפים</button>
+            <button type="button" class="p360-tab${activeTab === 'bagrut' ? ' is-active' : ''}" role="tab" data-act="profileMainTab" data-profile-tab="bagrut" aria-controls="p360-panel-bagrut" aria-selected="${activeTab === 'bagrut'}">בגרות ופנימיים</button>
+            <button type="button" class="p360-tab${activeTab === 'groups' ? ' is-active' : ''}" role="tab" data-act="profileMainTab" data-profile-tab="groups" aria-controls="p360-panel-groups" aria-selected="${activeTab === 'groups'}">קבוצות ומורים</button>
+            <button type="button" class="p360-tab${activeTab === 'accommodations' ? ' is-active' : ''}" role="tab" data-act="profileMainTab" data-profile-tab="accommodations" aria-controls="p360-panel-accommodations" aria-selected="${activeTab === 'accommodations'}">התאמות${accomCount ? ` <span class="p360-tab-count">${accomCount}</span>` : ''}</button>
           </div>
 
           <section id="p360-panel-current" class="card p360-surface" role="tabpanel" data-p360-panel="current" ${activeTab === 'current' ? '' : 'hidden'}>

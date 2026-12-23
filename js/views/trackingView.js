@@ -198,7 +198,7 @@
     });
   };
   const option = (value, label, selected) => `<option value="${E(value)}"${value === selected ? ' selected' : ''}>${E(label)}</option>`;
-  const placeholder = 'הוסף עדכון תפעולי (שיחה, תיאום, משימה) — ללא מידע רפואי או רגשי...';
+  const placeholder = 'הוסף עדכון תפעולי (ללא מידע רפואי או רגשי)...';
   const input = tz => `<input class="tracking-input" data-tracking-input="${E(tz)}" maxlength="2000" aria-label="עדכון מעקב חדש" placeholder="${E(placeholder)}">`;
   const note = (n, tz) => `<article class="tracking-note"><p>${E(n.text)}</p><small>${E(date(n.createdAt))} · ${E(n.author)}</small>
     <button type="button" class="tracking-delete" data-tracking-delete="${E(n.id)}" data-tz="${E(tz)}" aria-label="מחיקת הערה">מחיקה</button></article>`;
