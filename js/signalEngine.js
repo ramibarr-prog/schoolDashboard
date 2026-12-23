@@ -292,7 +292,10 @@
         if (!hasPositiveScore) {
           const reason = numericScores.length === 0 ? 'no_grades' : 'zeros_only';
           const reasonLabel = reason === 'no_grades' ? 'ללא ציונים' : 'אפסים בלבד';
-          disconnectedStudents.push({ t, classKey: t.classKey, reason, reasonLabel, missedCount: missedForStudent });
+          disconnectedStudents.push({
+            t, classKey: t.classKey, reason, reasonLabel,
+            missedCount: missedForStudent, missedSubjectsCount: missedSubjects.length
+          });
           if (cls) {
             cls.disconnectedCount++;
             cls.disconnectedTzs.push(t.tz);
@@ -311,6 +314,7 @@
             actualFailCount,
             fails: failingSubjectsCount,
             missedCount: missedForStudent,
+            missedSubjectsCount: missedSubjects.length,
             failedSubjects: failedSubjects.sort((a, b) => (a.avg ?? 999) - (b.avg ?? 999) || natural(a.name, b.name)),
             concernSubjects: concernSubjects.sort((a, b) => (a.avg ?? 999) - (b.avg ?? 999) || natural(a.name, b.name)),
             missedSubjects: missedSubjects.sort((a, b) => b.count - a.count || natural(a.name, b.name)),
@@ -328,6 +332,7 @@
       (b.actualFailCount - a.actualFailCount) ||
       (b.failingSubjectsCount - a.failingSubjectsCount) ||
       ((a.overallAvg ?? 999) - (b.overallAvg ?? 999)) ||
+      (b.missedSubjectsCount - a.missedSubjectsCount) ||
       (b.missedCount - a.missedCount) ||
       natural(a.t.name, b.t.name)
     );

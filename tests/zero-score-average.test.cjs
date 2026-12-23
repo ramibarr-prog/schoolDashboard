@@ -316,6 +316,18 @@ const { ctx, setWorld } = createHarness();
   const ev202 = ctx.BagrutEngine.evaluate('202');
   const prof202 = ctx.ProfileView.profileCurrentModel(ctx.Store.trainees.get('202'), ev202, ctx.Config.rules());
   assert.strictEqual(prof202.failing.length, 0, 'ProfileView does not mark zeros-only subject as failing');
+  const currentHtml = ctx.ProfileView.currentCell({ state: 'ok', value: 81, missed: 8 });
+  assert.ok(currentHtml.includes('81') && !/הוחמצו|הוחמץ/.test(currentHtml),
+    'Profile current summary shows a valid average without duplicating its missed-event count');
+  const failedHtml = ctx.ProfileView.currentCell({ state: 'fail', value: 47, missed: 1 });
+  assert.ok(failedHtml.includes('47') && failedHtml.includes('נכשל') && !/הוחמצו|הוחמץ/.test(failedHtml),
+    'Profile current summary retains the failure label without a missed-event tag');
+  const missedOnlyHtml = ctx.ProfileView.currentCell({ state: 'missed', value: null, missed: 4 });
+  assert.ok(missedOnlyHtml.includes('—') && !/הוחמצו|הוחמץ/.test(missedOnlyHtml),
+    'A zeros-only subject shows a dash when its missed count is already in the adjacent column');
+  const noGradesHtml = ctx.ProfileView.currentCell({ state: 'missing', value: null, missed: 0 });
+  assert.ok(noGradesHtml.includes('חסר ציון') && !/הוחמצו|הוחמץ/.test(noGradesHtml),
+    'A subject without grades or missed events remains labeled חסר ציון');
 
   // Check Overview 3+ below 55 and ImportQuarantine.auditConsistency parity
   const app = {

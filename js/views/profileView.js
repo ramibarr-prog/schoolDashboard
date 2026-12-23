@@ -895,10 +895,12 @@
   currentCell(c) {
     if (!c || c.state === 'none') return '<span class="text-slate-400">–</span>';
     if (c.state === 'missing') return '<span class="miss-grade" title="רשום בקבוצה / יש רשומה בסדין ציונים, אך אין ציון שוטף">חסר ציון</span>';
-    if (c.state === 'missed') return `<span class="miss-grade">${c.missed > 1 ? `${c.missed} הוחמצו` : 'הוחמץ'}</span>`;
+    if (c.state === 'missed') return '<span class="text-slate-400">—</span>';
     if (c.state === 'unverified') return '<span class="text-slate-500" title="לא ניתן לאמת החמצה ללא שיבוץ מאומת">לא ניתן לאמת</span>';
     const text = E(Util.fmt(c.value, 0));
-    return `${c.state === 'fail' ? `<span class="score-alert font-bold">${text} • נכשל</span>` : `<span class="text-slate-800 font-normal">${text}</span>`}${c.missed ? ` <span class="miss-grade">${c.missed > 1 ? `${c.missed} הוחמצו` : 'הוחמץ'}</span>` : ''}`;
+    return c.state === 'fail'
+      ? `<span class="score-alert font-bold">${text} • נכשל</span>`
+      : `<span class="text-slate-800 font-normal">${text}</span>`;
   },
 
   navScrollTarget(tab) {

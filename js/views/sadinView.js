@@ -324,23 +324,27 @@
     const tier = STONE_TIERS[stoneTierIndex(student)];
     const avgTxt = student.overallAvg == null ? '—' : Util.fmt(student.overallAvg, 1);
     const count = student.failingSubjectsCount ?? student.fails ?? 0;
+    const missedSubjectsCount = student.missedSubjectsCount ?? (student.missedSubjects || []).length;
     const failCountText = count === 1 ? 'מקצוע אחד' : `${count} מקצועות`;
     const subjectChips = student.concernSubjects.map(subject =>
       `<span class="weak-reason-chip ${subject.actualFail ? 'is-fail' : 'is-concern'}">${E(subject.name)} ${Util.fmt(subject.avg, 1)}</span>`
     ).join('');
-    const missChip = student.missedCount > 0
-      ? `<span class="weak-reason-chip is-miss">${student.missedCount} החמצות</span>` : '';
+    const missedSubjectsText = missedSubjectsCount === 1
+      ? 'החמצות במקצוע אחד'
+      : `החמצות ב־${missedSubjectsCount} מקצועות`;
+    const missChip = missedSubjectsCount > 0
+      ? `<span class="weak-reason-chip is-miss">${missedSubjectsText}</span>` : '';
     const calmChip = !subjectChips && !missChip
       ? '<span class="weak-reason-chip is-calm">תמונת מצב תקינה</span>' : '';
     const metaParts = [
       `${failCountText} בציון ${CARE_GRADE_THRESHOLD} ומטה`,
-      student.missedCount > 0 ? `${student.missedCount} החמצות` : ''
+      missedSubjectsCount > 0 ? missedSubjectsText : ''
     ].filter(Boolean).join(' · ');
     let meaning;
-    if (count > 0 && student.missedCount > 0)
-      meaning = `${count === 1 ? 'קושי במקצוע אחד' : `קושי ב־${count} מקצועות`} לצד ${student.missedCount} החמצות — כדאי ליזום שיחה אישית ועיטוף.`;
-    else if (student.missedCount > 0)
-      meaning = 'צבירת החמצות — כדאי לברר חסמים, נוכחות והגשה.';
+    if (count > 0 && missedSubjectsCount > 0)
+      meaning = `${count === 1 ? 'קושי במקצוע אחד' : `קושי ב־${count} מקצועות`} לצד ${missedSubjectsText} — כדאי ליזום שיחה אישית ועיטוף.`;
+    else if (missedSubjectsCount > 0)
+      meaning = `${missedSubjectsText} — כדאי לברר חסמים, נוכחות והגשה.`;
     else if (count >= 2)
       meaning = `קושי ב־${count} מקצועות במקביל — כדאי לתאם עיטוף מערכתי.`;
     else if (count === 1)

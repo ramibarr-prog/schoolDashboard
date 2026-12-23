@@ -409,6 +409,65 @@ assert.ok(priorityHtml.includes('data-tz="105"') && priorityHtml.includes('is-ti
 app.filtered = originalFilteredForPriority;
 sheetByTz.delete('108');
 
+const oneSubjectMisses = { tz: '109', name: 'שמונה החמצות במקצוע אחד', gradeKey: 'יב', classKey: 'יב1' };
+const threeSubjectMisses = { tz: '110', name: 'החמצות בשלושה מקצועות', gradeKey: 'יב', classKey: 'יב1' };
+const missedSubjectRows = new Map();
+const makeConcernWithMisses = (student, missedPerSubject) => {
+  const subjects = new Map();
+  [['מתמטיקה', 'G1'], ['אנגלית', 'G2'], ['היסטוריה', 'G3']].forEach(([name, groupId], index) => {
+    const missedCount = missedPerSubject[index] || 0;
+    const events = [
+      ev(50, groupId, groups.get(groupId).teacher, 'ציון'),
+      ...Array.from({ length: missedCount }, (_, n) =>
+        ev(0, groupId, groups.get(groupId).teacher, `החמצה ${n + 1}`))
+    ];
+    const [subjectName, subject] = mkSubject(name, student.tz, events);
+    subject.avg = 50;
+    subjects.set(subjectName, subject);
+    groups.get(groupId).members.add(student.tz);
+  });
+  missedSubjectRows.set(student.tz, { t: student, subjects });
+};
+makeConcernWithMisses(oneSubjectMisses, [8, 0, 0]);
+makeConcernWithMisses(threeSubjectMisses, [1, 1, 1]);
+const originalCareSadinSheet = ctx.GroupAnalyzer.sadinSheet;
+ctx.GroupAnalyzer.sadinSheet = list => list.map(t => missedSubjectRows.get(t.tz) || { t, subjects: new Map() });
+const missedPriority = ctx.SignalEngine.computeCareSignals(
+  [oneSubjectMisses, threeSubjectMisses],
+  { gradeThreshold: 60, inclusive: true, minFailingSubjects: 1 }
+);
+const oneSubjectMissed = missedPriority.edgeStudents.find(s => s.t.tz === oneSubjectMisses.tz);
+const threeSubjectMissed = missedPriority.edgeStudents.find(s => s.t.tz === threeSubjectMisses.tz);
+assert.strictEqual(oneSubjectMissed.missedSubjectsCount, 1, 'Eight missed events in one subject count as one missed subject');
+assert.strictEqual(oneSubjectMissed.missedCount, 8, 'The legacy total missed-event count remains available');
+assert.strictEqual(threeSubjectMissed.missedSubjectsCount, 3, 'One missed event in each of three subjects counts as three missed subjects');
+assert.strictEqual(threeSubjectMissed.missedCount, 3, 'The three-subject case retains its total missed-event count');
+assert.deepStrictEqual(
+  Array.from(missedPriority.edgeStudents, s => s.t.tz),
+  [threeSubjectMisses.tz, oneSubjectMisses.tz],
+  'Missed breadth ranks ahead of total missed events after other priority keys tie'
+);
+const originalFilteredForMissedSubjects = app.filtered;
+app.filtered = () => [oneSubjectMisses, threeSubjectMisses];
+app.weakPickStudent({ dataset: { tz: threeSubjectMisses.tz } });
+const threeSubjectDetail = elements.get('sadin-table').innerHTML;
+assert.ok(threeSubjectDetail.includes('החמצות ב־3 מקצועות') && !threeSubjectDetail.includes('3 החמצות'),
+  'Focus-card copy describes missed subjects rather than summing events');
+app.weakCloseDetail();
+app.weakPickStudent({ dataset: { tz: oneSubjectMisses.tz } });
+const oneSubjectDetail = elements.get('sadin-table').innerHTML;
+assert.ok(oneSubjectDetail.includes('החמצות במקצוע אחד') && !oneSubjectDetail.includes('8 החמצות'),
+  'A single missed subject displays the singular subject count, not eight missed events');
+app.weakCloseDetail();
+app.filtered = originalFilteredForMissedSubjects;
+ctx.GroupAnalyzer.sadinSheet = originalCareSadinSheet;
+groups.get('G1').members.delete(oneSubjectMisses.tz);
+groups.get('G2').members.delete(oneSubjectMisses.tz);
+groups.get('G3').members.delete(oneSubjectMisses.tz);
+groups.get('G1').members.delete(threeSubjectMisses.tz);
+groups.get('G2').members.delete(threeSubjectMisses.tz);
+groups.get('G3').members.delete(threeSubjectMisses.tz);
+
 // Lens transitions deactivate the previous lens and retain the active lens in profile navigation.
 let syntheticLensDeactivated = 0;
 const syntheticLens = {
