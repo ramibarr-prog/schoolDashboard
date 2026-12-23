@@ -302,6 +302,10 @@ assert.ok(!tableHtml.includes('weakStudentFilter'), 'Redundant left filter pills
 assert.ok(tableHtml.includes('מקצועות מתחת ל־55') && !tableHtml.includes('מקצועות <55'), 'Threshold stepper uses RTL-safe מקצועות מתחת ל־55 label');
 assert.ok(tableHtml.includes('dir="ltr">2+</span>') && tableHtml.includes('dir="ltr">0+</span>'), 'Threshold values are wrapped in dir="ltr"');
 assert.ok(tableHtml.includes('care-meadow') && tableHtml.includes('care-stone'), 'Botanical stepping-stone canvas is rendered');
+assert.ok(tableHtml.includes('care-depth-lane') && tableHtml.includes('care-y-guide') && tableHtml.includes('dir="ltr">55</span>'),
+  'Meadow shows breadth lanes and labeled 55/40 average guides');
+assert.ok(tableHtml.includes('care-stone-tooltip') && tableHtml.includes('3 מקצועות מתחת ל־55'),
+  'Each stone exposes a hover tooltip with only its failing-subject count');
 assert.ok(!tableHtml.includes('3 מק׳') && !tableHtml.includes('2 מק׳'), 'Stepping stones contain student name only without breadth pills');
 assert.ok(!tableHtml.includes('care-detail-card'), 'Floating detail card is closed by default');
 assert.ok(tableHtml.includes('ללא ציונים / אפסים (2)'), 'Bottom status bar shows collapsed disconnected button with count 2');
@@ -311,6 +315,8 @@ app.weakPickStudent({ dataset: { tz: '105' } });
 const openDetailHtml = elements.get('sadin-table').innerHTML;
 assert.ok(openDetailHtml.includes('care-detail-card') && openDetailHtml.includes('פתח תיק חניך'), 'Clicking a stone opens floating detail card with פתח תיק חניך CTA');
 assert.ok(!openDetailHtml.includes('פתח כרטיס 360°'), 'Legacy 360 wording is not used');
+assert.ok(!openDetailHtml.includes('מורים') && !openDetailHtml.includes('החמצות ב:'),
+  'Focus card omits teacher counts and the missed-subject detail line');
 app.weakCloseDetail();
 assert.ok(!elements.get('sadin-table').innerHTML.includes('care-detail-card'), 'Closing detail card returns to clean meadow');
 

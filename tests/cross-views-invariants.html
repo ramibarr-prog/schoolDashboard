@@ -2969,10 +2969,18 @@ window.CloudSync = {
       same(careTzs(), [T(1), T(3)], 'Inline minFails stepper (1, 0) immediately updates live list');
       const pickT3 = $id('sadin-table').querySelector(`.weak-care-field [data-act="weakPickStudent"][data-tz="${T(3)}"]`);
       check(!!pickT3, 'Student T(3) stone is selectable');
+      const meadowBeforePick = $id('sadin-table').querySelector('.care-meadow');
+      const stonesBeforePick = [...meadowBeforePick.querySelectorAll('.care-stone')];
       pickT3.click();
+      check($id('sadin-table').querySelector('.care-meadow') === meadowBeforePick &&
+        stonesBeforePick.every((stone, i) => meadowBeforePick.querySelectorAll('.care-stone')[i] === stone),
+        'Selecting a stone updates focus without re-rendering the meadow or stone DOM');
       const spotCta = $id('sadin-table').querySelector('.weak-spotlight-card [data-act="openProfile"]');
       check(spotCta && spotCta.dataset.tz === T(3) && spotCta.textContent.includes('פתח תיק חניך') && $id('sadin-table').querySelector('.weak-spotlight-meaning'),
         'Clicking a stone opens the floating detail card and exposes its פתח תיק חניך CTA');
+      const focusCardText = $id('sadin-table').querySelector('.care-detail-card').textContent;
+      check(!focusCardText.includes('מורים') && !focusCardText.includes('החמצות ב:'),
+        'Focus card omits teacher counts and missed-subject detail');
       check(!$id('sadin-table').querySelector('[data-act="weaknessRiskApply"], [data-act="weaknessRiskReset"]'),
         'Inline risk pill has no save or reset buttons — every +/- click is live');
       const prevToastCount = app.toasts.length;
