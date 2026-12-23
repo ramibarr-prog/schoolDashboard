@@ -99,33 +99,18 @@
     const after = scrollbox();
     if (after) { after.scrollTop = top; after.scrollLeft = left; }
   }
-  const RISK_RULES_KEY = 'schoolDashboard.hotspots.riskRules.v2';
-  const DEFAULT_RISK_RULES = { minFails: 1, minMissed: 0 };
-  const CORE_ORDER = ['math', 'english', 'hebrew', 'history', 'civics', 'literature', 'tanach'];
-  const CORE_ALIASES = [
-    ['מתמטיקה', 'חשבון'], ['אנגלית'], ['עברית', 'הבעה', 'לשון'],
-    ['היסטוריה'], ['אזרחות'], ['ספרות'], ['תנך', 'מקרא']
-  ];
-  const excludedWeaknessSubject = s => [s.name, ...s.entries.map(e => e.displaySubject || e.subject)]
-    .some(name => {
-      const text = Util.norm(name);
-      return text === 'חינוך' || /^(?:מגדר|חנג|חינוך גופני)(?:$|[\s(/-])/.test(text);
-    });
-  const coreRank = name => {
-    const core = Config.rules().coreSubjects.find(s => Util.norm(s.name) === Util.norm(name) || Util.matchKeywords(name, s.keywords));
-    const rank = core ? CORE_ORDER.indexOf(core.id) : -1;
-    return rank >= 0 ? rank : CORE_ALIASES.findIndex(aliases => Util.matchKeywords(name, aliases));
-  };
+  const RISK_RULES_KEY = 'schoolDashboard.careSignals.riskRules.v3';
+  const DEFAULT_RISK_RULES = { minFails: 2, minMissed: 0 };
   const validRiskRules = rules => rules && Number.isInteger(rules.minFails) && rules.minFails >= 0 && rules.minFails <= 5 &&
     Number.isInteger(rules.minMissed) && rules.minMissed >= 0 && rules.minMissed <= 5;
   function riskRuleCaption(rules) {
     const f = rules.minFails, m = rules.minMissed;
     if (f === 0 && m === 0) return 'מציג את כל החניכים הפעילים בשוטף (ללא סינון סף)';
-    if (f === 1 && m === 0) return 'מציג חניכים עם נכשל אחד לפחות';
-    if (f > 1 && m === 0) return `מציג חניכים עם ${f} נכשלים לפחות`;
+    if (f === 1 && m === 0) return 'מציג חניכים עם מקצוע אחד מתחת ל־55 לפחות';
+    if (f > 1 && m === 0) return `מציג חניכים עם ${f} מקצועות מתחת ל־55 לפחות`;
     if (f === 0 && m === 1) return 'מציג חניכים עם החמצה אחת לפחות';
     if (f === 0 && m > 1) return `מציג חניכים עם ${m} החמצות לפחות`;
-    return `מציג חניכים עם ${f}+ נכשלים וגם ${m}+ החמצות`;
+    return `מציג חניכים עם ${f}+ מקצועות מתחת ל־55 וגם ${m}+ החמצות`;
   }
   function weaknessRiskRules(app) {
     const st = app.state.sadin;
@@ -194,9 +179,10 @@
       preview.textContent = 'לא ניתן לקבוע ללא נתוני ציונים שוטפים.';
       return;
     }
-    const model = weaknessModel(roster, app.state.sadin, rules);
+    const model = SignalEngine.computeCareSignals(roster, rules);
+    const riskyClasses = model.homerooms.filter(c => c.concernCount > 0).length;
     const incomplete = [...prerequisitesByGrade(roster).values()].some(p => !p.hasSadin || (rules.minMissed > 0 && !p.hasGroups));
-    preview.textContent = `בהגדרה הזו: ${model.riskyClasses} מתוך ${model.classes.length} כיתות בסיכון · ${model.riskyStudents} חניכים בסיכון בסינון${incomplete || (rules.minMissed > 0 && model.uncertain) ? ' · הנתונים עשויים להיות חלקיים' : ''}`;
+    preview.textContent = `בהגדרה הזו: ${riskyClasses} מתוך ${model.homerooms.length} כיתות · ${model.edgeStudents.length} חניכים עם סימני דאגה בסינון${incomplete || (rules.minMissed > 0 && model.globalUncertain) ? ' · הנתונים עשויים להיות חלקיים' : ''}`;
   }
 
   function relevantSubject(s) {
@@ -263,425 +249,13 @@
       </div></div>`;
   }
 
-  function weaknessModel(roster, st, rules) {
-    const prereqs = prerequisitesByGrade(roster), cells = new Map(), classes = new Map(), coreRanks = new Map();
-    const failed = new Set(), riskTzs = new Set(), averages = [], teachers = new Map();
-    roster.forEach(t => {
-      if (!classes.has(t.classKey)) classes.set(t.classKey, { key: t.classKey, grade: t.gradeKey, total: 0, risk: 0, scores: [] });
-      classes.get(t.classKey).total++;
-    });
-    let missedTotal = 0, uncertain = false;
-    GroupAnalyzer.sadinSheet(roster, st).forEach(row => Config.withRulesForGrade(row.t.gradeKey, () => {
-      const hasGroups = prereqs.get(row.t.gradeKey).hasGroups, scores = [], classScores = [];
-      let fails = 0, missedForStudent = 0, activeSubjectCount = 0;
-      row.subjects.forEach(s => {
-        if (s.avg != null) scores.push(s.avg);
-        if (excludedWeaknessSubject(s)) return;
-        const rank = coreRank(s.name);
-        if (rank >= 0 && (!coreRanks.has(s.name) || rank < coreRanks.get(s.name))) coreRanks.set(s.name, rank);
-        const missed = confirmedMissed(s, hasGroups, row.t.tz), fail = failingSubject(s);
-        uncertain = uncertain || s.missed.size > missed;
-        if (fail) { failed.add(row.t.tz); fails++; }
-        missedForStudent += missed;
-        missedTotal += missed;
-        if (!missed && (s.avg == null || (s.avg === 0 && !fail && s.missed.size))) return;
-        activeSubjectCount++;
-        if (s.avg != null) classScores.push(s.avg);
-        const key = JSON.stringify([row.t.classKey, s.name]);
-        if (!cells.has(key)) cells.set(key, { cls: row.t.classKey, subject: s.name, students: [], scores: [], teachers: new Set(), missed: 0, uncertain: false });
-        const cell = cells.get(key), risk = fail || (rules.minMissed > 0 && missed >= rules.minMissed);
-        cell.uncertain = cell.uncertain || !hasGroups || s.missed.size > missed;
-        cell.students.push({ t: row.t, avg: s.avg, fail, missed, risk });
-        if (s.avg != null) cell.scores.push(s.avg);
-        cell.missed += missed;
-        const names = new Set(s.entries.map(e => e.teacher).concat([...s.missed.values()].map(m => m.teacher)).filter(Boolean));
-        names.forEach(name => {
-          cell.teachers.add(name);
-          const teacherKey = JSON.stringify([s.name, name]);
-          if (!teachers.has(teacherKey)) teachers.set(teacherKey, { subject: s.name, name, scores: [], total: 0, fail: 0, missed: 0, uncertain: false });
-          const item = teachers.get(teacherKey);
-          const events = s.events.filter(e => e.teacher === name);
-          const avg = Store.weightedAverage(events).avg;
-          const subject = { ...s, avg, events, missed: new Map([...s.missed].filter(([, m]) => m.teacher === name)) };
-          if (avg != null) item.scores.push(avg);
-          item.total++;
-          if (failingSubject(subject)) item.fail++;
-          const teacherMissed = confirmedMissed(subject, hasGroups, row.t.tz);
-          item.missed += teacherMissed;
-          item.uncertain = item.uncertain || !hasGroups || subject.missed.size > teacherMissed;
-        });
-      });
-      if (scores.length) averages.push(scores.reduce((a, b) => a + b, 0) / scores.length);
-      const cls = classes.get(row.t.classKey);
-      if (classScores.length) cls.scores.push(classScores.reduce((a, b) => a + b, 0) / classScores.length);
-      if (activeSubjectCount > 0 && fails >= rules.minFails && missedForStudent >= rules.minMissed) { cls.risk++; riskTzs.add(row.t.tz); }
-    }));
-    const list = [...cells.values()];
-    list.forEach(c => { c.risk = c.students.filter(s => s.risk).length; c.rate = c.risk / c.students.length * 100; });
-    const fullCells = list.filter(c => c.students.length >= 3);
-    const ranked = (fullCells.length ? fullCells : list).sort((a, b) => b.rate - a.rate || b.risk - a.risk || natural(a.subject, b.subject) || natural(a.cls, b.cls));
-    const subjectStats = new Map();
-    list.forEach(c => {
-      if (!subjectStats.has(c.subject)) subjectStats.set(c.subject, { full: [], small: [] });
-      subjectStats.get(c.subject)[c.students.length >= 3 ? 'full' : 'small'].push(c);
-    });
-    const subjectRate = name => {
-      const stats = subjectStats.get(name), group = stats.full.length ? stats.full : stats.small;
-      return group.reduce((n, c) => n + c.risk, 0) / group.reduce((n, c) => n + c.students.length, 0);
-    };
-    const subjects = [...new Set(list.map(c => c.subject))].sort((a, b) => {
-      const aCore = coreRanks.has(a), bCore = coreRanks.has(b);
-      if (aCore !== bCore) return aCore ? -1 : 1;
-      if (aCore) return coreRanks.get(a) - coreRanks.get(b) || natural(a, b);
-      const aFull = subjectStats.get(a).full.length > 0, bFull = subjectStats.get(b).full.length > 0;
-      return Number(bFull) - Number(aFull) || subjectRate(b) - subjectRate(a) || natural(a, b);
-    });
-    const grades = new Map();
-    classes.forEach(c => {
-      if (!grades.has(c.grade)) grades.set(c.grade, []);
-      grades.get(c.grade).push(c);
-    });
-    const classMean = c => c.scores.length ? c.scores.reduce((a, b) => a + b, 0) / c.scores.length : Infinity;
-    let riskyClasses = 0;
-    grades.forEach(group => {
-      group.sort((a, b) => b.risk / b.total - a.risk / a.total || b.risk - a.risk || classMean(a) - classMean(b) || natural(a.key, b.key));
-      riskyClasses += group.slice(0, Math.ceil(group.length / 3)).filter(c => c.risk > 0).length;
-    });
-    return { cells, ranked, subjects, coreRanks, classes: [...classes.keys()].sort(natural), failed: failed.size, missed: missedTotal,
-      riskyClasses, riskyStudents: riskTzs.size, riskTzs: [...riskTzs], averages, teachers: [...teachers.values()], uncertain };
-  }
-
-  const meanNum = values => values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
-  const mean = values => values.length ? Util.fmt(meanNum(values), 1) : '—';
-  const fmtDelta = (delta, suffix = '') => {
-    if (delta == null || !Number.isFinite(delta)) return '';
-    const rounded = Math.round(delta * 10) / 10;
-    if (Math.abs(rounded) < 0.1) return `0.0${suffix}`;
-    return `${rounded > 0 ? '+' : '−'}${Util.fmt(Math.abs(rounded), 1)}${suffix}`;
-  };
-
-  function formatGroupHomerooms(students) {
-    const counts = new Map();
-    (students || []).forEach(t => {
-      if (!t || !t.classKey) return;
-      const lbl = Config.classLabel(t.classKey);
-      if (!lbl || lbl === 'ללא כיתה') return;
-      counts.set(lbl, (counts.get(lbl) || 0) + 1);
-    });
-    const list = [...counts.entries()]
-      .map(([label, count]) => ({ label, count }))
-      .sort((a, b) => b.count - a.count || natural(a.label, b.label));
-    if (!list.length) return '';
-    if (list.length === 1) return list[0].label;
-    if (list.length === 2) return `${list[0].label} ${list[0].count} · ${list[1].label} ${list[1].count}`;
-    return `מעורבת · ${list.length} כיתות`;
-  }
-
-  function formatGroupStudentSample(students, maxNames = 4) {
-    const byTz = new Map();
-    (students || []).forEach(t => {
-      if (t && t.name && !byTz.has(t.tz)) byTz.set(t.tz, t.name);
-    });
-    const names = [...byTz.values()].sort((a, b) => a.localeCompare(b, 'he'));
-    if (!names.length) return { sample: '', all: '' };
-    const extra = names.length - maxNames;
-    const sample = extra > 0 ? `${names.slice(0, maxNames).join(', ')} +${extra}` : names.join(', ');
-    return { sample, all: names.join(', ') };
-  }
-
-  /**
-   * מודל 3 המשקפות ההרמטיות של מסך "מוקדי חולשה":
-   *  1. classes – כיתות אם בשכבה ופירוק סיבות (ללא רעש מגמות קטנות).
-   *  2. subjects – מקצועות בשכבה ופירוק לקבוצות לימוד (groupId) ומורים כולל פער מממוצע המקצוע.
-   *  3. students – חניכי קצה פעילים מעל הסף בנפרד מחניכים ללא ציונים כלל בשוטף.
-   */
   function buildWeaknessLensesModel(roster, rules) {
-    const prereqs = prerequisitesByGrade(roster);
-    const classMap = new Map();
-    roster.forEach(t => {
-      if (!classMap.has(t.classKey)) {
-        classMap.set(t.classKey, {
-          key: t.classKey, grade: t.gradeKey, total: 0, gradedStudents: 0,
-          studentAvgs: [], subjectEvals: 0, failedEvals: 0, studentsWithFail: 0,
-          missedCount: 0, uncertain: false, subjects: new Map()
-        });
-      }
-      classMap.get(t.classKey).total++;
-    });
-
-    const subjectMap = new Map();
-    const cohortStudentAvgs = [];
-    const edgeStudents = [];
-    const noGradesStudents = [];
-    let globalUncertain = false;
-
-    const sheetRows = GroupAnalyzer.sadinSheet(roster, {});
-    const rowByTz = new Map(sheetRows.map(r => [r.t.tz, r]));
-
-    roster.forEach(t => {
-      const row = rowByTz.get(t.tz) || { t, subjects: new Map() };
-      Config.withRulesForGrade(t.gradeKey, () => {
-        const p = prereqs.get(t.gradeKey) || { hasGroups: false, hasSadin: false };
-        const hasGroups = p.hasGroups;
-        const cls = classMap.get(t.classKey);
-        const studentScores = [];
-        const failedSubjects = [];
-        const missedSubjects = [];
-        const failTeacherSet = new Set();
-        let fails = 0, missedForStudent = 0, activeSubjectCount = 0;
-
-        row.subjects.forEach(s => {
-          if (excludedWeaknessSubject(s)) return;
-          const missed = confirmedMissed(s, hasGroups, t.tz);
-          const unverifiedMissed = s.missed.size > missed;
-          if (unverifiedMissed || !hasGroups) {
-            globalUncertain = globalUncertain || unverifiedMissed;
-            if (cls) cls.uncertain = cls.uncertain || !hasGroups || unverifiedMissed;
-          }
-          const hasValidAvg = s.avg != null && !(s.avg === 0 && !failingSubject(s) && s.missed.size > 0);
-          if (!hasValidAvg && !missed) return;
-
-          activeSubjectCount++;
-          const fail = hasValidAvg && failingSubject(s);
-          if (hasValidAvg) studentScores.push(s.avg);
-          if (fail) fails++;
-          missedForStudent += missed;
-          if (missed > 0) missedSubjects.push({ name: s.name, count: missed });
-
-          /* עדכון משקפת 1: כיתות אם */
-          if (cls) {
-            cls.subjectEvals++;
-            if (fail) cls.failedEvals++;
-            cls.missedCount += missed;
-            if (!cls.subjects.has(s.name)) {
-              cls.subjects.set(s.name, { name: s.name, isCore: coreRank(s.name) >= 0, n: 0, scores: [], failCount: 0, missedCount: 0 });
-            }
-            const cs = cls.subjects.get(s.name);
-            cs.n++;
-            if (hasValidAvg) cs.scores.push(s.avg);
-            if (fail) cs.failCount++;
-            cs.missedCount += missed;
-          }
-
-          /* עדכון משקפת 2: מקצועות וקבוצות לימוד */
-          if (!subjectMap.has(s.name)) {
-            const cRank = coreRank(s.name);
-            subjectMap.set(s.name, {
-              name: s.name, isCore: cRank >= 0, coreOrder: cRank >= 0 ? cRank : 99,
-              studentCount: 0, scores: [], failCount: 0, missedCount: 0,
-              uncertain: false, groups: new Map()
-            });
-          }
-          const sub = subjectMap.get(s.name);
-          sub.studentCount++;
-          sub.uncertain = sub.uncertain || !hasGroups || unverifiedMissed;
-          if (hasValidAvg) sub.scores.push(s.avg);
-          if (fail) sub.failCount++;
-          sub.missedCount += missed;
-
-          /* פיצול לקבוצות לימוד (groupId) ומורים מתוך s.entries ו-s.missed */
-          const groupBuckets = new Map();
-          const ensureBucket = (groupId, rawTeacher) => {
-            const gid = groupId ? String(groupId) : '';
-            const gObj = gid ? Store.groups.get(gid) : null;
-            const teacher = (gObj && gObj.teacher) || rawTeacher || 'ללא מורה';
-            const bKey = gid ? `grp:${gid}` : `tch:${teacher}`;
-            if (!groupBuckets.has(bKey)) {
-              const groupLabel = gid
-                ? ((gObj && gObj.targetClasses ? `${gObj.targetClasses} ` : '') + `[${gid}]`).trim()
-                : 'ללא קבוצה מזוהה';
-              groupBuckets.set(bKey, { key: bKey, groupId: gid, groupLabel, teacher, events: [], entryAvgs: [], missedMap: new Map() });
-            }
-            return groupBuckets.get(bKey);
-          };
-          /* שימוש ב-s.events (הממופתחים עם .key התואם ל-s.missed) כדי ש-onlyMissedZeros יזוהה באופן זהה גם ברמת הקבוצה */
-          s.events.forEach(ev => {
-            ensureBucket(ev.groupId, ev.teacher).events.push(ev);
-          });
-          s.entries.forEach(e => {
-            if ((!e.events || !e.events.length) && e.avg != null) {
-              ensureBucket(e.groupId, e.teacher).entryAvgs.push(e.avg);
-            }
-          });
-          s.missed.forEach((m, mKey) => {
-            const b = ensureBucket(m.groupId, m.teacher);
-            b.missedMap.set(mKey, m);
-          });
-          if (!groupBuckets.size) {
-            /* גיבוי כשאין entry מזוהה: בדיקה בקבוצות הרשומות של החניך למקצוע */
-            const enrolledGrp = Store.groupsOf(t.tz).find(g => g.subject && GroupAnalyzer.sadinSubject(g.subject) === s.name);
-            const b = ensureBucket(enrolledGrp ? enrolledGrp.groupId : '', enrolledGrp ? enrolledGrp.teacher : '');
-            if (hasValidAvg) b.entryAvgs.push(s.avg);
-          }
-
-          const subjTeachersForFail = [];
-          groupBuckets.forEach(b => {
-            const gAvg = b.events.length ? Store.weightedAverage(b.events).avg : meanNum(b.entryAvgs);
-            const synth = { ...s, avg: gAvg, events: b.events, missed: b.missedMap };
-            const gMissed = confirmedMissed(synth, hasGroups, t.tz);
-            const gValidAvg = gAvg != null && !(gAvg === 0 && !failingSubject(synth) && b.missedMap.size > 0);
-            if (!gValidAvg && !gMissed) return;
-            const gFail = gValidAvg && failingSubject(synth);
-            if (fail && b.teacher && b.teacher !== 'ללא מורה') {
-              failTeacherSet.add(b.teacher);
-              subjTeachersForFail.push(b.teacher);
-            }
-            if (!sub.groups.has(b.key)) {
-              sub.groups.set(b.key, {
-                key: b.key, groupId: b.groupId, groupLabel: b.groupLabel, teacher: b.teacher,
-                studentCount: 0, students: [], scores: [], failCount: 0, missedCount: 0, uncertain: false
-              });
-            }
-            const grp = sub.groups.get(b.key);
-            grp.studentCount++;
-            grp.students.push(t);
-            if (gValidAvg) grp.scores.push(gAvg);
-            if (gFail) grp.failCount++;
-            grp.missedCount += gMissed;
-            grp.uncertain = grp.uncertain || !hasGroups || b.missedMap.size > gMissed;
-          });
-
-          if (fail) {
-            failedSubjects.push({ name: s.name, avg: s.avg, teachers: [...new Set(subjTeachersForFail)] });
-          }
-        });
-
-        /* סיווג חניך למשקפת 3: הפרדה מוחלטת של חניכים ללא ציונים כלל בשוטף */
-        if (activeSubjectCount === 0) {
-          noGradesStudents.push({ t, classKey: t.classKey });
-          return;
-        }
-
-        const studentMean = meanNum(studentScores);
-        if (studentMean != null) {
-          cohortStudentAvgs.push(studentMean);
-          if (cls) cls.studentAvgs.push(studentMean);
-        }
-        if (cls) {
-          cls.gradedStudents++;
-          if (fails > 0) cls.studentsWithFail++;
-        }
-
-        const meetsRisk = fails >= rules.minFails && missedForStudent >= rules.minMissed;
-        if (meetsRisk) {
-          edgeStudents.push({
-            t, overallAvg: studentMean, fails, missedCount: missedForStudent,
-            failedSubjects: failedSubjects.sort((a, b) => (a.avg ?? 999) - (b.avg ?? 999) || natural(a.name, b.name)),
-            missedSubjects: missedSubjects.sort((a, b) => b.count - a.count || natural(a.name, b.name)),
-            distinctFailTeachers: failTeacherSet.size
-          });
-        }
-      });
-    });
-
-    const cohortAvg = meanNum(cohortStudentAvgs);
-
-    /* גימור משקפת 1 – כיתות אם */
-    const classes = [...classMap.values()].map(c => {
-      const avg = meanNum(c.studentAvgs);
-      const deltaFromCohort = avg != null && cohortAvg != null ? avg - cohortAvg : null;
-      const failRate = c.subjectEvals ? (c.failedEvals / c.subjectEvals) * 100 : 0;
-      const failPct = Math.round(failRate);
-      const hasGroups = (prereqs.get(c.grade) || {}).hasGroups;
-      /* ניקוי רעש מגמות: הצג רק מקצועות עם נוכחות ממשית בכיתה (n >= 4 או >= 25% מהחניכים בעלי נתונים; בכיתות זעירות <= 4 מותאם) */
-      const allSubs = [...c.subjects.values()].map(s => ({
-        ...s, avg: meanNum(s.scores), failPct: s.n ? Math.round((s.failCount / s.n) * 100) : 0
-      }));
-      const isSubstantial = s => c.total <= 4
-        ? (s.n >= 2 || (c.total <= 2 && s.n >= 1))
-        : (s.n >= 4 || (c.gradedStudents > 0 && s.n >= 3 && s.n / c.gradedStudents >= 0.25));
-      const substantialSubjects = allSubs.filter(isSubstantial)
-        .sort((a, b) => b.failPct - a.failPct || b.missedCount - a.missedCount || (a.avg ?? 999) - (b.avg ?? 999) || natural(a.name, b.name));
-      const omittedSubjectsCount = allSubs.length - substantialSubjects.length;
-      const concernScore = failRate * 1.4 + (c.gradedStudents ? (c.missedCount / c.gradedStudents) * 18 : 0) + Math.max(0, -(deltaFromCohort || 0)) * 1.2;
-      const isCalm = c.failedEvals === 0 && c.missedCount === 0 && (deltaFromCohort == null || deltaFromCohort >= -3);
-      let patternText = 'כיתה יציבה — ללא ציונים נכשלים או החמצות מאומתות בנתונים הזמינים.';
-      if (avg == null) patternText = `טרם דווחו ציונים שוטפים לחניכי הכיתה.${c.missedCount ? ` נרשמו ${c.missedCount} החמצות מאומתות.` : ''}`;
-      else if (c.failedEvals > 0 && c.missedCount >= c.failedEvals) patternText = `שילוב של ציונים נכשלים (${failPct}% מציוני המקצועות) וצבירת החמצות הערכה (${c.missedCount}).`;
-      else if (c.failedEvals > 0) patternText = `מוקד קושי לימודי — ${failPct}% מציוני המקצועות בכיתה נכשלים (${c.studentsWithFail} חניכים עם נכשל)${c.missedCount ? ` · ${c.missedCount} החמצות` : ''}.`;
-      else if (c.missedCount > 0) patternText = `מוקד היעדרות מהערכות — ${c.missedCount} החמצות מאומתות ללא ממוצעים נכשלים.`;
-      else if (!isCalm) patternText = `ממוצע כיתתי נמוך מממוצע השכבה (${fmtDelta(deltaFromCohort)}) ללא נכשלים פעילים.`;
-      return {
-        ...c, avg, deltaFromCohort, failRate, failPct, hasGroups,
-        substantialSubjects, omittedSubjectsCount, concernScore, isCalm, patternText
-      };
-    }).sort((a, b) => b.concernScore - a.concernScore || (a.avg ?? 999) - (b.avg ?? 999) || natural(a.key, b.key));
-
-    /* מיפוי קבוצות לימוד משובצות בקובץ הקבוצות (inFile) לכל מקצוע מנורמל בהיקף הנבחר */
-    const rosterTzs = new Set(roster.map(t => t.tz));
-    const scheduledBySubject = new Map();
-    if (Store.loaded.groups) {
-      Store.groups.forEach(g => {
-        if (!g.inFile || !g.subject) return;
-        let matchingGrade = '';
-        for (const tz of g.members) {
-          if (rosterTzs.has(tz)) {
-            const trainee = Store.trainees.get(tz);
-            matchingGrade = (trainee && trainee.gradeKey) || g.gradeKey || '';
-            break;
-          }
-        }
-        if (!matchingGrade) return;
-        const normSubj = Config.withRulesForGrade(matchingGrade, () => GroupAnalyzer.sadinSubject(g.subject));
-        if (!normSubj || normSubj === 'ללא מקצוע') return;
-        if (!scheduledBySubject.has(normSubj)) scheduledBySubject.set(normSubj, []);
-        scheduledBySubject.get(normSubj).push({
-          groupId: String(g.groupId),
-          teacher: g.teacher || 'ללא מורה'
-        });
-      });
-    }
-
-    /* גימור משקפת 2 – מקצועות וקבוצות (מקצועות עם מדגם זעיר n < 4 נדחקים לתחתית כדי למנוע רעש) */
-    const subjects = [...subjectMap.values()].map(s => {
-      const avg = meanNum(s.scores);
-      const failPct = s.studentCount ? Math.round((s.failCount / s.studentCount) * 100) : 0;
-      const smallSample = s.studentCount < 4;
-      const groups = [...s.groups.values()].map(g => {
-        const gAvg = meanNum(g.scores);
-        const gFailPct = g.studentCount ? Math.round((g.failCount / g.studentCount) * 100) : 0;
-        const deltaFromSubject = gAvg != null && avg != null ? gAvg - avg : null;
-        const gConcern = gFailPct * 1.3 + (g.studentCount ? (g.missedCount / g.studentCount) * 18 : 0) + Math.max(0, -(deltaFromSubject || 0)) * 1.5;
-        const homeroomLabel = formatGroupHomerooms(g.students);
-        const sampleInfo = formatGroupStudentSample(g.students, 4);
-        return {
-          ...g, avg: gAvg, failPct: gFailPct, deltaFromSubject, concernScore: gConcern,
-          homeroomLabel, studentSampleText: sampleInfo.sample, allStudentNames: sampleInfo.all
-        };
-      }).sort((a, b) => b.concernScore - a.concernScore || (a.avg ?? 999) - (b.avg ?? 999) || natural(a.teacher, b.teacher));
-      const gradedCount = groups.length;
-      const gradedIds = new Set(groups.map(g => String(g.groupId || '')).filter(Boolean));
-      const scheduledList = scheduledBySubject.get(s.name) || [];
-      const scheduledCount = scheduledList.length;
-      const totalCount = scheduledCount ? Math.max(scheduledCount, gradedCount) : gradedCount;
-      const ungradedGroups = scheduledList
-        .filter(g => !gradedIds.has(g.groupId))
-        .sort((a, b) => natural(a.teacher, b.teacher) || natural(a.groupId, b.groupId));
-      const concernScore = failPct * 1.35 + (s.studentCount ? (s.missedCount / s.studentCount) * 18 : 0) + (avg != null ? Math.max(0, 68 - avg) * 0.7 : 0);
-      const isCalm = s.failCount === 0 && s.missedCount === 0;
-      return {
-        ...s, avg, failPct, smallSample, groups,
-        groupCount: gradedCount, gradedCount, scheduledCount, totalCount, ungradedGroups,
-        concernScore, isCalm
-      };
-    }).sort((a, b) => Number(a.smallSample) - Number(b.smallSample) || b.concernScore - a.concernScore || a.coreOrder - b.coreOrder || natural(a.name, b.name));
-
-    /* גימור משקפת 3 – חניכי קצה */
-    edgeStudents.sort((a, b) =>
-      (b.fails * 2 + b.distinctFailTeachers * 0.4 + b.missedCount) - (a.fails * 2 + a.distinctFailTeachers * 0.4 + a.missedCount) ||
-      (a.overallAvg ?? 999) - (b.overallAvg ?? 999) ||
-      natural(a.t.name, b.t.name)
-    );
-    noGradesStudents.sort((a, b) => natural(a.classKey, b.classKey) || natural(a.t.name, b.t.name));
-
-    return { cohortAvg, classes, subjects, edgeStudents, noGradesStudents, prereqs, globalUncertain };
+    return SignalEngine.computeCareSignals(roster, rules);
   }
-
-  const severity = rate => rate < 20 ? 0 : rate < 40 ? 1 : rate < 60 ? 2 : 3;
 
   function weaknessStudents(data, st, rules) {
     const all = data.edgeStudents;
-    const fails = all.filter(s => s.fails >= (rules.minFails > 0 ? rules.minFails : 1));
+    const fails = all.filter(s => (s.failingSubjectsCount ?? s.fails) >= (rules.minFails > 0 ? rules.minFails : 1));
     const missed = all.filter(s => s.missedCount >= (rules.minMissed > 0 ? rules.minMissed : 1));
     return { all, fails, missed, shown: st.weakStudentFilter === 'fails' ? fails : st.weakStudentFilter === 'missed' ? missed : all };
   }
@@ -750,19 +324,23 @@
     const rules = weaknessRiskRules(this);
     return { ...buildWeaknessLensesModel(roster, rules), rules };
   },
-  weaknessActiveRules(st) { return st.weakLens === 'students' && st.weakRiskDraft ? st.weakRiskDraft : weaknessRiskRules(this); },
+  weaknessActiveRules(st) { return st.weakRiskDraft ? st.weakRiskDraft : weaknessRiskRules(this); },
   weaknessLensesModel(roster, st) {
     const rules = SadinView.weaknessActiveRules.call(this, st);
     return buildWeaknessLensesModel(roster, rules);
   },
-  getHotspotsSummary(roster, filters = this.state.sadin) {
-    const model = weaknessModel(roster, filters, weaknessRiskRules(this));
-    const ranked = model.ranked.filter(c => c.risk);
+  getHotspotsSummary(roster) {
+    const model = SignalEngine.computeCareSignals(roster, weaknessRiskRules(this));
+    const riskStudentTzs = model.edgeStudents.map(s => s.t.tz);
+    const riskClassesCount = model.homerooms.filter(c => c.concernCount > 0).length;
     return {
-      model, riskStudentsCount: model.riskyStudents, riskStudentTzs: model.riskTzs,
-      riskClassesCount: model.riskyClasses, totalClassesCount: model.classes.length,
-      hotspotsCount: ranked.length, hotspots: ranked.slice(0, 3),
-      average: model.averages.length ? model.averages.reduce((a, b) => a + b, 0) / model.averages.length : null
+      model,
+      riskStudentsCount: riskStudentTzs.length,
+      riskStudentTzs,
+      riskClassesCount,
+      totalClassesCount: model.homerooms.length,
+      disconnectedCount: model.disconnectedStudents.length,
+      homerooms: model.homerooms
     };
   },
 
@@ -808,40 +386,14 @@
     this.dirty.add('sadin'); this.showTab('sadin');
   },
 
-  weakLens(el) {
-    const st = this.state.sadin;
-    const lens = ['classes', 'subjects', 'students'].includes(el.dataset.lens) ? el.dataset.lens : 'classes';
-    if (st.weakRiskDraft && lens !== 'students') SadinView.weaknessRiskClose.call(this, false);
-    st.weakLens = lens;
-    st.weakGroupKey = '';
-    st.weakSubjectKind = 'all';
-    st.weakStudentFilter = 'all';
-    st.weakStudentTz = null;
-    st.subject = 'all';
-    st.teacher = 'all';
-    this.dirty.add('sadin');
-    this.renderTab('sadin');
-  },
-
   weakPickClass(el) {
-    this.state.sadin.weakClassKey = el.dataset.class || '';
-    SadinView.renderWeakness.call(this, this.filtered(), this.state.sadin);
-    const btn = [...document.querySelectorAll('#sadin-table [data-act="weakPickClass"]')].find(b => b.dataset.class === this.state.sadin.weakClassKey);
-    if (btn) btn.focus();
-  },
-
-  weakPickSubject(el) {
-    this.state.sadin.weakSubjectKey = el.dataset.subject || '';
-    this.state.sadin.weakGroupKey = '';
-    SadinView.renderWeakness.call(this, this.filtered(), this.state.sadin);
-    const btn = [...document.querySelectorAll('#sadin-table [data-act="weakPickSubject"]')].find(b => b.dataset.subject === this.state.sadin.weakSubjectKey);
-    if (btn) btn.focus();
-  },
-
-  weakGroupSelect(el) {
-    this.state.sadin.weakGroupKey = el.dataset.groupKey || '';
-    SadinView.renderWeakness.call(this, this.filtered(), this.state.sadin);
-    const btn = [...document.querySelectorAll('#sadin-table [data-act="weakGroupSelect"]')].find(b => b.dataset.groupKey === this.state.sadin.weakGroupKey);
+    const target = el.dataset.class || 'all';
+    const nextCls = target === 'all' || this.state.filters.cls === target ? 'all' : target;
+    this.state.filters.cls = nextCls;
+    this.state.sadin.weakClassKey = nextCls === 'all' ? '' : nextCls;
+    this.syncFilters();
+    this.onFilterChange();
+    const btn = [...document.querySelectorAll('#sadin-table [data-act="weakPickClass"]')].find(b => b.dataset.class === nextCls);
     if (btn) btn.focus();
   },
 
@@ -852,11 +404,6 @@
     if (btn) btn.focus();
   },
 
-  weakSubjectKind(el) {
-    this.state.sadin.weakSubjectKind = el.dataset.kind || 'all';
-    SadinView.renderWeakness.call(this, this.filtered(), this.state.sadin);
-  },
-
   weakStudentFilter(el) {
     this.state.sadin.weakStudentFilter = el.dataset.filter || 'all';
     SadinView.renderWeakness.call(this, this.filtered(), this.state.sadin);
@@ -864,7 +411,6 @@
 
   weaknessRiskToggle() {
     const st = this.state.sadin;
-    if (st.weakLens !== 'students') return;
     if (st.weakRiskDraft && $('weak-risk-popover')) return SadinView.weaknessRiskClose.call(this, true);
     const control = document.querySelector('#sadin-mode .weak-risk-control, #sadin-table .weak-risk-control');
     if (!control) return;
@@ -887,7 +433,7 @@
       button.setAttribute('aria-expanded', 'false');
       if (restoreFocus) button.focus();
     }
-    if (hadDraft && this.state.sadin.mode !== 'full' && this.state.sadin.weakLens === 'students' && Store.loaded.grades) {
+    if (hadDraft && this.state.sadin.mode !== 'full' && Store.loaded.grades) {
       SadinView.renderWeakness.call(this, this.filtered(), this.state.sadin);
     }
   },
@@ -909,7 +455,7 @@
     if (!validRiskRules(next)) return;
     st.weakRiskDraft = null;
     saveWeaknessRiskRules(this, next);
-    if (st.mode !== 'full' && st.weakLens === 'students' && Store.loaded.grades) {
+    if (st.mode !== 'full' && Store.loaded.grades) {
       SadinView.renderWeakness.call(this, this.filtered(), st);
     }
   },
@@ -923,7 +469,7 @@
     }
     st.weakRiskDraft = null;
     saveWeaknessRiskRules(this, { ...DEFAULT_RISK_RULES });
-    if (st.mode !== 'full' && st.weakLens === 'students' && Store.loaded.grades) {
+    if (st.mode !== 'full' && Store.loaded.grades) {
       SadinView.renderWeakness.call(this, this.filtered(), st);
     }
   },
@@ -1311,33 +857,13 @@
       home.parent.insertBefore(teacherSelect, $('sadinFilterSelect'));
       home.actions.insertBefore(home.alertButton, $('unknown-sadinData'));
     }
-    const grade = this.state.filters.grade;
-    const lens = ['classes', 'subjects', 'students'].includes(st.weakLens) ? st.weakLens : 'classes';
-    st.weakLens = lens;
-    if (early && lens !== 'students' && st.weakRiskDraft) st.weakRiskDraft = null;
-    const lensIcons = {
-      classes: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="8" height="7" rx="2"/><rect x="13" y="4" width="8" height="7" rx="2"/><rect x="3" y="13" width="8" height="7" rx="2"/><rect x="13" y="13" width="8" height="7" rx="2"/></svg>',
-      subjects: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="3" x2="12" y2="21"/><rect x="4" y="6" width="8" height="4" rx="1.5"/><rect x="12" y="13" width="7" height="4" rx="1.5"/></svg>',
-      students: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>'
-    };
-    const lensBtn = (id, label, sub) => `<button type="button" role="tab" class="weak-lens-tab" data-act="weakLens" data-lens="${id}" aria-selected="${String(lens === id)}">
-      <span class="weak-lens-ic">${lensIcons[id]}</span>
-      <span class="weak-lens-copy"><strong>${label}</strong><small>${sub}</small></span>
-    </button>`;
     modeBox.className = early ? 'weak-toolbar' : 'flex flex-wrap gap-2 mb-2';
     modeBox.innerHTML = early
       ? `<div class="weak-toolbar-head">
-          <div class="weak-title"><h1>מוקדי חולשה</h1></div>
+          <div class="weak-title"><h1>סימני דאגה</h1></div>
           <span class="weak-quality-slot"></span>
-        </div>
-        <div class="weak-lens-hero" role="tablist" aria-label="משקפות מוקדי חולשה">
-          <div class="weak-lenses">
-            ${lensBtn('classes', 'כיתות אם', 'איזו כיתה נחלשת')}
-            ${lensBtn('subjects', 'מקצועות וקבוצות', 'השוואת קבוצות ומורים')}
-            ${lensBtn('students', 'חניכים למעקב', 'ציונים נמוכים והחמצות')}
-          </div>
         </div>`
-      : `<button type="button" class="nav-back" data-act="sadinMode" data-mode="early" data-back-weakness="1">→ חזרה למוקדי חולשה</button>`;
+      : `<button type="button" class="nav-back" data-act="sadinMode" data-mode="early" data-back-weakness="1">→ חזרה לסימני דאגה</button>`;
     if (home) home.alertButton.textContent = '🔔 התראות';
     let summaryBox = $('sadin-summary');
     if (!summaryBox) {
@@ -1420,12 +946,12 @@
   },
 
   renderWeakness(roster, st) {
-    const lens = ['classes', 'subjects', 'students'].includes(st.weakLens) ? st.weakLens : 'classes';
-    st.weakLens = lens;
-    const activeRules = lens === 'students' && st.weakRiskDraft ? st.weakRiskDraft : weaknessRiskRules(this);
-    const data = buildWeaknessLensesModel(roster, activeRules);
+    const activeRules = st.weakRiskDraft ? st.weakRiskDraft : weaknessRiskRules(this);
+    const gradeRoster = this.filtered(true, true);
+    const gradeData = SignalEngine.computeCareSignals(gradeRoster, activeRules);
+    const data = this.state.filters.cls === 'all' ? gradeData : SignalEngine.computeCareSignals(roster, activeRules);
 
-    /* עדכון חיווי איכות הנתונים בראש המסך */
+    /* עדכון חיווי איכות הנתונים בראש המסך (שמירת יכולת "לבדיקה") */
     const signals = SignalEngine.computeAll(this.state.sim).byTz;
     const unmatched = GroupAnalyzer.unmatchedIds().some(item => item.sources.includes('סדין ציונים'));
     const notEnrolled = roster.some(t => signals.get(t.tz).dataQuality.some(f => f.id === 'data.sadin_not_enrolled'));
@@ -1443,413 +969,82 @@
     if (qualitySlot) qualitySlot.innerHTML = notices.length
       ? `<button type="button" class="badge ${quality ? 'gate-warn' : 'gate-off'} weak-quality" data-act="openDataQuality" title="${E(notices.join(' '))}" aria-label="${E(notices.join(' '))}">${quality ? 'לבדיקה' : 'מידע חסר'}</button>` : '';
 
-    if (lens === 'classes') return SadinView.renderWeaknessClassesLens.call(this, data, st);
-    if (lens === 'subjects') return SadinView.renderWeaknessSubjectsLens.call(this, data, st);
-    return SadinView.renderWeaknessStudentsLens.call(this, data, st, activeRules, incompleteGroups);
+    return SadinView.renderWeaknessStudentsLens.call(this, data, st, activeRules, incompleteGroups, gradeData);
   },
 
-  /** משקפת 1: כיתות אם — "בית, שורש ושלולית שכבתית משותפת" */
-  renderWeaknessClassesLens(data, st) {
-    if (!data.classes.length) {
-      setHtml('sadin-table', '<section class="card weak-card"><p class="weak-muted">אין כיתות אם זמינות בסינון הנוכחי.</p></section>');
-      return;
-    }
-    const classTier = c => (c.failPct >= 20 || (c.avg != null && c.avg < 65)) ? 'is-hot'
-      : (c.failPct >= 12 || (c.avg != null && c.avg < 72)) ? 'is-warm' : 'is-calm';
-    const tierRank = c => classTier(c) === 'is-hot' ? 0 : classTier(c) === 'is-warm' ? 1 : 2;
-    const orderedClasses = [...data.classes].sort((a, b) =>
-      tierRank(a) - tierRank(b) || b.failPct - a.failPct || (a.avg ?? 999) - (b.avg ?? 999) || natural(Config.classLabel(a.key), Config.classLabel(b.key))
-    );
-    const selected = orderedClasses.find(c => c.key === st.weakClassKey) || orderedClasses[0];
-    st.weakClassKey = selected.key;
-    const cohortAvgTxt = data.cohortAvg == null ? '—' : Util.fmt(data.cohortAvg, 1);
-    const bubbleTone = c => c.avg == null ? 'is-muted' : classTier(c) === 'is-hot' ? 'is-high' : classTier(c) === 'is-warm' ? 'is-watch' : 'is-calm';
-    const deltaChip = (delta, suffix = '') => {
-      if (delta == null || !Number.isFinite(delta)) return '';
-      const cls = delta <= -2 ? 'is-neg' : delta >= 2 ? 'is-pos' : 'is-even';
-      return `<span class="weak-delta ${cls}">${E(fmtDelta(delta, suffix))}</span>`;
-    };
-    const cornerLeafSvg = '<svg class="weak-corner-leaf" viewBox="0 0 96 96" aria-hidden="true"><path d="M12 84 C20 48, 46 22, 84 14 C64 46, 44 68, 12 84 Z" fill="currentColor"/><path d="M14 82 C34 58, 56 38, 80 18" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="1.6" stroke-linecap="round"/></svg>';
-
-    const pebblesHtml = orderedClasses.map(c => {
-      const active = c.key === selected.key;
-      const avgTxt = c.avg == null ? '—' : Util.fmt(c.avg, 1);
-      const tone = classTier(c);
-      const pulseBits = [
-        `${c.total} חניכים`,
-        c.avg == null ? 'טרם דווחו ציונים' : c.failPct ? `${c.failPct}% נכשלים` : 'יציבה',
-        c.missedCount ? `${c.missedCount} החמצות` : ''
-      ].filter(Boolean).join(' · ');
-      return `<button type="button" class="weak-home-pebble weak-pebble ${tone}${active ? ' is-selected' : ''}" data-act="weakPickClass" data-class="${E(c.key)}" aria-pressed="${String(active)}">
-        ${active ? '<span class="weak-home-selected-tag">נבחרה כעת</span>' : ''}
-        <span class="weak-score-ring ${bubbleTone(c)}" aria-label="ממוצע כיתה">${avgTxt}</span>
-        <span class="weak-home-pebble-copy">
-          <strong class="weak-item-title">${E(Config.classLabel(c.key))}</strong>
-          <span class="weak-pebble-cap">${E(pulseBits)}</span>
-        </span>
-      </button>`;
-    }).join('');
-
-    /* מד חוגה עגול SVG לממוצע הכיתה הנבחרת */
-    const selAvg = selected.avg;
-    const selAvgTxt = selAvg == null ? '—' : Util.fmt(selAvg, 1);
-    const gaugeTone = bubbleTone(selected);
-    const gaugeR = 46, gaugeC = 2 * Math.PI * gaugeR;
-    const gaugePct = selAvg == null ? 0 : Math.max(0, Math.min(100, selAvg));
-    const gaugeOffset = gaugeC * (1 - gaugePct / 100);
-    const gaugeHtml = `<div class="weak-gauge ${gaugeTone}" aria-label="ממוצע כיתתי ${selAvgTxt}">
-      <svg viewBox="0 0 112 112" width="118" height="118" aria-hidden="true">
-        <circle class="weak-gauge-track" cx="56" cy="56" r="${gaugeR}" fill="none" stroke-width="9"/>
-        <circle class="weak-gauge-arc" cx="56" cy="56" r="${gaugeR}" fill="none" stroke-width="9" stroke-linecap="round"
-          stroke-dasharray="${gaugeC.toFixed(1)}" stroke-dashoffset="${gaugeOffset.toFixed(1)}" transform="rotate(-90 56 56)"/>
-      </svg>
-      <div class="weak-gauge-center">
-        <strong>${selAvgTxt}</strong>
-        <span>ממוצע כיתתי</span>
-      </div>
-    </div>`;
-
-    const hurtSubs = selected.substantialSubjects.filter(s => s.failCount > 0 || s.missedCount > 0);
-    const okSubs = selected.substantialSubjects.filter(s => s.failCount === 0 && s.missedCount === 0);
-    const focusStrips = hurtSubs.map(s => {
-      const stripTone = s.failPct >= 25 || s.missedCount >= 4 ? 'is-high' : 'is-watch';
-      const sAvg = s.avg == null ? '—' : Util.fmt(s.avg, 1);
-      const meta = [
-        `ממוצע ${sAvg}`,
-        s.failCount ? `${s.failCount} נכשלים (${s.failPct}%)` : '',
-        s.missedCount ? `${s.missedCount} החמצות` : ''
-      ].filter(Boolean).join(' · ');
-      return `<button type="button" class="weak-focus-strip ${stripTone}" data-act="weaknessTracking" data-class="${E(selected.key)}" data-subject="${E(s.name)}" title="פתח ברמזור">
-        <div class="weak-focus-strip-main">
-          <strong class="weak-impact-name">${E(s.name)}</strong>
-          <span class="weak-focus-strip-meta">${E(meta)}</span>
-        </div>
-        <span class="weak-focus-badge">${s.failPct ? `${s.failPct}%` : `${s.missedCount} החמ'`}</span>
-      </button>`;
-    }).join('');
-
-    const okPills = okSubs.length ? `<div class="weak-ok-section">
-      <span class="weak-ok-label">מקצועות יציבים:</span>
-      <div class="weak-ok-pills">${okSubs.map(s => `<button type="button" class="weak-ok-pill" data-act="weaknessTracking" data-class="${E(selected.key)}" data-subject="${E(s.name)}" title="פתח ברמזור">${E(s.name)} <strong>${s.avg == null ? '—' : Util.fmt(s.avg, 1)}</strong></button>`).join('')}</div>
-    </div>` : '';
-
-    const detailHtml = `
-      ${cornerLeafSvg}
-      <div class="weak-home-zoom-head">
-        <span class="weak-home-zoom-kicker">כיתה נבחרת</span>
-        <h2>${E(Config.classLabel(selected.key))}</h2>
-        <p class="weak-muted">מבט לתוך הבית · ${selected.total} חניכים ${deltaChip(selected.deltaFromCohort, ' מהשכבה')}</p>
-      </div>
-      ${gaugeHtml}
-      <div class="weak-home-counters">
-        <div class="weak-home-counter">
-          <strong>${selected.failedEvals}/${selected.subjectEvals}</strong>
-          <span>נכשלים (${selected.failPct}%)</span>
-        </div>
-        <span class="weak-home-counter-sep" aria-hidden="true"></span>
-        <div class="weak-home-counter">
-          <strong>${!selected.hasGroups && !selected.missedCount ? '—' : selected.missedCount}</strong>
-          <span>החמצות</span>
-        </div>
-      </div>
-      <p class="weak-home-pattern ${selected.isCalm ? 'is-calm' : 'is-alert'}">${E(selected.patternText)}</p>
-      <div class="weak-impact-wrap">
-        <h3 class="weak-sec-title">${hurtSubs.length ? 'מקצועות במיקוד' : 'מצב המקצועות בכיתה'}</h3>
-        ${hurtSubs.length ? `<div class="weak-impact-list">${focusStrips}</div>` : selected.avg == null ? '<p class="weak-calm-banner">טרם דווחו ציונים</p>' : '<p class="weak-calm-banner">כל המקצועות המרכזיים בכיתה יציבים וללא נכשלים.</p>'}
-        ${okPills}
-        ${selected.omittedSubjectsCount ? `<p class="weak-omitted-note">הושמטו ${selected.omittedSubjectsCount} מקצועות בחירה עם נוכחות זעירה בכיתה כדי למנוע רעש.</p>` : ''}
-      </div>
-      <div class="weak-home-zoom-foot">
-        <button type="button" class="btn btn-primary weak-spotlight-cta" data-act="weaknessTracking" data-class="${E(selected.key)}" data-subject="all">פתח ברמזור</button>
-      </div>`;
-
-    setHtml('sadin-table', `<div class="weak-home-layout weak-lens-enter" data-weak-lens="classes">
-      <section class="weak-pond-section" aria-label="השכבה כמרחב משותף">
-        <div class="weak-pond-head">
-          <div>
-            <h2>השכבה כמרחב משותף</h2>
-            <p class="weak-muted">${orderedClasses.length} כיתות אם · ממוצע שכבה ${cohortAvgTxt} · מהכיתה שבמיקוד ועד היציבה ביותר</p>
-          </div>
-        </div>
-        <div class="weak-pond">
-          ${cornerLeafSvg}
-          <div class="weak-pond-field">${pebblesHtml}</div>
-        </div>
-      </section>
-      <aside class="card weak-card weak-detail-pane weak-home-zoom" aria-label="מבט לתוך הבית">${detailHtml}</aside>
-    </div>`);
-  },
-
-  /** משקפת 2: מקצועות וקבוצות — "מלאכה משותפת ושבילים מקבילים מול קו האופק" */
-  renderWeaknessSubjectsLens(data, st) {
-    const hasMajors = data.subjects.some(s => !s.isCore);
-    const kind = hasMajors && ['all', 'core', 'major'].includes(st.weakSubjectKind) ? st.weakSubjectKind : 'all';
-    st.weakSubjectKind = kind;
-    const filteredSubjects = data.subjects.filter(s => kind === 'all' || (kind === 'core' ? s.isCore : !s.isCore));
-
-    if (!filteredSubjects.length) {
-      setHtml('sadin-table', '<section class="card weak-card"><p class="weak-muted">אין נתוני מקצועות זמינים בסינון הנוכחי.</p></section>');
-      return;
-    }
-    const selected = filteredSubjects.find(s => s.name === st.weakSubjectKey) || filteredSubjects[0];
-    st.weakSubjectKey = selected.name;
-    const subAvgTxt = selected.avg == null ? '—' : Util.fmt(selected.avg, 1);
-    const scoreTone = v => v == null ? 'is-muted' : v < 62 ? 'is-high' : v < 73 ? 'is-watch' : 'is-calm';
-
-    const kindPills = hasMajors ? `<div class="weak-sub-pills" role="group" aria-label="סינון סוג מקצוע">
-      ${[['all', 'הכול'], ['core', 'ליבה'], ['major', 'מגמות']].map(([k, lbl]) =>
-        `<button type="button" class="hr-pill" data-act="weakSubjectKind" data-kind="${k}" aria-pressed="${String(kind === k)}">${lbl}</button>`
-      ).join('')}
-    </div>` : '';
-
-    const ungradedTipOf = list => {
-      if (!list || !list.length) return '';
-      const labels = [...new Set(list.map(g => g.teacher && g.teacher !== 'ללא מורה' ? g.teacher : `[${g.groupId}]`))];
-      return `טרם הוזנו ציונים: ${labels.join(', ')}`;
-    };
-
-    const listHtml = filteredSubjects.map(s => {
-      const active = s.name === selected.name;
-      const avgTxt = s.avg == null ? '—' : Util.fmt(s.avg, 1);
-      const tone = s.smallSample ? 'is-small' : s.isCalm ? 'is-calm' : s.failPct >= 22 ? 'is-high' : 'is-watch';
-      const graded = s.gradedCount ?? s.groupCount;
-      const total = s.totalCount ?? graded;
-      const groupsTxt = total > graded
-        ? `${graded} מתוך ${total} קבוצות עם ציונים`
-        : graded === 1 ? 'קבוצה אחת' : `${graded} קבוצות לימוד`;
-      const cap = `${s.smallSample ? `מדגם קטן (${s.studentCount})` : groupsTxt} · ${s.failPct}% נכשלים (${s.failCount}/${s.studentCount})`;
-      return `<button type="button" class="weak-pebble weak-subj-pebble ${tone}${active ? ' is-selected' : ''}" data-act="weakPickSubject" data-subject="${E(s.name)}" aria-pressed="${String(active)}">
-        <span class="weak-score-ring is-sm ${s.smallSample ? 'is-muted' : scoreTone(s.avg)}">${avgTxt}</span>
-        <div class="weak-pebble-body">
-          <div class="weak-pebble-top">
-            <strong class="weak-item-title">${E(s.name)}</strong>
-            ${s.smallSample ? `<span class="weak-small-tag">מדגם קטן (${s.studentCount})</span>` : ''}
-          </div>
-          <span class="weak-pebble-cap">${E(cap)}</span>
-        </div>
-      </button>`;
-    }).join('');
-
-    /* מסקנה אבחונית על פיזור הקבוצות במקצוע */
-    const selGraded = selected.gradedCount ?? selected.groupCount;
-    const selTotal = selected.totalCount ?? selGraded;
-    const selMissing = Math.max(0, selTotal - selGraded);
-    const ungradedTip = ungradedTipOf(selected.ungradedGroups);
-    const isSingleOfMany = selGraded === 1 && selTotal > 1;
-    const avgLabel = isSingleOfMany ? 'ממוצע קבוצה' : 'ממוצע שכבה';
-    const subtitleText = selMissing > 0
-      ? `ציונים ב-${selGraded} מתוך ${selTotal} קבוצות (ב-${selMissing} טרם הוזנו) · ממוצע ${subAvgTxt} · ${selected.failPct}% נכשלים (${selected.failCount}/${selected.studentCount} חניכים)`
-      : `${selGraded === 1 ? 'קבוצה אחת' : `${selGraded} קבוצות לימוד`} · ממוצע שכבה ${subAvgTxt} · ${selected.failPct}% נכשלים (${selected.failCount}/${selected.studentCount} חניכים)`;
-
-    const deltas = selected.groups.map(g => g.deltaFromSubject).filter(d => d != null && Number.isFinite(d));
-    const spread = deltas.length >= 2 ? Math.max(...deltas) - Math.min(...deltas) : 0;
-    const maxAbsDelta = Math.max(8, ...deltas.map(d => Math.abs(d)));
-    let insightText = isSingleOfMany
-      ? `הוזנו ציונים רק בקבוצה אחת מתוך ${selTotal} בשכבה (ב-${selMissing} קבוצות טרם הוזנו ציונים)`
-      : `קבוצה יחידה בשכבה · ממוצע ${subAvgTxt}`;
-    if (selected.groups.length >= 2) {
-      if (spread >= 8) insightText = `פער ממוקד בקבוצה ספציפית — כדאי לקיים שיח מקצועי ממוקד · ממוצע שכבה ${subAvgTxt}`;
-      else if (selected.failPct >= 15 || selected.missedCount > 0) insightText = `חולשה רוחבית בכל הקבוצות — כדאי לתכנן מענה שכבתי · ממוצע שכבה ${subAvgTxt}`;
-      else insightText = `יציבות רוחבית בכל הקבוצות · ממוצע שכבה ${subAvgTxt}`;
-      if (selMissing > 0) insightText += ` · ב-${selMissing} קבוצות נוספות טרם הוזנו ציונים`;
-    }
-
-    /* סדר קבוצות ב-RTL: מהפער השלילי ביותר מימין ועד החיובי ביותר משמאל */
-    const orderedGroups = [...selected.groups].sort((a, b) =>
-      (a.deltaFromSubject ?? 0) - (b.deltaFromSubject ?? 0) || (a.avg ?? 999) - (b.avg ?? 999) || natural(a.teacher, b.teacher)
-    );
-    const groupKeyOf = g => g.groupId || `${g.teacher}|${g.groupLabel}`;
-    const selectedGroup = orderedGroups.find(g => groupKeyOf(g) === st.weakGroupKey) || orderedGroups[0] || null;
-    st.weakGroupKey = selectedGroup ? groupKeyOf(selectedGroup) : '';
-    const shortTeacher = name => {
-      const parts = String(name || 'ללא מורה').trim().split(/\s+/);
-      return parts.length <= 2 ? parts.join(' ') : parts.slice(0, 2).join(' ');
-    };
-
-    const colButtons = orderedGroups.map(g => {
-      const gKey = groupKeyOf(g);
-      const isSelected = selectedGroup && gKey === st.weakGroupKey;
-      const gAvgTxt = g.avg == null ? '—' : Util.fmt(g.avg, 0);
-      const gAvgFull = g.avg == null ? '—' : Util.fmt(g.avg, 1);
-      const d = g.deltaFromSubject;
-      const isBelow = d != null && d < -0.15;
-      const barPct = d != null && Number.isFinite(d) ? Math.min(100, Math.max(18, Math.round((Math.abs(d) / maxAbsDelta) * 100))) : 24;
-      const deltaTxt = d != null && Number.isFinite(d) ? fmtDelta(d) : '0.0';
-      const deltaCls = isBelow ? 'is-neg' : (d != null && d > 0.15 ? 'is-pos' : 'is-even');
-      const tipHead = `${g.teacher} · ${g.studentCount} חניכים${g.homeroomLabel ? ` (${g.homeroomLabel})` : ''}`;
-      const tipMetrics = `ממוצע ${gAvgFull} (${deltaTxt}) · ${g.failPct}% נכשלים`;
-      const tip = `${tipHead}\n${tipMetrics}`;
-      const labelHtml = `<span class="weak-hcol-label">
-        <span class="weak-hcol-teacher">${E(shortTeacher(g.teacher))}</span>
-        <span class="weak-hcol-avg">${gAvgTxt}</span>
-      </span>`;
-      const barHtml = `<span class="weak-hcol-stack ${isBelow ? 'is-below' : 'is-above'}">
-        ${!isBelow ? `<span class="weak-delta ${deltaCls}">${E(deltaTxt)}</span>` : ''}
-        <span class="weak-hcol-bar ${isBelow ? 'is-below' : 'is-above'}" style="height:${barPct}%"></span>
-        ${isBelow ? `<span class="weak-delta ${deltaCls}">${E(deltaTxt)}</span>` : ''}
-      </span>`;
-
-      return `<button type="button" class="weak-hcol ${isBelow ? 'is-below' : 'is-above'}${isSelected ? ' is-selected' : ''}" data-act="weakGroupSelect" data-group-key="${E(gKey)}" aria-pressed="${String(!!isSelected)}" title="${E(tip)}">
-        <span class="weak-hcol-top">${isBelow ? labelHtml : barHtml}</span>
-        <span class="weak-hcol-dot" aria-hidden="true"><i></i></span>
-        <span class="weak-hcol-bot">${isBelow ? barHtml : labelHtml}</span>
-      </button>`;
-    }).join('');
-
-    let focusCardHtml = '';
-    if (selectedGroup) {
-      const g = selectedGroup;
-      const gAvgTxt = g.avg == null ? '—' : Util.fmt(g.avg, 1);
-      const d = g.deltaFromSubject;
-      const isBelow = d != null && d < -0.15;
-      const deltaCls = isBelow ? 'is-neg' : (d != null && d > 0.15 ? 'is-pos' : 'is-even');
-      const deltaTxt = d != null && Number.isFinite(d) ? fmtDelta(d, ' מהשכבה') : 'בממוצע השכבה';
-      const hasTeacher = g.teacher && g.teacher !== 'ללא מורה';
-      const teachersJson = E(JSON.stringify(hasTeacher ? [g.teacher] : []));
-      focusCardHtml = `<article class="weak-group-card weak-group-focus${isBelow ? ' is-lag' : ''}" aria-label="פירוט הקבוצה הנבחרת">
-        <div class="weak-group-focus-main">
-          <span class="weak-score-ring is-sm ${scoreTone(g.avg)}">${gAvgTxt}</span>
-          <div class="min-w-0 flex-1">
-            <div class="flex flex-wrap items-center gap-2">
-              <strong class="weak-group-teacher">${E(g.teacher)}</strong>
-              <span class="weak-delta ${deltaCls}">${E(deltaTxt)}</span>
-            </div>
-            <div class="weak-group-meta">
-              <span class="weak-group-id">${g.homeroomLabel ? `${E(g.homeroomLabel)} · ` : ''}${g.studentCount} חניכים</span>
-              ${g.groupId ? `<span class="weak-group-code">[${E(g.groupId)}]</span>` : ''}
-            </div>
-            <div class="weak-group-focus-pills">
-              <span class="weak-mini-pill${g.failCount ? ' is-fail' : ''}">${g.failPct}% נכשלים (${g.failCount}/${g.studentCount})</span>
-              <span class="weak-mini-pill">${g.uncertain && !g.missedCount ? 'החמצות: —' : `${g.missedCount} החמצות מאומתות`}</span>
-            </div>
-            ${g.studentSampleText ? `<p class="weak-group-sample" title="${E(g.allStudentNames)}"><span class="weak-group-sample-lbl">חניכים בקבוצה:</span> ${E(g.studentSampleText)}</p>` : ''}
-          </div>
-        </div>
-        <div class="weak-group-focus-actions">
-          <button type="button" class="btn btn-primary btn-sm" data-act="sadinCellSheet" data-class="all" data-subject="${E(selected.name)}" data-teacher="${E(hasTeacher ? g.teacher : '')}" data-group-id="${E(g.groupId)}">פתח בסדין</button>
-          <button type="button" class="btn btn-ghost btn-sm" data-act="sadinCellAlerts" data-class="all" data-subject="${E(selected.name)}" data-group-id="${E(g.groupId)}" data-group-label="${E(g.groupLabel)}" data-teachers="${teachersJson}" ${hasTeacher ? '' : 'disabled title="אין מורה מזוהה בקבוצה"'}>התראה למורה</button>
-        </div>
-      </article>`;
-    }
-
-    const hillsBg = `<svg class="weak-horizon-hills" viewBox="0 0 1200 180" preserveAspectRatio="none" aria-hidden="true">
-      <path d="M0 130 C220 75, 420 155, 680 105 C910 60, 1080 95, 1200 55 L1200 180 L0 180 Z" fill="#F4E2D4" opacity=".42"/>
-      <path d="M0 150 C260 110, 490 170, 760 125 C980 90, 1110 135, 1200 110 L1200 180 L0 180 Z" fill="#DCEBD9" opacity=".38"/>
-    </svg>`;
-
-    setHtml('sadin-table', `<div class="weak-subj-layout weak-lens-enter" data-weak-lens="subjects">
-      <section class="card weak-card weak-list-pane" aria-label="מקצועות בשכבה">
-        <div class="weak-pane-head"><h2>מקצועות בשכבה</h2>${kindPills}</div>
-        <div class="weak-list">${listHtml}</div>
-      </section>
-      <section class="card weak-card weak-detail-pane weak-horizon-card" aria-label="קבוצות הלימוד במקצוע מול קו האופק">
-        ${hillsBg}
-        <div class="weak-horizon-top">
-          <div>
-            <h2>${E(selected.name)} · קבוצות הלימוד במקצוע</h2>
-            <p class="weak-muted"${ungradedTip ? ` title="${E(ungradedTip)}"` : ''}>${E(subtitleText)}</p>
-          </div>
-          <span class="weak-horizon-pill">${avgLabel} <strong>${subAvgTxt}</strong></span>
-        </div>
-        ${orderedGroups.length ? `
-          <div class="weak-hchart" aria-label="גרף פער קבוצות מול ממוצע השכבה">
-            <div class="weak-hchart-dir is-above">↑ מעל הממוצע</div>
-            <div class="weak-hchart-scroll">
-              <div class="weak-hchart-stage">
-                <span class="weak-hchart-line" aria-hidden="true"></span>
-                <div class="weak-hchart-bars">${colButtons}</div>
-              </div>
-            </div>
-            <div class="weak-hchart-dir is-below">↓ מתחת לממוצע</div>
-          </div>
-          ${focusCardHtml}` : '<p class="weak-muted text-center py-6">אין קבוצות לימוד מזוהות למקצוע זה.</p>'}
-        <div class="weak-horizon-insight"${ungradedTip ? ` title="${E(ungradedTip)}"` : ''}>${E(insightText)}</div>
-      </section>
-    </div>`);
-  },
-
-  /** משקפת 3: חניכי קצה — "איתור, אהבה, משמעות ועיטוף" */
-  renderWeaknessStudentsLens(data, st, activeRules, incompleteGroups) {
+  /** מסך סימני דאגה — עדשה 1: רוחב קושי בשוטף */
+  renderWeaknessStudentsLens(data, st, activeRules, incompleteGroups, gradeData) {
     const subFilter = ['all', 'fails', 'missed'].includes(st.weakStudentFilter) ? st.weakStudentFilter : 'all';
     st.weakStudentFilter = subFilter;
     const lists = weaknessStudents(data, st, activeRules);
     const allEdge = lists.all, failsList = lists.fails, missedList = lists.missed, shown = lists.shown;
     const scoreTone = v => v == null ? 'is-muted' : v < 55 ? 'is-high' : v < 70 ? 'is-watch' : 'is-calm';
+    const breadthTone = n => n >= 4 ? 'is-high' : n === 3 ? 'is-mid' : 'is-low';
 
     const selected = shown.find(s => s.t.tz === st.weakStudentTz) || shown[0] || null;
     st.weakStudentTz = selected ? selected.t.tz : null;
 
+    /* פס חלוקת עומס לחיץ לפי כיתות אם בשכבה הפעילה */
+    const activeCls = this.state.filters.cls || 'all';
+    const stripSource = gradeData || data;
+    const homerooms = stripSource.homerooms || [];
+    const homeroomStripHtml = homerooms.length ? `
+      <nav class="weak-homeroom-strip" aria-label="סינון לפי כיתת אם">
+        <button type="button" class="weak-hr-pill${activeCls === 'all' ? ' is-selected' : ''}" data-act="weakPickClass" data-class="all" aria-pressed="${String(activeCls === 'all')}">
+          <span>כל הכיתות</span>
+          <strong class="weak-hr-count">${stripSource.edgeStudents.length}</strong>
+        </button>
+        ${homerooms.map(c => {
+          const isSel = activeCls === c.key;
+          const tip = c.disconnectedCount > 0 ? `+ ${c.disconnectedCount} ללא ציונים / אפסים בלבד` : '';
+          return `<button type="button" class="weak-hr-pill${isSel ? ' is-selected' : ''}${c.concernCount === 0 ? ' is-zero' : ''}" data-act="weakPickClass" data-class="${E(c.key)}" aria-pressed="${String(isSel)}"${tip ? ` title="${E(tip)}"` : ''}>
+            <span>${E(Config.classLabel(c.key))}</span>
+            <strong class="weak-hr-count">${c.concernCount}</strong>
+          </button>`;
+        }).join('')}
+      </nav>` : '';
+
     const pills = [
       ['all', `הכול (${allEdge.length})`],
-      ['fails', `נכשלים (${failsList.length})`],
+      ['fails', `מקצועות <55 (${failsList.length})`],
       ['missed', `החמצות (${missedList.length})`]
     ].map(([k, lbl]) => `<button type="button" class="hr-pill" data-act="weakStudentFilter" data-filter="${k}" aria-pressed="${String(subFilter === k)}">${lbl}</button>`).join('');
 
-    /* סיווג חניכי הקצה הפעילים ל-3 שכבות עיטוף גליות רכות (שכבה ריקה מוסתרת) */
-    const tierImmediate = [], tierReach = [], tierWatch = [];
-    shown.forEach(s => {
-      if (s.fails === 0 && s.missedCount === 0) {
-        tierWatch.push(s);
-        return;
-      }
-      const severe = (s.fails > 0 && s.missedCount > 0) || s.distinctFailTeachers >= 2 || s.fails >= 2 || (s.overallAvg != null && s.overallAvg < 52);
-      const medium = s.missedCount >= 2 || (s.overallAvg != null && s.overallAvg < 65);
-      if (severe) tierImmediate.push(s);
-      else if (medium) tierReach.push(s);
-      else tierWatch.push(s);
-    });
-
-    const tierIcons = {
-      immediate: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 16.5s-6-3.7-6-8.2A3.4 3.4 0 0 1 10 6a3.4 3.4 0 0 1 6 2.3c0 4.5-6 8.2-6 8.2Z"/></svg>',
-      reach: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="4"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.8 4.8l1.4 1.4M13.8 13.8l1.4 1.4"/></svg>',
-      watch: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.2 10s3-4.8 7.8-4.8S17.8 10 17.8 10s-3 4.8-7.8 4.8S2.2 10 2.2 10Z"/><circle cx="10" cy="10" r="2.2"/></svg>'
-    };
-    const visibleTiers = [
-      { id: 'immediate', title: 'עיטוף מיידי', items: tierImmediate, fill: '#FBE3DA' },
-      { id: 'reach', title: 'להושיט יד', items: tierReach, fill: '#FCEEC9' },
-      { id: 'watch', title: 'מבט קרוב', items: tierWatch, fill: '#DFEFE2' }
-    ].filter(t => t.items.length > 0);
-
-    const careLayersHtml = visibleTiers.map((tier, idx) => {
-      const nextTier = visibleTiers[idx + 1];
-      const waveDivider = nextTier
-        ? `<svg class="weak-care-wave" viewBox="0 0 1200 44" preserveAspectRatio="none" aria-hidden="true"><path d="M0 16 C280 46, 560 -6, 860 22 C1020 36, 1120 28, 1200 18 L1200 44 L0 44 Z" fill="${nextTier.fill}"/></svg>`
+    const pebblesHtml = shown.map(s => {
+      const isSel = selected && s.t.tz === selected.t.tz;
+      const avgTxt = s.overallAvg == null ? '—' : Util.fmt(s.overallAvg, 1);
+      const count = s.failingSubjectsCount ?? s.fails;
+      const breadthBadge = count > 0
+        ? `<span class="weak-student-pebble-breadth ${breadthTone(count)}">${count} מק׳</span>`
         : '';
-      const pebbles = tier.items.map(s => {
-        const isSel = selected && s.t.tz === selected.t.tz;
-        const avgTxt = s.overallAvg == null ? '—' : Util.fmt(s.overallAvg, 1);
-        return `<button type="button" class="weak-student-pebble${isSel ? ' is-selected' : ''}" data-act="weakPickStudent" data-tz="${E(s.t.tz)}" aria-pressed="${String(!!isSel)}">
+      return `<button type="button" class="weak-student-pebble${isSel ? ' is-selected' : ''}" data-act="weakPickStudent" data-tz="${E(s.t.tz)}" aria-pressed="${String(!!isSel)}">
+        <span class="weak-student-pebble-top">
           <strong class="weak-student-pebble-title">${E(s.t.name)} · <span class="weak-student-pebble-avg">${avgTxt}</span></strong>
-          <span class="weak-student-pebble-cls">${E(Config.classLabel(s.t.classKey))}</span>
-        </button>`;
-      }).join('');
-      return `<div class="weak-care-tier is-${tier.id}">
-        <div class="weak-care-tier-head">
-          <span class="weak-care-tier-pill">${tierIcons[tier.id]}<span>${tier.title}</span><small>(${tier.items.length})</small></span>
-        </div>
-        <div class="weak-care-pebbles">${pebbles}</div>
-        ${waveDivider}
-      </div>`;
+          ${breadthBadge}
+        </span>
+        <span class="weak-student-pebble-cls">${E(Config.classLabel(s.t.classKey))}</span>
+      </button>`;
     }).join('');
 
     const pedagogicalMeaning = s => {
-      if (s.fails === 0 && s.missedCount === 0) {
-        return 'ללא נכשלים או החמצות בשוטף — תמונת מצב תקינה.';
+      const count = s.failingSubjectsCount ?? s.fails;
+      if (count === 0 && s.missedCount === 0) {
+        return 'ללא מקצועות מתחת ל־55 או החמצות בשוטף — תמונת מצב תקינה.';
       }
-      if (s.fails > 0 && s.missedCount > 0 && s.distinctFailTeachers >= 2) {
-        return `צבירת ציונים נמוכים אצל ${s.distinctFailTeachers} מורים לצד החמצות — כדאי ליזום שיחה אישית ועיטוף.`;
+      if (count > 0 && s.missedCount > 0 && s.distinctFailTeachers >= 2) {
+        return `קושי ב־${count} מקצועות אצל ${s.distinctFailTeachers} מורים לצד החמצות — כדאי ליזום שיחה אישית ועיטוף.`;
       }
       if (s.distinctFailTeachers >= 2) {
-        return `צבירת ציונים נמוכים אצל ${s.distinctFailTeachers} מורים — כדאי ליזום שיחה אישית ועיטוף.`;
+        return `קושי ב־${count} מקצועות אצל ${s.distinctFailTeachers} מורים — כדאי ליזום שיחה אישית ועיטוף.`;
       }
-      if (s.fails > 0 && s.missedCount > 0) {
+      if (count > 0 && s.missedCount > 0) {
         return 'שילוב של קושי לימודי והחמצות — כדאי לבנות תוכנית ליווי אישית ועוטפת.';
       }
-      if (s.fails === 0 && s.missedCount > 0) {
+      if (count === 0 && s.missedCount > 0) {
         return 'צבירת החמצות — כדאי לברר חסמים, נוכחות והגשה.';
       }
-      if (s.fails >= 2) {
-        return `קושי ב־${s.fails} מקצועות במקביל — כדאי לתאם עיטוף מערכתי מול המחנך.`;
+      if (count >= 2) {
+        return `קושי ב־${count} מקצועות במקביל — כדאי לתאם עיטוף מערכתי מול המחנך.`;
       }
       return 'קושי ממוקד במקצוע אחד — כדאי לתאם חיזוק אישי מול המורה.';
     };
@@ -1860,7 +1055,7 @@
     if (selected) {
       const avgTxt = selected.overallAvg == null ? '—' : Util.fmt(selected.overallAvg, 1);
       const failChips = selected.failedSubjects.map(f =>
-        `<span class="weak-reason-chip is-fail">${E(f.name)} ${Util.fmt(f.avg, 0)}</span>`
+        `<span class="weak-reason-chip is-fail">${E(f.name)} ${Util.fmt(f.avg, 1)}</span>`
       ).join('');
       const missTip = selected.missedSubjects.map(m => `${m.name} (${m.count})`).join(', ');
       const missChip = selected.missedCount > 0
@@ -1881,16 +1076,17 @@
         <div class="weak-radar-tags weak-spotlight-tags">${failChips}${missChip}${spreadChip}${calmChip}</div>
         ${selected.missedCount > 0 && missTip ? `<p class="weak-spotlight-miss-note">החמצות ב: ${E(missTip)}</p>` : ''}
         <div class="weak-spotlight-meaning">${E(pedagogicalMeaning(selected))}</div>
-        <button type="button" class="btn btn-primary weak-spotlight-cta" data-act="openProfile" data-tz="${E(selected.t.tz)}">פתח כרטיס 360°</button>
+        <button type="button" class="btn btn-primary weak-spotlight-cta" data-act="openProfile" data-tz="${E(selected.t.tz)}">פתח תיק חניך</button>
       </aside>`;
     }
 
-    const noGradesHtml = data.noGradesStudents.length ? `
+    const disconnected = data.disconnectedStudents || data.noGradesStudents || [];
+    const noGradesHtml = disconnected.length ? `
       <details class="weak-nogrades">
-        <summary>ללא ציונים כלל בשוטף (${data.noGradesStudents.length})</summary>
-        <p class="weak-muted mb-2">חניכים במצבת ללא אף ציון שוטף ואף החמצה מאומתת — מופרדים משכבות העיטוף הפעילות.</p>
+        <summary>ללא ציונים / אפסים בלבד (${disconnected.length})</summary>
+        <p class="weak-muted mb-2">חניכים ללא ציונים מספריים כלל או עם אפסים בלבד בשוטף — מופרדים מהרשימה הראשית כדי לא לטשטש קושי לימודי פעיל.</p>
         <ul class="weak-nogrades-list">
-          ${data.noGradesStudents.map(item => `<li><button type="button" class="weak-name" data-act="openProfile" data-tz="${E(item.t.tz)}">${E(item.t.name)}</button> <span class="weak-muted">(${E(Config.classLabel(item.classKey))})</span></li>`).join('')}
+          ${disconnected.map(item => `<li><button type="button" class="weak-name" data-act="openProfile" data-tz="${E(item.t.tz)}">${E(item.t.name)}</button> <span class="weak-muted">(${E(Config.classLabel(item.classKey))})</span> <span class="weak-noise-reason is-${E(item.reason || 'no_grades')}">${E(item.reasonLabel || 'ללא ציונים')}</span></li>`).join('')}
         </ul>
       </details>` : '';
 
@@ -1910,28 +1106,35 @@
     const captionText = riskRuleCaption(activeRules);
 
     setHtml('sadin-table', `<div class="weak-students-lens weak-lens-enter" data-weak-lens="students">
+      ${homeroomStripHtml}
       <div class="weak-inline-risk">
         <div class="weak-inline-risk-controls">
-          ${inlineStepper('minFails', activeRules.minFails, 'נכשלים')}
+          ${inlineStepper('minFails', activeRules.minFails, 'מקצועות <55')}
           <span class="weak-inline-or">וגם</span>
           ${inlineStepper('minMissed', activeRules.minMissed, 'החמצות')}
-          <span class="weak-risk-control"><button type="button" class="sr-only" data-act="weaknessRiskToggle" aria-haspopup="dialog" aria-controls="weak-risk-popover" aria-expanded="${!!(st.weakRiskDraft && $('weak-risk-popover'))}">${E(captionText)}</button></span>
         </div>
       </div>
       <p class="weak-risk-caption" role="status" aria-live="polite">${E(captionText)}</p>
       <div class="weak-radar-bar">
-        <span class="weak-muted">מאותרים <strong>${allEdge.length}</strong> חניכים למעקב${incompleteGroups && activeRules.minMissed > 0 ? ' · החמצות דורשות קובץ קבוצות' : ''}</span>
-        <div class="flex flex-wrap gap-1.5" role="group" aria-label="סינון חניכים למעקב">${pills}</div>
+        <span class="weak-muted">מאותרים <strong>${allEdge.length}</strong> חניכים עם סימני דאגה${incompleteGroups && activeRules.minMissed > 0 ? ' · החמצות דורשות קובץ קבוצות' : ''}</span>
+        <div class="flex flex-wrap gap-1.5" role="group" aria-label="סינון סימני דאגה">${pills}</div>
       </div>
       ${shown.length
         ? `<div class="weak-care-layout">
             <div class="weak-care-main">
-              <section class="weak-care-field" aria-label="קבוצות חניכים למעקב">${careLayersHtml}</section>
+              <section class="weak-care-field" aria-label="סימני דאגה">
+                <div class="weak-care-tier is-unified">
+                  <div class="weak-care-tier-head">
+                    <span class="weak-care-tier-pill"><span>סימני דאגה</span><small>(${shown.length})</small></span>
+                  </div>
+                  <div class="weak-care-pebbles">${pebblesHtml}</div>
+                </div>
+              </section>
               ${noGradesHtml}
             </div>
             ${spotlightHtml}
           </div>`
-        : `<p class="weak-calm-banner mt-4">אין חניכים פעילים העוברים את סף הסיכון שנבחר.</p>${noGradesHtml}`}
+        : `<p class="weak-calm-banner mt-4">אין חניכים פעילים העוברים את הסף שנבחר.</p>${noGradesHtml}`}
     </div>`);
   },
 

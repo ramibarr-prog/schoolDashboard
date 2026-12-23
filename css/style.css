@@ -1864,12 +1864,41 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
   box-shadow: 0 6px 18px rgba(139, 91, 19, .08);
 }
 
-/* משקפת 3: חניכי קצה – גלולת סף צפה, 3 שכבות עיטוף גליות מימין וזרקור אישי דביק משמאל */
+/* פס חלוקת עומס לחיץ לפי כיתות אם במסך סימני דאגה */
+.weak-homeroom-strip {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .42rem;
+  margin: .1rem 0 .65rem; padding: .42rem .55rem;
+  border-radius: 18px; background: rgba(255, 255, 255, .72);
+  box-shadow: 0 4px 14px rgba(34, 58, 42, .045);
+}
+.weak-hr-pill {
+  box-sizing: border-box;
+  display: inline-flex; align-items: center; gap: .42rem;
+  padding: .3rem .78rem; border: 1.5px solid transparent; border-radius: 999px;
+  background: #F4F6F3; color: var(--ink); font-size: .8rem; font-weight: 600;
+  cursor: pointer; white-space: nowrap;
+  transition: background .14s ease, border-color .14s ease, color .14s ease;
+}
+.weak-hr-pill:hover { background: #E7EFE9; }
+.weak-hr-pill:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
+.weak-hr-pill.is-zero { color: var(--muted); background: #F7F7F5; }
+.weak-hr-pill.is-selected {
+  background: var(--forest); color: #FFFFFF; border-color: var(--forest);
+}
+.weak-hr-count {
+  font-variant-numeric: tabular-nums; font-weight: 800; font-size: .78rem;
+  padding: .05rem .42rem; border-radius: 999px;
+  background: rgba(53, 87, 71, .1); color: var(--forest);
+}
+.weak-hr-pill.is-zero .weak-hr-count { background: rgba(53, 87, 71, .06); color: var(--muted); }
+.weak-hr-pill.is-selected .weak-hr-count { background: rgba(255, 255, 255, .2); color: #FFFFFF; }
+
+/* מסך סימני דאגה – גלולת סף צפה, בועות חניכים עם קידוד רוחב קושי וזרקור אישי דביק משמאל */
 .weak-students-lens { display: flex; flex-direction: column; }
 .weak-inline-risk {
   display: inline-flex; align-items: center; justify-content: center;
-  width: fit-content; max-width: 100%; margin: .1rem auto 0;
-  padding: .58rem 1.35rem; border: none; border-radius: 999px;
+  width: fit-content; max-width: 100%; margin: 0 auto;
+  padding: .5rem 1.25rem; border: none; border-radius: 999px;
   background: #FFFFFF; box-shadow: 0 8px 24px rgba(34, 58, 42, .065);
 }
 .weak-inline-risk-controls {
@@ -1880,21 +1909,22 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 .weak-inline-lbl { flex-shrink: 0; white-space: nowrap; }
 .weak-inline-or { padding: .14rem .62rem; border-radius: 999px; background: #F2F5F1; color: var(--forest); font-size: .75rem; font-weight: 700; flex-shrink: 0; white-space: nowrap; }
 .weak-risk-caption {
-  margin: .45rem 0 0; min-height: 1.5rem; line-height: 1.5rem;
+  margin: .38rem 0 0; min-height: 1.45rem; line-height: 1.45rem;
   text-align: center; color: var(--muted); font-size: .8rem; font-weight: 600;
 }
 .weak-radar-bar {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-  gap: .6rem; margin-top: .95rem; padding: 0 .25rem;
+  gap: .6rem; margin-top: .7rem; padding: 0 .25rem;
 }
 
-.weak-care-layout { display: grid; grid-template-columns: minmax(0, 62fr) minmax(19rem, 38fr); gap: 1.25rem; align-items: start; margin-top: .85rem; }
-.weak-care-main { min-width: 0; display: flex; flex-direction: column; gap: .9rem; }
+.weak-care-layout { display: grid; grid-template-columns: minmax(0, 62fr) minmax(19rem, 38fr); gap: 1.1rem; align-items: start; margin-top: .7rem; }
+.weak-care-main { min-width: 0; display: flex; flex-direction: column; gap: .8rem; }
 .weak-care-field {
-  overflow: hidden; border-radius: 30px;
-  box-shadow: 0 12px 32px rgba(34, 58, 42, .065);
+  overflow: hidden; border-radius: 26px;
+  box-shadow: 0 10px 28px rgba(34, 58, 42, .06);
 }
-.weak-care-tier { position: relative; padding: 1.25rem 1.35rem 1.45rem; }
+.weak-care-tier { position: relative; padding: 1.05rem 1.2rem 1.2rem; }
+.weak-care-tier.is-unified { background: linear-gradient(165deg, #FBF6ED 0%, #F4EFE6 100%); }
 .weak-care-tier.is-immediate { background: linear-gradient(165deg, #FCE7DF 0%, #FBE3DA 100%); }
 .weak-care-tier.is-reach { background: linear-gradient(165deg, #FDF1D4 0%, #FCEEC9 100%); }
 .weak-care-tier.is-watch { background: linear-gradient(165deg, #E5F3E8 0%, #DFEFE2 100%); }
@@ -1925,14 +1955,24 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
   background: #FFFFFF; transform: translateY(-2px);
   box-shadow: 0 0 0 2.5px rgba(53, 87, 71, .52), 0 12px 26px rgba(53, 87, 71, .16);
 }
-.weak-student-pebble-title { font-size: .88rem; font-weight: 700; color: var(--ink); line-height: 1.2; }
+.weak-student-pebble-top { display: inline-flex; align-items: center; gap: .4rem; }
+.weak-student-pebble-title { font-size: .86rem; font-weight: 700; color: var(--ink); line-height: 1.2; }
 .weak-student-pebble-avg { color: var(--forest); font-variant-numeric: tabular-nums; }
-.weak-student-pebble-cls { font-size: .72rem; color: var(--muted); font-weight: 500; }
+.weak-student-pebble-breadth {
+  display: inline-flex; align-items: center;
+  padding: .08rem .46rem; border-radius: 999px;
+  font-size: .7rem; font-weight: 800; line-height: 1.25;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.weak-student-pebble-breadth.is-high { background: #F7D4C6; color: #8A2E0E; }
+.weak-student-pebble-breadth.is-mid { background: #F9E3B3; color: #784B08; }
+.weak-student-pebble-breadth.is-low { background: #EAEFEB; color: var(--forest); }
+.weak-student-pebble-cls { font-size: .71rem; color: var(--muted); font-weight: 500; }
 
 /* זרקור אישי ועוטף (דביק בצד שמאל ב-RTL) */
 .weak-spotlight-card {
-  position: sticky; top: 9.5rem;
-  display: flex; flex-direction: column; align-items: center; text-align: center; gap: .6rem;
+  position: sticky; top: 4.5rem;
+  display: flex; flex-direction: column; align-items: center; text-align: center; gap: .55rem;
 }
 .weak-spotlight-kicker { color: var(--muted); font-size: .76rem; font-weight: 600; }
 .weak-spotlight-name { font-size: 1.3rem !important; line-height: 1.2; }
@@ -1972,8 +2012,14 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 .weak-nogrades summary { color: var(--forest); font-size: .84rem; font-weight: 700; cursor: pointer; }
 .weak-nogrades-list {
   list-style: none; margin: .5rem 0 0; padding: 0;
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: .35rem .75rem; font-size: .8rem;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: .4rem .75rem; font-size: .8rem;
 }
+.weak-noise-reason {
+  display: inline-block; padding: .06rem .45rem; border-radius: 999px;
+  font-size: .68rem; font-weight: 600; vertical-align: middle;
+}
+.weak-noise-reason.is-no_grades { background: #E7EBE8; color: var(--muted); }
+.weak-noise-reason.is-zeros_only { background: #FCE9DB; color: #8F3A19; }
 
 .weak-students { list-style: none; margin: .5rem 0; padding: 0; }
 .weak-students li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .3rem; padding: .5rem 0; border-bottom: 1px solid var(--card-border); font-size: .8rem; }

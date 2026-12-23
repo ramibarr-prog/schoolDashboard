@@ -922,7 +922,7 @@
     st.navOrigin = {
       tab, tz, orderedTzList: list,
       subView: tab === 'groups' ? st.groupsViewMode : tab === 'sadin' ? st.sadin.view : tab === 'bagrut' ? st.bagrut.drill : '',
-      label: tab === 'sadin' && st.sadin.mode !== 'full' ? 'מוקדי חולשה' : this.NAV_LABELS[tab] || 'מסך קודם',
+      label: tab === 'sadin' && st.sadin.mode !== 'full' ? 'סימני דאגה' : this.NAV_LABELS[tab] || 'מסך קודם',
       scrollTop: main ? main.scrollTop : 0, windowScrollTop: window.scrollY,
       containerScrollTop: scroller ? scroller.scrollTop : 0, masterScrollTop: tab === 'groups' && master ? master.scrollTop : 0
     };

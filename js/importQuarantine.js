@@ -274,7 +274,7 @@
       const weakness = SadinView.getHotspotsSummary.call(app, model.list,
         { ...app.state.sadin, subject: 'all', teacher: 'all' });
       if (!sameIds(overview.weakness.edgeStudents.map(s => s.t.tz), weakness.riskStudentTzs))
-        issue('weakness-population', 'אוכלוסיית החניכים למעקב אינה תואמת למוקדי חולשה.', {
+        issue('weakness-population', 'אוכלוסיית החניכים בסימני דאגה אינה תואמת לחדר הבקרה.', {
           overview: overview.weakness.edgeStudents.map(s => s.t.tz), target: weakness.riskStudentTzs
         });
       const rawPlacement = Store.loaded.groups || Store.loaded.grades

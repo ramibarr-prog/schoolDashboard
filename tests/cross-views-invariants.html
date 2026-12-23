@@ -215,44 +215,25 @@ window.CloudSync = {
     const actual = SadinView.getHotspotsSummary.call(app, app.filtered());
     same(actual.riskStudentTzs.slice().sort(), expected.riskStudentTzs.slice().sort(), `${label}: complete risk population`);
     same(actual.riskStudentTzs.slice().sort(), independentWeaknessRiskTzs(app), `${label}: complete risk population matches grade events and active rules`);
-    same([actual.riskStudentsCount, actual.riskClassesCount, actual.totalClassesCount, actual.hotspotsCount],
-      [expected.riskStudentsCount, expected.riskClassesCount, expected.totalClassesCount, expected.hotspotsCount], `${label}: summary counts`);
+    same([actual.riskStudentsCount, actual.riskClassesCount, actual.totalClassesCount],
+      [expected.riskStudentsCount, expected.riskClassesCount, expected.totalClassesCount], `${label}: summary counts`);
 
-    /* ניווט מחדר הבקרה פותח את משקפת החניכים. */
-    const lensTabs = [...document.querySelectorAll('#sadin-mode .weak-lens-tab')];
-    same(lensTabs.map(b => b.dataset.lens), ['classes', 'subjects', 'students'], `${label}: three hermetic lens tabs`);
-    check($id('sadin-table').querySelector('[data-weak-lens="students"]'), `${label}: opens students lens`);
-    app.acts.weakLens.call(app, { dataset: { lens: 'classes' } });
-    check($id('sadin-table').querySelector('[data-weak-lens="classes"]') && !document.querySelector('#sadin-mode [data-act="weaknessRiskToggle"]') && !document.querySelector('#weak-risk-popover'),
-      `${label}: default classes lens has no student risk popover`);
-
-    /* משקפת 2: מקצועות וקבוצות — ללא פקד סף סיכון של חניכים */
-    app.acts.weakLens.call(app, { dataset: { lens: 'subjects' } });
-    check($id('sadin-table').querySelector('[data-weak-lens="subjects"]') && !document.querySelector('#sadin-mode [data-act="weaknessRiskToggle"]'),
-      `${label}: subjects lens has no student risk popover`);
-
-    /* משקפת 3: חניכי קצה — גלולת סף הסיכון הפתוחה ושכבות העיטוף הגליות תואמות במדויק */
-    app.acts.weakLens.call(app, { dataset: { lens: 'students' } });
+    /* מסך סימני דאגה ממוקד בעדשה אחת פעילה עם פס כיתות אם לחיץ וגלולת סף חיה */
+    same(document.querySelectorAll('#sadin-mode .weak-lens-tab').length, 0, `${label}: old 3-lens bar is removed`);
     check(!!$id('sadin-table').querySelector('[data-weak-lens="students"]') && !!$id('sadin-table').querySelector('.weak-inline-risk'),
-      `${label}: students lens exposes inline risk-rule control`);
+      `${label}: care signals screen exposes inline threshold control`);
     const edgeRows = [...$id('sadin-table').querySelectorAll('.weak-care-field [data-act="weakPickStudent"][data-tz]')].map(b => b.dataset.tz).sort();
-    same(edgeRows, expected.riskStudentTzs.slice().sort(), `${label}: students lens care pebbles match exact risk population`);
-    SadinView.weaknessRiskToggle.call(app);
-    const preview = document.querySelector('#weak-risk-popover .weak-risk-preview');
-    check(preview && preview.textContent.includes(`${expected.riskClassesCount} מתוך ${expected.totalClassesCount} כיתות בסיכון · ${expected.riskStudentsCount} חניכים`), `${label}: risk-rule preview matches complete population`);
-    SadinView.weaknessRiskClose.call(app);
-    app.acts.weakLens.call(app, { dataset: { lens: 'classes' } });
+    same(edgeRows, expected.riskStudentTzs.slice().sort(), `${label}: care pebbles match exact concern population`);
   };
   const checkWeaknessCard = (card, expected, label) => {
     same(parseInt(card.querySelector('.ov-value').textContent, 10), expected.edgeStudents.length, `${label}: overview students`);
     same(JSON.parse(card.dataset.sids), expected.edgeStudents.map(s => s.t.tz).sort(), `${label}: overview student IDs`);
     check(card.textContent.includes(SadinView.riskRuleCaption(expected.rules)), `${label}: active risk caption`);
+    const topHomerooms = (expected.homerooms || []).filter(c => c.concernCount > 0)
+      .sort((a, b) => b.concernCount - a.concernCount || String(Config.classLabel(a.key)).localeCompare(String(Config.classLabel(b.key)), 'he', { numeric: true }))
+      .slice(0, 3);
     const buttons = [...card.closest('.ov-task').querySelectorAll('.ov-hotspot')];
-    same(buttons.map(b => b.dataset.subject), expected.subjects.slice(0, 3).map(s => s.name), `${label}: overview top three subjects`);
-    buttons.forEach((b, i) => {
-      const s = expected.subjects[i];
-      same(b.querySelector('strong').textContent.trim(), `${s.failPct}% נכשלים (${s.failCount}/${s.studentCount}) · ממוצע ${s.avg == null ? '—' : Util.fmt(s.avg, 1)}`, `${label}: overview subject ${i + 1}`);
-    });
+    same(buttons.map(b => b.dataset.class), topHomerooms.map(c => c.key), `${label}: overview top three homerooms`);
   };
   const sheetRiskFacts = (row, s) => Config.withRulesForGrade(row.t.gradeKey, () => {
       const scored = s.events.filter(e => e.score != null);
@@ -270,20 +251,22 @@ window.CloudSync = {
     return facts.fail || facts.missed;
   });
   const independentWeaknessRiskTzs = app => {
-    const rules = app.state.sadin.weakRiskRules;
-    return GroupAnalyzer.sadinSheet(app.filtered(), app.state.sadin).filter(row => {
+    const rules = app.state.sadin.weakRiskRules || { minFails: 2, minMissed: 0 };
+    return GroupAnalyzer.sadinSheet(app.filtered(), {}).filter(row => {
       const subjects = [...row.subjects.values()].filter(s =>
         ![s.name, ...s.entries.map(e => e.displaySubject || e.subject)].some(name => {
           const text = Util.norm(name);
           return text === 'חינוך' || /^(?:מגדר|חנג|חינוך גופני)(?:$|[\s(/-])/.test(text);
         }));
+      const numericScores = subjects.flatMap(s => (s.events || []).filter(e => e && e.score != null && Number.isFinite(Number(e.score))).map(e => Number(e.score)));
+      if (!numericScores.some(v => v > 0)) return false;
       const facts = subjects.map(s => {
         const f = sheetRiskFacts(row, s);
-        const active = f.missed > 0 || (s.avg != null && !(s.avg === 0 && !f.fail && s.missed.size));
-        return { ...f, active };
+        const social = Util.norm(s.name) === Util.norm('מעורבות חברתית');
+        const fail = f.fail && (social ? !(s.avg >= 2 && s.avg <= 4) && s.avg < 55 : s.avg < 55);
+        return { fail, missed: f.missed };
       });
-      const activeCount = facts.filter(f => f.active).length;
-      return activeCount > 0 && facts.filter(f => f.fail).length >= rules.minFails &&
+      return facts.filter(f => f.fail).length >= rules.minFails &&
         facts.reduce((n, f) => n + f.missed, 0) >= rules.minMissed;
     }).map(r => r.t.tz).sort();
   };
@@ -2596,44 +2579,25 @@ window.CloudSync = {
           render();
           const weak = $id('overview-body').querySelector('.ov-card[data-go="sadin"]');
           const weakIds = JSON.parse(weak.dataset.sids);
-          check(weakIds.includes(T(1)) && weakIds.length > 0, `${label}: older grades remain in the active risk population`);
+          check(weakIds.includes(T(1)) && weakIds.length > 0, `${label}: older grades remain in the active concern population`);
           const pulse = $id('overview-body').querySelector('.ov-pulse-detail');
           same(JSON.parse(pulse.dataset.sids), weakIds, `${label}: pulse IDs`);
-          check(pulse.textContent.includes(`${weakIds.length} חניכים למעקב`), `${label}: pulse count`);
-          same(parseInt(weak.querySelector('.ov-value').textContent, 10), weakIds.length, `${label}: weakness count`);
-          const subjects = [...$id('overview-body').querySelectorAll('.ov-hotspot')].map(button => ({
-            name: button.dataset.subject, metrics: button.querySelector('strong').textContent.trim()
-          }));
-          const subjectCount = parseInt($id('overview-body').querySelector('.ov-domain-weakness .ov-pond-count').textContent, 10);
+          check(pulse.textContent.includes(`${weakIds.length} חניכים עם סימני דאגה`), `${label}: pulse count`);
+          same(parseInt(weak.querySelector('.ov-value').textContent, 10), weakIds.length, `${label}: concern count`);
           app.acts.ovGo.call(app, weak);
-          same(app.state.sadin.weakLens, 'students', `${label}: students lens opened`);
           same([...$id('sadin-table').querySelectorAll('[data-act="weakPickStudent"]')].map(b => b.dataset.tz).sort(), weakIds, `${label}: students DOM IDs`);
           same(Number($id('sadin-table').querySelector('.weak-radar-bar strong').textContent), weakIds.length, `${label}: students DOM count`);
           render();
           app.acts.ovGo.call(app, $id('overview-body').querySelector('.ov-opportunity-primary'));
           same([...$id('sadin-table').querySelectorAll('[data-act="weakPickStudent"]')].map(b => b.dataset.tz).sort(), weakIds, `${label}: pulse destination IDs`);
-          app.acts.weakLens.call(app, { dataset: { lens: 'subjects' } });
-          const targetSubjects = [...$id('sadin-table').querySelectorAll('.weak-subj-pebble')];
-          same(targetSubjects.length, subjectCount, `${label}: subject count`);
-          subjects.forEach((s, i) => {
-            const target = targetSubjects[i];
-            same(target.dataset.subject, s.name, `${label}: subject order ${i}`);
-            check(s.metrics.includes(target.querySelector('.weak-score-ring').textContent.trim()) &&
-              target.querySelector('.weak-pebble-cap').textContent.includes(s.metrics.split(' · ')[0]), `${label}: subject metrics ${i}`);
-            render();
-            const hotspot = [...$id('overview-body').querySelectorAll('.ov-hotspot')].find(b => b.dataset.subject === s.name);
-            app.acts.ovHotspot.call(app, hotspot);
-            check($id('sadin-table').querySelector('.weak-subj-pebble.is-selected')?.dataset.subject === s.name,
-              `${label}: subject navigation ${s.name}`);
-          });
 
-          app.state.sadin.weakRiskRules = { minFails: 2, minMissed: 0 };
+          app.state.sadin.weakRiskRules = { minFails: 1, minMissed: 0 };
           render();
-          const stricter = $id('overview-body').querySelector('.ov-card[data-go="sadin"]');
-          const stricterIds = JSON.parse(stricter.dataset.sids);
-          check(stricterIds.includes(T(1)) && stricterIds.length < weakIds.length, `${label}: stricter active rule changes the population`);
-          app.acts.ovGo.call(app, stricter);
-          same([...$id('sadin-table').querySelectorAll('[data-act="weakPickStudent"]')].map(b => b.dataset.tz).sort(), stricterIds, `${label}: stricter rule DOM IDs`);
+          const broader = $id('overview-body').querySelector('.ov-card[data-go="sadin"]');
+          const broaderIds = JSON.parse(broader.dataset.sids);
+          check(broaderIds.includes(T(1)) && broaderIds.length >= weakIds.length, `${label}: looser active rule updates the population`);
+          app.acts.ovGo.call(app, broader);
+          same([...$id('sadin-table').querySelectorAll('[data-act="weakPickStudent"]')].map(b => b.dataset.tz).sort(), broaderIds, `${label}: updated rule DOM IDs`);
 
           render();
           const bagrut = $id('overview-body').querySelector('.ov-card[data-go="bagrut"]');
@@ -2691,14 +2655,15 @@ window.CloudSync = {
       const expected = [T(1), T(2), T(3), T(6)].sort();
       same(SadinView.earlyWarningRows(app.overviewModel().list).map(r => r.t.tz).sort(), expected,
         'Relevant failures, missed events and social threshold only; routine and twelve-years excluded');
+      app.state.sadin.weakRiskRules = { minFails: 1, minMissed: 0 };
       const weakness = SadinView.getHotspotsSummary.call(app, app.overviewModel().list, { ...app.state.sadin, subject: 'all', teacher: 'all' });
-      same(weakness.riskStudentTzs.slice().sort(), [T(1), T(2), T(5), T(6)], 'Weakness model default (1+ fail, 0+ missed): social threshold, routine exclusion and twelve-year student');
+      same(weakness.riskStudentTzs.slice().sort(), [T(1), T(2), T(5), T(6)], 'Care signals (1+ subject <55, 0+ missed): social threshold, routine exclusion and twelve-year student');
       app.renderOverviewPanel();
       const cards = [...$id('overview-body').querySelectorAll('button.ov-card')];
       same(cards.map(c => c.dataset.go), ['groups', 'sadin', 'bagrut'], 'Exactly three tasks in priority order');
       checkWeaknessCard(cards[1], SadinView.overviewWeaknessModel.call(app, app.overviewModel().list), 'Three-task board');
-      check($id('overview-body').querySelector('.ov-opportunity').textContent.includes('חניכים למעקב'),
-        'Pulse describes the same students lens');
+      check($id('overview-body').querySelector('.ov-opportunity').textContent.includes('סימני דאגה'),
+        'Pulse describes סימני דאגה');
       app.state.filters.cls = 'יב1';
       world({ roster: [stu(1, 'יב', 'יב1'), stu(2, 'יב', 'יב2'), stu(3, 'יב', 'יב1')], sadin: sadinRows([
         { tz: T(1), ev: 'מבחן 1 (50)', sc: 40, grp: english, dt: '09/08/2026' },
@@ -2983,34 +2948,34 @@ window.CloudSync = {
       app.state.filters.q = ''; app.state.selectedSearchTz = null;
       app.dirty.add('sadin'); app.renderSadinPanel();
 
-      /* בדיקת משקפת 3 (חניכי קצה): גלולת סף חיה, שכבות עיטוף גליות, זרקור אישי והפרדת חניכים ללא ציונים כלל (T(7), T(8)) */
-      $id('sadin-mode').querySelector('[data-lens="students"]').click();
-      check($id('sadin-mode').textContent.includes('חניכים למעקב') &&
-        !$id('sadin-mode').textContent.includes('חניכים שקופים') &&
-        !$id('sadin-table').textContent.includes('חניכי קצה'), 'Student lens uses clear school wording');
+      /* בדיקת מסך סימני דאגה: גלולת סף חיה, בועות חניכים, זרקור אישי והפרדת חניכים ללא ציונים / אפסים בלבד (T(7), T(8)) */
+      check($id('sadin-mode').textContent.includes('סימני דאגה') &&
+        !$id('sadin-mode').textContent.includes('מקצועות וקבוצות') &&
+        !$id('sadin-table').textContent.includes('חניכי קצה'), 'Care signals screen uses clear school wording');
       const noGradesDetails = $id('sadin-table').querySelector('details.weak-nogrades');
       check(!!noGradesDetails && noGradesDetails.open === false && noGradesDetails.textContent.includes('(2)'),
         'Zero-grade students are separated into a collapsed footer section');
       same(tzsIn(noGradesDetails), [T(7), T(8)], 'Exactly the two students with no current grades appear in the zero-grade section');
       const careTzs = () => [...$id('sadin-table').querySelectorAll('.weak-care-field [data-act="weakPickStudent"][data-tz]')].map(b => b.dataset.tz).sort();
-      same(careTzs(), [T(1), T(3)], 'Active students above default risk threshold (1+ fail) appear in care layers without zero-grade students');
+      same(careTzs(), [T(1)], 'Active students above default threshold (2+ subjects <55) appear in main list without zero-grade students');
+      check($id('sadin-table').querySelector('.weak-risk-caption').textContent.includes('2 מקצועות מתחת ל־55 לפחות'),
+        'Default (2, 0) caption explains the active threshold cleanly');
+      $id('sadin-table').querySelector('.weak-inline-risk [data-act="weaknessRiskAdjust"][data-key="minFails"][data-step="-1"]').click();
+      same(careTzs(), [T(1), T(3)], 'Inline minFails stepper (1, 0) immediately updates live list');
       const pickT3 = $id('sadin-table').querySelector(`.weak-care-field [data-act="weakPickStudent"][data-tz="${T(3)}"]`);
-      check(!!pickT3, 'Student T(3) pebble is selectable in care layers');
+      check(!!pickT3, 'Student T(3) pebble is selectable');
       pickT3.click();
       const spotCta = $id('sadin-table').querySelector('.weak-spotlight-card [data-act="openProfile"]');
-      check(spotCta && spotCta.dataset.tz === T(3) && $id('sadin-table').querySelector('.weak-spotlight-meaning'),
-        'Clicking a care pebble updates the personal spotlight card and exposes its 360 profile CTA');
+      check(spotCta && spotCta.dataset.tz === T(3) && spotCta.textContent.includes('פתח תיק חניך') && $id('sadin-table').querySelector('.weak-spotlight-meaning'),
+        'Clicking a pebble updates the personal spotlight card and exposes its פתח תיק חניך CTA');
       check(!$id('sadin-table').querySelector('[data-act="weaknessRiskApply"], [data-act="weaknessRiskReset"]'),
         'Inline risk pill has no save or reset buttons — every +/- click is live');
       const prevToastCount = app.toasts.length;
-      check($id('sadin-table').querySelector('.weak-risk-caption').textContent.includes('נכשל אחד לפחות'),
-        'Default (1, 0) caption explains the active AND threshold cleanly');
       $id('sadin-table').querySelector('.weak-inline-risk [data-act="weaknessRiskAdjust"][data-key="minFails"][data-step="1"]').click();
-      same(careTzs(), [T(1)], 'Inline minFails stepper (2, 0) immediately updates and persists the live care layers');
+      same(careTzs(), [T(1)], 'Inline minFails stepper (2, 0) immediately updates and persists live list');
       same($id('sadin-table').querySelector('.weak-spotlight-card [data-act="openProfile"]').dataset.tz, T(1),
         'Spotlight card automatically switches to remaining student when previous selection leaves threshold');
       $id('sadin-table').querySelector('.weak-inline-risk [data-act="weaknessRiskAdjust"][data-key="minFails"][data-step="-1"]').click();
-      same(careTzs(), [T(1), T(3)], 'Inline minFails stepper (1, 0) immediately restores live care layers');
       $id('sadin-table').querySelector('.weak-inline-risk [data-act="weaknessRiskAdjust"][data-key="minFails"][data-step="-1"]').click();
       same(careTzs(), [T(1), T(2), T(3), T(5), T(6)], 'Inline (0, 0) shows all active graded students while keeping zero-grade students separated');
       const decFailsAtZero = $id('sadin-table').querySelector('.weak-inline-risk [data-act="weaknessRiskAdjust"][data-key="minFails"][data-step="-1"]');
@@ -3018,7 +2983,7 @@ window.CloudSync = {
       check(decFailsAtZero && decFailsAtZero.disabled === true && decMissedAtZero && decMissedAtZero.disabled === true,
         'Decrement buttons are disabled only when their own value is 0');
       $id('sadin-table').querySelector(`.weak-care-field [data-act="weakPickStudent"][data-tz="${T(2)}"]`).click();
-      check($id('sadin-table').querySelector('.weak-spotlight-meaning').textContent.includes('ללא נכשלים או החמצות בשוטף'),
+      check($id('sadin-table').querySelector('.weak-spotlight-meaning').textContent.includes('ללא מקצועות מתחת ל־55'),
         'Clean student in (0, 0) mode displays calm status message in personal spotlight');
       $id('sadin-table').querySelector('.weak-inline-risk [data-act="weaknessRiskAdjust"][data-key="minFails"][data-step="1"]').click();
       same(app.toasts.length, prevToastCount, 'Rapid inline risk threshold adjustments produce zero error toasts');
@@ -3116,7 +3081,7 @@ window.CloudSync = {
       $id('tab-sadin').click();
       same(app.state.filters.grade, 'all', 'Sheet starts with its own scope');
       check($id('panel-sadin').firstElementChild === $id('sadin-mode') &&
-        $id('sadin-mode').querySelector('.nav-back').textContent.includes('חזרה למוקדי חולשה'), 'Sheet back button precedes its controls');
+        $id('sadin-mode').querySelector('.nav-back').textContent.includes('חזרה לסימני דאגה'), 'Sheet back button precedes its controls');
       check($id('panel-sadin').contains($id('localControls')) && $id('localControls').contains($id('globalSearch')) &&
         $id('localControls').contains($id('sadinSubjectSelect')) && $id('localControls').contains($id('sadinTeacherSelect')) &&
         $id('localControls').contains($id('fClear')) && $id('localControls').contains(stage.querySelector('[data-act="sadinAlerts"]')),
@@ -5134,7 +5099,7 @@ window.CloudSync = {
       }
     });
 
-    await group('Weakness subjects lens excludes onlyMissedZeros identically at subject and group levels', async () => {
+    await group('Care signals separates zeros-only students from active concern list', async () => {
       resetConfig();
       const g = 'אזרחות י1 רמי [9]';
       const roster = Array.from({ length: 14 }, (_, i) => stu(i + 1, 'י', 'י1'));
@@ -5146,22 +5111,12 @@ window.CloudSync = {
       world({ roster, groups, sadin });
       const app = newApp({ grade: 'י' });
       app.state.sadin.mode = 'early';
-      app.state.sadin.weakLens = 'subjects';
-      app.state.sadin.weakSubjectKey = 'אזרחות';
       app.renderSadinPanel();
-      const table = $id('sadin-table');
-      const headerMuted = table.querySelector('.weak-horizon-top .weak-muted');
-      const horizonPill = table.querySelector('.weak-horizon-pill');
-      const focusRing = table.querySelector('.weak-group-focus .weak-score-ring');
-      const focusDelta = table.querySelector('.weak-group-focus .weak-delta');
-      const focusPills = table.querySelector('.weak-group-focus .weak-group-focus-pills');
-      check(horizonPill && horizonPill.textContent.includes('100'), 'Subject average excludes onlyMissedZeros (100)');
-      check(headerMuted && headerMuted.textContent.includes('0% נכשלים (0/14 חניכים)'), 'Subject fail count excludes onlyMissedZeros (0/14)');
-      same(focusRing && focusRing.textContent.trim(), '100', 'Single-group average matches subject average (100)');
-      check(focusDelta && focusDelta.textContent.includes('0.0'), 'Single-group delta from subject is 0.0');
-      check(focusPills && focusPills.textContent.includes('0% נכשלים (0/14)') && focusPills.textContent.includes('2 החמצות מאומתות'),
-        'Single-group fail rate matches subject (0/14) while preserving 2 confirmed missed events');
-      same(errorsOf(app), [], 'No weakness subjects lens errors');
+      const care = SignalEngine.computeCareSignals(app.filtered(), { minFails: 1, minMissed: 0 });
+      same(care.edgeStudents.length, 0, 'Students with 100 pass and zeros-only students are not in edgeStudents');
+      same(care.disconnectedStudents.length, 2, 'Two zeros-only students are placed in disconnectedStudents');
+      check(care.disconnectedStudents.every(d => d.reason === 'zeros_only'), 'Zeros-only sub-reason is set');
+      same(errorsOf(app), [], 'No care signals errors');
     });
     await group('AI context uses scoped models and excludes private text', async () => {
       resetConfig();

@@ -59,7 +59,7 @@ const App = {
     sadinSort: { key: 'class_name', dir: 'asc' },
     /* רוחבי עמודות שהמשתמש גרר בסדין (לפי מפתח עמודה: name / homeroom / avg / negatives / subj:... / evt:...) */
     sadinColWidths: {},
-    sadin: { subject: 'all', teacher: 'all', view: 'sheet', mode: 'early', strip: 'all', alertBy: 'teacher', initials: false, weakLens: 'classes', weakClassKey: '', weakSubjectKey: '', weakGroupKey: null, weakSubjectKind: 'all', weakStudentFilter: 'all', weakStudentTz: null },
+    sadin: { subject: 'all', teacher: 'all', view: 'sheet', mode: 'early', strip: 'all', alertBy: 'teacher', initials: false, weakLens: 'students', weakClassKey: '', weakSubjectKey: '', weakGroupKey: null, weakSubjectKind: 'all', weakStudentFilter: 'all', weakStudentTz: null },
     profileTz: null,
     profile: { sectionsTz: null, openSections: {}, sadinTab: 'events', activeTab: 'current', searchQuery: '', searchClass: 'all' },
     selectedSearchTz: null,
@@ -2244,11 +2244,7 @@ const App = {
     weaknessRiskAdjust(el) { return SadinView.weaknessRiskAdjust.call(this, el); },
     weaknessRiskReset() { return SadinView.weaknessRiskReset.call(this); },
     weaknessRiskApply() { return SadinView.weaknessRiskApply.call(this); },
-    weakLens(el) { return SadinView.weakLens.call(this, el); },
     weakPickClass(el) { return SadinView.weakPickClass.call(this, el); },
-    weakPickSubject(el) { return SadinView.weakPickSubject.call(this, el); },
-    weakGroupSelect(el) { return SadinView.weakGroupSelect.call(this, el); },
-    weakSubjectKind(el) { return SadinView.weakSubjectKind.call(this, el); },
     weakStudentFilter(el) { return SadinView.weakStudentFilter.call(this, el); },
     weakPickStudent(el) { return SadinView.weakPickStudent.call(this, el); },
     sadinSelectCell(el) { return SadinView.selectWeakness.call(this, el); },
@@ -2307,9 +2303,17 @@ const App = {
         if (chip !== 'attention' && scope && (scope !== 'all' || this.state.filters.grade === 'all')) { this.applyBagrutScope(scope); this.alertOut = []; }
       }
       if (go === 'sadin') {
+        if (el.dataset.class) {
+          this.state.filters.cls = el.dataset.class;
+          const parsedGrade = Util.parseClass('', el.dataset.class).gradeKey;
+          if (parsedGrade && this.state.filters.grade !== 'all' && this.state.filters.grade !== parsedGrade) {
+            this.state.filters.grade = parsedGrade;
+          }
+          this.syncFilters();
+        }
         Object.assign(this.state.sadin, {
           strip: strip || 'all', mode: !strip || strip === 'all' ? 'early' : 'full', groupId: '', columnFilters: {}, averageFilter: 'all',
-          subject: 'all', teacher: 'all', weakLens: 'students', weakClassKey: '', weakSubjectKey: '',
+          subject: 'all', teacher: 'all', weakLens: 'students', weakClassKey: el.dataset.class || '', weakSubjectKey: '',
           weakSubjectKind: 'all', weakStudentFilter: 'all', weakStudentTz: null, weakRiskDraft: null
         });
         this.alertOut = []; this.dirty.add('sadin');
@@ -2341,12 +2345,15 @@ const App = {
     ovHotspot(el) {
       this.rememberScreenFilters();
       this.resetOverviewDrillFilters();
-      const hasSubject = !!el.dataset.subject;
+      if (el.dataset.class) {
+        this.state.filters.cls = el.dataset.class;
+        this.syncFilters();
+      }
       Object.assign(this.state.sadin, {
         mode: 'early', strip: 'all', subject: 'all', teacher: 'all',
-        weakLens: hasSubject ? 'subjects' : 'classes',
+        weakLens: 'students',
         weakClassKey: el.dataset.class || '',
-        weakSubjectKey: el.dataset.subject || '',
+        weakSubjectKey: '',
         weakGroupKey: '',
         weakSubjectKind: 'all', weakStudentFilter: 'all', weakStudentTz: null, weakRiskDraft: null,
         cell: { cls: el.dataset.class, subject: el.dataset.subject }

@@ -1,0 +1,324 @@
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const root = path.resolve(__dirname, '..');
+
+function makeElement(id = '') {
+  return {
+    id,
+    innerHTML: '',
+    textContent: '',
+    value: '',
+    hidden: false,
+    dataset: {},
+    style: {},
+    className: '',
+    parentElement: null,
+    classList: {
+      _set: new Set(),
+      add(...cls) { cls.forEach(c => this._set.add(c)); },
+      remove(...cls) { cls.forEach(c => this._set.delete(c)); },
+      toggle(c, on) {
+        if (on === undefined) { if (this._set.has(c)) this._set.delete(c); else this._set.add(c); }
+        else if (on) this._set.add(c); else this._set.delete(c);
+      },
+      contains(c) { return this._set.has(c); }
+    },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    addEventListener() {},
+    setAttribute() {},
+    insertAdjacentElement() {},
+    insertBefore() {},
+    appendChild(child) { if (child) child.parentElement = this; },
+    remove() {},
+    focus() {},
+    closest() { return null; }
+  };
+}
+
+const elements = new Map([
+  ['panel-sadin', makeElement('panel-sadin')],
+  ['weakStickyHeader', makeElement('weakStickyHeader')],
+  ['sadin-mode', makeElement('sadin-mode')],
+  ['sadin-summary', makeElement('sadin-summary')],
+  ['sadin-table', makeElement('sadin-table')],
+  ['sadinSubjectSelect', makeElement('sadinSubjectSelect')],
+  ['sadinTeacherSelect', makeElement('sadinTeacherSelect')],
+  ['sadinFilterSelect', makeElement('sadinFilterSelect')],
+  ['weak-questionnaires', makeElement('weak-questionnaires')],
+  ['weakness-styles', makeElement('weakness-styles')],
+  ['overview-body', makeElement('overview-body')],
+  ['panel-overview', makeElement('panel-overview')]
+]);
+
+const trainees = [
+  { tz: '101', name: 'חניך שתי חזיתות', gradeKey: 'יב', classKey: 'יב1' },
+  { tz: '102', name: 'חניך שני מבחנים באותו מקצוע', gradeKey: 'יב', classKey: 'יב1' },
+  { tz: '103', name: 'חניך גבולי 54.5', gradeKey: 'יב', classKey: 'יב2' },
+  { tz: '104', name: 'חניך עובר 55 וממוצע 60', gradeKey: 'יב', classKey: 'יב2' },
+  { tz: '105', name: 'חניך שלוש חזיתות', gradeKey: 'יב', classKey: 'יב2' },
+  { tz: '106', name: 'חניך ללא ציונים', gradeKey: 'יב', classKey: 'יב1' },
+  { tz: '107', name: 'חניך אפסים בלבד', gradeKey: 'יב', classKey: 'יב2' }
+];
+
+const ev = (score, groupId, teacher, eventName, weight = 50) => ({
+  score,
+  weight,
+  groupId,
+  teacher,
+  eventName,
+  key: JSON.stringify([groupId, teacher, eventName, weight])
+});
+
+const mkSubject = (name, tz, events, missedList = []) => {
+  const scored = events.filter(e => e.score != null);
+  const avg = scored.length ? scored.reduce((s, e) => s + e.score, 0) / scored.length : null;
+  const missed = new Map();
+  events.filter(e => e.score === 0).forEach(e => missed.set(e.key, { ...e, kind: 'zero' }));
+  missedList.forEach(m => missed.set(m.key, m));
+  const entries = [{ groupId: events[0]?.groupId || '', subject: name, displaySubject: name, teacher: events[0]?.teacher || '', events, avg }];
+  return [name, { name, tz, gradeKey: 'יב', entries, events, missed, avg }];
+};
+
+const groups = new Map([
+  ['G1', { groupId: 'G1', inFile: true, subject: 'מתמטיקה', teacher: 'דוד', members: new Set(['101', '102', '103', '104', '105', '107']) }],
+  ['G2', { groupId: 'G2', inFile: true, subject: 'אנגלית', teacher: 'מיכל', members: new Set(['101', '103', '104', '105']) }],
+  ['G3', { groupId: 'G3', inFile: true, subject: 'היסטוריה', teacher: 'רונית', members: new Set(['105']) }]
+]);
+
+const sheetByTz = new Map([
+  // 101: Math [40, 60] => avg 50 (<55); English [40, 40] => avg 40 (<55). 2 failing subjects, 2 teachers.
+  ['101', {
+    t: trainees[0],
+    subjects: new Map([
+      mkSubject('מתמטיקה', '101', [ev(40, 'G1', 'דוד', 'מבחן 1'), ev(60, 'G1', 'דוד', 'מבחן 2')]),
+      mkSubject('אנגלית', '101', [ev(40, 'G2', 'מיכל', 'מבחן 1'), ev(40, 'G2', 'מיכל', 'מבחן 2')])
+    ])
+  }],
+  // 102: Math [30, 40] => 2 failing exams in SAME subject => 1 failing subject (NOT 2!)
+  ['102', {
+    t: trainees[1],
+    subjects: new Map([
+      mkSubject('מתמטיקה', '102', [ev(30, 'G1', 'דוד', 'מבחן 1'), ev(40, 'G1', 'דוד', 'מבחן 2')])
+    ])
+  }],
+  // 103: Math [54, 55] => avg 54.5 (<55 => fail); English [54, 55] => avg 54.5 (<55 => fail) => 2 failing subjects
+  ['103', {
+    t: trainees[2],
+    subjects: new Map([
+      mkSubject('מתמטיקה', '103', [ev(54, 'G1', 'דוד', 'מבחן 1'), ev(55, 'G1', 'דוד', 'מבחן 2')]),
+      mkSubject('אנגלית', '103', [ev(54, 'G2', 'מיכל', 'מבחן 1'), ev(55, 'G2', 'מיכל', 'מבחן 2')])
+    ])
+  }],
+  // 104: Math [40, 80] => avg 60 (>=55 pass); English [55] => avg 55 (>=55 pass) => 0 failing subjects
+  ['104', {
+    t: trainees[3],
+    subjects: new Map([
+      mkSubject('מתמטיקה', '104', [ev(40, 'G1', 'דוד', 'מבחן 1'), ev(80, 'G1', 'דוד', 'מבחן 2')]),
+      mkSubject('אנגלית', '104', [ev(55, 'G2', 'מיכל', 'מבחן 1')])
+    ])
+  }],
+  // 105: 3 failing subjects (Math 30, English 45, History 50)
+  ['105', {
+    t: trainees[4],
+    subjects: new Map([
+      mkSubject('מתמטיקה', '105', [ev(30, 'G1', 'דוד', 'מבחן 1')]),
+      mkSubject('אנגלית', '105', [ev(45, 'G2', 'מיכל', 'מבחן 1')]),
+      mkSubject('היסטוריה', '105', [ev(50, 'G3', 'רונית', 'מבחן 1')])
+    ])
+  }],
+  // 106: No numeric grades at all => disconnected (no_grades)
+  ['106', {
+    t: trainees[5],
+    subjects: new Map()
+  }],
+  // 107: Only zeros => disconnected (zeros_only)
+  ['107', {
+    t: trainees[6],
+    subjects: new Map([
+      mkSubject('מתמטיקה', '107', [ev(0, 'G1', 'דוד', 'מבחן 1')])
+    ])
+  }]
+]);
+
+const store = {
+  version: 1,
+  loaded: { groups: true, grades: true, bagrut: false },
+  raw: { grades: [] },
+  trainees: new Map(trainees.map(t => [t.tz, t])),
+  groups,
+  unknown: {},
+  prerequisiteSets: { bagrut: new Set(), groups: new Set(['יב']), sadin: new Set(['יב']) },
+  hasData: () => true,
+  traineeList: () => trainees.slice(),
+  groupsOf: () => [],
+  activeCurrentOf: () => [],
+  currentOf: () => [],
+  attemptsOf: () => [],
+  weightedAverage(events) {
+    const scored = events.filter(e => e.score != null);
+    if (!scored.length) return { avg: null, n: 0 };
+    return { avg: scored.reduce((s, e) => s + e.score, 0) / scored.length, n: scored.length };
+  }
+};
+
+const ls = new Map();
+const ctx = {
+  console, Math, Date, Map, Set, JSON, Array, Object, String, Number, Boolean, RegExp, Promise,
+  localStorage: {
+    getItem: k => (ls.has(k) ? ls.get(k) : null),
+    setItem: (k, v) => ls.set(k, String(v)),
+    removeItem: k => ls.delete(k)
+  },
+  document: {
+    getElementById: id => elements.get(id) || null,
+    querySelector: sel => (sel === '#sadin-mode .weak-quality-slot' ? makeElement('quality') : null),
+    querySelectorAll: () => [],
+    createElement: tag => makeElement(tag),
+    addEventListener() {},
+    head: { appendChild() {} },
+    body: { classList: makeElement().classList, offsetWidth: 0 }
+  },
+  Util: {
+    esc: s => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])),
+    norm: s => String(s ?? '').replace(/["'״׳]/g, '').trim(),
+    normGrade: g => g,
+    gl: g => (g === 'יב' ? 'י״ב' : g),
+    ord: g => (g === 'יב' ? 12 : 11),
+    fmt: (n, d = 0) => (n == null || isNaN(n) ? '—' : Number(n).toFixed(d).replace(/\.0+$/, '')),
+    GRADE_KEYS: ['י', 'יא', 'יב']
+  },
+  natural: (a, b) => String(a || '').localeCompare(String(b || ''), 'he', { numeric: true }),
+  Store: store,
+  Config: {
+    rev: 1,
+    data: { dismissedGroupAnomalies: {} },
+    classLabel: c => (c === 'יב1' ? 'למור' : c === 'יב2' ? 'אורן' : c),
+    withRulesForGrade: (_g, fn) => fn(),
+    rules: () => ({ passGrade: 55, borderlineMin: 45, coreSubjects: [], majors: [], internals: [], questionnaires: {} }),
+    rulesForGrade: () => ({ passGrade: 55, borderlineMin: 45, coreSubjects: [], majors: [], internals: [], questionnaires: {} })
+  },
+  BagrutEngine: {
+    decoratorVersion: 1,
+    evaluate: tz => ({ tier: 1, manual: false, atRisk: false, blockers: [], manualReview: { required: false, foreignCodes: [] } })
+  },
+  BagrutAdvisor: { summarize: () => ({ counted: 0 }), summarizePace: () => ({ counted: 0 }) },
+  BagrutView: { eligibilitySummary: () => ({ known: [], eligibleCount: 0, totalCount: 0, eligible: () => false }) },
+  GroupAnalyzer: {
+    ANOMALY_LABEL: {},
+    sadinSubject: s => s,
+    sadinSheet: list => list.map(t => sheetByTz.get(t.tz) || { t, subjects: new Map() }),
+    placementAnomalies: () => ({ rows: [], outside: { unmatched: 0, unmatchedList: [] } }),
+    unmatchedIds: () => [],
+    riskSubjects: () => []
+  },
+  GroupsView: {
+    anomalyCategoryRows: () => [],
+    duplicateSubjectExclusions: () => new Set()
+  },
+  UI: { signalBadge: (_id, lbl) => lbl || '' }
+};
+ctx.window = ctx;
+
+vm.runInNewContext(fs.readFileSync(path.join(root, 'js/signalEngine.js'), 'utf8'), ctx, { filename: 'signalEngine.js' });
+vm.runInNewContext(fs.readFileSync(path.join(root, 'js/views/sadinView.js'), 'utf8'), ctx, { filename: 'sadinView.js' });
+vm.runInNewContext(fs.readFileSync(path.join(root, 'js/views/overviewView.js'), 'utf8'), ctx, { filename: 'overviewView.js' });
+
+// 1. Default threshold (2+ subjects < 55, 0+ missed)
+const care2 = ctx.SignalEngine.computeCareSignals(trainees, { minFails: 2, minMissed: 0 });
+assert.deepStrictEqual(
+  Array.from(care2.edgeStudents, s => s.t.tz),
+  ['105', '101', '103'],
+  'Default 2+ includes 105 (3 subj), 101 (2 subj, avg 45), 103 (2 subj, avg 54.5) in exact sort order'
+);
+assert.strictEqual(care2.edgeStudents[0].failingSubjectsCount, 3, '105 has 3 failing subjects');
+assert.strictEqual(care2.edgeStudents[1].failingSubjectsCount, 2, '101 has 2 failing subjects (Math avg 50, English avg 40)');
+assert.strictEqual(care2.edgeStudents[1].failedSubjects[0].teachersCount, 1, 'Each failing subject tracks teachersCount');
+assert.strictEqual(care2.edgeStudents[1].distinctFailTeachers, 2, '101 has 2 distinct teachers across failing subjects');
+assert.strictEqual(care2.edgeStudents[2].failingSubjectsCount, 2, '103 has 2 failing subjects at 54.5 (< 55)');
+
+// 2. Threshold 1+ verifies 2 failing exams in SAME subject = 1 subject, and [40,80]=60 & 55 pass
+const care1 = ctx.SignalEngine.computeCareSignals(trainees, { minFails: 1, minMissed: 0 });
+const stu102 = care1.edgeStudents.find(s => s.t.tz === '102');
+assert.ok(stu102, '102 appears at threshold 1+');
+assert.strictEqual(stu102.failingSubjectsCount, 1, '2 failing exams in Math count as 1 subject, not 2');
+assert.ok(!care1.edgeStudents.some(s => s.t.tz === '104'), '104 ([40,80]=60 and 55) is NOT counted as failing');
+
+// 3. Disconnected / noise bucket separation (no grades + zeros only)
+assert.deepStrictEqual(
+  Array.from(care2.disconnectedStudents, d => [d.t.tz, d.reason, d.reasonLabel]),
+  [
+    ['106', 'no_grades', 'ללא ציונים'],
+    ['107', 'zeros_only', 'אפסים בלבד']
+  ],
+  'Students with no grades or zeros only are isolated into disconnectedStudents with exact sub-reasons'
+);
+assert.ok(!care2.edgeStudents.some(s => s.t.tz === '106' || s.t.tz === '107'), 'Disconnected students never mix into main edgeStudents');
+
+// 4. Homeroom distribution accuracy
+const lamor = care2.homerooms.find(h => h.key === 'יב1');
+const oren = care2.homerooms.find(h => h.key === 'יב2');
+assert.strictEqual(lamor.concernCount, 1, 'למור has 1 concern student (101)');
+assert.strictEqual(lamor.disconnectedCount, 1, 'למור tracks 1 disconnected student (106) separately');
+assert.strictEqual(oren.concernCount, 2, 'אורן has 2 concern students (105, 103)');
+assert.strictEqual(oren.disconnectedCount, 1, 'אורן tracks 1 disconnected student (107) separately');
+
+// 5. UI rendering & Overview parity
+const app = {
+  state: {
+    filters: { grade: 'all', cls: 'all', track: 'all', q: '' },
+    sim: { fullMode: false, useCurrent: false, ignoreInternals: false },
+    sadin: { subject: 'all', teacher: 'all', view: 'sheet', mode: 'early', strip: 'all', weakStudentFilter: 'all', weakStudentTz: null }
+  },
+  dirty: new Set(),
+  toast() {},
+  renderFreshnessBar() {},
+  syncFilters() {},
+  onFilterChange() { this.renderTab('sadin'); },
+  renderTab(tab) { if (tab === 'sadin') ctx.SadinView.renderSadinPanel.call(this); },
+  filtered(_incSearch = true, ignoreClass = false) {
+    return trainees.filter(t => ignoreClass || this.state.filters.cls === 'all' || t.classKey === this.state.filters.cls);
+  },
+  sortTrainees: list => list.slice(),
+  getEval: tz => ctx.BagrutEngine.evaluate(tz),
+  sadinSummary: () => ({ avg: null, cleanCount: 0 }),
+  placementAnomaliesModel: () => ({ rows: [], outside: { unmatched: 0, unmatchedList: [] } }),
+  ...ctx.SadinView,
+  ...ctx.OverviewView
+};
+
+app.renderSadinPanel();
+const modeHtml = elements.get('sadin-mode').innerHTML;
+const tableHtml = elements.get('sadin-table').innerHTML;
+
+assert.ok(modeHtml.includes('<h1>סימני דאגה</h1>'), 'Screen title is סימני דאגה');
+assert.ok(!modeHtml.includes('מקצועות וקבוצות'), 'Old subjects & groups tab is removed');
+assert.ok(!modeHtml.includes('איזו כיתה נחלשת'), 'Judgmental class wording is removed');
+assert.ok(tableHtml.includes('weak-homeroom-strip'), 'Clickable homeroom workload strip is rendered');
+assert.ok(tableHtml.includes('למור') && tableHtml.includes('אורן'), 'Homeroom strip lists active homerooms');
+assert.ok(tableHtml.includes('מקצועות <55'), 'Threshold stepper uses מקצועות <55 label');
+assert.ok(tableHtml.includes('3 מק׳') && tableHtml.includes('2 מק׳'), 'Student bubbles encode difficulty breadth');
+assert.ok(tableHtml.includes('ללא ציונים / אפסים בלבד (2)'), 'Collapsed disconnected section shows count 2');
+assert.ok(tableHtml.includes('אפסים בלבד') && tableHtml.includes('ללא ציונים'), 'Disconnected items show sub-reason');
+assert.ok(tableHtml.includes('פתח תיק חניך') && !tableHtml.includes('פתח כרטיס 360°'), 'Spotlight CTA is פתח תיק חניך');
+
+// Homeroom pill click filters screen to יב1 (למור) and clicking again clears it
+app.weakPickClass({ dataset: { class: 'יב1' } });
+assert.strictEqual(app.state.filters.cls, 'יב1', 'Clicking homeroom pill sets cls filter');
+const filteredHtml = elements.get('sadin-table').innerHTML;
+assert.ok(filteredHtml.includes('חניך שתי חזיתות') && !filteredHtml.includes('חניך שלוש חזיתות'), 'Filtered view shows only יב1 concern students');
+app.weakPickClass({ dataset: { class: 'יב1' } });
+assert.strictEqual(app.state.filters.cls, 'all', 'Clicking active homeroom pill again clears cls filter');
+
+// Overview parity check
+app.renderOverviewPanel();
+const ovHtml = elements.get('overview-body').innerHTML;
+const hotspots = app.getHotspotsSummary(trainees);
+assert.ok(ovHtml.includes('סימני דאגה') && !ovHtml.includes('מוקדי חולשה'), 'Overview card renamed to סימני דאגה');
+assert.ok(ovHtml.includes('3 חניכים'), 'Overview card count matches 3 unique concern students 1:1');
+assert.deepStrictEqual(Array.from(hotspots.riskStudentTzs).sort(), ['101', '103', '105'], 'getHotspotsSummary matches overview 1:1');
+
+console.log('care-signals.test.cjs: ALL PASSED');

@@ -261,7 +261,7 @@
         ? `${m.list.length} חניכים בכיתת אם אחת`
         : `${m.list.length} חניכים ב-${homeroomCount} כיתות אם`;
     const pulseDetail = sadinOn
-      ? `${weakness.edgeStudents.length} חניכים למעקב · ${riskCaption}`
+      ? `${weakness.edgeStudents.length} חניכים עם סימני דאגה · ${riskCaption}`
       : 'יש לטעון ציונים שוטפים להצגת דופק הכיתות בהיקף זה.';
 
     const vaultActiveInOverview = bagrutTileReady && typeof Vault30 !== 'undefined' && typeof Vault30.isActive === 'function' && Vault30.isActive();
@@ -284,14 +284,21 @@
       `<li><button type="button" class="ov-domain-pill ov-pill-groups" data-act="ovGo" data-go="groups" data-view="anomalies" data-cat="${E(item.category)}" data-subject="${E(item.subject)}" data-sids="${E(JSON.stringify(item.tzs || []))}" title="${E(`${studentCountText(item.students)} • ${anomalyCountText(item.rowsCount)}`)}"><span class="ov-pill-main">${E(item.subject || catLabel[item.category])}<small class="ov-pill-sub">${catLabel[item.category]}</small></span><strong class="ov-pill-badge">${studentCountText(item.students)}</strong></button></li>`
     ).join('');
 
-    const hotspotList = (sadinOn ? weakness.subjects.slice(0, 3) : []).map(s =>
-      `<li><button type="button" class="ov-hotspot is-hot" data-act="ovHotspot" data-subject="${E(s.name)}"><span class="ov-hotspot-name">${E(s.name)}</span><strong class="ov-hotspot-pill">${s.failPct}% נכשלים (${s.failCount}/${s.studentCount}) · ממוצע ${s.avg == null ? '—' : Util.fmt(s.avg, 1)}</strong></button></li>`
+    const careHomerooms = sadinOn
+      ? (weakness.homerooms || []).filter(c => c.concernCount > 0)
+        .sort((a, b) => b.concernCount - a.concernCount || natural(Config.classLabel(a.key), Config.classLabel(b.key)))
+      : [];
+    const hotspotList = careHomerooms.slice(0, 3).map(c =>
+      `<li><button type="button" class="ov-hotspot is-hot" data-act="ovGo" data-go="sadin" data-strip="all" data-class="${E(c.key)}" data-sids="${E(JSON.stringify((c.concernTzs || []).slice().sort()))}"><span class="ov-hotspot-name">${E(Config.classLabel(c.key))}</span><strong class="ov-hotspot-pill">${studentCountText(c.concernCount)}</strong></button></li>`
     ).join('');
+    const disconnectedCount = sadinOn && Array.isArray(weakness.disconnectedStudents) ? weakness.disconnectedStudents.length : 0;
+    const disconnectedRow = disconnectedCount > 0
+      ? `<button type="button" class="ov-suspect-row" data-act="ovGo" data-go="sadin" data-strip="all"><span>ללא ציונים / אפסים בלבד: <strong>${studentCountText(disconnectedCount)}</strong></span><span aria-hidden="true">←</span></button>`
+      : '';
     const weaknessDetail = sadinOn
       ? riskCaption
       : 'לא ניתן לקבוע — חסר קובץ ציונים שוטפים לשכבה';
-    const weakSubjCount = sadinOn ? weakness.subjects.length : 0;
-    const weakSubjBadge = `${weakSubjCount} ${weakSubjCount === 1 ? 'מקצוע' : 'מקצועות'}`;
+    const weakClassBadge = `${careHomerooms.length} ${careHomerooms.length === 1 ? 'כיתה' : 'כיתות'}`;
     const categoryLabels = { missing: 'היעדר ליבה', missing_major: 'ללא מגמה', duplicate: 'כפילות' };
     const categoryButtons = parity.confirmedCategories.map(({ category, count, studentsCount, tzs }) =>
       `<button type="button" class="ov-category ov-category-${category}" data-act="ovGo" data-go="groups" data-view="anomalies" data-cat="${category}" data-sids="${E(JSON.stringify(tzs))}" title="${E(`${studentCountText(studentsCount)} • ${anomalyCountText(count)}`)}">${categoryLabels[category]} <strong>${studentsCount}</strong></button>`
@@ -339,7 +346,7 @@
               <p class="ov-pulse-detail" data-sids="${E(JSON.stringify(weakness.edgeStudents.map(s => s.t.tz).sort()))}">${E(pulseDetail)}</p>
             </div>
             <div class="ov-opportunity-actions">
-              <button type="button" class="btn ov-opportunity-primary" data-act="ovGo" data-go="sadin" data-strip="all">למוקדי חולשה ←</button>
+              <button type="button" class="btn ov-opportunity-primary" data-act="ovGo" data-go="sadin" data-strip="all">לסימני דאגה ←</button>
               <button type="button" class="btn ov-opportunity-secondary" data-act="ovGo" data-go="groupDesk">לשולחן קבוצות</button>
             </div>
           </div>
@@ -348,9 +355,9 @@
           ${card(`data-go="groups" data-view="anomalies" data-sids="${E(JSON.stringify(parity.confirmedTzs))}"`, 'ov-domain-groups', 'שיבוצים', 'שיבוצים לתיקון', studentCountText(parity.uniqueStudents),
             groupsOn ? (parity.confirmedCount === 1 ? 'חריגת שיבוץ פעילה אחת' : `${parity.confirmedCount} חריגות שיבוץ פעילות`) : 'לא ניתן לקבוע — חסר קובץ קבוצות לשכבה', groupsOn,
             `${groupsOn ? `<div class="ov-task-chips">${categoryButtons}</div>${suspectRow}` : ''}<div class="ov-pond-box"><div class="ov-pond-head"><h4>מוקדי שיבוץ בולטים</h4></div><ul class="ov-task-list">${groupAnomalyList || `<li class="ov-empty-pill">${groupsOn ? 'לא נמצאו חריגות שיבוץ בסינון הנוכחי' : 'אין נתוני קבוצות זמינים'}</li>`}</ul></div>`, 'לתיקון שיבוצים')}
-          ${card(`data-go="sadin" data-strip="all" data-sids="${E(JSON.stringify(weakness.edgeStudents.map(s => s.t.tz).sort()))}"`, 'ov-domain-weakness', 'מבט שכבתי', 'מוקדי חולשה', `${weakness.edgeStudents.length} חניכים`,
+          ${card(`data-go="sadin" data-strip="all" data-sids="${E(JSON.stringify(weakness.edgeStudents.map(s => s.t.tz).sort()))}"`, 'ov-domain-weakness', 'מבט אישי', 'סימני דאגה', `${weakness.edgeStudents.length} חניכים`,
             weaknessDetail, sadinOn,
-            `<div class="ov-pond-box"><div class="ov-pond-head"><h4>מקצועות בולטים</h4>${sadinOn ? `<span class="ov-pond-count">${weakSubjBadge}</span>` : ''}</div><ul class="ov-task-list">${hotspotList || `<li class="ov-empty-pill">${sadinOn ? 'אין נתוני מקצועות זמינים' : 'אין נתוני ציונים שוטפים זמינים'}</li>`}</ul></div>`, 'לחניכים למעקב')}
+            `${disconnectedRow}<div class="ov-pond-box"><div class="ov-pond-head"><h4>כיתות אם עם סימני דאגה</h4>${sadinOn && careHomerooms.length ? `<span class="ov-pond-count">${weakClassBadge}</span>` : ''}</div><ul class="ov-task-list">${hotspotList || `<li class="ov-empty-pill">${sadinOn ? 'אין חניכים העומדים בסף הנוכחי' : 'אין נתוני ציונים שוטפים זמינים'}</li>`}</ul></div>`, 'לסימני דאגה')}
           ${card(bagrutCardAttrs, 'ov-domain-bagrut', bagrutLabel, 'זכאות לבגרות', bagrutValue,
             bagrutDetail, bagrutTileReady,
             '', 'למעקב הזכאות')}

@@ -181,6 +181,157 @@
     cachedResults.set(optionsKey, { rules, result });
     return result;
   }
+  const excludedCareSubject = s => [s.name, ...(s.entries || []).map(e => e.displaySubject || e.subject)]
+    .some(name => {
+      const text = Util.norm(name);
+      return text === 'חינוך' || /^(?:מגדר|חנג|חינוך גופני)(?:$|[\s(/-])/.test(text);
+    });
+
+  function computeCareSignals(roster, rawRules = {}) {
+    const list = Array.isArray(roster) ? roster : [];
+    const minFails = Number.isInteger(rawRules.minFails) ? rawRules.minFails : 2;
+    const minMissed = Number.isInteger(rawRules.minMissed) ? rawRules.minMissed : 0;
+    const rules = { minFails, minMissed };
+    const natural = (a, b) => String(a || '').localeCompare(String(b || ''), 'he', { numeric: true });
+    const meanNum = values => values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+    const prereqs = new Map([...new Set(list.map(t => t.gradeKey))].map(g => [g, prerequisitesFor(g)]));
+    const sheetRows = Store.loaded.grades ? GroupAnalyzer.sadinSheet(list, {}) : [];
+    const rowByTz = new Map(sheetRows.map(r => [r.t.tz, r]));
+    const edgeStudents = [];
+    const disconnectedStudents = [];
+    const classMap = new Map();
+    let globalUncertain = false;
+
+    list.forEach(t => {
+      if (!classMap.has(t.classKey)) {
+        classMap.set(t.classKey, {
+          key: t.classKey, grade: t.gradeKey, total: 0,
+          concernCount: 0, disconnectedCount: 0,
+          concernTzs: [], disconnectedTzs: []
+        });
+      }
+      classMap.get(t.classKey).total++;
+    });
+
+    list.forEach(t => {
+      const row = rowByTz.get(t.tz) || { t, subjects: new Map() };
+      Config.withRulesForGrade(t.gradeKey, () => {
+        const p = prereqs.get(t.gradeKey) || { hasGroups: false, hasSadin: false };
+        const hasGroups = p.hasGroups;
+        const cls = classMap.get(t.classKey);
+        const numericScores = [];
+        const studentScores = [];
+        const failedSubjects = [];
+        const missedSubjects = [];
+        const failTeacherSet = new Set();
+        let missedForStudent = 0;
+
+        row.subjects.forEach(s => {
+          if (excludedCareSubject(s)) return;
+          const events = s.events || [];
+          events.forEach(ev => {
+            if (ev && ev.score != null && Number.isFinite(Number(ev.score))) {
+              numericScores.push(Number(ev.score));
+            }
+          });
+          if (!events.length && s.avg != null && Number.isFinite(Number(s.avg))) {
+            numericScores.push(Number(s.avg));
+          }
+          const state = subjectState(s, t.gradeKey, hasGroups);
+          const missed = state.missed;
+          const unverifiedMissed = s.missed.size > missed;
+          if (unverifiedMissed) globalUncertain = true;
+          missedForStudent += missed;
+          if (missed > 0) missedSubjects.push({ name: s.name, count: missed });
+
+          const scored = events.filter(e => e.score != null);
+          const counted = scored.some(e => e.weight > 0) ? scored.filter(e => e.weight > 0) : scored;
+          const onlyMissedZeros = s.avg === 0 && counted.length > 0 &&
+            counted.every(e => e.score === 0 && s.missed.has(e.key));
+          const hasValidAvg = s.avg != null && Number.isFinite(Number(s.avg)) && !onlyMissedZeros;
+          if (!hasValidAvg) return;
+
+          studentScores.push(s.avg);
+          const social = Util.norm(s.name) === Util.norm('מעורבות חברתית');
+          const fail = social ? !(s.avg >= 2 && s.avg <= 4) && s.avg < 55 : s.avg < 55;
+          if (fail) {
+            const subjTeachers = new Set();
+            (s.entries || []).forEach(e => {
+              const gObj = e.groupId ? Store.groups.get(String(e.groupId)) : null;
+              const tch = (gObj && gObj.teacher) || e.teacher || '';
+              if (tch && tch !== 'ללא מורה') subjTeachers.add(tch);
+            });
+            events.forEach(ev => {
+              const gObj = ev.groupId ? Store.groups.get(String(ev.groupId)) : null;
+              const tch = (gObj && gObj.teacher) || ev.teacher || '';
+              if (tch && tch !== 'ללא מורה') subjTeachers.add(tch);
+            });
+            subjTeachers.forEach(tch => failTeacherSet.add(tch));
+            failedSubjects.push({
+              name: s.name,
+              avg: s.avg,
+              teachers: [...subjTeachers].sort(natural),
+              teachersCount: subjTeachers.size
+            });
+          }
+        });
+
+        const hasPositiveScore = numericScores.some(v => v > 0);
+        if (!hasPositiveScore) {
+          const reason = numericScores.length === 0 ? 'no_grades' : 'zeros_only';
+          const reasonLabel = reason === 'no_grades' ? 'ללא ציונים' : 'אפסים בלבד';
+          disconnectedStudents.push({ t, classKey: t.classKey, reason, reasonLabel, missedCount: missedForStudent });
+          if (cls) {
+            cls.disconnectedCount++;
+            cls.disconnectedTzs.push(t.tz);
+          }
+          return;
+        }
+
+        const studentMean = meanNum(studentScores);
+        const failingSubjectsCount = failedSubjects.length;
+        if (failingSubjectsCount >= rules.minFails && missedForStudent >= rules.minMissed) {
+          edgeStudents.push({
+            t,
+            overallAvg: studentMean,
+            failingSubjectsCount,
+            fails: failingSubjectsCount,
+            missedCount: missedForStudent,
+            failedSubjects: failedSubjects.sort((a, b) => (a.avg ?? 999) - (b.avg ?? 999) || natural(a.name, b.name)),
+            missedSubjects: missedSubjects.sort((a, b) => b.count - a.count || natural(a.name, b.name)),
+            distinctFailTeachers: failTeacherSet.size
+          });
+          if (cls) {
+            cls.concernCount++;
+            cls.concernTzs.push(t.tz);
+          }
+        }
+      });
+    });
+
+    edgeStudents.sort((a, b) =>
+      (b.failingSubjectsCount - a.failingSubjectsCount) ||
+      ((a.overallAvg ?? 999) - (b.overallAvg ?? 999)) ||
+      (b.missedCount - a.missedCount) ||
+      natural(a.t.name, b.t.name)
+    );
+    disconnectedStudents.sort((a, b) => natural(a.classKey, b.classKey) || natural(a.t.name, b.t.name));
+
+    const homerooms = [...classMap.values()].sort((a, b) =>
+      Util.ord(a.grade) - Util.ord(b.grade) || natural(Config.classLabel(a.key), Config.classLabel(b.key))
+    );
+
+    return {
+      rules,
+      edgeStudents,
+      disconnectedStudents,
+      noGradesStudents: disconnectedStudents,
+      homerooms,
+      prereqs,
+      globalUncertain
+    };
+  }
+
   function invalidate() { cachedKey = null; cachedResults.clear(); }
-  window.SignalEngine = Object.freeze({ CATALOG, prerequisitesFor, isPassingScore, isConfirmedMissed, subjectState, computeForTrainee, computeAll, invalidate });
+  window.SignalEngine = Object.freeze({ CATALOG, prerequisitesFor, isPassingScore, isConfirmedMissed, subjectState, computeForTrainee, computeAll, computeCareSignals, invalidate });
 })();

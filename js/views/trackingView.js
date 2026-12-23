@@ -2034,7 +2034,7 @@
         ? `<button type="button" class="tracking-fs-btn" data-tracking-fullscreen data-fs="${isFs ? 'on' : 'off'}" aria-pressed="${isFs}" aria-label="${fsLabel}" title="${fsLabel}"><svg class="tracking-fs-ico-enter" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg><svg class="tracking-fs-ico-exit" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg></button>`
         : '';
       const backBtnHtml = st.origin === 'weakness'
-        ? '<button type="button" class="tracking-back-btn" data-tracking-back data-act="trackingBack" title="חזרה למוקדי חולשה">→ חזרה למוקדי חולשה</button>'
+        ? '<button type="button" class="tracking-back-btn" data-tracking-back data-act="trackingBack" title="חזרה לסימני דאגה">→ חזרה לסימני דאגה</button>'
         : '<button type="button" class="tracking-back-btn" data-tracking-back title="חזרה לדשבורד">← חזרה לדשבורד</button>';
       const cloudStatusEl = typeof document !== 'undefined' && typeof document.getElementById === 'function'
         ? document.getElementById('headerCloudStatus') : null;

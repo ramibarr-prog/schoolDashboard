@@ -129,8 +129,8 @@ const ctx = {
     summarizePace: () => ({ counted: 0 })
   },
   SadinView: {
-    overviewWeaknessModel: () => ({ edgeStudents: [], subjects: [], rules: {} }),
-    riskRuleCaption: () => ''
+    overviewWeaknessModel: () => ({ edgeStudents: [], disconnectedStudents: [], homerooms: [], rules: { minFails: 2, minMissed: 0 } }),
+    riskRuleCaption: () => 'מציג חניכים עם 2 מקצועות מתחת ל־55 לפחות'
   },
   BagrutView: {
     eligibilitySummary: () => ({ known: [], eligibleCount: 0, totalCount: 0, eligible: () => false })

@@ -1986,7 +1986,7 @@ try {
   );
   assert.ok(
     visiblePersonalBtns[0].label === 'תיק חניך' &&
-    visiblePersonalBtns[1].label.includes('מוקדי חולשה'),
+    visiblePersonalBtns[1].label.includes('סימני דאגה'),
     `Personal sidebar labels mismatch: ${visiblePersonalBtns.map(b => b.label).join(' | ')}`
   );
   const toolsGroupMatch = indexHtml.match(/<div class="side-group side-group-tools"[\s\S]*?>([\s\S]*?)<\/div>\s*<div class="side-utils"/);
