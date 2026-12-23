@@ -369,7 +369,9 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
         const blocked = evalFull(solo({ '22283': 'חסם' }));
         check(subj(blocked, 'history').comps[0].blocked && kinds(blocked).includes('bagrut-block'), '"חסם" must raise a bagrut-block blocker');
         check(Store.weightedAverage([{ score: null, weight: 1 }, { score: 80, weight: 1 }]).avg === 80, 'Sadin: missing event is not a zero');
-        check(Store.weightedAverage([{ score: 0, weight: 1 }, { score: 80, weight: 1 }]).avg === 40, 'Sadin: an entered zero counts');
+        check(Store.weightedAverage([{ score: 0, weight: 1 }, { score: 80, weight: 1 }]).avg === 80, 'Sadin: zero is a missed assessment and excluded from average');
+        check(Store.weightedAverage([{ score: 0, weight: 50 }, { score: 80, weight: 20 }, { score: 100, weight: 80 }]).avg === 96, 'Sadin: zero weight is excluded from denominator');
+        check(Store.weightedAverage([{ score: 0, weight: 1 }]).avg === null, 'Sadin: zeros-only subject has null average');
       });
 
       const ENG = { 3: ['16381', '16382', '16383', '16387'], 4: ['16382', '16471', '16483', '16486'], 5: ['16471', '16582', '16583', '16586'] };

@@ -77,8 +77,15 @@ const ev = (score, groupId, teacher, eventName, weight = 50) => ({
 });
 
 const mkSubject = (name, tz, events, missedList = []) => {
-  const scored = events.filter(e => e.score != null);
-  const avg = scored.length ? scored.reduce((s, e) => s + e.score, 0) / scored.length : null;
+  const scored = events.filter(e => e && e.score != null && Number.isFinite(Number(e.score)) && Number(e.score) !== 0);
+  const useWeights = scored.some(e => e.weight > 0);
+  let sum = 0, weight = 0;
+  scored.forEach(e => {
+    const w = useWeights ? e.weight : 1;
+    if (!(w > 0)) return;
+    sum += Number(e.score) * w; weight += w;
+  });
+  const avg = weight ? sum / weight : null;
   const missed = new Map();
   events.filter(e => e.score === 0).forEach(e => missed.set(e.key, { ...e, kind: 'zero' }));
   missedList.forEach(m => missed.set(m.key, m));
@@ -162,9 +169,15 @@ const store = {
   currentOf: () => [],
   attemptsOf: () => [],
   weightedAverage(events) {
-    const scored = events.filter(e => e.score != null);
-    if (!scored.length) return { avg: null, n: 0 };
-    return { avg: scored.reduce((s, e) => s + e.score, 0) / scored.length, n: scored.length };
+    const scored = (events || []).filter(e => e && e.score != null && Number.isFinite(Number(e.score)) && Number(e.score) !== 0);
+    const useWeights = scored.some(e => e.weight > 0);
+    let sum = 0, weight = 0, n = 0;
+    scored.forEach(e => {
+      const w = useWeights ? e.weight : 1;
+      if (!(w > 0)) return;
+      sum += Number(e.score) * w; weight += w; n++;
+    });
+    return { avg: weight ? sum / weight : null, n };
   }
 };
 

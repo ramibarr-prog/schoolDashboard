@@ -191,7 +191,7 @@ const Store = {
       mem.forEach(tz => { if (!gbt.has(tz)) gbt.set(tz, []); gbt.get(tz).push(g); });
     });
 
-    /* ממוצע שוטף משוקלל (לפי משקל האירוע) לכל חניך × קבוצה. ציון חסר או ערך מילולי אינם נכללים; ציון 0 נכלל */
+    /* ממוצע שוטף משוקלל (לפי משקל האירוע) לכל חניך × קבוצה. ציון חסר, ערך מילולי או ציון 0 (החמצה) אינם נכללים */
     const current = new Map();
     gradesByTz.forEach((rows, tz) => {
       const byGroup = new Map();
@@ -202,7 +202,7 @@ const Store = {
       });
       const entries = [];
       byGroup.forEach(e => {
-        /* ציון 0 אמיתי נכלל בממוצע; אירועים במשקל 0 מתעלמים מהם, אלא אם כל אירועי הקבוצה במשקל 0 */
+        /* ציון 0 (החמצה) מוחרג מהממוצע וממכנה המשקלים; אירועים במשקל 0 מתעלמים מהם, אלא אם כל אירועי הקבוצה במשקל 0 */
         const result = Store.weightedAverage(e.events);
         e.avg = result.avg;
         e.n = result.n;
@@ -323,13 +323,13 @@ const Store = {
     return !!t && (!this.hasGroupsForGrade(t.gradeKey) || !m.groupId || !!(g && g.inFile && g.members.has(m.tz)));
   },
   weightedAverage(events) {
-    const scored = events.filter(ev => ev.score != null);
+    const scored = (events || []).filter(ev => ev && ev.score != null && Number.isFinite(Number(ev.score)) && Number(ev.score) !== 0);
     const useWeights = scored.some(ev => ev.weight > 0);
     let sum = 0, weight = 0, n = 0;
     scored.forEach(ev => {
       const w = useWeights ? ev.weight : 1;
       if (!(w > 0)) return;
-      sum += ev.score * w; weight += w; n++;
+      sum += Number(ev.score) * w; weight += w; n++;
     });
     return { avg: weight ? sum / weight : null, n };
   },

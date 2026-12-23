@@ -4494,13 +4494,13 @@ window.CloudSync = {
           roster: [1, 2, 3].map(n => stu(n, 'יב', 'יב1')).concat([4, 5, 6].map(n => stu(n, 'יב', 'יב2'))),
           bagrut: bagrutRows([1, 2, 3, 4, 5, 6].flatMap(n => partial(n, { '22283': 70 }))),
           groups: groupRows([1, 2, 3, 4, 5, 6].map(n => ({ tz: T(n), grade: 'יב', cls: n < 4 ? 'יב1' : 'יב2', gid: g }))),
-          sadin: sadinRows([{ tz: T(1), ev: 'מבחן (100)', sc: 0, grp: g, dt: '01/10/2026' }])
+          sadin: sadinRows([{ tz: T(1), ev: 'מבחן (100)', sc: 40, grp: g, dt: '01/10/2026' }])
         });
         const app = newApp({ grade: 'יב' });
         const model = app.subjectReadinessModel('core:history', app.filtered(), true);
         same(model.rows.map(r => [r.t.tz, r.readiness]).sort(), [[T(1), 'fail'], [T(2), 'unreported'], [T(3), 'unreported'], [T(4), 'unreported'], [T(5), 'unreported'], [T(6), 'unreported']], '1/6 graded -> 5 unreported');
         same([model.noGrade, model.unreported, model.offTrack, model.assessed], [0, 5, 1, 1], 'Counters');
-        same(model.classes.map(c => [c.key, c.unreportedOnly]), [['יב1', true], ['יב2', true]], 'Single zero grade is not a reported class');
+        same(model.classes.map(c => [c.key, c.unreportedOnly]), [['יב1', true], ['יב2', true]], 'Single failing grade is not a reported class');
         same(model.weakest, null, 'No weakest class from a single grade');
         app.renderOverviewPanel();
         const ov = app.overviewReadinessModel(app.overviewModel());

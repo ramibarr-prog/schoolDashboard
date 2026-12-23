@@ -70,7 +70,7 @@
     const onlyMissedZeros = subject.avg === 0 && counted.length > 0 &&
       counted.every(e => e.score === 0 && subject.missed.has(e.key));
     const social = Util.norm(subject.name) === Util.norm('מעורבות חברתית');
-    const fail = subject.avg != null && !onlyMissedZeros && !isPassingScore(subject.avg, { social }, rules);
+    const fail = subject.avg != null && Number(subject.avg) !== 0 && !onlyMissedZeros && !isPassingScore(subject.avg, { social }, rules);
     const borderline = fail && Number.isFinite(Number(rules.borderlineMin)) &&
       Number.isFinite(Number(rules.passGrade)) && subject.avg >= Number(rules.borderlineMin) && subject.avg < Number(rules.passGrade);
     const missed = [...subject.missed.values()].filter(m => isConfirmedMissed(m, hasGroups, subject.tz)).length;
@@ -253,7 +253,7 @@
           const counted = scored.some(e => e.weight > 0) ? scored.filter(e => e.weight > 0) : scored;
           const onlyMissedZeros = s.avg === 0 && counted.length > 0 &&
             counted.every(e => e.score === 0 && s.missed.has(e.key));
-          const hasValidAvg = s.avg != null && Number.isFinite(Number(s.avg)) && !onlyMissedZeros;
+          const hasValidAvg = s.avg != null && Number.isFinite(Number(s.avg)) && Number(s.avg) > 0 && !onlyMissedZeros;
           if (!hasValidAvg) return;
 
           studentScores.push(s.avg);

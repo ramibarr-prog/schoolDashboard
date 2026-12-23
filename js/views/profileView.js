@@ -848,9 +848,9 @@
       const onlyMissedZeros = avg === 0 && counted.length && counted.every(e =>
         e.score === 0 && subjects.some(s => s.missed.has(e.key)));
       const confirmedMissed = missed.filter(confirmed).length;
-      const hasActualFail = counted.some(e => !passingScore(e.score, subject) &&
+      const hasActualFail = counted.some(e => Number(e.score) !== 0 && !passingScore(e.score, subject) &&
         !(e.score === 0 && missed.some(m => m.key === e.key)));
-      if (onlyMissedZeros) return { state: counted.every(e => missed.some(m => m.key === e.key && confirmed(m))) ? 'missed' : 'unverified', value: avg, missed: confirmedMissed };
+      if (onlyMissedZeros) return { state: counted.every(e => missed.some(m => m.key === e.key && confirmed(m))) ? 'missed' : 'unverified', value: null, missed: confirmedMissed };
       if (avg != null) return { state: passingScore(avg, subject) ? 'ok' : 'fail', value: avg, missed: confirmedMissed, hasActualFail };
       if (missed.length) return { state: confirmedMissed ? 'missed' : 'unverified', value: null, missed: confirmedMissed };
       return null;
