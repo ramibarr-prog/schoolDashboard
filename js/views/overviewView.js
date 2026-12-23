@@ -252,6 +252,7 @@
     const sadinOn = Store.loaded.grades;
     const weakness = parity.weakness;
     const riskCaption = SadinView.riskRuleCaption(weakness.rules);
+    const riskCaptionMarkup = riskCaption.replace(/^(\d+\+)/, '<bdi dir="ltr">$1</bdi>');
 
     // 1. דופק היום (Hero) — מותאם דינמית להיקף הסינון הנבחר בשפה עניינית
     const homeroomCount = new Set(m.list.map(t => t.classKey).filter(Boolean)).size;
@@ -296,7 +297,7 @@
       ? `<button type="button" class="ov-suspect-row" data-act="ovGo" data-go="sadin" data-strip="all"><span>ללא ציונים / אפסים בלבד: <strong>${studentCountText(disconnectedCount)}</strong></span><span aria-hidden="true">←</span></button>`
       : '';
     const weaknessDetail = sadinOn
-      ? riskCaption
+      ? riskCaptionMarkup
       : 'לא ניתן לקבוע — חסר קובץ ציונים שוטפים לשכבה';
     const weakClassBadge = `${careHomerooms.length} ${careHomerooms.length === 1 ? 'כיתה' : 'כיתות'}`;
     const categoryLabels = { missing: 'היעדר ליבה', missing_major: 'ללא מגמה', duplicate: 'כפילות' };

@@ -2253,6 +2253,7 @@ const App = {
     weakPickClass(el) { return SadinView.weakPickClass.call(this, el); },
     weakStudentFilter(el) { return SadinView.weakStudentFilter.call(this, el); },
     weakPickStudent(el) { return SadinView.weakPickStudent.call(this, el); },
+    weakSetGradeThreshold(el) { return SadinView.weakSetGradeThreshold.call(this, el); },
     weakCloseDetail() { return SadinView.weakCloseDetail.call(this); },
     weakToggleShowAll() { return SadinView.weakToggleShowAll.call(this); },
     weakToggleDisconnected() { return SadinView.weakToggleDisconnected.call(this); },
@@ -2312,6 +2313,7 @@ const App = {
         if (chip !== 'attention' && scope && (scope !== 'all' || this.state.filters.grade === 'all')) { this.applyBagrutScope(scope); this.alertOut = []; }
       }
       if (go === 'sadin') {
+        SadinView.setCareGradeThreshold.call(this, 55);
         if (el.dataset.class) {
           this.state.filters.cls = el.dataset.class;
           const parsedGrade = Util.parseClass('', el.dataset.class).gradeKey;
@@ -2354,6 +2356,7 @@ const App = {
     ovHotspot(el) {
       this.rememberScreenFilters();
       this.resetOverviewDrillFilters();
+      SadinView.setCareGradeThreshold.call(this, 55);
       if (el.dataset.class) {
         this.state.filters.cls = el.dataset.class;
         this.syncFilters();

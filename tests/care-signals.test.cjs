@@ -53,6 +53,8 @@ const elements = new Map([
   ['overview-body', makeElement('overview-body')],
   ['panel-overview', makeElement('panel-overview')]
 ]);
+const careHeaderStatus = makeElement('care-header-status');
+const careHeader = { querySelector: selector => selector === '.care-header-status' ? careHeaderStatus : null };
 
 const trainees = [
   { tz: '101', name: 'חניך שתי חזיתות', gradeKey: 'יב', classKey: 'יב1' },
@@ -175,7 +177,8 @@ const ctx = {
   },
   document: {
     getElementById: id => elements.get(id) || null,
-    querySelector: sel => (sel === '#sadin-mode .weak-quality-slot' ? makeElement('quality') : null),
+    querySelector: sel => sel === '#sadin-mode .weak-quality-slot' ? makeElement('quality')
+      : sel === '#sadin-mode .weak-toolbar-head' ? careHeader : null,
     querySelectorAll: () => [],
     createElement: tag => makeElement(tag),
     addEventListener() {},
@@ -227,7 +230,7 @@ vm.runInNewContext(fs.readFileSync(path.join(root, 'js/signalEngine.js'), 'utf8'
 vm.runInNewContext(fs.readFileSync(path.join(root, 'js/views/sadinView.js'), 'utf8'), ctx, { filename: 'sadinView.js' });
 vm.runInNewContext(fs.readFileSync(path.join(root, 'js/views/overviewView.js'), 'utf8'), ctx, { filename: 'overviewView.js' });
 
-// 1. Default threshold (2+ subjects < 55, 0+ missed)
+// 1. Legacy minFails remains compatible while the new screen defaults to 1+ subject < 55.
 const care2 = ctx.SignalEngine.computeCareSignals(trainees, { minFails: 2, minMissed: 0 });
 assert.deepStrictEqual(
   Array.from(care2.edgeStudents, s => s.t.tz),
@@ -246,6 +249,28 @@ const stu102 = care1.edgeStudents.find(s => s.t.tz === '102');
 assert.ok(stu102, '102 appears at threshold 1+');
 assert.strictEqual(stu102.failingSubjectsCount, 1, '2 failing exams in Math count as 1 subject, not 2');
 assert.ok(!care1.edgeStudents.some(s => s.t.tz === '104'), '104 ([40,80]=60 and 55) is NOT counted as failing');
+const care65 = ctx.SignalEngine.computeCareSignals(trainees, { gradeThreshold: 65, minFailingSubjects: 1 });
+assert.strictEqual(care65.rules.gradeThreshold, 65, 'Care model keeps the chosen grade threshold');
+assert.ok(care65.edgeStudents.some(s => s.t.tz === '104' && s.failingSubjectsCount === 2),
+  'A 60 and 55 average becomes two failing subjects when the selected threshold is 65');
+const care50 = ctx.SignalEngine.computeCareSignals(trainees, { gradeThreshold: 50, minFailingSubjects: 1 });
+assert.ok(care50.edgeStudents.find(s => s.t.tz === '105').failedSubjects.every(s => s.avg < 50),
+  'A subject exactly at the selected threshold is not considered failing');
+const care60 = ctx.SignalEngine.computeCareSignals(trainees, { gradeThreshold: 60, minFailingSubjects: 1 });
+assert.strictEqual(care60.edgeStudents.find(s => s.t.tz === '104').failingSubjectsCount, 1,
+  'At threshold 60, a 60 average passes while 55 fails');
+assert.deepStrictEqual(
+  [50, 55, 60, 65, 70].map(gradeThreshold =>
+    ctx.SignalEngine.computeCareSignals(trainees, { gradeThreshold, minFailingSubjects: 1 }).rules.gradeThreshold
+  ),
+  [50, 55, 60, 65, 70],
+  'Every supported grade threshold is accepted without fallback'
+);
+assert.deepStrictEqual(
+  Array.from(ctx.SignalEngine.computeCareSignals(trainees, { gradeThreshold: 55, minFailingSubjects: 3 }).edgeStudents, s => s.t.tz),
+  ['105'],
+  'Dashboard threshold 3+ includes only the trainee with at least three subjects below 55'
+);
 
 // 3. Disconnected / noise bucket separation (no grades + zeros only)
 assert.deepStrictEqual(
@@ -299,8 +324,10 @@ assert.ok(!modeHtml.includes('weak-quality-slot') && !modeHtml.includes('לבד�
 assert.ok(!modeHtml.includes('מקצועות וקבוצות'), 'Old subjects & groups tab is removed');
 assert.ok(!tableHtml.includes('weak-homeroom-strip'), 'Homeroom pill strip is removed');
 assert.ok(!tableHtml.includes('weakStudentFilter'), 'Redundant left filter pills are removed');
-assert.ok(tableHtml.includes('מקצועות מתחת ל־55') && !tableHtml.includes('מקצועות <55'), 'Threshold stepper uses RTL-safe מקצועות מתחת ל־55 label');
-assert.ok(tableHtml.includes('dir="ltr">2+</span>') && tableHtml.includes('dir="ltr">0+</span>'), 'Threshold values are wrapped in dir="ltr"');
+assert.ok(tableHtml.includes('סף מקצוע:') && [50, 55, 60, 65, 70].every(v => tableHtml.includes(`data-threshold="${v}"`)),
+  'The care toolbar offers the supported one-click grade thresholds');
+assert.ok(!tableHtml.includes('data-key="minMissed"') && !tableHtml.includes('מקצועות מתחת ל־55 לפחות'),
+  'Legacy failure-count and missed-event controls are removed');
 assert.ok(tableHtml.includes('care-meadow') && tableHtml.includes('care-stone'), 'Botanical stepping-stone canvas is rendered');
 assert.ok(tableHtml.includes('care-depth-lane') && tableHtml.includes('care-y-guide') && tableHtml.includes('dir="ltr">55</span>'),
   'Meadow shows breadth lanes and labeled 55/40 average guides');
@@ -308,7 +335,8 @@ assert.ok(tableHtml.includes('care-stone-tooltip') && tableHtml.includes('3 מק
   'Each stone exposes a hover tooltip with only its failing-subject count');
 assert.ok(!tableHtml.includes('3 מק׳') && !tableHtml.includes('2 מק׳'), 'Stepping stones contain student name only without breadth pills');
 assert.ok(!tableHtml.includes('care-detail-card'), 'Floating detail card is closed by default');
-assert.ok(tableHtml.includes('ללא ציונים / אפסים (2)'), 'Bottom status bar shows collapsed disconnected button with count 2');
+assert.ok(!tableHtml.includes('care-status-wrap') && !tableHtml.includes('care-status-bar'),
+  'Student count and disconnected status no longer occupy the meadow bottom');
 
 // Clicking a stone opens the floating detail card; closing hides it
 app.weakPickStudent({ dataset: { tz: '105' } });
@@ -320,12 +348,20 @@ assert.ok(!openDetailHtml.includes('מורים') && !openDetailHtml.includes('ה
 app.weakCloseDetail();
 assert.ok(!elements.get('sadin-table').innerHTML.includes('care-detail-card'), 'Closing detail card returns to clean meadow');
 
+app.weakSetGradeThreshold({ dataset: { threshold: '65' } });
+const threshold65Html = elements.get('sadin-table').innerHTML;
+assert.strictEqual(app.state.sadin.gradeThreshold, 65, 'Changing the threshold updates state');
+assert.strictEqual(ls.get('schoolDashboard.careSignals.gradeThreshold.v1'), '65', 'Changing the threshold persists to localStorage');
+assert.ok(threshold65Html.includes('data-value="65"') && threshold65Html.includes('3 מקצועות מתחת ל־65'),
+  'The Y guide and stone tooltip reflect the selected threshold');
+app.weakSetGradeThreshold({ dataset: { threshold: '55' } });
+
 // Toggling disconnected popover displays sub-reasons
 app.weakToggleDisconnected();
-const discHtml = elements.get('sadin-table').innerHTML;
-assert.ok(discHtml.includes('care-disconnected-popover') && discHtml.includes('אפסים בלבד') && discHtml.includes('ללא ציונים'), 'Disconnected popover shows students and sub-reasons');
+const discHtml = careHeaderStatus.innerHTML;
+assert.ok(discHtml.includes('care-disconnected-popover') && discHtml.includes('אפסים בלבד') && discHtml.includes('ללא ציונים'), 'Disconnected popover shows students and sub-reasons in the header');
 app.weakToggleDisconnected();
-assert.ok(!elements.get('sadin-table').innerHTML.includes('care-disconnected-popover'), 'Toggling again closes disconnected popover');
+assert.ok(!careHeaderStatus.innerHTML.includes('care-disconnected-popover'), 'Toggling again closes disconnected popover');
 
 // ALL_CAP = 18 in all-classes view, with toggle to show all and collapse back
 const manyTrainees = Array.from({ length: 22 }, (_, i) => ({
@@ -347,11 +383,11 @@ app.state.sadin.weakShowAll = false;
 app.renderSadinPanel();
 const cappedHtml = elements.get('sadin-table').innerHTML;
 assert.strictEqual((cappedHtml.match(/class="care-stone /g) || []).length, 18, 'All-classes view caps visible stones at 18 by default');
-assert.ok(cappedHtml.includes('הצג את כל 22'), 'Capped status bar exposes expand button for all 22');
+assert.ok(careHeaderStatus.innerHTML.includes('הצג את כל 22'), 'Header status exposes expand button for all 22');
 app.weakToggleShowAll();
 const expandedHtml = elements.get('sadin-table').innerHTML;
 assert.strictEqual((expandedHtml.match(/class="care-stone /g) || []).length, 22, 'Expanding renders all 22 stones');
-assert.ok(expandedHtml.includes('צמצם ל־18 בולטים'), 'Expanded status bar exposes collapse button');
+assert.ok(careHeaderStatus.innerHTML.includes('צמצם ל־18 בולטים'), 'Expanded header status exposes collapse button');
 app.weakToggleShowAll();
 ctx.GroupAnalyzer.sadinSheet = origSheet;
 app.filtered = origFiltered;
@@ -361,7 +397,11 @@ app.renderOverviewPanel();
 const ovHtml = elements.get('overview-body').innerHTML;
 const hotspots = app.getHotspotsSummary(trainees);
 assert.ok(ovHtml.includes('סימני דאגה') && !ovHtml.includes('מוקדי חולשה'), 'Overview card renamed to סימני דאגה');
-assert.ok(ovHtml.includes('3 חניכים'), 'Overview card count matches 3 unique concern students 1:1');
-assert.deepStrictEqual(Array.from(hotspots.riskStudentTzs).sort(), ['101', '103', '105'], 'getHotspotsSummary matches overview 1:1');
+assert.ok(ovHtml.includes('חניך אחד') && ovHtml.includes('<bdi dir="ltr">3+</bdi> מקצועות מתחת ל־55'),
+  'Overview care card shows the 3+ below-55 definition and its matching count');
+const overviewHotspots = app.getHotspotsSummary(trainees, { gradeThreshold: 55, minFailingSubjects: 3 });
+assert.deepStrictEqual(Array.from(overviewHotspots.riskStudentTzs).sort(), ['105'],
+  'Dashboard 3+ population is exact');
+assert.strictEqual(hotspots.riskStudentTzs.length, 4, 'The care map default remains one or more subjects below 55');
 
 console.log('care-signals.test.cjs: ALL PASSED');

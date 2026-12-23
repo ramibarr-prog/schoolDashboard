@@ -129,8 +129,8 @@ const ctx = {
     summarizePace: () => ({ counted: 0 })
   },
   SadinView: {
-    overviewWeaknessModel: () => ({ edgeStudents: [], disconnectedStudents: [], homerooms: [], rules: { minFails: 2, minMissed: 0 } }),
-    riskRuleCaption: () => 'מציג חניכים עם 2 מקצועות מתחת ל־55 לפחות'
+    overviewWeaknessModel: () => ({ edgeStudents: [], disconnectedStudents: [], homerooms: [], rules: { gradeThreshold: 55, minFailingSubjects: 3 } }),
+    riskRuleCaption: () => '3+ מקצועות מתחת ל־55'
   },
   BagrutView: {
     eligibilitySummary: () => ({ known: [], eligibleCount: 0, totalCount: 0, eligible: () => false })
@@ -204,6 +204,8 @@ assert.deepStrictEqual(Array.from(pRoutineOn.suspectTzs), ['104'], 'Suspect trai
 appRoutineOn.renderOverviewPanel();
 const ovHtml = elements.get('overview-body').innerHTML;
 assert.ok(ovHtml.includes('3 חניכים'), 'Overview headline shows uniqueStudents in חניכים');
+assert.ok(ovHtml.includes('<bdi dir="ltr">3+</bdi> מקצועות מתחת ל־55'),
+  'The care card subtitle marks the fixed 3+ threshold in LTR');
 assert.ok(ovHtml.includes('4 חריגות שיבוץ פעילות'), 'Overview subtitle shows confirmed anomaly count');
 assert.ok(ovHtml.includes('היעדר ליבה <strong>1</strong>'), 'Missing core pill displays missingStudents');
 assert.ok(ovHtml.includes('ללא מגמה <strong>1</strong>'), 'No major pill displays noMajorStudents');
@@ -252,6 +254,8 @@ assert.strictEqual(detachedParity.dupStudents, 2, 'Detached App.overviewModel co
 detachedApp.renderOverviewPanel();
 const detachedHtml = elements.get('overview-body').innerHTML;
 assert.ok(detachedHtml.includes('3 חניכים'), 'Detached App.renderOverviewPanel renders uniqueStudents headline');
+assert.ok(detachedHtml.includes('<bdi dir="ltr">3+</bdi> מקצועות מתחת ל־55'),
+  'Detached App.renderOverviewPanel keeps the fixed 3+ threshold subtitle');
 assert.ok(detachedHtml.includes('4 חריגות שיבוץ פעילות'), 'Detached App.renderOverviewPanel renders anomaly subtitle');
 assert.ok(detachedHtml.includes('<strong class="ov-pill-badge">2 חניכים</strong>'), 'Detached App.renderOverviewPanel renders hotspot student count');
 assert.ok(detachedHtml.includes('לבדיקה: <strong>חניך אחד</strong> (חשד לשיבוץ שגוי)'), 'Detached App.renderOverviewPanel renders suspect row without +');

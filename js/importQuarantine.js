@@ -272,7 +272,7 @@
       const ids = list => [...new Set(list)].sort();
       const sameIds = (a, b) => JSON.stringify(ids(a)) === JSON.stringify(ids(b));
       const weakness = SadinView.getHotspotsSummary.call(app, model.list,
-        { ...app.state.sadin, subject: 'all', teacher: 'all' });
+        { gradeThreshold: 55, minFailingSubjects: 3 });
       if (!sameIds(overview.weakness.edgeStudents.map(s => s.t.tz), weakness.riskStudentTzs))
         issue('weakness-population', 'אוכלוסיית החניכים בסימני דאגה אינה תואמת לחדר הבקרה.', {
           overview: overview.weakness.edgeStudents.map(s => s.t.tz), target: weakness.riskStudentTzs

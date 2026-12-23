@@ -188,10 +188,13 @@
     });
 
   function computeCareSignals(roster, rawRules = {}) {
+    rawRules = rawRules || {};
     const list = Array.isArray(roster) ? roster : [];
-    const minFails = Number.isInteger(rawRules.minFails) ? rawRules.minFails : 2;
-    const minMissed = Number.isInteger(rawRules.minMissed) ? rawRules.minMissed : 0;
-    const rules = { minFails, minMissed };
+    const gradeThreshold = [50, 55, 60, 65, 70].includes(rawRules.gradeThreshold) ? rawRules.gradeThreshold : 55;
+    const minFailingSubjects = Number.isInteger(rawRules.minFailingSubjects) && rawRules.minFailingSubjects >= 0
+      ? rawRules.minFailingSubjects
+      : Number.isInteger(rawRules.minFails) && rawRules.minFails >= 0 ? rawRules.minFails : 1;
+    const rules = { gradeThreshold, minFailingSubjects };
     const natural = (a, b) => String(a || '').localeCompare(String(b || ''), 'he', { numeric: true });
     const meanNum = values => values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
     const prereqs = new Map([...new Set(list.map(t => t.gradeKey))].map(g => [g, prerequisitesFor(g)]));
@@ -253,7 +256,7 @@
 
           studentScores.push(s.avg);
           const social = Util.norm(s.name) === Util.norm('מעורבות חברתית');
-          const fail = social ? !(s.avg >= 2 && s.avg <= 4) && s.avg < 55 : s.avg < 55;
+          const fail = social ? !(s.avg >= 2 && s.avg <= 4) && s.avg < gradeThreshold : s.avg < gradeThreshold;
           if (fail) {
             const subjTeachers = new Set();
             (s.entries || []).forEach(e => {
@@ -290,7 +293,7 @@
 
         const studentMean = meanNum(studentScores);
         const failingSubjectsCount = failedSubjects.length;
-        if (failingSubjectsCount >= rules.minFails && missedForStudent >= rules.minMissed) {
+        if (failingSubjectsCount >= rules.minFailingSubjects) {
           edgeStudents.push({
             t,
             overallAvg: studentMean,
