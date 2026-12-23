@@ -541,6 +541,7 @@ assert.strictEqual(app.state.sadin.weakInfoOpen, true, 'weakToggleInfo opens inf
 assert.strictEqual(app.state.sadin.weakDisconnectedOpen, false, 'Opening info popover closes disconnected popover');
 assert.ok(careHeaderStatus.innerHTML.includes('care-info-popover') && !careHeaderStatus.innerHTML.includes('care-disconnected-popover'), 'Only info popover is rendered after mutual switch');
 assert.ok(careHeaderStatus.innerHTML.includes('את מי המפה הזו מחפשת?') && careHeaderStatus.innerHTML.includes('מה עלול להתפספס כאן?'), 'Info popover renders expected headings');
+assert.ok(!careHeaderStatus.innerHTML.includes('נתק מלא'), 'Info popover omits the removed "נתק מלא" bullet');
 app.weakToggleDisconnected();
 assert.strictEqual(app.state.sadin.weakDisconnectedOpen, true, 'weakToggleDisconnected reopens disconnected popover');
 assert.strictEqual(app.state.sadin.weakInfoOpen, false, 'Opening disconnected popover closes info popover');
