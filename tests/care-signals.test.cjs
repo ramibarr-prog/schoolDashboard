@@ -178,7 +178,8 @@ const ctx = {
   document: {
     getElementById: id => elements.get(id) || null,
     querySelector: sel => sel === '#sadin-mode .weak-quality-slot' ? makeElement('quality')
-      : sel === '#sadin-mode .weak-toolbar-head' ? careHeader : null,
+      : sel === '#weakStickyHeader' ? careHeader
+      : sel === '#weakStickyHeader .care-header-status' ? careHeaderStatus : null,
     querySelectorAll: () => [],
     createElement: tag => makeElement(tag),
     addEventListener() {},
@@ -230,7 +231,7 @@ vm.runInNewContext(fs.readFileSync(path.join(root, 'js/signalEngine.js'), 'utf8'
 vm.runInNewContext(fs.readFileSync(path.join(root, 'js/views/sadinView.js'), 'utf8'), ctx, { filename: 'sadinView.js' });
 vm.runInNewContext(fs.readFileSync(path.join(root, 'js/views/overviewView.js'), 'utf8'), ctx, { filename: 'overviewView.js' });
 
-// 1. Legacy minFails remains compatible while the new screen defaults to 1+ subject < 55.
+// 1. Strict failures remain separate from inclusive map concerns.
 const care2 = ctx.SignalEngine.computeCareSignals(trainees, { minFails: 2, minMissed: 0 });
 assert.deepStrictEqual(
   Array.from(care2.edgeStudents, s => s.t.tz),
@@ -243,33 +244,50 @@ assert.strictEqual(care2.edgeStudents[1].failedSubjects[0].teachersCount, 1, 'Ea
 assert.strictEqual(care2.edgeStudents[1].distinctFailTeachers, 2, '101 has 2 distinct teachers across failing subjects');
 assert.strictEqual(care2.edgeStudents[2].failingSubjectsCount, 2, '103 has 2 failing subjects at 54.5 (< 55)');
 
-// 2. Threshold 1+ verifies 2 failing exams in SAME subject = 1 subject, and [40,80]=60 & 55 pass
+// 2. Map concerns include 60 but exclude 60.1; actual failures remain strictly below 55.
 const care1 = ctx.SignalEngine.computeCareSignals(trainees, { minFails: 1, minMissed: 0 });
 const stu102 = care1.edgeStudents.find(s => s.t.tz === '102');
 assert.ok(stu102, '102 appears at threshold 1+');
 assert.strictEqual(stu102.failingSubjectsCount, 1, '2 failing exams in Math count as 1 subject, not 2');
 assert.ok(!care1.edgeStudents.some(s => s.t.tz === '104'), '104 ([40,80]=60 and 55) is NOT counted as failing');
-const care65 = ctx.SignalEngine.computeCareSignals(trainees, { gradeThreshold: 65, minFailingSubjects: 1 });
-assert.strictEqual(care65.rules.gradeThreshold, 65, 'Care model keeps the chosen grade threshold');
-assert.ok(care65.edgeStudents.some(s => s.t.tz === '104' && s.failingSubjectsCount === 2),
-  'A 60 and 55 average becomes two failing subjects when the selected threshold is 65');
+const care60 = ctx.SignalEngine.computeCareSignals(trainees, { gradeThreshold: 60, inclusive: true, minFailingSubjects: 1 });
+const stu104 = care60.edgeStudents.find(s => s.t.tz === '104');
+assert.strictEqual(stu104.failingSubjectsCount, 2, '60 and 55 are both included in the fixed 60-and-below map');
+assert.strictEqual(stu104.actualFailCount, 0, 'Scores of 55 and 60 are not actual failures');
+assert.ok(stu104.concernSubjects.some(s => s.avg === 60), 'The exact 60 boundary is included');
+const math104 = sheetByTz.get('104').subjects.get('מתמטיקה');
+math104.avg = 60.1;
+const care601 = ctx.SignalEngine.computeCareSignals([trainees[3]], { gradeThreshold: 60, inclusive: true, minFailingSubjects: 1 });
+assert.strictEqual(care601.edgeStudents[0].failingSubjectsCount, 1, '60.1 is excluded while the 55 subject remains');
+math104.avg = 60;
 const care50 = ctx.SignalEngine.computeCareSignals(trainees, { gradeThreshold: 50, minFailingSubjects: 1 });
-assert.ok(care50.edgeStudents.find(s => s.t.tz === '105').failedSubjects.every(s => s.avg < 50),
-  'A subject exactly at the selected threshold is not considered failing');
-const care60 = ctx.SignalEngine.computeCareSignals(trainees, { gradeThreshold: 60, minFailingSubjects: 1 });
-assert.strictEqual(care60.edgeStudents.find(s => s.t.tz === '104').failingSubjectsCount, 1,
-  'At threshold 60, a 60 average passes while 55 fails');
-assert.deepStrictEqual(
-  [50, 55, 60, 65, 70].map(gradeThreshold =>
-    ctx.SignalEngine.computeCareSignals(trainees, { gradeThreshold, minFailingSubjects: 1 }).rules.gradeThreshold
-  ),
-  [50, 55, 60, 65, 70],
-  'Every supported grade threshold is accepted without fallback'
-);
+const stu105At50 = care50.edgeStudents.find(s => s.t.tz === '105');
+assert.strictEqual(stu105At50.actualFailCount, 3, 'Actual failure count always includes all scores below 55');
+assert.deepStrictEqual(Array.from(stu105At50.failedSubjects, s => s.avg), [30, 45, 50],
+  'Actual failed subjects stay independent of the selected concern threshold');
 assert.deepStrictEqual(
   Array.from(ctx.SignalEngine.computeCareSignals(trainees, { gradeThreshold: 55, minFailingSubjects: 3 }).edgeStudents, s => s.t.tz),
   ['105'],
   'Dashboard threshold 3+ includes only the trainee with at least three subjects below 55'
+);
+assert.deepStrictEqual(
+  Array.from(ctx.SadinView.overviewWeaknessModel(trainees).edgeStudents, s => s.t.tz),
+  ['105'],
+  'Overview model matches the strict 3+ below-55 population'
+);
+const borderlineStudent = { tz: '108', name: 'ארבעה מקצועות גבוליים', gradeKey: 'יב', classKey: 'יב2' };
+const borderlineSubjects = new Map(['כימיה', 'ספרות', 'אזרחות', 'תנ״ך'].map((name, i) =>
+  mkSubject(name, '108', [ev(59, '', '', `גבולי ${i + 1}`)])
+));
+sheetByTz.set('108', { t: borderlineStudent, subjects: borderlineSubjects });
+const priorityModel = ctx.SignalEngine.computeCareSignals([trainees[4], borderlineStudent],
+  { gradeThreshold: 60, inclusive: true, minFailingSubjects: 1 });
+assert.deepStrictEqual(Array.from(priorityModel.edgeStudents, s => s.t.tz), ['105', '108'],
+  'Three actual failures rank ahead of four borderline 55–60 concerns');
+assert.deepStrictEqual(
+  [priorityModel.edgeStudents[0].actualFailCount, priorityModel.edgeStudents[1].actualFailCount],
+  [3, 0],
+  'Priority sorting is based on actual failures before total concerns'
 );
 
 // 3. Disconnected / noise bucket separation (no grades + zeros only)
@@ -324,15 +342,15 @@ assert.ok(!modeHtml.includes('weak-quality-slot') && !modeHtml.includes('לבד�
 assert.ok(!modeHtml.includes('מקצועות וקבוצות'), 'Old subjects & groups tab is removed');
 assert.ok(!tableHtml.includes('weak-homeroom-strip'), 'Homeroom pill strip is removed');
 assert.ok(!tableHtml.includes('weakStudentFilter'), 'Redundant left filter pills are removed');
-assert.ok(tableHtml.includes('סף מקצוע:') && [50, 55, 60, 65, 70].every(v => tableHtml.includes(`data-threshold="${v}"`)),
-  'The care toolbar offers the supported one-click grade thresholds');
-assert.ok(!tableHtml.includes('data-key="minMissed"') && !tableHtml.includes('מקצועות מתחת ל־55 לפחות'),
-  'Legacy failure-count and missed-event controls are removed');
+assert.ok(!tableHtml.includes('סף מקצוע:') && !tableHtml.includes('care-grade-threshold') &&
+  !tableHtml.includes('gradeThreshold') && !ls.has('schoolDashboard.careSignals.gradeThreshold.v1'),
+  'The fixed-threshold care meadow has no selector or localStorage threshold');
 assert.ok(tableHtml.includes('care-meadow') && tableHtml.includes('care-stone'), 'Botanical stepping-stone canvas is rendered');
-assert.ok(tableHtml.includes('care-depth-lane') && tableHtml.includes('care-y-guide') && tableHtml.includes('dir="ltr">55</span>'),
-  'Meadow shows breadth lanes and labeled 55/40 average guides');
-assert.ok(tableHtml.includes('care-stone-tooltip') && tableHtml.includes('3 מקצועות מתחת ל־55'),
-  'Each stone exposes a hover tooltip with only its failing-subject count');
+assert.ok(tableHtml.includes('care-depth-lane') && tableHtml.includes('data-value="55"') &&
+  tableHtml.includes('ממוצע 55') && tableHtml.includes('ממוצע 40'),
+  'Meadow shows breadth lanes and fixed, explicitly labeled 55/40 average guides');
+assert.ok(tableHtml.includes('care-stone-tooltip') && tableHtml.includes('3 מקצועות בציון 60 ומטה'),
+  'Each stone exposes the fixed inclusive 60 threshold in its tooltip');
 assert.ok(!tableHtml.includes('3 מק׳') && !tableHtml.includes('2 מק׳'), 'Stepping stones contain student name only without breadth pills');
 assert.ok(!tableHtml.includes('care-detail-card'), 'Floating detail card is closed by default');
 assert.ok(!tableHtml.includes('care-status-wrap') && !tableHtml.includes('care-status-bar'),
@@ -343,18 +361,24 @@ app.weakPickStudent({ dataset: { tz: '105' } });
 const openDetailHtml = elements.get('sadin-table').innerHTML;
 assert.ok(openDetailHtml.includes('care-detail-card') && openDetailHtml.includes('פתח תיק חניך'), 'Clicking a stone opens floating detail card with פתח תיק חניך CTA');
 assert.ok(!openDetailHtml.includes('פתח כרטיס 360°'), 'Legacy 360 wording is not used');
-assert.ok(!openDetailHtml.includes('מורים') && !openDetailHtml.includes('החמצות ב:'),
+assert.ok(!openDetailHtml.includes('מורים') && !openDetailHtml.includes('החמצות ב:') &&
+  openDetailHtml.includes('is-fail') && openDetailHtml.includes('בציון 60 ומטה'),
   'Focus card omits teacher counts and the missed-subject detail line');
 app.weakCloseDetail();
 assert.ok(!elements.get('sadin-table').innerHTML.includes('care-detail-card'), 'Closing detail card returns to clean meadow');
-
-app.weakSetGradeThreshold({ dataset: { threshold: '65' } });
-const threshold65Html = elements.get('sadin-table').innerHTML;
-assert.strictEqual(app.state.sadin.gradeThreshold, 65, 'Changing the threshold updates state');
-assert.strictEqual(ls.get('schoolDashboard.careSignals.gradeThreshold.v1'), '65', 'Changing the threshold persists to localStorage');
-assert.ok(threshold65Html.includes('data-value="65"') && threshold65Html.includes('3 מקצועות מתחת ל־65'),
-  'The Y guide and stone tooltip reflect the selected threshold');
-app.weakSetGradeThreshold({ dataset: { threshold: '55' } });
+app.weakPickStudent({ dataset: { tz: '104' } });
+const borderlineDetailHtml = elements.get('sadin-table').innerHTML;
+assert.ok(borderlineDetailHtml.includes('is-concern') && !borderlineDetailHtml.includes('is-fail'),
+  'Subjects scoring 55–60 receive the softer concern chip rather than the failure style');
+app.weakCloseDetail();
+ctx.SadinView.renderWeaknessStudentsLens.call(app, priorityModel, app.state.sadin, priorityModel.rules);
+const priorityHtml = elements.get('sadin-table').innerHTML;
+assert.ok(priorityHtml.indexOf('data-tz="105"') < priorityHtml.indexOf('data-tz="108"'),
+  'Rendered stone order keeps actual failures ahead of borderline students');
+assert.ok(priorityHtml.includes('data-tz="105"') && priorityHtml.includes('is-tier-3') &&
+  priorityHtml.includes('data-tz="108"') && priorityHtml.includes('is-tier-0'),
+  'Deep terracotta is reserved for the student with actual failures, not four 59 averages');
+sheetByTz.delete('108');
 
 // Toggling disconnected popover displays sub-reasons
 app.weakToggleDisconnected();
@@ -402,6 +426,34 @@ assert.ok(ovHtml.includes('חניך אחד') && ovHtml.includes('<bdi dir="ltr">
 const overviewHotspots = app.getHotspotsSummary(trainees, { gradeThreshold: 55, minFailingSubjects: 3 });
 assert.deepStrictEqual(Array.from(overviewHotspots.riskStudentTzs).sort(), ['105'],
   'Dashboard 3+ population is exact');
-assert.strictEqual(hotspots.riskStudentTzs.length, 4, 'The care map default remains one or more subjects below 55');
+assert.ok(hotspots.riskStudentTzs.includes('104') && hotspots.riskStudentTzs.length === 5,
+  'The care map uses the fixed inclusive threshold of 60, including trainee 104');
+
+vm.runInNewContext(fs.readFileSync(path.join(root, 'js/importQuarantine.js'), 'utf8'), ctx, { filename: 'importQuarantine.js' });
+const computeAll = ctx.SignalEngine.computeAll;
+ctx.SignalEngine.computeAll = () => ({
+  byTz: new Map(trainees.map(t => [t.tz, { overall: 'unknown', ev: { tier: 0 }, prereqs: { hasBagrut: false }, pedagogical: [] }])),
+  counts: { total: 0, ok: 0, watch: 0, risk: 0, unknown: 0, twelve: 0 }
+});
+const auditModel = {
+  list: trainees, rows: [], bench: { rows: [], pace: false }, stats: { counted: 0 },
+  att: { tzSet: new Set() }, anomaliesModel: {}
+};
+const auditApp = {
+  state: { sim: {} },
+  overviewModel: () => auditModel,
+  overviewParityModel: () => ({
+    weakness: ctx.SadinView.overviewWeaknessModel(trainees),
+    categories: [], confirmedTzs: [], confirmedCount: 0, suspectTzs: [],
+    eligibility: { known: [], totalCount: 0, eligibleCount: 0, eligible: () => false }
+  }),
+  filterByChip: () => [],
+  getEval: () => ({ tier: 0 }),
+  tierBased: () => true
+};
+const consistency = ctx.ImportQuarantine.auditConsistency(auditApp);
+assert.ok(!consistency.issues.some(issue => issue.code === 'weakness-population' || issue.code === 'audit-error'),
+  'auditConsistency reaches and confirms exact parity with the overview 3+ below-55 model');
+ctx.SignalEngine.computeAll = computeAll;
 
 console.log('care-signals.test.cjs: ALL PASSED');

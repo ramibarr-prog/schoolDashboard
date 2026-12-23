@@ -194,7 +194,8 @@
     const minFailingSubjects = Number.isInteger(rawRules.minFailingSubjects) && rawRules.minFailingSubjects >= 0
       ? rawRules.minFailingSubjects
       : Number.isInteger(rawRules.minFails) && rawRules.minFails >= 0 ? rawRules.minFails : 1;
-    const rules = { gradeThreshold, minFailingSubjects };
+    const inclusive = rawRules.inclusive === true;
+    const rules = { gradeThreshold, minFailingSubjects, inclusive };
     const natural = (a, b) => String(a || '').localeCompare(String(b || ''), 'he', { numeric: true });
     const meanNum = values => values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
     const prereqs = new Map([...new Set(list.map(t => t.gradeKey))].map(g => [g, prerequisitesFor(g)]));
@@ -225,6 +226,7 @@
         const numericScores = [];
         const studentScores = [];
         const failedSubjects = [];
+        const concernSubjects = [];
         const missedSubjects = [];
         const failTeacherSet = new Set();
         let missedForStudent = 0;
@@ -256,9 +258,18 @@
 
           studentScores.push(s.avg);
           const social = Util.norm(s.name) === Util.norm('מעורבות חברתית');
-          const fail = social ? !(s.avg >= 2 && s.avg <= 4) && s.avg < gradeThreshold : s.avg < gradeThreshold;
-          if (fail) {
-            const subjTeachers = new Set();
+          const validSocialScore = !social || !(s.avg >= 2 && s.avg <= 4);
+          const actualFail = validSocialScore && s.avg < 55;
+          const concern = validSocialScore && (inclusive ? s.avg <= gradeThreshold : s.avg < gradeThreshold);
+          const subjTeachers = new Set();
+          const subjectInfo = {
+            name: s.name,
+            avg: s.avg,
+            actualFail,
+            teachers: [],
+            teachersCount: 0
+          };
+          if (actualFail) {
             (s.entries || []).forEach(e => {
               const gObj = e.groupId ? Store.groups.get(String(e.groupId)) : null;
               const tch = (gObj && gObj.teacher) || e.teacher || '';
@@ -270,13 +281,11 @@
               if (tch && tch !== 'ללא מורה') subjTeachers.add(tch);
             });
             subjTeachers.forEach(tch => failTeacherSet.add(tch));
-            failedSubjects.push({
-              name: s.name,
-              avg: s.avg,
-              teachers: [...subjTeachers].sort(natural),
-              teachersCount: subjTeachers.size
-            });
+            subjectInfo.teachers = [...subjTeachers].sort(natural);
+            subjectInfo.teachersCount = subjTeachers.size;
+            failedSubjects.push(subjectInfo);
           }
+          if (concern) concernSubjects.push(subjectInfo);
         });
 
         const hasPositiveScore = numericScores.some(v => v > 0);
@@ -292,15 +301,18 @@
         }
 
         const studentMean = meanNum(studentScores);
-        const failingSubjectsCount = failedSubjects.length;
+        const failingSubjectsCount = concernSubjects.length;
+        const actualFailCount = failedSubjects.length;
         if (failingSubjectsCount >= rules.minFailingSubjects) {
           edgeStudents.push({
             t,
             overallAvg: studentMean,
             failingSubjectsCount,
+            actualFailCount,
             fails: failingSubjectsCount,
             missedCount: missedForStudent,
             failedSubjects: failedSubjects.sort((a, b) => (a.avg ?? 999) - (b.avg ?? 999) || natural(a.name, b.name)),
+            concernSubjects: concernSubjects.sort((a, b) => (a.avg ?? 999) - (b.avg ?? 999) || natural(a.name, b.name)),
             missedSubjects: missedSubjects.sort((a, b) => b.count - a.count || natural(a.name, b.name)),
             distinctFailTeachers: failTeacherSet.size
           });
@@ -313,6 +325,7 @@
     });
 
     edgeStudents.sort((a, b) =>
+      (b.actualFailCount - a.actualFailCount) ||
       (b.failingSubjectsCount - a.failingSubjectsCount) ||
       ((a.overallAvg ?? 999) - (b.overallAvg ?? 999)) ||
       (b.missedCount - a.missedCount) ||

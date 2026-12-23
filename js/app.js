@@ -1851,9 +1851,6 @@ const App = {
     }, true);
     /* תפיסה בשלב ה-capture: האפליקציה שולטת בטאבים, בהעלאה ובמגירה ואינה תלויה בסקריפט מעטפת */
     document.addEventListener('click', e => {
-      if (this.state.sadin.weakRiskDraft && !(e.target.closest && e.target.closest('.weak-risk-control'))) {
-        SadinView.weaknessRiskClose.call(this);
-      }
       if (this.state.bagrut.export30Open && !(e.target.closest && e.target.closest('.bagrut-export-control'))) {
         BagrutView.exportTargets30Close.call(this);
       }
@@ -1964,11 +1961,6 @@ const App = {
       if (e.key !== 'Escape') return;
       if (e.target.closest?.('dialog[open]')) return;
       if (typeof GroupDeskView !== 'undefined' && GroupDeskView.Dialog && GroupDeskView.Dialog.isOpen()) return;
-      if (this.state.sadin.weakRiskDraft) {
-        SadinView.weaknessRiskClose.call(this, true);
-        e.preventDefault(); e.stopPropagation();
-        return;
-      }
       if (this.state.bagrut.export30Open) {
         BagrutView.exportTargets30Close.call(this, true);
         e.preventDefault(); e.stopPropagation();
@@ -2246,14 +2238,9 @@ const App = {
     weaknessTracking(el) { TrackingView.openFromWeakness(this, el); },
     trackingBack() { TrackingView.returnToWeakness(this); },
     sadinMode(el) { return SadinView.sadinMode.call(this, el); },
-    weaknessRiskToggle() { return SadinView.weaknessRiskToggle.call(this); },
-    weaknessRiskAdjust(el) { return SadinView.weaknessRiskAdjust.call(this, el); },
-    weaknessRiskReset() { return SadinView.weaknessRiskReset.call(this); },
-    weaknessRiskApply() { return SadinView.weaknessRiskApply.call(this); },
     weakPickClass(el) { return SadinView.weakPickClass.call(this, el); },
     weakStudentFilter(el) { return SadinView.weakStudentFilter.call(this, el); },
     weakPickStudent(el) { return SadinView.weakPickStudent.call(this, el); },
-    weakSetGradeThreshold(el) { return SadinView.weakSetGradeThreshold.call(this, el); },
     weakCloseDetail() { return SadinView.weakCloseDetail.call(this); },
     weakToggleShowAll() { return SadinView.weakToggleShowAll.call(this); },
     weakToggleDisconnected() { return SadinView.weakToggleDisconnected.call(this); },
@@ -2313,7 +2300,6 @@ const App = {
         if (chip !== 'attention' && scope && (scope !== 'all' || this.state.filters.grade === 'all')) { this.applyBagrutScope(scope); this.alertOut = []; }
       }
       if (go === 'sadin') {
-        SadinView.setCareGradeThreshold.call(this, 55);
         if (el.dataset.class) {
           this.state.filters.cls = el.dataset.class;
           const parsedGrade = Util.parseClass('', el.dataset.class).gradeKey;
@@ -2325,7 +2311,7 @@ const App = {
         Object.assign(this.state.sadin, {
           strip: strip || 'all', mode: !strip || strip === 'all' ? 'early' : 'full', groupId: '', columnFilters: {}, averageFilter: 'all',
           subject: 'all', teacher: 'all', weakLens: 'students', weakClassKey: el.dataset.class || '', weakSubjectKey: '',
-          weakSubjectKind: 'all', weakStudentFilter: 'all', weakStudentTz: null, weakRiskDraft: null
+          weakSubjectKind: 'all', weakStudentFilter: 'all', weakStudentTz: null
         });
         this.alertOut = []; this.dirty.add('sadin');
       }
@@ -2356,7 +2342,6 @@ const App = {
     ovHotspot(el) {
       this.rememberScreenFilters();
       this.resetOverviewDrillFilters();
-      SadinView.setCareGradeThreshold.call(this, 55);
       if (el.dataset.class) {
         this.state.filters.cls = el.dataset.class;
         this.syncFilters();
@@ -2367,7 +2352,7 @@ const App = {
         weakClassKey: el.dataset.class || '',
         weakSubjectKey: '',
         weakGroupKey: '',
-        weakSubjectKind: 'all', weakStudentFilter: 'all', weakStudentTz: null, weakRiskDraft: null,
+        weakSubjectKind: 'all', weakStudentFilter: 'all', weakStudentTz: null,
         cell: { cls: el.dataset.class, subject: el.dataset.subject }
       });
       this.alertOut = [];
@@ -2627,7 +2612,6 @@ const App = {
       }, 0);
     },
     exportTargets30Subject(el) { return BagrutView.exportTargets30Subject.call(this, el); },
-    weaknessRiskRules(el) { return SadinView.weaknessRiskChange.call(this, el); },
     submittedQuestionnaire(el) { return SadinView.submittedQuestionnaireChange.call(this, el); },
     async backupImport(el) {
       const f = el.files[0];

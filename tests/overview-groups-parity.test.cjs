@@ -130,7 +130,7 @@ const ctx = {
   },
   SadinView: {
     overviewWeaknessModel: () => ({ edgeStudents: [], disconnectedStudents: [], homerooms: [], rules: { gradeThreshold: 55, minFailingSubjects: 3 } }),
-    riskRuleCaption: () => '3+ מקצועות מתחת ל־55'
+    riskRuleCaption: () => '<bdi dir="ltr">3+</bdi> מקצועות מתחת ל־55'
   },
   BagrutView: {
     eligibilitySummary: () => ({ known: [], eligibleCount: 0, totalCount: 0, eligible: () => false })
