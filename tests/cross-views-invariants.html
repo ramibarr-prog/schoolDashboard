@@ -146,6 +146,8 @@ window.CloudSync = {
   const MOUNT = `<div id="mainContent"></div>
     <div id="bagrut-scope"></div><div id="bagrut-kpis"></div><select id="bagrutSubjectDrillSelect"></select><div id="bagrut-whatif"></div><div id="bagrut-cohort"></div><div id="bagrut-table"></div>
     <div id="overview-body"></div><div id="trackingRoot"></div><div id="groupDeskRoot"></div>
+    <div id="weakStickyHeader"><div class="screen-scope" data-scope-controls="weakness"></div></div>
+    <div id="careLensTabs" class="care-lens-tabs" role="tablist" aria-label="עדשות סימני דאגה" hidden></div>
     <select id="sadinSubjectSelect"></select><select id="sadinTeacherSelect"></select><select id="sadinFilterSelect"></select><div id="sadin-table"></div>
     <div id="groups-head"><div id="groups-mode"></div></div><div id="groups-kpis"></div><div id="groups-student-map" class="hidden"></div><div id="groups-table"></div><div id="groups-strip"></div><div id="groups-master"></div><div id="groups-detail"></div><select id="groupSubjectSelect"></select><select id="groupTeacherSelect"></select>
     <select id="profSelect"></select><div id="profTraffic"></div><div id="profName"></div><div id="profMeta"></div><div id="profBadges"></div><div id="profBody"></div>
@@ -225,6 +227,8 @@ window.CloudSync = {
 
     /* מסך סימני דאגה ממוקד בעדשה אחת פעילה ללא בורר סף */
     same(document.querySelectorAll('#sadin-mode .weak-lens-tab').length, 0, `${label}: old 3-lens bar is removed`);
+    same([...$id('careLensTabs').querySelectorAll('[role="tab"]')].map(tab => [tab.dataset.lens, tab.getAttribute('aria-selected')]),
+      [['breadth-failures', 'true']], `${label}: exactly the registered first care lens is active`);
     check(!!$id('sadin-table').querySelector('[data-weak-lens="students"]') &&
       !$id('sadin-table').querySelector('.weak-inline-risk') &&
       !$id('sadin-table').querySelector('.care-grade-threshold'),
@@ -4274,6 +4278,7 @@ window.CloudSync = {
         const weakness = SadinView.getHotspotsSummary.call(app, m.list, { gradeThreshold: 55, minFailingSubjects: 1 });
         app.acts.ovGo.call(app, { dataset: { go: 'sadin', strip: 'all' } });
         isReset('ovGo sadin');
+        same(app.state.sadin.careLens, 'breadth-failures', 'Today care cards enter the first registered lens');
         checkWeaknessDestination(app, weakness, 'Sadin destination after reset');
         narrow();
         const expected = app.overviewReadinessModel(app.overviewModel()).items.find(r => r.sel === 'core:history');

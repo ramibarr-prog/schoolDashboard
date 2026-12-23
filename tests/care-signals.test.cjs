@@ -42,6 +42,7 @@ function makeElement(id = '') {
 const elements = new Map([
   ['panel-sadin', makeElement('panel-sadin')],
   ['weakStickyHeader', makeElement('weakStickyHeader')],
+  ['careLensTabs', makeElement('careLensTabs')],
   ['sadin-mode', makeElement('sadin-mode')],
   ['sadin-summary', makeElement('sadin-summary')],
   ['sadin-table', makeElement('sadin-table')],
@@ -226,10 +227,13 @@ const ctx = {
   UI: { signalBadge: (_id, lbl) => lbl || '' }
 };
 ctx.window = ctx;
+ctx.setTimeout = () => 0;
+ctx.scrollTo = () => {};
 
 vm.runInNewContext(fs.readFileSync(path.join(root, 'js/signalEngine.js'), 'utf8'), ctx, { filename: 'signalEngine.js' });
 vm.runInNewContext(fs.readFileSync(path.join(root, 'js/views/sadinView.js'), 'utf8'), ctx, { filename: 'sadinView.js' });
 vm.runInNewContext(fs.readFileSync(path.join(root, 'js/views/overviewView.js'), 'utf8'), ctx, { filename: 'overviewView.js' });
+vm.runInNewContext(fs.readFileSync(path.join(root, 'js/views/profileView.js'), 'utf8'), ctx, { filename: 'profileView.js' });
 
 // 1. Strict failures remain separate from inclusive map concerns.
 const care2 = ctx.SignalEngine.computeCareSignals(trainees, { minFails: 2, minMissed: 0 });
@@ -336,8 +340,17 @@ const app = {
 app.renderSadinPanel();
 const modeHtml = elements.get('sadin-mode').innerHTML;
 const tableHtml = elements.get('sadin-table').innerHTML;
+const careTabsHtml = elements.get('careLensTabs').innerHTML;
 
 assert.ok(modeHtml.includes('<h1>סימני דאגה</h1>'), 'Screen title is סימני דאגה');
+assert.strictEqual(ctx.SadinView.CARE_LENSES.length, 1, 'Only real care lenses are registered');
+assert.strictEqual(ctx.SadinView.CARE_LENSES[0].id, 'breadth-failures', 'The first lens has its stable ID');
+assert.strictEqual(ctx.SadinView.CARE_LENSES[0].label, 'ריבוי נכשלים רוחבי', 'The first lens has its intended label');
+assert.ok(careTabsHtml.includes('role="tab"') && careTabsHtml.includes('aria-selected="true"') &&
+  careTabsHtml.includes('ריבוי נכשלים רוחבי') &&
+  fs.readFileSync(path.join(root, 'index.html'), 'utf8').includes('id="careLensTabs" class="care-lens-tabs" role="tablist"'),
+  'The early screen renders its active registered lens in an accessible tablist');
+assert.strictEqual(app.state.sadin.careLens, 'breadth-failures', 'The initial care screen uses the first registered lens');
 assert.ok(!modeHtml.includes('weak-quality-slot') && !modeHtml.includes('לבדיקה'), 'Quality slot / לבדיקה is removed from care signals screen');
 assert.ok(!modeHtml.includes('מקצועות וקבוצות'), 'Old subjects & groups tab is removed');
 assert.ok(!tableHtml.includes('weak-homeroom-strip'), 'Homeroom pill strip is removed');
@@ -371,14 +384,73 @@ const borderlineDetailHtml = elements.get('sadin-table').innerHTML;
 assert.ok(borderlineDetailHtml.includes('is-concern') && !borderlineDetailHtml.includes('is-fail'),
   'Subjects scoring 55–60 receive the softer concern chip rather than the failure style');
 app.weakCloseDetail();
-ctx.SadinView.renderWeaknessStudentsLens.call(app, priorityModel, app.state.sadin, priorityModel.rules);
+const originalFilteredForPriority = app.filtered;
+app.filtered = () => [trainees[4], borderlineStudent];
+app.renderWeakness(app.filtered(), app.state.sadin);
 const priorityHtml = elements.get('sadin-table').innerHTML;
 assert.ok(priorityHtml.indexOf('data-tz="105"') < priorityHtml.indexOf('data-tz="108"'),
   'Rendered stone order keeps actual failures ahead of borderline students');
 assert.ok(priorityHtml.includes('data-tz="105"') && priorityHtml.includes('is-tier-3') &&
   priorityHtml.includes('data-tz="108"') && priorityHtml.includes('is-tier-0'),
   'Deep terracotta is reserved for the student with actual failures, not four 59 averages');
+app.filtered = originalFilteredForPriority;
 sheetByTz.delete('108');
+
+// Lens transitions deactivate the previous lens and retain the active lens in profile navigation.
+let syntheticLensDeactivated = 0;
+const syntheticLens = {
+  id: 'test-lens',
+  label: 'עדשת בדיקה',
+  render(_app, context) { this.renderHeaderStatus(_app, context); },
+  renderHeaderStatus() {},
+  onDeactivate(target) {
+    syntheticLensDeactivated++;
+    target.state.sadin.weakStudentTz = null;
+    target.state.sadin.weakDisconnectedOpen = false;
+  }
+};
+ctx.SadinView.CARE_LENSES.push(syntheticLens);
+app.state.sadin.weakStudentTz = '105';
+app.state.sadin.weakDisconnectedOpen = true;
+app.weakSetCareLens({ dataset: { lens: syntheticLens.id } });
+assert.strictEqual(app.state.sadin.weakStudentTz, null, 'Leaving the breadth lens clears its selected student');
+assert.strictEqual(app.state.sadin.weakDisconnectedOpen, false, 'Leaving the breadth lens closes its disconnected popover');
+app.state.sadin.weakStudentTz = '105';
+app.state.sadin.weakDisconnectedOpen = true;
+app.weakSetCareLens({ dataset: { lens: 'breadth-failures' } });
+assert.strictEqual(syntheticLensDeactivated, 1, 'Switching lenses calls the previous lens deactivation hook');
+assert.strictEqual(app.state.sadin.weakStudentTz, null, 'Deactivation clears lens-local student selection');
+app.state.sadin.careLens = syntheticLens.id;
+app.state.sadin.weakStudentTz = '105';
+ctx.SadinView.resetCareLens.call(app);
+assert.strictEqual(app.state.sadin.careLens, 'breadth-failures', 'Today navigation resets to the first available lens');
+assert.strictEqual(app.state.sadin.weakStudentTz, null, 'Today navigation also deactivates stale focus state');
+ctx.SadinView.CARE_LENSES.pop();
+app.renderSadinPanel();
+app.state.sadin.careLens = 'removed-lens';
+app.state.sadin.weakStudentTz = '105';
+app.renderSadinPanel();
+assert.strictEqual(app.state.sadin.careLens, 'breadth-failures', 'Unknown lens IDs safely fall back to the first available lens');
+assert.strictEqual(app.state.sadin.weakStudentTz, null, 'Fallback deactivates stale lens-local focus state');
+
+const navApp = {
+  state: {
+    tab: 'sadin',
+    sadin: { mode: 'early', view: 'sheet', careLens: 'breadth-failures' },
+    bagrut: { drill: 'all' }
+  },
+  dirty: new Set(),
+  NAV_LABELS: { sadin: 'סדין ציונים שוטפים' },
+  filtered: () => trainees,
+  navScrollTarget: () => null,
+  showTab(tab) { this.state.tab = tab; this.careLensOnReturn = this.state.sadin.careLens; }
+};
+ctx.ProfileView.captureNavOrigin.call(navApp, '101', null);
+assert.strictEqual(navApp.state.navOrigin.careLens, 'breadth-failures', 'Profile navigation origin captures the care lens');
+navApp.state.tab = 'profile';
+navApp.state.sadin.careLens = 'changed-while-away';
+ctx.ProfileView.returnToOrigin.call(navApp);
+assert.strictEqual(navApp.careLensOnReturn, 'breadth-failures', 'Returning from profile restores the saved care lens before rendering');
 
 // Toggling disconnected popover displays sub-reasons
 app.weakToggleDisconnected();

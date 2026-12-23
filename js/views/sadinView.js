@@ -422,6 +422,122 @@
       : `<bdi dir="ltr">${count}+</bdi> מקצועות ${description}`;
   }
 
+  function createBreadthLensContext(app, context) {
+    const { roster, state } = context;
+    const data = context.data || SignalEngine.computeCareSignals(roster, SadinView.weaknessActiveRules.call(app));
+    const allEdge = data.edgeStudents || [];
+    const activeCls = app.state.filters.cls || 'all';
+    const isAllClasses = activeCls === 'all';
+    const canCap = isAllClasses && allEdge.length > ALL_CAP;
+    if (!canCap) state.weakShowAll = false;
+    const shown = canCap && !state.weakShowAll ? allEdge.slice(0, ALL_CAP) : allEdge;
+    const selected = state.weakStudentTz
+      ? shown.find(student => student.t.tz === state.weakStudentTz) || null
+      : null;
+    if (state.weakStudentTz && !selected) state.weakStudentTz = null;
+    const disconnected = data.disconnectedStudents || data.noGradesStudents || [];
+    if (!disconnected.length) state.weakDisconnectedOpen = false;
+    return {
+      ...context, data, allEdge, isAllClasses, canCap, shown, selected,
+      disconnected, disconnectedOpen: !!state.weakDisconnectedOpen && disconnected.length > 0
+    };
+  }
+
+  function renderBreadthHeaderStatus(app, context) {
+    const { allEdge, shown, canCap, state, disconnected, disconnectedOpen, isAllClasses } = context;
+    const countHtml = canCap
+      ? (!state.weakShowAll
+        ? `<span class="care-status-count">מוצגים <strong>${ALL_CAP}</strong> הבולטים מתוך <strong>${allEdge.length}</strong></span>
+           <button type="button" class="care-status-btn" data-act="weakToggleShowAll">הצג את כל ${allEdge.length}</button>`
+        : `<span class="care-status-count">מוצגים כל <strong>${allEdge.length}</strong> החניכים</span>
+           <button type="button" class="care-status-btn" data-act="weakToggleShowAll">צמצם ל־${ALL_CAP} בולטים</button>`)
+      : `<span class="care-status-count">מוצגים <strong>${shown.length}</strong> חניכים</span>`;
+    const disconnectedBtnHtml = disconnected.length
+      ? `<button type="button" class="care-status-btn is-disconnected${disconnectedOpen ? ' is-open' : ''}" data-act="weakToggleDisconnected" aria-expanded="${String(disconnectedOpen)}">ללא ציונים / אפסים (${disconnected.length})</button>`
+      : '';
+    const disconnectedPopoverHtml = disconnectedOpen ? `
+      <div class="care-disconnected-popover" role="dialog" aria-label="חניכים ללא ציונים או אפסים בלבד">
+        <div class="care-disconnected-head">
+          <strong>ללא ציונים / אפסים בלבד (${disconnected.length})</strong>
+          <button type="button" class="care-detail-close" data-act="weakToggleDisconnected" aria-label="סגירת רשימה">×</button>
+        </div>
+        <ul class="care-disconnected-list">
+          ${disconnected.map(item => `<li>
+            <button type="button" class="weak-name" data-act="openProfile" data-tz="${E(item.t.tz)}">${E(item.t.name)}</button>
+            <span class="care-disconnected-meta">${isAllClasses ? `<span class="weak-muted">${E(Config.classLabel(item.classKey))}</span>` : ''}<span class="weak-noise-reason is-${E(item.reason || 'no_grades')}">${E(item.reasonLabel || 'ללא ציונים')}</span></span>
+          </li>`).join('')}
+        </ul>
+      </div>` : '';
+    const header = document.querySelector('#weakStickyHeader');
+    if (!header) return;
+    let status = header.querySelector('.care-header-status');
+    if (!status) {
+      header.insertAdjacentHTML('beforeend', '<div class="care-header-status"></div>');
+      status = header.querySelector('.care-header-status');
+    }
+    if (status) status.innerHTML =
+      `<div class="care-status-row">${countHtml}</div>${disconnectedBtnHtml ? `<div class="care-status-row">${disconnectedBtnHtml}</div>` : ''}${disconnectedPopoverHtml}`;
+  }
+
+  function renderBreadthFailures(app, context) {
+    const view = createBreadthLensContext(app, context);
+    this.renderHeaderStatus(app, view);
+    return SadinView.renderWeaknessStudentsLens.call(app, view);
+  }
+
+  function deactivateBreadthFailures(app) {
+    const state = app.state.sadin;
+    state.weakStudentTz = null;
+    state.weakDisconnectedOpen = false;
+    state.weakShowAll = false;
+    const meadow = document.querySelector('#sadin-table .care-meadow');
+    clearCareSelection(meadow);
+    const card = meadow && meadow.querySelector('.care-detail-card');
+    if (card) {
+      if (typeof card.getAnimations === 'function') card.getAnimations().forEach(animation => animation.cancel());
+      card.remove();
+    }
+    const popover = document.querySelector('#weakStickyHeader .care-disconnected-popover');
+    if (popover) popover.remove();
+    if (app._careMeadowObserver) {
+      app._careMeadowObserver.disconnect();
+      app._careMeadowObserver = null;
+    }
+  }
+
+  const CARE_LENSES = [{
+    id: 'breadth-failures',
+    label: 'ריבוי נכשלים רוחבי',
+    render: renderBreadthFailures,
+    renderHeaderStatus: renderBreadthHeaderStatus,
+    onDeactivate: deactivateBreadthFailures
+  }];
+
+  function resolveCareLens(app) {
+    const state = app.state.sadin;
+    const lens = CARE_LENSES.find(item => item.id === state.careLens);
+    if (lens) return lens;
+    const first = CARE_LENSES[0];
+    if (!first) throw new Error('CARE_LENSES must contain at least one lens');
+    first.onDeactivate(app);
+    state.careLens = first.id;
+    return first;
+  }
+
+  function renderCareLensTabs(app, early) {
+    const host = $('careLensTabs');
+    if (!host) return;
+    host.hidden = !early;
+    if (!early) {
+      host.innerHTML = '';
+      return;
+    }
+    const active = resolveCareLens(app);
+    host.innerHTML = CARE_LENSES.map(lens =>
+      `<button type="button" class="care-lens-tab" role="tab" id="care-lens-tab-${E(lens.id)}" data-act="weakSetCareLens" data-lens="${E(lens.id)}" aria-controls="sadin-table" aria-selected="${String(lens.id === active.id)}" tabindex="${lens.id === active.id ? '0' : '-1'}">${E(lens.label)}</button>`
+    ).join('');
+  }
+
   function relevantSubject(s) {
     const rules = Config.rules();
     const names = [s.name, ...s.entries.map(e => e.displaySubject || e.subject)];
@@ -555,6 +671,8 @@
 
   window.SadinView = {
   ALL_CAP,
+  CARE_LENSES,
+  defaultCareLensId: CARE_LENSES[0].id,
   filteredSheetModel,
   weaknessStudents,
   riskRuleCaption,
@@ -563,6 +681,32 @@
     return { ...buildWeaknessLensesModel(roster, rules), rules };
   },
   weaknessActiveRules() { return { gradeThreshold: CARE_GRADE_THRESHOLD, inclusive: true, minFailingSubjects: 1 }; },
+  resetCareLens() {
+    const first = CARE_LENSES[0];
+    const current = CARE_LENSES.find(item => item.id === this.state.sadin.careLens);
+    (current || first).onDeactivate(this);
+    this.state.sadin.careLens = first.id;
+  },
+  weakSetCareLens(el) {
+    const next = CARE_LENSES.find(item => item.id === el.dataset.lens);
+    if (!next) {
+      this.toast('לא ניתן לפתוח את עדשת סימני הדאגה שנבחרה.', 'error');
+      return;
+    }
+    const current = CARE_LENSES.find(item => item.id === this.state.sadin.careLens);
+    if (current && current.id === next.id) return;
+    if (current) current.onDeactivate(this);
+    else CARE_LENSES[0].onDeactivate(this);
+    this.state.sadin.careLens = next.id;
+    this.dirty.add('sadin');
+    const restoreFocus = document.activeElement && document.activeElement.closest('.care-lens-tab');
+    const result = this.renderTab('sadin');
+    if (restoreFocus) {
+      const activeTab = document.getElementById(`care-lens-tab-${next.id}`);
+      if (activeTab) activeTab.focus();
+    }
+    return result;
+  },
   weaknessLensesModel(roster, st) {
     const rules = SadinView.weaknessActiveRules.call(this, st);
     return buildWeaknessLensesModel(roster, rules);
@@ -1072,6 +1216,7 @@
           <div class="weak-title"><h1>סימני דאגה</h1></div>
         </div>`
       : `<button type="button" class="nav-back" data-act="sadinMode" data-mode="early" data-back-weakness="1">→ חזרה לסימני דאגה</button>`;
+    renderCareLensTabs(this, early);
     if (home) home.alertButton.textContent = '🔔 התראות';
     let summaryBox = $('sadin-summary');
     if (!summaryBox) {
@@ -1157,23 +1302,13 @@
   },
 
   renderWeakness(roster, st) {
-    const activeRules = SadinView.weaknessActiveRules.call(this);
-    const data = SignalEngine.computeCareSignals(roster, activeRules);
-    return SadinView.renderWeaknessStudentsLens.call(this, data, st);
+    const lens = resolveCareLens(this);
+    return lens.render(this, { roster, state: st });
   },
 
   /** מסך סימני דאגה — מרחב בוטני של אבני מדרך על מפת עומק ורוחב ("אחו אביבי") */
-  renderWeaknessStudentsLens(data, st) {
-    const allEdge = data.edgeStudents || [];
-    const activeCls = this.state.filters.cls || 'all';
-    const isAllClasses = activeCls === 'all';
-    const canCap = isAllClasses && allEdge.length > ALL_CAP;
-    if (!canCap) st.weakShowAll = false;
-    const shown = canCap && !st.weakShowAll ? allEdge.slice(0, ALL_CAP) : allEdge;
-
-    /* כרטיס הפירוט סגור כברירת מחדל ונפתח רק בלחיצה על אבן */
-    const selected = st.weakStudentTz ? (shown.find(s => s.t.tz === st.weakStudentTz) || null) : null;
-    if (st.weakStudentTz && !selected) st.weakStudentTz = null;
+  renderWeaknessStudentsLens(context) {
+    const { data, shown, selected, isAllClasses } = context;
 
     const zones = buildBreadthZones();
     this._careMeadowShown = shown;
@@ -1222,44 +1357,6 @@
       detailCardHtml = `<aside class="care-detail-card weak-spotlight-card" role="dialog" aria-label="פירוט חניך" tabindex="-1">${careDetailContents(selected)}</aside>`;
     }
 
-    const disconnected = data.disconnectedStudents || data.noGradesStudents || [];
-    if (!disconnected.length) st.weakDisconnectedOpen = false;
-    const disconnectedOpen = !!st.weakDisconnectedOpen && disconnected.length > 0;
-    const disconnectedPopoverHtml = disconnectedOpen ? `
-      <div class="care-disconnected-popover" role="dialog" aria-label="חניכים ללא ציונים או אפסים בלבד">
-        <div class="care-disconnected-head">
-          <strong>ללא ציונים / אפסים בלבד (${disconnected.length})</strong>
-          <button type="button" class="care-detail-close" data-act="weakToggleDisconnected" aria-label="סגירת רשימה">×</button>
-        </div>
-        <ul class="care-disconnected-list">
-          ${disconnected.map(item => `<li>
-            <button type="button" class="weak-name" data-act="openProfile" data-tz="${E(item.t.tz)}">${E(item.t.name)}</button>
-            <span class="care-disconnected-meta">${isAllClasses ? `<span class="weak-muted">${E(Config.classLabel(item.classKey))}</span>` : ''}<span class="weak-noise-reason is-${E(item.reason || 'no_grades')}">${E(item.reasonLabel || 'ללא ציונים')}</span></span>
-          </li>`).join('')}
-        </ul>
-      </div>` : '';
-
-    const countHtml = canCap
-      ? (!st.weakShowAll
-        ? `<span class="care-status-count">מוצגים <strong>${ALL_CAP}</strong> הבולטים מתוך <strong>${allEdge.length}</strong></span>
-           <button type="button" class="care-status-btn" data-act="weakToggleShowAll">הצג את כל ${allEdge.length}</button>`
-        : `<span class="care-status-count">מוצגים כל <strong>${allEdge.length}</strong> החניכים</span>
-           <button type="button" class="care-status-btn" data-act="weakToggleShowAll">צמצם ל־${ALL_CAP} בולטים</button>`)
-      : `<span class="care-status-count">מוצגים <strong>${shown.length}</strong> חניכים</span>`;
-
-    const disconnectedBtnHtml = disconnected.length
-      ? `<button type="button" class="care-status-btn is-disconnected${disconnectedOpen ? ' is-open' : ''}" data-act="weakToggleDisconnected" aria-expanded="${String(disconnectedOpen)}">ללא ציונים / אפסים (${disconnected.length})</button>`
-      : '';
-
-    const header = document.querySelector('#weakStickyHeader');
-    if (header) {
-      let status = header.querySelector('.care-header-status');
-      if (!status) {
-        header.insertAdjacentHTML('beforeend', '<div class="care-header-status"></div>');
-        status = header.querySelector('.care-header-status');
-      }
-      status.innerHTML = `<div class="care-status-row">${countHtml}</div>${disconnectedBtnHtml ? `<div class="care-status-row">${disconnectedBtnHtml}</div>` : ''}${disconnectedPopoverHtml}`;
-    }
     const zoneBounds = careZoneBounds(zones);
     const zoneLabelsHtml = zoneBounds.map(bound => {
       const zone = zones[bound.idx];
@@ -1269,7 +1366,7 @@
       </div>`;
     }).join('');
 
-    setHtml('sadin-table', `<div class="weak-students-lens" data-weak-lens="students">
+    setHtml('sadin-table', `<div class="care-lens-stage weak-students-lens" data-weak-lens="students">
       <div class="care-meadow weak-care-field" aria-label="סימני דאגה">
         ${meadowBgSvg()}
         <span class="care-axis-hint is-top" aria-hidden="true">ממוצע גבוה יותר</span>

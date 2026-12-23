@@ -922,6 +922,7 @@
     st.navOrigin = {
       tab, tz, orderedTzList: list,
       subView: tab === 'groups' ? st.groupsViewMode : tab === 'sadin' ? st.sadin.view : tab === 'bagrut' ? st.bagrut.drill : '',
+      ...(tab === 'sadin' && st.sadin.mode !== 'full' ? { careLens: st.sadin.careLens || SadinView.defaultCareLensId } : {}),
       label: tab === 'sadin' && st.sadin.mode !== 'full' ? 'סימני דאגה' : this.NAV_LABELS[tab] || 'מסך קודם',
       scrollTop: main ? main.scrollTop : 0, windowScrollTop: window.scrollY,
       containerScrollTop: scroller ? scroller.scrollTop : 0, masterScrollTop: tab === 'groups' && master ? master.scrollTop : 0
@@ -992,6 +993,7 @@
     this.state.navOrigin = null;
     this._histPushed = false;
     this.dirty.add('profile');
+    if (o.tab === 'sadin' && o.careLens) this.state.sadin.careLens = o.careLens;
     this.showTab(o.tab);
     const main = $('mainContent');
     const apply = () => {

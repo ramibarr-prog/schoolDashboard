@@ -59,7 +59,7 @@ const App = {
     sadinSort: { key: 'class_name', dir: 'asc' },
     /* רוחבי עמודות שהמשתמש גרר בסדין (לפי מפתח עמודה: name / homeroom / avg / negatives / subj:... / evt:...) */
     sadinColWidths: {},
-    sadin: { subject: 'all', teacher: 'all', view: 'sheet', mode: 'early', strip: 'all', alertBy: 'teacher', initials: false, weakLens: 'students', weakClassKey: '', weakSubjectKey: '', weakGroupKey: null, weakSubjectKind: 'all', weakStudentFilter: 'all', weakStudentTz: null },
+    sadin: { subject: 'all', teacher: 'all', view: 'sheet', mode: 'early', strip: 'all', alertBy: 'teacher', initials: false, weakLens: 'students', careLens: 'breadth-failures', weakClassKey: '', weakSubjectKey: '', weakGroupKey: null, weakSubjectKind: 'all', weakStudentFilter: 'all', weakStudentTz: null, weakDisconnectedOpen: false, weakShowAll: false },
     profileTz: null,
     profile: { sectionsTz: null, openSections: {}, sadinTab: 'events', activeTab: 'current', searchQuery: '', searchClass: 'all' },
     selectedSearchTz: null,
@@ -2238,6 +2238,7 @@ const App = {
     weaknessTracking(el) { TrackingView.openFromWeakness(this, el); },
     trackingBack() { TrackingView.returnToWeakness(this); },
     sadinMode(el) { return SadinView.sadinMode.call(this, el); },
+    weakSetCareLens(el) { return SadinView.weakSetCareLens.call(this, el); },
     weakPickClass(el) { return SadinView.weakPickClass.call(this, el); },
     weakStudentFilter(el) { return SadinView.weakStudentFilter.call(this, el); },
     weakPickStudent(el) { return SadinView.weakPickStudent.call(this, el); },
@@ -2300,6 +2301,7 @@ const App = {
         if (chip !== 'attention' && scope && (scope !== 'all' || this.state.filters.grade === 'all')) { this.applyBagrutScope(scope); this.alertOut = []; }
       }
       if (go === 'sadin') {
+        SadinView.resetCareLens.call(this);
         if (el.dataset.class) {
           this.state.filters.cls = el.dataset.class;
           const parsedGrade = Util.parseClass('', el.dataset.class).gradeKey;
@@ -2342,6 +2344,7 @@ const App = {
     ovHotspot(el) {
       this.rememberScreenFilters();
       this.resetOverviewDrillFilters();
+      SadinView.resetCareLens.call(this);
       if (el.dataset.class) {
         this.state.filters.cls = el.dataset.class;
         this.syncFilters();
