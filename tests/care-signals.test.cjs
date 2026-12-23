@@ -531,6 +531,25 @@ assert.ok(discHtml.includes('care-disconnected-popover') && discHtml.includes('�
 app.weakToggleDisconnected();
 assert.ok(!careHeaderStatus.innerHTML.includes('care-disconnected-popover'), 'Toggling again closes disconnected popover');
 
+// Info popover ("על המפה"): open, exact content, mutual exclusion with disconnected popover, close
+assert.ok(careHeaderStatus.innerHTML.includes('data-act="weakToggleInfo"') && careHeaderStatus.innerHTML.includes('על המפה'), 'Header renders quiet "על המפה" info button');
+assert.ok(!careHeaderStatus.innerHTML.includes('care-info-popover'), 'Info popover is closed by default');
+app.weakToggleDisconnected();
+assert.ok(careHeaderStatus.innerHTML.includes('care-disconnected-popover'), 'Disconnected popover opens before toggling info');
+app.weakToggleInfo();
+assert.strictEqual(app.state.sadin.weakInfoOpen, true, 'weakToggleInfo opens info popover');
+assert.strictEqual(app.state.sadin.weakDisconnectedOpen, false, 'Opening info popover closes disconnected popover');
+assert.ok(careHeaderStatus.innerHTML.includes('care-info-popover') && !careHeaderStatus.innerHTML.includes('care-disconnected-popover'), 'Only info popover is rendered after mutual switch');
+assert.ok(careHeaderStatus.innerHTML.includes('את מי המפה הזו מחפשת?') && careHeaderStatus.innerHTML.includes('מה עלול להתפספס כאן?'), 'Info popover renders expected headings');
+app.weakToggleDisconnected();
+assert.strictEqual(app.state.sadin.weakDisconnectedOpen, true, 'weakToggleDisconnected reopens disconnected popover');
+assert.strictEqual(app.state.sadin.weakInfoOpen, false, 'Opening disconnected popover closes info popover');
+assert.ok(careHeaderStatus.innerHTML.includes('care-disconnected-popover') && !careHeaderStatus.innerHTML.includes('care-info-popover'), 'Only disconnected popover is rendered after reverse mutual switch');
+app.weakToggleInfo();
+ctx.SadinView.weakCloseOverlays.call(app);
+assert.strictEqual(app.state.sadin.weakInfoOpen, false, 'weakCloseOverlays closes info popover');
+assert.strictEqual(app.state.sadin.weakDisconnectedOpen, false, 'weakCloseOverlays keeps disconnected popover closed');
+
 // ALL_CAP = 18 in all-classes view, with toggle to show all and collapse back
 const manyTrainees = Array.from({ length: 22 }, (_, i) => ({
   tz: String(500 + i), name: `חניך אבן ${i + 1}`, gradeKey: 'יב', classKey: i % 2 === 0 ? 'יב1' : 'יב2'

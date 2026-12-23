@@ -1913,7 +1913,9 @@ body.sadin-active.sadin-weak-active #panel-sadin:not([hidden]) > * { margin-top:
 
 .care-header-status { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .7rem; margin-inline-start: auto; }
 .care-header-status .care-status-row { white-space: nowrap; }
-.care-header-status .care-disconnected-popover { position: absolute; top: calc(100% + 8px); left: 0; z-index: 30; max-width: min(320px, calc(100vw - 40px)); }
+.care-header-status .care-disconnected-popover,
+.care-header-status .care-info-popover { position: absolute; top: calc(100% + 8px); left: 0; z-index: 40; }
+.care-header-status .care-disconnected-popover { max-width: min(320px, calc(100vw - 40px)); }
 
 /* סימני גובה ורוחב עדינים בתוך המרחב */
 .care-axis-hint {
@@ -2105,7 +2107,34 @@ body.sadin-active.sadin-weak-active #panel-sadin:not([hidden]) > * { margin-top:
 }
 .care-status-btn:hover { background: rgba(53, 87, 71, 0.18); }
 .care-status-btn:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
-.care-status-btn.is-disconnected.is-open { background: var(--forest); color: #FAF7EF; }
+.care-status-btn.is-disconnected.is-open,
+.care-status-btn.is-info.is-open { background: var(--forest); color: #FAF7EF; }
+.care-status-btn.is-info {
+  display: inline-flex; align-items: center; gap: 5px;
+  cursor: pointer;
+}
+.care-info-ico { flex-shrink: 0; opacity: .88; }
+.care-info-popover {
+  width: min(380px, calc(100vw - 40px)); max-height: min(72vh, 460px); overflow-y: auto;
+  padding: 14px 16px; border-radius: 20px;
+  background: rgba(252, 251, 246, 0.97);
+  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(53, 87, 71, 0.14);
+  box-shadow: 0 16px 36px rgba(20, 40, 24, 0.22);
+  color: var(--ink); text-align: right; direction: rtl;
+  animation: uiPopIn 140ms ease-out;
+  cursor: default;
+}
+.care-info-body { font-size: .82rem; line-height: 1.55; color: var(--ink); display: flex; flex-direction: column; gap: 8px; }
+.care-info-body p { margin: 0; }
+.care-info-subhead { margin-top: 2px; color: var(--forest); font-size: .81rem; }
+.care-info-list { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 6px; list-style: disc; }
+.care-info-list li { font-size: .79rem; line-height: 1.5; }
+.care-info-list code {
+  padding: 0 4px; border-radius: 4px;
+  background: rgba(53, 87, 71, 0.08); font-family: inherit; font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
 .care-disconnected-popover {
   width: min(320px, calc(100vw - 40px)); max-height: 240px; overflow-y: auto;
   padding: 12px 14px; border-radius: 20px;

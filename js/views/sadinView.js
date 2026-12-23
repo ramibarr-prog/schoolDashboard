@@ -441,14 +441,16 @@
     if (state.weakStudentTz && !selected) state.weakStudentTz = null;
     const disconnected = data.disconnectedStudents || data.noGradesStudents || [];
     if (!disconnected.length) state.weakDisconnectedOpen = false;
+    const infoOpen = !!state.weakInfoOpen;
     return {
       ...context, data, allEdge, isAllClasses, canCap, shown, selected,
-      disconnected, disconnectedOpen: !!state.weakDisconnectedOpen && disconnected.length > 0
+      disconnected, disconnectedOpen: !!state.weakDisconnectedOpen && disconnected.length > 0,
+      infoOpen
     };
   }
 
   function renderBreadthHeaderStatus(app, context) {
-    const { allEdge, shown, canCap, state, disconnected, disconnectedOpen, isAllClasses } = context;
+    const { allEdge, shown, canCap, state, disconnected, disconnectedOpen, infoOpen, isAllClasses } = context;
     const countHtml = canCap
       ? (!state.weakShowAll
         ? `<span class="care-status-count">מוצגים <strong>${ALL_CAP}</strong> הבולטים מתוך <strong>${allEdge.length}</strong></span>
@@ -456,9 +458,27 @@
         : `<span class="care-status-count">מוצגים כל <strong>${allEdge.length}</strong> החניכים</span>
            <button type="button" class="care-status-btn" data-act="weakToggleShowAll">צמצם ל־${ALL_CAP} בולטים</button>`)
       : `<span class="care-status-count">מוצגים <strong>${shown.length}</strong> חניכים</span>`;
+    const infoIconSvg = '<svg class="care-info-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>';
+    const infoBtnHtml = `<button type="button" class="care-status-btn is-info${infoOpen ? ' is-open' : ''}" data-act="weakToggleInfo" aria-expanded="${String(!!infoOpen)}" aria-controls="careInfoPopover">${infoIconSvg}<span>על המפה</span></button>`;
     const disconnectedBtnHtml = disconnected.length
       ? `<button type="button" class="care-status-btn is-disconnected${disconnectedOpen ? ' is-open' : ''}" data-act="weakToggleDisconnected" aria-expanded="${String(disconnectedOpen)}">ללא ציונים / אפסים (${disconnected.length})</button>`
       : '';
+    const infoPopoverHtml = infoOpen ? `
+      <div id="careInfoPopover" class="care-info-popover" role="dialog" aria-label="על המפה — את מי המפה הזו מחפשת?">
+        <div class="care-disconnected-head">
+          <strong>את מי המפה הזו מחפשת?</strong>
+          <button type="button" class="care-detail-close" data-act="weakToggleInfo" aria-label="סגירת הסבר">×</button>
+        </div>
+        <div class="care-info-body">
+          <p><strong>את השקופים שבכיתה — מי שמגיע, נבחן ומתקשה.</strong><br>המפה לא מציגה בהכרח את החניכים החלשים ביותר, אלא את אלו שיושבים בשיעורים, ניגשים למבחנים וצוברים ציונים שוטפים של <strong>60 ומטה</strong> במקצוע אחד או יותר — קושי רוחבי שנוטה להתפספס כשכל מורה רואה רק את המקצוע שלו.</p>
+          <p class="care-info-subhead"><strong>מה עלול להתפספס כאן?</strong></p>
+          <ul class="care-info-list">
+            <li><strong>החמצות חלקיות:</strong> המפה משקללת רק מבחנים שהחניך ניגש אליהם בפועל (ציוני <code>0</code> אינם מורידים ממוצע). לכן חניכה שקיבלה <code>70</code> במבחן אחד והחמיצה את שאר המבחנים לא תופיע כאן — דפוסים כאלו רואים ב<strong>סדין השכבתי</strong> וב<strong>תיק חניך</strong>.</li>
+            <li><strong>נתק מלא:</strong> חניכים ללא ציונים או עם אפסים בלבד מופרדים אל כפתור <strong>ללא ציונים / אפסים</strong>, כדי שלא יבלעו את מי שלומד ומתקשה.</li>
+            <li><strong>ציונים שוטפים בלבד:</strong> המפה אינה כוללת ציוני בגרות או נתוני נוכחות.</li>
+          </ul>
+        </div>
+      </div>` : '';
     const disconnectedPopoverHtml = disconnectedOpen ? `
       <div class="care-disconnected-popover" role="dialog" aria-label="חניכים ללא ציונים או אפסים בלבד">
         <div class="care-disconnected-head">
@@ -480,7 +500,7 @@
       status = header.querySelector('.care-header-status');
     }
     if (status) status.innerHTML =
-      `<div class="care-status-row">${countHtml}</div>${disconnectedBtnHtml ? `<div class="care-status-row">${disconnectedBtnHtml}</div>` : ''}${disconnectedPopoverHtml}`;
+      `<div class="care-status-row">${countHtml}</div><div class="care-status-row">${infoBtnHtml}${disconnectedBtnHtml}</div>${infoPopoverHtml}${disconnectedPopoverHtml}`;
   }
 
   function renderBreadthFailures(app, context) {
@@ -493,6 +513,7 @@
     const state = app.state.sadin;
     state.weakStudentTz = null;
     state.weakDisconnectedOpen = false;
+    state.weakInfoOpen = false;
     state.weakShowAll = false;
     const meadow = document.querySelector('#sadin-table .care-meadow');
     clearCareSelection(meadow);
@@ -503,6 +524,8 @@
     }
     const popover = document.querySelector('#weakStickyHeader .care-disconnected-popover');
     if (popover) popover.remove();
+    const infoPopover = document.querySelector('#weakStickyHeader .care-info-popover');
+    if (infoPopover) infoPopover.remove();
     if (app._careMeadowObserver) {
       app._careMeadowObserver.disconnect();
       app._careMeadowObserver = null;
@@ -789,10 +812,12 @@
     if (!meadow || !selected || !stone) {
       this.state.sadin.weakStudentTz = tz;
       this.state.sadin.weakDisconnectedOpen = false;
+      this.state.sadin.weakInfoOpen = false;
       return SadinView.renderWeakness.call(this, this.filtered(), this.state.sadin);
     }
     this.state.sadin.weakStudentTz = tz;
     this.state.sadin.weakDisconnectedOpen = false;
+    this.state.sadin.weakInfoOpen = false;
     const stoneLayer = meadow.querySelector('.care-stones-layer');
     if (stoneLayer) stoneLayer.classList.add('has-selection');
     meadow.querySelectorAll('.care-stone[data-tz]').forEach(button => {
@@ -803,6 +828,17 @@
     const zoneIdx = zoneIndexForCount(selected.failingSubjectsCount ?? selected.fails ?? 0, this._careMeadowZones || []);
     meadow.querySelectorAll('.care-depth-lane[data-zone]').forEach(lane =>
       lane.classList.toggle('is-active', Number(lane.dataset.zone) === zoneIdx));
+    const headerStatus = document.querySelector('#weakStickyHeader .care-header-status');
+    if (headerStatus) {
+      const disc = headerStatus.querySelector('.care-disconnected-popover');
+      if (disc) disc.remove();
+      const infoPop = headerStatus.querySelector('.care-info-popover');
+      if (infoPop) infoPop.remove();
+      const discBtn = headerStatus.querySelector('[data-act="weakToggleDisconnected"]');
+      if (discBtn) { discBtn.classList.remove('is-open'); discBtn.setAttribute('aria-expanded', 'false'); }
+      const infoBtn = headerStatus.querySelector('[data-act="weakToggleInfo"]');
+      if (infoBtn) { infoBtn.classList.remove('is-open'); infoBtn.setAttribute('aria-expanded', 'false'); }
+    }
     const popover = meadow.querySelector('.care-disconnected-popover');
     if (popover) popover.remove();
     const existing = meadow.querySelector('.care-detail-card');
@@ -833,21 +869,41 @@
 
   weakToggleDisconnected() {
     this.state.sadin.weakDisconnectedOpen = !this.state.sadin.weakDisconnectedOpen;
-    if (this.state.sadin.weakDisconnectedOpen) this.state.sadin.weakStudentTz = null;
+    if (this.state.sadin.weakDisconnectedOpen) {
+      this.state.sadin.weakStudentTz = null;
+      this.state.sadin.weakInfoOpen = false;
+    }
+    SadinView.renderWeakness.call(this, this.filtered(), this.state.sadin);
+  },
+
+  weakToggleInfo() {
+    this.state.sadin.weakInfoOpen = !this.state.sadin.weakInfoOpen;
+    if (this.state.sadin.weakInfoOpen) {
+      this.state.sadin.weakDisconnectedOpen = false;
+      this.state.sadin.weakStudentTz = null;
+    }
     SadinView.renderWeakness.call(this, this.filtered(), this.state.sadin);
   },
 
   weakCloseOverlays() {
-    if (!this.state.sadin.weakStudentTz && !this.state.sadin.weakDisconnectedOpen) return false;
+    if (!this.state.sadin.weakStudentTz && !this.state.sadin.weakDisconnectedOpen && !this.state.sadin.weakInfoOpen) return false;
     if (this.state.sadin.weakStudentTz) closeCareDetail(this, false);
     this.state.sadin.weakDisconnectedOpen = false;
+    this.state.sadin.weakInfoOpen = false;
     const headerStatus = document.querySelector('#weakStickyHeader .care-header-status');
     const disconnected = headerStatus && headerStatus.querySelector('.care-disconnected-popover');
     if (disconnected) disconnected.remove();
+    const infoPopover = headerStatus && headerStatus.querySelector('.care-info-popover');
+    if (infoPopover) infoPopover.remove();
     const disconnectedButton = headerStatus && headerStatus.querySelector('[data-act="weakToggleDisconnected"]');
     if (disconnectedButton) {
       disconnectedButton.classList.remove('is-open');
       disconnectedButton.setAttribute('aria-expanded', 'false');
+    }
+    const infoButton = headerStatus && headerStatus.querySelector('[data-act="weakToggleInfo"]');
+    if (infoButton) {
+      infoButton.classList.remove('is-open');
+      infoButton.setAttribute('aria-expanded', 'false');
     }
     return true;
   },
@@ -1275,7 +1331,17 @@
     setHtml('sadinTeacherSelect', option('all', 'כל המורים', st.teacher) + teachers.map(t => option(t, t, st.teacher)).join(''));
     if (early) SadinView.renderSubmittedQuestionnaires.call(this, this.filtered(), st);
     if (!early) {
-      const status = document.querySelector('#weakStickyHeader .care-header-status');
+      if (!this._careHeaderOutsideBound && typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      this._careHeaderOutsideBound = true;
+      document.addEventListener('click', ev => {
+        if (!this.state || !this.state.sadin || !this.state.sadin.weakInfoOpen) return;
+        if (this.state.tab && this.state.tab !== 'sadin') return;
+        const target = ev.target;
+        if (target && target.closest && target.closest('.care-info-popover, [data-act="weakToggleInfo"], .care-disconnected-popover, [data-act="weakToggleDisconnected"]')) return;
+        SadinView.weakCloseOverlays.call(this);
+      });
+    }
+    const status = document.querySelector('#weakStickyHeader .care-header-status');
       if (status) status.remove();
     }
     if (!Store.hasData()) {
@@ -1430,7 +1496,7 @@
         this._careMeadowObserver.observe(meadowEl);
       }
       meadowEl.addEventListener('click', ev => {
-        if (!this.state.sadin.weakStudentTz && !this.state.sadin.weakDisconnectedOpen) return;
+        if (!this.state.sadin.weakStudentTz && !this.state.sadin.weakDisconnectedOpen && !this.state.sadin.weakInfoOpen) return;
         const target = ev.target;
         if (target && target.closest && target.closest('.care-stone, .care-detail-card')) return;
         SadinView.weakCloseOverlays.call(this);

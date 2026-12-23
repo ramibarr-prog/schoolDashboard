@@ -59,7 +59,7 @@ const App = {
     sadinSort: { key: 'class_name', dir: 'asc' },
     /* רוחבי עמודות שהמשתמש גרר בסדין (לפי מפתח עמודה: name / homeroom / avg / negatives / subj:... / evt:...) */
     sadinColWidths: {},
-    sadin: { subject: 'all', teacher: 'all', view: 'sheet', mode: 'early', strip: 'all', alertBy: 'teacher', initials: false, weakLens: 'students', careLens: 'breadth-failures', weakClassKey: '', weakSubjectKey: '', weakGroupKey: null, weakSubjectKind: 'all', weakStudentFilter: 'all', weakStudentTz: null, weakDisconnectedOpen: false, weakShowAll: false },
+    sadin: { subject: 'all', teacher: 'all', view: 'sheet', mode: 'early', strip: 'all', alertBy: 'teacher', initials: false, weakLens: 'students', careLens: 'breadth-failures', weakClassKey: '', weakSubjectKey: '', weakGroupKey: null, weakSubjectKind: 'all', weakStudentFilter: 'all', weakStudentTz: null, weakDisconnectedOpen: false, weakInfoOpen: false, weakShowAll: false },
     profileTz: null,
     profile: { sectionsTz: null, openSections: {}, sadinTab: 'events', activeTab: 'current', searchQuery: '', searchClass: 'all' },
     selectedSearchTz: null,
@@ -522,6 +522,10 @@ const App = {
         GroupDeskView.Studio.interceptShowTab.call(this, name, tabOpts)) return;
     if (name !== 'tracking' && name !== 'profile' && this.state.tracking.origin) TrackingView.clearOrigin(this);
     if (name !== 'sadin' || this.state.sadin.mode !== 'full') SadinView.closeColumnFilter.call(this);
+    if (name !== 'sadin' || this.state.sadin.mode === 'full') {
+      this.state.sadin.weakInfoOpen = false;
+      this.state.sadin.weakDisconnectedOpen = false;
+    }
     /* חלונית "מפת שיבוצים" שייכת למסך השיבוצים בלבד */
     if (name !== 'groups' && this.state.studentMapTz) GroupsView.closeStudentMap.call(this, false);
     /* יציאה מהכרטיס בדרך אחרת מהחזרה (למשל מהתפריט הצדדי) מבטלת את הקשר המקור */
@@ -938,6 +942,10 @@ const App = {
   onFilterChange() {
     /* סינון חדש מחליף את רשימת הניווט שנשמרה מהטבלה ברשימת החניכים שבסינון הנוכחי */
     if (this.state.navOrigin) this.state.navOrigin.orderedTzList = null;
+    if (this.state.sadin) {
+      this.state.sadin.weakInfoOpen = false;
+      this.state.sadin.weakDisconnectedOpen = false;
+    }
     this.syncFilters();
     FILTERED_TABS.forEach(t => this.dirty.add(t));
     this.alertOut = [];
@@ -1985,7 +1993,7 @@ const App = {
         return;
       }
       if (this.state.tab === 'sadin' && this.state.sadin.mode !== 'full' && !modalOpen &&
-          (this.state.sadin.weakStudentTz || this.state.sadin.weakDisconnectedOpen)) {
+          (this.state.sadin.weakStudentTz || this.state.sadin.weakDisconnectedOpen || this.state.sadin.weakInfoOpen)) {
         SadinView.weakCloseOverlays.call(this);
         e.preventDefault(); e.stopPropagation();
         return;
@@ -2245,6 +2253,7 @@ const App = {
     weakCloseDetail() { return SadinView.weakCloseDetail.call(this); },
     weakToggleShowAll() { return SadinView.weakToggleShowAll.call(this); },
     weakToggleDisconnected() { return SadinView.weakToggleDisconnected.call(this); },
+    weakToggleInfo() { return SadinView.weakToggleInfo.call(this); },
     sadinSelectCell(el) { return SadinView.selectWeakness.call(this, el); },
     sadinCellEligibility(el) { return SadinView.openWeaknessEligibility.call(this, el); },
     sadinCellSheet(el) { return SadinView.openWeaknessSheet.call(this, el); },
