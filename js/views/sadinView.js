@@ -1184,7 +1184,9 @@
     }
     document.body.classList.toggle('sadin-weak-active', early);
     const stickyHost = $('weakStickyHeader');
+    const topBar = $('careTopBar');
     if (stickyHost) stickyHost.classList.toggle('is-sticky-weak', early);
+    if (topBar) topBar.hidden = !early;
     let modeBox = $('sadin-mode');
     if (!modeBox) {
       modeBox = document.createElement('div');
@@ -1192,7 +1194,9 @@
       modeBox.className = 'flex flex-wrap gap-2 mb-2';
     }
     const anchor = $('sadin-summary') || $('sadin-table');
-    if (stickyHost && early) {
+    if (topBar && early) {
+      if (modeBox.parentElement !== topBar) topBar.insertBefore(modeBox, $('careLensTabs'));
+    } else if (stickyHost && early) {
       if (modeBox.parentElement !== stickyHost) stickyHost.appendChild(modeBox);
     } else if (panel && $('localControls') && $('localControls').parentElement === panel) {
       panel.insertBefore(modeBox, $('localControls'));
