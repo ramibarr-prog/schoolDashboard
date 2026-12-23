@@ -1509,8 +1509,16 @@
         st.export30Draft = null;
       }
       const vaultAvailable = typeof Vault30 !== 'undefined' && typeof Vault30.isAvailable === 'function' && Vault30.isAvailable();
+      const vaultSettings = vaultAvailable && typeof this.cloudService === 'function' && this.cloudService() && typeof this.cloudService().vault30SheetSettings === 'function'
+        ? this.cloudService().vault30SheetSettings()
+        : (vaultAvailable && typeof CloudSync !== 'undefined' && typeof CloudSync.vault30SheetSettings === 'function' ? CloudSync.vault30SheetSettings() : null);
+      const vaultSheetUrl = vaultSettings && (vaultSettings.url || (vaultSettings.id ? `https://docs.google.com/spreadsheets/d/${vaultSettings.id}/edit` : ''));
+      const lockIconSvg = '<svg class="vault30-lock-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+      const vaultOpenHtml = vaultSheetUrl
+        ? `<a href="${E(vaultSheetUrl)}" target="_blank" rel="noopener noreferrer" class="vault30-jump-btn" title="פתח קובץ ציוני כספת בגוגל שיטס">${lockIconSvg}<span>פתח קובץ ציוני כספת</span></a>`
+        : `<button type="button" class="vault30-jump-btn" data-act="vault30OpenImport" title="פתח קובץ ציוני כספת">${lockIconSvg}<span>פתח קובץ ציוני כספת</span></button>`;
       const vaultToggleHtml = vaultAvailable
-        ? `<span class="vault30-toggle-wrap"><button type="button" class="vault30-toggle-btn" data-act="vault30Toggle" aria-pressed="${String(Vault30.useVault30)}">כולל ציוני כספת</button><button type="button" class="vault30-jump-btn" data-act="vault30OpenImport" title="ניהול ורענון כספת 30% ביבוא נתונים">${E(Vault30.syncTimeLabel() || 'כספת ↗')}</button></span>`
+        ? `<span class="vault30-toggle-wrap"><button type="button" class="vault30-toggle-btn" data-act="vault30Toggle" aria-pressed="${String(Vault30.useVault30)}">כלול כספת 30%</button>${vaultOpenHtml}</span>`
         : '';
       workControls.innerHTML = `<div class="bagrut-export-control"><button type="button" class="btn btn-ghost btn-sm bagrut-export-trigger" data-act="exportTargets30" aria-haspopup="dialog" aria-controls="bagrut-export-popover" aria-expanded="${!!st.export30Open}"${disabled}>ייצוא ציוני 30% מינימליים <span aria-hidden="true">▾</span></button></div>
         ${vaultToggleHtml}

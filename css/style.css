@@ -4348,12 +4348,14 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 }
 .vault30-toggle-btn[aria-pressed="true"]::before { content: '✓'; font-weight: 800; font-size: .74rem; }
 .vault30-jump-btn {
+  display: inline-flex; align-items: center; gap: 4px;
   border: 0; border-radius: 999px; padding: 3px 8px;
   background: transparent; color: #4f46e5;
   font-size: .72rem; font-weight: 600; font-variant-numeric: tabular-nums;
-  white-space: nowrap; cursor: pointer;
+  white-space: nowrap; text-decoration: none; cursor: pointer;
 }
 .vault30-jump-btn:hover { background: rgba(79, 70, 229, .1); text-decoration: underline; }
+.vault30-lock-ico { flex-shrink: 0; }
 .vault30-ov-tag {
   display: inline-flex; align-items: center;
   margin-inline-start: 6px; padding: 1px 7px; border-radius: 999px;
