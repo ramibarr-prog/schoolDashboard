@@ -1992,6 +1992,12 @@ const App = {
         e.preventDefault(); e.stopPropagation();
         return;
       }
+      if (this.state.tab === 'sadin' && this.state.sadin.mode !== 'full' && !modalOpen &&
+          (this.state.sadin.weakStudentTz || this.state.sadin.weakDisconnectedOpen)) {
+        SadinView.weakCloseOverlays.call(this);
+        e.preventDefault(); e.stopPropagation();
+        return;
+      }
       const active = document.activeElement;
       const typing = !!active && (/^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName) || active.isContentEditable);
       this.closeModal(); this.hideMxPop(); this.hideSadinPop();
@@ -2247,6 +2253,9 @@ const App = {
     weakPickClass(el) { return SadinView.weakPickClass.call(this, el); },
     weakStudentFilter(el) { return SadinView.weakStudentFilter.call(this, el); },
     weakPickStudent(el) { return SadinView.weakPickStudent.call(this, el); },
+    weakCloseDetail() { return SadinView.weakCloseDetail.call(this); },
+    weakToggleShowAll() { return SadinView.weakToggleShowAll.call(this); },
+    weakToggleDisconnected() { return SadinView.weakToggleDisconnected.call(this); },
     sadinSelectCell(el) { return SadinView.selectWeakness.call(this, el); },
     sadinCellEligibility(el) { return SadinView.openWeaknessEligibility.call(this, el); },
     sadinCellSheet(el) { return SadinView.openWeaknessSheet.call(this, el); },

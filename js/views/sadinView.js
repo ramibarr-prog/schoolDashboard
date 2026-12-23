@@ -101,6 +101,196 @@
   }
   const RISK_RULES_KEY = 'schoolDashboard.careSignals.riskRules.v3';
   const DEFAULT_RISK_RULES = { minFails: 2, minMissed: 0 };
+  const ALL_CAP = 18;
+  const STONE_SHAPES = [
+    'M 22,12 C 44,4 92,6 112,18 C 128,28 130,52 114,66 C 94,80 40,78 18,66 C 4,56 4,24 22,12 Z',
+    'M 30,8 C 60,4 102,12 120,28 C 132,40 124,64 100,72 C 74,80 28,76 14,60 C 2,44 8,14 30,8 Z',
+    'M 18,22 C 36,6 84,4 108,16 C 128,26 128,58 106,68 C 82,78 36,78 16,66 C 2,56 4,34 18,22 Z',
+    'M 26,10 C 56,6 98,8 118,24 C 130,36 126,62 110,70 C 86,78 32,76 14,68 C 2,60 4,18 26,10 Z',
+    'M 24,14 C 48,4 94,10 116,20 C 130,28 128,54 112,68 C 92,80 44,74 20,66 C 4,58 6,24 24,14 Z',
+    'M 34,8 C 66,4 106,10 122,26 C 132,38 122,66 96,74 C 66,80 24,74 12,56 C 4,40 12,14 34,8 Z',
+    'M 18,16 C 42,6 88,4 114,18 C 130,28 128,54 110,66 C 88,78 40,80 18,64 C 2,50 4,24 18,16 Z',
+    'M 28,12 C 58,4 98,10 118,22 C 132,32 126,60 104,70 C 78,80 34,76 14,62 C 2,50 8,20 28,12 Z',
+    'M 22,18 C 46,6 90,6 114,16 C 130,24 128,56 108,68 C 84,78 38,78 16,64 C 2,52 6,28 22,18 Z',
+    'M 32,10 C 62,4 100,10 118,24 C 130,36 126,62 104,72 C 78,80 30,76 14,60 C 2,46 10,16 32,10 Z'
+  ];
+  const STONE_TIERS = [
+    { top: '#f6f2e6', bottom: '#e4dcc6', rim: '#b2a88e', text: '#1f3324', bubbleBg: '#ece5d2', bubbleInk: '#1f3324' },
+    { top: '#f0d8ab', bottom: '#dcba7b', rim: '#a6854a', text: '#232e1e', bubbleBg: '#e8cc97', bubbleInk: '#232e1e' },
+    { top: '#e6ac82', bottom: '#cf875a', rim: '#965834', text: '#231b15', bubbleBg: '#df9e72', bubbleInk: '#231b15' },
+    { top: '#cc745c', bottom: '#b0533d', rim: '#783222', text: '#fdf8f2', bubbleBg: '#bd614a', bubbleInk: '#fdf8f2' }
+  ];
+  function hashTz(str) {
+    let h = 2166136261;
+    const s = String(str || '');
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+  function stoneTierIndex(s) {
+    const count = s.failingSubjectsCount ?? s.fails ?? 0;
+    const avg = s.overallAvg;
+    const bScore = count >= 4 ? 2.2 : count === 3 ? 1.3 : count === 2 ? 0.5 : 0;
+    const aScore = avg == null ? 0.5 : avg < 40 ? 1.8 : avg < 48 ? 1.3 : avg < 55 ? 0.9 : avg < 65 ? 0.45 : 0;
+    const total = bScore + aScore;
+    if (total >= 2.25) return 3;
+    if (total >= 1.55) return 2;
+    if (total >= 0.85) return 1;
+    return 0;
+  }
+  function stoneScale(count) {
+    if (count >= 4) return 1.13;
+    if (count === 3) return 1.06;
+    return 0.98;
+  }
+  function buildBreadthZones(minFails) {
+    const base = Number.isInteger(minFails) && minFails >= 0 ? minFails : 2;
+    let defs;
+    if (base === 0) defs = [[0, false], [1, false], [2, false], [3, true]];
+    else if (base === 1) defs = [[1, false], [2, false], [3, false], [4, true]];
+    else if (base === 2) defs = [[2, false], [3, false], [4, true]];
+    else if (base === 3) defs = [[3, false], [4, false], [5, true]];
+    else defs = [[base, false], [base + 1, true]];
+    const n = defs.length;
+    return defs.map(([val, isPlus], idx) => {
+      const label = val === 1 && !isPlus
+        ? 'מקצוע אחד מתחת ל־55'
+        : `${val}${isPlus ? '+' : ''} מקצועות מתחת ל־55`;
+      // RTL: idx 0 is rightmost (~0.80), last idx is leftmost (~0.15)
+      const xFrac = n === 1 ? 0.5 : 0.80 - (idx / (n - 1)) * 0.65;
+      return { val, isPlus, label, xFrac };
+    });
+  }
+  function zoneIndexForCount(count, zones) {
+    for (let i = zones.length - 1; i >= 0; i--) {
+      if (count >= zones[i].val) return i;
+    }
+    return 0;
+  }
+  function meadowBgSvg() {
+    return `<svg class="care-meadow-bg" viewBox="0 0 1440 820" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <radialGradient id="careSunGlow" cx="84%" cy="10%" r="45%">
+          <stop offset="0%" stop-color="#fff8dc" stop-opacity="0.45"/>
+          <stop offset="55%" stop-color="#d4e4a8" stop-opacity="0.16"/>
+          <stop offset="100%" stop-color="#8dae74" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="careDappleA" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#f7f2d4" stop-opacity="0.22"/>
+          <stop offset="100%" stop-color="#f7f2d4" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <rect width="1440" height="820" fill="url(#careSunGlow)"/>
+      <ellipse cx="1180" cy="145" rx="220" ry="130" fill="url(#careDappleA)"/>
+      <ellipse cx="760" cy="290" rx="190" ry="110" fill="url(#careDappleA)"/>
+      <ellipse cx="320" cy="540" rx="210" ry="120" fill="url(#careDappleA)"/>
+      <path d="M 1480,190 C 1180,260 980,410 720,460 C 460,510 260,620 -40,740" fill="none" stroke="rgba(248,244,224,0.14)" stroke-width="74" stroke-linecap="round"/>
+      <path d="M -60,260 C 260,210 540,320 860,240 C 1120,175 1310,120 1500,150" fill="none" stroke="rgba(255,252,240,0.13)" stroke-width="1.4"/>
+      <path d="M -60,470 C 290,410 610,510 960,395 C 1190,320 1340,265 1500,295" fill="none" stroke="rgba(255,252,240,0.11)" stroke-width="1.3"/>
+      <path d="M -60,655 C 240,595 570,675 930,575 C 1180,505 1340,465 1500,490" fill="none" stroke="rgba(255,252,240,0.1)" stroke-width="1.2"/>
+      <path d="M 120,840 C 390,740 730,775 1070,695 C 1260,650 1380,625 1500,645" fill="none" stroke="rgba(255,252,240,0.09)" stroke-width="1.1"/>
+      <g opacity="0.26" stroke="#355138" fill="rgba(235,242,216,0.34)" stroke-width="1.2" stroke-linecap="round">
+        <path d="M 1455,115 C 1390,98 1340,72 1288,36" fill="none"/>
+        <ellipse cx="1398" cy="84" rx="18" ry="7" transform="rotate(-26 1398 84)"/>
+        <ellipse cx="1352" cy="64" rx="17" ry="6.5" transform="rotate(-32 1352 64)"/>
+        <ellipse cx="1312" cy="48" rx="15" ry="6" transform="rotate(-38 1312 48)"/>
+      </g>
+      <g opacity="0.22" stroke="#2c452f" fill="rgba(194,218,176,0.28)" stroke-width="1.2" stroke-linecap="round">
+        <path d="M -10,725 C 48,708 98,678 142,642" fill="none"/>
+        <ellipse cx="44" cy="696" rx="18" ry="7" transform="rotate(-28 44 696)"/>
+        <ellipse cx="92" cy="672" rx="16" ry="6.5" transform="rotate(-34 92 672)"/>
+      </g>
+    </svg>`;
+  }
+  function layoutCareStones(stageEl, stones, zones) {
+    if (!stageEl || !stones.length) return;
+    const W = Math.max(360, stageEl.clientWidth || 1100);
+    const H = Math.max(360, stageEl.clientHeight || 580);
+    const padTop = 90, padBottom = 92, padLeft = 78, padRight = 92;
+    const usableH = Math.max(140, H - padTop - padBottom);
+    const avgs = stones.map(s => s.overallAvg).filter(v => v != null && Number.isFinite(v));
+    let minAvg = avgs.length ? Math.min(...avgs) : 35;
+    let maxAvg = avgs.length ? Math.max(...avgs) : 75;
+    minAvg = Math.min(minAvg, 42);
+    maxAvg = Math.max(maxAvg, 72);
+    if (maxAvg - minAvg < 18) {
+      const mid = (minAvg + maxAvg) / 2;
+      minAvg = mid - 9;
+      maxAvg = mid + 9;
+    }
+    const nodes = stones.map((s, idx) => {
+      const h = hashTz(s.t.tz);
+      const count = s.failingSubjectsCount ?? s.fails ?? 0;
+      const scale = stoneScale(count);
+      const zIdx = zoneIndexForCount(count, zones);
+      const zone = zones[zIdx];
+      const jitterX = ((((h >>> 11) % 100) / 100) - 0.5) * Math.min(54, W * 0.05);
+      const jitterY = ((((h >>> 18) % 100) / 100) - 0.5) * 16;
+      const tx = Math.max(padLeft, Math.min(W - padRight, W * zone.xFrac + jitterX));
+      const avg = s.overallAvg != null && Number.isFinite(s.overallAvg) ? s.overallAvg : (minAvg + maxAvg) / 2;
+      const normY = Math.max(0, Math.min(1, (maxAvg - avg) / (maxAvg - minAvg)));
+      const ty = Math.max(padTop, Math.min(H - padBottom, padTop + normY * usableH + jitterY));
+      return {
+        idx,
+        tz: s.t.tz,
+        x: tx,
+        y: ty,
+        tx,
+        ty,
+        rx: (126 * scale) / 2,
+        ry: (76 * scale) / 2
+      };
+    });
+    const gap = 12;
+    const iterations = 64;
+    for (let iter = 0; iter < iterations; iter++) {
+      for (let i = 0; i < nodes.length; i++) {
+        const a = nodes[i];
+        for (let j = i + 1; j < nodes.length; j++) {
+          const b = nodes[j];
+          let dx = b.x - a.x;
+          let dy = b.y - a.y;
+          const minX = a.rx + b.rx + gap;
+          const minY = a.ry + b.ry + gap;
+          const nx = dx / minX;
+          const ny = dy / minY;
+          const dist2 = nx * nx + ny * ny;
+          if (dist2 < 1) {
+            if (dist2 < 1e-6) {
+              const angle = ((i * 2.39996 + j) % 6.28318);
+              dx = Math.cos(angle) * 2;
+              dy = Math.sin(angle) * 2;
+            }
+            const dist = Math.sqrt(Math.max(dist2, 1e-4));
+            const overlap = (1 - dist) * 0.52;
+            const pushX = (dx / Math.max(Math.abs(dx) + Math.abs(dy), 1)) * minX * overlap;
+            const pushY = (dy / Math.max(Math.abs(dx) + Math.abs(dy), 1)) * minY * overlap;
+            a.x -= pushX;
+            a.y -= pushY;
+            b.x += pushX;
+            b.y += pushY;
+          }
+        }
+      }
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i];
+        n.x += (n.tx - n.x) * 0.055;
+        n.y += (n.ty - n.y) * 0.055;
+        n.x = Math.max(padLeft + n.rx * 0.35, Math.min(W - padRight - n.rx * 0.35, n.x));
+        n.y = Math.max(padTop + n.ry * 0.35, Math.min(H - padBottom - n.ry * 0.35, n.y));
+      }
+    }
+    const btns = stageEl.querySelectorAll('.care-stone[data-tz]');
+    const byTz = new Map(nodes.map(n => [n.tz, n]));
+    btns.forEach(btn => {
+      const pos = byTz.get(btn.dataset.tz);
+      if (!pos) return;
+      btn.style.left = `${Math.round(pos.x)}px`;
+      btn.style.top = `${Math.round(pos.y)}px`;
+    });
+  }
   const validRiskRules = rules => rules && Number.isInteger(rules.minFails) && rules.minFails >= 0 && rules.minFails <= 5 &&
     Number.isInteger(rules.minMissed) && rules.minMissed >= 0 && rules.minMissed <= 5;
   function riskRuleCaption(rules) {
@@ -257,7 +447,7 @@
     const all = data.edgeStudents;
     const fails = all.filter(s => (s.failingSubjectsCount ?? s.fails) >= (rules.minFails > 0 ? rules.minFails : 1));
     const missed = all.filter(s => s.missedCount >= (rules.minMissed > 0 ? rules.minMissed : 1));
-    return { all, fails, missed, shown: st.weakStudentFilter === 'fails' ? fails : st.weakStudentFilter === 'missed' ? missed : all };
+    return { all, fails, missed, shown: all };
   }
 
   function filteredSheetModel(app, roster, st) {
@@ -317,6 +507,7 @@
   }
 
   window.SadinView = {
+  ALL_CAP,
   filteredSheetModel,
   weaknessStudents,
   riskRuleCaption,
@@ -398,10 +589,43 @@
   },
 
   weakPickStudent(el) {
-    this.state.sadin.weakStudentTz = el.dataset.tz || null;
+    const tz = el.dataset.tz || null;
+    this.state.sadin.weakStudentTz = tz;
+    this.state.sadin.weakDisconnectedOpen = false;
     SadinView.renderWeakness.call(this, this.filtered(), this.state.sadin);
     const btn = [...document.querySelectorAll('#sadin-table [data-act="weakPickStudent"]')].find(b => b.dataset.tz === this.state.sadin.weakStudentTz);
     if (btn) btn.focus();
+  },
+
+  weakCloseDetail() {
+    const prevTz = this.state.sadin.weakStudentTz;
+    this.state.sadin.weakStudentTz = null;
+    SadinView.renderWeakness.call(this, this.filtered(), this.state.sadin);
+    if (prevTz) {
+      const btn = [...document.querySelectorAll('#sadin-table [data-act="weakPickStudent"]')].find(b => b.dataset.tz === prevTz);
+      if (btn) btn.focus();
+    }
+  },
+
+  weakToggleShowAll() {
+    this.state.sadin.weakShowAll = !this.state.sadin.weakShowAll;
+    SadinView.renderWeakness.call(this, this.filtered(), this.state.sadin);
+  },
+
+  weakToggleDisconnected() {
+    this.state.sadin.weakDisconnectedOpen = !this.state.sadin.weakDisconnectedOpen;
+    if (this.state.sadin.weakDisconnectedOpen) this.state.sadin.weakStudentTz = null;
+    SadinView.renderWeakness.call(this, this.filtered(), this.state.sadin);
+  },
+
+  weakCloseOverlays() {
+    if (!this.state.sadin.weakStudentTz && !this.state.sadin.weakDisconnectedOpen) return false;
+    this.state.sadin.weakStudentTz = null;
+    this.state.sadin.weakDisconnectedOpen = false;
+    if (this.state.sadin.mode !== 'full' && Store.loaded.grades) {
+      SadinView.renderWeakness.call(this, this.filtered(), this.state.sadin);
+    }
+    return true;
   },
 
   weakStudentFilter(el) {
@@ -861,7 +1085,6 @@
     modeBox.innerHTML = early
       ? `<div class="weak-toolbar-head">
           <div class="weak-title"><h1>סימני דאגה</h1></div>
-          <span class="weak-quality-slot"></span>
         </div>`
       : `<button type="button" class="nav-back" data-act="sadinMode" data-mode="early" data-back-weakness="1">→ חזרה לסימני דאגה</button>`;
     if (home) home.alertButton.textContent = '🔔 התראות';
@@ -947,82 +1170,59 @@
 
   renderWeakness(roster, st) {
     const activeRules = st.weakRiskDraft ? st.weakRiskDraft : weaknessRiskRules(this);
-    const gradeRoster = this.filtered(true, true);
-    const gradeData = SignalEngine.computeCareSignals(gradeRoster, activeRules);
-    const data = this.state.filters.cls === 'all' ? gradeData : SignalEngine.computeCareSignals(roster, activeRules);
-
-    /* עדכון חיווי איכות הנתונים בראש המסך (שמירת יכולת "לבדיקה") */
-    const signals = SignalEngine.computeAll(this.state.sim).byTz;
-    const unmatched = GroupAnalyzer.unmatchedIds().some(item => item.sources.includes('סדין ציונים'));
-    const notEnrolled = roster.some(t => signals.get(t.tz).dataQuality.some(f => f.id === 'data.sadin_not_enrolled'));
-    const quality = unmatched || notEnrolled;
+    const data = SignalEngine.computeCareSignals(roster, activeRules);
     const prereqs = [...data.prereqs.values()];
     const incompleteGroups = prereqs.some(p => !p.hasGroups);
-    const incompleteSadin = prereqs.some(p => !p.hasSadin);
-    const notices = [
-      data.globalUncertain || incompleteGroups ? 'לא ניתן לקבוע החמצות ללא שיבוץ מאומת; הנתונים עשויים להיות חלקיים.' : '',
-      incompleteSadin ? 'חסרים נתוני ציונים לחלק מהשכבות; הנתונים עשויים להיות חלקיים.' : '',
-      unmatched ? 'קיימים חניכים בקובץ הציונים שאינם במצבת.' : '',
-      notEnrolled ? 'קיימים ציונים ללא שיבוץ מאומת לקבוצה.' : ''
-    ].filter(Boolean);
-    const qualitySlot = document.querySelector('#sadin-mode .weak-quality-slot');
-    if (qualitySlot) qualitySlot.innerHTML = notices.length
-      ? `<button type="button" class="badge ${quality ? 'gate-warn' : 'gate-off'} weak-quality" data-act="openDataQuality" title="${E(notices.join(' '))}" aria-label="${E(notices.join(' '))}">${quality ? 'לבדיקה' : 'מידע חסר'}</button>` : '';
-
-    return SadinView.renderWeaknessStudentsLens.call(this, data, st, activeRules, incompleteGroups, gradeData);
+    return SadinView.renderWeaknessStudentsLens.call(this, data, st, activeRules, incompleteGroups);
   },
 
-  /** מסך סימני דאגה — עדשה 1: רוחב קושי בשוטף */
-  renderWeaknessStudentsLens(data, st, activeRules, incompleteGroups, gradeData) {
-    const subFilter = ['all', 'fails', 'missed'].includes(st.weakStudentFilter) ? st.weakStudentFilter : 'all';
-    st.weakStudentFilter = subFilter;
-    const lists = weaknessStudents(data, st, activeRules);
-    const allEdge = lists.all, failsList = lists.fails, missedList = lists.missed, shown = lists.shown;
-    const scoreTone = v => v == null ? 'is-muted' : v < 55 ? 'is-high' : v < 70 ? 'is-watch' : 'is-calm';
-    const breadthTone = n => n >= 4 ? 'is-high' : n === 3 ? 'is-mid' : 'is-low';
-
-    const selected = shown.find(s => s.t.tz === st.weakStudentTz) || shown[0] || null;
-    st.weakStudentTz = selected ? selected.t.tz : null;
-
-    /* פס חלוקת עומס לחיץ לפי כיתות אם בשכבה הפעילה */
+  /** מסך סימני דאגה — מרחב בוטני של אבני מדרך על מפת עומק ורוחב ("אחו אביבי") */
+  renderWeaknessStudentsLens(data, st, activeRules, incompleteGroups) {
+    const allEdge = data.edgeStudents || [];
     const activeCls = this.state.filters.cls || 'all';
-    const stripSource = gradeData || data;
-    const homerooms = stripSource.homerooms || [];
-    const homeroomStripHtml = homerooms.length ? `
-      <nav class="weak-homeroom-strip" aria-label="סינון לפי כיתת אם">
-        <button type="button" class="weak-hr-pill${activeCls === 'all' ? ' is-selected' : ''}" data-act="weakPickClass" data-class="all" aria-pressed="${String(activeCls === 'all')}">
-          <span>כל הכיתות</span>
-          <strong class="weak-hr-count">${stripSource.edgeStudents.length}</strong>
-        </button>
-        ${homerooms.map(c => {
-          const isSel = activeCls === c.key;
-          const tip = c.disconnectedCount > 0 ? `+ ${c.disconnectedCount} ללא ציונים / אפסים בלבד` : '';
-          return `<button type="button" class="weak-hr-pill${isSel ? ' is-selected' : ''}${c.concernCount === 0 ? ' is-zero' : ''}" data-act="weakPickClass" data-class="${E(c.key)}" aria-pressed="${String(isSel)}"${tip ? ` title="${E(tip)}"` : ''}>
-            <span>${E(Config.classLabel(c.key))}</span>
-            <strong class="weak-hr-count">${c.concernCount}</strong>
-          </button>`;
-        }).join('')}
-      </nav>` : '';
+    const isAllClasses = activeCls === 'all';
+    const canCap = isAllClasses && allEdge.length > ALL_CAP;
+    if (!canCap) st.weakShowAll = false;
+    const shown = canCap && !st.weakShowAll ? allEdge.slice(0, ALL_CAP) : allEdge;
 
-    const pills = [
-      ['all', `הכול (${allEdge.length})`],
-      ['fails', `מקצועות <55 (${failsList.length})`],
-      ['missed', `החמצות (${missedList.length})`]
-    ].map(([k, lbl]) => `<button type="button" class="hr-pill" data-act="weakStudentFilter" data-filter="${k}" aria-pressed="${String(subFilter === k)}">${lbl}</button>`).join('');
+    /* כרטיס הפירוט סגור כברירת מחדל ונפתח רק בלחיצה על אבן */
+    const selected = st.weakStudentTz ? (shown.find(s => s.t.tz === st.weakStudentTz) || null) : null;
+    if (st.weakStudentTz && !selected) st.weakStudentTz = null;
 
-    const pebblesHtml = shown.map(s => {
+    const zones = buildBreadthZones(activeRules.minFails);
+
+    const stonesHtml = shown.map(s => {
       const isSel = selected && s.t.tz === selected.t.tz;
-      const avgTxt = s.overallAvg == null ? '—' : Util.fmt(s.overallAvg, 1);
-      const count = s.failingSubjectsCount ?? s.fails;
-      const breadthBadge = count > 0
-        ? `<span class="weak-student-pebble-breadth ${breadthTone(count)}">${count} מק׳</span>`
-        : '';
-      return `<button type="button" class="weak-student-pebble${isSel ? ' is-selected' : ''}" data-act="weakPickStudent" data-tz="${E(s.t.tz)}" aria-pressed="${String(!!isSel)}">
-        <span class="weak-student-pebble-top">
-          <strong class="weak-student-pebble-title">${E(s.t.name)} · <span class="weak-student-pebble-avg">${avgTxt}</span></strong>
-          ${breadthBadge}
-        </span>
-        <span class="weak-student-pebble-cls">${E(Config.classLabel(s.t.classKey))}</span>
+      const h = hashTz(s.t.tz);
+      const shapePath = STONE_SHAPES[h % STONE_SHAPES.length];
+      const tierIdx = stoneTierIndex(s);
+      const tier = STONE_TIERS[tierIdx];
+      const count = s.failingSubjectsCount ?? s.fails ?? 0;
+      const scale = stoneScale(count);
+      const tilt = ((h >>> 4) % 17) - 8;
+      const flip = ((h >>> 9) & 1) ? -1 : 1;
+      const gradId = `stoneGrad_${E(s.t.tz)}`;
+      const avgTxt = s.overallAvg == null ? 'ללא ממוצע' : `ממוצע ${Util.fmt(s.overallAvg, 1)}`;
+      const aria = `${s.t.name}, ${Config.classLabel(s.t.classKey)}, ${count} מקצועות מתחת ל־55, ${avgTxt}`;
+      const w = Math.round(126 * scale);
+      const hPx = Math.round(76 * scale);
+      return `<button type="button" class="care-stone is-tier-${tierIdx}${isSel ? ' is-selected' : ''}" data-act="weakPickStudent" data-tz="${E(s.t.tz)}" aria-pressed="${String(!!isSel)}" aria-label="${E(aria)}" style="width:${w}px;height:${hPx}px;--stone-ink:${tier.text};">
+        <svg class="care-stone-svg" viewBox="0 0 132 84" aria-hidden="true" style="transform:rotate(${tilt}deg) scaleX(${flip});">
+          <defs>
+            <linearGradient id="${gradId}" x1="15%" y1="5%" x2="85%" y2="95%">
+              <stop offset="0%" stop-color="${tier.top}"/>
+              <stop offset="100%" stop-color="${tier.bottom}"/>
+            </linearGradient>
+          </defs>
+          <path class="care-stone-halo" d="${shapePath}" fill="none"/>
+          <path d="${shapePath}" transform="translate(0, 5.5)" fill="${tier.rim}"/>
+          <path d="${shapePath}" fill="url(#${gradId})"/>
+          <path d="M 32,20 C 52,13 84,13 102,22" fill="none" stroke="rgba(255,255,255,0.34)" stroke-width="3.2" stroke-linecap="round"/>
+          <circle cx="38" cy="54" r="1.4" fill="rgba(35,30,22,0.12)"/>
+          <circle cx="88" cy="28" r="1.1" fill="rgba(35,30,22,0.11)"/>
+          <circle cx="96" cy="52" r="1.5" fill="rgba(255,255,255,0.18)"/>
+        </svg>
+        <span class="care-stone-name">${E(s.t.name)}</span>
       </button>`;
     }).join('');
 
@@ -1049,11 +1249,11 @@
       return 'קושי ממוקד במקצוע אחד — כדאי לתאם חיזוק אישי מול המורה.';
     };
 
-    const cornerLeafSvg = '<svg class="weak-corner-leaf" viewBox="0 0 96 96" aria-hidden="true"><path d="M12 84 C20 48, 46 22, 84 14 C64 46, 44 68, 12 84 Z" fill="currentColor"/><path d="M14 82 C34 58, 56 38, 80 18" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="1.6" stroke-linecap="round"/></svg>';
-
-    let spotlightHtml = '';
+    let detailCardHtml = '';
     if (selected) {
+      const tier = STONE_TIERS[stoneTierIndex(selected)];
       const avgTxt = selected.overallAvg == null ? '—' : Util.fmt(selected.overallAvg, 1);
+      const count = selected.failingSubjectsCount ?? selected.fails ?? 0;
       const failChips = selected.failedSubjects.map(f =>
         `<span class="weak-reason-chip is-fail">${E(f.name)} ${Util.fmt(f.avg, 1)}</span>`
       ).join('');
@@ -1064,16 +1264,27 @@
         ? `<span class="weak-reason-chip is-spread">${selected.distinctFailTeachers} מורים</span>` : '';
       const calmChip = !failChips && !missChip && !spreadChip
         ? '<span class="weak-reason-chip is-calm">תמונת מצב תקינה</span>' : '';
-      spotlightHtml = `<aside class="card weak-card weak-spotlight-card" aria-label="מבט אישי ועוטף">
-        ${cornerLeafSvg}
-        <span class="weak-spotlight-kicker">מבט אישי ועוטף</span>
-        <h2 class="weak-spotlight-name">${E(selected.t.name)}</h2>
-        <span class="weak-spotlight-cls">${E(Config.classLabel(selected.t.classKey))}</span>
-        <div class="weak-spotlight-bubble ${scoreTone(selected.overallAvg)}">
-          <strong>${avgTxt}</strong>
-          <span>ממוצע שוטף</span>
+      const metaParts = [
+        `${count} מקצועות מתחת ל־55`,
+        selected.distinctFailTeachers > 0 ? `${selected.distinctFailTeachers} מורים` : '',
+        selected.missedCount > 0 ? `${selected.missedCount} החמצות` : ''
+      ].filter(Boolean).join(' · ');
+      detailCardHtml = `<aside class="care-detail-card weak-spotlight-card" role="dialog" aria-label="פירוט חניך" tabindex="-1">
+        <div class="care-detail-head">
+          <div class="care-detail-who">
+            <h2 class="weak-spotlight-name">${E(selected.t.name)}</h2>
+            <span class="weak-spotlight-cls">${E(Util.gl(selected.t.gradeKey))} · ${E(Config.classLabel(selected.t.classKey))}</span>
+          </div>
+          <button type="button" class="care-detail-close" data-act="weakCloseDetail" aria-label="סגירת פירוט">×</button>
         </div>
-        <div class="weak-radar-tags weak-spotlight-tags">${failChips}${missChip}${spreadChip}${calmChip}</div>
+        <div class="care-detail-metric">
+          <div class="care-detail-circle" style="background:${tier.bubbleBg};color:${tier.bubbleInk};">
+            <strong>${avgTxt}</strong>
+            <span>ממוצע</span>
+          </div>
+          <p class="care-detail-summary">${E(metaParts || 'תמונת מצב בשוטף')}</p>
+        </div>
+        <div class="weak-radar-tags care-detail-tags">${failChips}${missChip}${spreadChip}${calmChip}</div>
         ${selected.missedCount > 0 && missTip ? `<p class="weak-spotlight-miss-note">החמצות ב: ${E(missTip)}</p>` : ''}
         <div class="weak-spotlight-meaning">${E(pedagogicalMeaning(selected))}</div>
         <button type="button" class="btn btn-primary weak-spotlight-cta" data-act="openProfile" data-tz="${E(selected.t.tz)}">פתח תיק חניך</button>
@@ -1081,14 +1292,33 @@
     }
 
     const disconnected = data.disconnectedStudents || data.noGradesStudents || [];
-    const noGradesHtml = disconnected.length ? `
-      <details class="weak-nogrades">
-        <summary>ללא ציונים / אפסים בלבד (${disconnected.length})</summary>
-        <p class="weak-muted mb-2">חניכים ללא ציונים מספריים כלל או עם אפסים בלבד בשוטף — מופרדים מהרשימה הראשית כדי לא לטשטש קושי לימודי פעיל.</p>
-        <ul class="weak-nogrades-list">
-          ${disconnected.map(item => `<li><button type="button" class="weak-name" data-act="openProfile" data-tz="${E(item.t.tz)}">${E(item.t.name)}</button> <span class="weak-muted">(${E(Config.classLabel(item.classKey))})</span> <span class="weak-noise-reason is-${E(item.reason || 'no_grades')}">${E(item.reasonLabel || 'ללא ציונים')}</span></li>`).join('')}
+    if (!disconnected.length) st.weakDisconnectedOpen = false;
+    const disconnectedOpen = !!st.weakDisconnectedOpen && disconnected.length > 0;
+    const disconnectedPopoverHtml = disconnectedOpen ? `
+      <div class="care-disconnected-popover" role="dialog" aria-label="חניכים ללא ציונים או אפסים בלבד">
+        <div class="care-disconnected-head">
+          <strong>ללא ציונים / אפסים בלבד (${disconnected.length})</strong>
+          <button type="button" class="care-detail-close" data-act="weakToggleDisconnected" aria-label="סגירת רשימה">×</button>
+        </div>
+        <ul class="care-disconnected-list">
+          ${disconnected.map(item => `<li>
+            <button type="button" class="weak-name" data-act="openProfile" data-tz="${E(item.t.tz)}">${E(item.t.name)}</button>
+            <span class="care-disconnected-meta">${isAllClasses ? `<span class="weak-muted">${E(Config.classLabel(item.classKey))}</span>` : ''}<span class="weak-noise-reason is-${E(item.reason || 'no_grades')}">${E(item.reasonLabel || 'ללא ציונים')}</span></span>
+          </li>`).join('')}
         </ul>
-      </details>` : '';
+      </div>` : '';
+
+    const countHtml = canCap
+      ? (!st.weakShowAll
+        ? `<span class="care-status-count">מוצגים <strong>${ALL_CAP}</strong> הבולטים מתוך <strong>${allEdge.length}</strong></span>
+           <button type="button" class="care-status-btn" data-act="weakToggleShowAll">הצג את כל ${allEdge.length}</button>`
+        : `<span class="care-status-count">מוצגים כל <strong>${allEdge.length}</strong> החניכים</span>
+           <button type="button" class="care-status-btn" data-act="weakToggleShowAll">צמצם ל־${ALL_CAP} בולטים</button>`)
+      : `<span class="care-status-count">מוצגים <strong>${shown.length}</strong> חניכים${incompleteGroups && activeRules.minMissed > 0 ? ' · החמצות דורשות קובץ קבוצות' : ''}</span>`;
+
+    const disconnectedBtnHtml = disconnected.length
+      ? `<button type="button" class="care-status-btn is-disconnected${disconnectedOpen ? ' is-open' : ''}" data-act="weakToggleDisconnected" aria-expanded="${String(disconnectedOpen)}">ללא ציונים / אפסים (${disconnected.length})</button>`
+      : '';
 
     const inlineStepper = (key, value, label) => {
       const canDec = value > 0;
@@ -1097,45 +1327,71 @@
         <span class="weak-inline-lbl">${label}</span>
         <div class="weak-risk-stepper">
           <button type="button" data-act="weaknessRiskAdjust" data-key="${key}" data-step="-1" ${canDec ? '' : 'disabled'} aria-label="הפחתת ${label}">−</button>
-          <span class="weak-risk-value" data-key="${key}">${value}+</span>
+          <span class="weak-risk-value" data-key="${key}" dir="ltr">${value}+</span>
           <button type="button" data-act="weaknessRiskAdjust" data-key="${key}" data-step="1" ${canInc ? '' : 'disabled'} aria-label="הגדלת ${label}">+</button>
         </div>
       </div>`;
     };
 
     const captionText = riskRuleCaption(activeRules);
+    const zoneLabelsHtml = zones.map(z =>
+      `<span class="care-zone-label" style="left:${Math.round(z.xFrac * 100)}%">${E(z.label)}</span>`
+    ).join('');
 
-    setHtml('sadin-table', `<div class="weak-students-lens weak-lens-enter" data-weak-lens="students">
-      ${homeroomStripHtml}
-      <div class="weak-inline-risk">
-        <div class="weak-inline-risk-controls">
-          ${inlineStepper('minFails', activeRules.minFails, 'מקצועות <55')}
-          <span class="weak-inline-or">וגם</span>
-          ${inlineStepper('minMissed', activeRules.minMissed, 'החמצות')}
+    setHtml('sadin-table', `<div class="weak-students-lens" data-weak-lens="students">
+      <div class="care-meadow weak-care-field" aria-label="סימני דאגה">
+        ${meadowBgSvg()}
+        <div class="weak-inline-risk">
+          <div class="weak-inline-risk-controls">
+            ${inlineStepper('minFails', activeRules.minFails, 'מקצועות מתחת ל־55')}
+            <span class="weak-inline-or">וגם</span>
+            ${inlineStepper('minMissed', activeRules.minMissed, 'החמצות')}
+          </div>
+        </div>
+        <p class="weak-risk-caption sr-only" role="status" aria-live="polite">${E(captionText)}</p>
+        <span class="care-axis-hint is-top" aria-hidden="true">ממוצע גבוה יותר</span>
+        <span class="care-axis-hint is-bottom" aria-hidden="true">ממוצע נמוך יותר</span>
+        ${shown.length
+          ? `<div class="care-stones-layer">${stonesHtml}</div>`
+          : `<div class="care-empty-meadow"><p class="weak-calm-banner">אין חניכים פעילים העוברים את הסף שנבחר.</p></div>`}
+        <div class="care-zone-bar" aria-hidden="true">${zoneLabelsHtml}</div>
+        ${detailCardHtml}
+        <div class="care-status-wrap">
+          ${disconnectedPopoverHtml}
+          <div class="care-status-bar">
+            <div class="care-status-row">${countHtml}</div>
+            ${disconnectedBtnHtml ? `<div class="care-status-row">${disconnectedBtnHtml}</div>` : ''}
+          </div>
         </div>
       </div>
-      <p class="weak-risk-caption" role="status" aria-live="polite">${E(captionText)}</p>
-      <div class="weak-radar-bar">
-        <span class="weak-muted">מאותרים <strong>${allEdge.length}</strong> חניכים עם סימני דאגה${incompleteGroups && activeRules.minMissed > 0 ? ' · החמצות דורשות קובץ קבוצות' : ''}</span>
-        <div class="flex flex-wrap gap-1.5" role="group" aria-label="סינון סימני דאגה">${pills}</div>
-      </div>
-      ${shown.length
-        ? `<div class="weak-care-layout">
-            <div class="weak-care-main">
-              <section class="weak-care-field" aria-label="סימני דאגה">
-                <div class="weak-care-tier is-unified">
-                  <div class="weak-care-tier-head">
-                    <span class="weak-care-tier-pill"><span>סימני דאגה</span><small>(${shown.length})</small></span>
-                  </div>
-                  <div class="weak-care-pebbles">${pebblesHtml}</div>
-                </div>
-              </section>
-              ${noGradesHtml}
-            </div>
-            ${spotlightHtml}
-          </div>`
-        : `<p class="weak-calm-banner mt-4">אין חניכים פעילים העוברים את הסף שנבחר.</p>${noGradesHtml}`}
     </div>`);
+
+    const meadowEl = $('sadin-table') && $('sadin-table').querySelector('.care-meadow');
+    if (meadowEl) {
+      layoutCareStones(meadowEl, shown, zones);
+      if (this._careMeadowObserver) {
+        this._careMeadowObserver.disconnect();
+        this._careMeadowObserver = null;
+      }
+      if (typeof ResizeObserver === 'function') {
+        let timer = null;
+        this._careMeadowObserver = new ResizeObserver(() => {
+          if (typeof clearTimeout === 'function' && timer) clearTimeout(timer);
+          if (typeof setTimeout === 'function') {
+            timer = setTimeout(() => layoutCareStones(meadowEl, shown, zones), 100);
+          } else {
+            layoutCareStones(meadowEl, shown, zones);
+          }
+        });
+        this._careMeadowObserver.observe(meadowEl);
+      }
+      meadowEl.addEventListener('click', ev => {
+        if (!this.state.sadin.weakStudentTz && !this.state.sadin.weakDisconnectedOpen) return;
+        const target = ev.target;
+        if (target && target.closest && target.closest('.care-stone, .care-detail-card, .weak-inline-risk, .care-status-wrap')) return;
+        SadinView.weakCloseOverlays.call(this);
+      });
+    }
   },
 
   /** ציון כטקסט שטוח בשורה אחת, בלי רקע או מסגרת: אדום כהה לנכשל/חסר/מסומן, אפור-כהה לעובר */

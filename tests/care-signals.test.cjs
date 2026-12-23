@@ -295,23 +295,60 @@ const modeHtml = elements.get('sadin-mode').innerHTML;
 const tableHtml = elements.get('sadin-table').innerHTML;
 
 assert.ok(modeHtml.includes('<h1>סימני דאגה</h1>'), 'Screen title is סימני דאגה');
+assert.ok(!modeHtml.includes('weak-quality-slot') && !modeHtml.includes('לבדיקה'), 'Quality slot / לבדיקה is removed from care signals screen');
 assert.ok(!modeHtml.includes('מקצועות וקבוצות'), 'Old subjects & groups tab is removed');
-assert.ok(!modeHtml.includes('איזו כיתה נחלשת'), 'Judgmental class wording is removed');
-assert.ok(tableHtml.includes('weak-homeroom-strip'), 'Clickable homeroom workload strip is rendered');
-assert.ok(tableHtml.includes('למור') && tableHtml.includes('אורן'), 'Homeroom strip lists active homerooms');
-assert.ok(tableHtml.includes('מקצועות <55'), 'Threshold stepper uses מקצועות <55 label');
-assert.ok(tableHtml.includes('3 מק׳') && tableHtml.includes('2 מק׳'), 'Student bubbles encode difficulty breadth');
-assert.ok(tableHtml.includes('ללא ציונים / אפסים בלבד (2)'), 'Collapsed disconnected section shows count 2');
-assert.ok(tableHtml.includes('אפסים בלבד') && tableHtml.includes('ללא ציונים'), 'Disconnected items show sub-reason');
-assert.ok(tableHtml.includes('פתח תיק חניך') && !tableHtml.includes('פתח כרטיס 360°'), 'Spotlight CTA is פתח תיק חניך');
+assert.ok(!tableHtml.includes('weak-homeroom-strip'), 'Homeroom pill strip is removed');
+assert.ok(!tableHtml.includes('weakStudentFilter'), 'Redundant left filter pills are removed');
+assert.ok(tableHtml.includes('מקצועות מתחת ל־55') && !tableHtml.includes('מקצועות <55'), 'Threshold stepper uses RTL-safe מקצועות מתחת ל־55 label');
+assert.ok(tableHtml.includes('dir="ltr">2+</span>') && tableHtml.includes('dir="ltr">0+</span>'), 'Threshold values are wrapped in dir="ltr"');
+assert.ok(tableHtml.includes('care-meadow') && tableHtml.includes('care-stone'), 'Botanical stepping-stone canvas is rendered');
+assert.ok(!tableHtml.includes('3 מק׳') && !tableHtml.includes('2 מק׳'), 'Stepping stones contain student name only without breadth pills');
+assert.ok(!tableHtml.includes('care-detail-card'), 'Floating detail card is closed by default');
+assert.ok(tableHtml.includes('ללא ציונים / אפסים (2)'), 'Bottom status bar shows collapsed disconnected button with count 2');
 
-// Homeroom pill click filters screen to יב1 (למור) and clicking again clears it
-app.weakPickClass({ dataset: { class: 'יב1' } });
-assert.strictEqual(app.state.filters.cls, 'יב1', 'Clicking homeroom pill sets cls filter');
-const filteredHtml = elements.get('sadin-table').innerHTML;
-assert.ok(filteredHtml.includes('חניך שתי חזיתות') && !filteredHtml.includes('חניך שלוש חזיתות'), 'Filtered view shows only יב1 concern students');
-app.weakPickClass({ dataset: { class: 'יב1' } });
-assert.strictEqual(app.state.filters.cls, 'all', 'Clicking active homeroom pill again clears cls filter');
+// Clicking a stone opens the floating detail card; closing hides it
+app.weakPickStudent({ dataset: { tz: '105' } });
+const openDetailHtml = elements.get('sadin-table').innerHTML;
+assert.ok(openDetailHtml.includes('care-detail-card') && openDetailHtml.includes('פתח תיק חניך'), 'Clicking a stone opens floating detail card with פתח תיק חניך CTA');
+assert.ok(!openDetailHtml.includes('פתח כרטיס 360°'), 'Legacy 360 wording is not used');
+app.weakCloseDetail();
+assert.ok(!elements.get('sadin-table').innerHTML.includes('care-detail-card'), 'Closing detail card returns to clean meadow');
+
+// Toggling disconnected popover displays sub-reasons
+app.weakToggleDisconnected();
+const discHtml = elements.get('sadin-table').innerHTML;
+assert.ok(discHtml.includes('care-disconnected-popover') && discHtml.includes('אפסים בלבד') && discHtml.includes('ללא ציונים'), 'Disconnected popover shows students and sub-reasons');
+app.weakToggleDisconnected();
+assert.ok(!elements.get('sadin-table').innerHTML.includes('care-disconnected-popover'), 'Toggling again closes disconnected popover');
+
+// ALL_CAP = 18 in all-classes view, with toggle to show all and collapse back
+const manyTrainees = Array.from({ length: 22 }, (_, i) => ({
+  tz: String(500 + i), name: `חניך אבן ${i + 1}`, gradeKey: 'יב', classKey: i % 2 === 0 ? 'יב1' : 'יב2'
+}));
+const manySheet = new Map(manyTrainees.map((t, i) => [t.tz, {
+  t,
+  subjects: new Map([
+    mkSubject('מתמטיקה', t.tz, [ev(30 + (i % 20), 'G1', 'דוד', 'מבחן 1')]),
+    mkSubject('אנגלית', t.tz, [ev(35 + (i % 15), 'G2', 'מיכל', 'מבחן 1')])
+  ])
+}]));
+const origSheet = ctx.GroupAnalyzer.sadinSheet;
+const origFiltered = app.filtered;
+ctx.GroupAnalyzer.sadinSheet = list => list.map(t => manySheet.get(t.tz) || { t, subjects: new Map() });
+app.filtered = () => manyTrainees;
+app.state.filters.cls = 'all';
+app.state.sadin.weakShowAll = false;
+app.renderSadinPanel();
+const cappedHtml = elements.get('sadin-table').innerHTML;
+assert.strictEqual((cappedHtml.match(/class="care-stone /g) || []).length, 18, 'All-classes view caps visible stones at 18 by default');
+assert.ok(cappedHtml.includes('הצג את כל 22'), 'Capped status bar exposes expand button for all 22');
+app.weakToggleShowAll();
+const expandedHtml = elements.get('sadin-table').innerHTML;
+assert.strictEqual((expandedHtml.match(/class="care-stone /g) || []).length, 22, 'Expanding renders all 22 stones');
+assert.ok(expandedHtml.includes('צמצם ל־18 בולטים'), 'Expanded status bar exposes collapse button');
+app.weakToggleShowAll();
+ctx.GroupAnalyzer.sadinSheet = origSheet;
+app.filtered = origFiltered;
 
 // Overview parity check
 app.renderOverviewPanel();

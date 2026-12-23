@@ -2586,7 +2586,7 @@ window.CloudSync = {
           same(parseInt(weak.querySelector('.ov-value').textContent, 10), weakIds.length, `${label}: concern count`);
           app.acts.ovGo.call(app, weak);
           same([...$id('sadin-table').querySelectorAll('[data-act="weakPickStudent"]')].map(b => b.dataset.tz).sort(), weakIds, `${label}: students DOM IDs`);
-          same(Number($id('sadin-table').querySelector('.weak-radar-bar strong').textContent), weakIds.length, `${label}: students DOM count`);
+          same(Number($id('sadin-table').querySelector('.care-status-count strong').textContent), weakIds.length, `${label}: students DOM count`);
           render();
           app.acts.ovGo.call(app, $id('overview-body').querySelector('.ov-opportunity-primary'));
           same([...$id('sadin-table').querySelectorAll('[data-act="weakPickStudent"]')].map(b => b.dataset.tz).sort(), weakIds, `${label}: pulse destination IDs`);
@@ -2703,8 +2703,7 @@ window.CloudSync = {
       checkWeaknessCard(noGroups, SadinView.overviewWeaknessModel.call(app, app.overviewModel().list), 'Missing groups');
       app.acts.ovGo.call(app, noGroups);
       checkWeaknessDestination(app, unverified, 'Missing groups');
-      const notice = document.querySelector('#sadin-mode .weak-quality[data-act="openDataQuality"]');
-      check(notice && notice.title.includes('לא ניתן לקבוע החמצות ללא שיבוץ מאומת'), 'Missing groups remain a neutral tooltip warning');
+      check(!document.querySelector('#sadin-mode .weak-quality'), 'Quality badge is removed from care signals header');
       app.state.sadin.mode = 'full';
       app.renderSadinPanel();
       const sheet = GroupAnalyzer.sadinSheet(app.filtered(), {});
@@ -2948,33 +2947,39 @@ window.CloudSync = {
       app.state.filters.q = ''; app.state.selectedSearchTz = null;
       app.dirty.add('sadin'); app.renderSadinPanel();
 
-      /* בדיקת מסך סימני דאגה: גלולת סף חיה, בועות חניכים, זרקור אישי והפרדת חניכים ללא ציונים / אפסים בלבד (T(7), T(8)) */
+      /* בדיקת מסך סימני דאגה: מרחב אבני מדרך, גלולת סף חיה, כרטיס פירוט מרחף והפרדת חניכים ללא ציונים / אפסים בלבד (T(7), T(8)) */
       check($id('sadin-mode').textContent.includes('סימני דאגה') &&
         !$id('sadin-mode').textContent.includes('מקצועות וקבוצות') &&
-        !$id('sadin-table').textContent.includes('חניכי קצה'), 'Care signals screen uses clear school wording');
-      const noGradesDetails = $id('sadin-table').querySelector('details.weak-nogrades');
-      check(!!noGradesDetails && noGradesDetails.open === false && noGradesDetails.textContent.includes('(2)'),
-        'Zero-grade students are separated into a collapsed footer section');
-      same(tzsIn(noGradesDetails), [T(7), T(8)], 'Exactly the two students with no current grades appear in the zero-grade section');
+        !$id('sadin-table').textContent.includes('חניכי קצה') &&
+        $id('sadin-table').textContent.includes('מקצועות מתחת ל־55'), 'Care signals screen uses clear school wording and RTL-safe threshold label');
+      const discBtn = $id('sadin-table').querySelector('[data-act="weakToggleDisconnected"]');
+      check(!!discBtn && discBtn.getAttribute('aria-expanded') === 'false' && discBtn.textContent.includes('(2)'),
+        'Zero-grade students are separated into a collapsed status bar button');
+      discBtn.click();
+      const discPop = $id('sadin-table').querySelector('.care-disconnected-popover');
+      check(!!discPop, 'Clicking disconnected button opens popover');
+      same(tzsIn(discPop), [T(7), T(8)], 'Exactly the two students with no current grades appear in the zero-grade popover');
+      $id('sadin-table').querySelector('[data-act="weakToggleDisconnected"]').click();
       const careTzs = () => [...$id('sadin-table').querySelectorAll('.weak-care-field [data-act="weakPickStudent"][data-tz]')].map(b => b.dataset.tz).sort();
       same(careTzs(), [T(1)], 'Active students above default threshold (2+ subjects <55) appear in main list without zero-grade students');
+      check(!$id('sadin-table').querySelector('.care-detail-card'), 'Detail card is closed by default before clicking a stone');
       check($id('sadin-table').querySelector('.weak-risk-caption').textContent.includes('2 מקצועות מתחת ל־55 לפחות'),
         'Default (2, 0) caption explains the active threshold cleanly');
       $id('sadin-table').querySelector('.weak-inline-risk [data-act="weaknessRiskAdjust"][data-key="minFails"][data-step="-1"]').click();
       same(careTzs(), [T(1), T(3)], 'Inline minFails stepper (1, 0) immediately updates live list');
       const pickT3 = $id('sadin-table').querySelector(`.weak-care-field [data-act="weakPickStudent"][data-tz="${T(3)}"]`);
-      check(!!pickT3, 'Student T(3) pebble is selectable');
+      check(!!pickT3, 'Student T(3) stone is selectable');
       pickT3.click();
       const spotCta = $id('sadin-table').querySelector('.weak-spotlight-card [data-act="openProfile"]');
       check(spotCta && spotCta.dataset.tz === T(3) && spotCta.textContent.includes('פתח תיק חניך') && $id('sadin-table').querySelector('.weak-spotlight-meaning'),
-        'Clicking a pebble updates the personal spotlight card and exposes its פתח תיק חניך CTA');
+        'Clicking a stone opens the floating detail card and exposes its פתח תיק חניך CTA');
       check(!$id('sadin-table').querySelector('[data-act="weaknessRiskApply"], [data-act="weaknessRiskReset"]'),
         'Inline risk pill has no save or reset buttons — every +/- click is live');
       const prevToastCount = app.toasts.length;
       $id('sadin-table').querySelector('.weak-inline-risk [data-act="weaknessRiskAdjust"][data-key="minFails"][data-step="1"]').click();
       same(careTzs(), [T(1)], 'Inline minFails stepper (2, 0) immediately updates and persists live list');
-      same($id('sadin-table').querySelector('.weak-spotlight-card [data-act="openProfile"]').dataset.tz, T(1),
-        'Spotlight card automatically switches to remaining student when previous selection leaves threshold');
+      check(!$id('sadin-table').querySelector('.care-detail-card'),
+        'Detail card closes cleanly when selected student leaves threshold');
       $id('sadin-table').querySelector('.weak-inline-risk [data-act="weaknessRiskAdjust"][data-key="minFails"][data-step="-1"]').click();
       $id('sadin-table').querySelector('.weak-inline-risk [data-act="weaknessRiskAdjust"][data-key="minFails"][data-step="-1"]').click();
       same(careTzs(), [T(1), T(2), T(3), T(5), T(6)], 'Inline (0, 0) shows all active graded students while keeping zero-grade students separated');
@@ -2984,7 +2989,7 @@ window.CloudSync = {
         'Decrement buttons are disabled only when their own value is 0');
       $id('sadin-table').querySelector(`.weak-care-field [data-act="weakPickStudent"][data-tz="${T(2)}"]`).click();
       check($id('sadin-table').querySelector('.weak-spotlight-meaning').textContent.includes('ללא מקצועות מתחת ל־55'),
-        'Clean student in (0, 0) mode displays calm status message in personal spotlight');
+        'Clean student in (0, 0) mode displays calm status message in floating detail card');
       $id('sadin-table').querySelector('.weak-inline-risk [data-act="weaknessRiskAdjust"][data-key="minFails"][data-step="1"]').click();
       same(app.toasts.length, prevToastCount, 'Rapid inline risk threshold adjustments produce zero error toasts');
 
