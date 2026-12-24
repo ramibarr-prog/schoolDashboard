@@ -5856,6 +5856,31 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   mask-image: linear-gradient(to top, rgba(0, 0, 0, .95) 0%, rgba(0, 0, 0, .45) 55%, rgba(0, 0, 0, 0) 100%);
 }
 
+@media (max-height: 760px) {
+  #sidebar .side-head {
+    height: 34px;
+  }
+  #sidebar .side-nav {
+    padding-top: .25rem;
+    padding-bottom: .55rem;
+  }
+  #sidebar .side-group {
+    margin-top: 12px;
+    gap: 1px;
+  }
+  #sidebar .side-tab {
+    min-height: 32px;
+    padding: .34rem .76rem;
+  }
+  #sidebar .side-utils {
+    padding-top: .5rem;
+  }
+  #sidebar .side-util {
+    min-height: 32px;
+    padding: .32rem .5rem;
+  }
+}
+
 @media (max-width: 1023px) {
   #sidebar .side-nav {
     padding-bottom: max(.85rem, env(safe-area-inset-bottom, 0px));
