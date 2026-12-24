@@ -1163,19 +1163,62 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #panel-profile .p360-main { min-width: 0; display: grid; gap: .75rem; }
 #panel-profile .p360-side { min-width: 0; position: static; width: 100%; }
 #panel-profile .p360-side .tracking-profile {
-  margin-top: 0; padding: 1.15rem 1.25rem;
+  margin-top: 0; padding: 1.15rem 1.3rem;
   background: #fff; border-radius: 16px; border: 1px solid rgba(53, 87, 71, .09);
   box-shadow: 0 2px 12px -4px rgba(34, 51, 43, .08);
 }
-#panel-profile .p360-side .tracking-profile-head { margin-bottom: .65rem; }
-#panel-profile .p360-side .tracking-profile-head h3 { margin: 0; color: var(--forest); font-size: .98rem; font-weight: 700; }
 #panel-profile .p360-side .tracking-profile-legacy-light { display: none; }
-#panel-profile .tracking-profile-tags {
-  display: grid; gap: .45rem; padding-bottom: .75rem; margin-bottom: .75rem;
-  border-bottom: 1px solid rgba(53, 87, 71, .08);
+#panel-profile .p360-side .tracking-profile-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 1.5rem;
+  align-items: start;
 }
-#panel-profile .p360-side .tracking-tag-add-row { max-width: 24rem; }
-#panel-profile .p360-side .tracking-journal { max-height: 22rem; overflow-y: auto; }
+#panel-profile .p360-side .tracking-profile-col { min-width: 0; display: grid; gap: .6rem; }
+#panel-profile .p360-side .tracking-profile-col-notes {
+  border-inline-start: 1px solid rgba(53, 87, 71, .09);
+  padding-inline-start: 1.5rem;
+}
+#panel-profile .p360-side .tracking-profile-col-title {
+  margin: 0; color: var(--forest); font-size: .92rem; font-weight: 700;
+}
+#panel-profile .p360-side .tracking-profile-tags {
+  display: grid; gap: .55rem; padding-bottom: 0; margin-bottom: 0; border-bottom: 0;
+}
+#panel-profile .p360-side .tracking-tag-add-row,
+#panel-profile .p360-side .tracking-note-add-row {
+  display: flex; align-items: center; gap: .45rem; width: 100%; max-width: 100%;
+}
+#panel-profile .p360-side .tracking-tag-input,
+#panel-profile .p360-side .tracking-note-add-row .tracking-input {
+  flex: 1 1 auto; min-width: 0; height: 2.2rem; padding: .3rem .75rem;
+  border-radius: 10px; border: 1px solid rgba(53, 87, 71, .16);
+  background: #FAFBF9; color: var(--ink); font-size: .82rem;
+}
+#panel-profile .p360-side .tracking-tag-input:focus,
+#panel-profile .p360-side .tracking-note-add-row .tracking-input:focus {
+  outline: none; border-color: var(--sage); background: #fff;
+  box-shadow: 0 0 0 3px rgba(117, 151, 125, .18);
+}
+#panel-profile .p360-side .tracking-tag-add-btn,
+#panel-profile .p360-side .tracking-note-add-btn {
+  flex: 0 0 auto; height: 2.2rem; padding: 0 .85rem; border-radius: 10px;
+  border: 1px solid rgba(53, 87, 71, .16); background: var(--sage-tint); color: var(--forest);
+  font-size: .79rem; font-weight: 700; white-space: nowrap; cursor: pointer;
+  transition: background .14s ease, border-color .14s ease;
+}
+#panel-profile .p360-side .tracking-tag-add-btn:hover,
+#panel-profile .p360-side .tracking-note-add-btn:hover {
+  background: var(--forest); border-color: var(--forest); color: #fff;
+}
+#panel-profile .p360-side .tracking-journal { max-height: 16rem; overflow-y: auto; }
+@media (max-width: 820px) {
+  #panel-profile .p360-side .tracking-profile-grid { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  #panel-profile .p360-side .tracking-profile-col-notes {
+    border-inline-start: 0; padding-inline-start: 0;
+    border-top: 1px solid rgba(53, 87, 71, .09); padding-top: 1rem;
+  }
+}
 
 /* פס 4 הלשוניות השטוח והרגוע */
 #panel-profile .p360-tabs {
@@ -1250,8 +1293,20 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #panel-profile .profile-360-fix { margin-inline-start: .5rem; color: var(--forest); font-size: .75rem; font-weight: 600; text-decoration: underline; cursor: pointer; }
 #panel-profile .profile-360-more { color: var(--forest); cursor: pointer; font-weight: 600; font-size: .8rem; }
 
-/* טבלת בגרויות ב-Borderless Soft UI: 100% רוחב, ללא קווים אנכיים וללא גלילה אופקית */
-#panel-profile .profile-360-academic { width: 100%; min-width: 0; overflow: visible; }
+/* כותרת ראשית עובדתית ושקטה למסך בגרות ופנימיים */
+#panel-profile .p360-bagrut-head {
+  padding-bottom: .65rem; border-bottom: 1px solid rgba(53, 87, 71, .08);
+}
+#panel-profile .p360-bagrut-title {
+  margin: 0; color: var(--forest); font-size: 1.08rem; font-weight: 700; line-height: 1.3;
+}
+
+/* חלוקה ל-4 אזורים ייעודיים ב-Borderless Soft UI: 100% רוחב וללא גלילה אופקית */
+#panel-profile .profile-360-academic {
+  display: grid; gap: 1.2rem; width: 100%; min-width: 0; overflow: visible;
+}
+#panel-profile .p360-zone { display: grid; gap: .5rem; min-width: 0; }
+#panel-profile .p360-zone .p360-subhead { margin: 0; color: var(--forest); font-size: .88rem; font-weight: 700; }
 #panel-profile .profile-360-academic .tbl-wrap {
   width: 100%; max-width: 100%; overflow-x: visible;
   border: 1px solid rgba(53, 87, 71, .08); border-radius: 14px; background: #fff; box-shadow: none;
@@ -1264,14 +1319,14 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
   position: static;
   background: #F4F7F4; color: var(--forest);
   font-size: .76rem; font-weight: 700; letter-spacing: .01em;
-  padding: .68rem .85rem;
-  border: 0; border-bottom: 1px solid rgba(53, 87, 71, .14);
+  padding: .66rem .82rem;
+  border: 0; border-bottom: 1px solid rgba(53, 87, 71, .12);
   white-space: normal; text-align: right;
 }
 #panel-profile .profile-360-academic table.grid thead th:first-child { border-start-start-radius: 13px; }
 #panel-profile .profile-360-academic table.grid thead th:last-child { border-start-end-radius: 13px; }
 #panel-profile .profile-360-academic table.grid td {
-  padding: .76rem .85rem;
+  padding: .74rem .82rem;
   border: 0; border-bottom: 1px solid rgba(53, 87, 71, .08);
   vertical-align: middle; text-align: right;
   white-space: normal; overflow-wrap: break-word;
@@ -1279,35 +1334,22 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #panel-profile .profile-360-academic table.grid tbody td:first-child { border-inline-start: 0; }
 #panel-profile .profile-360-academic table.grid tbody tr:last-child td { border-bottom: 0; }
 
-/* פרופורציות עמודות מאוזנות ל-1280×720 ול-1440×900 ללא חיתוך */
+/* פרופורציות עמודות מאוזנות ל-1280px ומעלה ללא גלילה אופקית */
 #panel-profile .profile-360-academic table.grid th,
 #panel-profile .profile-360-academic table.grid td { box-sizing: border-box; }
-#panel-profile .profile-360-academic table.grid .p360-col-subj { width: 21%; }
-#panel-profile .profile-360-academic table.grid .p360-col-ext { width: 15%; }
+#panel-profile .profile-360-academic table.grid .p360-col-subj { width: 22%; }
+#panel-profile .profile-360-academic table.grid .p360-col-ext { width: 19%; }
 #panel-profile .profile-360-academic table.grid .p360-col-int { width: 13%; }
-#panel-profile .profile-360-academic table.grid .p360-col-final { width: 21%; }
+#panel-profile .profile-360-academic table.grid .p360-col-final { width: 23%; }
 #panel-profile .profile-360-academic table.grid .p360-col-status { width: auto; }
 #panel-profile .profile-360-academic table.grid th.p360-col-toggle,
-#panel-profile .profile-360-academic table.grid td.p360-col-toggle { width: 38px; padding-inline: .15rem; text-align: center; }
+#panel-profile .profile-360-academic table.grid td.p360-col-toggle { width: 36px; padding-inline: .15rem; text-align: center; }
 
 #panel-profile .profile-360-academic .p360-col-subj strong {
   color: #1F352B; font-weight: 700; font-size: .88rem;
 }
 #panel-profile .profile-360-academic .p360-units {
   color: #6B7D73; font-size: .78rem; font-weight: 400; white-space: nowrap;
-}
-
-/* כותרות מקטעים ("מקצועות ליבה" / "מגמות ומקצועות בחירה") והודעות רוחב מלא */
-#panel-profile .profile-360-academic table.grid tr.room-divider:not(.p360-detail-row) td {
-  background: #F8FAF8; color: var(--forest);
-  font-size: .77rem; font-weight: 700; letter-spacing: .01em;
-  padding: .52rem .85rem; text-align: right;
-  border-top: 1px solid rgba(53, 87, 71, .1);
-  border-bottom: 1px solid rgba(53, 87, 71, .1);
-}
-#panel-profile .profile-360-academic table.grid td.score-alert {
-  display: table-cell; white-space: normal; line-height: 1.45;
-  padding: .75rem .85rem; text-align: right;
 }
 
 /* אינטראקציית שורה ופתיחת אקורדיון */
@@ -1321,58 +1363,156 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
   background: #F6F9F6; border-bottom-color: transparent;
 }
 
-/* הבדלה של 2 שניות: יש ציון מספרי מול ריק (—) וטקסט משני */
+/* ערכי ציונים והפרדת RTL מלאה בין ציון לבין הערה משנית */
 #panel-profile .profile-360-academic .p360-val-num {
   display: inline-flex; align-items: center; justify-content: center;
-  min-width: 2.25rem; padding: .15rem .52rem; border-radius: 8px;
+  min-width: 2.2rem; padding: .15rem .5rem; border-radius: 8px;
   background: rgba(53, 87, 71, .065); color: #192D23;
-  font-size: .92rem; font-weight: 700; line-height: 1.25;
-  font-variant-numeric: tabular-nums;
+  font-size: .9rem; font-weight: 700; line-height: 1.25;
+  font-variant-numeric: tabular-nums; unicode-bidi: isolate;
 }
 #panel-profile .profile-360-academic .p360-val-num.score-alert {
   background: rgba(200, 100, 50, .11); color: var(--terracotta);
 }
-#panel-profile .profile-360-academic .p360-val-num.text-amber-700 {
-  background: rgba(232, 185, 95, .2); color: var(--amber-dark);
+#panel-profile .profile-360-academic .p360-val-num.text-amber-700,
+#panel-profile .profile-360-academic .p360-val-num.is-partial {
+  background: rgba(232, 185, 95, .22); color: var(--amber-dark);
 }
 #panel-profile .profile-360-academic .p360-val-empty,
 #panel-profile .profile-360-academic .future-cell {
   color: #B4C0B9; font-weight: 400; font-size: .84rem;
 }
-#panel-profile .profile-360-academic .profile-360-partial {
-  color: var(--amber-dark); font-weight: 600; font-variant-numeric: tabular-nums;
+#panel-profile .profile-360-academic .p360-val-exempt { color: var(--amber-dark); font-weight: 600; }
+#panel-profile .profile-360-academic .p360-val-pass { color: #166534; font-weight: 600; }
+#panel-profile .profile-360-academic .p360-ext-cell {
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: .32rem;
+}
+#panel-profile .profile-360-academic .p360-ext-count,
+#panel-profile .profile-360-academic .p360-ext-empty {
+  color: #6B7D73; font-size: .78rem; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+#panel-profile .profile-360-academic .p360-final-stack,
+#panel-profile .profile-360-academic .p360-status-stack {
+  display: flex; flex-direction: column; align-items: flex-start; gap: .18rem; min-width: 0;
+}
+#panel-profile .profile-360-academic .p360-final-sub {
+  color: #7A8B82; font-size: .72rem; font-weight: 400; line-height: 1.3;
+  direction: rtl; unicode-bidi: isolate;
+}
+#panel-profile .profile-360-academic .p360-status-sub {
+  color: #7A8B82; font-size: .71rem; font-weight: 500; font-variant-numeric: tabular-nums;
 }
 #panel-profile .profile-360-academic .p360-partial-note {
   color: #7A8B82; font-size: .74rem; font-weight: 400;
 }
-#panel-profile .profile-360-academic .profile-360-exam-count {
-  display: block; margin-top: .2rem;
-  color: #8A9A91; font-size: .69rem; font-weight: 400; line-height: 1.2;
-  font-variant-numeric: tabular-nums;
+
+/* תגיות סטטוס רכות (Pastel Pills) — עובדתיות ועדינות */
+#panel-profile .p360-pill {
+  display: inline-flex; align-items: center;
+  padding: .22rem .66rem; border: 0; border-radius: 999px;
+  font-size: .74rem; font-weight: 600; line-height: 1.3;
+  white-space: nowrap; max-width: 100%;
+}
+#panel-profile .p360-pill-terra { background: #FBE7DE; color: #9A3412; }
+#panel-profile .p360-pill-slate { background: #EDF2F7; color: #475569; }
+#panel-profile .p360-pill-amber { background: #FEF3C7; color: #92400E; }
+#panel-profile .p360-pill-sage { background: #E6F2EA; color: #2F5D46; }
+#panel-profile .p360-pill-pass { background: #DCFCE7; color: #166534; }
+
+/* אזור ב': כרטיסי מודולים לאנגלית ומתמטיקה זה לצד זה */
+#panel-profile .p360-mod-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .95rem; align-items: stretch;
+}
+#panel-profile .p360-mod-card {
+  display: flex; flex-direction: column; gap: .72rem; padding: .95rem 1.05rem;
+  border-radius: 14px; background: #FAFBF9; border: 1px solid rgba(53, 87, 71, .09);
+  min-width: 0;
+}
+#panel-profile .p360-mod-head {
+  display: flex; flex-direction: column; gap: .32rem;
+  padding-bottom: .6rem; border-bottom: 1px solid rgba(53, 87, 71, .08);
+}
+#panel-profile .p360-mod-title-row {
+  display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap;
+}
+#panel-profile .p360-mod-title {
+  margin: 0; font-size: .92rem; color: #1F352B; font-weight: 700;
+}
+#panel-profile .p360-mod-summary {
+  font-size: .78rem; color: var(--muted); font-variant-numeric: tabular-nums;
+}
+#panel-profile .p360-mod-summary strong { color: var(--forest); font-weight: 700; }
+#panel-profile .p360-mod-ratio { color: #6B7D73; font-weight: 400; }
+#panel-profile .p360-mod-tiles {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem;
+}
+#panel-profile .p360-q-tile {
+  display: grid; gap: .24rem; padding: .56rem .68rem; border-radius: 10px;
+  background: #fff; border: 1px solid rgba(53, 87, 71, .09); min-width: 0;
+}
+#panel-profile .p360-q-tile.is-pass { background: #F4FAF6; border-color: rgba(46, 125, 82, .22); }
+#panel-profile .p360-q-tile.is-fail { background: #FDF5F2; border-color: rgba(194, 88, 38, .24); }
+#panel-profile .p360-q-tile.is-warn { background: #FEFBF2; border-color: rgba(180, 83, 9, .2); }
+#panel-profile .p360-q-top {
+  display: flex; align-items: center; gap: .35rem; flex-wrap: wrap;
+  font-size: .74rem; line-height: 1.3;
+}
+#panel-profile .p360-q-dot {
+  width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: #94A3B8;
+}
+#panel-profile .p360-q-tile.is-pass .p360-q-dot { background: #2E7D52; }
+#panel-profile .p360-q-tile.is-fail .p360-q-dot { background: #C25826; }
+#panel-profile .p360-q-tile.is-warn .p360-q-dot { background: #D97706; }
+#panel-profile .p360-q-code { font-weight: 700; color: #1F352B; font-variant-numeric: tabular-nums; }
+#panel-profile .p360-q-meta { color: #6B7D73; font-size: .71rem; font-variant-numeric: tabular-nums; }
+#panel-profile .p360-q-bottom {
+  padding-inline-start: .82rem; font-size: .77rem; font-variant-numeric: tabular-nums;
+}
+#panel-profile .p360-q-val.is-muted { color: #8A9A91; }
+#panel-profile .p360-q-note { color: #6B7D73; font-size: .71rem; font-weight: 400; }
+#panel-profile .p360-q-empty { color: var(--muted); font-size: .78rem; grid-column: 1 / -1; }
+@media (max-width: 880px) {
+  #panel-profile .p360-mod-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 480px) {
+  #panel-profile .p360-mod-tiles { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* עמודת סטטוס — Borderless Pastel Pills על אותן מחרוזות סטטוס מהמנוע */
-#panel-profile .profile-360-academic td.p360-col-status > span {
-  display: inline-flex; align-items: center;
-  padding: .22rem .64rem; border: 0; border-radius: 999px;
-  font-size: .74rem; font-weight: 600; line-height: 1.32;
-  white-space: normal; text-align: right; max-width: 100%;
+/* אזור ג': מגמות ומקצועות בחירה — פס רך ושקט לרוחב מלא */
+#panel-profile .p360-major-banner {
+  display: flex; align-items: center; gap: .55rem; width: 100%;
+  padding: .72rem 1rem; border-radius: 12px; font-size: .83rem; font-weight: 600;
 }
-#panel-profile .profile-360-academic td.p360-col-status > .badge.tier-4 {
-  background: #FCE6DD; color: #9A3412;
+#panel-profile .p360-major-banner.is-missing {
+  background: #FBF5E6; border: 1px solid rgba(217, 159, 60, .28); color: #8A5A12;
 }
-#panel-profile .profile-360-academic td.p360-col-status > .badge.tier-3 {
-  background: #FEF2D6; color: #854D0E;
+#panel-profile .p360-major-banner.is-neutral {
+  background: #F6F9F6; border: 1px solid rgba(53, 87, 71, .08); color: var(--muted); font-weight: 500;
 }
-#panel-profile .profile-360-academic td.p360-col-status > .text-emerald-700 {
-  background: #E2F3E7; color: #1E5631;
+#panel-profile .p360-major-icon { flex-shrink: 0; opacity: .85; }
+
+/* אזור ד': מקצועות פנימיים — שורת 4 אריחים אופקיים קומפקטיים */
+#panel-profile .p360-internals-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem;
+  margin: 0; padding: 0; list-style: none;
 }
-#panel-profile .profile-360-academic td.p360-col-status > .text-slate-500,
-#panel-profile .profile-360-academic td.p360-col-status > .badge.fresh-slate {
-  background: #EEF2F0; color: #4A5B51;
+#panel-profile .p360-internal-tile {
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: .28rem;
+  padding: .62rem .75rem; border-radius: 11px;
+  background: #F7FAF8; border: 1px solid rgba(53, 87, 71, .08);
+  font-size: .79rem; text-align: center; min-width: 0;
 }
-#panel-profile .profile-360-academic td.p360-col-status > .future-cell {
-  background: #F4F6F5; color: #6E7E75; font-size: .74rem;
+#panel-profile .p360-internal-tile.is-pass { background: #EFF8F2; border-color: rgba(46, 125, 82, .18); }
+#panel-profile .p360-internal-tile.is-pass .p360-internal-val { color: #166534; font-weight: 700; }
+#panel-profile .p360-internal-tile.is-fail { background: #FDF3EF; border-color: rgba(194, 88, 38, .22); }
+#panel-profile .p360-internal-tile.is-fail .p360-internal-val { color: #9A3412; font-weight: 700; }
+#panel-profile .p360-internal-name { color: #1F352B; font-weight: 600; }
+#panel-profile .p360-internal-val { color: #64748B; font-weight: 500; }
+@media (max-width: 760px) {
+  #panel-profile .p360-internals-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 460px) {
+  #panel-profile .p360-internals-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* כפתור חץ צר + שורת אקורדיון לרוחב מלא מתחת למקצוע */

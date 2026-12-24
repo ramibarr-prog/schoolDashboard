@@ -1080,20 +1080,27 @@
     profileBody(tz) {
       const trainee = Store.trainees.get(tz) || { tz };
       const { auto, manual } = traineeTags(trainee);
-      const tagsHtml = `<div class="tracking-profile-tags" aria-label="תגיות חניך">
-        <div class="tracking-tag-current">${auto.length || manual.length
-          ? `${auto.map(tag => `<span class="tracking-tag-chip tracking-tag-chip-assigned tracking-tag-chip-auto" title="זוהה אוטומטית מהכיתה / מסלול"><span class="tracking-tag-auto-mark" aria-hidden="true">✦</span>${E(tag)}</span>`).join('')}` +
-            `${manual.map(tag => `<span class="tracking-tag-chip tracking-tag-chip-assigned tracking-tag-chip-manual">${E(tag)}<button type="button" class="tracking-tag-rm" data-tracking-tag-remove="${E(tag)}" data-tz="${E(tz)}" aria-label="${E(`הסרת תגית ${tag}`)}" title="הסר תגית">×</button></span>`).join('')}`
-          : '<span class="tracking-tag-empty">אין תגיות משויכות</span>'}</div>
-        <div class="tracking-tag-add-row">
-          <input type="text" class="tracking-tag-input" data-tracking-tag-input="${E(tz)}" data-tracking-tag-scope="profile" maxlength="30" placeholder="הוספת תגית..." aria-label="הוספת תגית לחניך">
-          <button type="button" class="tracking-tag-add-btn" data-tracking-tag-submit="${E(tz)}" data-tracking-tag-scope="profile">הוסף</button>
+      const tagsHtml = `<div class="tracking-profile-col tracking-profile-col-tags" aria-label="מעקב ותגיות">
+        <h4 class="tracking-profile-col-title">מעקב ותגיות</h4>
+        <div class="tracking-profile-tags">
+          <div class="tracking-tag-current">${auto.length || manual.length
+            ? `${auto.map(tag => `<span class="tracking-tag-chip tracking-tag-chip-assigned tracking-tag-chip-auto" title="זוהה אוטומטית מהכיתה / מסלול"><span class="tracking-tag-auto-mark" aria-hidden="true">✦</span>${E(tag)}</span>`).join('')}` +
+              `${manual.map(tag => `<span class="tracking-tag-chip tracking-tag-chip-assigned tracking-tag-chip-manual">${E(tag)}<button type="button" class="tracking-tag-rm" data-tracking-tag-remove="${E(tag)}" data-tz="${E(tz)}" aria-label="${E(`הסרת תגית ${tag}`)}" title="הסר תגית">×</button></span>`).join('')}`
+            : '<span class="tracking-tag-empty">אין תגיות משויכות</span>'}</div>
+          <div class="tracking-tag-add-row">
+            <input type="text" class="tracking-tag-input" data-tracking-tag-input="${E(tz)}" data-tracking-tag-scope="profile" maxlength="30" placeholder="שם תגית..." aria-label="הוספת תגית לחניך">
+            <button type="button" class="tracking-tag-add-btn" data-tracking-tag-submit="${E(tz)}" data-tracking-tag-scope="profile">+ הוסף תגית</button>
+          </div>
         </div>
       </div>`;
-      return `<header class="tracking-profile-head"><h3>מעקב וצוות</h3><span class="tracking-profile-legacy-light">${traffic(tz)}</span></header>
-        ${tagsHtml}
+      const notesHtml = `<div class="tracking-profile-col tracking-profile-col-notes" aria-label="עדכוני צוות">
+        <h4 class="tracking-profile-col-title">עדכוני צוות</h4>
         ${Tracking.error ? `<p role="alert">${E(Tracking.error)}</p>` : ''}
-        <div class="tracking-journal">${history(tz, Tracking.notes(tz))}</div>${input(tz)}`;
+        <div class="tracking-journal">${history(tz, Tracking.notes(tz))}</div>
+        <div class="tracking-note-add-row">${input(tz)}<button type="button" class="tracking-note-add-btn" data-tracking-note-submit="${E(tz)}">+ הוסף</button></div>
+      </div>`;
+      return `<span class="tracking-profile-legacy-light">${traffic(tz)}</span>
+        <div class="tracking-profile-grid">${tagsHtml}${notesHtml}</div>`;
     },
     buildBagrutModel(students, gradeKey, st = {}, gradeRoster = null) {
       const snapshot = typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.trackingBagrutSnapshot === 'function'
@@ -3285,7 +3292,7 @@
         });
         if (e.target.closest('.tracking-sheet-toggle')) { e.stopPropagation(); this.setSheet(app, !app.state.tracking.sheet); return; }
         if (e.target.closest('[data-tracking-drag], [data-tracking-pin-resize], [data-tracking-pin-name-resize], [data-tracking-col-resize], [data-cs-col-resize], [data-cs-split-handle]')) { e.stopPropagation(); return; }
-        const el = e.target.closest('[data-tracking-back], [data-tracking-fullscreen], [data-tracking-view-mode], [data-tracking-prep-subject], [data-tracking-prep-level], [data-tracking-prep-group], [data-tracking-prep-group-step], [data-tracking-prep-filter], [data-tracking-prep-copy], [data-tracking-prep-current-expand], [data-tracking-current-expand], [data-tracking-toggle-sparse], [data-tracking-hide-col], [data-tracking-unhide-col], [data-tracking-unhide-all], [data-tracking-reset-widths], [data-tracking-status], [data-tracking-delete], [data-tracking-filter], [data-tracking-tag-filter], [data-tracking-tag-add], [data-tracking-tag-remove], [data-tracking-tag-submit], [data-tracking-ignore-code], [data-tracking-print], [data-tracking-sort], [data-tracking-reset], [data-tracking-mode], [data-tracking-bagrut-lens], [data-tracking-bagrut-level], [data-tracking-bagrut-expand], [data-combined-expand], [data-combined-sim100], [data-combined-act], [data-cs-manual-light]');
+        const el = e.target.closest('[data-tracking-back], [data-tracking-fullscreen], [data-tracking-view-mode], [data-tracking-prep-subject], [data-tracking-prep-level], [data-tracking-prep-group], [data-tracking-prep-group-step], [data-tracking-prep-filter], [data-tracking-prep-copy], [data-tracking-prep-current-expand], [data-tracking-current-expand], [data-tracking-toggle-sparse], [data-tracking-hide-col], [data-tracking-unhide-col], [data-tracking-unhide-all], [data-tracking-reset-widths], [data-tracking-status], [data-tracking-delete], [data-tracking-filter], [data-tracking-tag-filter], [data-tracking-tag-add], [data-tracking-tag-remove], [data-tracking-tag-submit], [data-tracking-note-submit], [data-tracking-ignore-code], [data-tracking-print], [data-tracking-sort], [data-tracking-reset], [data-tracking-mode], [data-tracking-bagrut-lens], [data-tracking-bagrut-level], [data-tracking-bagrut-expand], [data-combined-expand], [data-combined-sim100], [data-combined-act], [data-cs-manual-light]');
         if (!el) {
           const csRow = e.target.closest && e.target.closest('#trackingRoot .tracking-combined-open tbody tr[data-cs-row]');
           if (csRow && !e.target.closest('button, a, input, select, textarea, summary, details')) {
@@ -3473,6 +3480,15 @@
               if (!val.trim()) return;
               if (box) box.value = '';
               try { Tracking.addTag(tz, val); } catch (err) { if (box) box.value = val; throw err; }
+            }
+            else if (el.hasAttribute('data-tracking-note-submit')) {
+              const tz = el.dataset.trackingNoteSubmit;
+              const box = el.closest('.tracking-note-add-row')?.querySelector('[data-tracking-input]') ||
+                [...document.querySelectorAll('[data-tracking-input]')].find(n => n.dataset.trackingInput === tz);
+              const val = box ? box.value : '';
+              if (!val.trim()) return;
+              if (box) box.value = '';
+              try { Tracking.addNote(tz, val); } catch (err) { if (box) box.value = val; throw err; }
             }
             else if (el.hasAttribute('data-tracking-ignore-code')) toggleColIgnored(el.dataset.tz, el.dataset.trackingIgnoreCode, el.dataset.trackingAltCode || '');
             else if (confirm('למחוק את עדכון הצוות?')) Tracking.deleteNote(el.dataset.tz, el.dataset.trackingDelete);

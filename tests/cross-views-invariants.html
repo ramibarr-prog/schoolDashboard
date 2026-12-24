@@ -1898,10 +1898,9 @@ window.CloudSync = {
           const statusText = ev.manualReview && ev.manualReview.required ? 'נדרשת החלטת רכזת' : app.tierBased(ev) ? ev.tierText : ev.paceText;
           check(tr.textContent.includes(statusText) && badges.includes(statusText), `${label}: status "${statusText}" must appear in the table and in the 360 card`);
 
-          const rows360 = [...profile360.querySelectorAll('#profile-academic tbody tr')].filter(r => !r.classList.contains('room-divider')).map(r => [...r.children].map(c => c.textContent.trim()));
-          ev.subjects.forEach((s, i) => {
-            const cell = cellOf(table, tz, s.name), cell360 = rows360[i];
-            if (!cell || !cell360) { check(false, `${label}/${s.name}: cell missing (table ${!!cell}, 360 ${!!cell360})`); return; }
+          ev.subjects.forEach(s => {
+            const cell = cellOf(table, tz, s.name), subjEl = profile360.querySelector(`#profile-academic [data-p360-subject="${s.id}"]`);
+            if (!cell || !subjEl) { check(false, `${label}/${s.name}: cell missing (table ${!!cell}, 360 ${!!subjEl})`); return; }
             const shown = cell.textContent.trim(), blocked = ev.tier !== 5 && (app.tierBased(ev)
               ? ev.blockers.some(b => b.gate === 1 && !b.info && b.k !== 'units' && b.text.includes(s.name))
               : ev.paceInfo.blockedSubjects.includes(s.name));
@@ -1917,8 +1916,17 @@ window.CloudSync = {
             else same(shown, s.group || s.learning ? 'לומד' : '—', `${label}/${s.name}: neutral badge`);
             const display = app.subjectDisplayCell(ev, s.id);
             check((cell.dataset.tip || '').startsWith(display.tip), `${label}/${s.name}: tooltip matches advisor details`);
-            const profileValue = s.incomplete ? display.text : s.reportedScore != null && (s.pending.length || s.unresolved.length) ? Util.fmt(s.reportedScore, 0) : s.adj != null ? Util.fmt(s.adj, 0) : null;
-            if (profileValue != null && !s.exempt) check(cell360[3].includes(profileValue), `${label}/${s.name}: 360 value matches engine/advisor`);
+            const valueHost = subjEl.matches('tr') ? subjEl.children[3] : subjEl.querySelector('.p360-mod-summary') || subjEl;
+            const valueText = valueHost ? valueHost.textContent.trim() : '';
+            if (!s.exempt) {
+              if (s.incomplete) {
+                if (s.earnedScore != null) check(valueText.includes(Util.fmt(s.earnedScore, 0)), `${label}/${s.name}: 360 earned score matches engine`);
+                check(valueText.includes(`חסר ${s.missingPct}%`), `${label}/${s.name}: 360 missing pct matches engine`);
+              } else {
+                const profileValue = s.reportedScore != null && (s.pending.length || s.unresolved.length) ? Util.fmt(s.reportedScore, 0) : s.adj != null ? Util.fmt(s.adj, 0) : null;
+                if (profileValue != null) check(valueText.includes(profileValue), `${label}/${s.name}: 360 value matches engine/advisor`);
+              }
+            }
             s.comps.forEach(c => check((cell.dataset.tip || '').includes(`שאלון ${c.code}`) && profile360.innerHTML.includes(`שאלון ${c.code}`), `${label}/${s.name}: questionnaire ${c.code} must be detailed in both views`));
           });
 
