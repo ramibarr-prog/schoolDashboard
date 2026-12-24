@@ -1902,14 +1902,20 @@
         unassigned: { total: unassignedAll.length, all: unassignedAll, passed: unassignedPassed, notPassed: unassignedNotPassed }
       };
     },
-    buildBagrutPulseSummary(rosterList) {
+    buildBagrutPulseSummary(rosterList, opts) {
       const list = Array.isArray(rosterList) ? rosterList : roster();
       const hasGroups = !!Store.loaded.groups;
       const hasGrades = !!Store.loaded.grades;
-      const autoHidePct = typeof Config.readinessAutoHidePct === 'function'
-        ? Config.readinessAutoHidePct()
-        : (Config.data && Number.isFinite(Number(Config.data.readinessAutoHidePct))
-          ? Math.max(0, Math.min(100, Math.round(Number(Config.data.readinessAutoHidePct)))) : 30);
+      const showAutoHide = typeof Config !== 'undefined' && Config.SHOW_PULSE_AUTO_HIDE === true;
+      const hasExplicitAutoHide = !!(opts && opts.autoHidePct !== undefined && opts.autoHidePct !== null && Number.isFinite(Number(opts.autoHidePct)));
+      const autoHidePct = hasExplicitAutoHide
+        ? Math.max(0, Math.min(100, Math.round(Number(opts.autoHidePct))))
+        : (!showAutoHide
+          ? 0
+          : (typeof Config.readinessAutoHidePct === 'function'
+            ? Config.readinessAutoHidePct()
+            : (Config.data && Number.isFinite(Number(Config.data.readinessAutoHidePct))
+              ? Math.max(0, Math.min(100, Math.round(Number(Config.data.readinessAutoHidePct)))) : 0)));
       const activeOnly = arr => (typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.activeOnly === 'function'
         ? BagrutFacts.activeOnly(arr) : (arr || []).filter(x => x && x.enabled !== false));
       const isCompInternal = (c, siblings) => (typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.isInternalComp === 'function'

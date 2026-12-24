@@ -1800,12 +1800,30 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #overview-body .ov-pulse-kpi-num { font-size: 1.82rem; font-weight: 800; line-height: 1.1; }
 #overview-body .ov-pulse-kpi-unit { font-size: .82rem; font-weight: 700; color: #5C4E3C; }
 
-/* 3 גלולות פילוח רכות — צבעי הרמזור המאוחדים */
+/* 3 תאי-מיני דו-שורתיים — צבעי הרמזור המאוחדים */
+#overview-body .ov-pulse-chips {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+  width: 100%; margin: .38rem 0 .44rem;
+}
 #overview-body .ov-pulse-chips .ov-pulse-bucket {
-  box-sizing: border-box; font-variant-numeric: tabular-nums;
+  box-sizing: border-box;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .12rem;
+  min-width: 0; padding: .48rem .32rem;
+  border: 0; border-radius: 12px;
+  text-align: center; cursor: pointer;
+  font-family: inherit;
   transition: transform .13s ease, filter .13s ease;
 }
 #overview-body .ov-pulse-chips .ov-pulse-bucket:hover { transform: translateY(-1px); filter: brightness(.97); }
+#overview-body .ov-pulse-chips .ov-pulse-bucket:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
+#overview-body .ov-pulse-bucket-num {
+  font-size: 1.09rem; font-weight: 800; line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+#overview-body .ov-pulse-bucket-label {
+  font-size: .7rem; font-weight: 700; line-height: 1.2;
+  white-space: nowrap;
+}
 #overview-body .ov-pulse-chips .ov-pulse-bucket-low { background: #FBE9E6; color: #9E382E; }
 #overview-body .ov-pulse-chips .ov-pulse-bucket-mid { background: #FAF0D8; color: #9E6914; }
 #overview-body .ov-pulse-chips .ov-pulse-bucket-noGrade { background: #E9EFF5; color: #4F6880; }
@@ -1830,11 +1848,30 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #overview-body .ov-pulse-caret { font-size: .68rem; opacity: .75; }
 #overview-body .ov-pulse-popover {
   position: absolute; bottom: calc(100% + .38rem); inset-inline: 0; z-index: 30;
-  max-height: 15.5rem; overflow-y: auto; padding: .65rem .72rem;
+  max-height: 15.5rem; overflow-y: auto; padding: 0 .72rem .65rem;
   border-radius: 16px; background: #FFFDF9; color: #3D352B;
   box-shadow: 0 14px 32px rgba(45, 38, 28, .18), 0 0 0 1px rgba(130, 114, 92, .16);
   display: flex; flex-direction: column; gap: .55rem;
 }
+#overview-body .ov-pulse-pop-head {
+  position: sticky; top: 0; z-index: 2;
+  display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+  padding: .52rem 0 .4rem;
+  background: #FFFDF9;
+  border-bottom: 1px solid rgba(130, 114, 92, .16);
+}
+#overview-body .ov-pulse-pop-head-title { font-size: .78rem; font-weight: 800; color: #3D352B; }
+#overview-body .ov-pulse-pop-close {
+  box-sizing: border-box; flex-shrink: 0;
+  width: 1.55rem; height: 1.55rem; padding: 0;
+  border: 0; border-radius: 999px;
+  background: rgba(130, 114, 92, .1); color: #5C4E3C;
+  font-size: .8rem; font-weight: 700; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer; transition: background .14s ease, color .14s ease;
+}
+#overview-body .ov-pulse-pop-close:hover { background: rgba(130, 114, 92, .2); color: #3D352B; }
+#overview-body .ov-pulse-pop-close:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
 #overview-body .ov-pulse-pop-sec { display: flex; flex-direction: column; gap: .26rem; }
 #overview-body .ov-pulse-pop-title {
   font-size: .71rem; font-weight: 800; color: #7C6E5B;

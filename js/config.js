@@ -300,7 +300,10 @@ const KNOWN_VERIFIED_CODES = new Set(Object.keys(defaultBagrutRules().questionna
 /* =====================================================================
    מנהל הגדרות ונתונים
    ===================================================================== */
+const SHOW_PULSE_AUTO_HIDE = false;
+
 const Config = {
+  SHOW_PULSE_AUTO_HIDE,
   INTERNAL_GATE_LABEL,
   TRACKS: ['רגילה', 'אתגר', 'מב"ר', 'חנ"מ'],
   SPECIAL_ED: 'חנ"מ',
@@ -373,7 +376,7 @@ const Config = {
       version: 2, classNicknames: {}, specialEdClasses: {}, accommodationClusters: {},
       cohortProfiles: defaultCohortProfiles(defaultBagrutRules()), gradeCohortMap: defaultGradeCohortMap(),
       traineeExceptions: {}, rosterOverrides: {}, rosterMismatchDismissed: {}, dismissedGroupAnomalies: {},
-      readinessDoneSubjects: {}, readinessAutoHidePct: 30,
+      readinessDoneSubjects: {}, readinessAutoHidePct: 0,
       ghostClasses: {}, classReviews: {}, reconciliationDiff: null, lastMashovImportAt: 0
     };
   },
@@ -482,9 +485,9 @@ const Config = {
   },
 
   normalizeReadinessAutoHidePct(value) {
-    if (value === undefined || value === null || value === '') return 30;
+    if (value === undefined || value === null || value === '') return 0;
     const n = Math.round(Number(value));
-    if (!Number.isFinite(n)) return 30;
+    if (!Number.isFinite(n)) return 0;
     return Math.max(0, Math.min(100, n));
   },
 

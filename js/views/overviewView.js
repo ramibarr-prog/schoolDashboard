@@ -63,8 +63,9 @@
   });
 
   function emptyPulseSummary() {
-    const autoHidePct = typeof Config !== 'undefined' && typeof Config.readinessAutoHidePct === 'function'
-      ? Config.readinessAutoHidePct() : 30;
+    const showAutoHide = typeof Config !== 'undefined' && Config.SHOW_PULSE_AUTO_HIDE === true;
+    const autoHidePct = showAutoHide && typeof Config !== 'undefined' && typeof Config.readinessAutoHidePct === 'function'
+      ? Config.readinessAutoHidePct() : 0;
     return {
       ready: false,
       hasGroups: !!(typeof Store !== 'undefined' && Store.loaded && Store.loaded.groups),
@@ -300,14 +301,15 @@
       : !pulse.hasGroups
         ? 'לא ניתן לקבוע — חסר קובץ קבוצות ושיבוצים'
         : 'לא ניתן לקבוע — חסר קובץ ציונים שוטפים';
+    const showAutoHide = typeof Config !== 'undefined' && Config.SHOW_PULSE_AUTO_HIDE === true;
     const thresholdOptions = [20, 30, 50, 0];
     if (!thresholdOptions.includes(pulse.autoHidePct)) thresholdOptions.push(pulse.autoHidePct);
-    const thresholdSelectHtml = `<label class="ov-pulse-threshold" title="מקצועות שקיבלו לפחות 3 ציוני בגרות חיצוניים רשמיים באחוז זה יועברו אוטומטית לנבחנו">
+    const thresholdSelectHtml = showAutoHide ? `<label class="ov-pulse-threshold" title="מקצועות שקיבלו לפחות 3 ציוני בגרות חיצוניים רשמיים באחוז זה יועברו אוטומטית לנבחנו">
       <span>הסתר נבחנים:</span>
       <select class="ov-pulse-select" data-chg="ovPulseAutoHide" aria-label="סף הסתרת מקצועות שנבחנו">
         ${thresholdOptions.map(v => `<option value="${v}" ${pulse.autoHidePct === v ? 'selected' : ''}>${v === 0 ? 'ללא הסתרה' : `${v}%`}</option>`).join('')}
       </select>
-    </label>`;
+    </label>` : '';
 
     const topForBucket = key => {
       const countField = key === 'low' ? 'lowCount' : key === 'mid' ? 'midCount' : 'noGradeCount';
@@ -325,10 +327,10 @@
       { key: 'mid', label: '60–69', sids: pulse.midSids },
       { key: 'noGrade', label: 'ללא ציון שוטף', sids: pulse.noGradeSids }
     ];
-    const pulseBucketButtons = pulseReady ? `<div class="ov-task-chips ov-pulse-chips">${pulseBuckets.map(b => {
+    const pulseBucketButtons = pulseReady ? `<div class="ov-pulse-chips">${pulseBuckets.map(b => {
       const target = topForBucket(b.key);
       const tAttrs = target ? `data-grade="${E(target.grade)}" data-subject="${E(target.subjectKey)}"` : '';
-      return `<button type="button" class="ov-category ov-pulse-bucket ov-pulse-bucket-${b.key}" data-act="ovGo" data-go="bagrutPrep" data-prep-filter="${b.key}" ${tAttrs} data-sids="${E(JSON.stringify(b.sids))}">${b.label} <strong>${b.sids.length}</strong></button>`;
+      return `<button type="button" class="ov-pulse-bucket ov-pulse-bucket-${b.key}" data-act="ovGo" data-go="bagrutPrep" data-prep-filter="${b.key}" ${tAttrs} data-sids="${E(JSON.stringify(b.sids))}"><strong class="ov-pulse-bucket-num">${b.sids.length}</strong><span class="ov-pulse-bucket-label">${b.label}</span></button>`;
     }).join('')}</div>` : '';
 
     const pulseSubjectRows = pulseReady ? pulse.topSubjects.map(item =>
@@ -347,6 +349,10 @@
     const doneLabel = pulse.doneCount === 1 ? 'מקצוע אחד נבחן' : `${pulse.doneCount} נבחנו`;
     const popOpen = !!this._ovPulsePopoverOpen;
     const pulsePopoverHtml = popOpen ? `<div class="ov-pulse-popover" role="dialog" aria-label="ניהול מקצועות פעילים ונבחנים">
+      <div class="ov-pulse-pop-head">
+        <span class="ov-pulse-pop-head-title">מקצועות בתכנית</span>
+        <button type="button" class="ov-pulse-pop-close" data-act="ovPulseClosePopover" aria-label="סגור" title="סגור">✕</button>
+      </div>
       <div class="ov-pulse-pop-sec">
         <div class="ov-pulse-pop-title">פעילים (${pulse.activeCount})</div>
         ${pulse.activeSubjects.length ? `<ul class="ov-pulse-pop-list">${pulse.activeSubjects.map(item =>
@@ -379,7 +385,7 @@
       <button type="button" class="ov-card" data-act="ovGo" ${pulseCardAttrs}>
         <strong class="ov-task-title">דופק מקצועות בגרות</strong>
         ${pulseReady ? `<span class="ov-value ov-pulse-kpi"><span class="ov-pulse-kpi-num">${pulse.uniqueGapSids.length}</span><span class="ov-pulse-kpi-unit">${pulse.uniqueGapSids.length === 1 ? 'חניך עם פער בשוטף' : 'חניכים עם פער בשוטף'}</span></span>` : ''}
-        <span class="ov-sub">${pulseReady ? 'מקצועות ליבה · תכנית היבחנות (שוטף)' : E(pulseMissingDetail)}</span>
+        <span class="ov-sub">${pulseReady ? 'מקצועות ליבה · ציונים שוטפים' : E(pulseMissingDetail)}</span>
       </button>
       <div class="ov-task-body">
         ${pulseBucketButtons}

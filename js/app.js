@@ -2374,6 +2374,10 @@ const App = {
       this._ovPulsePopoverOpen = !this._ovPulsePopoverOpen;
       this.renderOverviewPanel();
     },
+    ovPulseClosePopover() {
+      this._ovPulsePopoverOpen = false;
+      this.renderOverviewPanel();
+    },
     ovPulseToggleDone(el) {
       const { grade, subject } = el.dataset;
       if (!grade || !subject) return;

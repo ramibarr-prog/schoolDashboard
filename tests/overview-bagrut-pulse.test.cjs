@@ -281,18 +281,29 @@ function createHarness() {
     ctx.Vault30.isActive = () => true;
     ctx.Vault30.get = () => ({ score: 95, note: 'כספת 30%' });
 
-    const pulse30 = ctx.TrackingView.buildBagrutPulseSummary();
+    // When SHOW_PULSE_AUTO_HIDE is false (default), effective autoHidePct is 0 even if 30 is saved
+    assert.strictEqual(ctx.Config.SHOW_PULSE_AUTO_HIDE, false, 'SHOW_PULSE_AUTO_HIDE defaults to false');
+    assert.strictEqual(ctx.Config.defaults().readinessAutoHidePct, 0, 'Config.defaults().readinessAutoHidePct is 0');
+    assert.strictEqual(ctx.Config.setReadinessAutoHidePct(30).ok, true, 'setReadinessAutoHidePct(30) succeeds');
+    const pulseFlagOff = ctx.TrackingView.buildBagrutPulseSummary();
+    assert.strictEqual(pulseFlagOff.autoHidePct, 0, 'Effective autoHidePct is 0 when SHOW_PULSE_AUTO_HIDE === false even with saved 30');
+    assert.ok(pulseFlagOff.activeSubjects.some(s => s.key === 'יב::core:civics'),
+      'Saved 30 must not auto-hide civics while SHOW_PULSE_AUTO_HIDE === false');
+    assert.strictEqual(pulseFlagOff.doneCount, 0);
+
+    // Explicit opts.autoHidePct tests the underlying auto-hide engine
+    const pulse30 = ctx.TrackingView.buildBagrutPulseSummary(undefined, { autoHidePct: 30 });
     assert.ok(pulse30.activeSubjects.some(s => s.key === 'יב::core:history'),
       '2 out of 4 (50%) must NOT auto-close because officialCount < 3');
     assert.ok(pulse30.activeSubjects.some(s => s.key === 'יב::core:hebrew'),
       'Internal 30% / Vault30 must NEVER auto-close a subject');
     const civDone = pulse30.doneSubjects.find(s => s.key === 'יב::core:civics');
     assert.ok(civDone && civDone.doneReason === 'auto' && civDone.officialCount === 3 && civDone.officialPct === 30,
-      '3 out of 10 (30%) auto-closes at default 30% threshold');
+      '3 out of 10 (30%) auto-closes at explicit 30% threshold');
 
     // Setting autoHidePct = 0 disables auto-hide and shows civics as active again
     assert.strictEqual(ctx.Config.setReadinessAutoHidePct(0).ok, true, 'setReadinessAutoHidePct(0) succeeds');
-    const pulse0 = ctx.TrackingView.buildBagrutPulseSummary();
+    const pulse0 = ctx.TrackingView.buildBagrutPulseSummary(undefined, { autoHidePct: 0 });
     assert.strictEqual(pulse0.autoHidePct, 0);
     assert.ok(pulse0.activeSubjects.some(s => s.key === 'יב::core:civics'),
       'autoHidePct = 0 shows all non-manually-done subjects');
