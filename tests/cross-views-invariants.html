@@ -1719,11 +1719,11 @@ window.CloudSync = {
           app.evals.clear();
           app.state.profileTz = T(1);
           app.renderBagrutPanel(); app.renderOverviewPanel(); app.renderSadinPanel(); app.renderGroupsPanel(); app.renderTrainee360Panel();
-          same(app.overviewModel().list.map(t => t.tz), [T(33)], 'Overview ignores the track filter: grade/homeroom slice only');
+          same(app.overviewModel().list.map(t => t.tz), app.sortTrainees(Store.traineeList()).map(t => t.tz), 'Overview ignores grade/homeroom/track filters and always uses full school');
           app.state.filters.cls = 'יב1';
           app.renderOverviewPanel();
           const model = app.overviewModel();
-          same([model.stats.total, model.stats.counted, model.avg, model.attention.size], [0, 0, null, 0], 'Empty overview model');
+          same(model.list.length, Store.traineeList().length, 'Overview remains full-school even when another screen has a mismatched class filter');
           app.state.filters.cls = 'י2';
           same([BagrutAdvisor.summarize([]).eligibilityInclSpecialEd, BagrutAdvisor.summarize([]).eligibilityExSpecialEd, BagrutAdvisor.summarizePace([]).pctInclSpecialEd], [0, 0, 0], 'Empty summaries');
         } finally { console.error = originalError; }
@@ -1765,34 +1765,41 @@ window.CloudSync = {
         app.renderOverviewPanel();
         const cards = [...$id('overview-body').querySelectorAll('button.ov-card')];
         const model = app.overviewModel();
-        const expectedAll = model.rows.map(r => r.t.tz).sort();
+        const pulse = app.overviewParityModel(model).bagrutPulse;
+        same(cards[2].dataset.go, 'bagrutPrep', 'Third card navigates to bagrutPrep');
+        same(JSON.parse(cards[2].dataset.sids), pulse.uniqueGapSids, 'Third card sids match Bagrut pulse unique gap students');
+        same(parseInt(cards[2].querySelector('.ov-pulse-kpi-num').textContent, 10), pulse.uniqueGapSids.length, 'Third card KPI matches Bagrut pulse count');
         app.acts.ovGo.call(app, cards[2]);
-        same(app.state.bagrut.chip, 'all', 'Eligibility card selects the all filter');
-        same(tzsIn($id('bagrut-table')), expectedAll, 'Eligibility task opens the whole grade');
-        check($id('bagrut-kpis').querySelector('[data-chip="all"][aria-pressed="true"]'), 'All filter is visibly selected');
+        same([app.state.tab, app._trackingReturnTab], ['bagrutPrep', 'overview'], 'Third card opens bagrutPrep and keeps overview return target');
+        if (pulse.topSubjects.length) {
+          same([app.state.filters.grade, app.state.tracking.prepSubject], [pulse.topSubjects[0].grade, pulse.topSubjects[0].subjectKey], 'Third card selects top subject and grade in bagrutPrep');
+        }
         app.renderOverviewPanel();
-        app.acts.ovGo.call(app, $id('overview-body').querySelector('.ov-domain-bagrut .ov-task-action'));
-        same([app.state.bagrut.chip, tzsIn($id('bagrut-table'))], ['all', expectedAll], 'Eligibility action also opens all students');
-        const eligSum = BagrutView.eligibilitySummary.call(app, model.rows);
-        same(cards[2].querySelector('.ov-value').textContent.trim(), `${eligSum.eligibleCount} מתוך ${eligSum.totalCount}`, 'Eligibility task count matches bagrutWorklist eligible summary');
+        app.acts.ovGo.call(app, $id('overview-body').querySelector('.ov-domain-pulse .ov-task-action'));
+        same([app.state.tab, app._trackingReturnTab], ['bagrutPrep', 'overview'], 'Pulse action button also opens bagrutPrep with overview return');
         same(model.bench.rows.map(r => r.t.tz).sort(), everyone.filter(t => t.gradeKey === 'יב').map(t => t.tz).sort(), 'Benchmark retains the grade-12 population');
 
         app.renderOverviewPanel();
         const placement = $id('overview-body').querySelector('.ov-card[data-go="groups"]');
-        const students = parseInt(placement.querySelector('.ov-value').textContent, 10);
-        const firstGroupPill = $id('overview-body').querySelector('.ov-pill-groups');
-        if (firstGroupPill) {
-          const pillCount = parseInt(firstGroupPill.querySelector('.ov-pill-badge').textContent, 10);
-          const expectedIds = [...new Set(model.anomaliesModel.rows.filter(r => r.category === firstGroupPill.dataset.cat && r.subject === firstGroupPill.dataset.subject).map(r => r.tz))].sort();
-          same(pillCount, expectedIds.length, 'Overview placement hotspot pill matches exact (category, subject) unique student count');
-          app.acts.ovGo.call(app, firstGroupPill);
-          same([app.state.anomalyCategoryFilter, app.state.anomalySubject], [firstGroupPill.dataset.cat, firstGroupPill.dataset.subject], 'Clicking placement hotspot selects exact category and subject in groupsView');
-          same(tzsIn($id('groups-table').querySelector('tbody')), expectedIds, 'Groups destination table renders exact unique students of clicked placement hotspot');
-          app.renderOverviewPanel();
+        const placementVal = placement && placement.querySelector('.ov-value');
+        if (placementVal) {
+          const students = parseInt(placementVal.textContent, 10);
+          const firstGroupPill = $id('overview-body').querySelector('.ov-pill-groups');
+          if (firstGroupPill) {
+            const pillCount = parseInt(firstGroupPill.querySelector('.ov-pill-badge').textContent, 10);
+            const expectedIds = [...new Set(model.anomaliesModel.rows.filter(r => r.category === firstGroupPill.dataset.cat && r.subject === firstGroupPill.dataset.subject).map(r => r.tz))].sort();
+            same(pillCount, expectedIds.length, 'Overview placement hotspot pill matches exact (category, subject) unique student count');
+            app.acts.ovGo.call(app, firstGroupPill);
+            same([app.state.anomalyCategoryFilter, app.state.anomalySubject], [firstGroupPill.dataset.cat, firstGroupPill.dataset.subject], 'Clicking placement hotspot selects exact category and subject in groupsView');
+            same(tzsIn($id('groups-table').querySelector('tbody')), expectedIds, 'Groups destination table renders exact unique students of clicked placement hotspot');
+            app.renderOverviewPanel();
+          }
+          app.acts.ovGo.call(app, placement);
+          same(students, model.anomaliesModel.studentsCount, 'Placement task matches the model unique students');
+          checkPlacementCategories(app, model.anomaliesModel, 'Placement task destination');
+        } else {
+          check(placement && placement.textContent.includes('לא ניתן לקבוע'), 'Incomplete groups across full school displays unavailable placement card');
         }
-        app.acts.ovGo.call(app, placement);
-        same(students, model.anomaliesModel.studentsCount, 'Placement task matches the model unique students');
-        checkPlacementCategories(app, model.anomaliesModel, 'Placement task destination');
       });
 
       await part('INV-5 / QA-10.2 / QA-10.3 / QA-10.7 every student: engine, eligibility table and 360 card agree', async () => {
@@ -2245,9 +2252,11 @@ window.CloudSync = {
               app.state.showRoutineDuplicates = showRoutineDuplicates;
               const m = app.overviewModel(), am = app.placementAnomaliesModel(list);
               const raw = GroupAnalyzer.placementAnomalies(list);
+              const overviewRaw = GroupAnalyzer.placementAnomalies(m.list);
               const expected = raw.rows.filter(r => showRoutineDuplicates || !r.isRoutineDuplicate);
-              const defaultExpected = raw.rows.filter(r => !r.isRoutineDuplicate);
-              same([m.anomaliesModel.total, m.anomaliesModel.studentsCount], [defaultExpected.length, new Set(defaultExpected.map(r => r.tz)).size], `${label}/${showRoutineDuplicates}: overview always uses default non-routine placement model`);
+              const defaultExpected = overviewRaw.rows.filter(r => !r.isRoutineDuplicate);
+              same(m.list.length, Store.traineeList().length, `${label}/${showRoutineDuplicates}: overview ignores grade/class filters and uses full school`);
+              same([m.anomaliesModel.total, m.anomaliesModel.studentsCount], [defaultExpected.length, new Set(defaultExpected.map(r => r.tz)).size], `${label}/${showRoutineDuplicates}: overview always uses default non-routine placement model across full school`);
               same([am.total, am.studentsCount, am.hiddenRoutineCount], [expected.length, new Set(expected.map(r => r.tz)).size, raw.rows.filter(r => r.isRoutineDuplicate).length], `${label}/${showRoutineDuplicates}: exact source rows`);
               same(am.byCategory, {
                 missing: expected.filter(r => ['missing', 'missing_major'].includes(r.category)).length,
@@ -2256,8 +2265,9 @@ window.CloudSync = {
               }, `${label}: category partition`);
               same([...am.byTrainee.keys()].sort(), [...new Set(expected.map(r => r.tz))].sort(), `${label}: placement student set`);
               app.renderOverviewPanel();
+              const overviewGroupsReady = [...new Set(m.list.map(t => t.gradeKey))].every(g => SignalEngine.prerequisitesFor(g).hasGroups);
               const groupsReady = [...new Set(list.map(t => t.gradeKey))].every(g => SignalEngine.prerequisitesFor(g).hasGroups);
-              if (groupsReady) {
+              if (overviewGroupsReady) {
                 const parity = app.overviewParityModel(m);
                 const task = cards()[0].closest('.ov-task');
                 const mainCount = parseStudentCount(value(cards()[0]));
@@ -2309,21 +2319,22 @@ window.CloudSync = {
               check(!$id('profBody').querySelector('#excNote, .p360-note-box'), `${label}: legacy coordinator note box is removed from 360 profile`);
               check(!!$id('p360-panel-current') && !$id('p360-panel-current').hidden, `${label}: current grades tab is visible by default`);
             }
-            const m = app.overviewModel(), attention = app.attentionModel(list, m.rows, m.sheet);
-            same([...app.attentionTzs()].sort(), [...m.attention].sort(), `${label}: attentionTzs`);
-            same([...m.attention].sort(), [...attention.tzSet].sort(), `${label}: attention model`);
-            const riskTzs = new Set(attention.bagrutRisk.map(r => r.t.tz));
-            same(attention.both, attention.multi.filter(r => riskTzs.has(r.t.tz)).length, `${label}: overlap count`);
-            same(attention.tzSet.size, attention.bagrutRisk.length + attention.multi.length - attention.both, `${label}: union = risk + multi - both`);
-            same(m.att.both, attention.both, `${label}: overview overlap from shared model`);
-            const overlapText = `(${attention.both} בשניהם)`;
+            const m = app.overviewModel(), sliceAttention = app.attentionModel(list);
+            const fullAttention = app.attentionModel(m.list, m.rows, m.sheet);
+            same([...app.attentionTzs()].sort(), [...sliceAttention.tzSet].sort(), `${label}: attentionTzs`);
+            same([...m.attention].sort(), [...fullAttention.tzSet].sort(), `${label}: overview attention model is full-school`);
+            const riskTzs = new Set(sliceAttention.bagrutRisk.map(r => r.t.tz));
+            same(sliceAttention.both, sliceAttention.multi.filter(r => riskTzs.has(r.t.tz)).length, `${label}: overlap count`);
+            same(sliceAttention.tzSet.size, sliceAttention.bagrutRisk.length + sliceAttention.multi.length - sliceAttention.both, `${label}: union = risk + multi - both`);
+            same(m.att.both, fullAttention.both, `${label}: overview overlap from shared full-school model`);
+            const overlapText = `(${sliceAttention.both} בשניהם)`;
             app.state.bagrutScope = '12'; app.state.bagrutScopeSet = false;
             app.acts.ovGo.call(app, { dataset: { go: 'bagrut', chip: 'attention' } });
             same([app.state.filters.grade, app.state.filters.cls, app.state.bagrutScope, app.state.bagrutScopeSet], [grade, homeroom, app.scopeOfGrade(grade), true], `${label}: attention action preserves scope on first entry`);
-            same(tzsIn($id('bagrut-table')), [...m.attention].sort(), `${label}: attention destination ID set`);
-            same(app.bagrutList(app.dashRows()).length, m.attention.size, `${label}: attention row count`);
-            check($id('bagrut-kpis').textContent.includes(`במעקב: ${m.attention.size} חניכים · ${m.bagrutRisk.length} בסיכון בבגרות · ${m.multi.length} עם 2+ שליליים/חסרים בשוטף${attention.both > 0 ? ` ${overlapText}` : ''}`), `${label}: visible attention breakdown`);
-            check($id('bagrut-kpis').textContent.includes(overlapText) === attention.both > 0, `${label}: bagrut-kpis overlap shown only when > 0`);
+            same(tzsIn($id('bagrut-table')), [...sliceAttention.tzSet].sort(), `${label}: attention destination ID set`);
+            same(app.bagrutList(app.dashRows()).length, sliceAttention.tzSet.size, `${label}: attention row count`);
+            check($id('bagrut-kpis').textContent.includes(`במעקב: ${sliceAttention.tzSet.size} חניכים · ${sliceAttention.bagrutRisk.length} בסיכון בבגרות · ${sliceAttention.multi.length} עם 2+ שליליים/חסרים בשוטף${sliceAttention.both > 0 ? ` ${overlapText}` : ''}`), `${label}: visible attention breakdown`);
+            check($id('bagrut-kpis').textContent.includes(overlapText) === sliceAttention.both > 0, `${label}: bagrut-kpis overlap shown only when > 0`);
             const outside = Store.traineeList().filter(t => !list.includes(t)).map(t => ({ t, ev: app.getEval(t.tz) }));
             const expectedOutside = app.attentionModel(outside.map(r => r.t), outside).tzSet;
             same(app.filterByChip(outside, 'attention').map(r => r.t.tz).sort(), [...expectedOutside].sort(), `${label}: chip uses supplied rows, not global filters`);
@@ -2331,13 +2342,15 @@ window.CloudSync = {
             app.state.sadin.mode = 'full';
             app.state.sadin.strip = 'all';
             app.renderSadinPanel();
-            const summary = app.sadinSummary(GroupAnalyzer.sadinSheet(list, {}));
-            same([m.avg, m.clean], [summary.avg, summary.cleanCount], `${label}: card 2 summary`);
-            same(summary.cleanCount, m.sheet.filter(r => r.overall != null && !confirmedSheetRisks(r).length).length, `${label}: clean count uses passing scores and verified missed events`);
+            const sliceSheet = GroupAnalyzer.sadinSheet(list, {});
+            const summary = app.sadinSummary(sliceSheet);
+            const fullSummary = app.sadinSummary(m.sheet);
+            same([m.avg, m.clean], [fullSummary.avg, fullSummary.cleanCount], `${label}: overview summary is full-school`);
+            same(summary.cleanCount, sliceSheet.filter(r => r.overall != null && !confirmedSheetRisks(r).length).length, `${label}: clean count uses passing scores and verified missed events`);
             hasSummary(summary, list.length, label);
             app.state.sadin.strip = 'multiple';
             app.renderSadinPanel();
-            const multipleRows = m.sheet.filter(r => confirmedSheetRisks(r).length >= 2);
+            const multipleRows = sliceSheet.filter(r => confirmedSheetRisks(r).length >= 2);
             same(tzsIn($id('sadin-table')), multipleRows.map(r => r.t.tz).sort(), `${label}: multiple destination ID set`);
             const multiple = optionCounts($id('sadinFilterSelect')).find(o => o.value === 'multiple');
             same(multiple.n, multipleRows.length, `${label}: multiple filter count`);
@@ -2345,26 +2358,25 @@ window.CloudSync = {
             hasSummary(app.sadinSummary(multipleRows), list.length, `${label}/multiple`);
 
             app.renderOverviewPanel();
-            const bagrutCard = cards()[2];
-            const grade12Rows = m.rows.filter(r => r.t.gradeKey === 'יב');
-            const seniorScope = grade === 'יב' || (grade === 'all' && grade12Rows.length > 0);
-            const bagrutReady = seniorScope && Store.loaded.bagrut && SignalEngine.prerequisitesFor('יב').hasBagrut;
-            const bagrutSource = grade12Rows;
-            const allBagrut = bagrutSource.map(r => r.t.tz).sort();
-            const bagrutElig = BagrutView.eligibilitySummary.call(app, bagrutSource);
-            if (bagrutReady) {
-              same(value(bagrutCard), `${bagrutElig.eligibleCount} מתוך ${bagrutElig.totalCount}`, `${label}: eligibility count matches bagrutView`);
-              app.acts.ovGo.call(app, bagrutCard);
-              same([app.state.bagrut.chip, tzsIn($id('bagrut-table'))], ['all', allBagrut], `${label}: eligibility all destination ID set`);
-            } else check(!bagrutCard.querySelector('.ov-value'), `${label}: unavailable eligibility has no number`);
+            const pulseCard = cards()[2];
+            const pulseModel = app.overviewParityModel(m).bagrutPulse;
+            same(pulseCard.dataset.go, 'bagrutPrep', `${label}: third card navigates to bagrutPrep`);
+            same(JSON.parse(pulseCard.dataset.sids), pulseModel.uniqueGapSids, `${label}: pulse card gap sids match model`);
+            if (pulseModel.ready) {
+              same(parseInt(pulseCard.querySelector('.ov-pulse-kpi-num').textContent, 10), pulseModel.uniqueGapSids.length, `${label}: pulse card KPI count matches model`);
+            } else {
+              check(!pulseCard.querySelector('.ov-pulse-kpi-num'), `${label}: unavailable pulse card has no KPI number`);
+            }
+            app.acts.ovGo.call(app, pulseCard);
+            same([app.state.tab, app._trackingReturnTab], ['bagrutPrep', 'overview'], `${label}: pulse card opens bagrutPrep with overview return`);
             app.state.filters.grade = grade;
             app.state.filters.cls = homeroom;
             app.renderOverviewPanel();
             const earlyCard = cards()[1];
-            const weakness = SadinView.getHotspotsSummary.call(app, list, { gradeThreshold: 55, minFailingSubjects: 1 });
-            checkWeaknessCard(earlyCard, SadinView.overviewWeaknessModel.call(app, list), label);
+            const fullWeakness = SadinView.getHotspotsSummary.call(app, m.list, { gradeThreshold: 55, minFailingSubjects: 1 });
+            checkWeaknessCard(earlyCard, SadinView.overviewWeaknessModel.call(app, m.list), label);
             app.acts.ovGo.call(app, earlyCard);
-            checkWeaknessDestination(app, weakness, label);
+            checkWeaknessDestination(app, fullWeakness, label);
             noGarbage(label);
             same(errorsOf(app), [], `${label}: no panel errors`);
           }
@@ -2395,10 +2407,10 @@ window.CloudSync = {
         }
         build();
         const app = newApp({ grade: 'י', cls: 'י2', track: 'חנ"מ' });
-        same(app.overviewModel().list.map(t => t.tz), [T(33)], 'Overview ignores the track filter');
+        same(app.overviewModel().list.length, Store.traineeList().length, 'Overview ignores grade/class/track filters and shows full school');
         app.state.filters.cls = 'יב1';
         const m = app.overviewModel();
-        same([m.anomaliesModel.total, m.anomaliesModel.studentsCount, m.attention.size, m.multi.length, m.avg, m.clean], [0, 0, 0, 0, null, 0], 'Empty overview metrics');
+        same(m.list.length, Store.traineeList().length, 'Overview stays full-school despite mismatched class filter');
         app.state.filters.cls = 'י2';
         app.state.sadin.mode = 'full';
         app.renderSadinPanel();
@@ -2529,21 +2541,25 @@ window.CloudSync = {
           same([...$id('sadin-table').querySelectorAll('[data-act="weakPickStudent"]')].map(b => b.dataset.tz).sort(), mapIds, `${label}: navigation restores the fixed 60-and-below population`);
 
           render();
-          const bagrut = $id('overview-body').querySelector('.ov-card[data-go="bagrut"]');
-          const expected = bagrut.querySelector('.ov-value').textContent.trim();
-          const eligibleIds = JSON.parse(bagrut.dataset.sids);
-          check(eligibleIds.length > 0, `${label}: eligibility fixture includes eligible students`);
-          Object.assign(app.state.bagrut, { sim100: true, ignoreInternals: true, chip: 'risk' });
-          app.acts.ovGo.call(app, bagrut);
-          check(!app.state.bagrut.sim100 && !app.state.bagrut.ignoreInternals && app.state.bagrut.chip === 'all', `${label}: eligibility options reset`);
-          check($id('bagrut-kpis').querySelector('.bagrut-work-metrics').textContent.includes(expected), `${label}: eligibility DOM count`);
-          app.acts.bagrutChip.call(app, $id('bagrut-kpis').querySelector('[data-chip="eligible"]'));
-          same(tzsIn($id('bagrut-table')), eligibleIds, `${label}: eligible DOM IDs`);
+          const pulseCard = $id('overview-body').querySelector('.ov-card[data-go="bagrutPrep"]');
+          const pulseModel = app.overviewParityModel(app.overviewModel()).bagrutPulse;
+          same(JSON.parse(pulseCard.dataset.sids), pulseModel.uniqueGapSids, `${label}: Bagrut pulse card sids match model`);
+          same(parseInt(pulseCard.querySelector('.ov-pulse-kpi-num').textContent, 10), pulseModel.uniqueGapSids.length, `${label}: Bagrut pulse KPI matches model`);
+          const pulsePill = $id('overview-body').querySelector('.ov-pill-pulse');
+          if (pulsePill) {
+            app.acts.ovGo.call(app, pulsePill);
+            same([app.state.tab, app._trackingReturnTab, app.state.filters.grade, app.state.filters.cls, app.state.tracking.prepSubject],
+              ['bagrutPrep', 'overview', pulsePill.dataset.grade, 'all', pulsePill.dataset.subject],
+              `${label}: clicking a pulse subject navigates to bagrutPrep with exact grade and subject`);
+          } else {
+            app.acts.ovGo.call(app, pulseCard);
+            same([app.state.tab, app._trackingReturnTab], ['bagrutPrep', 'overview'], `${label}: Bagrut pulse card opens bagrutPrep`);
+          }
         }
         const younger = newApp({ grade: 'יא', cls: 'יא1' });
         younger.renderOverviewPanel();
-        const unavailable = $id('overview-body').querySelector('.ov-card[data-go="bagrut"]');
-        check(!unavailable.querySelector('.ov-value') && unavailable.textContent.includes('י״ב בלבד'), 'Younger grade does not display a senior eligibility count');
+        same(younger.overviewModel().list.length, Store.traineeList().length, 'Overview ignores grade/class filters and always shows the full school');
+        same([younger.state.filters.grade, younger.state.filters.cls], ['יא', 'יא1'], 'Rendering overview preserves other screens filters untouched');
 
         localStorage.setItem(key, JSON.stringify(['היסטוריה', 'מקצוע בשכבה אחרת']));
         const override = newApp({ grade: 'יב', cls: 'יב1' });
@@ -2588,7 +2604,7 @@ window.CloudSync = {
       same(weakness.riskStudentTzs.slice().sort(), [T(1), T(5), T(6)], 'Care signals (1+ subject <=60): social threshold, routine exclusion, excluded-zero average, and twelve-year student');
       app.renderOverviewPanel();
       const cards = [...$id('overview-body').querySelectorAll('button.ov-card')];
-      same(cards.map(c => c.dataset.go), ['groups', 'sadin', 'bagrut'], 'Exactly three tasks in priority order');
+      same(cards.map(c => c.dataset.go), ['groups', 'sadin', 'bagrutPrep'], 'Exactly three tasks in priority order');
       checkWeaknessCard(cards[1], SadinView.overviewWeaknessModel.call(app, app.overviewModel().list), 'Three-task board');
       check($id('overview-body').querySelector('.ov-opportunity').textContent.includes('סימני דאגה'),
         'Pulse describes סימני דאגה');
@@ -2694,7 +2710,7 @@ window.CloudSync = {
       same([app.state.filters.grade, app.state.filters.cls], ['all', 'all'], 'First group desk sidebar entry has independent defaults');
       Object.assign(app.state.filters, { grade: 'יא', cls: 'יא2' });
       tab('[data-tab="overview"]');
-      same([app.state.filters.grade, app.state.filters.cls, app.state.filters.q], ['יא', 'יא1', ''], 'Overview sidebar restores its scope filters');
+      same([app.state.filters.grade, app.state.filters.cls, app.state.filters.q], ['יא', 'יא2', ''], 'Overview sidebar preserves previous screen filters untouched');
       tab('[data-tab="tracking"]');
       same([app.state.filters.grade, app.state.filters.cls, app.state.tracking.query, app.state.tracking.status, app.state.tracking.sheet],
         ['יא', 'יא1', '', 'red', true], 'Tracking sidebar restores its own scope and controls');
@@ -2959,8 +2975,8 @@ window.CloudSync = {
         if (select) { select.value = value; select.dispatchEvent(new Event('change', { bubbles: true })); }
       };
       check(bar.hidden && !!doc.querySelector('#headerCloudStatus'), 'Hidden global bar and accessible header cloud status');
-      setScope('overview', 'grade', 'יב');
-      same(app.overviewModel().list.map(t => t.tz).sort(), [T(1), T(2), T(3)], 'Overview grade selector filters overview');
+      check(!stage.querySelector('[data-scope-controls="overview"]'), 'Overview no longer renders grade/class scope selectors');
+      same(app.overviewModel().list.map(t => t.tz).sort(), [T(1), T(2), T(3), T(4)], 'Overview always shows full active roster');
       $id('tab-sadin').click();
       same(app.state.filters.grade, 'all', 'Sheet starts with its own scope');
       check($id('panel-sadin').firstElementChild === $id('sadin-mode') &&
@@ -3098,7 +3114,8 @@ window.CloudSync = {
       check(!$id('panel-sadin').querySelector('[data-scope-controls="weakness"]').classList.contains('hidden') &&
         app.filtered().length === 2, 'Weakness has working grade and homeroom filters');
       $id('tab-overview').click();
-      same([app.state.filters.grade, app.state.filters.cls], ['יב', 'all'], 'Overview scope is restored independently');
+      same([app.state.filters.grade, app.state.filters.cls], ['יב', 'יב1'], 'Switching to overview does not overwrite previous screen filters');
+      same(app.overviewModel().list.map(t => t.tz).sort(), [T(1), T(2), T(3), T(4)], 'Overview renders full school regardless of preserved filters');
       $id('tab-sadin').click();
       same([app.state.filters.grade, app.state.filters.cls, app.state.sadin.subject, app.state.sadin.teacher],
         ['יב', 'יב1', 'אנגלית', teacherValue ? teacherValue.value : 'all'], 'Sheet scope and subject/teacher are restored independently');
@@ -3194,14 +3211,20 @@ window.CloudSync = {
       app.renderQualityCard();
       check(host.textContent.includes('819387') && !host.textContent.includes('16586') && !host.textContent.includes('16486'),
         'Only genuinely unmapped questionnaires appear in intake quality, even after a general decision');
-      app.state.filters.cls = 'יב1';
+      app.renderOverviewPanel();
+      check($id('overview-body').querySelector('.ov-dashboard-quality')?.title.includes('שאלונים לא ממופים'),
+        'The control room reports unmapped questionnaires across the full school');
+      world({ roster: [stu(1, 'יב', 'יב1')], bagrut: bagrutRows([
+        { tz: T(1), code: '16471', subject: 'אנגלית', final: 70 },
+        { tz: T(1), code: '16586', subject: 'אנגלית', exam: 80 },
+        { tz: T(1), code: '16582', subject: 'אנגלית', sub: 67 },
+        { tz: T(1), code: '16583', subject: 'אנגלית', exam: 'עבר' },
+        { tz: T(1), code: '16486', subject: 'אנגלית', final: 85 }
+      ]) });
+      app.evals.clear(); SignalEngine.invalidate();
       app.renderOverviewPanel();
       check(!$id('overview-body').querySelector('.ov-dashboard-quality'),
         'A level conflict alone does not trigger an intake-quality warning');
-      app.state.filters.cls = 'יב2';
-      app.renderOverviewPanel();
-      check($id('overview-body').querySelector('.ov-dashboard-quality')?.title.includes('שאלונים לא ממופים'),
-        'The control room still reports unmapped questionnaires');
     });
 
     await group('Unmapped questionnaire review and direct assignment', async () => {
@@ -4064,12 +4087,12 @@ window.CloudSync = {
         check(!isHidden($id('bagrutActions')), 'Simulation controls visible in eligibility');
         app.showTab('overview');
         check(isHidden(trackBox) && isHidden($id('bagrutActions')), 'Overview hides eligibility controls');
-        check(doc.querySelector('#panel-overview [data-scope-controls="overview"]'), 'Overview has its own scope controls');
-        const grade12 = Store.traineeList().filter(t => t.gradeKey === 'יב').map(t => t.tz).sort();
-        same(app.overviewModel().list.map(t => t.tz).sort(), grade12, 'Overview model is the whole grade, not one pupil');
-        same(f.track, 'אתגר', 'Peeking at the overview keeps track filter');
+        check(!doc.querySelector('#panel-overview [data-scope-controls="overview"]'), 'Overview has no grade/class scope controls');
+        const fullSchool = Store.traineeList().map(t => t.tz).sort();
+        same(app.overviewModel().list.map(t => t.tz).sort(), fullSchool, 'Overview model is always the full school');
+        same([f.grade, f.track], ['יב', 'אתגר'], 'Peeking at the overview keeps previous screen grade and track filters');
         app.state.selectedSearchTz = T(5);
-        same(app.overviewModel().list.length, grade12.length, 'A locked trainee is ignored by the overview');
+        same(app.overviewModel().list.length, fullSchool.length, 'A locked trainee is ignored by the overview');
         app.state.selectedSearchTz = null;
         app.showTab('bagrut');
         check(!isHidden(trackBox), 'Other tabs show track control again');
@@ -4084,9 +4107,9 @@ window.CloudSync = {
         const isReset = label => same([f.track, f.q, app.state.selectedSearchTz, $id('fTrack').value], ['all', '', null, 'all'], `${label}: track and search reset`);
         narrow();
         const m = app.overviewModel();
-        app.acts.ovGo.call(app, $id('overview-body').querySelector('button.ov-card[data-go="bagrut"]'));
+        app.acts.ovGo.call(app, $id('overview-body').querySelector('button.ov-card[data-go="bagrutPrep"]'));
         isReset('ovGo');
-        same([app.state.bagrut.chip, tzsIn($id('bagrut-table'))], ['all', m.rows.map(r => r.t.tz).sort()], 'Eligibility destination equals the overview population');
+        same([app.state.tab, app._trackingReturnTab], ['bagrutPrep', 'overview'], 'Bagrut pulse destination opens bagrutPrep with overview return');
         narrow();
         app.state.selectedSearchTz = T(5);
         const weakness = SadinView.getHotspotsSummary.call(app, m.list, { gradeThreshold: 55, minFailingSubjects: 1 });
@@ -4160,9 +4183,9 @@ window.CloudSync = {
         same([major.total, major.avg, major.borderline], [1, 60, 1], 'Major aliases merge current events');
       });
 
-      await part('Overview click and matrix agree 1:1 for all, grade and homeroom filters', async () => {
+      await part('Overview click and matrix agree 1:1 for all and grade filters', async () => {
         build();
-        for (const filters of [{}, { grade: 'יב' }, { grade: 'יב', cls: 'יב2' }, { cls: 'יב2' }]) {
+        for (const filters of [{}, { grade: 'יב' }]) {
           const app = newApp(filters);
           app.state.bagrut.chip = 'attention';
           app.state.bagrut.readinessClass = 'יב3';

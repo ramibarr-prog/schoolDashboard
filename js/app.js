@@ -15,7 +15,7 @@ const setVal = (id, v) => { const el = $(id); if (el) el.value = v; };
 const on = (id, ev, fn) => { const el = $(id); if (el) el.addEventListener(ev, fn); };
 
 const TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'tracking', 'bagrutPrep', 'sadin', 'profile', 'settings', 'aiPrivacy', 'accommodations', 'transfers', 'homerooms'];
-const SCREEN_FILTER_KEYS = ['overview', 'bagrut', 'groups', 'groupDesk', 'tracking', 'bagrutPrep', 'sheet', 'weakness', 'settings', 'aiPrivacy', 'accommodations'];
+const SCREEN_FILTER_KEYS = ['bagrut', 'groups', 'groupDesk', 'tracking', 'bagrutPrep', 'sheet', 'weakness', 'settings', 'aiPrivacy', 'accommodations'];
 /* לשוניות שתוכנן תלוי בסינון הגלובלי ובהערכות הזכאות */
 const FILTERED_TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'tracking', 'bagrutPrep', 'sadin', 'profile', 'accommodations'];
 const BAGRUT_CORE = [['hebrew', 'עברית'], ['history', 'היסטוריה'], ['civics', 'אזרחות'], ['tanach', 'תנ"ך'], ['literature', 'ספרות'], ['english', 'אנגלית'], ['math', 'מתמטיקה']];
@@ -1819,11 +1819,12 @@ const App = {
       'ruleRemove', 'compRemove', 'qRemove', 'calibDelete', 'formSubmit', 'deleteRoster',
       'clearPanel', 'clearSadinGrade', 'quarantineClear', 'bagrutPin', 'accomClustersReset',
       'hrAddClass', 'hrDeleteGhostClass', 'hrAddStudent', 'hrBatchApply', 'hrAssignSelectedToClass',
-      'hrHideSelected', 'hrHideStudent', 'hrRestoreStudent', 'anomalyTransfer', 'anomalyDismiss']);
+      'hrHideSelected', 'hrHideStudent', 'hrRestoreStudent', 'anomalyTransfer', 'anomalyDismiss',
+      'ovPulseToggleDone']);
     const editChanges = new Set(['backupImport', 'gradeCohort', 'compEnabled', 'compCodes', 'compWeight',
       'compGrade', 'compMagen', 'ruleToggle', 'clauseCodes', 'clauseKeywords', 'internalGrade',
       'clauseGrade', 'gateToggle', 'gateUnits', 'qName', 'qGrade', 'specialEd', 'classMove', 'classTrack',
-      'hrClassReview', 'accomClusterSetting']);
+      'hrClassReview', 'accomClusterSetting', 'ovPulseAutoHide']);
     const editIds = new Set(['ruleCompEnabled', 'ruleCompPoints', 'ruleCompMin',
       'ruleCompMax', 'ruleCompCount', 'ruleCompExcluded', 'ruleParamPass', 'ruleParamBorderline',
       'ruleParamMagen']);
@@ -1875,7 +1876,8 @@ const App = {
         const fromTrackingDrill = this.state.tracking.origin === 'weakness';
         if (typeof TrackingView !== 'undefined') TrackingView.clearOrigin(this);
         const key = this.screenKey(tab.dataset.tab, tab.dataset.sadinMode);
-        if (SCREEN_FILTER_KEYS.includes(key)) this.switchScreenFilters(key, fromTrackingDrill);
+        if (key === 'overview') this.rememberScreenFilters();
+        else if (SCREEN_FILTER_KEYS.includes(key)) this.switchScreenFilters(key, fromTrackingDrill);
         if (tab.dataset.sadinMode) return SadinView.sadinMode.call(this, { dataset: { mode: tab.dataset.sadinMode } }, true);
         if (tab.dataset.tab === 'bagrut') {
           Object.assign(this.state.bagrut, { drill: 'all', targets: false, chip: 'all', overviewEntry: false, whatifEntry: false });
@@ -2296,9 +2298,34 @@ const App = {
     sgOpenGroup(el) { this.selectGroup(el.dataset.id); },
     /** ניווט מכרטיסי חדר הבקרה ללשונית מסוננת מראש */
     ovGo(el) {
-      const { go, chip, strip, view, scope } = el.dataset;
+      const { go, chip, strip, view, scope, grade, subject, prepFilter } = el.dataset;
+      this._ovPulsePopoverOpen = false;
       this.rememberScreenFilters();
       this.resetOverviewDrillFilters();
+      if (go === 'bagrutPrep') {
+        const targetGrade = grade || (typeof TrackingView !== 'undefined' && typeof TrackingView.resolveGrade === 'function'
+          ? TrackingView.resolveGrade('all') : 'יב');
+        this.state.filters.grade = targetGrade;
+        this.state.filters.cls = 'all';
+        this.syncFilters();
+        const nextFilters = prepFilter && prepFilter !== 'all' ? [prepFilter] : [];
+        Object.assign(this.state.tracking, {
+          viewMode: 'subjectPrep',
+          mode: 'prep',
+          prepSubject: subject || '',
+          prepLevel: 'all',
+          prepGroupId: 'all',
+          prepFilters: nextFilters,
+          prepFilter: nextFilters.length === 1 ? nextFilters[0] : 'all',
+          _prepSyncKey: '',
+          prepCurrentExpanded: false,
+          bagrutExpanded: [],
+          sort: 'prepCurrent',
+          sortDir: 'asc'
+        });
+        this._trackingReturnTab = 'overview';
+        this.dirty.add('bagrutPrep');
+      }
       if (go === 'bagrut') {
         Object.assign(this.state.bagrut, { chip: chip || 'all', drill: 'all', targets: false, overviewEntry: true, whatifEntry: false,
           sim100: false, ignoreInternals: false, drillSim: null, onlyPending: false, readinessClass: '', readinessFilter: 'all' }); this.dirty.add('bagrut');
@@ -2314,11 +2341,12 @@ const App = {
         if (el.dataset.class) {
           this.state.filters.cls = el.dataset.class;
           const parsedGrade = Util.parseClass('', el.dataset.class).gradeKey;
-          if (parsedGrade && this.state.filters.grade !== 'all' && this.state.filters.grade !== parsedGrade) {
-            this.state.filters.grade = parsedGrade;
-          }
-          this.syncFilters();
+          this.state.filters.grade = parsedGrade || 'all';
+        } else {
+          this.state.filters.grade = 'all';
+          this.state.filters.cls = 'all';
         }
+        this.syncFilters();
         Object.assign(this.state.sadin, {
           strip: strip || 'all', mode: !strip || strip === 'all' ? 'early' : 'full', groupId: '', columnFilters: {}, averageFilter: 'all',
           subject: 'all', teacher: 'all', weakLens: 'students', weakClassKey: el.dataset.class || '', weakSubjectKey: '',
@@ -2327,6 +2355,9 @@ const App = {
         this.alertOut = []; this.dirty.add('sadin');
       }
       if (go === 'groups') {
+        this.state.filters.grade = 'all';
+        this.state.filters.cls = 'all';
+        this.syncFilters();
         Object.assign(this.state.groups, { subject: 'all', teacher: 'all' });
         Object.assign(this.state, {
           groupsViewMode: view === 'explorer' ? 'explorer' : 'anomalies',
@@ -2337,6 +2368,19 @@ const App = {
         this.dirty.add('groups');
       }
       this.showTab(go);
+      if (go === 'bagrutPrep') this._trackingReturnTab = 'overview';
+    },
+    ovPulseTogglePopover() {
+      this._ovPulsePopoverOpen = !this._ovPulsePopoverOpen;
+      this.renderOverviewPanel();
+    },
+    ovPulseToggleDone(el) {
+      const { grade, subject } = el.dataset;
+      if (!grade || !subject) return;
+      const res = Config.toggleReadinessDone(grade, subject);
+      if (res && !res.ok && res.error) { this.toast(res.error, 'error'); return; }
+      this._ovPulsePopoverOpen = true;
+      this.renderOverviewPanel();
     },
     ovCompletion(el) {
       this.rememberScreenFilters();
@@ -2596,6 +2640,11 @@ const App = {
     screenScope(el) {
       if (el.dataset.field === 'grade') this.changeGradeFilter(el.value);
       else if (el.dataset.field === 'cls') { this.state.filters.cls = el.value; this.onFilterChange(); }
+    },
+    ovPulseAutoHide(el) {
+      const res = Config.setReadinessAutoHidePct(Number(el.value));
+      if (res && !res.ok && res.error) this.toast(res.error, 'error');
+      this.renderOverviewPanel();
     },
     gdGrade(el) { this.changeGradeFilter(el.value); },
     gdSubject(el) { return GroupDeskView.gdSubjectChange.call(this, el.value); },

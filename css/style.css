@@ -1762,18 +1762,110 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #overview-body .ov-domain-weakness .ov-task-action { background: #F3CFC0; color: #7C2816; }
 #overview-body .ov-domain-weakness .ov-task-action:hover:not(:disabled) { background: #EBBCA8; }
 
-/* עולם 3 (שמאל): זכאות לבגרות — שזיף-לבנדר מאובק */
-#overview-body .ov-task.ov-domain-bagrut {
-  background: linear-gradient(155deg, #F6F1F7 0%, #ECE2F0 100%);
-  box-shadow: 0 12px 28px rgba(90, 57, 99, .09);
+/* עולם 3 (שמאל): דופק מקצועות בגרות (שוטף) — פלטת שלכת-אבן רכה (#F7F4ED) */
+#overview-body .ov-task.ov-domain-pulse {
+  background: linear-gradient(155deg, #FAF8F3 0%, #F2ECE0 100%);
+  box-shadow: 0 12px 28px rgba(82, 68, 49, .085);
 }
-#overview-body .ov-domain-bagrut .ov-label { background: rgba(255, 255, 255, .82); color: #5A3963; }
-#overview-body .ov-domain-bagrut .ov-task-title,
-#overview-body .ov-domain-bagrut .ov-value { color: #5A3963; }
-#overview-body .ov-domain-bagrut .ov-pond-head h4 { color: #5A3963; }
-#overview-body .ov-domain-bagrut .ov-pond-count { background: rgba(90, 57, 99, .12); color: #5A3963; }
-#overview-body .ov-domain-bagrut .ov-task-action { background: #E4D5EA; color: #4E3156; }
-#overview-body .ov-domain-bagrut .ov-task-action:hover:not(:disabled) { background: #D9C5E2; }
+#overview-body .ov-domain-pulse .ov-label { background: rgba(255, 255, 255, .86); color: #5C4E3C; }
+#overview-body .ov-domain-pulse .ov-task-title,
+#overview-body .ov-domain-pulse .ov-value { color: #3D352B; }
+#overview-body .ov-domain-pulse .ov-pond-head h4 { color: #524535; }
+#overview-body .ov-domain-pulse .ov-pond-count { background: rgba(92, 78, 60, .11); color: #524535; }
+#overview-body .ov-domain-pulse .ov-task-action { background: #E7DFD0; color: #3D352B; }
+#overview-body .ov-domain-pulse .ov-task-action:hover:not(:disabled) { background: #DDD2BE; }
+
+#overview-body .ov-pulse-top-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+  width: 100%; margin-bottom: .18rem;
+}
+#overview-body .ov-pulse-threshold {
+  display: inline-flex; align-items: center; gap: .3rem;
+  font-size: .71rem; font-weight: 600; color: #6B5E4E; white-space: nowrap;
+}
+#overview-body .ov-pulse-select {
+  box-sizing: border-box; min-width: 5.8rem; padding: .14rem .42rem;
+  border: 0; border-radius: 999px; background: rgba(255, 255, 255, .86);
+  color: #3D352B; font-size: .71rem; font-weight: 700;
+  font-variant-numeric: tabular-nums; cursor: pointer;
+  box-shadow: 0 1px 4px rgba(82, 68, 49, .08);
+  transition: background .15s ease;
+}
+#overview-body .ov-pulse-select:hover { background: #FFFFFF; }
+#overview-body .ov-pulse-select:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
+#overview-body .ov-pulse-kpi {
+  display: inline-flex; align-items: baseline; gap: .38rem;
+  font-variant-numeric: tabular-nums;
+}
+#overview-body .ov-pulse-kpi-num { font-size: 1.82rem; font-weight: 800; line-height: 1.1; }
+#overview-body .ov-pulse-kpi-unit { font-size: .82rem; font-weight: 700; color: #5C4E3C; }
+
+/* 3 גלולות פילוח רכות — צבעי הרמזור המאוחדים */
+#overview-body .ov-pulse-chips .ov-pulse-bucket {
+  box-sizing: border-box; font-variant-numeric: tabular-nums;
+  transition: transform .13s ease, filter .13s ease;
+}
+#overview-body .ov-pulse-chips .ov-pulse-bucket:hover { transform: translateY(-1px); filter: brightness(.97); }
+#overview-body .ov-pulse-chips .ov-pulse-bucket-low { background: #FBE9E6; color: #9E382E; }
+#overview-body .ov-pulse-chips .ov-pulse-bucket-mid { background: #FAF0D8; color: #9E6914; }
+#overview-body .ov-pulse-chips .ov-pulse-bucket-noGrade { background: #E9EFF5; color: #4F6880; }
+
+/* גלולות מקצועות בולטים בפער */
+#overview-body .ov-pill-pulse { color: #3D352B; box-shadow: 0 2px 8px rgba(82, 68, 49, .06); }
+#overview-body .ov-pill-pulse:hover { transform: translateY(-1px); background: #FFFEFC; box-shadow: 0 6px 14px rgba(82, 68, 49, .11); }
+#overview-body .ov-pill-pulse .ov-pill-sub { color: #7C6E5B; }
+#overview-body .ov-pill-pulse .ov-pill-badge { background: #EFE8DA; color: #4A3F32; }
+
+/* שורת שקיפות + פופאובר ניהול פעילים / נבחנו */
+#overview-body .ov-pulse-meta-wrap { position: relative; margin-top: .44rem; }
+#overview-body .ov-pulse-meta-btn {
+  display: inline-flex; align-items: center; justify-content: space-between; gap: .4rem;
+  width: 100%; padding: .28rem .64rem; border: 0; border-radius: 12px;
+  background: rgba(255, 255, 255, .62); color: #5C4E3C;
+  font-size: .73rem; font-weight: 700; font-variant-numeric: tabular-nums;
+  cursor: pointer; transition: background .15s ease, color .15s ease;
+}
+#overview-body .ov-pulse-meta-btn:hover { background: rgba(255, 255, 255, .92); color: #3D352B; }
+#overview-body .ov-pulse-meta-btn:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
+#overview-body .ov-pulse-caret { font-size: .68rem; opacity: .75; }
+#overview-body .ov-pulse-popover {
+  position: absolute; bottom: calc(100% + .38rem); inset-inline: 0; z-index: 30;
+  max-height: 15.5rem; overflow-y: auto; padding: .65rem .72rem;
+  border-radius: 16px; background: #FFFDF9; color: #3D352B;
+  box-shadow: 0 14px 32px rgba(45, 38, 28, .18), 0 0 0 1px rgba(130, 114, 92, .16);
+  display: flex; flex-direction: column; gap: .55rem;
+}
+#overview-body .ov-pulse-pop-sec { display: flex; flex-direction: column; gap: .26rem; }
+#overview-body .ov-pulse-pop-title {
+  font-size: .71rem; font-weight: 800; color: #7C6E5B;
+  padding-bottom: .18rem; border-bottom: 1px solid rgba(130, 114, 92, .14);
+}
+#overview-body .ov-pulse-pop-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .26rem; }
+#overview-body .ov-pulse-pop-item {
+  display: flex; align-items: center; justify-content: space-between; gap: .45rem;
+  padding: .24rem .36rem; border-radius: 10px; background: #F7F4ED; font-size: .74rem;
+}
+#overview-body .ov-pulse-pop-name {
+  display: flex; align-items: center; flex-wrap: wrap; gap: .28rem; min-width: 0;
+}
+#overview-body .ov-pulse-pop-name small { color: #7C6E5B; font-weight: 600; }
+#overview-body .ov-pulse-pop-tag {
+  padding: .05rem .4rem; border-radius: 999px; font-size: .66rem; font-weight: 700;
+  background: #EBE4D5; color: #5C4E3C; font-variant-numeric: tabular-nums;
+}
+#overview-body .ov-pulse-pop-tag.is-auto { background: #E5EFE7; color: #2E5641; }
+#overview-body .ov-pulse-pop-tag.is-manual { background: #F5E7CE; color: #8A5A12; }
+#overview-body .ov-pulse-pop-btn {
+  flex-shrink: 0; padding: .16rem .52rem; border: 0; border-radius: 999px;
+  background: #FFFFFF; color: #3D352B; font-size: .69rem; font-weight: 700;
+  cursor: pointer; box-shadow: 0 1px 4px rgba(61, 53, 43, .1);
+  transition: background .14s ease, color .14s ease;
+}
+#overview-body .ov-pulse-pop-btn:hover { background: #355747; color: #FAF7EF; }
+#overview-body .ov-pulse-pop-btn.is-restore { background: #F3EAD9; color: #5C4E3C; }
+#overview-body .ov-pulse-pop-btn.is-restore:hover { background: #355747; color: #FAF7EF; }
+#overview-body .ov-pulse-pop-hint { flex-shrink: 0; font-size: .66rem; color: #7C6E5B; white-space: nowrap; }
+#overview-body .ov-pulse-pop-empty { margin: 0; font-size: .72rem; color: #7C6E5B; padding: .15rem .2rem; }
 
 #overview-body .ov-task .ov-card { gap: .22rem; padding: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
 #overview-body .ov-card-top { display: flex; align-items: center; justify-content: flex-start; width: 100%; }

@@ -5,6 +5,8 @@
 <pre id="results">Running...</pre>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script src="../js/config.js"></script>
+<script src="../js/syncMerge.js"></script>
+<script src="../js/tracking.js"></script>
 <script src="../js/parser.js"></script>
 <script src="../js/bagrutFacts.js"></script>
 <script src="../js/bagrutPolicies.js"></script>
@@ -18,6 +20,7 @@
 <script src="../js/views/groupsView.js"></script>
 <script src="../js/reconciliation.js"></script>
 <script src="../js/views/sadinView.js"></script>
+<script src="../js/views/trackingView.js"></script>
 <script src="../js/views/bagrutView.js"></script>
 <script src="../js/views/rulesView.js"></script>
 <script src="../js/importQuarantine.js"></script>
@@ -189,12 +192,12 @@
         const parity = originalParity.call(this, model);
         parity.weakness.edgeStudents = [{ t: { tz: T(998) } }];
         parity.categories[0].tzs = [T(998)];
-        parity.eligibility.eligibleCount++;
+        parity.bagrutPulse = { ...(parity.bagrutPulse || {}), uniqueGapSids: [T(998)], activeCount: 99, doneCount: 99 };
         return parity;
       };
       const badParity = ImportQuarantine.auditConsistency(app);
       app.overviewParityModel = originalParity;
-      ['weakness-population', 'placement-category', 'eligibility-population'].forEach(code =>
+      ['weakness-population', 'placement-category', 'bagrut-pulse-parity'].forEach(code =>
         assert(badParity.issues.some(i => i.code === code), `Contradictory ${code} is reported`));
 
       app.state.sim.fullMode = true;

@@ -319,20 +319,18 @@
             category: item.category, subject: item.subject, hotspotCount: item.rowsCount, pillCount
           });
       });
-      const final = SignalEngine.computeAll({ fullMode: true, useCurrent: false, ignoreInternals: false }).byTz;
-      const senior = model.list.filter(t => t.gradeKey === 'יב');
-      const known = senior.filter(t => {
-        const signal = final.get(t.tz), ev = signal.ev;
-        return signal.prereqs.hasBagrut && ev.tier !== 0 && ev.tier !== 5 && app.trackOf(t) !== Config.SPECIAL_ED;
-      });
-      const eligible = known.filter(t => overview.eligibility.eligible(final.get(t.tz).ev)).map(t => t.tz);
-      const overviewKnown = overview.eligibility.known.map(r => r.t.tz);
-      const overviewEligible = overview.eligibility.known.filter(r => overview.eligibility.eligible(r.ev)).map(r => r.t.tz);
-      if (!sameIds(known.map(t => t.tz), overviewKnown) || !sameIds(eligible, overviewEligible) ||
-          overview.eligibility.totalCount !== known.length || overview.eligibility.eligibleCount !== eligible.length)
-        issue('eligibility-population', 'אוכלוסיית הזכאים אינה תואמת לבדיקת סוף י״ב.', {
-          overview: overviewEligible, target: eligible
-        });
+      if (typeof TrackingView !== 'undefined' && typeof TrackingView.buildBagrutPulseSummary === 'function') {
+        const expectedPulse = TrackingView.buildBagrutPulseSummary(model.list);
+        const actualPulse = overview.bagrutPulse;
+        if (!actualPulse ||
+            !sameIds(actualPulse.uniqueGapSids || [], expectedPulse.uniqueGapSids || []) ||
+            actualPulse.activeCount !== expectedPulse.activeCount ||
+            actualPulse.doneCount !== expectedPulse.doneCount)
+          issue('bagrut-pulse-parity', 'כרטיס דופק מקצועות הבגרות בחדר הבקרה אינו תואם למיפוי מקצוע לבגרות.', {
+            overview: actualPulse ? { uniqueGapSids: actualPulse.uniqueGapSids, activeCount: actualPulse.activeCount, doneCount: actualPulse.doneCount } : null,
+            target: { uniqueGapSids: expectedPulse.uniqueGapSids, activeCount: expectedPulse.activeCount, doneCount: expectedPulse.doneCount }
+          });
+      }
     } catch (error) {
       issue('audit-error', 'בדיקת העקביות לא הושלמה.', error.message);
     }

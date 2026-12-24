@@ -97,6 +97,10 @@ function sanitizeState(s) {
   if (s.accommodationClusters !== undefined) result.accommodationClusters = Config.normalizeAccommodationClusters(s.accommodationClusters);
   if (s.dismissedGroupAnomalies !== undefined)
     result.dismissedGroupAnomalies = Config.normalizeDismissedGroupAnomalies(s.dismissedGroupAnomalies);
+  if (s.readinessDoneSubjects !== undefined)
+    result.readinessDoneSubjects = Config.normalizeReadinessDoneSubjects(s.readinessDoneSubjects);
+  if (s.readinessAutoHidePct !== undefined)
+    result.readinessAutoHidePct = Config.normalizeReadinessAutoHidePct(s.readinessAutoHidePct);
   if (s.tracking !== undefined) result.tracking = Tracking.normalize(s.tracking);
   return result;
 }
@@ -1391,6 +1395,8 @@ const CloudSync = {
       accommodationClusters: Config.data.accommodationClusters,
       rosterMismatchDismissed: Config.data.rosterMismatchDismissed,
       dismissedGroupAnomalies: Config.data.dismissedGroupAnomalies,
+      readinessDoneSubjects: Config.data.readinessDoneSubjects || {},
+      readinessAutoHidePct: Config.normalizeReadinessAutoHidePct(Config.data.readinessAutoHidePct),
       reconciliationDiff: Config.data.reconciliationDiff ?? null,
       lastMashovImportAt: Config.data.lastMashovImportAt || 0,
       fileTimestamps: Object.fromEntries(['masterRoster', ...Config.DATASET_KEYS].map(k => {
@@ -1449,6 +1455,8 @@ const CloudSync = {
         if (s.accommodationClusters !== undefined) d.accommodationClusters = s.accommodationClusters;
         if (s.rosterMismatchDismissed !== undefined) d.rosterMismatchDismissed = s.rosterMismatchDismissed;
         if (s.dismissedGroupAnomalies !== undefined) d.dismissedGroupAnomalies = s.dismissedGroupAnomalies;
+        if (s.readinessDoneSubjects !== undefined) d.readinessDoneSubjects = s.readinessDoneSubjects;
+        if (s.readinessAutoHidePct !== undefined) d.readinessAutoHidePct = Config.normalizeReadinessAutoHidePct(s.readinessAutoHidePct);
         d.reconciliationDiff = s.reconciliationDiff;
         if (s.lastMashovImportAt !== undefined) d.lastMashovImportAt = s.lastMashovImportAt || 0;
         Config.applyCohortState(s.cohortProfiles, s.gradeCohortMap, s.customQuestionnaires);
@@ -2865,6 +2873,8 @@ const CloudSync = {
         specialEdClasses: Config.data.specialEdClasses,
         accommodationClusters: Config.data.accommodationClusters,
         rosterMismatchDismissed: {}, dismissedGroupAnomalies: {},
+        readinessDoneSubjects: {},
+        readinessAutoHidePct: Config.normalizeReadinessAutoHidePct(Config.data.readinessAutoHidePct),
         reconciliationDiff: null,
         lastMashovImportAt: 0,
         fileTimestamps: { masterRoster: null, groupsData: null, sadinData: null, bagrutData: null }
@@ -2908,6 +2918,7 @@ const CloudSync = {
       Config.data.traineeExceptions = {};
       Config.data.rosterMismatchDismissed = {};
       Config.data.dismissedGroupAnomalies = {};
+      Config.data.readinessDoneSubjects = {};
       Config.data.reconciliationDiff = null;
       Config.data.lastMashovImportAt = 0;
       Config._ignoredCache = null;

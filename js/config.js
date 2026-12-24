@@ -373,6 +373,7 @@ const Config = {
       version: 2, classNicknames: {}, specialEdClasses: {}, accommodationClusters: {},
       cohortProfiles: defaultCohortProfiles(defaultBagrutRules()), gradeCohortMap: defaultGradeCohortMap(),
       traineeExceptions: {}, rosterOverrides: {}, rosterMismatchDismissed: {}, dismissedGroupAnomalies: {},
+      readinessDoneSubjects: {}, readinessAutoHidePct: 30,
       ghostClasses: {}, classReviews: {}, reconciliationDiff: null, lastMashovImportAt: 0
     };
   },
@@ -425,6 +426,8 @@ const Config = {
       d.rosterOverrides = stored.rosterOverrides && typeof stored.rosterOverrides === 'object' ? stored.rosterOverrides : {};
       d.rosterMismatchDismissed = stored.rosterMismatchDismissed && typeof stored.rosterMismatchDismissed === 'object' ? stored.rosterMismatchDismissed : {};
       d.dismissedGroupAnomalies = this.normalizeDismissedGroupAnomalies(stored.dismissedGroupAnomalies);
+      d.readinessDoneSubjects = this.normalizeReadinessDoneSubjects(stored.readinessDoneSubjects);
+      d.readinessAutoHidePct = this.normalizeReadinessAutoHidePct(stored.readinessAutoHidePct);
       d.ghostClasses = this._normalizeGhostClasses(stored.ghostClasses);
       d.classReviews = stored.classReviews && typeof stored.classReviews === 'object'
         ? Object.fromEntries(Object.entries(stored.classReviews).filter(([k, v]) => k && typeof v === 'boolean')) : {};
@@ -469,6 +472,59 @@ const Config = {
     this.data.dismissedGroupAnomalies = next;
     const result = this.save();
     if (!result.ok) this.data.dismissedGroupAnomalies = previous;
+    return result;
+  },
+
+  normalizeReadinessDoneSubjects(value) {
+    return Object.fromEntries(Object.entries(value && typeof value === 'object' && !Array.isArray(value) ? value : {})
+      .filter(([key, on]) => !['__proto__', 'prototype', 'constructor'].includes(key) &&
+        /^(?:י|יא|יב)::(?:core|major):[a-zA-Z0-9_-]+$/.test(key) && on === true));
+  },
+
+  normalizeReadinessAutoHidePct(value) {
+    if (value === undefined || value === null || value === '') return 30;
+    const n = Math.round(Number(value));
+    if (!Number.isFinite(n)) return 30;
+    return Math.max(0, Math.min(100, n));
+  },
+
+  _readinessKey(grade, subjectKey) {
+    const g = Util.normGrade(grade) || String(grade || '').trim();
+    const s = String(subjectKey || '').trim();
+    if (!Util.GRADE_KEYS.includes(g) || !/^(?:core|major):[a-zA-Z0-9_-]+$/.test(s)) return '';
+    return `${g}::${s}`;
+  },
+
+  isReadinessDone(grade, subjectKey) {
+    const key = this._readinessKey(grade, subjectKey);
+    return !!(key && this.data && this.data.readinessDoneSubjects && this.data.readinessDoneSubjects[key] === true);
+  },
+
+  toggleReadinessDone(grade, subjectKey, forceValue) {
+    const denied = this.requireEdit(); if (denied) return denied;
+    const key = this._readinessKey(grade, subjectKey);
+    if (!key) return { ok: false, error: 'מפתח שכבה או מקצוע אינו תקין.' };
+    const previous = this.data.readinessDoneSubjects || {};
+    const nextVal = typeof forceValue === 'boolean' ? forceValue : previous[key] !== true;
+    const next = { ...previous };
+    if (nextVal) next[key] = true; else delete next[key];
+    this.data.readinessDoneSubjects = next;
+    const result = this.save();
+    if (!result.ok) this.data.readinessDoneSubjects = previous;
+    return result;
+  },
+
+  readinessAutoHidePct() {
+    return this.normalizeReadinessAutoHidePct(this.data && this.data.readinessAutoHidePct);
+  },
+
+  setReadinessAutoHidePct(pct) {
+    const denied = this.requireEdit(); if (denied) return denied;
+    const previous = this.data.readinessAutoHidePct;
+    const next = this.normalizeReadinessAutoHidePct(pct);
+    this.data.readinessAutoHidePct = next;
+    const result = this.save();
+    if (!result.ok) this.data.readinessAutoHidePct = previous;
     return result;
   },
 
@@ -2085,6 +2141,8 @@ const Config = {
       bagrutRules: this.rulesForGrade('12'), traineeExceptions: this.data.traineeExceptions,
       rosterOverrides: this.data.rosterOverrides, rosterMismatchDismissed: this.data.rosterMismatchDismissed,
       dismissedGroupAnomalies: this.data.dismissedGroupAnomalies,
+      readinessDoneSubjects: this.data.readinessDoneSubjects,
+      readinessAutoHidePct: this.normalizeReadinessAutoHidePct(this.data.readinessAutoHidePct),
       ghostClasses: this.data.ghostClasses, classReviews: this.data.classReviews,
       masterRoster: this.getRosterEntry()
     };
@@ -2162,6 +2220,10 @@ const Config = {
     }
     if (obj.dismissedGroupAnomalies !== undefined)
       d.dismissedGroupAnomalies = this.normalizeDismissedGroupAnomalies(obj.dismissedGroupAnomalies);
+    if (obj.readinessDoneSubjects !== undefined)
+      d.readinessDoneSubjects = this.normalizeReadinessDoneSubjects(obj.readinessDoneSubjects);
+    if (obj.readinessAutoHidePct !== undefined)
+      d.readinessAutoHidePct = this.normalizeReadinessAutoHidePct(obj.readinessAutoHidePct);
     this._invalidateRoster();
     this._syncQuestionnaires();
     const res = this.save();

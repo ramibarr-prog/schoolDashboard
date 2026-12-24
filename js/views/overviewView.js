@@ -48,13 +48,37 @@
   document.addEventListener('click', event => {
     const target = event.target.closest && event.target.closest('[data-act="bagrutPin"], [data-act="weaknessRiskApply"]');
     if (target && window.App) window.App.dirty.add('overview');
+    if (window.App && window.App._ovPulsePopoverOpen &&
+      !(event.target.closest && event.target.closest('.ov-pulse-meta-wrap'))) {
+      window.App._ovPulsePopoverOpen = false;
+      if (window.App.state && window.App.state.tab === 'overview') window.App.renderOverviewPanel();
+    }
   }, true);
 
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && window.App && window.App._ovPulsePopoverOpen) {
+      window.App._ovPulsePopoverOpen = false;
+      if (window.App.state && window.App.state.tab === 'overview') window.App.renderOverviewPanel();
+    }
+  });
+
+  function emptyPulseSummary() {
+    const autoHidePct = typeof Config !== 'undefined' && typeof Config.readinessAutoHidePct === 'function'
+      ? Config.readinessAutoHidePct() : 30;
+    return {
+      ready: false,
+      hasGroups: !!(typeof Store !== 'undefined' && Store.loaded && Store.loaded.groups),
+      hasGrades: !!(typeof Store !== 'undefined' && Store.loaded && Store.loaded.grades),
+      autoHidePct,
+      uniqueGapSids: [], lowSids: [], midSids: [], noGradeSids: [],
+      topSubjects: [], activeSubjects: [], doneSubjects: [],
+      activeCount: 0, doneCount: 0, allSubjects: []
+    };
+  }
+
   window.OverviewView = {
-  overviewList(ignoreClass = false) {
-    const f = this.state.filters;
-    return this.sortTrainees(Store.traineeList().filter(t =>
-      (f.grade === 'all' || t.gradeKey === f.grade) && (ignoreClass || f.cls === 'all' || t.classKey === f.cls)));
+  overviewList() {
+    return this.sortTrainees(Store.traineeList());
   },
 
   attentionModel(list = this.filtered(), rows, sheet, signalByTz) {
@@ -142,7 +166,9 @@
   bagrutBenchmark(rows) {
     const explicit = this.state.filters.grade !== 'all';
     const byRank = rank => rows.filter(r => r.ev.rank === rank);
-    const cohort = explicit ? rows : byRank(12).length ? byRank(12) : byRank(11).length ? byRank(11) : rows;
+    const cohort = explicit
+      ? rows.filter(r => r.t.gradeKey === this.state.filters.grade)
+      : byRank(12).length ? byRank(12) : byRank(11).length ? byRank(11) : rows;
     const grades = Util.GRADE_KEYS.filter(g => cohort.some(r => r.t.gradeKey === g));
     return {
       rows: cohort,
@@ -226,11 +252,12 @@
     const dupStudents = byCat.duplicate ? byCat.duplicate.studentsCount : 0;
     const uniqueStudents = confirmedTzs.length;
     const suspectTzs = (categories.find(c => c.category === 'suspect') || { tzs: [] }).tzs;
-    const seniorRows = m.rows.filter(r => r.t.gradeKey === 'יב');
-    const eligibility = BagrutView.eligibilitySummary.call(this, seniorRows);
+    const bagrutPulse = typeof TrackingView !== 'undefined' && typeof TrackingView.buildBagrutPulseSummary === 'function'
+      ? TrackingView.buildBagrutPulseSummary(m.list)
+      : emptyPulseSummary();
     return {
       weakness, categories, confirmedCategories, confirmedRows, confirmedCount, confirmedTzs,
-      missingStudents, noMajorStudents, dupStudents, uniqueStudents, suspectTzs, eligibility
+      missingStudents, noMajorStudents, dupStudents, uniqueStudents, suspectTzs, bagrutPulse
     };
   },
 
@@ -241,41 +268,129 @@
       document.head.appendChild(link);
     }
     if (!Store.hasData()) return this.noRoster([], 'overview-body');
-    const m = this.overviewModel(), f = this.state.filters, am = m.anomaliesModel;
+    const m = this.overviewModel();
     const parity = this.overviewParityModel(m);
-    const grades = f.grade === 'all' ? [...m.coverage.keys()] : [f.grade];
+    const grades = [...m.coverage.keys()];
     const covered = (loaded, key) => loaded && grades.every(g => SignalEngine.prerequisitesFor(g)[key]);
     const groupsOn = covered(Store.loaded.groups, 'hasGroups');
-    const grade12Rows = m.rows.filter(r => r.t.gradeKey === 'יב');
-    const seniorScope = f.grade === 'יב' || (f.grade === 'all' && grade12Rows.length > 0);
-    const bagrutTileReady = seniorScope && Store.loaded.bagrut && SignalEngine.prerequisitesFor('יב').hasBagrut;
     const sadinOn = Store.loaded.grades;
     const weakness = parity.weakness;
     const riskCaption = SadinView.riskRuleCaption(weakness.rules);
     const riskCaptionMarkup = riskCaption.replace(/^(\d+\+)/, '<bdi dir="ltr">$1</bdi>');
 
-    // 1. דופק היום (Hero) — מותאם דינמית להיקף הסינון הנבחר בשפה עניינית
+    // 1. דופק היום (Hero) — תמיד תמונת כלל בית הספר
     const homeroomCount = new Set(m.list.map(t => t.classKey).filter(Boolean)).size;
-    const pulseTitle = f.cls !== 'all'
-      ? `${Config.classLabel(f.cls)} · ${m.list.length} חניכים`
-      : homeroomCount === 1
-        ? `${m.list.length} חניכים בכיתת אם אחת`
-        : `${m.list.length} חניכים ב-${homeroomCount} כיתות אם`;
+    const pulseTitle = homeroomCount === 1
+      ? `${m.list.length} חניכים בכיתת אם אחת`
+      : `${m.list.length} חניכים ב-${homeroomCount} כיתות אם`;
     const pulseDetail = sadinOn
       ? `${E(`${weakness.edgeStudents.length} חניכים עם סימני דאגה · `)}${riskCaptionMarkup}`
       : 'יש לטעון ציונים שוטפים להצגת דופק הכיתות בהיקף זה.';
 
-    const vaultActiveInOverview = bagrutTileReady && typeof Vault30 !== 'undefined' && typeof Vault30.isActive === 'function' && Vault30.isActive();
-    const bagrutLabel = vaultActiveInOverview
-      ? 'סגירת שנה · שכבת י״ב <span class="vault30-ov-tag">כולל כספת 30%</span>'
-      : 'סגירת שנה · שכבת י״ב';
-    const bagrutSummary = parity.eligibility;
-    const eligibleTzs = bagrutSummary.known.filter(r => bagrutSummary.eligible(r.ev)).map(r => r.t.tz).sort();
-    const bagrutCardAttrs = `data-go="bagrut" data-chip="all" data-scope="12" data-sids="${E(JSON.stringify(eligibleTzs))}"`;
-    const bagrutValue = `${bagrutSummary.eligibleCount} מתוך ${bagrutSummary.totalCount}`;
-    const bagrutDetail = bagrutTileReady
-      ? 'עומדים היום בתנאי סוף י״ב · ללא חנ״מ ומסלול 12 שנות לימוד'
-      : seniorScope ? 'לא ניתן לקבוע — חסר קובץ בגרות לשכבת י״ב' : 'המדד זמין לשכבת י״ב בלבד';
+    // 3. כרטיס דופק מקצועות בגרות (שוטף) — מקושר ישירות ל-bagrutPrep
+    const pulse = parity.bagrutPulse || emptyPulseSummary();
+    const pulseReady = !!pulse.ready;
+    const leadSubject = pulse.topSubjects[0] || pulse.activeSubjects[0] || pulse.doneSubjects[0] || null;
+    const leadAttrs = leadSubject
+      ? `data-grade="${E(leadSubject.grade)}" data-subject="${E(leadSubject.subjectKey)}"`
+      : '';
+    const pulseCardAttrs = `data-go="bagrutPrep" ${leadAttrs} data-sids="${E(JSON.stringify(pulse.uniqueGapSids))}"`;
+    const pulseMissingDetail = !pulse.hasGroups && !pulse.hasGrades
+      ? 'לא ניתן לקבוע — חסרים קובצי קבוצות וציונים שוטפים'
+      : !pulse.hasGroups
+        ? 'לא ניתן לקבוע — חסר קובץ קבוצות ושיבוצים'
+        : 'לא ניתן לקבוע — חסר קובץ ציונים שוטפים';
+    const thresholdOptions = [20, 30, 50, 0];
+    if (!thresholdOptions.includes(pulse.autoHidePct)) thresholdOptions.push(pulse.autoHidePct);
+    const thresholdSelectHtml = `<label class="ov-pulse-threshold" title="מקצועות שקיבלו לפחות 3 ציוני בגרות חיצוניים רשמיים באחוז זה יועברו אוטומטית לנבחנו">
+      <span>הסתר נבחנים:</span>
+      <select class="ov-pulse-select" data-chg="ovPulseAutoHide" aria-label="סף הסתרת מקצועות שנבחנו">
+        ${thresholdOptions.map(v => `<option value="${v}" ${pulse.autoHidePct === v ? 'selected' : ''}>${v === 0 ? 'ללא הסתרה' : `${v}%`}</option>`).join('')}
+      </select>
+    </label>`;
+
+    const topForBucket = key => {
+      const countField = key === 'low' ? 'lowCount' : key === 'mid' ? 'midCount' : 'noGradeCount';
+      return pulse.activeSubjects
+        .filter(item => item[countField] > 0)
+        .sort((a, b) =>
+          ((b.assignedCount >= 3 ? 1 : 0) - (a.assignedCount >= 3 ? 1 : 0)) ||
+          (b[countField] - a[countField]) ||
+          (b.gapCount - a.gapCount) ||
+          natural(a.subjectName, b.subjectName)
+        )[0] || leadSubject;
+    };
+    const pulseBuckets = [
+      { key: 'low', label: 'מתחת ל-60', sids: pulse.lowSids },
+      { key: 'mid', label: '60–69', sids: pulse.midSids },
+      { key: 'noGrade', label: 'ללא ציון שוטף', sids: pulse.noGradeSids }
+    ];
+    const pulseBucketButtons = pulseReady ? `<div class="ov-task-chips ov-pulse-chips">${pulseBuckets.map(b => {
+      const target = topForBucket(b.key);
+      const tAttrs = target ? `data-grade="${E(target.grade)}" data-subject="${E(target.subjectKey)}"` : '';
+      return `<button type="button" class="ov-category ov-pulse-bucket ov-pulse-bucket-${b.key}" data-act="ovGo" data-go="bagrutPrep" data-prep-filter="${b.key}" ${tAttrs} data-sids="${E(JSON.stringify(b.sids))}">${b.label} <strong>${b.sids.length}</strong></button>`;
+    }).join('')}</div>` : '';
+
+    const pulseSubjectRows = pulseReady ? pulse.topSubjects.map(item =>
+      `<li><button type="button" class="ov-domain-pill ov-pill-pulse" data-act="ovGo" data-go="bagrutPrep" data-grade="${E(item.grade)}" data-subject="${E(item.subjectKey)}" data-sids="${E(JSON.stringify(item.gapSids))}" title="${E(`${item.subjectName} · ${item.gradeLabel} — ${studentCountText(item.gapCount)} בפער מתוך ${item.assignedCount} משובצים`)}"><span class="ov-pill-main">${E(item.subjectName)}<small class="ov-pill-sub">${E(item.gradeLabel)}</small></span><strong class="ov-pill-badge">${studentCountText(item.gapCount)}</strong></button></li>`
+    ).join('') : '';
+
+    const pulseEmptyText = !pulseReady
+      ? 'אין נתוני קבוצות וציונים שוטפים זמינים'
+      : pulse.activeCount === 0 && pulse.doneCount > 0
+        ? 'כל מקצועות התכנית לשנה זו כבר נבחנו'
+        : pulse.activeCount === 0
+          ? 'אין מקצועות ליבה בתכנית ההיבחנות לשכבות הקיימות'
+          : 'כל המקצועות הפעילים יציבים בשוטף';
+
+    const activeLabel = pulse.activeCount === 1 ? 'מקצוע פעיל אחד' : `${pulse.activeCount} מקצועות פעילים`;
+    const doneLabel = pulse.doneCount === 1 ? 'מקצוע אחד נבחן' : `${pulse.doneCount} נבחנו`;
+    const popOpen = !!this._ovPulsePopoverOpen;
+    const pulsePopoverHtml = popOpen ? `<div class="ov-pulse-popover" role="dialog" aria-label="ניהול מקצועות פעילים ונבחנים">
+      <div class="ov-pulse-pop-sec">
+        <div class="ov-pulse-pop-title">פעילים (${pulse.activeCount})</div>
+        ${pulse.activeSubjects.length ? `<ul class="ov-pulse-pop-list">${pulse.activeSubjects.map(item =>
+          `<li class="ov-pulse-pop-item"><span class="ov-pulse-pop-name"><strong>${E(item.subjectName)}</strong> <small>${E(item.gradeLabel)}</small>${item.officialCount > 0 ? ` <span class="ov-pulse-pop-tag">${item.officialPct}% רשמי</span>` : ''}</span><button type="button" class="ov-pulse-pop-btn" data-act="ovPulseToggleDone" data-grade="${E(item.grade)}" data-subject="${E(item.subjectKey)}">סמן כנבחן</button></li>`
+        ).join('')}</ul>` : '<p class="ov-pulse-pop-empty">אין מקצועות פעילים כרגע.</p>'}
+      </div>
+      <div class="ov-pulse-pop-sec">
+        <div class="ov-pulse-pop-title">נבחנו (${pulse.doneCount})</div>
+        ${pulse.doneSubjects.length ? `<ul class="ov-pulse-pop-list">${pulse.doneSubjects.map(item =>
+          `<li class="ov-pulse-pop-item"><span class="ov-pulse-pop-name"><strong>${E(item.subjectName)}</strong> <small>${E(item.gradeLabel)}</small> <span class="ov-pulse-pop-tag ${item.doneReason === 'auto' ? 'is-auto' : 'is-manual'}">${item.doneReason === 'auto' ? `נסגר אוטומטית (${item.officialPct}%)` : 'סומן ידנית'}</span></span>${item.doneReason === 'manual'
+            ? `<button type="button" class="ov-pulse-pop-btn is-restore" data-act="ovPulseToggleDone" data-grade="${E(item.grade)}" data-subject="${E(item.subjectKey)}">החזר לפעילים</button>`
+            : '<span class="ov-pulse-pop-hint">להצגה: בחר "ללא הסתרה"</span>'}</li>`
+        ).join('')}</ul>` : '<p class="ov-pulse-pop-empty">עדיין לא סומנו מקצועות שנבחנו.</p>'}
+      </div>
+    </div>` : '';
+
+    const pulseMetaRow = pulseReady ? `<div class="ov-pulse-meta-wrap">
+      <button type="button" class="ov-pulse-meta-btn" data-act="ovPulseTogglePopover" aria-expanded="${popOpen ? 'true' : 'false'}">
+        <span>${E(`${activeLabel} · ${doneLabel}`)}</span>
+        <span class="ov-pulse-caret" aria-hidden="true">${popOpen ? '▴' : '▾'}</span>
+      </button>
+      ${pulsePopoverHtml}
+    </div>` : '';
+
+    const pulseCardHtml = `<section class="card ov-task ov-domain-pulse" data-pulse-active="${pulse.activeCount}" data-pulse-done="${pulse.doneCount}">
+      <div class="ov-pulse-top-bar">
+        <span class="ov-label">תכנית היבחנות</span>
+        ${thresholdSelectHtml}
+      </div>
+      <button type="button" class="ov-card" data-act="ovGo" ${pulseCardAttrs}>
+        <strong class="ov-task-title">דופק מקצועות בגרות</strong>
+        ${pulseReady ? `<span class="ov-value ov-pulse-kpi"><span class="ov-pulse-kpi-num">${pulse.uniqueGapSids.length}</span><span class="ov-pulse-kpi-unit">${pulse.uniqueGapSids.length === 1 ? 'חניך עם פער בשוטף' : 'חניכים עם פער בשוטף'}</span></span>` : ''}
+        <span class="ov-sub">${pulseReady ? 'מקצועות ליבה · תכנית היבחנות (שוטף)' : E(pulseMissingDetail)}</span>
+      </button>
+      <div class="ov-task-body">
+        ${pulseBucketButtons}
+        <div class="ov-pond-box">
+          <div class="ov-pond-head"><h4>מקצועות בולטים בפער</h4>${pulseReady && pulse.activeCount ? `<span class="ov-pond-count">${pulse.activeCount} פעילים</span>` : ''}</div>
+          <ul class="ov-task-list">${pulseSubjectRows || `<li class="ov-empty-pill">${E(pulseEmptyText)}</li>`}</ul>
+        </div>
+        ${pulseMetaRow}
+      </div>
+      <button type="button" class="btn ov-task-action" data-act="ovGo" ${pulseCardAttrs}><span>למיפוי מקצוע לבגרות</span><span class="ov-action-arrow" aria-hidden="true">←</span></button>
+    </section>`;
 
     const catLabel = { missing: 'חוסר', missing_major: 'ללא מגמה', duplicate: 'כפילות' };
     const groupHotspots = groupsOn
@@ -327,14 +442,13 @@
       quality.push('שאלונים לא ממופים');
     if (Object.values(Store.unknown).some(ids => ids.length)) quality.push('חניכים מחוץ למצבת');
     if (window.ImportQuarantine && window.ImportQuarantine.list().length) quality.push('פריטים בהסגר קליטה');
-    const scope = f.cls !== 'all' ? `כיתה ${Config.classLabel(f.cls)}` : f.grade !== 'all' ? `שכבת ${Util.gl(f.grade)}` : 'כלל בית הספר';
     setHtml('overview-body', `
       <div class="ov-dashboard">
         <header class="ov-dashboard-head">
           <div class="ov-head-start">
             <h2>היום</h2>
             ${quality.length ? `<button type="button" class="ov-dashboard-quality" data-act="openDataQuality" title="${E(quality.join(' · '))}" aria-label="${E(`איכות נתונים: ${quality.join(' · ')}`)}">${quality.length} לבדיקה</button>` : ''}
-            <span class="ov-dashboard-scope">משימות לטיפול · ${E(scope)}</span>
+            <span class="ov-dashboard-scope">משימות לטיפול · כלל בית הספר</span>
           </div>
         </header>
         <section class="ov-opportunity" aria-label="דופק היום">
@@ -359,9 +473,7 @@
           ${card(`data-go="sadin" data-strip="all" data-sids="${E(JSON.stringify(weakness.edgeStudents.map(s => s.t.tz).sort()))}"`, 'ov-domain-weakness', 'מבט אישי', 'סימני דאגה', `${weakness.edgeStudents.length} חניכים`,
             weaknessDetail, sadinOn,
             `${disconnectedRow}<div class="ov-pond-box"><div class="ov-pond-head"><h4>כיתות אם עם סימני דאגה</h4>${sadinOn && careHomerooms.length ? `<span class="ov-pond-count">${weakClassBadge}</span>` : ''}</div><ul class="ov-task-list">${hotspotList || `<li class="ov-empty-pill">${sadinOn ? 'אין חניכים העומדים בסף הנוכחי' : 'אין נתוני ציונים שוטפים זמינים'}</li>`}</ul></div>`, 'לסימני דאגה')}
-          ${card(bagrutCardAttrs, 'ov-domain-bagrut', bagrutLabel, 'זכאות לבגרות', bagrutValue,
-            bagrutDetail, bagrutTileReady,
-            '', 'למעקב הזכאות')}
+          ${pulseCardHtml}
         </div>
       </div>`);
   },

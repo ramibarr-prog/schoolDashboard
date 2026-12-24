@@ -1451,7 +1451,7 @@
         hasMajorPeek, hasExtras, hasAnyData, emptyMessage, expanded, passGrade, totalVisible: visibleStudents.length
       };
     },
-    buildSubjectPrepModel(grade, gradeRoster, st) {
+    buildSubjectPrepModel(grade, gradeRoster, st, opts = null) {
       const rules = Config.rulesForGrade(grade);
       const passGrade = Number(rules.passGrade) || 55;
       const activeOnly = list => (typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.activeOnly === 'function'
@@ -1523,9 +1523,10 @@
         });
       });
 
-      const snapshot = typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.trackingBagrutSnapshot === 'function'
-        ? BagrutFacts.trackingBagrutSnapshot(grade, gradeRoster)
-        : { gradeKey: grade || 'יב', hasAnyBagrut: false, trainees: new Map(), availableMathLevels: [], availableEnglishLevels: [], availableMajors: [] };
+      const snapshot = (opts && opts.snapshot) ? opts.snapshot
+        : (typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.trackingBagrutSnapshot === 'function'
+          ? BagrutFacts.trackingBagrutSnapshot(grade, gradeRoster)
+          : { gradeKey: grade || 'יב', hasAnyBagrut: false, trainees: new Map(), availableMathLevels: [], availableEnglishLevels: [], availableMajors: [] });
 
       const activeMajors = majorDefs.filter(md => {
         const gMap = groupsBySubjKey.get(md.key);
@@ -1540,7 +1541,7 @@
       }
       if (subject && st.prepSubject !== subject.key) st.prepSubject = subject.key;
 
-      const grades = SadinView.trackingRows(gradeRoster);
+      const grades = (opts && opts.grades) ? opts.grades : SadinView.trackingRows(gradeRoster);
       const rowByTz = new Map(grades.map(r => [r.t.tz, r]));
       const extractCurrentSubj = (row, sd) => {
         if (!row || !row.subjects || !sd) return null;
@@ -1654,6 +1655,7 @@
       });
 
       const filterCounts = { all: assignedPool.length, low: 0, mid: 0, high: 0, noGrade: 0, unmarked: 0 };
+      const filterBuckets = { low: [], mid: [], high: [], noGrade: [] };
       const classifyFilter = t => {
         const s = subjByTz.get(t.tz);
         if (!s || s.avg == null || !Number.isFinite(Number(s.avg))) return 'noGrade';
@@ -1663,7 +1665,9 @@
         return 'high';
       };
       assignedPool.forEach(t => {
-        filterCounts[classifyFilter(t)]++;
+        const bucket = classifyFilter(t);
+        filterCounts[bucket]++;
+        filterBuckets[bucket].push(t.tz);
         if (!Tracking.get(t.tz).status) filterCounts.unmarked++;
       });
 
@@ -1893,9 +1897,204 @@
         grade, passGrade, coreSubjects: coreSorted, activeMajors, subject, isVarUnits,
         groups, visibleGroups, availableLevels, levelCounts, selectedLevel,
         selectedGroupId, selectedGroup, groupLabelsByTz,
-        subjByTz, filterCounts, prepFilter, activePrepFilters: selectedPrepFilters, showCurrent, prepEvents, currentExpanded,
+        subjByTz, filterCounts, filterBuckets, prepFilter, activePrepFilters: selectedPrepFilters, showCurrent, prepEvents, currentExpanded,
         visibleStudents, mainCols, mainItemsByTz, expanded,
         unassigned: { total: unassignedAll.length, all: unassignedAll, passed: unassignedPassed, notPassed: unassignedNotPassed }
+      };
+    },
+    buildBagrutPulseSummary(rosterList) {
+      const list = Array.isArray(rosterList) ? rosterList : roster();
+      const hasGroups = !!Store.loaded.groups;
+      const hasGrades = !!Store.loaded.grades;
+      const autoHidePct = typeof Config.readinessAutoHidePct === 'function'
+        ? Config.readinessAutoHidePct()
+        : (Config.data && Number.isFinite(Number(Config.data.readinessAutoHidePct))
+          ? Math.max(0, Math.min(100, Math.round(Number(Config.data.readinessAutoHidePct)))) : 30);
+      const activeOnly = arr => (typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.activeOnly === 'function'
+        ? BagrutFacts.activeOnly(arr) : (arr || []).filter(x => x && x.enabled !== false));
+      const isCompInternal = (c, siblings) => (typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.isInternalComp === 'function'
+        ? BagrutFacts.isInternalComp(c, siblings) : !!c.internal);
+      const pickBest = arr => (arr.length === 1 ? arr[0]
+        : (typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.pickBestAttempt === 'function'
+          ? BagrutFacts.pickBestAttempt(arr) : arr[0]));
+      const hasOfficialExternalScore = (item, passGrade) => {
+        if (!item || item.fromVault30) return false;
+        const fin = bagrutRawFinal(item, passGrade);
+        if (!fin.empty) return true;
+        return Boolean(String(item.exam || '').trim());
+      };
+
+      const presentGrades = Util.GRADE_KEYS.filter(g => list.some(t => t.gradeKey === g));
+      const allSubjects = [];
+
+      presentGrades.forEach(grade => {
+        const gradeRoster = list.filter(t => t.gradeKey === grade);
+        if (!gradeRoster.length) return;
+        const rules = Config.rulesForGrade(grade);
+        const passGrade = Number(rules.passGrade) || 55;
+        const coreDefs = activeOnly(rules.coreSubjects);
+        const coreSorted = [
+          ...PREP_CORE_ORDER.map(id => coreDefs.find(s => s.id === id)).filter(Boolean),
+          ...coreDefs.filter(s => !PREP_CORE_ORDER.includes(s.id))
+        ];
+        const gradesData = hasGrades ? SadinView.trackingRows(gradeRoster) : [];
+        const snapshot = typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.trackingBagrutSnapshot === 'function'
+          ? BagrutFacts.trackingBagrutSnapshot(grade, gradeRoster)
+          : { gradeKey: grade, hasAnyBagrut: false, trainees: new Map(), availableMathLevels: [], availableEnglishLevels: [], availableMajors: [] };
+
+        coreSorted.forEach(s => {
+          const subjectKey = `core:${s.id}`;
+          const plannedComps = [];
+          if (s.variableUnits) {
+            Object.keys(s.levels || {}).sort().forEach(lv => {
+              const siblings = activeOnly((s.levels || {})[lv]);
+              siblings.forEach(c => {
+                if (Util.normGrade(c.expectedGrade) !== grade) return;
+                if (isCompInternal(c, siblings)) return;
+                const codes = [...new Set((c.codes || []).map(Util.normQuestionnaireCode).filter(Boolean))];
+                if (codes.length) plannedComps.push({ level: String(lv), codes });
+              });
+            });
+          } else {
+            const siblings = activeOnly(s.components);
+            siblings.forEach(c => {
+              if (Util.normGrade(c.expectedGrade) !== grade) return;
+              if (isCompInternal(c, siblings)) return;
+              const codes = [...new Set((c.codes || []).map(Util.normQuestionnaireCode).filter(Boolean))];
+              if (codes.length) plannedComps.push({ level: '', codes });
+            });
+          }
+          if (!plannedComps.length) return;
+
+          const manualDone = typeof Config.isReadinessDone === 'function' && Config.isReadinessDone(grade, subjectKey);
+          const tempState = {
+            prepSubject: subjectKey, prepLevel: 'all', prepGroupId: 'all',
+            prepFilters: [], prepFilter: 'all', prepShowCurrent: false, bagrutExpanded: []
+          };
+          const prep = this.buildSubjectPrepModel(grade, gradeRoster, tempState, { grades: gradesData, snapshot });
+          const assignedStudents = prep.visibleStudents || [];
+          const hasLeveledGroups = !!(s.variableUnits && (prep.groups || []).some(g => g.level));
+
+          const evaluatedComps = [];
+          plannedComps.forEach(comp => {
+            let compPool = assignedStudents;
+            if (s.variableUnits && comp.level && hasLeveledGroups) {
+              const levelTzSet = new Set();
+              (prep.groups || []).filter(g => g.level === comp.level).forEach(g => g.members.forEach(tz => levelTzSet.add(tz)));
+              compPool = assignedStudents.filter(t => levelTzSet.has(t.tz));
+            }
+            if (!compPool.length) return;
+            const primaryCode = comp.codes[0];
+            let relevantTotal = 0, officialCount = 0;
+            compPool.forEach(t => {
+              const rec = snapshot.trainees.get(t.tz);
+              const candidates = [];
+              if (rec && rec.byCode) {
+                comp.codes.forEach(c => {
+                  const item = rec.byCode.get(c);
+                  if (item && !item.fromVault30) candidates.push(item);
+                });
+              }
+              const best = candidates.length ? pickBest(candidates) : null;
+              if (isColIgnored(t.tz, primaryCode, best)) return;
+              relevantTotal++;
+              if (best && hasOfficialExternalScore(best, passGrade)) officialCount++;
+            });
+            if (relevantTotal > 0) {
+              const pct = Math.round((officialCount / relevantTotal) * 100);
+              const rawPct = (officialCount / relevantTotal) * 100;
+              evaluatedComps.push({
+                level: comp.level,
+                primaryCode,
+                officialCount,
+                relevantTotal,
+                pct,
+                done: autoHidePct > 0 && officialCount >= 3 && rawPct >= autoHidePct
+              });
+            }
+          });
+
+          if (!assignedStudents.length && !manualDone) return;
+          if (s.variableUnits && hasLeveledGroups && !evaluatedComps.length && !manualDone) return;
+
+          const autoDone = !manualDone && autoHidePct > 0 && evaluatedComps.length > 0 && evaluatedComps.every(c => c.done);
+          const doneReason = manualDone ? 'manual' : autoDone ? 'auto' : null;
+          const bottleneck = evaluatedComps.length
+            ? evaluatedComps.reduce((min, cur) => (cur.pct < min.pct ? cur : min), evaluatedComps[0])
+            : { officialCount: 0, relevantTotal: assignedStudents.length, pct: 0 };
+
+          const lowSids = [...new Set(prep.filterBuckets.low)].sort();
+          const midSids = [...new Set(prep.filterBuckets.mid)].sort();
+          const noGradeSids = [...new Set(prep.filterBuckets.noGrade)].sort();
+          const gapSids = [...new Set([...lowSids, ...midSids, ...noGradeSids])].sort();
+
+          allSubjects.push({
+            key: `${grade}::${subjectKey}`,
+            grade,
+            gradeLabel: Util.gl(grade),
+            subjectKey,
+            subjectId: s.id,
+            subjectName: s.name,
+            assignedCount: assignedStudents.length,
+            lowCount: lowSids.length,
+            midCount: midSids.length,
+            highCount: prep.filterCounts.high || 0,
+            noGradeCount: noGradeSids.length,
+            gapCount: gapSids.length,
+            lowSids,
+            midSids,
+            noGradeSids,
+            gapSids,
+            done: !!doneReason,
+            doneReason,
+            officialCount: bottleneck.officialCount,
+            relevantTotal: bottleneck.relevantTotal,
+            officialPct: bottleneck.pct
+          });
+        });
+      });
+
+      const bySubjectOrder = (a, b) => Util.ord(b.grade) - Util.ord(a.grade) ||
+        (PREP_CORE_ORDER.indexOf(a.subjectId) - PREP_CORE_ORDER.indexOf(b.subjectId)) ||
+        natural(a.subjectName, b.subjectName);
+
+      const activeSubjects = allSubjects.filter(item => !item.done).sort(bySubjectOrder);
+      const doneSubjects = allSubjects.filter(item => item.done).sort(bySubjectOrder);
+
+      const uniqueGapSet = new Set(), lowSet = new Set(), midSet = new Set(), noGradeSet = new Set();
+      activeSubjects.forEach(item => {
+        item.gapSids.forEach(tz => uniqueGapSet.add(tz));
+        item.lowSids.forEach(tz => lowSet.add(tz));
+        item.midSids.forEach(tz => midSet.add(tz));
+        item.noGradeSids.forEach(tz => noGradeSet.add(tz));
+      });
+
+      const topSubjects = activeSubjects
+        .filter(item => item.gapCount > 0)
+        .sort((a, b) =>
+          ((b.assignedCount >= 3 ? 1 : 0) - (a.assignedCount >= 3 ? 1 : 0)) ||
+          (b.gapCount - a.gapCount) ||
+          (b.lowCount - a.lowCount) ||
+          (Util.ord(b.grade) - Util.ord(a.grade)) ||
+          natural(a.subjectName, b.subjectName)
+        )
+        .slice(0, 3);
+
+      return {
+        ready: hasGroups && hasGrades,
+        hasGroups,
+        hasGrades,
+        autoHidePct,
+        uniqueGapSids: [...uniqueGapSet].sort(),
+        lowSids: [...lowSet].sort(),
+        midSids: [...midSet].sort(),
+        noGradeSids: [...noGradeSet].sort(),
+        topSubjects,
+        activeSubjects,
+        doneSubjects,
+        activeCount: activeSubjects.length,
+        doneCount: doneSubjects.length,
+        allSubjects
       };
     },
     bagrutRawFinal,
