@@ -1843,8 +1843,7 @@
           comp.codes.push(code);
         } else if (v.target.startsWith('core:')) {
           const [, id, level] = v.target.split(':');
-          const comp = { enabled: true, codes: [code], weight };
-          if (v.internal) comp.internal = true;
+          const comp = { enabled: true, codes: [code], weight, internal: !!v.internal };
           findList(id, level).push(comp);
         } else if (v.target.startsWith('major:')) {
           const m = r.majors.find(x => x.id === v.target.slice(6));
@@ -2082,8 +2081,9 @@
     this.formModal('הוספת שאלון', [
       { key: 'codes', label: 'סמלי שאלון (חלופיים, מופרדים בפסיקים)' },
       { key: 'weight', label: 'משקל (%)', type: 'number', value: 0 },
+      { key: 'internal', label: 'רכיב', type: 'select', value: '', options: [{ value: '', label: 'בחינה חיצונית' }, { value: '1', label: 'הערכה פנימית' }] },
       { key: 'label', label: 'תיאור (אופציונלי)' }
-    ], v => Config.upsertComponent(kind, id, level, null, { codes: v.codes.split(',').map(x => x.trim()).filter(Boolean), weight: Number(v.weight), label: v.label.trim() }));
+    ], v => Config.upsertComponent(kind, id, level, null, { codes: v.codes.split(',').map(x => x.trim()).filter(Boolean), weight: Number(v.weight), internal: v.internal === '1', label: v.label.trim() }));
   },
   compRemove(el) { this.applyRule(Config.removeComponent(el.dataset.kind, el.dataset.id, el.dataset.level, +el.dataset.i)); },
   qRemove(el) { this.applyRule(Config.removeQuestionnaire(el.dataset.code)); },

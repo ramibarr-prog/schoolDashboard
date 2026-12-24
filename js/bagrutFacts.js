@@ -188,16 +188,15 @@ const BagrutFacts = (() => {
     return { level: subj.units, comps: activeOnly(subj.components) };
   }
 
-  /** רכיב בית-ספרי (30%/20%), לפי סדר עדיפות: internal מפורש (true / false) ← תווית הרכיב ← שמות השאלונים בקטלוג ← משקל נמוך מול רכיב חיצוני גדול ממנו */
+  /** רכיב בית-ספרי (30%/20%), לפי סדר עדיפות: internal מפורש (true / false) ← תווית הרכיב ← שמות השאלונים בקטלוג */
   function isInternalComp(comp, siblings) {
+    if (!comp) return false;
     if (comp.internal === true) return true;
     if (comp.internal === false) return false;
     const re = /בית[\s\-־]?ספרי|פנימי/;
     if (re.test(comp.label || '')) return true;
     const cat = Config.rules().questionnaires || {};
-    if ((comp.codes || []).some(code => { const q = cat[Util.normQuestionnaireCode(code)]; return !!q && re.test(q.name || ''); })) return true;
-    const list = siblings || [], weights = list.map(c => Number(c.weight) || 0), w = Number(comp.weight);
-    return list.length > 1 && w > 0 && w <= 30 && w < Math.max(...weights);
+    return (comp.codes || []).some(code => { const q = cat[Util.normQuestionnaireCode(code)]; return !!q && re.test(q.name || ''); });
   }
 
   function bestResult(tz, codes) {
@@ -371,7 +370,7 @@ const BagrutFacts = (() => {
       const subs = subjects || rules.coreSubjects.filter(s => s.enabled !== false).map(s => subjectComps(tz, s, c));
       subs.forEach(s => {
         const external = s.comps.some(x => x.state === 'num');
-        const missingInternal = s.comps.some(x => x.state === 'missing' && x.due && x.weight <= 30);
+        const missingInternal = s.comps.some(x => x.state === 'missing' && x.due && x.internal);
         if (external && missingInternal) reasons.push(`ציון חיצוני ללא רכיב בית-ספרי ב${s.name}`);
       });
     }

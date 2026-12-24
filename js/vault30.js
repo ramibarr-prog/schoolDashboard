@@ -27,19 +27,21 @@
   /** זיהוי רכיב פנימי (30%) בתואם מלא ל-BagrutFacts.isInternalComp */
   function isInternalComp(comp, siblings, rules) {
     if (!comp) return false;
+    if (typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.isInternalComp === 'function') {
+      if (rules && typeof Config !== 'undefined' && typeof Config.withRules === 'function') {
+        return Config.withRules(rules, () => BagrutFacts.isInternalComp(comp, siblings));
+      }
+      if (!rules) return BagrutFacts.isInternalComp(comp, siblings);
+    }
     if (comp.internal === true) return true;
     if (comp.internal === false) return false;
     const re = /בית[\s\-־]?ספרי|פנימי/;
     if (re.test(comp.label || '')) return true;
     const cat = (rules && rules.questionnaires) || (typeof Config !== 'undefined' && typeof Config.rules === 'function' ? (Config.rules().questionnaires || {}) : {});
-    if ((comp.codes || []).some(code => {
+    return (comp.codes || []).some(code => {
       const q = cat[normCode(code)];
       return !!q && re.test(q.name || '');
-    })) return true;
-    const list = siblings || [];
-    const weights = list.map(c => Number(c.weight) || 0);
-    const w = Number(comp.weight);
-    return list.length > 1 && w > 0 && w <= 30 && w < Math.max(...weights);
+    });
   }
 
   /**

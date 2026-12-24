@@ -162,6 +162,7 @@ function defaultBagrutRules() {
   return {
     version: RULES_VERSION,
     englishOral16586Migrated: true,
+    internalFlagsMigrated: true,
     passGrade: 55,
     compensationMin: 45,
     compensationMax: 54,
@@ -180,15 +181,15 @@ function defaultBagrutRules() {
     },
     coreSubjects: [
       { id: 'history', name: 'היסטוריה', units: 2, keywords: ['היסטוריה'], enabled: true,
-        components: on([{ codes: ['22283'], weight: 30, expectedGrade: 'יב' }, { codes: ['22261', '22264'], weight: 70, expectedGrade: 'יב' }]) },
+        components: on([{ codes: ['22283'], weight: 30, expectedGrade: 'יב', internal: true }, { codes: ['22261', '22264'], weight: 70, expectedGrade: 'יב', internal: false }]) },
       { id: 'civics', name: 'אזרחות', units: 2, keywords: ['אזרחות'], enabled: true,
-        components: on([{ codes: ['34263', '34283', '34273', '34221', '34224'], weight: 30, expectedGrade: 'יב' }, { codes: ['34271', '34274', '34281', '34284', '34225'], weight: 70, expectedGrade: 'יב' }]) },
+        components: on([{ codes: ['34263', '34283', '34273', '34221', '34224'], weight: 30, expectedGrade: 'יב', internal: true }, { codes: ['34271', '34274', '34281', '34284', '34225'], weight: 70, expectedGrade: 'יב', internal: false }]) },
       { id: 'literature', name: 'ספרות', units: 2, keywords: ['ספרות'], enabled: true,
-        components: on([{ codes: ['8283'], weight: 30, expectedGrade: 'יב' }, { codes: ['8281', '8284'], weight: 70, expectedGrade: 'יב' }]) },
+        components: on([{ codes: ['8283'], weight: 30, expectedGrade: 'יב', internal: true }, { codes: ['8281', '8284'], weight: 70, expectedGrade: 'יב', internal: false }]) },
       { id: 'tanach', name: 'תנ"ך', units: 2, keywords: ['תנך', 'תנ"ך', 'מקרא'], enabled: true,
-        components: on([{ codes: ['1263'], weight: 30, expectedGrade: 'יב' }, { codes: ['1264', '1261'], weight: 70, expectedGrade: 'יב' }]) },
+        components: on([{ codes: ['1263'], weight: 30, expectedGrade: 'יב', internal: true }, { codes: ['1264', '1261'], weight: 70, expectedGrade: 'יב', internal: false }]) },
       { id: 'hebrew', name: 'עברית', units: 2, keywords: ['עברית', 'הבעה', 'לשון'], enabled: true,
-        components: on([{ codes: ['11283'], weight: 30, expectedGrade: 'יב' }, { codes: ['11281', '11241', '11247', '11267', '11284'], weight: 70, expectedGrade: 'יב' }]) },
+        components: on([{ codes: ['11283'], weight: 30, expectedGrade: 'יב', internal: true }, { codes: ['11281', '11241', '11247', '11267', '11284'], weight: 70, expectedGrade: 'יב', internal: false }]) },
       { id: 'english', name: 'אנגלית', variableUnits: true, defaultLevel: '4', keywords: ['אנגלית'], enabled: true,
         components: [],
         levels: {
@@ -202,9 +203,9 @@ function defaultBagrutRules() {
       { id: 'math', name: 'מתמטיקה', variableUnits: true, majorEligible: false, defaultLevel: '4', keywords: ['מתמטיקה', 'חשבון'], enabled: true,
         components: [],
         levels: {
-          '3': on([{ codes: ['35173', '35183', '35172'], weight: 25, expectedGrade: 'יב', internal: true }, { codes: ['35371', '35381'], weight: 35, expectedGrade: 'יא', magenWeight: 50 }, { codes: ['35372'], weight: 40, expectedGrade: 'יב', magenWeight: 50 }]),
-          '4': on([{ codes: ['35471', '35481'], weight: 65, expectedGrade: 'יא', magenWeight: 50 }, { codes: ['35472', '35482'], weight: 35, expectedGrade: 'יב', magenWeight: 50 }]),
-          '5': on([{ codes: ['35571', '35581'], weight: 60, expectedGrade: 'יא', magenWeight: 50 }, { codes: ['35572', '35582'], weight: 40, expectedGrade: 'יב', magenWeight: 50 }])
+          '3': on([{ codes: ['35173', '35183', '35172'], weight: 25, expectedGrade: 'יב', internal: true }, { codes: ['35371', '35381'], weight: 35, expectedGrade: 'יא', magenWeight: 50, internal: false }, { codes: ['35372'], weight: 40, expectedGrade: 'יב', magenWeight: 50, internal: false }]),
+          '4': on([{ codes: ['35471', '35481'], weight: 65, expectedGrade: 'יא', magenWeight: 50, internal: false }, { codes: ['35472', '35482'], weight: 35, expectedGrade: 'יב', magenWeight: 50, internal: false }]),
+          '5': on([{ codes: ['35571', '35581'], weight: 60, expectedGrade: 'יא', magenWeight: 50, internal: false }, { codes: ['35572', '35582'], weight: 40, expectedGrade: 'יב', magenWeight: 50, internal: false }])
         } }
     ],
     /* מגמות: codeMode 'any' = מספיק שאלון אחד מהרשימה (חלופות); majorNames = שמות המגמה בעמודת "מגמה" של קובץ קבוצות הלימוד */
@@ -393,6 +394,10 @@ const Config = {
       Object.assign(out, defaultCohortProfiles(legacyRules && !this.validateRules(legacyRules) ? legacyRules : defaultBagrutRules()));
     }
     Object.values(out).forEach(({ rules }) => {
+      if (rules.internalFlagsMigrated !== true) {
+        this._backfillInternalFlags(rules);
+        rules.internalFlagsMigrated = true;
+      }
       if (rules.englishOral16586Migrated === true) return;
       const english = rules.coreSubjects.find(s => s.id === 'english' && s.variableUnits);
       const components = english && (english.levels || {})['5'] || [];
@@ -1756,6 +1761,62 @@ const Config = {
     });
   },
 
+  /**
+   * מילוי internal (true/false מפורש) ברכיבי ליבה של פרופילים שמורים מ-Firestore לפני המעבר לשדה מפורש.
+   * סדר עדיפויות: (1) התאמה לפי סמל שאלון לרכיב ב-defaultBagrutRules();
+   * (2) רג'קס שם/קטלוג (/בית[\s\-־]?ספרי|פנימי/);
+   * (3) fallback אחרון ליוריסטיקת המשקל הישנה (רק לרכיבים ישנים ללא internal בוליאני).
+   */
+  _backfillInternalFlags(r) {
+    if (!r || !Array.isArray(r.coreSubjects)) return;
+    const defaults = defaultBagrutRules().coreSubjects;
+    const defaultCodeInternal = new Map();
+    defaults.forEach(ds => {
+      const defLists = ds.variableUnits ? Object.values(ds.levels || {}) : [ds.components || []];
+      defLists.flat().forEach(dc => {
+        if (typeof dc.internal !== 'boolean') return;
+        (dc.codes || []).forEach(code => {
+          const norm = Util.normQuestionnaireCode(code);
+          if (norm && !defaultCodeInternal.has(norm)) defaultCodeInternal.set(norm, dc.internal);
+        });
+      });
+    });
+    const catalog = r.questionnaires || {};
+    const re = /בית[\s\-־]?ספרי|פנימי/;
+    const normCodes = c => (c && Array.isArray(c.codes) ? c.codes : []).map(Util.normQuestionnaireCode).filter(Boolean);
+    const keyOf = c => normCodes(c).sort().join(',');
+    r.coreSubjects.forEach(s => {
+      const ds = defaults.find(d => d.id === s.id);
+      const pairs = s.variableUnits
+        ? Object.entries(s.levels || {}).map(([lv, list]) => [list, ds && ds.levels ? ds.levels[lv] : null])
+        : [[s.components, ds ? ds.components : null]];
+      pairs.forEach(([list, defList]) => {
+        const all = list || [];
+        const active = all.filter(x => x && x.enabled !== false);
+        all.forEach(c => {
+          if (!c || !Array.isArray(c.codes) || typeof c.internal === 'boolean') return;
+          const codes = normCodes(c);
+          if (defList) {
+            const match = defList.find(d => keyOf(d) === keyOf(c))
+              || defList.find(d => normCodes(d).some(x => codes.includes(x)));
+            if (match && typeof match.internal === 'boolean') { c.internal = match.internal; return; }
+          }
+          const byAnyCode = codes.find(code => defaultCodeInternal.has(code));
+          if (byAnyCode !== undefined) { c.internal = defaultCodeInternal.get(byAnyCode); return; }
+          if (re.test(c.label || '')) { c.internal = true; return; }
+          if ((c.codes || []).some(raw => {
+            const q = catalog[Util.normQuestionnaireCode(raw)] || catalog[String(raw)];
+            return !!q && re.test(q.name || '');
+          })) { c.internal = true; return; }
+          const pool = active.includes(c) ? active : all;
+          const weights = pool.map(x => Number(x && x.weight) || 0);
+          const w = Number(c.weight);
+          c.internal = pool.length > 1 && w > 0 && w <= 30 && w < Math.max(...weights);
+        });
+      });
+    });
+  },
+
   _syncQuestionnairesOf(r) {
     const normalizeCodes = codes => [...new Set((codes || []).map(Util.normQuestionnaireCode).filter(Boolean))];
     const items = [
@@ -1783,6 +1844,10 @@ const Config = {
       delete added.magenWeight;
       r.questionnaires[code] = added;
     });
+    if (r.internalFlagsMigrated !== true) {
+      this._backfillInternalFlags(r);
+      r.internalFlagsMigrated = true;
+    }
     const add = (code, name, expectedGrade) => {
       if (!code || code === 'פנימי') return;
       if (!r.questionnaires[code]) r.questionnaires[code] = { name: name || '', expectedGrade: expectedGrade || 'יב' };
@@ -1910,6 +1975,7 @@ const Config = {
       const codes = (comp.codes || []).map(c => String(c).trim()).filter(Boolean);
       if (!codes.length) throw new Error('נדרש סמל שאלון');
       const item = { enabled: true, ...(list[index] || {}), ...comp, codes, weight: Number(comp.weight) };
+      if ('internal' in comp && comp.internal !== undefined) item.internal = Boolean(comp.internal);
       const hasMagen = 'magenWeight' in comp;
       if (hasMagen) {
         const mw = this._normMagen(comp.magenWeight);
