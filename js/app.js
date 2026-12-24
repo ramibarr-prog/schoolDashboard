@@ -2033,8 +2033,8 @@ const App = {
     document.addEventListener('mouseout', e => { const el = sadinEl(e); if (el && !el.contains(e.relatedTarget) && !this._sadinPinned) this.hideSadinPop(); });
     document.addEventListener('focusin', e => { const el = sadinEl(e); if (el && !this._sadinPinned) this.showSadinPop(el, false); });
     document.addEventListener('focusout', e => { if (sadinEl(e) && !this._sadinPinned) this.hideSadinPop(); });
-    document.addEventListener('click', e => { if (!sadinEl(e) && !$('sadinPop').contains(e.target)) this.hideSadinPop(); });
-    document.addEventListener('scroll', e => { if (!$('sadinPop').contains(e.target)) this.hideSadinPop(); }, true);
+    document.addEventListener('click', e => { const pop = $('sadinPop'); if (!sadinEl(e) && (!pop || !pop.contains(e.target))) this.hideSadinPop(); });
+    document.addEventListener('scroll', e => { const pop = $('sadinPop'); if (!pop || !pop.contains(e.target)) this.hideSadinPop(); }, true);
     document.addEventListener('click', e => {
       const add = e.target.closest('[data-rule-add]');
       if (add) return this.ruleAdd(add.dataset.ruleAdd);

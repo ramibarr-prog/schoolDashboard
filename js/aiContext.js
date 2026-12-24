@@ -50,8 +50,11 @@
         hotspots.items.forEach(x => lines.push(line([x.category, x.subject, `${x.count} חניכים`])));
         if (hotspots.total > hotspots.items.length) lines.push(`רשימת מוקדי השיבוץ קוצרה: ${hotspots.total - hotspots.items.length} הושמטו.`);
         const weakness = SadinView.overviewWeaknessModel.call(app, m.list);
-        weakness.subjects.slice(0, 3).forEach(x => lines.push(line([x.name, `${x.failCount} מתוך ${x.studentCount} נכשלים`, `ממוצע ${num(x.avg)}`])));
-        if (weakness.subjects.length > 3) lines.push(`רשימת המקצועות קוצרה: ${weakness.subjects.length - 3} הושמטו.`);
+        const careHomerooms = (weakness.homerooms || []).filter(c => c.concernCount > 0)
+          .sort((a, b) => b.concernCount - a.concernCount || String(Config.classLabel(a.key)).localeCompare(String(Config.classLabel(b.key)), 'he', { numeric: true }));
+        lines.push(line(['סימני דאגה', `${(weakness.edgeStudents || []).length} חניכים`, `${careHomerooms.length} כיתות`]));
+        careHomerooms.slice(0, 3).forEach(c => lines.push(line([Config.classLabel(c.key), `${c.concernCount} מתוך ${c.total} חניכים`])));
+        if (careHomerooms.length > 3) lines.push(`רשימת הכיתות קוצרה: ${careHomerooms.length - 3} הושמטו.`);
       }
     } else if (tab === 'profile' || tab === 'bagrut') {
       const bag = st.bagrut;
@@ -82,23 +85,14 @@
       const roster = app.filtered(), ss = st.sadin;
       if (ss.mode !== 'full') {
         const m = SadinView.weaknessLensesModel.call(app, roster, ss);
-        lines.push(line([`משקפת ${ss.weakLens}`, `נתונים חלקיים ${m.globalUncertain}`]));
-        if (ss.weakLens === 'students') {
-          const rules = SadinView.weaknessActiveRules.call(app, ss);
-          const shown = SadinView.weaknessStudents(m, ss, rules).shown;
-          const items = choice === 'rows' && ss.weakStudentTz ? shown.filter(x => x.t.tz === ss.weakStudentTz) : shown;
-          items.forEach(x => lines.push(line([code(x.t), `נכשלים ${x.fails}`, `החמצות ${x.missedCount}`, `ממוצע ${num(x.overallAvg)}`])));
-        } else if (ss.weakLens === 'subjects') {
-          const filtered = m.subjects.filter(x => ss.weakSubjectKind === 'all' || (ss.weakSubjectKind === 'core' ? x.isCore : !x.isCore));
-          const items = choice === 'rows' && ss.weakSubjectKey ? filtered.filter(x => x.name === ss.weakSubjectKey) : filtered;
-          items.forEach(x => lines.push(line([x.name, `חניכים ${x.studentCount}`, `נכשלים ${x.failCount}`, `החמצות ${x.missedCount}`])));
-          if (choice === 'rows' && items.length && ss.weakGroupKey) {
-            const group = items[0].groups.find(g => (g.groupId || `${g.teacher}|${g.groupLabel}`) === ss.weakGroupKey);
-            if (group) lines.push(line([`קבוצה נבחרת: ${group.studentCount} חניכים`, `נכשלים ${group.failCount}`, `החמצות ${group.missedCount}`, `ממוצע ${num(group.avg)}`]));
-          }
+        const shown = m.edgeStudents || [];
+        const homerooms = (m.homerooms || []).filter(c => c.concernCount > 0);
+        lines.push(line(['סימני דאגה', `${shown.length} חניכים`, `${homerooms.length} כיתות`, `ללא ציונים ${(m.disconnectedStudents || []).length}`]));
+        if (choice === 'rows') {
+          const items = ss.weakStudentTz ? shown.filter(x => x.t.tz === ss.weakStudentTz) : shown;
+          items.forEach(x => lines.push(line([code(x.t), `נכשלים ${x.failingSubjectsCount ?? x.fails ?? 0}`, `החמצות ${x.missedCount || 0}`, `ממוצע ${num(x.overallAvg)}`])));
         } else {
-          const items = choice === 'rows' && ss.weakClassKey ? m.classes.filter(x => x.key === ss.weakClassKey) : m.classes;
-          items.forEach(x => lines.push(line([x.key, `חניכים ${x.total}`, `נכשלים ${x.studentsWithFail}`, `ממוצע ${num(x.avg)}`])));
+          homerooms.forEach(c => lines.push(line([Config.classLabel(c.key), `${c.concernCount} מתוך ${c.total} חניכים`])));
         }
       } else {
         const rows = SadinView.filteredSheetModel(app, roster, ss).rows, summary = app.sadinSummary(rows);

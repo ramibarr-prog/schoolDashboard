@@ -1841,7 +1841,7 @@
     pop.style.top = `${top}px`;
     this._sadinPinned = pin ? el : null;
   },
-  hideSadinPop() { $('sadinPop').classList.add('hidden'); this._sadinPinned = null; },
+  hideSadinPop() { const pop = $('sadinPop'); if (pop) pop.classList.add('hidden'); this._sadinPinned = null; },
 
   async generateAlerts() {
     const context = this._weakAlertContext;
