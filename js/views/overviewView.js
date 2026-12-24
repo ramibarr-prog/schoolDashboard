@@ -262,7 +262,7 @@
         ? `${m.list.length} חניכים בכיתת אם אחת`
         : `${m.list.length} חניכים ב-${homeroomCount} כיתות אם`;
     const pulseDetail = sadinOn
-      ? `${weakness.edgeStudents.length} חניכים עם סימני דאגה · ${riskCaption}`
+      ? `${E(`${weakness.edgeStudents.length} חניכים עם סימני דאגה · `)}${riskCaptionMarkup}`
       : 'יש לטעון ציונים שוטפים להצגת דופק הכיתות בהיקף זה.';
 
     const vaultActiveInOverview = bagrutTileReady && typeof Vault30 !== 'undefined' && typeof Vault30.isActive === 'function' && Vault30.isActive();
@@ -344,7 +344,7 @@
                 <span class="ov-opportunity-label">דופק היום</span>
               </div>
               <h3>${E(pulseTitle)}</h3>
-              <p class="ov-pulse-detail" data-sids="${E(JSON.stringify(weakness.edgeStudents.map(s => s.t.tz).sort()))}">${E(pulseDetail)}</p>
+              <p class="ov-pulse-detail" data-sids="${E(JSON.stringify(weakness.edgeStudents.map(s => s.t.tz).sort()))}">${pulseDetail}</p>
             </div>
             <div class="ov-opportunity-actions">
               <button type="button" class="btn ov-opportunity-primary" data-act="ovGo" data-go="sadin" data-strip="all">לסימני דאגה ←</button>
