@@ -4240,7 +4240,7 @@ button.tracking-bagrut-chip:hover { filter:brightness(.95); }
 .tracking-table td { height:34px; padding:3px 8px; font-size:13px; line-height:20px; }
 .tracking-table th { position:sticky; top:0; background:#e2e8f0; color:#1e293b; z-index:4; font-size:.85rem; font-weight:700; border-bottom:2px solid #94a3b8; }
 .tracking-table tbody tr:not(.tracking-empty-row) > td { background:#ffffff; }
-.tracking-table tbody tr:not(.tracking-empty-row):nth-child(even) > td { background:#f8fafc; }
+.tracking-table tbody tr:not(.tracking-empty-row):nth-child(even) > td:not(.tracking-tint) { background:#f8fafc; }
 .tracking-lights { display:flex; gap:9px; align-items:center; justify-content:center; min-height:30px; }
 .tracking-table .tracking-lights { min-height:26px; width:100%; }
 .tracking-table th.tracking-pin-light, .tracking-table td.tracking-pin-light { padding-inline:4px; text-align:center; }

@@ -53,7 +53,7 @@ function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numer
     };
     AccommodationsView.render.call(app);
     assert(!document.getElementById('accomResults').textContent.trim() &&
-      document.getElementById('accomSearch').placeholder === 'הקלד שם חניך לחיפוש מהיר...',
+      document.getElementById('accomSearch').placeholder === 'הקלד שם חניך או ת.ז לחיפוש מהיר...',
       'Search is not empty and quiet before typing');
     Object.assign(app.state.accommodations, { query: 'student', open: true });
     AccommodationsView.renderResults.call(app);
@@ -280,7 +280,7 @@ function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numer
     finish(result); await loading;
     const appSource = await (await fetch('../js/app.js')).text();
     const previousApp = window.App;
-    const actionApp = new Function('document', appSource + '\nreturn App;')({ readyState: 'loading', addEventListener() {} });
+    const actionApp = new Function('document', appSource + '\nreturn App;')({ readyState: 'loading', addEventListener() {}, getElementById: () => null });
     const originalCloud = { identity: CloudSync.identity, url: CloudSync.url,
       fetchAccommodations: CloudSync.fetchAccommodations, revision: CloudSync._settingsRevision };
     const host = document.getElementById('accommodationsBody');

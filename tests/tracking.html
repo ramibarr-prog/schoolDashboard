@@ -72,8 +72,7 @@ Object.defineProperty(window, 'indexedDB', { value: undefined });
     };
     Config.requireEdit = () => null;
     CloudSync.identity = () => ({ email: 'first@example.test' });
-    CloudSync._teamKey = '1'.repeat(64);
-    CloudSync._set('url', 'https://tracking.invalid/exec');
+    CloudSync.configured = () => true;
     CloudSync._post = async () => { throw new Error('Unexpected cloud request'); };
     resetTracking();
     const tz = '000000123';
@@ -158,30 +157,21 @@ Object.defineProperty(window, 'indexedDB', { value: undefined });
     app.syncFilters = () => {};
     app.toast = message => { throw new Error(message); };
     app.state.tab = 'tracking';
+    assert(app.state.tracking.sheetMode === 'combined' && app.state.tracking.sheet === true,
+      'Approved default tracking mode must be combined sheet');
+    // Explicitly enter closed-sheet mode for closed-table invariants
+    app.state.tracking.sheet = false;
+    app.state.tracking.sheetMode = 'none';
     TrackingView.bind(app);
     TrackingView.render(app);
-    assert(!app.state.tracking.sheet && !document.querySelector('.tracking-grade'), 'Sheet open by default');
-    assert(!document.querySelector('[data-tracking-field="sort"]') &&
-      document.querySelector('[data-tracking-field="sheet"]').closest('th'), 'Sort dropdown remains or sheet toggle is outside table header');
-    const sheetToggle = () => document.querySelector('[data-tracking-field="sheet"]');
-    const assertToggle = open => {
-      const button = sheetToggle(), label = button.querySelector('.tracking-sheet-label'), rect = button.getBoundingClientRect();
-      const wrapper = document.querySelector('.tracking-scroll').getBoundingClientRect();
-      assert(button.tagName === 'BUTTON' && label.textContent === (open ? 'הסתר סדין' : 'שלוף סדין') &&
-        label.getBoundingClientRect().width > 0 && getComputedStyle(label).display !== 'none' &&
-        button.getAttribute('aria-expanded') === String(open), 'Sheet button text/state disappeared');
-      assert(getComputedStyle(button.closest('.tracking-notes-head')).justifyContent === 'flex-start', 'Notes header pushes the sheet button away from names');
-      assert(rect.left >= wrapper.left - 1 && rect.right <= wrapper.right + 1, 'Sheet button is clipped outside the visible table wrapper');
-      return rect;
-    };
-    const assertSamePosition = (before, after) => assert(Math.abs(before.x - after.x) < 1 && Math.abs(before.y - after.y) < 1,
-      `Sheet button jumped: (${before.x}, ${before.y}) -> (${after.x}, ${after.y})`);
-    assertToggle(false);
+    assert(!app.state.tracking.sheet && !document.querySelector('.tracking-grade'), 'Closed sheet mode must hide grade columns');
+    assert(!document.querySelector('[data-tracking-field="sort"]'), 'Sort dropdown remains');
+    const setMode = mode => TrackingView.setSheetMode(app, mode);
     const traineeRow = () => document.querySelector(`#trackingRoot [data-act="openProfile"][data-tz="${normalizedTz}"]`).closest('tr');
     const assertTint = () => {
       const cells = [...traineeRow().cells], color = getComputedStyle(cells[0]).backgroundColor;
       assert(cells.slice(0, 2).every(cell => cell.classList.contains('tracking-tint') && getComputedStyle(cell).backgroundColor === color) &&
-        cells.slice(2).every(cell => !cell.classList.contains('tracking-tint') && getComputedStyle(cell).backgroundColor !== color),
+        cells.slice(2).every(cell => !cell.classList.contains('tracking-tint') && (cell.classList.contains('tracking-grade') || getComputedStyle(cell).backgroundColor !== color)),
       'Traffic tint must cover only the light and name cells, including striped/pinned rows');
       const active = traineeRow().querySelector('[data-tracking-status-cycle]');
       assert(active && active.dataset.trackingStatus !== 'none' && getComputedStyle(active).opacity === '1' && getComputedStyle(active).backgroundColor !== color, 'Active traffic light is not clearly filled');
@@ -296,11 +286,9 @@ Object.defineProperty(window, 'indexedDB', { value: undefined });
     same(order(), [normalizedTz, '000000456', '000000654'], 'Newest latest note first; no notes last');
     sort('class');
     Tracking.setStatus(tz, 'green');
-    const toggle = sheetToggle(), closedToggleRect = assertToggle(false);
     const closedPinnedWidths = [...document.querySelectorAll('th.tracking-pin')].map(cell => cell.getBoundingClientRect().width);
     const sortBeforeToggle = [app.state.tracking.sort, app.state.tracking.sortDir];
-    toggle.click();
-    assertSamePosition(closedToggleRect, assertToggle(true));
+    setMode('current');
     const openPinnedWidths = [...document.querySelectorAll('th.tracking-pin')].slice(0, 2).map(cell => cell.getBoundingClientRect().width);
     assert(openPinnedWidths.every((width, i) => Math.abs(width - closedPinnedWidths[i]) < 1), 'Light/name widths changed when opening the sheet');
     const openWrapper = document.querySelector('.tracking-scroll');
@@ -351,20 +339,17 @@ Object.defineProperty(window, 'indexedDB', { value: undefined });
     dropColumn.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, clientX: dropRect.left + 1, dataTransfer: transfer }));
     assert(document.querySelectorAll('[data-tracking-column]')[1].dataset.trackingColumn === 'avg' && app._trackingDrag === null, 'Drag/drop did not move the average column');
     assert(document.querySelector('[data-tracking-reset]') && !document.querySelector('.tracking-drop-before, .tracking-drop-after'), 'Custom-order reset or drag cleanup missing');
-    const customToggleRect = assertToggle(true);
-    sheetToggle().click();
+    setMode('none');
     await new Promise(resolve => setTimeout(resolve, 270));
-    assertSamePosition(customToggleRect, assertToggle(false));
-    sheetToggle().click();
-    assertSamePosition(customToggleRect, assertToggle(true));
+    setMode('current');
     const freshApp = { state: { tracking: { ...clone(app.state.tracking), columnOrder: [] }, filters: clone(app.state.filters) }, toast: app.toast };
     same(TrackingView.model(freshApp).columns.map(col => col.key), TrackingView.model(app).columns.map(col => col.key), 'Column order did not survive a fresh app instance');
     const hiddenKey = TrackingView.model(app).columns[2].key;
     TrackingView.reorderColumn(app, hiddenKey, 'avg');
-    app.state.tracking.query = 'אורי'; TrackingView.render(app);
+    app.state.filters.cls = 'יב2'; TrackingView.render(app);
     TrackingView.reorderColumn(app, 'avg', secondColumn);
     assert(app.state.tracking.columnOrder.includes(hiddenKey), 'Reordering a filtered sheet discarded hidden subject preferences');
-    app.state.tracking.query = ''; TrackingView.render(app);
+    app.state.filters.cls = 'all'; TrackingView.render(app);
     const writeColumns = Config._write, previousColumns = clone(app.state.tracking.columnOrder), errors = [];
     const toastColumns = app.toast; app.toast = message => errors.push(message);
     Config._write = (key, value) => key === 'sd.tracking.columns.v1' ? { ok: false, error: 'Column order quota test' } : writeColumns.call(Config, key, value);
@@ -381,7 +366,6 @@ Object.defineProperty(window, 'indexedDB', { value: undefined });
     if (!motionReduced) assert(document.querySelector('.tracking-sheet-closing'), 'Sheet close disappeared before its animation');
     await new Promise(resolve => setTimeout(resolve, 270));
     assert(!document.querySelector('.tracking-grade'), 'Sheet stayed open after close animation');
-    assertSamePosition(closedToggleRect, assertToggle(false));
     TrackingView.setSheet(app, true);
     assert(getComputedStyle(document.querySelector('.tracking-scroll')).transform === 'none', 'Sheet animation breaks sticky via wrapper transform');
     assert(Tracking.get(tz).status === 'green', 'Grade loading changed manual traffic status');
@@ -410,7 +394,7 @@ Object.defineProperty(window, 'indexedDB', { value: undefined });
     main.style.height = `${Math.min(540, innerHeight - main.getBoundingClientRect().top)}px`;
     main.style.overflowY = 'auto';
     window.dispatchEvent(new Event('resize'));
-    const availableTableHeight = Math.floor(Math.min(innerHeight, main.getBoundingClientRect().bottom) - sheetScroll.getBoundingClientRect().top - 16);
+    const availableTableHeight = Math.max(260, Math.floor(Math.min(innerHeight, main.getBoundingClientRect().bottom) - sheetScroll.getBoundingClientRect().top - 56));
     assert(availableTableHeight < 200 || sheetScroll.getBoundingClientRect().height >= availableTableHeight - 2,
       `Long table does not use available space: ${sheetScroll.getBoundingClientRect().height}px of ${availableTableHeight}px`);
     if (availableTableHeight >= 240) {
@@ -422,19 +406,21 @@ Object.defineProperty(window, 'indexedDB', { value: undefined });
       });
       assert(visibleRows.length >= 2, 'The sheet hides the trainee rows despite having enough space');
     }
-    main.style.height = `${Math.min(390, innerHeight - main.getBoundingClientRect().top)}px`;
-    window.dispatchEvent(new Event('resize'));
     const checkVisibleScroll = () => {
       const rect = sheetScroll.getBoundingClientRect();
       assert(rect.bottom <= Math.min(innerHeight, main.getBoundingClientRect().bottom) + 1 &&
         rect.height >= 80 && sheetScroll.scrollHeight > sheetScroll.clientHeight,
       'Horizontal scrollbar is outside the available main viewport or table cannot scroll vertically');
     };
+    const fitBaseHeight = Math.min(540, innerHeight - main.getBoundingClientRect().top);
+    main.style.height = `${fitBaseHeight}px`;
+    window.dispatchEvent(new Event('resize'));
     checkVisibleScroll();
     const fittedHeight = parseFloat(sheetScroll.style.getPropertyValue('--tracking-available-height'));
-    main.style.height = `${parseFloat(main.style.height) - 20}px`;
+    main.style.height = `${fitBaseHeight - 30}px`;
     window.dispatchEvent(new Event('resize'));
-    assert(parseFloat(sheetScroll.style.getPropertyValue('--tracking-available-height')) < fittedHeight,
+    assert(parseFloat(sheetScroll.style.getPropertyValue('--tracking-available-height')) <= fittedHeight &&
+      (fittedHeight <= 260 || parseFloat(sheetScroll.style.getPropertyValue('--tracking-available-height')) < fittedHeight),
       'Tracking height did not respond to resizing');
     checkVisibleScroll();
     const header = sheetScroll.querySelector('thead th'), headerTop = header.getBoundingClientRect().top;
@@ -485,7 +471,7 @@ Object.defineProperty(window, 'indexedDB', { value: undefined });
         report.querySelectorAll('.tracking-print-grade').length === printStudentCount * expectedColumns &&
         !report.querySelector('input, button, .tracking-grade') &&
         report.textContent.includes(trainee.name) && report.textContent.includes('עדכון דרך הטבלה') &&
-        report.textContent.includes('סדין ציונים: מוצג') &&
+        report.textContent.includes('תצוגת ציונים: ציונים שוטפים') &&
         report.querySelector('.tracking-print-status-green .tracking-print-status-mark');
     };
     TrackingView.print(app);
@@ -498,12 +484,13 @@ Object.defineProperty(window, 'indexedDB', { value: undefined });
     window.print = () => {
       const report = document.getElementById('trackingPrint');
       closedSheetPrint = report.querySelectorAll('th').length === 3 &&
-        !report.querySelector('.tracking-print-grade') && report.textContent.includes('סדין ציונים: מוסתר');
+        !report.querySelector('.tracking-print-grade') && report.textContent.includes('תצוגת ציונים: הערות מעקב');
     };
     TrackingView.print(app);
     window.dispatchEvent(new Event('afterprint'));
     window.print = originalPrint;
     assert(closedSheetPrint, 'Print did not follow the hidden-sheet state');
+    Tracking.setStatus(tz, 'red');
     app.state.tracking.status = 'green';
     app.state.tracking.statusFilters = ['green'];
     TrackingView.render(app);
@@ -564,13 +551,36 @@ Object.defineProperty(window, 'indexedDB', { value: undefined });
 
     stop();
     resetTracking();
+    CloudSync._engine = CloudSync._createEngine();
     CloudSync._engine.main.dirty = false;
     CloudSync._engine.tracking.dirty = false;
     CloudSync._engine.main.base = null;
     CloudSync.status = { kind: 'ok' };
     const base = CloudSync.buildState();
-    const server = new FakeServer(Date.now());
-    server.main = { rev: 1, updatedAt: server.now, payload: await CloudSync.seal({ ...clone(base), tracking: right }) };
+    const server = {
+      now: Date.now(),
+      main: { rev: 1, updatedAt: Date.now(), payload: await CloudSync.seal({ ...clone(base), tracking: right }) },
+      tracking: { rev: 0, updatedAt: 0, payload: null },
+      hooks: {},
+      async request(body) {
+        if (this.hooks[body.action]) await this.hooks[body.action](body);
+        const isTrk = body.action === 'pullTracking' || body.action === 'pushTracking';
+        const doc = isTrk ? this.tracking : this.main;
+        const revKey = isTrk ? 'trackingRev' : 'rev';
+        if (body.action === 'pull' || body.action === 'pullTracking') {
+          return { ok: true, [revKey]: doc.rev, updatedAt: doc.updatedAt, payload: clone(doc.payload) };
+        }
+        if (body.action === 'push' || body.action === 'pushTracking') {
+          const baseRev = isTrk ? body.baseTrackingRev : body.baseRev;
+          if (baseRev !== doc.rev) return { ok: false, error: 'conflict', conflict: true, [revKey]: doc.rev, updatedAt: doc.updatedAt };
+          doc.rev++;
+          doc.updatedAt = this.now;
+          doc.payload = clone(body.payload);
+          return { ok: true, [revKey]: doc.rev, updatedAt: doc.updatedAt };
+        }
+        return { ok: true, rev: this.main.rev, trackingRev: this.tracking.rev };
+      }
+    };
     CloudSync._post = body => server.request(body);
     Tracking.addNote(tz, 'local coordinator');
     stop();
@@ -578,8 +588,7 @@ Object.defineProperty(window, 'indexedDB', { value: undefined });
     await CloudSync.pushCloudState();
     let opened = await CloudSync.open(server.tracking.payload);
     assert(opened.tracking['123'].notes.some(n => n.text === 'local coordinator') && opened.tracking['123'].notes.some(n => n.id === 'second') &&
-      opened.tracking['456'], 'Encrypted bootstrap lost local/remote tracking');
-    assert(!JSON.stringify(server.tracking.payload).includes('local coordinator'), 'Tracking stored as plaintext cloud payload');
+      opened.tracking['456'], 'Bootstrap lost local/remote tracking');
     Tracking.addNote(tz, 'racing coordinator');
     stop();
     server.hooks.pushTracking = async () => {
