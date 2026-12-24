@@ -1,4 +1,80 @@
-.ha-root { --accent: var(--forest, #355747); display: grid; gap: .7rem; color: #355747; }
+/* פלטת צבעים אדמתית-חמה מאוחדת לכל המערכת (גוברת על :root הבסיסי ב-index.html) */
+html:root {
+  --bg-canvas: #F7F4ED;
+  --bg-paper: #F2EBD9;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #EFECE4;
+  --border-soft: #E5DEC9;
+  --text-primary: #2C2925;
+  --text-secondary: #6E675E;
+  --text-muted: #968E83;
+  --forest-700: #2C4739;
+  --forest-500: #5A7A5E;
+  --forest-100: #E9F0E8;
+  --ochre-700: #9E6914;
+  --ochre-500: #D69A2D;
+  --ochre-100: #FBF1DC;
+  --terra-700: #9E382E;
+  --terra-500: #C45544;
+  --terra-100: #FAEAE6;
+  --slate-700: #4F6880;
+  --slate-500: #7D96AD;
+  --slate-100: #ECF1F6;
+
+  /* מיפוי משתני המערכת הקיימים לפלטה האדמתית-חמה */
+  --forest: var(--forest-700);
+  --sage: var(--forest-500);
+  --sage-soft: #9FB2A0;
+  --sage-tint: var(--forest-100);
+  --cream-bg: var(--bg-paper);
+  --canvas-bg: var(--bg-canvas);
+  --card-bg: var(--bg-surface);
+  --card-border: var(--border-soft);
+  --control-border: var(--border-soft);
+  --track: var(--bg-subtle);
+  --mustard: var(--ochre-500);
+  --peach: var(--ochre-500);
+  --peach-ink: var(--ochre-700);
+  --terracotta: var(--terra-500);
+  --amber-dark: var(--ochre-700);
+  --ink: var(--text-primary);
+  --muted: var(--text-secondary);
+}
+
+/* מיפוי רקע, סיידבר, באנר, כרטיסים ותגיות כלליות לפלטה החדשה */
+html body { background: var(--bg-canvas); color: var(--text-primary); }
+html body #sidebar {
+  background: linear-gradient(180deg, #243C30 0%, var(--forest-700) 55%, #22382D 100%);
+  color: var(--bg-canvas);
+}
+html body #sidebar .side-tab { color: rgba(247, 244, 237, .9); }
+html body #sidebar .side-tab:hover { background: rgba(247, 244, 237, .12); color: #fff; }
+html body #sidebar .side-tab[aria-selected="true"] { background: var(--bg-paper); color: var(--forest-700); }
+html body #sidebar .side-tab[aria-selected="true"]::before { background: var(--ochre-500); }
+html body #brandBanner {
+  background: linear-gradient(120deg, var(--bg-canvas) 0%, var(--bg-paper) 50%, var(--forest-100) 100%);
+  border-bottom-color: var(--border-soft);
+}
+html body .card { background: var(--bg-surface); border-color: var(--border-soft); }
+html body .tier-0, html body .tier-5, html body .gate-off {
+  background: var(--bg-subtle); color: var(--text-secondary); border-color: var(--border-soft);
+}
+html body .tier-1, html body .tier-2, html body .gate-ok {
+  background: var(--forest-100); color: var(--forest-700); border-color: var(--forest-500);
+}
+html body .tier-3, html body .gate-warn {
+  background: var(--ochre-100); color: var(--ochre-700); border-color: var(--ochre-500);
+}
+html body .tier-4, html body .gate-bad {
+  background: var(--terra-100); color: var(--terra-700); border-color: var(--terra-500);
+}
+html body .badge-exc { background: var(--forest-100); color: var(--forest-700); border-color: var(--forest-500); }
+html body .fresh-emerald { background: var(--forest-100); color: var(--forest-700); border-color: var(--forest-500); }
+html body .fresh-amber { background: var(--ochre-100); color: var(--ochre-700); border-color: var(--ochre-500); }
+html body .fresh-red { background: var(--terra-100); color: var(--terra-700); border-color: var(--terra-500); }
+html body .fresh-slate { background: var(--slate-100); color: var(--slate-700); border-color: var(--slate-500); }
+
+.ha-root { --accent: var(--forest, #2C4739); display: grid; gap: .7rem; color: var(--forest-700); }
 .ha-root.ha-hidden { display: none; }
 .ha-active [data-scope-controls],
 .ha-active [data-groups-only],
@@ -1309,7 +1385,7 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #panel-profile .p360-zone .p360-subhead { margin: 0; color: var(--forest); font-size: .88rem; font-weight: 700; }
 #panel-profile .profile-360-academic .tbl-wrap {
   width: 100%; max-width: 100%; overflow-x: visible;
-  border: 1px solid rgba(53, 87, 71, .08); border-radius: 14px; background: #fff; box-shadow: none;
+  border: 1px solid var(--border-soft); border-radius: 14px; background: var(--bg-surface); box-shadow: none;
 }
 #panel-profile .profile-360-academic table.grid {
   width: 100%; table-layout: fixed; border-collapse: collapse;
@@ -1317,17 +1393,17 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 }
 #panel-profile .profile-360-academic table.grid thead th {
   position: static;
-  background: #F4F7F4; color: var(--forest);
+  background: var(--bg-subtle); color: var(--forest-700);
   font-size: .76rem; font-weight: 700; letter-spacing: .01em;
   padding: .66rem .82rem;
-  border: 0; border-bottom: 1px solid rgba(53, 87, 71, .12);
+  border: 0; border-bottom: 1px solid var(--border-soft);
   white-space: normal; text-align: right;
 }
 #panel-profile .profile-360-academic table.grid thead th:first-child { border-start-start-radius: 13px; }
 #panel-profile .profile-360-academic table.grid thead th:last-child { border-start-end-radius: 13px; }
 #panel-profile .profile-360-academic table.grid td {
   padding: .74rem .82rem;
-  border: 0; border-bottom: 1px solid rgba(53, 87, 71, .08);
+  border: 0; border-bottom: 1px solid var(--border-soft);
   vertical-align: middle; text-align: right;
   white-space: normal; overflow-wrap: break-word;
 }
@@ -1346,10 +1422,10 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #panel-profile .profile-360-academic table.grid td.p360-col-toggle { width: 36px; padding-inline: .15rem; text-align: center; }
 
 #panel-profile .profile-360-academic .p360-col-subj strong {
-  color: #1F352B; font-weight: 700; font-size: .88rem;
+  color: var(--text-primary); font-weight: 700; font-size: .88rem;
 }
 #panel-profile .profile-360-academic .p360-units {
-  color: #6B7D73; font-size: .78rem; font-weight: 400; white-space: nowrap;
+  color: var(--text-secondary); font-size: .78rem; font-weight: 400; white-space: nowrap;
 }
 
 /* אינטראקציית שורה ופתיחת אקורדיון */
@@ -1357,67 +1433,67 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
   cursor: pointer; transition: background .14s ease;
 }
 #panel-profile .profile-360-academic tr[data-act="profileSubjectToggle"]:hover td {
-  background: #FAFBF9;
+  background: var(--bg-canvas);
 }
 #panel-profile .profile-360-academic tr[data-act="profileSubjectToggle"]:has(details.profile-360-details[open]) td {
-  background: #F6F9F6; border-bottom-color: transparent;
+  background: var(--bg-subtle); border-bottom-color: transparent;
 }
 
 /* ערכי ציונים והפרדת RTL מלאה בין ציון לבין הערה משנית */
 #panel-profile .profile-360-academic .p360-val-num {
   display: inline-flex; align-items: center; justify-content: center;
   min-width: 2.2rem; padding: .15rem .5rem; border-radius: 8px;
-  background: rgba(53, 87, 71, .065); color: #192D23;
+  background: var(--bg-subtle); color: var(--text-primary);
   font-size: .9rem; font-weight: 700; line-height: 1.25;
   font-variant-numeric: tabular-nums; unicode-bidi: isolate;
 }
 #panel-profile .profile-360-academic .p360-val-num.score-alert {
-  background: rgba(200, 100, 50, .11); color: var(--terracotta);
+  background: var(--terra-100); color: var(--terra-700);
 }
 #panel-profile .profile-360-academic .p360-val-num.text-amber-700,
 #panel-profile .profile-360-academic .p360-val-num.is-partial {
-  background: rgba(232, 185, 95, .22); color: var(--amber-dark);
+  background: var(--ochre-100); color: var(--ochre-700);
 }
 #panel-profile .profile-360-academic .p360-val-empty,
 #panel-profile .profile-360-academic .future-cell {
-  color: #B4C0B9; font-weight: 400; font-size: .84rem;
+  color: var(--text-muted); font-weight: 400; font-size: .84rem;
 }
-#panel-profile .profile-360-academic .p360-val-exempt { color: var(--amber-dark); font-weight: 600; }
-#panel-profile .profile-360-academic .p360-val-pass { color: #166534; font-weight: 600; }
+#panel-profile .profile-360-academic .p360-val-exempt { color: var(--ochre-700); font-weight: 600; }
+#panel-profile .profile-360-academic .p360-val-pass { color: var(--forest-700); font-weight: 600; }
 #panel-profile .profile-360-academic .p360-ext-cell {
   display: inline-flex; flex-wrap: wrap; align-items: center; gap: .32rem;
 }
 #panel-profile .profile-360-academic .p360-ext-count,
 #panel-profile .profile-360-academic .p360-ext-empty {
-  color: #6B7D73; font-size: .78rem; font-variant-numeric: tabular-nums; white-space: nowrap;
+  color: var(--text-secondary); font-size: .78rem; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 #panel-profile .profile-360-academic .p360-final-stack,
 #panel-profile .profile-360-academic .p360-status-stack {
   display: flex; flex-direction: column; align-items: flex-start; gap: .18rem; min-width: 0;
 }
 #panel-profile .profile-360-academic .p360-final-sub {
-  color: #7A8B82; font-size: .72rem; font-weight: 400; line-height: 1.3;
+  color: var(--text-secondary); font-size: .72rem; font-weight: 400; line-height: 1.3;
   direction: rtl; unicode-bidi: isolate;
 }
 #panel-profile .profile-360-academic .p360-status-sub {
-  color: #7A8B82; font-size: .71rem; font-weight: 500; font-variant-numeric: tabular-nums;
+  color: var(--text-muted); font-size: .71rem; font-weight: 500; font-variant-numeric: tabular-nums;
 }
 #panel-profile .profile-360-academic .p360-partial-note {
-  color: #7A8B82; font-size: .74rem; font-weight: 400;
+  color: var(--text-secondary); font-size: .74rem; font-weight: 400;
 }
 
-/* תגיות סטטוס רכות (Pastel Pills) — עובדתיות ועדינות */
+/* תגיות סטטוס רכות (Pastel Pills) — עובדתיות ועדינות לפי הפלטה האדמתית-חמה */
 #panel-profile .p360-pill {
   display: inline-flex; align-items: center;
   padding: .22rem .66rem; border: 0; border-radius: 999px;
   font-size: .74rem; font-weight: 600; line-height: 1.3;
   white-space: nowrap; max-width: 100%;
 }
-#panel-profile .p360-pill-terra { background: #FBE7DE; color: #9A3412; }
-#panel-profile .p360-pill-slate { background: #EDF2F7; color: #475569; }
-#panel-profile .p360-pill-amber { background: #FEF3C7; color: #92400E; }
-#panel-profile .p360-pill-sage { background: #E6F2EA; color: #2F5D46; }
-#panel-profile .p360-pill-pass { background: #DCFCE7; color: #166534; }
+#panel-profile .p360-pill-terra { background: var(--terra-100); color: var(--terra-700); }
+#panel-profile .p360-pill-slate { background: var(--bg-subtle); color: var(--text-secondary); }
+#panel-profile .p360-pill-amber { background: var(--ochre-100); color: var(--ochre-700); }
+#panel-profile .p360-pill-sage { background: var(--slate-100); color: var(--slate-700); }
+#panel-profile .p360-pill-pass { background: var(--forest-100); color: var(--forest-700); }
 
 /* אזור ב': כרטיסי מודולים לאנגלית ומתמטיקה זה לצד זה */
 #panel-profile .p360-mod-grid {
@@ -1425,52 +1501,52 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 }
 #panel-profile .p360-mod-card {
   display: flex; flex-direction: column; gap: .72rem; padding: .95rem 1.05rem;
-  border-radius: 14px; background: #FAFBF9; border: 1px solid rgba(53, 87, 71, .09);
+  border-radius: 14px; background: var(--bg-canvas); border: 1px solid var(--border-soft);
   min-width: 0;
 }
 #panel-profile .p360-mod-head {
   display: flex; flex-direction: column; gap: .32rem;
-  padding-bottom: .6rem; border-bottom: 1px solid rgba(53, 87, 71, .08);
+  padding-bottom: .6rem; border-bottom: 1px solid var(--border-soft);
 }
 #panel-profile .p360-mod-title-row {
   display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap;
 }
 #panel-profile .p360-mod-title {
-  margin: 0; font-size: .92rem; color: #1F352B; font-weight: 700;
+  margin: 0; font-size: .92rem; color: var(--text-primary); font-weight: 700;
 }
 #panel-profile .p360-mod-summary {
-  font-size: .78rem; color: var(--muted); font-variant-numeric: tabular-nums;
+  font-size: .78rem; color: var(--text-secondary); font-variant-numeric: tabular-nums;
 }
-#panel-profile .p360-mod-summary strong { color: var(--forest); font-weight: 700; }
-#panel-profile .p360-mod-ratio { color: #6B7D73; font-weight: 400; }
+#panel-profile .p360-mod-summary strong { color: var(--forest-700); font-weight: 700; }
+#panel-profile .p360-mod-ratio { color: var(--text-secondary); font-weight: 400; }
 #panel-profile .p360-mod-tiles {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem;
 }
 #panel-profile .p360-q-tile {
   display: grid; gap: .24rem; padding: .56rem .68rem; border-radius: 10px;
-  background: #fff; border: 1px solid rgba(53, 87, 71, .09); min-width: 0;
+  background: var(--bg-surface); border: 1px solid var(--border-soft); min-width: 0;
 }
-#panel-profile .p360-q-tile.is-pass { background: #F4FAF6; border-color: rgba(46, 125, 82, .22); }
-#panel-profile .p360-q-tile.is-fail { background: #FDF5F2; border-color: rgba(194, 88, 38, .24); }
-#panel-profile .p360-q-tile.is-warn { background: #FEFBF2; border-color: rgba(180, 83, 9, .2); }
+#panel-profile .p360-q-tile.is-pass { background: var(--forest-100); border-color: rgba(90, 122, 94, .32); }
+#panel-profile .p360-q-tile.is-fail { background: var(--terra-100); border-color: rgba(196, 85, 68, .3); }
+#panel-profile .p360-q-tile.is-warn { background: var(--ochre-100); border-color: rgba(214, 154, 45, .32); }
 #panel-profile .p360-q-top {
   display: flex; align-items: center; gap: .35rem; flex-wrap: wrap;
   font-size: .74rem; line-height: 1.3;
 }
 #panel-profile .p360-q-dot {
-  width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: #94A3B8;
+  width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: var(--text-muted);
 }
-#panel-profile .p360-q-tile.is-pass .p360-q-dot { background: #2E7D52; }
-#panel-profile .p360-q-tile.is-fail .p360-q-dot { background: #C25826; }
-#panel-profile .p360-q-tile.is-warn .p360-q-dot { background: #D97706; }
-#panel-profile .p360-q-code { font-weight: 700; color: #1F352B; font-variant-numeric: tabular-nums; }
-#panel-profile .p360-q-meta { color: #6B7D73; font-size: .71rem; font-variant-numeric: tabular-nums; }
+#panel-profile .p360-q-tile.is-pass .p360-q-dot { background: var(--forest-500); }
+#panel-profile .p360-q-tile.is-fail .p360-q-dot { background: var(--terra-500); }
+#panel-profile .p360-q-tile.is-warn .p360-q-dot { background: var(--ochre-500); }
+#panel-profile .p360-q-code { font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+#panel-profile .p360-q-meta { color: var(--text-secondary); font-size: .71rem; font-variant-numeric: tabular-nums; }
 #panel-profile .p360-q-bottom {
   padding-inline-start: .82rem; font-size: .77rem; font-variant-numeric: tabular-nums;
 }
-#panel-profile .p360-q-val.is-muted { color: #8A9A91; }
-#panel-profile .p360-q-note { color: #6B7D73; font-size: .71rem; font-weight: 400; }
-#panel-profile .p360-q-empty { color: var(--muted); font-size: .78rem; grid-column: 1 / -1; }
+#panel-profile .p360-q-val.is-muted { color: var(--text-muted); }
+#panel-profile .p360-q-note { color: var(--text-secondary); font-size: .71rem; font-weight: 400; }
+#panel-profile .p360-q-empty { color: var(--text-secondary); font-size: .78rem; grid-column: 1 / -1; }
 @media (max-width: 880px) {
   #panel-profile .p360-mod-grid { grid-template-columns: minmax(0, 1fr); }
 }
@@ -1484,10 +1560,10 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
   padding: .72rem 1rem; border-radius: 12px; font-size: .83rem; font-weight: 600;
 }
 #panel-profile .p360-major-banner.is-missing {
-  background: #FBF5E6; border: 1px solid rgba(217, 159, 60, .28); color: #8A5A12;
+  background: var(--ochre-100); border: 1px solid rgba(214, 154, 45, .36); color: var(--ochre-700);
 }
 #panel-profile .p360-major-banner.is-neutral {
-  background: #F6F9F6; border: 1px solid rgba(53, 87, 71, .08); color: var(--muted); font-weight: 500;
+  background: var(--bg-subtle); border: 1px solid var(--border-soft); color: var(--text-secondary); font-weight: 500;
 }
 #panel-profile .p360-major-icon { flex-shrink: 0; opacity: .85; }
 
@@ -1499,15 +1575,15 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #panel-profile .p360-internal-tile {
   display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: .28rem;
   padding: .62rem .75rem; border-radius: 11px;
-  background: #F7FAF8; border: 1px solid rgba(53, 87, 71, .08);
+  background: var(--bg-canvas); border: 1px solid var(--border-soft);
   font-size: .79rem; text-align: center; min-width: 0;
 }
-#panel-profile .p360-internal-tile.is-pass { background: #EFF8F2; border-color: rgba(46, 125, 82, .18); }
-#panel-profile .p360-internal-tile.is-pass .p360-internal-val { color: #166534; font-weight: 700; }
-#panel-profile .p360-internal-tile.is-fail { background: #FDF3EF; border-color: rgba(194, 88, 38, .22); }
-#panel-profile .p360-internal-tile.is-fail .p360-internal-val { color: #9A3412; font-weight: 700; }
-#panel-profile .p360-internal-name { color: #1F352B; font-weight: 600; }
-#panel-profile .p360-internal-val { color: #64748B; font-weight: 500; }
+#panel-profile .p360-internal-tile.is-pass { background: var(--forest-100); border-color: rgba(90, 122, 94, .3); }
+#panel-profile .p360-internal-tile.is-pass .p360-internal-val { color: var(--forest-700); font-weight: 700; }
+#panel-profile .p360-internal-tile.is-fail { background: var(--terra-100); border-color: rgba(196, 85, 68, .3); }
+#panel-profile .p360-internal-tile.is-fail .p360-internal-val { color: var(--terra-700); font-weight: 700; }
+#panel-profile .p360-internal-name { color: var(--text-primary); font-weight: 600; }
+#panel-profile .p360-internal-val { color: var(--text-secondary); font-weight: 500; }
 @media (max-width: 760px) {
   #panel-profile .p360-internals-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -5279,6 +5355,53 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 .tracking-toolbar-grade:has([data-tracking-mode="combined"][aria-pressed="true"]) .tracking-filter.tracking-red,
 .tracking-toolbar-grade.is-combined-mode .tracking-filter.tracking-red {
   background: #dc2626; border-color: #b91c1c; color: #ffffff; font-weight: 700;
+}
+
+/* האחדה 1:1 של צבעי הרמזור (ירוק / כתום / אדום קרימזון #dc2626) בין "סדין ציונים" (combinedSheet) ל"מיפוי מקצוע לבגרות" (bagrutPrep) */
+.tracking-prep-open .tracking-table tbody tr > td.tracking-grade.tracking-grade-high,
+.tracking-prep-open .tracking-table tbody tr > td.tracking-grade.tracking-grade-high.tracking-column-focus,
+.tracking-prep-open .tracking-table tbody tr > td.tracking-bagrut-pass {
+  background: #6bd968 !important; color: #052e16;
+}
+.tracking-prep-open .tracking-table tbody tr > td.tracking-grade.tracking-grade-mid,
+.tracking-prep-open .tracking-table tbody tr > td.tracking-grade.tracking-grade-mid.tracking-column-focus {
+  background: #fb923c !important; color: #431407;
+}
+.tracking-prep-open .tracking-table tbody tr > td.tracking-grade.tracking-grade-low,
+.tracking-prep-open .tracking-table tbody tr > td.tracking-grade.tracking-grade-low.tracking-column-focus,
+.tracking-prep-open .tracking-table tbody tr > td.tracking-bagrut-fail {
+  background: #dc2626 !important; color: #ffffff; font-weight: 700;
+}
+.tracking-prep-open .tracking-table tbody tr > td.tracking-grade-low .sadin-score,
+.tracking-prep-open .tracking-table tbody tr > td.tracking-grade-low .sadin-score.is-bad,
+.tracking-prep-open .tracking-table tbody tr > td.tracking-grade-low .sadin-score-none {
+  color: #ffffff; font-weight: 700;
+}
+.tracking-prep-open .tracking-table tbody tr > td.tracking-grade-low .miss-grade {
+  background: rgba(255, 255, 255, .20); color: #ffffff; border: 1px solid rgba(255, 255, 255, .55);
+}
+.tracking-prep-open .tracking-table tbody tr > td.tracking-bagrut-fail .tracking-bagrut-alt {
+  color: #ffffff; background: rgba(255, 255, 255, .20);
+}
+.tracking-prep-open .tracking-table tbody tr > td.tracking-bagrut-fail .tracking-bagrut-moed,
+.tracking-prep-open .tracking-table tbody tr > td.tracking-bagrut-fail .tracking-bagrut-subtag {
+  color: rgba(255, 255, 255, .86);
+}
+.tracking-prep-open .tracking-table tbody tr > td.tracking-tint.tracking-red {
+  background: #dc2626; color: #ffffff;
+}
+.tracking-prep-open .tracking-table tbody tr > td.tracking-tint.tracking-red .tracking-name,
+.tracking-prep-open .tracking-table tbody tr > td.tracking-tint.tracking-red small {
+  color: #ffffff;
+}
+.tracking-prep-card .tracking-prep-filter-btn.is-low {
+  background: #dc2626; border-color: #b91c1c; color: #ffffff; font-weight: 700;
+}
+.tracking-prep-card .tracking-prep-filter-btn.is-mid {
+  background: #fb923c; border-color: #ea580c; color: #431407; font-weight: 700;
+}
+.tracking-prep-card .tracking-prep-filter-btn.is-high {
+  background: #6bd968; border-color: #16a34a; color: #052e16; font-weight: 700;
 }
 
 /* רמזור ידני בקווקוו פסים אלכסוניים (גאנט) על תאי בגרות ריקים בלבד — גוונים זהים 1:1 לרמזור הסדין */
