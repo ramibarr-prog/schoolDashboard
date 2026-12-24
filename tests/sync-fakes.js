@@ -48,9 +48,9 @@ class FakeServer {
         return entry && entry.active !== false ? entry.role : null;
       };
       const checkRead = (path, list = false) => {
-        if (auth.currentUser && (path === 'transferPortal/index' || path === 'groupTransfers' || path.startsWith('groupTransfers/'))) return;
+        if (auth.currentUser && path === 'transferPortal/index') return;
         if (auth.currentUser && path === 'homeroomPortal/index') return;
-        if (auth.currentUser && !list && path.startsWith('homeroomReports/') &&
+        if (auth.currentUser && !list && (path.startsWith('homeroomReports/') || path.startsWith('groupTransfers/')) &&
             store.docs.get(path)?.createdByUid === auth.currentUser.uid) return;
         const user = auth.currentUser, own = user && user.emailVerified && path === 'allowedUsers/' + user.email.toLowerCase();
         if (path.startsWith('allowedUsers') ? !(own && !list) && role() !== 'admin' : !role()) deny();
