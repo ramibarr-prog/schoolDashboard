@@ -325,7 +325,8 @@
     const fullDetail = vaultTip ? (detail ? `${vaultTip} | ${detail}` : vaultTip) : detail;
     const cls = exempt ? 'text-amber-700 font-semibold' : score != null && score < Config.rules().passGrade || value === 'לא עבר' ? 'score-alert' : allFuture && score == null ? 'future-cell' : value === '—' ? 'text-slate-400' : 'text-slate-800 font-normal';
     const vCls = vaultComp ? ' vault30-mark' : '';
-    return `<span class="whitespace-nowrap ${cls}${vCls}" title="${E(fullDetail)}">${E(value)}</span>`;
+    const valCls = score != null ? ' p360-val-num' : (value === '—' || value === '–') ? ' p360-val-empty' : '';
+    return `<span class="whitespace-nowrap ${cls}${vCls}${valCls}" title="${E(fullDetail)}">${E(value)}</span>`;
   },
 
   profileSubjectStatus(s) {
@@ -601,16 +602,17 @@
       if (!groups.length) return '<span class="text-slate-500">—</span>';
       return `<span class="flex max-w-[11rem] items-center gap-1" title="${E(groups.map(g => `${g.teacher || 'ללא מורה'} [${g.groupId}]`).join(' · '))}"><span class="truncate min-w-0">${E(groups[0].teacher || 'ללא מורה')}</span>${groups.length > 1 ? `<span class="shrink-0">(+${groups.length - 1})</span>` : ''}</span>`;
     };
-    const scoreText = (value, detail = '', compensated = false) => value == null ? '<span class="text-slate-400">—</span>' :
-      `<span class="${compensated ? 'text-amber-700 font-semibold' : Math.round(value) < rules.passGrade ? 'score-alert' : 'text-slate-800 font-normal'}"${detail ? ` title="${E(detail)}"` : ''}>${E(Util.fmt(value, 0))}</span>`;
+    const scoreText = (value, detail = '', compensated = false) => value == null ? '<span class="text-slate-400 p360-val-empty">—</span>' :
+      `<span class="${compensated ? 'text-amber-700 font-semibold' : Math.round(value) < rules.passGrade ? 'score-alert' : 'text-slate-800 font-normal'} p360-val-num"${detail ? ` title="${E(detail)}"` : ''}>${E(Util.fmt(value, 0))}</span>`;
     const examProgress = (comps, subject) => comps.length ? `<span class="profile-360-exam-count">${comps.filter(c => !c.failed && !c.blocked && (c.state === 'pass' || c.state === 'num' && passingScore(c.reportedNum ?? c.num, subject))).length} מתוך ${comps.length}</span>` : '';
-    const details = (comps, reverse, key) => `<details class="profile-360-details" data-p360-detail="${E(key)}"><summary aria-label="פתיחת פירוט שאלונים">⌄</summary><div class="profile-360-detail-content">${comps.length ? comps.map(c => {
+    const detailsToggle = key => `<details class="profile-360-details" data-p360-detail="${E(key)}"><summary aria-label="פתיחת פירוט שאלונים"><span class="p360-chevron" aria-hidden="true">⌄</span></summary></details>`;
+    const detailsRow = (comps, reverse, key) => `<tr class="room-divider p360-detail-row" data-p360-detail-row="${E(key)}"><td colspan="6"><div class="profile-360-detail-content">${comps.length ? comps.map(c => {
       const value = c.state === 'num' ? Util.fmt(c.reportedNum ?? c.num, 0) : c.state === 'pass' ? 'עבר' : c.state === 'exempt' ? 'פטור' : c.failed || c.blocked ? 'לא עבר' : 'טרם דווח';
       const bad = c.failed || c.blocked || (c.state === 'num' && !passingScore(c.reportedNum ?? c.num, ''));
       const vCls = c.fromVault30 ? ' vault30-mark' : '';
       const vTip = c.fromVault30 && typeof Vault30 !== 'undefined' ? ` title="${E(Vault30.tooltip(c.vaultNote))}"` : '';
-      return `<div><strong>שאלון ${E(c.code)}</strong>${c.alternative ? ' (חלופה)' : ''} · <span class="${bad ? 'score-alert' : ''}${vCls}"${vTip}>${E(value)}</span>${c.internal == null ? '' : ` · ${c.internal ? 'פנימי' : 'חיצוני'}`}${c.weight ? ` ${E(c.weight)}%` : ''}${c.magenForecast ? ' · מגן משוער' : ''}</div>`;
-    }).join('') : '<div>אין שאלונים זמינים</div>'}${reverse ? `<div>${E(BagrutPolicies.reverseNeed(reverse))}</div>` : ''}</div></details>`;
+      return `<div class="p360-detail-item"><strong>שאלון ${E(c.code)}</strong>${c.alternative ? ' (חלופה)' : ''} · <span class="${bad ? 'score-alert' : ''}${vCls}"${vTip}>${E(value)}</span>${c.internal == null ? '' : ` · ${c.internal ? 'פנימי' : 'חיצוני'}`}${c.weight ? ` ${E(c.weight)}%` : ''}${c.magenForecast ? ' · מגן משוער' : ''}</div>`;
+    }).join('') : '<div class="p360-detail-item p360-detail-empty">אין שאלונים זמינים</div>'}${reverse ? `<div class="p360-detail-item p360-detail-reverse">${E(BagrutPolicies.reverseNeed(reverse))}</div>` : ''}</div></td></tr>`;
 
     /* בגרות — ליבה, מגמות ופנימיים */
     const g1 = ev.subjects.map(s => {
@@ -622,10 +624,10 @@
       const suffix = partial && s.reportedScore != null ? ` (${s.reportedPct}%)` : s.forecast ? ' (תחזית)' : s.source === 'current' ? ' (שוטף)' : '';
       const status = breakdown.isTrack12 ? '<span class="badge fresh-slate">מסלול 12 שנות לימוד</span>' :
         s.incomplete && !s.comps.some(c => c.failed || c.blocked) ? '<span class="badge tier-3">נצברו</span>' : this.profileSubjectStatus(s);
-      const final = s.exempt ? '<span class="text-amber-700 font-semibold">פטור</span>' : s.incomplete ? `<span class="profile-360-partial">${E(this.subjectDisplayCell(ev, s.id).text)} · נצברו</span>` : value != null ? scoreText(value, `${Util.fmt(value, 1)}${suffix}`, !!s.compApplied) : s.allPass ? 'עבר' : '—';
-      return `<tr data-act="profileSubjectToggle"><td><strong>${E(s.name)}</strong>${subjectUnits ? ` <span class="text-slate-500">· ${E(subjectUnits)} יח׳</span>` : ''}</td>
-        <td>${this.profileComponents(external, s.variableUnits)} ${examProgress(external, s.name)}</td><td>${this.profileComponents(internal, false)}</td>
-        <td>${final}</td><td>${status}</td><td>${details(s.comps, s.reverse, `core:${s.id}`)}</td></tr>`;
+      const final = s.exempt ? '<span class="text-amber-700 font-semibold">פטור</span>' : s.incomplete ? `<span class="profile-360-partial">${E(this.subjectDisplayCell(ev, s.id).text)} · נצברו</span>` : value != null ? scoreText(value, `${Util.fmt(value, 1)}${suffix}`, !!s.compApplied) : s.allPass ? 'עבר' : '<span class="text-slate-400 p360-val-empty">—</span>';
+      return `<tr data-act="profileSubjectToggle"><td class="p360-col-subj"><strong>${E(s.name)}</strong>${subjectUnits ? ` <span class="text-slate-500 p360-units">· ${E(subjectUnits)} יח׳</span>` : ''}</td>
+        <td class="p360-col-ext">${this.profileComponents(external, s.variableUnits)} ${examProgress(external, s.name)}</td><td class="p360-col-int">${this.profileComponents(internal, false)}</td>
+        <td class="p360-col-final">${final}</td><td class="p360-col-status">${status}</td><td class="p360-col-toggle">${detailsToggle(`core:${s.id}`)}</td></tr>${detailsRow(s.comps, s.reverse, `core:${s.id}`)}`;
     }).join('');
     const majors = ev.major.cands.filter(c => !c.coreId);
     const majorRows = majors.map(c => {
@@ -641,8 +643,8 @@
         const best = Store.bagrutBest(t.tz, [code]);
         return { code, state: best ? best.kind : 'missing', num: best && best.num, failed: best && best.kind === 'fail', blocked: best && best.block, weight: def.weights && def.weights[code], alternative: def.codeMode === 'any' };
       });
-      return `<tr data-act="profileSubjectToggle"><td><strong>${E(c.name)}</strong>${units ? ` <span class="text-slate-500">· ${E(units.units)} יח׳</span>` : ''}</td>
-        <td title="${E(codes.length ? `שאלונים: ${codes.join(', ')}` : '')}">${c.bagrut != null ? scoreText(c.bagrut) : c.exempt ? 'פטור' : c.bagrutPass ? 'עבר' : '—'}</td><td class="text-slate-400">—</td><td>${c.exempt ? '<span class="text-amber-700 font-semibold">פטור</span>' : value != null ? `${scoreText(value, detail)}${!c.complete ? ' · ציון חלקי' : ''}` : c.bagrutPass ? `<span title="${E(detail)}">עבר</span>` : '—'}</td><td>${status}</td><td>${details(comps, null, `major:${c.id}`)}</td></tr>`;
+      return `<tr data-act="profileSubjectToggle"><td class="p360-col-subj"><strong>${E(c.name)}</strong>${units ? ` <span class="text-slate-500 p360-units">· ${E(units.units)} יח׳</span>` : ''}</td>
+        <td class="p360-col-ext" title="${E(codes.length ? `שאלונים: ${codes.join(', ')}` : '')}">${c.bagrut != null ? scoreText(c.bagrut) : c.exempt ? 'פטור' : c.bagrutPass ? 'עבר' : '<span class="text-slate-400 p360-val-empty">—</span>'}</td><td class="p360-col-int text-slate-400"><span class="p360-val-empty">—</span></td><td class="p360-col-final">${c.exempt ? '<span class="text-amber-700 font-semibold">פטור</span>' : value != null ? `${scoreText(value, detail)}${!c.complete ? ' <span class="p360-partial-note">· ציון חלקי</span>' : ''}` : c.bagrutPass ? `<span title="${E(detail)}">עבר</span>` : '<span class="text-slate-400 p360-val-empty">—</span>'}</td><td class="p360-col-status">${status}</td><td class="p360-col-toggle">${detailsToggle(`major:${c.id}`)}</td></tr>${detailsRow(comps, null, `major:${c.id}`)}`;
     });
     const missingMajor = !breakdown.isTrack12 && !bagrutUnknown && (signal.prereqs.hasGroups || ev.mode === 'full' && !ev.adaptive) && ev.blockers.some(b => b.k === 'major-none') ? '<tr><td colspan="6" class="score-alert">ללא מגמה — חסר מקצוע מורחב 5 יח"ל</td></tr>' : '';
     const g2 = missingMajor + majorRows.join('') || `<tr><td colspan="6" class="text-slate-500">${ev.major.chosen && ev.major.chosen.coreId ? 'מקצוע מורחב נכלל במקצועות הליבה' : 'לא נמצאה מגמת בחירה'}</td></tr>`;
@@ -783,7 +785,7 @@
           <section id="p360-panel-bagrut" class="card p360-surface" role="tabpanel" data-p360-panel="bagrut" ${activeTab === 'bagrut' ? '' : 'hidden'}>
             <div class="p360-focus"><h3 class="p360-subhead">מיקוד פדגוגי ויעדים לחניך</h3>${focusHtml}${remainingFocus.length ? `<details data-p360-detail="focus"><summary class="profile-360-more">עוד ${remainingFocus.length} פעולות</summary>${actionList(remainingFocus)}</details>` : ''}${bagrutUnknown || breakdown.isTrack12 ? '' : this.advisoryHtml(ev)}</div>
             <section id="profile-academic" class="profile-360-academic">
-              <div class="tbl-wrap"><table class="grid w-full" aria-label="מקצועות בגרות — ליבה ומגמות"><thead><tr><th>מקצוע ויח״ל</th><th>בחינה חיצונית</th><th>הערכה פנימית</th><th>סופי / מצטבר</th><th>סטטוס</th><th>פירוט</th></tr></thead><tbody>
+              <div class="tbl-wrap"><table class="grid w-full" aria-label="מקצועות בגרות — ליבה ומגמות"><thead><tr><th class="p360-col-subj">מקצוע ויח״ל</th><th class="p360-col-ext">בחינה חיצונית</th><th class="p360-col-int">הערכה פנימית</th><th class="p360-col-final">סופי / מצטבר</th><th class="p360-col-status">סטטוס</th><th class="p360-col-toggle" aria-label="פירוט שאלונים"></th></tr></thead><tbody>
                 <tr class="room-divider"><td colspan="6">מקצועות ליבה</td></tr>${g1 || '<tr><td colspan="6" class="text-slate-500">אין מקצועות פעילים</td></tr>'}
                 <tr class="room-divider"><td colspan="6">מגמות ומקצועות בחירה</td></tr>${g2}
               </tbody></table></div>

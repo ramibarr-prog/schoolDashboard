@@ -1153,15 +1153,17 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #panel-profile .profile-360-status { flex-wrap: wrap; margin-top: .65rem; padding-top: .55rem; border-top: 1px solid rgba(53, 87, 71, .08); font-size: .78rem; }
 #panel-profile .profile-360-status:empty { display: none; }
 
-/* פריסת שתי עמודות מאוזנת בדסקטופ (RTL): 65% תוכן ראשי | 35% מעקב וצוות צמוד */
+/* פריסה ברוחב מלא: התוכן הראשי (ובפרט טבלת הבגרויות) מקבל 100%, ומעקב וצוות יושב לרוחב מלא מתחתיו */
 #panel-profile .p360-layout {
-  display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(280px, 1fr);
-  gap: 1.15rem; align-items: start;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.15rem;
+  align-items: start;
 }
 #panel-profile .p360-main { min-width: 0; display: grid; gap: .75rem; }
-#panel-profile .p360-side { min-width: 0; position: sticky; top: 1rem; align-self: start; }
+#panel-profile .p360-side { min-width: 0; position: static; width: 100%; }
 #panel-profile .p360-side .tracking-profile {
-  margin-top: 0; padding: 1.1rem 1.15rem;
+  margin-top: 0; padding: 1.15rem 1.25rem;
   background: #fff; border-radius: 16px; border: 1px solid rgba(53, 87, 71, .09);
   box-shadow: 0 2px 12px -4px rgba(34, 51, 43, .08);
 }
@@ -1172,6 +1174,7 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
   display: grid; gap: .45rem; padding-bottom: .75rem; margin-bottom: .75rem;
   border-bottom: 1px solid rgba(53, 87, 71, .08);
 }
+#panel-profile .p360-side .tracking-tag-add-row { max-width: 24rem; }
 #panel-profile .p360-side .tracking-journal { max-height: 22rem; overflow-y: auto; }
 
 /* פס 4 הלשוניות השטוח והרגוע */
@@ -1232,23 +1235,191 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #panel-profile .p360-row-gap.is-missing { color: var(--terracotta); }
 #panel-profile .p360-quality-note { display: grid; gap: .3rem; padding: .65rem .85rem; border-radius: 10px; background: #F8F9F6; font-size: .76rem; color: var(--muted); }
 #panel-profile .p360-quality-note strong { color: var(--forest); font-size: .78rem; }
-#panel-profile .profile-360-focus-list { display: grid; gap: .25rem; margin: .25rem 0; padding: 0; list-style: none; }
-#panel-profile .profile-360-focus-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; padding: .3rem 0; border-bottom: 1px solid #f1f5f9; }
-#panel-profile .profile-360-focus-tag { padding: .12rem .45rem; border-radius: 6px; background: var(--cream-bg); color: var(--amber-dark); font-size: .7rem; white-space: nowrap; }
+#panel-profile .p360-focus { width: 100%; min-width: 0; text-align: right; }
+#panel-profile .profile-360-focus-list { display: grid; gap: .3rem; margin: .3rem 0; padding: 0; list-style: none; width: 100%; }
+#panel-profile .profile-360-focus-list li {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: .45rem;
+  padding: .38rem 0; border-bottom: 1px solid rgba(53, 87, 71, .08);
+  min-width: 0; line-height: 1.48; text-align: right; overflow-wrap: break-word;
+}
+#panel-profile .profile-360-focus-list li:last-child { border-bottom: 0; }
+#panel-profile .profile-360-focus-tag {
+  flex-shrink: 0; padding: .14rem .5rem; border-radius: 999px;
+  background: #FEF2D6; color: #854D0E; font-size: .71rem; font-weight: 600; white-space: nowrap;
+}
 #panel-profile .profile-360-fix { margin-inline-start: .5rem; color: var(--forest); font-size: .75rem; font-weight: 600; text-decoration: underline; cursor: pointer; }
 #panel-profile .profile-360-more { color: var(--forest); cursor: pointer; font-weight: 600; font-size: .8rem; }
-#panel-profile .profile-360-academic { overflow: hidden; }
-#panel-profile .profile-360-academic .tbl-wrap { border: 1px solid rgba(53, 87, 71, .1); border-radius: 12px; }
-#panel-profile .profile-360-academic tr[data-act="profileSubjectToggle"] { cursor: pointer; }
-#panel-profile .profile-360-partial { color: var(--amber-dark); }
-#panel-profile .profile-360-exam-count { display: block; color: var(--muted); font-size: .68rem; font-variant-numeric: tabular-nums; }
-#panel-profile .profile-360-details summary { color: var(--forest); cursor: pointer; font-size: 1rem; }
-#panel-profile .profile-360-detail-content { min-width: 12rem; padding: .4rem; white-space: normal; color: var(--ink); font-size: .75rem; }
-.an-card .n, .sadin-score { font-variant-numeric: tabular-nums; }
-@media (max-width: 960px) {
-  #panel-profile .p360-layout { grid-template-columns: 1fr; }
-  #panel-profile .p360-side { position: static; }
+
+/* טבלת בגרויות ב-Borderless Soft UI: 100% רוחב, ללא קווים אנכיים וללא גלילה אופקית */
+#panel-profile .profile-360-academic { width: 100%; min-width: 0; overflow: visible; }
+#panel-profile .profile-360-academic .tbl-wrap {
+  width: 100%; max-width: 100%; overflow-x: visible;
+  border: 1px solid rgba(53, 87, 71, .08); border-radius: 14px; background: #fff; box-shadow: none;
 }
+#panel-profile .profile-360-academic table.grid {
+  width: 100%; table-layout: fixed; border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+#panel-profile .profile-360-academic table.grid thead th {
+  position: static;
+  background: #F4F7F4; color: var(--forest);
+  font-size: .76rem; font-weight: 700; letter-spacing: .01em;
+  padding: .68rem .85rem;
+  border: 0; border-bottom: 1px solid rgba(53, 87, 71, .14);
+  white-space: normal; text-align: right;
+}
+#panel-profile .profile-360-academic table.grid thead th:first-child { border-start-start-radius: 13px; }
+#panel-profile .profile-360-academic table.grid thead th:last-child { border-start-end-radius: 13px; }
+#panel-profile .profile-360-academic table.grid td {
+  padding: .76rem .85rem;
+  border: 0; border-bottom: 1px solid rgba(53, 87, 71, .08);
+  vertical-align: middle; text-align: right;
+  white-space: normal; overflow-wrap: break-word;
+}
+#panel-profile .profile-360-academic table.grid tbody td:first-child { border-inline-start: 0; }
+#panel-profile .profile-360-academic table.grid tbody tr:last-child td { border-bottom: 0; }
+
+/* פרופורציות עמודות מאוזנות ל-1280×720 ול-1440×900 ללא חיתוך */
+#panel-profile .profile-360-academic table.grid th,
+#panel-profile .profile-360-academic table.grid td { box-sizing: border-box; }
+#panel-profile .profile-360-academic table.grid .p360-col-subj { width: 21%; }
+#panel-profile .profile-360-academic table.grid .p360-col-ext { width: 15%; }
+#panel-profile .profile-360-academic table.grid .p360-col-int { width: 13%; }
+#panel-profile .profile-360-academic table.grid .p360-col-final { width: 21%; }
+#panel-profile .profile-360-academic table.grid .p360-col-status { width: auto; }
+#panel-profile .profile-360-academic table.grid th.p360-col-toggle,
+#panel-profile .profile-360-academic table.grid td.p360-col-toggle { width: 38px; padding-inline: .15rem; text-align: center; }
+
+#panel-profile .profile-360-academic .p360-col-subj strong {
+  color: #1F352B; font-weight: 700; font-size: .88rem;
+}
+#panel-profile .profile-360-academic .p360-units {
+  color: #6B7D73; font-size: .78rem; font-weight: 400; white-space: nowrap;
+}
+
+/* כותרות מקטעים ("מקצועות ליבה" / "מגמות ומקצועות בחירה") והודעות רוחב מלא */
+#panel-profile .profile-360-academic table.grid tr.room-divider:not(.p360-detail-row) td {
+  background: #F8FAF8; color: var(--forest);
+  font-size: .77rem; font-weight: 700; letter-spacing: .01em;
+  padding: .52rem .85rem; text-align: right;
+  border-top: 1px solid rgba(53, 87, 71, .1);
+  border-bottom: 1px solid rgba(53, 87, 71, .1);
+}
+#panel-profile .profile-360-academic table.grid td.score-alert {
+  display: table-cell; white-space: normal; line-height: 1.45;
+  padding: .75rem .85rem; text-align: right;
+}
+
+/* אינטראקציית שורה ופתיחת אקורדיון */
+#panel-profile .profile-360-academic tr[data-act="profileSubjectToggle"] {
+  cursor: pointer; transition: background .14s ease;
+}
+#panel-profile .profile-360-academic tr[data-act="profileSubjectToggle"]:hover td {
+  background: #FAFBF9;
+}
+#panel-profile .profile-360-academic tr[data-act="profileSubjectToggle"]:has(details.profile-360-details[open]) td {
+  background: #F6F9F6; border-bottom-color: transparent;
+}
+
+/* הבדלה של 2 שניות: יש ציון מספרי מול ריק (—) וטקסט משני */
+#panel-profile .profile-360-academic .p360-val-num {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 2.25rem; padding: .15rem .52rem; border-radius: 8px;
+  background: rgba(53, 87, 71, .065); color: #192D23;
+  font-size: .92rem; font-weight: 700; line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+#panel-profile .profile-360-academic .p360-val-num.score-alert {
+  background: rgba(200, 100, 50, .11); color: var(--terracotta);
+}
+#panel-profile .profile-360-academic .p360-val-num.text-amber-700 {
+  background: rgba(232, 185, 95, .2); color: var(--amber-dark);
+}
+#panel-profile .profile-360-academic .p360-val-empty,
+#panel-profile .profile-360-academic .future-cell {
+  color: #B4C0B9; font-weight: 400; font-size: .84rem;
+}
+#panel-profile .profile-360-academic .profile-360-partial {
+  color: var(--amber-dark); font-weight: 600; font-variant-numeric: tabular-nums;
+}
+#panel-profile .profile-360-academic .p360-partial-note {
+  color: #7A8B82; font-size: .74rem; font-weight: 400;
+}
+#panel-profile .profile-360-academic .profile-360-exam-count {
+  display: block; margin-top: .2rem;
+  color: #8A9A91; font-size: .69rem; font-weight: 400; line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+/* עמודת סטטוס — Borderless Pastel Pills על אותן מחרוזות סטטוס מהמנוע */
+#panel-profile .profile-360-academic td.p360-col-status > span {
+  display: inline-flex; align-items: center;
+  padding: .22rem .64rem; border: 0; border-radius: 999px;
+  font-size: .74rem; font-weight: 600; line-height: 1.32;
+  white-space: normal; text-align: right; max-width: 100%;
+}
+#panel-profile .profile-360-academic td.p360-col-status > .badge.tier-4 {
+  background: #FCE6DD; color: #9A3412;
+}
+#panel-profile .profile-360-academic td.p360-col-status > .badge.tier-3 {
+  background: #FEF2D6; color: #854D0E;
+}
+#panel-profile .profile-360-academic td.p360-col-status > .text-emerald-700 {
+  background: #E2F3E7; color: #1E5631;
+}
+#panel-profile .profile-360-academic td.p360-col-status > .text-slate-500,
+#panel-profile .profile-360-academic td.p360-col-status > .badge.fresh-slate {
+  background: #EEF2F0; color: #4A5B51;
+}
+#panel-profile .profile-360-academic td.p360-col-status > .future-cell {
+  background: #F4F6F5; color: #6E7E75; font-size: .74rem;
+}
+
+/* כפתור חץ צר + שורת אקורדיון לרוחב מלא מתחת למקצוע */
+#panel-profile .profile-360-details { display: inline-block; }
+#panel-profile .profile-360-details summary {
+  list-style: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border-radius: 8px;
+  color: var(--forest); cursor: pointer; font-size: .95rem;
+  transition: background .14s ease, color .14s ease;
+}
+#panel-profile .profile-360-details summary::-webkit-details-marker { display: none; }
+#panel-profile .profile-360-details summary:hover { background: rgba(53, 87, 71, .09); }
+#panel-profile .profile-360-details .p360-chevron {
+  display: inline-block; line-height: 1; transform: translateY(-2px);
+  transition: transform .18s ease;
+}
+#panel-profile .profile-360-details[open] .p360-chevron {
+  transform: rotate(180deg) translateY(-1px);
+}
+#panel-profile .profile-360-academic table.grid tr.room-divider.p360-detail-row {
+  display: none;
+}
+#panel-profile .profile-360-academic table.grid tr[data-act="profileSubjectToggle"]:has(details.profile-360-details[open]) + tr.room-divider.p360-detail-row {
+  display: table-row;
+}
+#panel-profile .profile-360-academic table.grid tr.room-divider.p360-detail-row td {
+  background: #F6F9F6; color: var(--ink); font-weight: 400;
+  padding: .25rem 1.1rem .8rem;
+  border-top: 0; border-bottom: 1px solid rgba(53, 87, 71, .11);
+}
+#panel-profile .profile-360-detail-content {
+  display: grid; gap: .38rem; width: 100%; min-width: 0;
+  padding: .65rem .85rem; border-radius: 10px; background: #fff;
+  box-shadow: inset 0 0 0 1px rgba(53, 87, 71, .08);
+  white-space: normal; color: var(--ink); font-size: .79rem; line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+#panel-profile .p360-detail-item {
+  padding: .24rem 0; border-bottom: 1px solid rgba(53, 87, 71, .06);
+  text-align: right; overflow-wrap: break-word;
+}
+#panel-profile .p360-detail-item:last-child { border-bottom: 0; padding-bottom: 0; }
+#panel-profile .p360-detail-item:first-child { padding-top: 0; }
+#panel-profile .p360-detail-item strong { color: var(--forest); font-weight: 700; }
+#panel-profile .p360-detail-empty { color: var(--muted); }
+#panel-profile .p360-detail-reverse { color: var(--amber-dark); font-weight: 600; }
+.an-card .n, .sadin-score { font-variant-numeric: tabular-nums; }
 .bg-bd { display: grid; gap: 1rem; color: var(--ink); text-align: right; }
 .bg-bd-header { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; }
 .bg-bd-header h2 { margin: 0; color: var(--forest); font-size: 1.2rem; font-weight: 700; }
@@ -3596,8 +3767,8 @@ table.grid tbody tr:hover { background: #EEF3EC; }
   box-shadow: none;
 }
 #panel-profile .profile-360-academic .tbl-wrap {
-  border: 1px solid var(--card-border);
-  border-radius: .6rem;
+  border: 1px solid rgba(53, 87, 71, .08);
+  border-radius: 14px;
   box-shadow: none;
 }
 
