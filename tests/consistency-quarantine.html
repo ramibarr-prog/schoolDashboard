@@ -192,7 +192,7 @@
         const parity = originalParity.call(this, model);
         parity.weakness.edgeStudents = [{ t: { tz: T(998) } }];
         parity.categories[0].tzs = [T(998)];
-        parity.bagrutPulse = { ...(parity.bagrutPulse || {}), uniqueGapSids: [T(998)], activeCount: 99, doneCount: 99 };
+        parity.bagrutPulse = { ...(parity.bagrutPulse || {}), lowSids: [T(998)], activeCount: 99, doneCount: 99 };
         return parity;
       };
       const badParity = ImportQuarantine.auditConsistency(app);

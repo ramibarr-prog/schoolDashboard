@@ -295,7 +295,7 @@
     const leadAttrs = leadSubject
       ? `data-grade="${E(leadSubject.grade)}" data-subject="${E(leadSubject.subjectKey)}"`
       : '';
-    const pulseCardAttrs = `data-go="bagrutPrep" ${leadAttrs} data-sids="${E(JSON.stringify(pulse.uniqueGapSids))}"`;
+    const pulseCardAttrs = `data-go="bagrutPrep" ${leadAttrs} data-sids="${E(JSON.stringify(pulse.lowSids))}"`;
     const pulseMissingDetail = !pulse.hasGroups && !pulse.hasGrades
       ? 'לא ניתן לקבוע — חסרים קובצי קבוצות וציונים שוטפים'
       : !pulse.hasGroups
@@ -334,7 +334,7 @@
     }).join('')}</div>` : '';
 
     const pulseSubjectRows = pulseReady ? pulse.topSubjects.map(item =>
-      `<li><button type="button" class="ov-domain-pill ov-pill-pulse" data-act="ovGo" data-go="bagrutPrep" data-grade="${E(item.grade)}" data-subject="${E(item.subjectKey)}" data-sids="${E(JSON.stringify(item.gapSids))}" title="${E(`${item.subjectName} · ${item.gradeLabel} — ${studentCountText(item.gapCount)} בפער מתוך ${item.assignedCount} משובצים`)}"><span class="ov-pill-main">${E(item.subjectName)}<small class="ov-pill-sub">${E(item.gradeLabel)}</small></span><strong class="ov-pill-badge">${studentCountText(item.gapCount)}</strong></button></li>`
+      `<li><button type="button" class="ov-domain-pill ov-pill-pulse" data-act="ovGo" data-go="bagrutPrep" data-grade="${E(item.grade)}" data-subject="${E(item.subjectKey)}" data-sids="${E(JSON.stringify(item.lowSids))}" title="${E(`${item.subjectName} · ${item.gradeLabel} — ${studentCountText(item.lowCount)} מתחת ל-60 מתוך ${item.assignedCount} משובצים`)}"><span class="ov-pill-main">${E(item.subjectName)}<small class="ov-pill-sub">${E(item.gradeLabel)}</small></span><strong class="ov-pill-badge">${studentCountText(item.lowCount)}</strong></button></li>`
     ).join('') : '';
 
     const pulseEmptyText = !pulseReady
@@ -343,7 +343,7 @@
         ? 'כל מקצועות התכנית לשנה זו כבר נבחנו'
         : pulse.activeCount === 0
           ? 'אין מקצועות ליבה בתכנית ההיבחנות לשכבות הקיימות'
-          : 'כל המקצועות הפעילים יציבים בשוטף';
+          : 'אין חניכים מתחת ל-60 במקצועות הפעילים';
 
     const activeLabel = pulse.activeCount === 1 ? 'מקצוע פעיל אחד' : `${pulse.activeCount} מקצועות פעילים`;
     const doneLabel = pulse.doneCount === 1 ? 'מקצוע אחד נבחן' : `${pulse.doneCount} נבחנו`;
@@ -384,13 +384,13 @@
       </div>
       <button type="button" class="ov-card" data-act="ovGo" ${pulseCardAttrs}>
         <strong class="ov-task-title">דופק מקצועות בגרות</strong>
-        ${pulseReady ? `<span class="ov-value ov-pulse-kpi"><span class="ov-pulse-kpi-num">${pulse.uniqueGapSids.length}</span><span class="ov-pulse-kpi-unit">${pulse.uniqueGapSids.length === 1 ? 'חניך עם פער בשוטף' : 'חניכים עם פער בשוטף'}</span></span>` : ''}
+        ${pulseReady ? `<span class="ov-value ov-pulse-kpi"><span class="ov-pulse-kpi-num">${pulse.lowSids.length}</span><span class="ov-pulse-kpi-unit">${pulse.lowSids.length === 1 ? 'חניך מתחת ל-60 בשוטף' : 'חניכים מתחת ל-60 בשוטף'}</span></span>` : ''}
         <span class="ov-sub">${pulseReady ? 'מקצועות ליבה · ציונים שוטפים' : E(pulseMissingDetail)}</span>
       </button>
       <div class="ov-task-body">
         ${pulseBucketButtons}
         <div class="ov-pond-box">
-          <div class="ov-pond-head"><h4>מקצועות בולטים בפער</h4>${pulseReady && pulse.activeCount ? `<span class="ov-pond-count">${pulse.activeCount} פעילים</span>` : ''}</div>
+          <div class="ov-pond-head"><h4>מקצועות בולטים מתחת ל-60</h4>${pulseReady && pulse.activeCount ? `<span class="ov-pond-count">${pulse.activeCount} פעילים</span>` : ''}</div>
           <ul class="ov-task-list">${pulseSubjectRows || `<li class="ov-empty-pill">${E(pulseEmptyText)}</li>`}</ul>
         </div>
         ${pulseMetaRow}

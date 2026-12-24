@@ -2076,14 +2076,16 @@
       });
 
       const topSubjects = activeSubjects
-        .filter(item => item.gapCount > 0)
-        .sort((a, b) =>
-          ((b.assignedCount >= 3 ? 1 : 0) - (a.assignedCount >= 3 ? 1 : 0)) ||
-          (b.gapCount - a.gapCount) ||
-          (b.lowCount - a.lowCount) ||
-          (Util.ord(b.grade) - Util.ord(a.grade)) ||
-          natural(a.subjectName, b.subjectName)
-        )
+        .filter(item => item.lowCount > 0)
+        .sort((a, b) => {
+          const bPct = b.assignedCount > 0 ? b.lowCount / b.assignedCount : 0;
+          const aPct = a.assignedCount > 0 ? a.lowCount / a.assignedCount : 0;
+          return ((b.assignedCount >= 3 ? 1 : 0) - (a.assignedCount >= 3 ? 1 : 0)) ||
+            (b.lowCount - a.lowCount) ||
+            (bPct - aPct) ||
+            (Util.ord(b.grade) - Util.ord(a.grade)) ||
+            natural(a.subjectName, b.subjectName);
+        })
         .slice(0, 3);
 
       return {

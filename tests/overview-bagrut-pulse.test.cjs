@@ -243,7 +243,35 @@ function createHarness() {
     const math = pulse.activeSubjects.find(s => s.key === 'יא::core:math');
     assert.deepStrictEqual(plain(math.lowSids), [T(11)], '55 is classified as low (<60) matching bagrutPrep');
     assert.deepStrictEqual(plain(math.midSids), [T(12)], '69 is classified as mid (60-69)');
-    assert.deepStrictEqual(plain(pulse.uniqueGapSids), [T(1), T(2), T(4), T(11), T(12)], 'Unique gap union across active subjects');
+    assert.deepStrictEqual(plain(pulse.lowSids), [T(1), T(11)], 'Primary KPI lowSids union across active subjects');
+    assert.deepStrictEqual(plain(pulse.uniqueGapSids), [T(1), T(2), T(4), T(11), T(12)], 'Unique gap union preserved');
+    assert.ok(pulse.topSubjects.every(s => s.lowCount > 0), 'topSubjects only includes subjects with lowCount > 0');
+  }
+
+  // 1b. Subject with many noGrade and 0 below-60 must NOT affect KPI or enter topSubjects
+  {
+    const { ctx, T, stu, seedWorld } = createHarness();
+    const gHist = 'היסטוריה יב1 דוד [1101]';
+    const gCivNoGrade = 'אזרחות יב1 מירה [1102]';
+    const roster = Array.from({ length: 10 }, (_, i) => stu(i + 1, 'יב', 'יב1'));
+    const groups = [
+      ...Array.from({ length: 4 }, (_, i) => ({ tz: T(i + 1), grade: 'יב', cls: 'יב1', gid: gHist })),
+      ...Array.from({ length: 10 }, (_, i) => ({ tz: T(i + 1), grade: 'יב', cls: 'יב1', gid: gCivNoGrade }))
+    ];
+    const sadin = [
+      { tz: T(1), ev: 'מבחן (100)', sc: 52, grp: gHist, dt: '01/10/2026' },
+      { tz: T(2), ev: 'מבחן (100)', sc: 78, grp: gHist, dt: '01/10/2026' },
+      { tz: T(3), ev: 'מבחן (100)', sc: 65, grp: gHist, dt: '01/10/2026' },
+      { tz: T(4), ev: 'מבחן (100)', sc: 82, grp: gHist, dt: '01/10/2026' }
+      // All 10 civics students have NO current grade
+    ];
+    seedWorld({ roster, groups, sadin });
+
+    const pulse = ctx.TrackingView.buildBagrutPulseSummary();
+    assert.deepStrictEqual(plain(pulse.lowSids), [T(1)], 'noGrade students must NOT raise lowSids KPI');
+    assert.strictEqual(pulse.noGradeSids.length, 10, 'noGradeSids still tracks all 10 unreported students');
+    assert.deepStrictEqual(plain(pulse.topSubjects.map(s => s.key)), ['יב::core:history'],
+      'Subject with 10 noGrade and 0 lowCount must NOT enter topSubjects');
   }
 
   // 2. Auto-hide rules: min-3 floor, 30% threshold, Vault30 never closes, autoHidePct=0 shows all

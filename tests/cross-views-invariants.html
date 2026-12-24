@@ -1767,8 +1767,8 @@ window.CloudSync = {
         const model = app.overviewModel();
         const pulse = app.overviewParityModel(model).bagrutPulse;
         same(cards[2].dataset.go, 'bagrutPrep', 'Third card navigates to bagrutPrep');
-        same(JSON.parse(cards[2].dataset.sids), pulse.uniqueGapSids, 'Third card sids match Bagrut pulse unique gap students');
-        same(parseInt(cards[2].querySelector('.ov-pulse-kpi-num').textContent, 10), pulse.uniqueGapSids.length, 'Third card KPI matches Bagrut pulse count');
+        same(JSON.parse(cards[2].dataset.sids), pulse.lowSids, 'Third card sids match Bagrut pulse low (<60) students');
+        same(parseInt(cards[2].querySelector('.ov-pulse-kpi-num').textContent, 10), pulse.lowSids.length, 'Third card KPI matches Bagrut pulse low (<60) count');
         app.acts.ovGo.call(app, cards[2]);
         same([app.state.tab, app._trackingReturnTab], ['bagrutPrep', 'overview'], 'Third card opens bagrutPrep and keeps overview return target');
         if (pulse.topSubjects.length) {
@@ -2361,9 +2361,9 @@ window.CloudSync = {
             const pulseCard = cards()[2];
             const pulseModel = app.overviewParityModel(m).bagrutPulse;
             same(pulseCard.dataset.go, 'bagrutPrep', `${label}: third card navigates to bagrutPrep`);
-            same(JSON.parse(pulseCard.dataset.sids), pulseModel.uniqueGapSids, `${label}: pulse card gap sids match model`);
+            same(JSON.parse(pulseCard.dataset.sids), pulseModel.lowSids, `${label}: pulse card low (<60) sids match model`);
             if (pulseModel.ready) {
-              same(parseInt(pulseCard.querySelector('.ov-pulse-kpi-num').textContent, 10), pulseModel.uniqueGapSids.length, `${label}: pulse card KPI count matches model`);
+              same(parseInt(pulseCard.querySelector('.ov-pulse-kpi-num').textContent, 10), pulseModel.lowSids.length, `${label}: pulse card KPI count matches model`);
             } else {
               check(!pulseCard.querySelector('.ov-pulse-kpi-num'), `${label}: unavailable pulse card has no KPI number`);
             }
@@ -2543,8 +2543,8 @@ window.CloudSync = {
           render();
           const pulseCard = $id('overview-body').querySelector('.ov-card[data-go="bagrutPrep"]');
           const pulseModel = app.overviewParityModel(app.overviewModel()).bagrutPulse;
-          same(JSON.parse(pulseCard.dataset.sids), pulseModel.uniqueGapSids, `${label}: Bagrut pulse card sids match model`);
-          same(parseInt(pulseCard.querySelector('.ov-pulse-kpi-num').textContent, 10), pulseModel.uniqueGapSids.length, `${label}: Bagrut pulse KPI matches model`);
+          same(JSON.parse(pulseCard.dataset.sids), pulseModel.lowSids, `${label}: Bagrut pulse card sids match model`);
+          same(parseInt(pulseCard.querySelector('.ov-pulse-kpi-num').textContent, 10), pulseModel.lowSids.length, `${label}: Bagrut pulse KPI matches model`);
           const pulsePill = $id('overview-body').querySelector('.ov-pill-pulse');
           if (pulsePill) {
             app.acts.ovGo.call(app, pulsePill);

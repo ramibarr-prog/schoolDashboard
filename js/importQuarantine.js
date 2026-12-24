@@ -323,12 +323,12 @@
         const expectedPulse = TrackingView.buildBagrutPulseSummary(model.list);
         const actualPulse = overview.bagrutPulse;
         if (!actualPulse ||
-            !sameIds(actualPulse.uniqueGapSids || [], expectedPulse.uniqueGapSids || []) ||
+            !sameIds(actualPulse.lowSids || [], expectedPulse.lowSids || []) ||
             actualPulse.activeCount !== expectedPulse.activeCount ||
             actualPulse.doneCount !== expectedPulse.doneCount)
           issue('bagrut-pulse-parity', 'כרטיס דופק מקצועות הבגרות בחדר הבקרה אינו תואם למיפוי מקצוע לבגרות.', {
-            overview: actualPulse ? { uniqueGapSids: actualPulse.uniqueGapSids, activeCount: actualPulse.activeCount, doneCount: actualPulse.doneCount } : null,
-            target: { uniqueGapSids: expectedPulse.uniqueGapSids, activeCount: expectedPulse.activeCount, doneCount: expectedPulse.doneCount }
+            overview: actualPulse ? { lowSids: actualPulse.lowSids, activeCount: actualPulse.activeCount, doneCount: actualPulse.doneCount } : null,
+            target: { lowSids: expectedPulse.lowSids, activeCount: expectedPulse.activeCount, doneCount: expectedPulse.doneCount }
           });
       }
     } catch (error) {
