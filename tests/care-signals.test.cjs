@@ -223,7 +223,7 @@ const ctx = {
     decoratorVersion: 1,
     evaluate: tz => ({ tier: 1, manual: false, atRisk: false, blockers: [], manualReview: { required: false, foreignCodes: [] } })
   },
-  BagrutAdvisor: { summarize: () => ({ counted: 0 }), summarizePace: () => ({ counted: 0 }) },
+  BagrutAdvisor: { summarize: () => ({ counted: 0 }) },
   BagrutView: { eligibilitySummary: () => ({ known: [], eligibleCount: 0, totalCount: 0, eligible: () => false }) },
   GroupAnalyzer: {
     ANOMALY_LABEL: {},
@@ -330,7 +330,7 @@ assert.strictEqual(oren.disconnectedCount, 1, 'אורן tracks 1 disconnected st
 const app = {
   state: {
     filters: { grade: 'all', cls: 'all', track: 'all', q: '' },
-    sim: { fullMode: false, useCurrent: false, ignoreInternals: false },
+    sim: { fullMode: true, useCurrent: false, ignoreInternals: false },
     sadin: { subject: 'all', teacher: 'all', view: 'sheet', mode: 'early', strip: 'all', weakStudentFilter: 'all', weakStudentTz: null }
   },
   dirty: new Set(),

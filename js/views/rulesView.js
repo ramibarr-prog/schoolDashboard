@@ -89,14 +89,17 @@
   const on = (id, event, fn) => { const el = $(id); if (el) el.addEventListener(event, fn); };
   const natural = (a, b) => String(a).localeCompare(String(b), 'he', { numeric: true });
   const traineeCount = count => count === 1 ? 'חניך אחד' : `${count} חניכים`;
-  const qualityRecords = signals => {
+  const qualityRecords = () => {
     const records = [];
-    signals.forEach(signal => {
-      const review = signal.ev && signal.ev.manualReview;
-      (review ? review.foreignCodes : []).filter(code => code.reason === 'unlisted-code').forEach(code => {
-        const name = `שאלון לא ממופה בתוכנית ההיבחנות: ${code.code}`;
-        records.push({ key: `code:${code.code}`, name,
-          detail: `${name}${code.subject ? ` · ${code.subject}` : ''}`, signal });
+    if (typeof Store === 'undefined' || !Store.loaded || !Store.loaded.bagrut || typeof BagrutFacts === 'undefined') return records;
+    Store.traineeList().forEach(t => {
+      Config.withRulesForGrade(t.gradeKey, () => {
+        const ctx = BagrutFacts.buildCtx(t, { fullMode: true, useCurrent: false, ignoreInternals: false });
+        BagrutFacts.detectForeignCodes(t.tz, ctx).filter(code => code.reason === 'unlisted-code').forEach(code => {
+          const name = `שאלון לא ממופה בתוכנית ההיבחנות: ${code.code}`;
+          records.push({ key: `code:${code.code}`, name,
+            detail: `${name}${code.subject ? ` · ${code.subject}` : ''}`, signal: { tz: t.tz } });
+        });
       });
     });
     return records;
@@ -488,7 +491,7 @@
     if (!$('setBadgeData') && !$('staleSourcesPill')) return;
     const stale = Config.DATASET_KEYS.map(key => ({ key, info: Config.getFreshnessInfo(key) }))
       .filter(source => ['aging', 'stale'].includes(source.info.status));
-    const quality = records || qualityRecords(SignalEngine.computeAll(this.state.sim).list);
+    const quality = records || qualityRecords();
     this._qualityCount = quality.length;
     const badge = $('setBadgeData'), stalePill = $('staleSourcesPill');
     const total = stale.length + (quality.length ? 1 : 0);
@@ -508,7 +511,7 @@
   renderQualityCard() {
     const host = $('qualityDetails');
     if (!host) return;
-    const records = qualityRecords(SignalEngine.computeAll(this.state.sim).list);
+    const records = qualityRecords();
     this._qualityCount = records.length;
     RulesView.renderDataStatus.call(this, records);
     const groups = new Map();

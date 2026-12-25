@@ -637,20 +637,22 @@ window.CloudSync = {
         check(errorsOf(app).length === 0, 'No panel error');
       });
 
-      await part('QA-5.2 weight change 30/70 -> 40/60 updates grade and status in engine, advisor and screens', async () => {
+      await part('QA-5.2 weight change 30/70 -> 40/60 updates grade and status in engine, advisor and grade-12 screen (profile stays facts-only)', async () => {
         resetConfig();
-        const app = newApp();
-        app.state.bagrut.overviewEntry = true;
+        const app = newApp({ grade: 'יב' });
         const tz = T(1);
         world({ roster: [stu(1, 'יב', 'יב1')], bagrut: bagrutRows(profile(tz, { '22283': 40, '22261': 63 })) });
         app.evals.clear();
         const history = () => { const ev = app.getEval(tz); return { ev, s: ev.subjects.find(x => x.id === 'history') }; };
+        const workStatus = () => {
+          const row = $id('bagrut-table').querySelector('tr[data-subject="history"] .bagrut-subject-status');
+          return row ? row.textContent.trim() : '';
+        };
         const first = history();
         near(first.s.final, 56.1, 'Final with weights 30/70');
         check(first.s.status === 'pass' && first.ev.tier === 1 && first.ev.cells.history.text === '56', 'Before: pass, tier 1, advisor cell 56');
         app.renderBagrutPanel();
-        const beforeCell = cellOf($id('bagrut-table'), tz, 'היסטוריה');
-        same([beforeCell.textContent.trim(), beforeCell.dataset.tip], ['עבר', app.subjectDisplayCell(first.ev, 'history').tip], 'Before: pass badge and advisor detail');
+        same([workStatus(), app.subjectDisplayCell(first.ev, 'history').text], ['עובר', '56'], 'Before: pass status in worklist and advisor display');
         const res = Config.updateRules(r => { const h = r.coreSubjects.find(s => s.id === 'history'); h.components[0].weight = 40; h.components[1].weight = 60; });
         check(res.ok, 'The weight change must be accepted');
         app.evals.clear();
@@ -659,17 +661,16 @@ window.CloudSync = {
         check(second.s.status === 'comp' && second.ev.tier === 2 && second.ev.cells.history.text === '54' && second.ev.cells.history.sub === 'קיזוז', 'After: compensation (tier 2) with advisor cell 54 / קיזוז');
         check(BagrutEngine.evaluate(tz, FULL).tier === 2, 'A fresh engine evaluation must agree');
         app.renderBagrutPanel();
-        const cell = cellOf($id('bagrut-table'), tz, 'היסטוריה');
-        same([cell.textContent.trim(), cell.dataset.tip], ['עבר בקיזוז', app.subjectDisplayCell(second.ev, 'history').tip], 'After: compensation badge and advisor detail');
+        same([workStatus(), app.subjectDisplayCell(second.ev, 'history').text], ['עובר (קיזוז)', '54'], 'After: compensation status in worklist and advisor display');
         app.state.profileTz = tz;
         app.renderTrainee360Panel();
-        check(/קיזוז/.test($id('profBody').textContent), 'After: the 360 card must mention the compensation');
+        check($id('profBadges').textContent.trim() === '' && !/קיזוז/.test($id('profBody').textContent), 'After: 360 profile stays facts-only without eligibility compensation verdict');
+        check($id('profBody').textContent.includes('40') && $id('profBody').textContent.includes('63'), 'After: 360 profile still displays the reported exam scores');
       });
 
-      await part('QA-6.3 passGrade 55 -> 60 on a borderline 57: one consistent change across engine, advisor, sadin, control room', async () => {
+      await part('QA-6.3 passGrade 55 -> 60 on a borderline 57: one consistent change across engine, advisor, sadin, grade-12 screen', async () => {
         resetConfig();
-        const app = newApp();
-        app.state.bagrut.overviewEntry = true;
+        const app = newApp({ grade: 'יב' });
         const g = 'היסטוריה יב1 דוד בדיקה [7001]';
         world({
           roster: [stu(1, 'יב', 'יב1'), stu(2, 'יב', 'יב1'), stu(3, 'יב', 'יב1')],
@@ -677,32 +678,32 @@ window.CloudSync = {
           sadin: sadinRows([[1, 57], [2, 80], [3, 80]].flatMap(([n, sc]) => [{ tz: T(n), ev: 'מבחן א (50)', sc, grp: g, dt: '01/10/2026' }, { tz: T(n), ev: 'מבחן ב (50)', sc, grp: g, dt: '08/10/2026' }]))
         });
         app.evals.clear();
-        const overviewPct = () => app.overviewModel().stats.eligibilityInclSpecialEd;
+        const summaryPct = () => BagrutAdvisor.summarize(Store.traineeList().filter(t => t.gradeKey === 'יב').map(t => app.getEval(t.tz))).eligibilityInclSpecialEd;
         app.state.sadin.mode = 'full';
         const snapshot = () => {
           app.evals.clear();
           const ev = app.getEval(T(1)), s = ev.subjects.find(x => x.id === 'history');
+          app.state.bagrut.workTz = T(1);
           app.renderBagrutPanel();
-          const bagrutCell = cellOf($id('bagrut-table'), T(1), 'היסטוריה');
+          const historyStatus = ($id('bagrut-table').querySelector('tr[data-subject="history"] .bagrut-subject-status') || {}).textContent?.trim() || '';
           app.renderSadinPanel();
           const sadinRow = rowFor($id('sadin-table'), T(1));
           const sheetRow = GroupAnalyzer.sadinSheet([Store.trainees.get(T(1))], {})[0];
           return {
             status: s.status, tier: ev.tier, cell: ev.cells.history.state, focus: ev.focus.length,
-            tableAlert: !!(bagrutCell && bagrutCell.querySelector('.score-alert')), pct: overviewPct(),
+            workFail: historyStatus === 'נכשל', pct: summaryPct(),
             eligibleChip: kpiCounts().find(o => o.value === 'eligible').n,
-            status360: app.profileSubjectStatus(s), sadinFailing: sheetRow.failing, sadinBad: !!(sadinRow && sadinRow.querySelector('.sx-avg .sadin-score.is-bad'))
+            sadinFailing: sheetRow.failing, sadinBad: !!(sadinRow && sadinRow.querySelector('.sx-avg .sadin-score.is-bad'))
           };
         };
         const before = snapshot();
-        check(before.status === 'pass' && before.tier === 1 && before.pct === 100 && before.eligibleChip === 3 && !before.tableAlert && /עובר/.test(before.status360), 'Precondition at passGrade 55');
+        check(before.status === 'pass' && before.tier === 1 && before.pct === 100 && before.eligibleChip === 3 && !before.workFail, 'Precondition at passGrade 55');
         check(Config.setRuleParam('passGrade', 60).ok, 'Raise the pass grade');
         const after = snapshot();
         check(after.status !== 'pass' && after.tier >= 3, `Engine: 57 must stop passing at 60 (status ${after.status}, tier ${after.tier})`);
         check(after.cell === 'fail' && after.focus > 0, 'Advisor: the cell must fail and recommendations must appear');
-        check(after.tableAlert, 'Eligibility table: the 57 must be highlighted as failing');
-        check(/נכשל/.test(after.status360), '360 card: the subject must be shown as failed');
-        check(after.pct === 67 && after.eligibleChip === 2, `Control room: eligibility must drop to 67% (2 of 3), got ${after.pct}% / chip ${after.eligibleChip}`);
+        check(after.workFail, 'Grade-12 worklist: the 57 must be highlighted as failing');
+        check(after.pct === 67 && after.eligibleChip === 2, `Grade-12 summary: eligibility must drop to 67% (2 of 3), got ${after.pct}% / chip ${after.eligibleChip}`);
         check(after.sadinFailing === 1 && after.sadinBad, 'Sadin: the 57 average must be highlighted as failing after passGrade 60 (SADIN_PASS is a fixed 55, not linked to the rules)');
       });
 
@@ -1006,18 +1007,19 @@ window.CloudSync = {
         same([summary.counted, summary.noBagrut, summary.specialEd, summary.exceptions], [expected.counted, expected.noBagrut, expected.specialEd, expected.exceptions], 'Summary counts');
         same([summary.eligibilityInclSpecialEd, summary.eligibilityExSpecialEd], [expected.ex, expected.ex], 'Eligibility percentages exclude special-ed');
         check(expected.twelve === 1 && list.find(x => x.t.tz === T(12)).ev.tier === 5, 'The 12-years student must be tier 5 and excluded from the denominator');
-        const stats = app.overviewModel().stats;
-        same([stats.eligibilityInclSpecialEd, stats.eligibilityExSpecialEd], [expected.ex, expected.ex], 'Control room benchmark percentages exclude special-ed');
+        const seniorSummary = () => BagrutAdvisor.summarize(Store.traineeList().filter(t => t.gradeKey === 'יב').map(t => app.getEval(t.tz)));
+        const stats = seniorSummary();
+        same([stats.eligibilityInclSpecialEd, stats.eligibilityExSpecialEd], [expected.ex, expected.ex], 'Grade-12 summary percentages exclude special-ed');
         app.renderOverviewPanel();
         const withSpecial = list.filter(x => trackOfStudent(x.t) === 'חנ"מ').length;
         check(withSpecial === expected.specialEd && withSpecial > 0, 'Special-ed students must be tracked while excluded from denominator');
         Config.setException(T(2), { trackOverride: 'חנ"מ' });
         app.evals.clear();
-        const afterAdd = app.overviewModel().stats;
+        const afterAdd = seniorSummary();
         same(afterAdd.counted, expected.counted - 1, 'Adding special-ed exception decreases denominator by 1');
         Config.setException(T(2), { trackOverride: '' });
         app.evals.clear();
-        const afterRemove = app.overviewModel().stats;
+        const afterRemove = seniorSummary();
         same(afterRemove.counted, expected.counted, 'Removing special-ed exception restores denominator by 1');
         noGarbage('overview');
       });
@@ -1681,27 +1683,17 @@ window.CloudSync = {
           const total = app.filterByChip(allRows, 'all').length;
           const tiers = [0, 1, 2, 3, 4, 5].reduce((s, tier) => s + app.filterByChip(allRows, `tier${tier}`).length, 0);
           const pace = ['on_track', 'not_started', 'pace_warning', 'pace_lag'].reduce((s, status) => s + app.filterByChip(allRows, `pace:${status}`).length, 0);
-          const eligibleSummary = BagrutView.eligibilitySummary.call(app, expected);
-          kpiCounts().forEach(({ value, n }) => check(n === (value === 'eligible' && app.state.filters.grade === 'יב'
-            ? eligibleSummary.eligibleCount : app.filterByChip(allRows, value).length), `${label}: KPI ${value} count`));
+          check(pace === 0, `${label}: removed pace chips always return 0`);
           if (total !== expected.length) { check(false, `${label}: "all" shows ${total}, the slice has ${expected.length}`); return; }
-          check(tiers + pace === total, `${label}: tier (${tiers}) + pace (${pace}) categories must equal the slice (${total})`);
           if (app.state.filters.grade === 'יב') {
+            check(tiers === total, `${label}: grade-12 tier categories (${tiers}) must equal the slice (${total})`);
+            const eligibleSummary = BagrutView.eligibilitySummary.call(app, expected);
+            kpiCounts().forEach(({ value, n }) => check(n === (value === 'eligible'
+              ? eligibleSummary.eligibleCount : app.filterByChip(allRows, value).length), `${label}: KPI ${value} count`));
             check(tzsIn($id('bagrut-table')).length === total, `${label}: worklist rows must equal the slice`);
           } else {
+            check(kpiCounts().length === 0, `${label}: non-grade-12 slice shows no eligibility KPIs`);
             check($id('bagrut-table').textContent.includes('מעבר לשכבת י״ב'), `${label}: explicit grade-12 entry`);
-          }
-          const rows = expected.map(t => ({ t, ev: app.getEval(t.tz) })).filter(x => app.tierBased(x.ev));
-          const stats = tallies(rows);
-          const kpi = $id('bagrut-kpis').textContent;
-          const ex = /(\d+)%\s*צפי זכאות · ללא חנ"מ/.exec(kpi);
-          if (ex) {
-            check(Number(ex[1]) === stats.ex && !/כולל חנ"מ/.test(kpi), `${label}: KPI shows ${ex[1]}% excl. special-ed, expected ${stats.ex}%`);
-            if (stats.counted) {
-              const nonSpecial = rows.filter(x => trackOfStudent(x.t) !== 'חנ"מ');
-              const byTier = [1, 2, 3, 4].map(n => nonSpecial.filter(x => x.ev.tier === n).length);
-              check(byTier.reduce((a, b) => a + b, 0) <= stats.counted && Math.abs(byTier.reduce((a, b) => a + pct(b, stats.counted), 0) - pct(byTier.reduce((a, b) => a + b, 0), stats.counted)) <= 2, `${label}: category percentages are inconsistent with the denominator`);
-            }
           }
           check(!/NaN|undefined|Infinity/.test($id('stage').textContent), `${label}: NaN/undefined on screen`);
         });
@@ -1725,7 +1717,7 @@ window.CloudSync = {
           const model = app.overviewModel();
           same(model.list.length, Store.traineeList().length, 'Overview remains full-school even when another screen has a mismatched class filter');
           app.state.filters.cls = 'י2';
-          same([BagrutAdvisor.summarize([]).eligibilityInclSpecialEd, BagrutAdvisor.summarize([]).eligibilityExSpecialEd, BagrutAdvisor.summarizePace([]).pctInclSpecialEd], [0, 0, 0], 'Empty summaries');
+          same([BagrutAdvisor.summarize([]).eligibilityInclSpecialEd, BagrutAdvisor.summarize([]).eligibilityExSpecialEd], [0, 0], 'Empty summaries');
         } finally { console.error = originalError; }
         same(errors, [], 'No console errors');
         noGarbage('empty slice');
@@ -1777,7 +1769,6 @@ window.CloudSync = {
         app.renderOverviewPanel();
         app.acts.ovGo.call(app, $id('overview-body').querySelector('.ov-domain-pulse .ov-task-action'));
         same([app.state.tab, app._trackingReturnTab], ['bagrutPrep', 'overview'], 'Pulse action button also opens bagrutPrep with overview return');
-        same(model.bench.rows.map(r => r.t.tz).sort(), everyone.filter(t => t.gradeKey === 'יב').map(t => t.tz).sort(), 'Benchmark retains the grade-12 population');
 
         app.renderOverviewPanel();
         const placement = $id('overview-body').querySelector('.ov-card[data-go="groups"]');
@@ -1802,32 +1793,30 @@ window.CloudSync = {
         }
       });
 
-      await part('INV-5 / QA-10.2 / QA-10.3 / QA-10.7 every student: engine, eligibility table and 360 card agree', async () => {
+      await part('INV-5 / QA-10.2 / QA-10.3 / QA-10.7 grade-12 engine/table/drawer agree and 360 profile stays facts-only', async () => {
         buildSchool();
-        const app = newApp();
+        const app = newApp({ grade: 'יב' });
         app.state.sim = { ...FULL };
-        app.state.bagrut.overviewEntry = true;
         app.evals.clear();
-        app.renderBagrutPanel();
+        const seniors = Store.traineeList().filter(t => t.gradeKey === 'יב');
+        const list = seniors.map(t => ({ t, ev: app.getEval(t.tz) }));
+        const signals = SignalEngine.computeAll(FULL).byTz;
+        app._bagrutLegacyList = list;
+        app._bagrutLegacySignals = signals;
+        $id('bagrut-table').innerHTML = app.bagrutTable(list, signals);
         const table = $id('bagrut-table');
-        check(tzsIn(table).length === Store.trainees.size, 'The table must list every student');
-        for (const t of Store.traineeList()) {
-          const tz = t.tz, ev = app.getEval(tz), label = `${tz}(${t.gradeKey})`;
+        check(tzsIn(table).length === seniors.length, 'The grade-12 table must list every grade-12 student');
+        for (const { t, ev } of list) {
+          const tz = t.tz, label = `${tz}(${t.gradeKey})`;
           const tr = rowFor(table, tz);
           if (!tr) { check(false, `${label}: missing from the table`); continue; }
-          app.state.profileTz = tz;
-          app.renderTrainee360Panel();
-          const profile360 = $id('profBody'), badges = $id('profBadges').textContent;
-          const statusText = ev.manualReview && ev.manualReview.required ? 'נדרשת החלטת רכזת' : app.tierBased(ev) ? ev.tierText : ev.paceText;
-          const expectsBadgeInProfile = !!(ev.manualReview?.required || ev.tier === 5 || (ev.manual && app.tierBased(ev)));
-          check(tr.textContent.includes(statusText) && (!expectsBadgeInProfile || badges.includes(statusText)), `${label}: status "${statusText}" must appear in the table (and in 360 header when special/manual)`);
+          const statusText = ev.manualReview && ev.manualReview.required ? 'נדרשת החלטת רכזת' : ev.tierText;
+          check(tr.textContent.includes(statusText), `${label}: status "${statusText}" must appear in the grade-12 table`);
 
           ev.subjects.forEach(s => {
-            const cell = cellOf(table, tz, s.name), subjEl = profile360.querySelector(`#profile-academic [data-p360-subject="${s.id}"]`);
-            if (!cell || !subjEl) { check(false, `${label}/${s.name}: cell missing (table ${!!cell}, 360 ${!!subjEl})`); return; }
-            const shown = cell.textContent.trim(), blocked = ev.tier !== 5 && (app.tierBased(ev)
-              ? ev.blockers.some(b => b.gate === 1 && !b.info && b.k !== 'units' && b.text.includes(s.name))
-              : ev.paceInfo.blockedSubjects.includes(s.name));
+            const cell = cellOf(table, tz, s.name);
+            if (!cell) { check(false, `${label}/${s.name}: cell missing`); return; }
+            const shown = cell.textContent.trim(), blocked = ev.tier !== 5 && ev.blockers.some(b => b.gate === 1 && !b.info && b.k !== 'units' && b.text.includes(s.name));
             const numeric = s.comps.filter(c => c.state === 'num'), weight = s.comps.reduce((sum, c) => sum + c.weight, 0);
             const points = numeric.length && weight ? Math.round(numeric.reduce((sum, c) => sum + (c.reportedNum ?? c.num) * c.weight, 0) / weight) : null;
             if (blocked) same(shown, 'חסם', `${label}/${s.name}: active blocker badge`);
@@ -1840,18 +1829,7 @@ window.CloudSync = {
             else same(shown, s.group || s.learning ? 'לומד' : '—', `${label}/${s.name}: neutral badge`);
             const display = app.subjectDisplayCell(ev, s.id);
             check((cell.dataset.tip || '').startsWith(display.tip), `${label}/${s.name}: tooltip matches advisor details`);
-            const valueHost = subjEl.matches('tr') ? subjEl.children[3] : subjEl.querySelector('.p360-mod-summary') || subjEl;
-            const valueText = valueHost ? valueHost.textContent.trim() : '';
-            if (!s.exempt) {
-              if (s.incomplete) {
-                if (s.earnedScore != null) check(valueText.includes(Util.fmt(s.earnedScore, 0)), `${label}/${s.name}: 360 earned score matches engine`);
-                check(valueText.includes(`חסר ${s.missingPct}%`), `${label}/${s.name}: 360 missing pct matches engine`);
-              } else {
-                const profileValue = s.reportedScore != null && (s.pending.length || s.unresolved.length) ? Util.fmt(s.reportedScore, 0) : s.adj != null ? Util.fmt(s.adj, 0) : null;
-                if (profileValue != null) check(valueText.includes(profileValue), `${label}/${s.name}: 360 value matches engine/advisor`);
-              }
-            }
-            s.comps.forEach(c => check((cell.dataset.tip || '').includes(`שאלון ${c.code}`) && profile360.innerHTML.includes(`שאלון ${c.code}`), `${label}/${s.name}: questionnaire ${c.code} must be detailed in both views`));
+            s.comps.forEach(c => check((cell.dataset.tip || '').includes(`שאלון ${c.code}`), `${label}/${s.name}: questionnaire ${c.code} must be detailed in table tooltip`));
           });
 
           const signal = SignalEngine.computeForTrainee(tz, app.state.sim);
@@ -1868,11 +1846,7 @@ window.CloudSync = {
               .map(b => (ev.internals.find(i => b.text.includes(i.name)) || {}).name || b.text))];
             same(breakdown.internals.map(i => i.name), internalBlockers, `${label}: internal blockers match engine`);
             ev.subjects.forEach(subject => {
-              const isBlocked = ev.rank < 12 && !ev.manual
-                ? ev.paceInfo.failedList.some(x => x.subject === subject.name) ||
-                  ev.paceInfo.missingDueList.some(x => x.subject === subject.name) ||
-                  subject.comps.some(c => c.state === 'exempt' && ev.paceInfo.blockedSubjects.includes(subject.name))
-                : ev.blockers.some(b => !b.info && b.gate === 1 && b.k !== 'units' && (b.subject === subject.id || b.text.includes(subject.name)));
+              const isBlocked = ev.blockers.some(b => !b.info && b.gate === 1 && b.k !== 'units' && (b.subject === subject.id || b.text.includes(subject.name)));
               if (isBlocked) check(breakdown.subjects.some(s => s.name === subject.name && s.tags.length), `${label}: breakdown includes engine blocker ${subject.name}`);
             });
           }
@@ -1886,13 +1860,17 @@ window.CloudSync = {
           breakdown.internals.forEach(item => check(drawer.textContent.includes(item.name), `${label}: drawer internal blocker ${item.name}`));
           check(drawer.querySelector(`[data-act="openProfile"][data-tz="${tz}"]`) && tr.classList.contains('bg-drawer-row-active'), `${label}: drawer opens for the selected student`);
           BagrutView.bagrutDrawerClose.call(app);
-          const internal360 = [...profile360.querySelectorAll('.p360-internal-tile')].map(li => li.textContent);
-          check(ev.internals.length === internal360.length, `${label}: the same internal units in both views`);
-          ev.internals.forEach((item, i) => {
-            const expected = item.explicitFail ? 'לא עבר' : item.exempt ? '✓ פטור' : item.done ? '✓ עבר' : item.ignored ? 'הוזנח בסימולציה' : typeof item.value === 'number' ? `ציון ${item.value}` : 'בתהליך';
-            check(internal360[i] && internal360[i].includes(item.id === 'pe' ? 'חינוך גופני' : item.name) && internal360[i].includes(expected), `${label}: internal ${item.name} matches engine`);
-          });
-
+        }
+        /* תיק חניך מציג עובדות בלבד בכל השכבות — כולל י״ב */
+        for (const t of Store.traineeList()) {
+          const tz = t.tz, label = `${tz}(${t.gradeKey})`;
+          app.state.profileTz = tz;
+          app.renderTrainee360Panel();
+          const profile360 = $id('profBody');
+          same($id('profBadges').textContent.trim(), '', `${label}: 360 header stays free of eligibility status badges`);
+          check($id('excOpen').hidden === true, `${label}: 360 header hides exception verdict button`);
+          const go12 = $id('profGoBagrut12');
+          same(!!go12, t.gradeKey === 'יב', `${label}: neutral link to grade-12 bagrut view shown only for grade 12`);
           const codes360 = [...profile360.querySelectorAll('#profile-more tbody tr')].map(r => r.children[0].textContent.trim()).filter(x => /^\d+$/.test(x)).sort();
           same(codes360, Store.attemptsOf(tz).map(a => String(a.code)).sort(), `${label}: bagrut attempts in the 360 card`);
         }
@@ -1978,7 +1956,7 @@ window.CloudSync = {
         const app = newApp();
         const snapshot = () => ({
           name: $id('profName').textContent, meta: $id('profMeta').innerHTML, badges: $id('profBadges').innerHTML, traffic: $id('profTraffic').innerHTML, body: $id('profBody').innerHTML,
-          openText: $id('excOpen').textContent, openTz: $id('excOpen').dataset.tz, pos: $id('profPos').textContent
+          excHidden: $id('excOpen').hidden, go12Tz: ($id('profGoBagrut12') && $id('profGoBagrut12').dataset.tz) || '', pos: $id('profPos').textContent
         });
         const tokensA = ['ALPHA-A', A, 'TEACHER-A', 'EVENT-A', 'MOED-A', 'SUBJ-A', 'REASON-A', 'NOTE-A'];
         for (const tab of ['bagrut', 'events', 'groups']) {
@@ -1986,13 +1964,12 @@ window.CloudSync = {
           app.state.profile.sadinTab = tab === 'events' ? 'events' : 'summary';
           app.setProfile(A);
           const first = snapshot();
-          check(first.name.includes('ALPHA-A') && /מצב חריג פעיל/.test(first.openText), `${tab}: student A must show his own data`);
+          check(first.name.includes('ALPHA-A') && first.excHidden === true && first.go12Tz === A, `${tab}: student A must show his own facts-only card`);
           app.setProfile(B);
           const second = snapshot();
           const text = JSON.stringify(second);
-          check(second.name.includes('BETA-B') && second.openTz === B, `${tab}: student B must show his own name and exception button`);
+          check(second.name.includes('BETA-B') && second.excHidden === true && second.go12Tz === B, `${tab}: student B must show his own name and grade-12 link`);
           check(!tokensA.some(token => text.includes(token)), `${tab}: student A's data leaked into B's card: ${tokensA.filter(token => text.includes(token)).join(', ')}`);
-          check(/הגדר מצב חריג/.test(second.openText), `${tab}: A's exception state leaked into B's controls`);
           app.setProfile(A);
           check(JSON.stringify(snapshot()) === JSON.stringify(first), `${tab}: going back to A must reproduce A's card exactly`);
           app.profileStep(1);
@@ -2069,7 +2046,7 @@ window.CloudSync = {
         same(pe && pe.lastElementChild.textContent.trim(), 'נכשל', 'Other internal units keep the 0-100 scale (4 is a failure)');
       });
 
-      await part('Regression: final-certificate mode applies to grade 12 only; grades 10/11 stay adaptive', async () => {
+      await part('Regression: eligibility decisions are locked to grade 12; grades 10/11 and 360 profile stay verdict-free', async () => {
         resetConfig();
         const eleventh = { '22283': 70, '34221': 70, '8283': 70, '1263': 70, '11283': 70, '16382': 70, '35471': 70 };
         world({
@@ -2079,53 +2056,39 @@ window.CloudSync = {
         });
         const app = newApp();
         app.state.sim = { ...FULL };
-        app.state.bagrut.overviewEntry = true;
-        const junior = app.getEval(T(3)), senior = app.getEval(T(1));
-        check(junior.adaptive === true && senior.adaptive === false && senior.mode === 'full', `fullMode: grade 11 adaptive ${junior.adaptive}, grade 12 adaptive ${senior.adaptive}`);
-        same(junior, BagrutEngine.evaluate(T(3), ADAPTIVE), 'Grade 11 under fullMode equals the adaptive engine result');
-        check(BagrutEngine.evaluate(T(3), FULL) === junior && !junior.blockers.some(b => b.hard && b.miss),
-          'Final mode reuses the adaptive engine result and does not add final-certificate blockers for grade 11');
-        check(SignalEngine.computeAll(FULL).byTz.get(T(3)).ev === junior, 'Signals and overview share the grade-11 evaluation');
+        const senior = app.getEval(T(1));
+        check(senior.adaptive === false && senior.mode === 'full', `Grade 12 always runs in full final-diploma mode`);
+        const sigAll = SignalEngine.computeAll(FULL).byTz;
+        check(sigAll.get(T(3)).ev === null && !sigAll.get(T(3)).pedagogical.some(f => f.id.startsWith('bagrut.')),
+          'SignalEngine emits null ev and zero bagrut.* signals for grade 11');
+        check(sigAll.get(T(1)).ev && sigAll.get(T(1)).ev.mode === 'full', 'SignalEngine evaluates grade 12 in full mode');
 
         app.state.filters.grade = 'יא';
         app.renderBagrutPanel();
-        const btn = mode => $id('bagrut-whatif').querySelector(`button[data-mode="${mode}"]`);
-        check(btn('final').disabled === true && btn('final').getAttribute('aria-pressed') === 'false' && btn('adaptive').getAttribute('aria-pressed') === 'true',
-          'Grade 11 scope: final mode is disabled and adaptive is shown as active');
-        check($id('bagrut-cohort').innerHTML !== '', 'Grade 11 scope: active cohort questionnaires bar is shown');
-        app.acts.bagrutMode.call(app, btn('final'));
-        check(app.state.sim.fullMode === true, 'A disabled final button does not change state');
-        app.acts.bagrutMode.call(app, btn('adaptive'));
-        check(app.state.sim.fullMode === true && app.state.bagrut.drillSim.fullMode === false, 'The adaptive button only changes the local drill');
+        check(!$id('bagrut-whatif').querySelector('button[data-mode]'), 'No legacy adaptive/final mode toggle exists');
+        check($id('bagrut-table').textContent.includes('מסך זה מיועד לבדיקת זכאות בסוף י״ב בלבד') && $id('bagrut-table').textContent.includes('מעבר לשכבת י״ב'),
+          'Grade 11 scope displays explicit grade-12-only notice');
 
-        app.state.filters.grade = 'all';
-        app.state.sim = { ...FULL };
-        app.state.bagrut.drillSim = null;
+        app.state.filters.grade = 'יב';
         app.evals.clear();
         app.renderBagrutPanel();
-        check(!btn('final').disabled && btn('final').getAttribute('aria-pressed') === 'true' && /י"ב בלבד/.test(btn('final').title),
-          'With grade 12 in scope the final toggle works and its title states it applies to grade 12 only');
+        check(!$id('bagrut-whatif').querySelector('button[data-mode]') && tzsIn($id('bagrut-table')).length === 2,
+          'Grade 12 renders the final-diploma worklist with no adaptive mode toggle');
         check(errorsOf(app).length === 0, 'No panel error');
 
-        const checkNoLegacyForecastBadges = (tz, fullMode, label) => {
-          app.state.sim = { ...FULL, fullMode };
-          app.evals.clear();
+        for (const [tz, label, is12] of [[T(1), 'Grade 12', true], [T(3), 'Grade 11', false]]) {
           app.state.profileTz = tz;
           app.renderTrainee360Panel();
-          const badges = [...$id('profBadges').querySelectorAll('[data-eval-mode]')];
-          check(badges.length === 0, `${label}: 360 header must not show legacy eval-mode badge (got ${badges.length})`);
-          check(!/צפי מותאם לשלב בשנה|במרחק נגיעה|קצב צבירה \(מותאם לשלב בשנה\)/.test($id('profBadges').textContent),
-            `${label}: 360 header must not show legacy forecast status text`);
+          same($id('profBadges').textContent.trim(), '', `${label}: 360 header shows zero eligibility/forecast badges`);
+          check($id('excOpen').hidden === true, `${label}: 360 header hides exception verdict button`);
+          same(!!$id('profGoBagrut12'), is12, `${label}: neutral link to grade-12 bagrut view shown only for grade 12`);
           const bagrutPanel = $id('p360-panel-bagrut');
           check(bagrutPanel && !$id('profBody').querySelector('details.p360-sec'),
             `${label}: bagrut tab renders without legacy collapsible accordion`);
-        };
-        checkNoLegacyForecastBadges(T(1), true, 'Grade 12 in final mode');
-        checkNoLegacyForecastBadges(T(1), false, 'Grade 12 in adaptive mode');
-        for (const fullMode of [true, false]) checkNoLegacyForecastBadges(T(3), fullMode, `Grade 11 (fullMode ${fullMode})`);
+        }
       });
 
-      await part('Regression: bagrut grade selector and the top grade/class filters stay in two-way sync', async () => {
+      await part('Regression: bagrut grade-12 entry and top grade/class filters stay in sync', async () => {
         resetConfig();
         world({
           roster: [stu(1, 'יב', 'יב1'), stu(2, 'יב', 'יב2'), stu(3, 'יא', 'יא1'), stu(4, 'יא', 'יא2'), stu(5, 'י', 'י1')],
@@ -2135,41 +2098,30 @@ window.CloudSync = {
           const app = newApp();
           $id('stage').insertAdjacentHTML('beforeend', '<select id="fGrade"></select><select id="fHomeroom"></select><div id="bagrut-scope"></div>');
           app.state.tab = 'bagrut';
-          app.state.bagrut.overviewEntry = true;
           return app;
         };
-        const pill = scope => $id('bagrut-scope').querySelector(`button[data-scope="${scope}"]`);
-        const pressed = () => [...$id('bagrut-scope').querySelectorAll('button[aria-pressed="true"]')].map(b => b.dataset.scope);
         const homerooms = () => [...$id('fHomeroom').options].map(o => o.value).filter(v => v !== 'all');
-        const state = app => [app.state.filters.grade, $id('fGrade').value, app.state.bagrutScope, pressed()];
 
         const first = setup();
         first.state.bagrutScope = '12'; first.state.bagrutScopeSet = false;
         first.syncFilters(); first.renderBagrutPanel();
-        same(state(first), ['יב', 'יב', '12', ['12']], 'First entry: the default grade-12 scope is also written to the top filter');
+        same([first.state.filters.grade, $id('fGrade').value, first.state.bagrutScope], ['יב', 'יב', '12'], 'First entry: the default grade-12 scope is written to the top filter');
 
         const app = setup();
         app.syncFilters(); app.renderBagrutPanel();
-        same(state(app), ['all', 'all', 'all', ['all']], 'Initial: both on all');
-        app.state.filters.cls = 'יב1';
-        app.acts.bagrutScope.call(app, pill('11'));
-        same(state(app), ['יא', 'יא', '11', ['11']], 'Scope pill 11 updates the top grade filter');
-        same([app.state.filters.cls, homerooms()], ['all', ['יא1', 'יא2']], 'Homeroom list shrinks to grade 11 classes and an out-of-grade class resets');
-        same(['12', '11', '10', 'all'].map(s => (/\((\d+)\)/.exec(pill(s).textContent) || [])[1]), ['2', '2', '1', '5'], 'Pill counts ignore the grade filter itself');
-
-        $id('fGrade').value = 'יב';
-        app.changeGradeFilter($id('fGrade').value);
-        same([app.state.filters.grade, $id('fGrade').value], ['יב', 'יב'], 'Top grade filter selects grade 12');
-        same(homerooms(), ['יב1', 'יב2'], 'Homeroom list follows the top grade filter');
+        check($id('bagrut-table').textContent.includes('מעבר לשכבת י״ב'), 'All-grades scope prompts switching to grade 12');
 
         $id('fGrade').value = 'יא';
         app.changeGradeFilter('יא');
-        $id('fGrade').value = 'all';
-        app.changeGradeFilter('all');
-        same(state(app), ['all', 'all', 'all', ['all']], 'Top filter all resets the legacy scope');
-        app.acts.bagrutScope.call(app, pill('10'));
+        same([app.state.filters.grade, homerooms()], ['יא', ['יא1', 'יא2']], 'Top grade filter selects grade 11 and shrinks homeroom list');
+        check($id('bagrut-table').textContent.includes('מעבר לשכבת י״ב'), 'Grade 11 shows grade-12-only notice');
+
+        app.acts.bagrutWorkGrade12.call(app);
+        same([app.state.filters.grade, $id('fGrade').value, homerooms()], ['יב', 'יב', ['יב1', 'יב2']], 'Grade-12 button switches top filter and homerooms to grade 12');
+        check(tzsIn($id('bagrut-table')).length === 2, 'Grade-12 worklist shows both grade-12 students');
+
         app.resetFilters();
-        same(state(app), ['all', 'all', 'all', ['all']], 'Clear resets both the top filter and the bagrut scope');
+        same([app.state.filters.grade, $id('fGrade').value, app.state.bagrutScope], ['all', 'all', 'all'], 'Clear resets both the top filter and the bagrut scope');
         check(errorsOf(app).length === 0 && errorsOf(first).length === 0, 'No panel error');
       });
 
@@ -2238,8 +2190,6 @@ window.CloudSync = {
         const full = newApp().overviewModel();
         check(full.anomaliesModel.byCategory.suspect > 0, 'Fixture exercises suspect anomalies');
         check(full.anomaliesModel.hiddenRoutineCount > 0, 'Fixture exercises routine anomalies');
-        check(full.bagrutRisk.some(r => full.multi.some(s => s.t.tz === r.t.tz)), 'Fixture exercises overlap in attention union');
-        check(full.att.both > 0 && full.att.both < full.multi.length, 'Fixture exercises overlap and non-overlap in attention breakdown');
         check(full.multi.some(r => r.failing === 0 && GroupAnalyzer.riskSubjects(r).length >= 2), 'Fixture exercises 2+ missing subjects without failing averages');
         for (const grade of ['all', 'יב', 'יא', 'י']) {
           const cls = Store.traineeList().find(t => grade === 'all' || t.gradeKey === grade).classKey;
@@ -2319,26 +2269,7 @@ window.CloudSync = {
               check(!$id('profBody').querySelector('#excNote, .p360-note-box'), `${label}: legacy coordinator note box is removed from 360 profile`);
               check(!!$id('p360-panel-current') && !$id('p360-panel-current').hidden, `${label}: current grades tab is visible by default`);
             }
-            const m = app.overviewModel(), sliceAttention = app.attentionModel(list);
-            const fullAttention = app.attentionModel(m.list, m.rows, m.sheet);
-            same([...app.attentionTzs()].sort(), [...sliceAttention.tzSet].sort(), `${label}: attentionTzs`);
-            same([...m.attention].sort(), [...fullAttention.tzSet].sort(), `${label}: overview attention model is full-school`);
-            const riskTzs = new Set(sliceAttention.bagrutRisk.map(r => r.t.tz));
-            same(sliceAttention.both, sliceAttention.multi.filter(r => riskTzs.has(r.t.tz)).length, `${label}: overlap count`);
-            same(sliceAttention.tzSet.size, sliceAttention.bagrutRisk.length + sliceAttention.multi.length - sliceAttention.both, `${label}: union = risk + multi - both`);
-            same(m.att.both, fullAttention.both, `${label}: overview overlap from shared full-school model`);
-            const overlapText = `(${sliceAttention.both} בשניהם)`;
-            app.state.bagrutScope = '12'; app.state.bagrutScopeSet = false;
-            app.acts.ovGo.call(app, { dataset: { go: 'bagrut', chip: 'attention' } });
-            same([app.state.filters.grade, app.state.filters.cls, app.state.bagrutScope, app.state.bagrutScopeSet], [grade, homeroom, app.scopeOfGrade(grade), true], `${label}: attention action preserves scope on first entry`);
-            same(tzsIn($id('bagrut-table')), [...sliceAttention.tzSet].sort(), `${label}: attention destination ID set`);
-            same(app.bagrutList(app.dashRows()).length, sliceAttention.tzSet.size, `${label}: attention row count`);
-            check($id('bagrut-kpis').textContent.includes(`במעקב: ${sliceAttention.tzSet.size} חניכים · ${sliceAttention.bagrutRisk.length} בסיכון בבגרות · ${sliceAttention.multi.length} עם 2+ שליליים/חסרים בשוטף${sliceAttention.both > 0 ? ` ${overlapText}` : ''}`), `${label}: visible attention breakdown`);
-            check($id('bagrut-kpis').textContent.includes(overlapText) === sliceAttention.both > 0, `${label}: bagrut-kpis overlap shown only when > 0`);
-            const outside = Store.traineeList().filter(t => !list.includes(t)).map(t => ({ t, ev: app.getEval(t.tz) }));
-            const expectedOutside = app.attentionModel(outside.map(r => r.t), outside).tzSet;
-            same(app.filterByChip(outside, 'attention').map(r => r.t.tz).sort(), [...expectedOutside].sort(), `${label}: chip uses supplied rows, not global filters`);
-
+            const m = app.overviewModel();
             app.state.sadin.mode = 'full';
             app.state.sadin.strip = 'all';
             app.renderSadinPanel();
@@ -2389,11 +2320,9 @@ window.CloudSync = {
           const fx = fixture();
           world({ roster: fx.roster, sadin: loaded === 'grades' ? fx.sadin : [], groups: loaded === 'groups' ? fx.groups : [] });
           const app = newApp();
-          app.getEval = () => ({ atRisk: true });
-          const am = app.placementAnomaliesModel(app.filtered()), att = app.attentionModel();
+          const am = app.placementAnomaliesModel(app.filtered());
           same(am.ready, loaded !== 'neither', `${loaded}: placement readiness`);
-          same(att.bagrutRisk.length, 0, `${loaded}: unloaded bagrut never contributes risk`);
-          same(att.multi.length, loaded === 'grades' ? GroupAnalyzer.sadinSheet(app.filtered(), {}).filter(r => GroupAnalyzer.riskSubjects(r).length >= 2).length : 0, `${loaded}: only loaded grades contribute multi`);
+          same(app.overviewModel().multi.length, loaded === 'grades' ? GroupAnalyzer.sadinSheet(Store.traineeList(), {}).filter(r => GroupAnalyzer.riskSubjects(r).length >= 2).length : 0, `${loaded}: only loaded grades contribute multi`);
           if (loaded === 'grades') {
             app.state.sadin.mode = 'full';
             app.renderSadinPanel();
@@ -3562,29 +3491,9 @@ window.CloudSync = {
       ]) });
       const juniorApp = newApp({ grade: 'יא' });
       juniorApp.state.tab = 'bagrut';
-      juniorApp.state.sim = { ...ADAPTIVE };
-      juniorApp.state.bagrut.overviewEntry = true;
       juniorApp.renderBagrutPanel();
-      const openJunior = tz => BagrutView.bagrutDrawerOpen.call(juniorApp,
-        $id('bagrut-table').querySelector(`tr[data-act="bagrutDrawerOpen"][data-tz="${tz}"]`));
-      openJunior(T(211));
-      let drawer = $id('bagrut-breakdown-drawer');
-      same(drawer.querySelector('.bagrut-internal-details summary > span').textContent,
-        'שער 3 – מקצועות פנימיים', 'Eligibility drawer gate 3 title');
-      check(!drawer.querySelector('.bg-bd-internals') && drawer.querySelectorAll('.bagrut-internal-details').length === 1,
-        'Eligibility drawer has one unified internal-subject list');
-      same(drawer.querySelectorAll('.bagrut-internal-details li').length, BagrutEngine.evaluate(T(211), ADAPTIVE).internals.length,
-        'Unified internal list shows each subject once');
-      check(drawer.querySelector('.bagrut-internal-details summary').textContent.includes('תקין לשלב בשנה'),
-        'Junior drawer reports internals according to the stage of the year');
-      openJunior(T(212));
-      drawer = $id('bagrut-breakdown-drawer');
-      const drawerScience = [...drawer.querySelectorAll('.bagrut-internal-details li')].find(li => li.textContent.includes('מבוא למדעים'));
-      check(drawer.querySelector('.bagrut-internal-details summary').textContent.includes('חסר / נכשל') &&
-        drawer.querySelectorAll('.bagrut-internal-hint').length === 1 && drawerScience &&
-        drawerScience.textContent.includes('ציון:') && drawerScience.querySelector('.bagrut-subject-status').textContent === 'חסר',
-        'Junior drawer shows the missing science grade, status and one hint');
-      BagrutView.bagrutDrawerClose.call(juniorApp);
+      check($id('bagrut-table').textContent.includes('מסך זה מיועד לבדיקת זכאות בסוף י״ב בלבד') && !$id('bagrut-breakdown-drawer'),
+        'Junior cohort does not render a bagrut eligibility worklist or drawer');
 
       resetConfig();
       Config.rulesForGrade('יב').internals.push({ id: 'extra', name: 'פנימי נוסף', codes: ['99983'], expectedGrade: 'יב' });
@@ -3940,13 +3849,12 @@ window.CloudSync = {
       same(errorsOf(app), [], 'No panel errors');
 
       app.state.filters.grade = 'all';
-      app.state.bagrut.overviewEntry = true;
       app.state.bagrut.chip = 'all';
       app.evals.clear();
       app.renderBagrutPanel();
-      const senior = app._bagrutLegacyList.find(r => r.t.tz === T(102));
-      check(senior && senior.ev.mode === 'full' && senior.ev.tier === before.tier, 'All-grade overview drill uses final mode for grade 12');
-      same(JSON.stringify(app.state.sim), simBefore, 'Mixed-grade drill does not change global mode');
+      check($id('bagrut-table').textContent.includes('מסך זה מיועד לבדיקת זכאות בסוף י״ב בלבד') && $id('bagrut-table').textContent.includes('מעבר לשכבת י״ב'),
+        'All-grade scope shows grade-12-only prompt');
+      same(JSON.stringify(app.state.sim), simBefore, 'Switching to all-grade prompt does not change global mode');
     });
 
     await group('Minimum 30% target export', async () => {
@@ -4118,11 +4026,11 @@ window.CloudSync = {
         same(app.state.sadin.careLens, 'breadth-failures', 'Today care cards enter the first registered lens');
         checkWeaknessDestination(app, weakness, 'Sadin destination after reset');
         narrow();
-        const expected = app.overviewReadinessModel(app.overviewModel()).items.find(r => r.sel === 'core:history');
+        const expected = app.subjectReadinessModel('core:history', Store.traineeList().filter(t => t.gradeKey === 'יב'), true);
         app.acts.ovReadiness.call(app, readinessAction('core:history'));
         isReset('ovReadiness');
-        same(Number($id('bagrut-kpis').querySelector('[data-readiness-summary]').dataset.total), expected.total, 'Readiness strip total equals the overview card');
-        same(tzsIn($id('bagrut-table')), expected.rows.map(r => r.t.tz).sort(), 'Readiness destination rows equal the overview card');
+        same(Number($id('bagrut-kpis').querySelector('[data-readiness-summary]').dataset.total), expected.total, 'Readiness strip total equals the shared subject model');
+        same(tzsIn($id('bagrut-table')), expected.rows.map(r => r.t.tz).sort(), 'Readiness destination rows equal the shared subject model');
         same(errorsOf(app), [], 'No overview filter errors');
       });
 
@@ -4183,17 +4091,15 @@ window.CloudSync = {
         same([major.total, major.avg, major.borderline], [1, 60, 1], 'Major aliases merge current events');
       });
 
-      await part('Overview click and matrix agree 1:1 for all and grade filters', async () => {
+      await part('Overview click and matrix agree 1:1 for all and grade-12 filters', async () => {
         build();
         for (const filters of [{}, { grade: 'יב' }]) {
           const app = newApp(filters);
           app.state.bagrut.chip = 'attention';
           app.state.bagrut.readinessClass = 'יב3';
           app.renderOverviewPanel();
-          const overview = app.overviewReadinessModel(app.overviewModel());
-          check(overview.items.every((r, i, a) => !i || (a[i - 1].fail + a[i - 1].borderline) > (r.fail + r.borderline) || ((a[i - 1].fail + a[i - 1].borderline) === (r.fail + r.borderline) && a[i - 1].offTrack >= r.offTrack)), 'Subjects ranked by real severity');
-          const expected = overview.items.find(r => r.sel === 'core:history');
-          check(expected && expected.total === expected.rows.length, 'Overview readiness model retains its pending population');
+          const expected = app.subjectReadinessModel('core:history', Store.traineeList().filter(t => t.gradeKey === 'יב'), true);
+          check(expected && expected.total === expected.rows.length, 'Shared readiness model retains its pending population');
           check(app.readinessCompact(expected).includes(`${expected.fail} נכשלים`) && app.readinessCompact(expected).includes(`${expected.borderline} גבוליים`) && app.readinessAverage(expected.avg), 'Compact breakdown and average are defined');
           app.acts.ovReadiness.call(app, readinessAction('core:history'));
           same([app.state.tab, app.state.filters.grade, app.state.filters.cls, app.state.bagrut.drill, app.state.bagrut.chip, app.state.bagrut.drillSim.useCurrent, app.state.bagrut.onlyPending, app.state.bagrut.readinessFilter, app.state.bagrut.mxSort, app.state.bagrut.mxDir],
@@ -4306,8 +4212,6 @@ window.CloudSync = {
         same([model.total, model.graded, model.assessed, model.unreported, model.notEnrolled, model.offTrack, model.offTrackPct, model.coveragePct], [8, 2, 6, 2, 0, 6, 100, 25], 'Fallback counters');
         same(model.classes.map(c => [c.key, c.unreportedOnly, c.assessed, c.graded, c.unreported]), [['יב1', false, 6, 2, 0], ['יב2', true, 0, 0, 2]], 'Unreported-only homerooms go last');
         same(model.weakest.key, 'יב1', 'Unreported-only homeroom is never the weakest');
-        app.renderOverviewPanel();
-        check(app.overviewReadinessModel(app.overviewModel()).items.some(r => r.sel === 'core:history'), 'coveragePct 25% (2/8) makes the subject active');
         app.acts.ovReadiness.call(app, readinessAction('core:history'));
         const cards = [...$id('bagrut-kpis').querySelectorAll('[data-act="bagrutReadinessClass"]')];
         same(cards.map(c => [c.dataset.class, c.dataset.unreportedOnly]), [['יב1', 'false'], ['יב2', 'true']], 'Rendered unreported class last');
@@ -4315,12 +4219,11 @@ window.CloudSync = {
         same([...$id('bagrut-table').querySelectorAll('[data-readiness]')].map(c => c.dataset.readiness), ['fail', 'borderline', 'noGrade', 'noGrade', 'noGrade', 'noGrade', 'unreported', 'unreported'], 'Default ascending current sort: numeric, no-grade, unreported');
         check($id('bagrut-kpis').querySelector('[data-readiness-summary]').textContent.includes('+ 2 חניכים טרם דווחו'), 'Strip mentions unreported separately');
         scenario(10, 2);
-        app.renderOverviewPanel();
-        const chip = app.overviewReadinessModel(app.overviewModel()).unreportedItems.find(r => r.sel === 'core:history');
-        check(chip && chip.graded === 2 && chip.total === 10, '2 graded at 20% coverage is an unreported subject');
+        const lowCoverage = app.subjectReadinessModel('core:history', app.filtered(), true);
+        check(lowCoverage.graded === 2 && lowCoverage.total === 10 && lowCoverage.coveragePct === 20, '2 graded out of 10 gives 20% coverage');
         scenario(20, 3);
-        app.renderOverviewPanel();
-        check(app.overviewReadinessModel(app.overviewModel()).items.some(r => r.sel === 'core:history'), 'Three graded pupils make the subject active (15% coverage)');
+        const activeCoverage = app.subjectReadinessModel('core:history', app.filtered(), true);
+        check(activeCoverage.graded === 3 && activeCoverage.total === 20 && activeCoverage.coveragePct === 15, 'Three graded pupils out of 20 gives 15% coverage');
         same(errorsOf(app), [], 'No fallback/threshold errors');
       });
 
@@ -4339,18 +4242,14 @@ window.CloudSync = {
         same([model.noGrade, model.unreported, model.offTrack, model.assessed], [0, 5, 1, 1], 'Counters');
         same(model.classes.map(c => [c.key, c.unreportedOnly]), [['יב1', true], ['יב2', true]], 'Single failing grade is not a reported class');
         same(model.weakest, null, 'No weakest class from a single grade');
-        app.renderOverviewPanel();
-        const ov = app.overviewReadinessModel(app.overviewModel());
-        check(!ov.items.some(r => r.sel === 'core:history') && ov.unreportedItems.some(r => r.sel === 'core:history'), '1 of 6 graded is an unreported subject');
-        const chip = ov.unreportedItems.find(r => r.sel === 'core:history');
-        check(chip && chip.graded === 1 && chip.total === 6, 'Unreported subject retains coverage counts');
+        check(model.graded === 1 && model.total === 6, 'Single graded pupil retains coverage counts');
         app.acts.ovReadiness.call(app, readinessAction('core:history'));
         const cards = [...$id('bagrut-kpis').querySelectorAll('[data-act="bagrutReadinessClass"]')];
         same(cards.map(c => c.dataset.unreportedOnly), ['true', 'true'], 'Rendered classes are both unranked');
         check(cards[0].textContent.includes('דיווח חלקי') && cards[1].textContent.includes('טרם דווח'), 'Partial vs unreported class labels');
         same([...$id('bagrut-table').querySelectorAll('[data-readiness="unreported"]')].map(c => c.textContent.trim()), Array(5).fill('טרם דווח'), 'Unreported cells are gray, not no-grade warnings');
         const summary = $id('bagrut-kpis').querySelector('[data-readiness-summary]');
-        same(Number(summary.dataset.offTrack), chip.offTrack, 'Overview/matrix parity for unreported subject');
+        same(Number(summary.dataset.offTrack), model.offTrack, 'Model/matrix parity for partially reported subject');
         check(summary.textContent.includes('+ 5 חניכים טרם דווחו'), 'Strip mentions unreported separately');
         same(errorsOf(app), [], 'No single-grade errors');
       });
@@ -4370,10 +4269,7 @@ window.CloudSync = {
         same([everyone.rows.length, everyone.notEnrolled, everyone.noGrade, everyone.unreported, everyone.total], [10, 8, 0, 0, 2], '8 ungrouped pupils are notEnrolled');
         same(everyone.rows.filter(r => r.readiness === 'notEnrolled').map(r => r.t.tz).sort(), [3, 4, 5, 6, 7, 8, 9, 10].map(T), 'Exactly the ungrouped pupils');
         const pending = app.subjectReadinessModel('core:history', app.filtered(), true);
-        same([pending.rows.map(r => r.t.tz).sort(), pending.notEnrolled, pending.offTrack], [[T(1), T(2)], 0, 1], 'Pending examinees are only the completion group');
-        app.renderOverviewPanel();
-        const card = app.overviewReadinessModel(app.overviewModel()).items.find(r => r.sel === 'core:history');
-        check(card && card.total === 2 && card.unreported === 0, 'No eight unreported pupils in the overview model');
+        same([pending.rows.map(r => r.t.tz).sort(), pending.notEnrolled, pending.offTrack, pending.unreported], [[T(1), T(2)], 0, 1, 0], 'Pending examinees are only the completion group');
         Object.assign(app.state.bagrut, { drill: 'core:history', onlyPending: false, readinessFilter: 'all', readinessClass: '' });
         app.state.bagrut.drillSim = { ...FULL, useCurrent: true };
         app.renderBagrutPanel();
@@ -4382,7 +4278,7 @@ window.CloudSync = {
         same(errorsOf(app), [], 'No vault errors');
       });
 
-      await part('Grade 11 subject taught this year appears despite its 30% being in the grade-12 vault', async () => {
+      await part('Grade 11 subject taught this year: model computes enrolled students without opening bagrut view', async () => {
         resetConfig();
         const g = 'היסטוריה יא1 דוד [7301]';
         Config.withRulesForGrade('יא', () => Config.rules().coreSubjects.find(s => s.id === 'history').components.forEach(c => { c.expectedGrade = 'יב'; }));
@@ -4393,58 +4289,36 @@ window.CloudSync = {
           sadin: sadinRows([[1, 70], [2, 60], [3, 40]].map(([n, sc]) => ({ tz: T(n), ev: 'מבחן (100)', sc, grp: g, dt: '01/10/2026' })))
         });
         const app = newApp({ grade: 'יא' });
-        const ov = app.overviewReadinessModel(app.overviewModel());
-        const history = ov.items.find(r => r.sel === 'core:history');
-        check(history && history.total === 3 && history.offTrack === 2, 'Enrolled grade-11 history is an active readiness subject');
-        check(![...ov.items, ...ov.unreportedItems].some(r => r.sel === 'core:english'), 'Subjects without enrolled groups are not candidates');
+        const history = app.subjectReadinessModel('core:history', app.filtered(), true);
+        check(history && history.total === 3 && history.offTrack === 2, 'Enrolled grade-11 history model computes off-track counts');
+        const english = app.subjectReadinessModel('core:english', app.filtered(), true);
+        same(english.total, 0, 'Subjects without enrolled groups have zero enrolled candidates');
         same(errorsOf(app), [], 'No grade-11 vault errors');
       });
 
-      await part('Grade-cohort schedules, empty schedules and unloading clear stale readiness', async () => {
+      await part('Unloading grades clears stale readiness columns in grade-12 drill', async () => {
         build();
-        const app = newApp({ grade: 'יא' });
-        const rules11 = Config.withRulesForGrade('יא', () => Config.rules());
-        const history = rules11.coreSubjects.find(s => s.id === 'history');
-        const oldGrades = history.components.map(c => c.expectedGrade);
-        history.components.forEach(c => { c.expectedGrade = 'יא'; });
-        const scheduled = m => [...m.items, ...m.unreportedItems];
-        check(scheduled(app.overviewReadinessModel(app.overviewModel())).some(r => r.sel === 'core:history'), 'Selected grade uses its own scheduled components');
-        history.components.forEach((c, i) => { c.expectedGrade = oldGrades[i]; });
-        const schedule = scheduled(app.overviewReadinessModel(app.overviewModel()));
-        check(!schedule.some(r => r.sel === 'core:history') && schedule.some(r => r.sel === 'core:english'), 'Grade 11 is not forced to grade 12 schedule');
-        app.renderOverviewPanel();
-        app.acts.ovReadiness.call(app, readinessAction('core:english', '11'));
-        same([app.state.filters.grade, app.state.bagrut.drill], ['יא', 'core:english'], 'Grade 11 readiness navigation');
-        Config.withRulesForGrade('יא', () => {
-          const rules = Config.rules();
-          rules.coreSubjects.forEach(s => (s.variableUnits ? Object.values(s.levels).flat() : s.components).forEach(c => { c.expectedGrade = 'יב'; }));
-          rules.majors.forEach(s => { s.expectedGrade = 'יב'; });
-        });
-        app.renderOverviewPanel();
-        const empty = app.overviewReadinessModel(app.overviewModel());
-        check(!empty.items.length && !empty.unreportedItems.length && empty.message.includes('אין שאלוני'), 'No matching schedule clears rows and explains');
+        const app = newApp({ grade: 'יב' });
+        app.acts.ovReadiness.call(app, readinessAction('core:history', '12'));
+        check(!!$id('bagrut-table').querySelector('[data-readiness]'), 'Grade-12 readiness drill shows current column when grades are loaded');
         world({ roster: fixture().roster });
         app.renderOverviewPanel(); app.renderBagrutPanel();
-        const unloaded = app.overviewReadinessModel(app.overviewModel());
-        check(!unloaded.items.length && !unloaded.unreportedItems.length && unloaded.message.includes('טען ציונים שוטפים'), 'Unloading clears overview readiness');
         check(!$id('bagrut-table').querySelector('[data-readiness]'), 'No stale current column after unloading');
         noGarbage('empty readiness');
       });
 
-      await part('Automatically scheduled custom subjects remain open after overview navigation', async () => {
+      await part('Automatically scheduled custom subjects remain open after grade-12 drill navigation', async () => {
         build();
         check(Config.addClause('core', { id: 'readiness_test', name: 'מקצוע בדיקה', keywords: ['מקצוע בדיקה'], units: 2,
           components: [{ codes: ['987654'], weight: 100, expectedGrade: 'יב', enabled: true }] }).ok, 'Add a scheduled custom core subject');
-        const app = newApp();
-        app.renderOverviewPanel();
-        const model = app.overviewReadinessModel(app.overviewModel());
-        const row = [...model.items, ...model.unreportedItems].find(r => r.sel === 'core:readiness_test');
-        check(!!row, 'Automatically found custom subject');
+        const app = newApp({ grade: 'יב' });
+        const row = app.subjectReadinessModel('core:readiness_test', app.filtered(), true);
+        check(!!row, 'Custom subject readiness model builds cleanly');
         app.acts.ovReadiness.call(app, readinessAction('core:readiness_test'));
         same(app.state.bagrut.drill, 'core:readiness_test', 'Advisor default drill options must not reset an active scheduled subject');
         same($id('bagrutSubjectDrillSelect').value, 'core:readiness_test', 'Selected subject remains visible in drill selector');
         const summary = $id('bagrut-kpis').querySelector('[data-readiness-summary]');
-        same([Number(summary.dataset.total), Number(summary.dataset.offTrack)], [row.total, row.offTrack], 'Custom subject overview/matrix parity');
+        same([Number(summary.dataset.total), Number(summary.dataset.offTrack)], [row.total, row.offTrack], 'Custom subject model/matrix parity');
         same(errorsOf(app), [], 'No custom-subject navigation errors');
       });
     });

@@ -1006,14 +1006,22 @@ const GroupAnalyzer = {
         `• ${nameOf(t)} (${clsLabel}) – ${what} באירוע "${m.eventName}" (${m.subject}${m.date ? `, ${m.date}` : ''})`, t.gradeKey);
     });
 
-    if (typeof BagrutEngine !== 'undefined') {
-      const evalOf = opts.getEval || (tz => BagrutEngine.evaluate(tz, opts.sim));
+    if (Store.loaded.bagrut && typeof BagrutFacts !== 'undefined') {
       roster.forEach(t => {
-        const ev = evalOf(t.tz);
-        if (!ev) return;
-        const clsLabel = Config.classLabel(t.classKey);
-        ev.blockers.filter(b => b.k === 'internal').forEach(b => {
-          add(byTeacher ? 'ציונים פנימיים חסרים (מרכזת)' : `כיתה: ${clsLabel}`, `• ${nameOf(t)} (${clsLabel}) – חסר: ${b.text.replace('ציון ', '')}`, t.gradeKey);
+        Config.withRulesForGrade(t.gradeKey, () => {
+          const rules = Config.rules();
+          const rank = BagrutFacts.gradeRank(t.gradeKey);
+          const sciMajors = BagrutFacts.scienceMajorCount(t.tz, rules);
+          const clsLabel = Config.classLabel(t.classKey);
+          BagrutFacts.activeOnly(rules.internals).forEach(it => {
+            if (it.exemptWithScienceMajors && sciMajors >= 2) return;
+            const expOrd = Util.ord(Util.normGrade(it.expectedGrade) || 'יב');
+            if (rank < expOrd) return;
+            const res = BagrutFacts.bestResult(t.tz, it.codes || []);
+            if (res && res.kind !== 'none') return;
+            if (it.keywords && it.keywords.length && Store.currentGrade(t.tz, it.keywords) != null) return;
+            add(byTeacher ? 'ציונים פנימיים חסרים (מרכזת)' : `כיתה: ${clsLabel}`, `• ${nameOf(t)} (${clsLabel}) – חסר: ${it.name}`, t.gradeKey);
+          });
         });
       });
     }

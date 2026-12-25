@@ -23,15 +23,32 @@
     }
     return output.join('\n');
   }
-  function studentLines(app, tz, subjects, sim) {
+  function bagrutStudentLines(tz, subjects, sim) {
     const t = Store.trainees.get(tz);
     if (!t) return ['לא נבחר חניך.'];
-    const signal = SignalEngine.computeForTrainee(t.tz, sim), ev = signal.ev;
+    if (t.gradeKey !== 'יב') return [line([code(t), `שכבה ${t.gradeKey}`, 'בירור זכאות זמין לשכבת י״ב בלבד'])];
+    const signal = SignalEngine.computeForTrainee(t.tz, { ...sim, fullMode: true }), ev = signal.ev;
     const lines = [line([code(t), `שכבה ${t.gradeKey}`, `מצב ${ev.tier}`, `נתונים: בגרות ${SignalEngine.prerequisitesFor(t.gradeKey).hasBagrut ? 'זמינים' : 'חסרים'}`])];
     if (subjects) {
       (ev.subjects || []).forEach(s => lines.push(line([s.name, `מצב ${s.status || 'לא ידוע'}`, `ציון ${num(s.adj)}`])));
     } else {
       lines.push(line([`חסמים: ${(ev.blockers || []).filter(b => !b.info).length}`, `בדיקה ידנית: ${ev.manualReview && ev.manualReview.required ? 'נדרשת' : 'לא נדרשת'}`]));
+    }
+    return lines;
+  }
+  function profileFactLines(app, tz, subjects) {
+    const t = Store.trainees.get(tz);
+    if (!t) return ['לא נבחר חניך.'];
+    const prereqs = SignalEngine.prerequisitesFor(t.gradeKey);
+    const lines = [line([code(t), `שכבה ${t.gradeKey}`, `נתונים: בגרות ${prereqs.hasBagrut ? 'זמינים' : 'חסרים'}`, `שוטף ${prereqs.hasSadin ? 'זמין' : 'חסר'}`])];
+    if (subjects) {
+      const current = app.profileCurrentModel(t, Config.rulesForGrade(t.gradeKey));
+      [...current.core.values(), ...current.majors.values(), ...current.extras].forEach(s =>
+        lines.push(line([s.name, `שוטף ${s.state}`, `ממוצע ${num(s.value)}`])));
+    } else {
+      const attempts = Store.attemptsOf(t.tz);
+      const groups = Store.groupsOf(t.tz);
+      lines.push(line([`שאלוני בגרות שדווחו: ${attempts.length}`, `קבוצות לימוד: ${groups.length}`]));
     }
     return lines;
   }
@@ -44,7 +61,7 @@
     if (tab === 'overview') {
       const m = app.overviewModel();
       if (choice === 'summary') {
-        lines.push(line([`חניכים ${m.list.length}`, `בסיכון בגרות ${m.bagrutRisk.length}`, `שני מקצועות בסיכון ${m.multi.length}`, `חריגי שיבוץ ${m.anomaliesModel.total}`, `ממוצע ${num(m.avg)}`]));
+        lines.push(line([`חניכים ${m.list.length}`, `שני מקצועות בסיכון ${m.multi.length}`, `חריגי שיבוץ ${m.anomaliesModel.total}`, `ממוצע ${num(m.avg)}`]));
       } else {
         const hotspots = GroupsView.topAnomalyHotspots(m.anomaliesModel, 5);
         hotspots.items.forEach(x => lines.push(line([x.category, x.subject, `${x.count} חניכים`])));
@@ -56,21 +73,15 @@
         careHomerooms.slice(0, 3).forEach(c => lines.push(line([Config.classLabel(c.key), `${c.concernCount} מתוך ${c.total} חניכים`])));
         if (careHomerooms.length > 3) lines.push(`רשימת הכיתות קוצרה: ${careHomerooms.length - 3} הושמטו.`);
       }
-    } else if (tab === 'profile' || tab === 'bagrut') {
+    } else if (tab === 'profile') {
+      lines.push(...profileFactLines(app, st.profileTz, choice === 'subjects'));
+    } else if (tab === 'bagrut') {
       const bag = st.bagrut;
-      const work = tab === 'bagrut' && bag.drill === 'all' && !bag.targets && !(bag.overviewEntry && st.filters.grade !== 'יב');
-      const sim = tab === 'profile' ? st.sim : work
-        ? { fullMode: true, useCurrent: false, ignoreInternals: !!bag.ignoreInternals, sim100: !!bag.sim100 }
-        : { ...st.sim, ...bag.drillSim, ...(bag.drill !== 'all' && st.filters.grade === 'יב' ? { fullMode: true, useCurrent: false, ignoreInternals: !!bag.ignoreInternals } : {}) };
-      lines.push(line([`סימולציה: ${sim.sim100 ? '100 ב-30%' : 'ללא 100 ב-30%'}`, `תעודה סופית: ${!!sim.fullMode}`, `התעלמות מפנימיים: ${!!sim.ignoreInternals}`, `צפי משוטף: ${!!sim.useCurrent}`]));
-      const tz = tab === 'profile' ? st.profileTz : work ? bag.workTz : bag.drawerTz;
-      lines.push(...studentLines(app, tz, choice === 'subjects', sim));
-      if (tab === 'profile' && choice === 'subjects' && Store.trainees.has(tz)) {
-        const t = Store.trainees.get(tz), ev = app.getEval(tz);
-        const current = app.profileCurrentModel(t, ev, Config.rulesForGrade(t.gradeKey));
-        [...current.core.values(), ...current.majors.values(), ...current.extras].forEach(s =>
-          lines.push(line([s.name, `שוטף ${s.state}`, `ממוצע ${num(s.value)}`])));
-      }
+      const work = bag.drill === 'all' && !bag.targets;
+      const sim = { fullMode: true, useCurrent: false, ignoreInternals: !!bag.ignoreInternals, sim100: !!bag.sim100 };
+      lines.push(line([`סימולציה: ${sim.sim100 ? '100 ב-30%' : 'ללא 100 ב-30%'}`, `התעלמות מפנימיים: ${!!sim.ignoreInternals}`]));
+      const tz = work ? bag.workTz : bag.drawerTz;
+      lines.push(...bagrutStudentLines(tz, choice === 'subjects', sim));
     } else if (tab === 'groups') {
       const m = app.placementAnomaliesModel(app.filtered());
       const rows = m.rows.filter(r => r.category === st.anomalyCategoryFilter &&

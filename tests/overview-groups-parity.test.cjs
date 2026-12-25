@@ -125,8 +125,7 @@ const ctx = {
     computeAll: () => ({ byTz: new Map(fixtureTrainees.map(t => [t.tz, { pedagogical: [], dataQuality: [], ev: { manualReview: { foreignCodes: [] } } }])) })
   },
   BagrutAdvisor: {
-    summarize: () => ({ counted: 0 }),
-    summarizePace: () => ({ counted: 0 })
+    summarize: () => ({ counted: 0 })
   },
   SadinView: {
     overviewWeaknessModel: () => ({ edgeStudents: [], disconnectedStudents: [], homerooms: [], rules: { gradeThreshold: 55, minFailingSubjects: 3 } }),
@@ -154,7 +153,7 @@ function makeApp(showRoutineDuplicates = false, anomalyCategoryFilter = 'missing
   return {
     state: {
       filters: { grade: 'all', cls: 'all', track: 'all', q: '' },
-      sim: { fullMode: false, useCurrent: false, ignoreInternals: false },
+      sim: { fullMode: true, useCurrent: false, ignoreInternals: false },
       groups: { anomSort: '', anomDir: 1 },
       showRoutineDuplicates,
       anomalyCategoryFilter,

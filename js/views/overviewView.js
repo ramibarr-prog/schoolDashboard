@@ -82,158 +82,35 @@
     return this.sortTrainees(Store.traineeList());
   },
 
-  attentionModel(list = this.filtered(), rows, sheet, signalByTz) {
-    const coverage = prerequisites(list);
-    if (Store.loaded.bagrut && !signalByTz) signalByTz = SignalEngine.computeAll(this.state.sim).byTz;
-    const bagrutRisk = Store.loaded.bagrut ? (rows || list.map(t => ({ t, ev: this.getEval(t.tz) })))
-      .filter(r => {
-        if (!(r.ev.manual || coverage.get(r.t.gradeKey)?.hasBagrut) || !r.ev.atRisk) return false;
-        if (!r.ev.manualReview?.required) return true;
-        const signal = signalByTz.get(r.t.tz);
-        return signal && signal.pedagogical.some(f => f.family === 'bagrut' && (f.severity === 'risk' || f.severity === 'watch'));
-      }) : [];
-    const multi = Store.loaded.grades ? (sheet || GroupAnalyzer.sadinSheet(list, {}))
-      .filter(r => coverage.get(r.t.gradeKey)?.hasSadin && GroupAnalyzer.riskSubjects(r).length >= 2) : [];
-    const riskTzs = new Set(bagrutRisk.map(r => r.t.tz));
-    const both = new Set(multi.map(r => r.t.tz).filter(tz => riskTzs.has(tz))).size;
-    return { bagrutRisk, multi, both, tzSet: new Set([...riskTzs, ...multi.map(r => r.t.tz)]) };
-  },
-
-  attentionBreakdownText(att, multiLabel = '2+ שליליים/חסרים בשוטף') {
-    return `${att.bagrutRisk.length} בסיכון בבגרות · ${att.multi.length} עם ${multiLabel}${att.both > 0 ? ` (${att.both} בשניהם)` : ''}`;
-  },
-
-  overviewReadinessModel(m) {
-    if (!Store.loaded.grades) return { items: [], unreportedItems: [], message: 'טען ציונים שוטפים להצגת מוכנות לבגרויות השנה.' };
-    const scheduled = new Map(), benchTrainees = m.bench.rows.map(r => r.t);
-    [...m.bench.grades].forEach(grade => Config.withRulesForGrade(grade, () => {
-      const rules = Config.rules();
-      if (Store.loaded.groups) {
-        // כשקובץ הקבוצות טעון: כל מקצוע בגרות פעיל שיש לו חניך משובץ בפועל באוכלוסיית הייחוס, גם אם שאלון ה-30% שלו בכספת י"ב.
-        const groups = benchTrainees.filter(t => t.gradeKey === grade).flatMap(t => Store.groupsOf(t.tz)).filter(g => g.inFile && !g.reinforcement);
-        GroupAnalyzer.coreSubjects().filter(s => s.enabled !== false).forEach(s => {
-          if (groups.some(g => (GroupAnalyzer.coreOf(g.subject) || {}).id === s.id || Util.matchKeywords(g.subject, s.keywords))) scheduled.set(`core:${s.id}`, s.name);
-        });
-        rules.majors.filter(s => s.enabled !== false && groups.some(g => Util.matchKeywords(g.subject, s.keywords))).forEach(s => scheduled.set(`major:${s.id}`, s.name));
-        return;
-      }
-      const due = c => c.enabled !== false && Util.normGrade(c.expectedGrade || (rules.questionnaires[String((c.codes || [])[0])] || {}).expectedGrade) === grade;
-      rules.coreSubjects.filter(s => s.enabled !== false).forEach(s => {
-        const comps = s.variableUnits ? Object.values(s.levels || {}).flat() : s.components || [];
-        if (comps.some(due)) scheduled.set(`core:${s.id}`, s.name);
-      });
-      rules.majors.filter(s => s.enabled !== false && due(s)).forEach(s => scheduled.set(`major:${s.id}`, s.name));
-    }));
-    const models = [...scheduled].map(([sel, name]) => ({ ...this.subjectReadinessModel(sel, benchTrainees, true), name })).filter(r => r.total > 0);
-    const active = r => r.graded >= 3 || (r.total > 0 && r.coveragePct >= 25);
-    const items = models.filter(active)
-      .sort((a, b) => (b.fail + b.borderline) - (a.fail + a.borderline) || b.offTrack - a.offTrack || b.offTrackPct - a.offTrackPct || natural(a.name, b.name));
-    const unreportedItems = models.filter(r => !active(r)).sort((a, b) => natural(a.name, b.name));
-    return { items, unreportedItems, message: models.length ? '' : 'אין שאלוני בגרות מתוכננים לשנה זו באוכלוסיית הייחוס.' };
-  },
-
   defaultAnomaliesModel,
 
   overviewModel() {
     const list = this.overviewList();
-    const rows = list.map(t => ({ t, ev: this.getEval(t.tz) }));
-    const bench = this.bagrutBenchmark(rows);
-    const benchEvals = bench.rows.map(r => r.ev);
-    const stats = bench.pace ? BagrutAdvisor.summarizePace(benchEvals) : BagrutAdvisor.summarize(benchEvals);
     const sheet = Store.loaded.grades ? GroupAnalyzer.sadinSheet(list, {}) : [];
-    const benchSheet = !Store.loaded.grades ? [] : bench.rows.length === rows.length ? sheet : GroupAnalyzer.sadinSheet(bench.rows.map(r => r.t), {});
     const anomaliesModel = defaultAnomaliesModel(this.placementAnomaliesModel(list));
     const missingStudents = new Set(anomaliesModel && Array.isArray(anomaliesModel.rows) ? anomaliesModel.rows.filter(r => r.category === 'missing').map(r => r.tz) : []).size;
     const noMajorStudents = new Set(anomaliesModel && Array.isArray(anomaliesModel.rows) ? anomaliesModel.rows.filter(r => r.category === 'missing_major').map(r => r.tz) : []).size;
     const dupStudents = new Set(anomaliesModel && Array.isArray(anomaliesModel.rows) ? anomaliesModel.rows.filter(r => r.category === 'duplicate').map(r => r.tz) : []).size;
     const uniqueStudents = new Set(anomaliesModel && Array.isArray(anomaliesModel.rows) ? anomaliesModel.rows.filter(r => r.category !== 'suspect').map(r => r.tz) : []).size;
-    const signals = SignalEngine.computeAll(this.state.sim);
-    const att = this.attentionModel(list, rows, sheet, signals.byTz);
-    const { bagrutRisk, multi, tzSet } = att;
+    const coverage = prerequisites(list);
+    const multi = Store.loaded.grades
+      ? sheet.filter(r => coverage.get(r.t.gradeKey)?.hasSadin && GroupAnalyzer.riskSubjects(r).length >= 2)
+      : [];
     const summary = this.sadinSummary(sheet);
     const graded = sheet.filter(r => r.overall != null);
-    const coverage = prerequisites(list);
+    const hasUnmappedCodes = !!(Store.loaded.bagrut && typeof BagrutFacts !== 'undefined' && list.some(t =>
+      Config.withRulesForGrade(t.gradeKey, () => {
+        const ctx = BagrutFacts.buildCtx(t, { fullMode: true, useCurrent: false, ignoreInternals: false });
+        return BagrutFacts.detectForeignCodes(t.tz, ctx).some(code => code.reason === 'unlisted-code');
+      })
+    ));
     return {
-      list, rows, bench, stats, sheet, benchSheet, anomaliesModel, att, bagrutRisk, multi, graded,
+      list, sheet, anomaliesModel, multi, graded,
       missingStudents, noMajorStudents, dupStudents, uniqueStudents,
-      coverage, signals: list.map(t => signals.byTz.get(t.tz)),
-      bagrutOn: Store.loaded.bagrut && stats.counted > 0 && [...bench.grades].every(g => coverage.get(g).hasBagrut),
-      attention: tzSet,
+      coverage, hasUnmappedCodes,
       avg: summary.avg,
       clean: summary.cleanCount
     };
-  },
-
-  bagrutBenchmark(rows) {
-    const explicit = this.state.filters.grade !== 'all';
-    const byRank = rank => rows.filter(r => r.ev.rank === rank);
-    const cohort = explicit
-      ? rows.filter(r => r.t.gradeKey === this.state.filters.grade)
-      : byRank(12).length ? byRank(12) : byRank(11).length ? byRank(11) : rows;
-    const grades = Util.GRADE_KEYS.filter(g => cohort.some(r => r.t.gradeKey === g));
-    return {
-      rows: cohort,
-      pace: cohort.length > 0 && cohort.every(r => r.ev.rank < 12),
-      grades: new Set(grades),
-      scope: grades.length === 1 ? String(Util.ord(grades[0])) : 'all',
-      label: grades.length ? `שכבת ${grades.map(g => Util.gl(g)).join(', ')}` : 'שכבת י"ב'
-    };
-  },
-
-  overviewBlockers(m, BAGRUT_CORE) {
-    if (m.bench.pace && m.bagrutOn) {
-      const bySubject = new Map();
-      m.bench.rows.forEach(r => r.ev.paceInfo.subjects.forEach(name => {
-        const e = bySubject.get(name) || { name, enrolled: 0, bad: 0 };
-        e.enrolled++;
-        if ([...r.ev.paceInfo.failedList, ...r.ev.paceInfo.missingDueList].some(item => item.subject === name)) e.bad++;
-        bySubject.set(name, e);
-      }));
-      const items = [...bySubject.values()].filter(x => x.bad > 0).map(x => ({ ...x, pct: Math.round((x.bad / x.enrolled) * 100) }))
-        .sort((a, b) => b.bad - a.bad || b.pct - a.pct).slice(0, 5);
-      return { source: 'pace', items };
-    }
-    if (m.benchSheet.length) return { source: 'sadin', items: GroupAnalyzer.blockingSubjects(m.benchSheet, 5) };
-    if (!m.bagrutOn) return { source: 'bagrut', items: [] };
-    const failing = ['fail', 'lost', 'missing', 'noshow'];
-    const items = BAGRUT_CORE.map(([id, name]) => {
-      const cells = m.bench.rows.map(r => this.subjectDisplayCell(r.ev, id)).filter(c => c && c.state !== 'noenroll' && c.state !== 'exempt');
-      const bad = cells.filter(c => failing.includes(c.state)).length;
-      return { name, enrolled: cells.length, bad, pct: cells.length ? Math.round((bad / cells.length) * 100) : 0 };
-    }).filter(x => x.bad > 0).sort((a, b) => b.bad - a.bad || b.pct - a.pct).slice(0, 5);
-    return { source: 'bagrut', items };
-  },
-
-  overviewIssues(m) {
-    const issues = new Map();
-    const entry = (t, rank) => issues.get(t.tz) || { t, rank, parts: [] };
-    m.anomaliesModel.byTrainee.forEach(a => {
-      const t = Store.trainees.get(a.tz);
-      const items = a.items.filter(item => item.kind !== 'sadin');
-      const severe = items.some(item => item.kind !== 'nomajor');
-      const text = items.map(item => `${GroupAnalyzer.ANOMALY_LABEL[item.kind] || item.kindLabel}: ${item.subject}`).join(' • ');
-      if (t && items.length && m.coverage.get(t.gradeKey)?.hasGroups)
-        issues.set(a.tz, { t, rank: severe ? 0 : 1, parts: [{ text, severe }] });
-    });
-    const multiTz = new Set(m.multi.map(r => r.t.tz));
-    m.rows.forEach(({ t, ev }) => {
-      const parts = [];
-      if ((m.coverage.get(t.gradeKey)?.hasBagrut || ev.manual) && (ev.rank >= 12 || ev.manual)) {
-        const real = ev.blockers.filter(b => !b.info && b.k !== 'exempt-review');
-        if (ev.singleBlocker && real.length) parts.push({ text: `חסם יחיד לזכאות: ${real[0].text}`, severe: false });
-      } else if (m.coverage.get(t.gradeKey)?.hasBagrut) {
-        const pi = ev.paceInfo;
-        const focus = pi.focus.filter(x => !x.text.startsWith('פטור ב'));
-        focus.slice(0, 2).forEach(x => parts.push({ text: `חסם בגרות לשכבה: ${x.text}`, severe: x.hard }));
-        if (focus.length > 2) parts.push({ text: `ועוד ${focus.length - 2} חסמי בגרות לשכבה`, severe: false });
-      }
-      if (ev.rank < 12 && !ev.manual && multiTz.has(t.tz)) parts.push({ text: 'ציונים שוטפים: 2+ מקצועות בסיכון', severe: false });
-      if (!parts.length) return;
-      const e = entry(t, parts.some(p => p.severe) ? 1 : 2);
-      e.parts.push(...parts);
-      issues.set(t.tz, e);
-    });
-    return [...issues.values()].sort((a, b) => a.rank - b.rank || b.parts.length - a.parts.length || natural(a.t.name, b.t.name));
   },
 
   overviewParityModel(m) {
@@ -444,7 +321,7 @@
       <button type="button" class="btn ov-task-action" data-act="ovGo" ${attrs}><span>${action}</span><span class="ov-action-arrow" aria-hidden="true">←</span></button>
     </section>`;
     const quality = [];
-    if (m.signals.some(s => s.ev && s.ev.manualReview.foreignCodes.some(code => code.reason === 'unlisted-code')))
+    if (m.hasUnmappedCodes)
       quality.push('שאלונים לא ממופים');
     if (Object.values(Store.unknown).some(ids => ids.length)) quality.push('חניכים מחוץ למצבת');
     if (window.ImportQuarantine && window.ImportQuarantine.list().length) quality.push('פריטים בהסגר קליטה');

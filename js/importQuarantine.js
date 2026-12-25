@@ -201,12 +201,14 @@
       return { ok: false, issues, summary };
     }
     try {
-      const model = app.overviewModel(), sim = app.state.sim;
-      const all = SignalEngine.computeAll(sim);
-      const signals = new Map(model.rows.map(({ t }) => [t.tz, all.byTz.get(t.tz)]));
+      const model = app.overviewModel();
+      const g12Sim = { fullMode: true, useCurrent: false, ignoreInternals: false };
+      const all = SignalEngine.computeAll(g12Sim);
+      const signals = new Map(model.list.map(t => [t.tz, all.byTz.get(t.tz)]));
       const counts = { ok: 0, watch: 0, risk: 0, unknown: 0, twelve: 0 };
       summary.total = model.list.length;
-      summary.overview = model.rows.length;
+      summary.overview = model.list.length;
+      const g12Rows = [];
       model.list.forEach(t => {
         const signal = signals.get(t.tz);
         if (!signal || !Object.prototype.hasOwnProperty.call(counts, signal.overall)) {
@@ -216,58 +218,45 @@
         counts[signal.overall]++;
         const prereqs = SignalEngine.prerequisitesFor(t.gradeKey);
         const flags = signal.pedagogical;
-        const missingBagrut = !signal.ev.manual && !prereqs.hasBagrut && !(sim.useCurrent && prereqs.hasSadin);
-        const unknown = flags.some(f => f.id === 'bagrut.unknown');
-        if (missingBagrut !== unknown || (!prereqs.hasGroups && flags.some(f => f.family === 'placement' && f.severity !== 'unknown'))) {
-          issue('prerequisite-conflict', 'סטטוס פעיל סותר נתונים חסרים לשכבה.', t.tz);
+        if (t.gradeKey === 'יב') {
+          const ev = signal.ev;
+          g12Rows.push({ t, ev });
+          const missingBagrut = !ev || (!ev.manual && !prereqs.hasBagrut);
+          const unknown = flags.some(f => f.id === 'bagrut.unknown');
+          if (missingBagrut !== unknown || (!prereqs.hasGroups && flags.some(f => f.family === 'placement' && f.severity !== 'unknown'))) {
+            issue('prerequisite-conflict', 'סטטוס פעיל סותר נתונים חסרים לשכבה.', t.tz);
+          }
+          if (unknown && ['tier4', 'tier3', 'eligible'].some(chip =>
+            app.filterByChip([{ t, ev }], chip, signals).length))
+            issue('unknown-active', 'חניך ללא נתוני בגרות מופיע בפילוח פעיל.', t.tz);
+        } else {
+          if (flags.some(f => f.family === 'bagrut')) {
+            issue('junior-bagrut-signal', 'דגל זכאות בגרות הופק לשכבה שאינה י״ב.', t.tz);
+          }
+          if (!prereqs.hasGroups && flags.some(f => f.family === 'placement' && f.severity !== 'unknown')) {
+            issue('prerequisite-conflict', 'סטטוס פעיל סותר נתונים חסרים לשכבה.', t.tz);
+          }
         }
-        if (unknown && ['tier4', 'tier3', 'eligible', 'pace:pace_lag', 'pace:pace_warning', 'pace:on_track'].some(chip =>
-          app.filterByChip([{ t, ev: app.getEval(t.tz) }], chip, signals).length))
-          issue('unknown-active', 'חניך ללא נתוני בגרות מופיע בפילוח פעיל.', t.tz);
       });
       summary.counts = counts;
       const globalTotal = ['ok', 'watch', 'risk', 'unknown', 'twelve'].reduce((n, key) => n + all.counts[key], 0);
-      if (Object.values(counts).reduce((a, b) => a + b, 0) !== model.list.length || model.rows.length !== model.list.length ||
+      if (Object.values(counts).reduce((a, b) => a + b, 0) !== model.list.length ||
           globalTotal !== all.counts.total || all.counts.total !== all.list.length)
-        issue('status-total', 'סכום סטטוסי החניכים אינו תואם לאוכלוסייה.', { counts, total: model.list.length, rows: model.rows.length });
+        issue('status-total', 'סכום סטטוסי החניכים אינו תואם לאוכלוסייה.', { counts, total: model.list.length });
 
-      model.rows.forEach(row => {
-        const ev = app.getEval(row.t.tz);
-        if (!ev || ['tier', 'paceStatus', 'atRisk', 'manual'].some(key => row.ev[key] !== ev[key]))
-          issue('bagrut-status', 'מצב הבגרות בחדר הבקרה שונה ממסך הבגרות.', row.t.tz);
-      });
-      const benchmarkEvals = model.bench.rows.map(row => app.getEval(row.t.tz));
-      const expectedStats = model.bench.pace
-        ? BagrutAdvisor.summarizePace(benchmarkEvals) : BagrutAdvisor.summarize(benchmarkEvals);
-      const mismatchedStats = Object.keys(expectedStats).filter(key => model.stats[key] !== expectedStats[key]);
-      if (mismatchedStats.length)
-        issue('overview-stats', 'מדדי הבגרות בחדר הבקרה אינם תואמים לנתוני מסך הבגרות.', mismatchedStats);
-      const special = Config.SPECIAL_ED;
-      const expectedCounted = model.bench.rows.filter(row => {
-        const ev = app.getEval(row.t.tz);
-        if (!ev || ev.tier === 5 || (typeof app.trackOf === 'function' && app.trackOf(row.t) === special)) return false;
-        return model.bench.pace ? !['no_data', 'twelve_years'].includes(ev.paceStatus) : ev.tier !== 0;
-      }).length;
-      if (model.stats.counted !== expectedCounted)
-        issue('overview-counted', 'מכנה הזכאות בחדר הבקרה אינו תואם להחרגת חנ"מ ומסלול 12 שנות לימוד.', { expected: expectedCounted, actual: model.stats.counted });
-      const chips = ['eligible', 'tier3', 'tier4', 'tier5', 'tier0', 'pace:on_track', 'pace:not_started', 'pace:pace_warning', 'pace:pace_lag'];
+      const chips = ['eligible', 'tier3', 'tier4', 'tier5', 'tier0'];
       chips.forEach(chip => {
-        const expected = model.rows.filter(row => {
+        const expected = g12Rows.filter(row => {
           const signal = signals.get(row.t.tz), ev = row.ev;
-          if (!signal) return false;
+          if (!signal || !ev) return false;
           if (signal.pedagogical.some(f => f.id === 'bagrut.unknown')) return chip === 'tier0';
-          if (chip === 'eligible') return app.tierBased(ev) && (ev.tier === 1 || ev.tier === 2);
-          if (chip.startsWith('tier')) return app.tierBased(ev) && ev.tier === Number(chip.slice(4));
-          return !app.tierBased(ev) && ev.paceStatus === chip.slice(5);
+          if (chip === 'eligible') return ev.tier === 1 || ev.tier === 2;
+          return ev.tier === Number(chip.slice(4));
         }).map(row => row.t.tz).sort();
-        const actual = app.filterByChip(model.rows, chip, signals).map(row => row.t.tz).sort();
+        const actual = app.filterByChip(g12Rows, chip, signals).map(row => row.t.tz).sort();
         if (JSON.stringify(expected) !== JSON.stringify(actual))
-          issue('bagrut-filter', 'פילוח סטטוס הבגרות אינו תואם לחדר הבקרה.', { chip, expected, actual });
+          issue('bagrut-filter', 'פילוח סטטוס הבגרות של שכבת י״ב אינו עקבי.', { chip, expected, actual });
       });
-      const overviewAttention = model.att.tzSet;
-      const bagrutAttention = new Set(app.filterByChip(model.rows, 'attention', signals).map(row => row.t.tz));
-      const delta = [...new Set([...overviewAttention, ...bagrutAttention])].filter(tz => overviewAttention.has(tz) !== bagrutAttention.has(tz));
-      if (delta.length) issue('attention-count', 'פילוח המעקב בבגרות אינו תואם לחדר הבקרה.', delta);
       const overview = app.overviewParityModel(model);
       const ids = list => [...new Set(list)].sort();
       const sameIds = (a, b) => JSON.stringify(ids(a)) === JSON.stringify(ids(b));

@@ -116,11 +116,10 @@ function createHarness() {
     Parser,
     BagrutEngine: {
       decoratorVersion: 1,
-      evaluate: tz => ({ tz, tier: 1, rank: 12, paceStatus: 'eligible', atRisk: false, manual: false, blockers: [], subjects: [], major: { cands: [] } })
+      evaluate: tz => ({ tz, tier: 1, rank: 12, atRisk: false, manual: false, blockers: [], subjects: [], major: { cands: [] } })
     },
     BagrutAdvisor: {
-      summarize: evals => ({ total: evals.length, counted: evals.length, eligible: evals.length }),
-      summarizePace: evals => ({ total: evals.length, counted: evals.length, onTrack: evals.length })
+      summarize: evals => ({ total: evals.length, counted: evals.length, eligible: evals.length })
     },
     GroupsView: {
       duplicateSubjectExclusions: () => new Set(),
@@ -312,9 +311,8 @@ const { ctx, setWorld } = createHarness();
   assert.strictEqual(s205.actualFailCount, 3, '205 has 3 actual fails (Civics 89.75 + 7 zeros excluded from fails)');
   assert.strictEqual(s205.missedCount, 7, '205 retains 7 missed counts from Civics');
 
-  // Check ProfileView.profileCurrentModel for zeros-only subject
-  const ev202 = ctx.BagrutEngine.evaluate('202');
-  const prof202 = ctx.ProfileView.profileCurrentModel(ctx.Store.trainees.get('202'), ev202, ctx.Config.rules());
+  // Check ProfileView.profileCurrentModel for zeros-only subject (facts-only, no ev needed)
+  const prof202 = ctx.ProfileView.profileCurrentModel(ctx.Store.trainees.get('202'), ctx.Config.rules());
   assert.strictEqual(prof202.failing.length, 0, 'ProfileView does not mark zeros-only subject as failing');
   const currentHtml = ctx.ProfileView.currentCell({ state: 'ok', value: 81, missed: 8 });
   assert.ok(currentHtml.includes('81') && !/הוחמצו|הוחמץ/.test(currentHtml),
@@ -333,7 +331,7 @@ const { ctx, setWorld } = createHarness();
   const app = {
     state: {
       filters: { grade: 'all', cls: 'all', track: 'all', q: '' },
-      sim: { fullMode: false, useCurrent: false, ignoreInternals: false },
+      sim: { fullMode: true, useCurrent: false, ignoreInternals: false },
       sadin: { subject: 'all', teacher: 'all', view: 'sheet', mode: 'early', strip: 'all' }
     },
     filtered: () => ctx.Store.traineeList(),

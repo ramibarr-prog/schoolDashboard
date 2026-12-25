@@ -77,18 +77,23 @@
       same(SignalEngine.prerequisitesFor('יא'), { hasBagrut: false, hasGroups: false, hasSadin: true }, 'Grade-specific prerequisites');
       const r = SignalEngine.computeForTrainee(T(2));
       same(r.overall, 'unknown', 'Overall remains unknown');
-      assert(has(r, 'bagrut.unknown') && has(r, 'placement.unknown'), 'Missing prerequisites are explicit');
+      assert(!r.pedagogical.some(f => f.family === 'bagrut') && has(r, 'placement.unknown'), 'Junior grades emit no bagrut eligibility signals while keeping placement prerequisites explicit');
       assert(!has(r, 'placement.missing_core') && !has(r, 'placement.no_major') && !has(r, 'bagrut.missing_enroll'), 'No false placement alert');
       assert(!has(r, 'data.sadin_not_enrolled', 'dataQuality'), 'No false unassigned-sadin warning');
       assert(!r.pedagogical.some(f => f.severity === 'risk'), 'No false risk flag');
       const missing = SignalEngine.computeForTrainee(T(999));
       assert(missing.overall === 'unknown' && has(missing, 'data.not_in_roster', 'dataQuality'), 'Unknown student is informational');
     });
-    await step('manual decision without grade-level bagrut and twelve-year track', () => {
+    await step('manual decision without grade-level bagrut and twelve-year track (grade 12)', () => {
+      reset();
+      const roster = [student(2, 'יב', 'יב1')];
+      world({ roster });
+      const before = SignalEngine.computeForTrainee(T(2));
+      assert(has(before, 'bagrut.unknown'), 'Grade 12 without bagrut file reports bagrut.unknown');
       Config.data.traineeExceptions[T(2)] = { isException: true, overrideStatus: 'twelve', reason: '', note: '' };
       Config.emit('exceptions-changed');
       const r = SignalEngine.computeForTrainee(T(2));
-      assert(r.ev.manual && r.overall === 'twelve' && has(r, 'bagrut.twelve'), 'Manual twelve-year decision applies');
+      assert(r.ev.manual && r.overall === 'twelve' && has(r, 'bagrut.twelve'), 'Manual twelve-year decision applies to grade 12');
       assert(!has(r, 'bagrut.unknown'), 'Manual decision is not unknown');
     });
     await step('data quality stays separate from pedagogical risk', () => {
@@ -146,10 +151,10 @@
     });
     await step('versioned caches respect roster, options and rule contexts', () => {
       const roster = Store.traineeList(), tz = T(11);
-      const evalDefault = BagrutEngine.evaluate(tz, {});
-      assert(evalDefault === BagrutEngine.evaluate(tz, { ignoreInternal: false }), 'Equivalent options reuse the evaluation');
-      assert(evalDefault === SignalEngine.computeAll().byTz.get(tz).ev, 'Signals and direct evaluation share the result');
-      assert(evalDefault !== BagrutEngine.evaluate(tz, { fullMode: true }), 'Different options do not share evaluations');
+      const evalFinal = BagrutEngine.evaluate(tz, { fullMode: true });
+      assert(evalFinal === BagrutEngine.evaluate(tz, { fullMode: true, ignoreInternal: false }), 'Equivalent options reuse the evaluation');
+      assert(evalFinal === SignalEngine.computeAll().byTz.get(tz).ev, 'Grade-12 signals always use final-diploma evaluation');
+      assert(BagrutEngine.evaluate(tz, {}) !== evalFinal, 'Different options do not share evaluations');
       const first = GroupAnalyzer.sadinSheet(roster);
       const repeated = GroupAnalyzer.sadinSheet([...roster]);
       assert(first !== repeated && first[0] === repeated[0], 'Equivalent rosters reuse sheet rows without sharing the array');
@@ -169,11 +174,11 @@
       assert(GroupAnalyzer.sadinSheet(roster)[0] === repeated[0], 'Normal rules retain their sheet cache');
       const oldRev = Config.rev;
       Config.emit('cache-test');
-      assert(Config.rev > oldRev && BagrutEngine.evaluate(tz, {}) !== evalDefault, 'Configuration events invalidate evaluations');
+      assert(Config.rev > oldRev && BagrutEngine.evaluate(tz, { fullMode: true }) !== evalFinal, 'Configuration events invalidate evaluations');
       assert(GroupAnalyzer.sadinSheet(roster)[0] !== repeated[0], 'Configuration events invalidate sheets');
-      const oldVersion = Store.version, beforeRebuild = BagrutEngine.evaluate(tz, {});
+      const oldVersion = Store.version, beforeRebuild = BagrutEngine.evaluate(tz, { fullMode: true });
       Store.rebuild();
-      assert(Store.version > oldVersion && BagrutEngine.evaluate(tz, {}) !== beforeRebuild, 'Rebuild invalidates evaluations');
+      assert(Store.version > oldVersion && BagrutEngine.evaluate(tz, { fullMode: true }) !== beforeRebuild, 'Rebuild invalidates evaluations');
     });
     await step('grade-scoped modes and current-grade subject states', () => {
       reset();
@@ -207,11 +212,10 @@
       same(SignalEngine.subjectState(confirmed, 'י', true), { fail: false, borderline: false, missed: 1 }, 'Enrolled zero is a confirmed missed event, not a failure');
       assert(!has(SignalEngine.computeForTrainee(T(51)), 'sadin.missed_event') && has(SignalEngine.computeForTrainee(T(53)), 'sadin.missed_event'), 'Signals count only confirmed missed events');
       for (const n of [51, 53]) {
-        const adaptive = BagrutEngine.evaluate(T(n), { fullMode: false });
-        assert(BagrutEngine.evaluate(T(n), { fullMode: true }) === adaptive, 'Junior final-mode requests share the adaptive cache');
-        assert(SignalEngine.computeAll({ fullMode: true }).byTz.get(T(n)).ev === adaptive, 'Signals share the adaptive evaluation');
+        const sig = SignalEngine.computeAll({ fullMode: true }).byTz.get(T(n));
+        assert(sig.ev === null && !sig.pedagogical.some(f => f.family === 'bagrut'), 'Junior grades skip BagrutEngine evaluation and emit no bagrut eligibility signals');
       }
-      assert(BagrutEngine.evaluate(T(52), { fullMode: true }) !== BagrutEngine.evaluate(T(52), { fullMode: false }), 'Grade 12 retains distinct modes');
+      assert(SignalEngine.computeAll().byTz.get(T(52)).ev === BagrutEngine.evaluate(T(52), { fullMode: true }), 'Grade 12 signals evaluate in final-diploma mode');
       const before = SignalEngine.computeAll();
       Config.setActiveCohort(Config.getGradeCohortMap()['11']);
       assert(Config.rules() === Config.rulesForGrade('יב') && Config.editRules() === Config.rulesForGrade('יא'), 'Editor selection does not change calculation rules');
@@ -300,9 +304,9 @@
       assert(!has(SignalEngine.computeForTrainee(T(41)), 'sadin.missed_event'), 'Inferred-group missed event does not reach signal');
     });
     await step('decorator registration invalidates shared evaluations', () => {
-      const before = SignalEngine.computeAll(), previous = BagrutEngine.evaluate(T(41));
+      const before = SignalEngine.computeAll(), previous = BagrutEngine.evaluate(T(41), { fullMode: true });
       BagrutEngine.registerDecorator(() => ({ cacheTestDecoration: true }));
-      const next = SignalEngine.computeAll(), evaluation = BagrutEngine.evaluate(T(41));
+      const next = SignalEngine.computeAll(), evaluation = BagrutEngine.evaluate(T(41), { fullMode: true });
       assert(next !== before && evaluation !== previous && evaluation.cacheTestDecoration, 'New decorators invalidate both caches');
       assert(next.byTz.get(T(41)).ev === evaluation, 'Signals reuse the newly decorated evaluation');
     });

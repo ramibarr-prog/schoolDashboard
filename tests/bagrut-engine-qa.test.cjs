@@ -731,4 +731,204 @@ const stu = (n, grade = 'יב', homeroom = 'יב1') => ({
   assert.strictEqual(mChem.enabled, false, 'BE-13 migration: enabled:false preserved');
 }
 
-console.log('bagrut-engine-qa.test.cjs: ALL PASSED (BE-01, BE-02, BE-03, BE-04, BE-05, BE-06, BE-07, BE-08, BE-09, BE-10, BE-13)');
+/* =====================================================================
+   BE-18 Phase A: Decouple screens/signals/overview/rules from adaptive
+                  pace and lock eligibility verdicts to Grade 12 bagrutView;
+                  ProfileView is strictly facts-only across ALL grades (incl. י"ב)
+   ===================================================================== */
+{
+  const loadView = (rel, extraCtx = {}) => {
+    const dom = new Map();
+    const mkEl = (id = '') => {
+      const el = {
+        id,
+        innerHTML: '',
+        textContent: '',
+        hidden: false,
+        disabled: false,
+        value: '',
+        dataset: {},
+        classList: {
+          _s: new Set(),
+          add(...c) { c.forEach(x => this._s.add(x)); },
+          remove(...c) { c.forEach(x => this._s.delete(x)); },
+          toggle(c, on) { if (on === undefined) { if (this._s.has(c)) this._s.delete(c); else this._s.add(c); } else if (on) this._s.add(c); else this._s.delete(c); },
+          contains(c) { return this._s.has(c); }
+        },
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        insertAdjacentHTML(_pos, html) { this.innerHTML += html; },
+        addEventListener() {},
+        setAttribute() {},
+        remove() {}
+      };
+      if (id) dom.set(id, el);
+      return el;
+    };
+    ['panel-profile', 'profNav', 'profHeader', 'profSelect', 'profTraffic', 'profName', 'profMeta', 'profBadges', 'profBody', 'excOpen', 'profBack', 'profFindBtn', 'profStepper', 'profPrev', 'profNext', 'profPos', 'qualityDetails', 'setBadgeData', 'staleSourcesPill'].forEach(mkEl);
+    const header = dom.get('profHeader');
+    const actionsBox = mkEl('profActions');
+    header.querySelector = sel => sel === '.profile-360-actions' ? actionsBox : null;
+
+    const store = new Map();
+    const vctx = {
+      console, Math, Date, Map, Set, JSON, Array, Object, String, Number, Boolean, RegExp, Promise, isFinite, parseFloat, parseInt,
+      Intl, TextEncoder, TextDecoder,
+      setTimeout: () => 1, clearTimeout() {},
+      localStorage: {
+        getItem: k => store.has(k) ? store.get(k) : null,
+        setItem: (k, v) => store.set(k, String(v)),
+        removeItem: k => store.delete(k)
+      },
+      CustomEvent: function (name, init) { this.type = name; this.detail = init && init.detail; },
+      dispatchEvent() {}, addEventListener() {},
+      document: {
+        getElementById: id => dom.get(id) || null,
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        addEventListener() {}
+      },
+      UI: {
+        esc: s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+        signalBadge: id => `[badge:${id}]`
+      },
+      ...extraCtx
+    };
+    vctx.window = vctx;
+    vctx.globalThis = vctx;
+    vm.createContext(vctx);
+    for (const file of [
+      'js/config.js',
+      'js/parser.js',
+      'js/bagrutFacts.js',
+      'js/bagrutPolicies.js',
+      'js/bagrutEngine.js',
+      'js/groupAnalyzer.js',
+      'js/signalEngine.js',
+      rel
+    ]) {
+      vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), vctx, { filename: file });
+    }
+    const exportsObj = vm.runInContext('({ Config, Util, Parser, Store, GroupAnalyzer, BagrutFacts, BagrutPolicies, BagrutEngine, SignalEngine })', vctx);
+    Object.assign(vctx, exportsObj);
+    vctx.Config._write = () => ({ ok: true });
+    vctx.Config._storePut = async () => ({ ok: true });
+    vctx.Config._storeDelete = async () => {};
+    vctx.Config.data = vctx.Config.defaults();
+    vctx.Config._activeCohort = vctx.Config.data.gradeCohortMap['12'];
+    vctx.Config._syncQuestionnaires();
+    return { vctx, dom, actionsBox };
+  };
+
+  // 1) ProfileView renders Grade 12, Grade 11 and Grade 10 strictly as facts-only (never calls BagrutEngine.evaluate or reverseNeed)
+  const { vctx: pCtx, dom: pDom, actionsBox } = loadView('js/views/profileView.js');
+  const normR = pCtx.Config.normalizeRosterRows([
+    { tz: T(301), firstName: 'חניך', lastName: 'יב', grade: 'יב', homeroom: 'יב1', track: 'רגילה' },
+    { tz: T(302), firstName: 'חניך', lastName: 'יא', grade: 'יא', homeroom: 'יא1', track: 'רגילה' },
+    { tz: T(303), firstName: 'חניך', lastName: 'י', grade: 'י', homeroom: 'י1', track: 'רגילה' }
+  ]);
+  const bRows = pCtx.Parser.normalize('bagrut', [
+    ...bagrutFor(T(301), { '22283': null, '22261': 40, '999991': 88 }),
+    { tz: T(302), code: '22283', final: 75 },
+    { tz: T(303), code: '16382', final: 82 }
+  ], BAGRUT_MAP).rows;
+  pCtx.Config._cache = {
+    masterRoster: { data: normR.rows, ignoredIds: [], fileName: 'r.xlsx', uploadedAt: Date.now() },
+    bagrutData: { data: bRows, fileName: 'b.xlsx', uploadedAt: Date.now() }
+  };
+  pCtx.Config._invalidateRoster();
+  pCtx.Store.refresh();
+
+  let engineCalls = 0, reverseCalls = 0;
+  pCtx.BagrutEngine.evaluate = () => { engineCalls++; throw new Error('ProfileView must never call BagrutEngine.evaluate'); };
+  pCtx.BagrutPolicies.reverseNeed = () => { reverseCalls++; throw new Error('ProfileView must never call BagrutPolicies.reverseNeed'); };
+  pCtx.BagrutAdvisor = { compTip: () => { throw new Error('ProfileView must never call BagrutAdvisor.compTip'); } };
+
+  const profApp = {
+    state: { tab: 'profile', profileTz: T(301), profTab: 'bagrut', profile: { activeTab: 'bagrut', sadinTab: 'events', openSections: {}, sectionsTz: '' }, navOrigin: null },
+    sortTrainees: list => list.slice(),
+    trackOf: t => t.track || 'רגילה',
+    overrideBadge: () => '',
+    studentMapModel: () => ({ tiles: [] }),
+    getEval: () => { throw new Error('ProfileView must never call App.getEval'); },
+    ...pCtx.ProfileView
+  };
+
+  for (const [tz, grade] of [[T(301), 'יב'], [T(302), 'יא'], [T(303), 'י']]) {
+    profApp.state.profileTz = tz;
+    actionsBox.innerHTML = '';
+    profApp.renderTrainee360Inner();
+    assert.strictEqual(engineCalls, 0, `BE-18: ProfileView (${grade}) must not call BagrutEngine.evaluate`);
+    assert.strictEqual(reverseCalls, 0, `BE-18: ProfileView (${grade}) must not call BagrutPolicies.reverseNeed`);
+    assert.strictEqual(pDom.get('profBadges').innerHTML, '', `BE-18: ProfileView (${grade}) must not render any eligibility status badge`);
+    assert.strictEqual(pDom.get('excOpen').hidden, true, `BE-18: ProfileView (${grade}) hides legacy exception override button`);
+    assert.ok(!pDom.get('profBody').innerHTML.includes('נדרשת החלטת רכזת'), `BE-18: ProfileView (${grade}) must not display coordinator verdict`);
+    assert.ok(!pDom.get('profBody').innerHTML.includes('קיזוז'), `BE-18: ProfileView (${grade}) must not display compensation verdicts`);
+    if (grade === 'יב') {
+      assert.ok(actionsBox.innerHTML.includes('פתח בבירור זכאות י״ב'), 'BE-18: Grade 12 profile offers neutral navigation link to Grade 12 eligibility');
+      assert.ok(pDom.get('profBody').innerHTML.includes('999991'), 'BE-18: Grade 12 profile shows unmapped questionnaire as a pure fact');
+    } else {
+      assert.ok(!actionsBox.innerHTML.includes('פתח בבירור זכאות י״ב'), `BE-18: ${grade} profile has no Grade 12 eligibility button`);
+    }
+  }
+
+  // 2) SignalEngine emits NO paceStatus / bagrut.* signals for Grade 10/11 and skips BagrutEngine.evaluate for juniors
+  const { vctx: sCtx } = loadView('js/views/overviewView.js');
+  const sNorm = sCtx.Config.normalizeRosterRows([
+    { tz: T(311), firstName: 'יב', lastName: 'טסט', grade: 'יב', homeroom: 'יב1', track: 'רגילה' },
+    { tz: T(312), firstName: 'יא', lastName: 'טסט', grade: 'יא', homeroom: 'יא1', track: 'רגילה' },
+    { tz: T(313), firstName: 'י', lastName: 'טסט', grade: 'י', homeroom: 'י1', track: 'רגילה' }
+  ]);
+  const sBagrut = sCtx.Parser.normalize('bagrut', [
+    ...bagrutFor(T(311), { '999992': 70 }),
+    { tz: T(312), code: '22283', final: 40 },
+    { tz: T(313), code: '16382', final: 30 }
+  ], BAGRUT_MAP).rows;
+  sCtx.Config._cache = {
+    masterRoster: { data: sNorm.rows, ignoredIds: [], fileName: 'r.xlsx', uploadedAt: Date.now() },
+    bagrutData: { data: sBagrut, fileName: 'b.xlsx', uploadedAt: Date.now() }
+  };
+  sCtx.Config._invalidateRoster();
+  sCtx.Store.refresh();
+
+  const evaluatedTzs = [];
+  const origEval = sCtx.BagrutEngine.evaluate;
+  sCtx.BagrutEngine.evaluate = (tz, opts) => {
+    evaluatedTzs.push({ tz, fullMode: !!(opts && opts.fullMode) });
+    return origEval(tz, opts);
+  };
+  const allSig = sCtx.SignalEngine.computeAll({ fullMode: false });
+  assert.deepStrictEqual(evaluatedTzs, [{ tz: T(311), fullMode: true }], 'BE-18: SignalEngine only evaluates Grade 12 (always fullMode: true), never Grade 10/11');
+  for (const jTz of [T(312), T(313)]) {
+    const jSig = allSig.byTz.get(jTz);
+    assert.strictEqual(jSig.ev, null, 'BE-18: Junior signal carries ev: null');
+    assert.ok(!jSig.pedagogical.some(f => f.family === 'bagrut'), 'BE-18: Junior signal emits zero bagrut eligibility flags');
+  }
+  assert.ok(allSig.byTz.get(T(311)).pedagogical.some(f => f.family === 'bagrut'), 'BE-18: Grade 12 signal retains bagrut status');
+
+  // 3) OverviewView and RulesView detect unmapped foreignCodes directly via BagrutFacts without calling BagrutEngine.evaluate
+  sCtx.BagrutEngine.evaluate = () => { throw new Error('Overview/Rules must never invoke BagrutEngine.evaluate'); };
+  const ovApp = {
+    state: { filters: { grade: 'all', cls: 'all', track: 'all', q: '' } },
+    sortTrainees: list => list.slice(),
+    placementAnomaliesModel: () => ({ rows: [], total: 0, studentsCount: 0, byCategory: { missing: 0, duplicate: 0, suspect: 0 }, byTrainee: new Map() }),
+    sadinSummary: () => ({ avg: null, cleanCount: 0 }),
+    ...sCtx.OverviewView
+  };
+  const ovModel = ovApp.overviewModel();
+  assert.strictEqual(ovModel.hasUnmappedCodes, true, 'BE-18: OverviewView detects unlisted foreign code directly via BagrutFacts');
+
+  const { vctx: rCtx, dom: rDom } = loadView('js/views/rulesView.js');
+  rCtx.Config._cache = {
+    masterRoster: { data: sNorm.rows, ignoredIds: [], fileName: 'r.xlsx', uploadedAt: Date.now() },
+    bagrutData: { data: sBagrut, fileName: 'b.xlsx', uploadedAt: Date.now() }
+  };
+  rCtx.Config._invalidateRoster();
+  rCtx.Store.refresh();
+  rCtx.BagrutEngine.evaluate = () => { throw new Error('RulesView quality card must never invoke BagrutEngine.evaluate'); };
+  const rulesApp = { state: { qualityExpanded: false, diagnosticsOpen: false }, ...rCtx.RulesView };
+  rulesApp.renderQualityCard();
+  assert.ok(rDom.get('qualityDetails').innerHTML.includes('999992'), 'BE-18: RulesView renders unmapped code 999992 directly via BagrutFacts without BagrutEngine');
+}
+
+console.log('bagrut-engine-qa.test.cjs: ALL PASSED (BE-01, BE-02, BE-03, BE-04, BE-05, BE-06, BE-07, BE-08, BE-09, BE-10, BE-13, BE-18A)');

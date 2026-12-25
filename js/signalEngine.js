@@ -79,20 +79,12 @@
   const useCurrent = opts => !!(opts.useCurrent !== undefined ? opts.useCurrent : opts.useCurrentGradesAsForecast);
 
   function bagrutStatus(ev, gradeKey) {
-    if (ev.manual || gradeKey === 'יב') {
-      let tier = ev.tier;
-      if (!ev.manual && ev.manualReview && ev.manualReview.required && ev.autoTier < tier) tier = ev.autoTier;
-      if (!ev.manual && ev.manualReview && ev.manualReview.required &&
-          ev.blockers.every(b => b.info || b.k === 'exempt-review')) tier = 1;
-      return tier === 5 ? 'twelve' : tier === 4 ? 'risk' : tier === 3 ? 'watch' : tier === 1 || tier === 2 ? 'ok' : 'unknown';
-    }
-    if (ev.manualReview && ev.manualReview.required && ev.paceInfo) {
-      const pace = ev.paceInfo;
-      const issues = pace.failedActualCount + pace.missingDueList.length;
-      return issues > 1 ? 'risk' : issues === 1 ? 'watch' : 'ok';
-    }
-    return ({ on_track: 'ok', not_started: 'ok', pace_warning: 'watch', pace_lag: 'risk',
-      eligible: 'ok', nearly: 'watch', blocked: 'risk', twelve_years: 'twelve' })[ev.paceStatus] || 'unknown';
+    if (!ev || gradeKey !== 'יב') return 'unknown';
+    let tier = ev.tier;
+    if (!ev.manual && ev.manualReview && ev.manualReview.required && ev.autoTier < tier) tier = ev.autoTier;
+    if (!ev.manual && ev.manualReview && ev.manualReview.required &&
+        ev.blockers.every(b => b.info || b.k === 'exempt-review')) tier = 1;
+    return tier === 5 ? 'twelve' : tier === 4 ? 'risk' : tier === 3 ? 'watch' : tier === 1 || tier === 2 ? 'ok' : 'unknown';
   }
   function buildContext(roster) {
     const sets = Store.prerequisiteSets;
@@ -107,19 +99,36 @@
       dataQuality: [flag('data.not_in_roster')], prereqs: { hasBagrut: false, hasGroups: false, hasSadin: false }, ev: null
     };
     const prereqs = prereqsFrom(t.gradeKey, context.sets);
-    const pedagogical = [], dataQuality = [], ev = BagrutEngine.evaluate(tz, opts);
-    if (!ev) throw new Error('BagrutEngine did not evaluate a roster student: ' + tz);
-    const bagrutUnknown = !ev.manual && !prereqs.hasBagrut && (!useCurrent(opts) || !prereqs.hasSadin);
-    const status = bagrutUnknown ? 'unknown' : bagrutStatus(ev, t.gradeKey);
-    const statusDetail = bagrutUnknown ? 'לא נטענו נתוני בגרות לשכבה' : (ev.tierText || '');
-    pedagogical.push(flag('bagrut.' + ({ ok: 'eligible', watch: 'watch', risk: 'risk', unknown: 'unknown', twelve: 'twelve' })[status], statusDetail));
-    if (!ev.manual && !bagrutUnknown) {
-      if (prereqs.hasBagrut) ev.blockers.filter(b => b.k === 'noshow').forEach(b => pedagogical.push(flag('bagrut.noshow', b.text)));
-      if (prereqs.hasGroups) ev.blockers.filter(b => b.k === 'enroll').forEach(b => pedagogical.push(flag('bagrut.missing_enroll', b.text)));
-    }
-    if (ev.manualReview && (ev.manualReview.required || ev.manualReview.foreignCodes.length)) {
-      const details = [...ev.manualReview.reasons, ...ev.manualReview.foreignCodes.map(c => `שאלון ${c.code}`)];
-      dataQuality.push(flag('data.manual_review', details.join(' · ')));
+    const pedagogical = [], dataQuality = [];
+    const isGrade12 = t.gradeKey === 'יב';
+    let ev = null;
+    let status = null;
+    let bagrutUnknown = false;
+    if (isGrade12) {
+      const g12Opts = { ...opts, fullMode: true };
+      ev = BagrutEngine.evaluate(tz, g12Opts);
+      if (!ev) throw new Error('BagrutEngine did not evaluate a roster student: ' + tz);
+      bagrutUnknown = !ev.manual && !prereqs.hasBagrut && (!useCurrent(g12Opts) || !prereqs.hasSadin);
+      status = bagrutUnknown ? 'unknown' : bagrutStatus(ev, t.gradeKey);
+      const statusDetail = bagrutUnknown ? 'לא נטענו נתוני בגרות לשכבה' : (ev.tierText || '');
+      pedagogical.push(flag('bagrut.' + ({ ok: 'eligible', watch: 'watch', risk: 'risk', unknown: 'unknown', twelve: 'twelve' })[status], statusDetail));
+      if (!ev.manual && !bagrutUnknown) {
+        if (prereqs.hasBagrut) ev.blockers.filter(b => b.k === 'noshow').forEach(b => pedagogical.push(flag('bagrut.noshow', b.text)));
+        if (prereqs.hasGroups) ev.blockers.filter(b => b.k === 'enroll').forEach(b => pedagogical.push(flag('bagrut.missing_enroll', b.text)));
+      }
+      if (ev.manualReview && (ev.manualReview.required || ev.manualReview.foreignCodes.length)) {
+        const details = [...ev.manualReview.reasons, ...ev.manualReview.foreignCodes.map(c => `שאלון ${c.code}`)];
+        dataQuality.push(flag('data.manual_review', details.join(' · ')));
+      }
+    } else if (Store.loaded.bagrut && typeof BagrutFacts !== 'undefined') {
+      /* לשכבות י'–י"א: אין הפעלה של מנוע הזכאות ואין אותות זכאות; נאסף רק דגל איכות נתונים לשאלונים זרים */
+      const foreign = Config.withRulesForGrade(t.gradeKey, () => {
+        const ctx = BagrutFacts.buildCtx(t, { fullMode: true, useCurrent: false, ignoreInternals: false });
+        return BagrutFacts.detectForeignCodes(tz, ctx).filter(f => !f.informational);
+      });
+      if (foreign.length) {
+        dataQuality.push(flag('data.manual_review', foreign.map(c => `שאלון ${c.code}`).join(' · ')));
+      }
     }
     if (!prereqs.hasGroups) pedagogical.push(flag('placement.unknown'));
     else (context.anomalies.get(tz) || []).forEach(row => {

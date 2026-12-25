@@ -47,21 +47,18 @@
 
   function renderInternalDetails(ev, noData) {
     const items = ev.internals.map(item => ({ ...item, status: internalStatus(item, ev, noData) }));
-    const adaptive = ev.rank < 12 && ev.adaptive;
-    const due = adaptive ? items.filter(item => item.required) : items;
-    const passed = due.filter(item => item.status === 'עובר' || item.status === 'פטור').length;
-    const ok = passed === due.length;
+    const passed = items.filter(item => item.status === 'עובר' || item.status === 'פטור').length;
+    const ok = passed === items.length;
     const ignored = !noData && items.some(item => item.ignored);
     const summary = noData || !items.length ? 'לא ניתן לקבוע' :
       ignored ? 'עובר (סימולציה)' :
-      adaptive ? (ok ? 'תקין לשלב בשנה' : 'חסר / נכשל') :
-        `${ok ? 'עובר' : 'חסר / נכשל'} (${passed}/${due.length})`;
+        `${ok ? 'עובר' : 'חסר / נכשל'} (${passed}/${items.length})`;
     const statusClass = noData || !items.length ? 'neutral' : (ok || ignored) ? 'pass' : 'bad';
     const rows = items.map(item => {
       const state = item.status === 'עובר' || item.status === 'פטור' ? 'pass' : item.status === 'לא ידוע' ? 'neutral' : 'bad';
       const value = typeof item.value === 'number' ? Util.fmt(item.value, 1) :
         item.value === 'pass' ? 'עבר' : item.value === 'fail' ? 'נכשל' : '—';
-      return `<li><span><strong>${E(item.name)}</strong>${!noData && adaptive && !item.required && !item.done && !item.exempt ? ' <small class="bagrut-internal-hint">(טרם נדרש לשלב בשנה)</small>' : ''}${item.id === 'science' && (item.status === 'נכשל' || item.status === 'חסר') ? ` ${scienceHint}` : ''}</span>
+      return `<li><span><strong>${E(item.name)}</strong>${item.id === 'science' && (item.status === 'נכשל' || item.status === 'חסר') ? ` ${scienceHint}` : ''}</span>
         <span class="bagrut-internal-result"><span>ציון: <bdi>${E(value)}</bdi></span><span class="bagrut-subject-status is-${state}">${E(item.status)}</span></span></li>`;
     }).join('');
     return `<details class="bagrut-internal-details ui-disclosure"><summary><span>${E(Config.INTERNAL_GATE_LABEL)}</span> <span class="bagrut-subject-status is-${statusClass}">${E(summary)}</span></summary>
@@ -551,7 +548,7 @@
       ? (Config.OVERRIDE_STATUSES.find(s => s.value === rawOverride || s.short === rawOverride || s.label === rawOverride) || Config.OVERRIDE_STATUSES[1])
       : null;
     const isTwelve = Boolean(
-      (ev && (ev.tier === 5 || ev.paceStatus === 'twelve_years' || ev.overrideStatus === 'twelve')) ||
+      (ev && (ev.tier === 5 || ev.overrideStatus === 'twelve')) ||
       (ovEntry && (ovEntry.value === 'twelve' || ovEntry.tier === 5))
     );
     const reason = isManual ? String((ev && ev.exceptionReason) || ex.reason || '').trim() : '';
@@ -583,11 +580,92 @@
     this.showMxPop(el, true);
   },
 
-  bagrutMode(el) {
-    if (el.disabled || this.state.bagrut.targets) return;
-    const fullMode = el.dataset.mode === 'final';
-    this.state.bagrut.drillSim = { ...this.state.sim, ...this.state.bagrut.drillSim, fullMode, useCurrent: !fullMode };
-    this.dirty.add('bagrut'); this.renderTab('bagrut');
+  subjectDisplayCell(ev, id) {
+    const cell = ev.cells[id], s = ev.subjects.find(s => s.id === id);
+    if (!cell || !s) return cell;
+    if (s.exempt) return { ...cell, text: 'פטור', sub: 'נדרשת החלטת רכזת', state: 'exempt', cls: 'text-amber-700 font-semibold',
+      tip: `${s.name}: פטור — נדרשת החלטת רכזת | ${s.comps.map(c => BagrutAdvisor.compTip(ev.tz, c)).join(' | ')}` };
+    if (s.incomplete) return { ...cell, text: s.earnedScore != null ? `${s.earnedScore} (חסר ${s.missingPct}%)` : `חסר ${s.missingPct}%`, state: 'missing', cls: 'score-alert',
+      tip: `${cell.tip} | ${s.earnedScore != null ? `ציון נצבר: ${s.earnedScore} · ` : ''}חסר ${s.missingPct}% — המקצוע טרם הושלם` };
+    return cell;
+  },
+
+  openExceptionModal(tz) {
+    const t = Store.trainees.get(tz);
+    if (!t) return;
+    const ex = Config.getException(tz);
+    const ev = t.gradeKey === 'יב'
+      ? BagrutEngine.evaluate(tz, { ...finalOptions, ignoreInternals: !!(this.state && this.state.bagrut && this.state.bagrut.ignoreInternals) })
+      : null;
+    const active = !!ex.isException;
+    const dim = active ? '' : ' opacity-50';
+    this.openModal(`
+      <h3 class="text-lg font-semibold mb-1">מצב חריג – ${E(t.name)}</h3>
+      <p class="text-xs text-slate-500 mb-3">ת.ז ${E(t.tz)} · ${E(Config.classLabel(t.classKey))}</p>
+      ${ev && ev.isPotentialException ? `<div class="text-sm bg-violet-50 text-violet-800 rounded-lg p-2 mb-3">חשד לחריג: ${E(ev.potentialExceptionReason)}</div>` : ''}
+      ${ev && ev.manualReview && ev.manualReview.required ? `<div class="text-sm bg-violet-50 text-violet-800 rounded-lg p-2 mb-3">נדרשת החלטת רכזת:<br>${this.manualReviewLines(ev).map(l => E(l)).join('<br>')}</div>` : ''}
+      <label class="flex items-center gap-2 text-sm mb-3"><input type="checkbox" id="xmIs" class="w-4 h-4" ${active ? 'checked' : ''}>הכרעה ידנית (עוקפת חישוב אוטומטי)</label>
+      <label class="flex flex-col gap-1 text-sm mb-3${dim}" data-xm-field>סטטוס מוכרע
+        <select id="xmStatus" class="inp" ${active ? '' : 'disabled'}>${Config.OVERRIDE_STATUSES.map(s => `<option value="${s.value}" ${(ex.overrideStatus || 'atrisk') === s.value ? 'selected' : ''}>${E(s.label)}</option>`).join('')}</select></label>
+      <label class="flex flex-col gap-1 text-sm${dim}" data-xm-field>סיבת החריג
+        <input id="xmReason" class="inp" maxlength="200" value="${E(ex.reason)}" placeholder="למשל: עולה חדש – הקלות שפה / המרת שאלון מבי&quot;ס קודם" ${active ? '' : 'disabled'}></label>
+      <div class="flex gap-2 mt-4">
+        <button type="button" class="btn btn-primary" data-act="excModalSave" data-tz="${E(t.tz)}">שמירה</button>
+        <button type="button" class="btn btn-ghost" data-act="excModalClear" data-tz="${E(t.tz)}">הסרת חריג</button>
+        <button type="button" class="btn btn-ghost mr-auto" data-act="closeModal">סגירה</button>
+      </div>`);
+    const xmIs = $('xmIs');
+    const syncFields = () => {
+      const on = !!(xmIs && xmIs.checked);
+      ['xmStatus', 'xmReason'].forEach(id => {
+        const field = $(id);
+        if (!field) return;
+        field.disabled = !on;
+        const wrap = field.closest('[data-xm-field]');
+        if (wrap) wrap.classList.toggle('opacity-50', !on);
+      });
+    };
+    syncFields();
+    if (xmIs) xmIs.addEventListener('change', syncFields);
+  },
+
+  saveProfileException(el) {
+    const tz = el.dataset.tz;
+    const prev = !!Config.getException(tz).isException;
+    const is = $('xmIs') ? $('xmIs').checked : false;
+    const res = Config.setException(tz, {
+      isException: is,
+      overrideStatus: is && $('xmStatus') ? $('xmStatus').value : '',
+      reason: is && $('xmReason') ? $('xmReason').value.trim() : ''
+    });
+    this.closeModal();
+    if (res.ok === false) {
+      this.toast(res.error, 'error');
+    } else if (is) {
+      this.toast('החריג נשמר', 'ok');
+    } else if (prev) {
+      this.toast('ההכרעה הידנית הוסרה — חזר לחישוב אוטומטי', 'info');
+    } else {
+      this.toast('לא הופעלה הכרעה ידנית — נשאר חישוב אוטומטי', 'info');
+    }
+  },
+
+  clearProfileException(el) {
+    const res = Config.setException(el.dataset.tz, { isException: false, overrideStatus: '', reason: '' });
+    this.closeModal();
+    this.toast(res.ok === false ? res.error : 'החריג הוסר', res.ok === false ? 'error' : 'ok');
+  },
+
+  openBagrutGrade12(el) {
+    const tz = el && el.dataset ? el.dataset.tz : '';
+    this.state.filters.grade = 'יב';
+    this.state.filters.cls = 'all';
+    this.state.bagrutScope = '12';
+    this.state.bagrutScopeSet = true;
+    Object.assign(this.state.bagrut, { drill: 'all', targets: false, chip: 'all', overviewEntry: false, whatifEntry: false, workTz: tz || this.state.bagrut.workTz });
+    this.syncFilters();
+    this.dirty.add('bagrut');
+    this.showTab('bagrut');
   },
 
   bagrutSort(el) {
@@ -1024,12 +1102,10 @@
     });
     const todayCount = summary.eligibleCount;
     const metric = (count, label) => `<span><strong>${known.length ? `${Math.round(count / known.length * 100)}%` : '—'}</strong> ${label}: ${count} מתוך ${known.length}</span>`;
-    const globalRows = roster.map(t => ({ t, ev: this.getEval(t.tz) }));
-    const overviewIds = st.overviewEntry && !st.sim100 ? new Set(this.filterByChip(globalRows, st.chip).map(r => r.t.tz)) : null;
-    const attention = st.overviewEntry && st.chip === 'attention' ? this.attentionModel(roster, globalRows) : null;
+    const attention = null;
     const knownTzs = new Set(known.map(r => r.t.tz));
     const matches = (r, chip) => chip === 'eligible' ? knownTzs.has(r.t.tz) && eligible(r.ev) : this.chipMatch(r, chip, signalMap.get(r.t.tz));
-    const selected = rows.filter(r => overviewIds ? overviewIds.has(r.t.tz) : matches(r, st.chip));
+    const selected = rows.filter(r => matches(r, st.chip));
     const order = r => r.ev.tier === 5 ? 0 : r.ev.tier === 0 || r.ev.manualReview.required || r.ev.tier >= 3 || !eligible(r.ev) ? 2 : 1;
     const rowMeta = new Map();
     const metaOf = r => {
@@ -1289,13 +1365,14 @@
       const eligibilityText = b.isTrack12 ? 'מסלול 12 שנות לימוד' : b.noData ? 'טרם נקלטו נתוני בגרות' : eligibility ? 'זכאי' : 'לא זכאי כרגע';
       const eligibilityClass = b.isTrack12 || b.noData ? 'neutral' : eligibility ? 'pass' : 'bad';
       const isPinned = loadPins().has(t.tz);
+      const ex = Config.getException(t.tz);
       const starButton = `<button type="button" class="bagrut-work-pin${isPinned ? ' is-pinned' : ''}" data-act="bagrutPin" data-tz="${E(t.tz)}" aria-pressed="${isPinned}" aria-label="${isPinned ? 'הסר ממעקב צמוד' : 'סמן למעקב צמוד'}" title="${isPinned ? 'הסר ממעקב צמוד' : 'סמן למעקב צמוד'}">${isPinned ? '★' : '☆'}</button>`;
       detail = `<header><h2>${E(t.name)} · ${E(Config.classLabel(t.classKey))} ${starButton}${BagrutView.renderExceptionBadges.call(this, t, ev, { showReason: true })}</h2>
         <p>י״ב · ${position} מתוך ${selected.length} חניכים${index < 0 ? ' · חניך שהורד למטה' : ''}</p>
         <span class="bagrut-subject-status is-${eligibilityClass}">${eligibilityText}${!eligibility && !b.noData && !b.isTrack12 && offset.rejected ? ' - לא זכאי לקיזוז או קומפנסציה' : ''}${st.sim100 ? ' (סימולציה)' : ''}</span>
         <div class="bagrut-work-actions"><button type="button" class="btn btn-ghost btn-sm" data-act="bagrutWorkStep" data-step="-1" ${index <= 0 ? 'disabled' : ''}>חניך קודם</button>
         <button type="button" class="btn btn-ghost btn-sm" data-act="bagrutWorkStep" data-step="1" ${index < 0 || index === active.length - 1 ? 'disabled' : ''}>חניך הבא</button>
-        ${pinButton(t)}<button type="button" class="btn btn-primary btn-sm" data-act="openProfile" data-tz="${E(t.tz)}">פתח כרטיס חניך 360°</button></div></header>
+        ${pinButton(t)}<button type="button" class="btn ${ex.isException ? 'btn-primary' : 'btn-ghost'} btn-sm" data-act="excModal" data-tz="${E(t.tz)}">${ex.isException ? 'מצב חריג פעיל' : 'הגדר מצב חריג'}</button><button type="button" class="btn btn-primary btn-sm" data-act="openProfile" data-tz="${E(t.tz)}">פתח כרטיס חניך 360°</button></div></header>
         ${ev.manual ? '<p>קיימת הכרעה ידנית; הפרטים מציגים גם את החישוב האוטומטי.</p>' : ''}
         ${review.length ? `<section class="bagrut-review-callout" aria-label="נדרשת בדיקת רכזת"><h3>נדרשת בדיקת רכזת</h3><ul>${review.map(item => `<li><span>${E(item.text)}</span>${item.code ? `<button type="button" class="btn btn-ghost btn-sm bagrut-review-assign" data-act="bagrutAssignQuestionnaire" data-tz="${E(t.tz)}" data-code="${E(item.code)}">שייך למקצוע</button>` : ''}</li>`).join('')}</ul></section>` : ''}
         <div class="bagrut-work-subject-scroll"><table class="bagrut-work-subjects" data-width-group="subjects" style="width:${subjectColumns.width};min-width:100%"><colgroup>${subjectColumns.cols}</colgroup><thead><tr>${subjectColumns.headers}</tr></thead><tbody>${subjects}${majors}</tbody></table></div>
@@ -1387,39 +1464,36 @@
 
   /** חניכים הדורשים תשומת לב: סיכון בבגרות או 2+ מקצועות בסיכון בסדין (אותה הגדרה כמו כרטיס חדר הבקרה) */
   attentionTzs() {
-    return this.attentionModel().tzSet;
+    const rows = this.filtered().filter(t => t.gradeKey === 'יב').map(t => ({ t, ev: BagrutEngine.evaluate(t.tz, finalOptions) }));
+    return new Set(rows.filter(r => r.ev && r.ev.atRisk).map(r => r.t.tz));
   },
 
   filterByChip(rows, chip, signals) {
-    if (chip === 'attention') {
-      const { tzSet } = this.attentionModel(rows.map(r => r.t), rows);
-      return rows.filter(r => tzSet.has(r.t.tz));
-    }
     if (chip === 'all') return [...rows];
-    if (!signals) signals = signalsFor(rows, this.state.sim);
+    if (!signals) signals = signalsFor(rows, { ...finalOptions, ignoreInternals: !!(this.state && this.state.bagrut && this.state.bagrut.ignoreInternals) });
     return rows.filter(r => this.chipMatch(r, chip, signals.get(r.t.tz)));
   },
 
-  chipMatch(r, chip, signal = signalsFor([r], this.state.sim).get(r.t.tz)) {
+  chipMatch(r, chip, signal = signalsFor([r], finalOptions).get(r.t.tz)) {
     const ev = r.ev;
-    if (chip === 'attention') return this.attentionTzs().has(r.t.tz);
+    if (!ev) return false;
+    if (chip === 'attention') return !!ev.atRisk;
     if (chip === 'all') return true;
     if (chip === 'pinned') return loadPins().has(r.t.tz);
     if (chip === 'track12') return ev.tier === 5;
     if (chip === 'exception') return ev.manual;
     if (chip === 'levelReview') return (r.review || reviewItems(this, r.t, ev)).length > 0;
-    if (isUnknown(signal)) return chip === 'tier0';
-    if (chip === 'risk') return ev.tier !== 5 && (this.tierBased(ev) ? ev.tier === 4 : ev.paceStatus === 'pace_lag');
-    if (chip === 'completion') return ev.tier !== 5 && (this.tierBased(ev) ? ev.tier === 3 : ev.paceStatus === 'pace_warning');
+    if (signal && isUnknown(signal)) return chip === 'tier0';
+    if (chip === 'risk') return ev.tier === 4;
+    if (chip === 'completion') return ev.tier === 3;
     if (chip === 'suspect') return !ev.manual && ev.isPotentialException;
     if (chip === 'manualReview') return !!(ev.manualReview && ev.manualReview.required);
     if (chip === 'near') return ev.singleBlocker;
     if (chip === 'notok') return ev.atRisk;
-    if (chip === 'eligible') return this.tierBased(ev) && (ev.tier === 1 || ev.tier === 2);
+    if (chip === 'eligible') return ev.tier === 1 || ev.tier === 2;
     if (chip === 'savable') return ev.savable;
-    if (/^tier[0-5]$/.test(chip)) return this.tierBased(ev) && ev.tier === +chip.slice(4);
-    if (chip.startsWith('pace:')) return !this.tierBased(ev) && ev.paceStatus === chip.slice(5);
-    return true;
+    if (/^tier[0-5]$/.test(chip)) return ev.tier === +chip.slice(4);
+    return false;
   },
 
   manualReviewLines(ev) {
@@ -1568,7 +1642,31 @@
         }
       }
     }
-    if (st.drill === 'all' && !st.targets && !(st.overviewEntry && this.state.filters.grade !== 'יב')) {
+    /* מודול בדיקת הזכאות נעול באופן מוחלט לשכבת י״ב ובמצב תעודה סופית בלבד */
+    this.syncBagrutScope();
+    const hasGrade12InRoster = Store.hasData() && Store.traineeList().some(t => t.gradeKey === 'יב');
+    if (this.state.filters.grade !== 'יב' || !hasGrade12InRoster) {
+      this.renderFreshnessBar('bagrut');
+      const box = $('bagrut-scope'), select = $('bagrutSubjectDrillSelect'), kpis = $('bagrut-kpis'), cohortBox = $('bagrut-cohort');
+      if (select && controls) controls.appendChild(select);
+      const previous = controls && controls.querySelector(':scope > .bagrut-toolbar');
+      if (previous) previous.remove();
+      if (box) {
+        box.classList.remove('hidden');
+        box.innerHTML = '<div class="bagrut-work-title"><h1>בדיקת זכאות לסוף י״ב</h1></div>';
+      }
+      if (select) {
+        select.disabled = true;
+        select.innerHTML = '<option value="all">כל המקצועות</option>';
+      }
+      if (kpis) { kpis.innerHTML = ''; kpis.classList.add('hidden'); }
+      if (cohortBox) cohortBox.innerHTML = '';
+      setHtml('bagrut-whatif', '');
+      BagrutView.bagrutDrawerClose.call(this);
+      if (!Store.hasData()) return this.noRoster([], 'bagrut-table');
+      return setHtml('bagrut-table', `<div class="card bagrut-work-detail"><p>מסך זה מיועד לבדיקת זכאות בסוף י״ב בלבד.</p>${hasGrade12InRoster ? '<button type="button" class="btn btn-primary btn-sm" data-act="bagrutWorkGrade12">מעבר לשכבת י״ב</button>' : '<p class="text-slate-500 text-sm mt-1">אין חניכי שכבת י״ב במצבת הנוכחית.</p>'}</div>`);
+    }
+    if (st.drill === 'all' && !st.targets) {
       this.renderFreshnessBar('bagrut');
       const box = $('bagrut-scope'), select = $('bagrutSubjectDrillSelect');
       if (select && controls) controls.appendChild(select);
@@ -1579,58 +1677,43 @@
         box.innerHTML = `<div class="bagrut-work-title"><h1>בדיקת זכאות לסוף י״ב</h1>${st.sim100 ? '<p>מצב סימולציה פעיל: רכיבי 30% שטרם דווחו מחושבים כ-100.</p>' : ''}</div>`;
       }
       if (select) {
-        select.disabled = this.state.filters.grade !== 'יב';
+        select.disabled = false;
         select.innerHTML = '<option value="all">כל המקצועות</option>' +
           BagrutAdvisor.drillOptions().map(o => `<option value="${E(o.value)}">${E(o.label)}</option>`).join('');
       }
       BagrutView.bagrutDrawerClose.call(this);
-      if (this.state.filters.grade !== 'יב') {
-        const kpis = $('bagrut-kpis');
-        if (kpis) { kpis.innerHTML = ''; kpis.classList.add('hidden'); }
-        return setHtml('bagrut-table', '<div class="card bagrut-work-detail"><p>מסך זה מיועד לבדיקת זכאות בסוף י״ב.</p><button type="button" class="btn btn-primary btn-sm" data-act="bagrutWorkGrade12">מעבר לשכבת י״ב</button></div>');
-      }
       return BagrutView.renderBagrutWorklist.call(this);
     }
-    const seniorDrill = st.drill !== 'all' && this.state.filters.grade === 'יב';
-    const sim = seniorDrill
-      ? { ...finalOptions, ...st.drillSim, ignoreInternals: !!st.ignoreInternals, fullMode: true }
-      : { ...this.state.sim, ...st.drillSim };
+    const sim = {
+      ...finalOptions,
+      ...(st.drill !== 'all' && st.drillSim ? { useCurrent: !!st.drillSim.useCurrent } : {}),
+      ignoreInternals: !!st.ignoreInternals,
+      sim100: !!st.sim100,
+      fullMode: true
+    };
     if (st.targets) {
       Object.assign(st, { drill: 'all', readinessClass: '', readinessFilter: 'all' });
     }
     this.renderFreshnessBar('bagrut');
-    this.syncBagrutScope();
-    if (!st.targets && ['י', 'יא'].includes(this.state.filters.grade) && st.chip === 'eligible') st.chip = 'all';
-    const scope = this.bagrutScopeInfo(this.dashRows());
+    const seniorTrainees = this.filtered().filter(t => t.gradeKey === 'יב');
+    const rows = seniorTrainees.map(t => ({ t, ev: BagrutEngine.evaluate(t.tz, sim) }));
+    const scope = this.bagrutScopeInfo(rows);
     this.renderBagrutScope(scope);
-    if (st.overviewEntry && this.state.filters.grade !== 'יב') {
-      const box = $('bagrut-scope');
-      if (box) box.insertAdjacentHTML('beforeend', '<p>התצוגה שומרת על החניכים שנבחרו בחדר הבקרה. חניכי י״ב נבדקים לפי סוף י״ב; הנתונים השכבתיים ממשיכים להתבסס על חדר הבקרה. <button type="button" class="btn btn-ghost btn-sm" data-act="bagrutWorkGrade12">לבדיקת זכאות י״ב</button></p>');
-    }
-    const scopeRows = st.targets ? scope.rows.filter(r => r.t.gradeKey === 'יב') : scope.rows;
-    const rows = seniorDrill || st.whatifEntry
-      ? scopeRows.map(r => ({ t: r.t, ev: BagrutEngine.evaluate(r.t.tz, sim) }))
-      : scopeRows;
     const signals = signalsFor(rows, sim);
     const knownRows = rows.filter(r => !isUnknown(signals.get(r.t.tz)));
-    const evalRows = knownRows.filter(r => this.tierBased(r.ev)), paceRows = knownRows.filter(r => !this.tierBased(r.ev));
-    const stats = BagrutAdvisor.summarize(evalRows.map(r => r.ev));
+    const stats = BagrutAdvisor.summarize(knownRows.map(r => r.ev));
     const list = this.bagrutList(rows, signals, st.targets ? 'all' : st.chip);
     const tierCount = [0, 0, 0, 0, 0, 0];
-    evalRows.forEach(r => { tierCount[r.ev.tier]++; });
-    const hasGrade12 = rows.some(r => r.t.gradeKey === 'יב'), fullMode = !!(hasGrade12 || st.targets) && !!sim.fullMode;
-    const TT = BagrutEngine.TIER_TEXT[fullMode ? 'full' : 'adaptive'];
+    knownRows.forEach(r => { tierCount[r.ev.tier]++; });
+    const TT = BagrutEngine.TIER_TEXT.full;
 
     const targetDisabled = 'לא זמין במצב יעד 30% — לחצו על חזרה לזכאות לבגרות';
     const sw = (key, label) => `<label class="flex items-center gap-2 cursor-pointer"${st.targets ? ` aria-disabled="true" title="${E(targetDisabled)}"` : ''}><input type="checkbox" class="w-4 h-4" data-chg="sim" data-key="${key}" ${sim[key] ? 'checked' : ''}${st.targets ? ` disabled aria-disabled="true" title="${E(targetDisabled)}"` : ''}>${label}</label>`;
-    const modeBtn = (full, label, title, off = false) => `<button type="button" data-act="bagrutMode" data-mode="${full ? 'final' : 'adaptive'}" aria-pressed="${fullMode === full}" title="${E(title)}"${off ? ' disabled aria-disabled="true"' : ''}>${label}</button>`;
-    const finalBtn = hasGrade12 || st.targets ? modeBtn(true, '🎓 מצב תעודה סופית (סוף י"ב)', 'בדיקה מחמירה לשכבת י"ב בלבד: כל השאלונים והיחידות הפנימיות נדרשים; שכבות י\' ו-י"א ממשיכות להישפט לפי תקינות צבירה')
-      : modeBtn(true, '🎓 מצב תעודה סופית (סוף י"ב)', 'זמין לשכבת י"ב בלבד — שכבות י\' ו-י"א נשפטות לפי תקינות צבירה', true);
     setHtml('bagrut-whatif',
-      `<span class="seg flex flex-col" role="group" aria-label="מצב הערכה">${modeBtn(false, '📅 צפי מותאם לשלב בשנה', st.targets ? targetDisabled : 'נשפט לפי המבחנים שהשכבה כבר עברה; מה שטרם דווח לשכבה אינו חוסר', st.targets)}${finalBtn}</span>` +
-      sw('ignoreInternals', 'התעלם מחוסר יחידות פנימיות (חנ"ג, מעורבות, השכלה כללית ומדעים)') + sw('useCurrent', 'שלב ציונים שוטפים כתחזית (תצוגה מקדימה)'));
+      sw('ignoreInternals', 'התעלם מחוסר יחידות פנימיות (חנ"ג, מעורבות, השכלה כללית ומדעים)') +
+      (st.drill !== 'all' ? sw('useCurrent', 'שלב ציונים שוטפים לצד מטריצת המקצוע') : ''));
 
-    this.renderCohortInfo(rows, fullMode);
+    this.renderCohortInfo(rows, true);
     const drillOpts = BagrutAdvisor.drillOptions();
     if (st.drill !== 'all' && !drillOpts.some(o => o.value === st.drill)) {
       const subject = this.subjectReadinessModel(st.drill, rows.map(r => r.t));
@@ -1639,7 +1722,7 @@
     }
     updateDrillControls();
     const drill = st.drill !== 'all' && Store.hasData() ? this.subjectDrillModel(this.filterByChip(rows, st.chip, signals)) : null;
-    this.renderBagrutKpis(stats, tierCount, TT, paceRows, rows, drill);
+    this.renderBagrutKpis(stats, tierCount, TT, rows, drill);
     setHtml('bagrutSubjectDrillSelect',
       `<option value="all" ${st.drill === 'all' ? 'selected' : ''}>📊 מבט על – כל המקצועות</option>` +
       drillOpts.map(o => `<option value="${E(o.value)}" ${st.drill === o.value ? 'selected' : ''}>${E(o.label)}</option>`).join(''));
@@ -1693,59 +1776,39 @@
       BagrutView.bagrutDrawerClose.call(this);
       return setHtml('bagrut-table', this.bagrutSubjectMatrix(drill, signals));
     }
-    const legacyOverview = st.overviewEntry && this.state.filters.grade === 'all';
-    const displayOptions = { ...finalOptions, ignoreInternals: !!st.ignoreInternals };
-    const displaySignals = legacyOverview ? new Map(signals) : signals;
-    if (legacyOverview) signalsFor(list.filter(r => r.t.gradeKey === 'יב'), displayOptions)
-      .forEach((signal, tz) => displaySignals.set(tz, signal));
-    const displayList = legacyOverview ? list.map(r => r.t.gradeKey === 'יב'
-      ? { t: r.t, ev: displaySignals.get(r.t.tz).ev } : r) : list;
-    this._bagrutLegacyList = displayList;
-    this._bagrutLegacySignals = displaySignals;
-    setHtml('bagrut-table', this.bagrutTable(displayList, displaySignals));
-    if (st.drawerTz) renderBreakdownDrawer(this, displayList, displaySignals);
+    this._bagrutLegacyList = list;
+    this._bagrutLegacySignals = signals;
+    setHtml('bagrut-table', this.bagrutTable(list, signals));
+    if (st.drawerTz) renderBreakdownDrawer(this, list, signals);
   },
 
-  /** פס KPI מנהלים מעל הטבלה: אחוזי זכאות בקבוצה המסוננת ומונים לחיצים לסינון מהיר */
-  renderBagrutKpis(stats, tierCount, TT, paceRows = [], rows = this.dashRows(), drill = null) {
+  /** פס KPI מנהלים מעל הטבלה (שכבת י"ב – מצב תעודה סופית בלבד) */
+  renderBagrutKpis(stats, tierCount, TT, rows = this.dashRows(), drill = null) {
     const box = $('bagrut-kpis');
     if (!box) return;
     if (!Store.hasData()) { box.classList.add('hidden'); box.innerHTML = ''; return; }
     if (drill) { box.classList.remove('hidden'); box.innerHTML = this.subjectReadinessKpis(drill); return; }
     const active = this.state.bagrut.chip;
-    const signals = signalsFor(rows, this.state.sim);
+    const signals = signalsFor(rows, { ...finalOptions, ignoreInternals: !!(this.state && this.state.bagrut && this.state.bagrut.ignoreInternals) });
     const pct = (value, label, title, known) => `<div title="${E(title)}"><strong>${known ? `${value}%` : '—'}</strong> <span>${label}</span></div>`;
     const quick = (id, cls, label) => {
       const count = this.filterByChip(rows, id, signals).length;
       return `<button type="button" class="gstat ${cls}" data-act="bagrutChip" data-chip="${id}" aria-pressed="${active === id}" title="${E(`${label} · ${count} חניכים`)}">
         <span>${label}</span><span class="bagrut-tab-count">${count}</span></button>`;
     };
-    const basis = `מחושב על ${stats.counted} חניכים עם נתוני בגרות (ללא חנ"מ ומסלול 12 שנות לימוד)`;
-    const juniorGrade = ['י', 'יא'].includes(this.state.filters.grade);
-    const eligible = !juniorGrade && (stats.total > 0 || !paceRows.length) ? `<div class="bagrut-summary-metric">
-      ${pct(stats.eligibilityExSpecialEd, 'צפי זכאות · ללא חנ"מ', basis, stats.counted)}</div>` : '';
-    let pace = '';
-    if (paceRows.length || juniorGrade) {
-      const ps = BagrutAdvisor.summarizePace(paceRows.map(r => r.ev));
-      const grades = juniorGrade ? Util.gl(this.state.filters.grade) :
-        Util.GRADE_KEYS.filter(g => paceRows.some(r => r.t.gradeKey === g)).map(g => Util.gl(g)).join(', ');
-      const paceBasis = `תקין לקצב או טרם החלו היבחנות, מתוך ${ps.counted} חניכים עם נתוני בגרות (שכבות ${grades}; ללא חנ"מ ומסלול 12 שנות לימוד); שאלוני שכבות עליונות אינם נספרים כחוסר`;
-      pace = `<div class="bagrut-summary-metric">
-        ${pct(ps.pctExSpecialEd, `תקינות צבירה (${grades}) · ללא חנ"מ`, paceBasis, ps.counted)}</div>`;
-    }
+    const basis = `מחושב על ${stats.counted} חניכי י"ב עם נתוני בגרות (ללא חנ"מ ומסלול 12 שנות לימוד)`;
+    const eligible = `<div class="bagrut-summary-metric">
+      ${pct(stats.eligibilityExSpecialEd, 'זכאות לסוף י״ב · ללא חנ"מ', basis, stats.counted)}</div>`;
     box.classList.remove('hidden');
-    const attention = active === 'attention' && !this.state.bagrut.targets ? this.attentionModel(rows.map(r => r.t), rows) : null;
-    box.innerHTML = `<div class="card bagrut-summary"><div class="bagrut-summary-values">${eligible}${pace}</div>
-      ${attention ? `<div class="bagrut-attention" role="status">במעקב: ${attention.tzSet.size} חניכים · ${this.attentionBreakdownText(attention)} <button type="button" class="btn btn-ghost btn-sm" data-act="bagrutChip" data-chip="all"><span>✕ הצג הכל</span><span>${rows.length}</span></button></div>` : ''}
+    box.innerHTML = `<div class="card bagrut-summary"><div class="bagrut-summary-values">${eligible}</div>
       ${this.state.bagrut.targets ? '' : `<div class="bagrut-tabs" role="group" aria-label="סינון חניכים לפי מצב">
         ${quick('all', 'gstat-ok', 'הכל')}
         ${quick('risk', 'gstat-bad', 'בסיכון')}
         ${quick('completion', 'gstat-amber', 'השלמה או החלטה')}
         ${quick('levelReview', 'gstat-amber', 'נדרשת בדיקת רכזת')}
-        ${juniorGrade ? '' : quick('eligible', 'gstat-ok', 'זכאים')}
+        ${quick('eligible', 'gstat-ok', 'זכאים')}
         ${quick('pinned', 'gstat-violet', 'במעקב צמוד')}
-        ${paceRows.length ? quick('pace:on_track', 'gstat-ok', 'תקין לקצב') + quick('pace:not_started', 'gstat-violet', 'טרם החלו') : ''}
-        ${rows.some(r => r.ev.tier === 5) ? quick('track12', 'gstat-violet', '12 שנ"ל') : ''}
+        ${rows.some(r => r.ev && r.ev.tier === 5) ? quick('track12', 'gstat-violet', '12 שנ"ל') : ''}
       </div>`}</div>`;
   },
 
@@ -1866,27 +1929,15 @@
       <tbody>${body || `<tr><td colspan="${cols}" class="text-center text-slate-400 py-8">אין חניכים להצגה במקצוע זה</td></tr>`}</tbody></table>`;
   },
 
-  /** שורת שקיפות: אילו רכיבים כבר נבחנו בשכבה (>= 15% מהחניכים עם ציון) ואילו עדיין "בתהליך" */
-  renderCohortInfo(rows, fullMode = !!this.state.sim.fullMode && rows.some(r => r.t.gradeKey === 'יב')) {
+  /** מצב תעודה סופית (י"ב) אינו משתמש ברכיבי שכבה "מותאמים" — מנקה את תיבת המידע אם קיימת */
+  renderCohortInfo() {
     const box = $('bagrut-cohort');
-    if (!box) return;
-    if (fullMode || !Store.loaded.bagrut) { box.innerHTML = ''; return; }
-    const grades = Util.GRADE_KEYS.filter(g => rows.some(r => r.t.gradeKey === g) && SignalEngine.prerequisitesFor(g).hasBagrut);
-    if (!grades.length) { box.innerHTML = ''; return; }
-    const lines = grades.map(g => {
-      const all = BagrutEngine.activeCohortQuestionnaires(g);
-      const name = x => `${E(x.subject)}${x.label.endsWith('%') ? ` ${E(x.label)}` : ''}`;
-      const taken = all.filter(x => x.takenByCohort).map(x => `${name(x)} (${x.pct}%)`);
-      const pending = all.filter(x => x.pendingCohort && !x.variable).map(name);
-      return `<div><b>${E(Util.gl(g))}:</b> נבחנו בשכבה – ${taken.length ? taken.join(' · ') : 'עדיין לא'}${pending.length ? `<br><span class="text-slate-400">בתהליך השנה / טרם דווח לשכבה (&lt;${BagrutEngine.COHORT_MIN_PCT}%): ${pending.join(' · ')}</span>` : ''}</div>`;
-    });
-    box.innerHTML = `<details><summary>🕒 מה כבר נבחן בשכבה? (צפי מותאם: מקצוע ליבה נחשב "נבחן" כש-${BagrutEngine.COHORT_MIN_PCT}% מהשכבה לפחות קיבלו בו ציון; מגמה – ${BagrutEngine.COHORT_MAJOR_PCT}% מלומדיה)</summary><div class="mt-2 space-y-1 leading-relaxed">${lines.join('')}</div></details>`;
+    if (box) box.innerHTML = '';
   },
 
   bagrutList(rows, signals, chip = this.state.bagrut.chip) {
     const { sort, dir } = this.state.bagrut;
-    const severity = ev => ev.tier === 5 ? -1 : this.tierBased(ev) ? ev.tier :
-      ({ pace_lag: 4, pace_warning: 3, on_track: 1, not_started: 0, no_data: 0 })[ev.paceStatus] ?? 0;
+    const severity = ev => !ev ? 0 : ev.tier === 5 ? -1 : ev.tier;
     const val = r => ({ name: r.t.name, class: r.t.classKey, grade: Util.ord(r.t.gradeKey), track: this.trackOf(r.t), tier: severity(r.ev), tz: r.t.tz, diag: r.ev.diagnostic })[sort];
     const pins = loadPins();
     return this.filterByChip(rows, chip, signals).sort((a, b) => {
@@ -1911,17 +1962,6 @@
   advisoryHtml(ev) {
     const hints = ev.advisoryHints || [];
     return hints.map(h => `<span class="adv-hint" title="${E(`הציונים בפועל עומדים בדרישות ${h.subject} לפי ${h.cohortName}. הסטטוס לא שונה אוטומטית – ההכרעה בידי המרכזת (חריג ידני)`)}">💡 ${E(h.text)}</span>`).join('');
-  },
-
-  /** תג תקינות צבירה לשכבות י' / י"א (במקום "לא זכאי"): ירוק – תקין, חרדל – חסם יחיד, טרקוטה – פיגור, אפור – טרם החלו */
-  paceBadge(ev) {
-    const pi = ev.paceInfo;
-    const detail = [
-      `${ev.paceText} · ${pi.passedDueCount} מתוך ${pi.dueCount} שאלונים שמועדם הגיע עברו`,
-      ...pi.focus.map(x => x.text),
-      pi.futureCount ? `${pi.futureCount} שאלונים עתידיים לשכבות גבוהות אינם נספרים כחוסר` : ''
-    ].filter(Boolean).join(' · ');
-    return `<span class="badge pace-badge pace-${ev.paceStatus} whitespace-nowrap" title="${E(detail)}">${E(ev.paceText)}</span>`;
   },
 
   /** תגיות אבחון תמציתיות (עד 3) במקום מחרוזת האבחון המלאה; המלאה זמינה ב-title */
@@ -1980,9 +2020,7 @@
     const coreCell = (t, ev, id, label) => {
       const s = ev.subjects.find(x => x.id === id), c = this.subjectDisplayCell(ev, id);
       if (!s || !c) return { id, label, text: '—', state: 'neutral', plain: true };
-      const blocked = ev.tier !== 5 && (this.tierBased(ev)
-        ? ev.blockers.some(b => b.gate === 1 && !b.info && b.k !== 'units' && b.text.includes(s.name))
-        : ev.paceInfo.blockedSubjects.includes(s.name));
+      const blocked = ev.tier !== 5 && ev.blockers.some(b => b.gate === 1 && !b.info && b.k !== 'units' && b.text.includes(s.name));
       const numeric = s.comps.filter(comp => comp.state === 'num');
       const weight = s.comps.reduce((sum, comp) => sum + comp.weight, 0);
       const points = numeric.length && weight ? Math.round(numeric.reduce((sum, comp) => sum + (comp.reportedNum ?? comp.num) * comp.weight, 0) / weight) : null;
@@ -2027,9 +2065,8 @@
     const status = (ev, signal) => {
       if (ev.tier === 5) return '<span class="bagrut-status bagrut-status-neutral">מסלול 12 שנות לימוד</span>';
       if (isUnknown(signal)) return UI.overallBadge('unknown');
-      const text = ev.manualReview.required ? 'נדרשת החלטת רכזת' : this.tierBased(ev) ? ev.tierText : ev.paceText;
-      const kind = this.tierBased(ev) ? (ev.tier === 4 ? 'bad' : ev.tier === 3 ? 'partial' : ev.tier === 0 ? 'neutral' : 'ok') :
-        (ev.paceStatus === 'pace_lag' ? 'bad' : ev.paceStatus === 'pace_warning' ? 'partial' : ev.paceStatus === 'on_track' ? 'ok' : 'neutral');
+      const text = ev.manualReview.required ? 'נדרשת החלטת רכזת' : ev.tierText;
+      const kind = ev.tier === 4 ? 'bad' : ev.tier === 3 ? 'partial' : ev.tier === 0 ? 'neutral' : 'ok';
       return `<span class="bagrut-status bagrut-status-${kind}" title="${E(ev.diagnostic)}">${E(text)}</span>`;
     };
     const pins = loadPins();

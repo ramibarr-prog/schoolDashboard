@@ -24,7 +24,6 @@
     const totalUnits = Number.isFinite(ev.totalUnits) && !noData ? ev.totalUnits : null;
     const subjects = [], internals = [], other = [];
     const active = isTrack12 || noData ? [] : ev.blockers.filter(b => !b.info);
-    const junior = ev.rank < 12 && !ev.manual;
     const addSubject = (name, tags) => {
       if (!tags.length) return;
       const existing = subjects.find(s => s.name === name);
@@ -36,30 +35,24 @@
     if (!isTrack12 && !noData) {
       ev.subjects.forEach(subject => {
         const tags = [];
-        if (junior) {
-          ev.paceInfo.failedList.filter(x => x.subject === subject.name).forEach(x => tags.push(tag(x.code, 'נכשל')));
-          ev.paceInfo.missingDueList.filter(x => x.subject === subject.name).forEach(x => tags.push(tag(x.code, 'חסר')));
-          subject.comps.filter(c => c.state === 'exempt' && ev.paceInfo.blockedSubjects.includes(subject.name))
-            .forEach(c => tags.push(tag(c.code, 'החלטה')));
-        } else {
-          const blockers = active.filter(b => b.gate === 1 && b.k !== 'units' &&
-            (b.subject === subject.id || b.text.includes(subject.name)));
-          blockers.forEach(b => {
-            const match = b.text.match(/שאלון\s+([\d/]+)/);
-            if (match) {
-              const comp = subject.comps.find(c => String(c.code) === match[1]);
-              tags.push(tag(match[1], b.k === 'bagrut-block' ? 'חסם' : comp && comp.failed ? 'נכשל' : 'חסר'));
-            }
-            else if (['fail', 'severe', 'critical', 'comp-over'].includes(b.k)) {
-              const failed = ev.paceInfo.failedList.filter(x => x.subject === subject.name);
-              if (failed.length) failed.forEach(x => tags.push(tag(x.code, 'נכשל')));
-              else tags.push(tag('', b.k === 'comp-over' ? 'מעבר למכסת הקיזוז' : 'נדרש מעבר'));
-            } else if (b.k === 'exempt-review') tags.push(tag('', 'נדרשת החלטה'));
-            else if (b.k === 'enroll') tags.push(tag('', 'חסר שיבוץ'));
-            else if (b.k === 'reverse30' || b.k === 'reverse-pending') tags.push(tag('', 'נדרש תיקון ציון'));
-            else tags.push(tag('', 'חסר ציון'));
-          });
-        }
+        const blockers = active.filter(b => b.gate === 1 && b.k !== 'units' &&
+          (b.subject === subject.id || b.text.includes(subject.name)));
+        blockers.forEach(b => {
+          const match = b.text.match(/שאלון\s+([\d/]+)/);
+          if (match) {
+            const comp = subject.comps.find(c => String(c.code) === match[1]);
+            tags.push(tag(match[1], b.k === 'bagrut-block' ? 'חסם' : comp && comp.failed ? 'נכשל' : 'חסר'));
+          }
+          else if (['fail', 'severe', 'critical', 'comp-over'].includes(b.k)) {
+            const failed = (subject.comps || []).filter(c => c.failed || c.blocked ||
+              (c.state === 'num' && !window.SignalEngine.isPassingScore(c.reportedNum ?? c.num, { social: false })));
+            if (failed.length) failed.forEach(c => tags.push(tag(c.code, 'נכשל')));
+            else tags.push(tag('', b.k === 'comp-over' ? 'מעבר למכסת הקיזוז' : 'נדרש מעבר'));
+          } else if (b.k === 'exempt-review') tags.push(tag('', 'נדרשת החלטה'));
+          else if (b.k === 'enroll') tags.push(tag('', 'חסר שיבוץ'));
+          else if (b.k === 'reverse30' || b.k === 'reverse-pending') tags.push(tag('', 'נדרש תיקון ציון'));
+          else tags.push(tag('', 'חסר ציון'));
+        });
         addSubject(subject.name, tags);
       });
       active.filter(b => b.gate === 2).forEach(b => {
@@ -103,8 +96,7 @@
     return {
       tz: t.tz, name: t.name, className: opts.className || Config.classLabel(t.classKey),
       status: isTrack12 ? 'מסלול 12 שנות לימוד' : noData ? 'לא ניתן לקבוע' :
-        ev.manualReview && ev.manualReview.required ? 'נדרשת החלטת רכזת' :
-        junior ? ev.paceText : ev.tierText,
+        ev.manualReview && ev.manualReview.required ? 'נדרשת החלטת רכזת' : ev.tierText,
       isTrack12, noData, enforceUnits, totalUnits, subjects, internals, other,
       subjectCount, internalCount, questionnaireCount, cellSummary, tooltipLines
     };

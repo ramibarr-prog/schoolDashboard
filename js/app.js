@@ -37,7 +37,7 @@ const App = {
     tab: 'overview',
     lastNonDeskTab: 'overview',
     filters: { grade: 'all', cls: 'all', track: 'all', q: '' },
-    sim: { ignoreInternals: false, useCurrent: true, fullMode: false },
+    sim: { ignoreInternals: false, useCurrent: false, fullMode: true },
     bagrut: { chip: 'all', sort: 'tier', dir: -1, drill: 'all', mxSort: 'class', mxDir: 1, targetSort: 'subject', targetDir: 1, onlyPending: false, readinessClass: '', readinessFilter: 'all', sim100: false, workSort: { key: null, dir: 'asc' } },
     /* היקף השכבות בלשונית הבגרות כשסינון השכבה הגלובלי הוא "הכל": '12' (ברירת מחדל) / '11' / '10' / 'all' */
     bagrutScope: '12',
@@ -444,11 +444,12 @@ const App = {
      חישוב, מטמון ורינדור
      ------------------------------------------------------------------ */
   getEval(tz) {
-    const key = JSON.stringify([Store.version, Config.rev, this.state.sim, BagrutEngine.decoratorVersion]);
+    const opts = { ...this.state.sim, fullMode: true };
+    const key = JSON.stringify([Store.version, Config.rev, opts, BagrutEngine.decoratorVersion]);
     if (this._evalsKey !== key) { this._evalsKey = key; this.evals.clear(); }
     let e = this.evals.get(tz);
     if (!e) {
-      e = BagrutEngine.evaluate(tz, this.state.sim);
+      e = BagrutEngine.evaluate(tz, opts);
       this.evals.set(tz, e);
     }
     return e;
@@ -1595,19 +1596,11 @@ const App = {
   /** חריגות שיבוץ לכל התצוגות; חוסר כולל גם היעדר מגמה, וכפילויות שגרתיות כפופות למתג הגלובלי. */
   placementAnomaliesModel(...args) { return GroupsView.placementAnomaliesModel.apply(this, args); },
 
-  /** מעקב הוא איחוד סיכון בבגרות ו-2+ מקצועות שליליים/חסרים בסדין, רק ממקורות שנטענו. */
-  attentionModel(...args) { return OverviewView.attentionModel.call(this, ...args); },
-
-  /** פירוט אחיד של חניכים במעקב; החפיפה מוצגת רק כשיש חניכים בשתי הקבוצות */
-  attentionBreakdownText(...args) { return OverviewView.attentionBreakdownText.call(this, ...args); },
-
   /** ממוצע שווה-משקל לחניכים עם ציון; תקינים הם בעלי ציון וללא מקצוע בסיכון. */
   sadinSummary(...args) { return SadinView.sadinSummary.apply(this, args); },
 
   /** התאמת מקצוע וסדין בכללי המחזור של כל חניך, ללא שימוש בתחזית הבגרות. */
   subjectReadinessModel(...args) { return BagrutView.subjectReadinessModel.apply(this, args); },
-
-  overviewReadinessModel(...args) { return OverviewView.overviewReadinessModel.call(this, ...args); },
 
   readinessBreakdown(...args) { return BagrutView.readinessBreakdown.apply(this, args); },
   readinessCompact(...args) { return BagrutView.readinessCompact.apply(this, args); },
@@ -1615,21 +1608,6 @@ const App = {
 
   overviewModel(...args) { return OverviewView.overviewModel.call(this, ...args); },
   overviewParityModel(...args) { return OverviewView.overviewParityModel.call(this, ...args); },
-
-  /**
-   * אוכלוסיית הייחוס לצפי הבגרות בחדר הבקרה. בסינון "הכל": שכבת י"ב (ללא י"ב – י"א, ואם גם היא ריקה – כל החניכים).
-   * שכבה שנבחרה במפורש קובעת. כשכל האוכלוסייה מתחת לי"ב מוצגת תקינות צבירה לשכבה ולא זכאות מלאה.
-   */
-  bagrutBenchmark(...args) { return OverviewView.bagrutBenchmark.call(this, ...args); },
-
-  /** מקצועות חוסמים: מהסדין כשנטען (אוכלוסיית הייחוס בלבד), אחרת מהבגרות. בתקינות צבירה: רק כשלים בפועל ושאלונים שמועדם הגיע */
-  overviewBlockers(...args) { return OverviewView.overviewBlockers.call(this, ...args, BAGRUT_CORE); },
-
-  /**
-   * תלמידים בחריגת שיבוץ או בחסם בגרות, מהחמור לקל. י"ב: חסם יחיד לזכאות כרגיל.
-   * י' / י"א: רק כשל בפועל, שאלון חסר שמועדו הגיע או סיכון בציונים שוטפים – לא בגלל שאלוני י"ב עתידיים.
-   */
-  overviewIssues(...args) { return OverviewView.overviewIssues.call(this, ...args); },
 
   renderOverview() { return this.renderOverviewPanel(); },
   renderOverviewPanel(...args) { return OverviewView.renderOverviewPanel.call(this, ...args, DATASETS); },
@@ -1655,7 +1633,7 @@ const App = {
   chipMatch(...args) { return BagrutView.chipMatch.apply(this, args); },
   manualReviewLines(...args) { return BagrutView.manualReviewLines.apply(this, args); },
   manualReviewBadge(...args) { return BagrutView.manualReviewBadge.apply(this, args); },
-  subjectDisplayCell(...args) { return ProfileView.subjectDisplayCell.apply(this, args); },
+  subjectDisplayCell(...args) { return BagrutView.subjectDisplayCell.apply(this, args); },
   majorDisplayCell(...args) { return BagrutView.majorDisplayCell.apply(this, args); },
   reverseBadges(...args) { return BagrutView.reverseBadges.apply(this, args); },
   renderBagrutPanel(...args) {
@@ -1673,7 +1651,6 @@ const App = {
   bagrutList(...args) { return BagrutView.bagrutList.apply(this, args); },
   homeroomRows(...args) { return BagrutView.homeroomRows.apply(this, args); },
   advisoryHtml(...args) { return BagrutView.advisoryHtml.apply(this, args); },
-  paceBadge(...args) { return BagrutView.paceBadge.apply(this, args); },
   diagBadges(...args) { return BagrutView.diagBadges.apply(this, args); },
   bagrutTable(list, signals) { return BagrutView.bagrutTable.call(this, list, BAGRUT_CORE, signals); },
   showMxPop(...args) { return BagrutView.showMxPop.apply(this, args); },
@@ -1687,9 +1664,9 @@ const App = {
   ruleAdd(...args) { return RulesView.ruleAdd.apply(this, args); },
   patchComp(...args) { return RulesView.patchComp.apply(this, args); },
 
-  openExceptionModal(...args) { return ProfileView.openExceptionModal.apply(this, args); },
-  saveProfileException(...args) { return ProfileView.saveProfileException.apply(this, args); },
-  clearProfileException(...args) { return ProfileView.clearProfileException.apply(this, args); },
+  openExceptionModal(...args) { return BagrutView.openExceptionModal.apply(this, args); },
+  saveProfileException(...args) { return BagrutView.saveProfileException.apply(this, args); },
+  clearProfileException(...args) { return BagrutView.clearProfileException.apply(this, args); },
   profTab(...args) { return ProfileView.profTab.apply(this, args); },
 
   /* ==================================================================
@@ -1747,10 +1724,7 @@ const App = {
      פאנל 4 – כרטיס חניך 360°
      ================================================================== */
   profileSubjectUnits(...args) { return ProfileView.profileSubjectUnits.apply(this, args); },
-  unitsBadge(...args) { return ProfileView.unitsBadge.apply(this, args); },
   profileComponents(...args) { return ProfileView.profileComponents.apply(this, args); },
-  profileSubjectStatus(...args) { return ProfileView.profileSubjectStatus.apply(this, args); },
-  profileFocus(...args) { return ProfileView.profileFocus.apply(this, args); },
   profileList(...args) { return ProfileView.profileList.apply(this, args); },
   renderTrainee360Panel(...args) { return ProfileView.renderTrainee360Panel.apply(this, args); },
   renderProfileFinder(...args) { return ProfileView.renderProfileFinder.apply(this, args); },
@@ -2240,7 +2214,7 @@ const App = {
 
     modalBackdrop(el, e) { if (e.target === el) this.closeModal(); },
     mxPop(el) { return BagrutView.mxPop.call(this, el); },
-    bagrutMode(el) { return BagrutView.bagrutMode.call(this, el); },
+    openBagrutGrade12(el) { return BagrutView.openBagrutGrade12.call(this, el); },
     bagrutWorkSort(el) { return BagrutView.workSort.call(this, el); },
     bagrutWorkSelect(el) { return BagrutView.workSelect.call(this, el); },
     bagrutWorkStep(el) { return BagrutView.workStep.call(this, el); },
@@ -2702,10 +2676,9 @@ const App = {
     sim(el) {
       const st = this.state.bagrut;
       if (st.targets) { el.checked = !!(st.drillSim || this.state.sim)[el.dataset.key]; return; }
-      const base = this.state.filters.grade === 'יב'
-        ? { fullMode: true, ignoreInternals: false, useCurrent: false }
-        : this.state.sim;
-      st.drillSim = { ...base, ...st.drillSim, [el.dataset.key]: el.checked };
+      const base = { fullMode: true, ignoreInternals: !!st.ignoreInternals, useCurrent: false };
+      if (el.dataset.key === 'ignoreInternals') st.ignoreInternals = el.checked;
+      st.drillSim = { ...base, ...st.drillSim, [el.dataset.key]: el.checked, fullMode: true };
       this.dirty.add('bagrut'); this.renderTab('bagrut');
     },
     bagrutOnlyPending(el) { return BagrutView.bagrutOnlyPending.call(this, el); },
