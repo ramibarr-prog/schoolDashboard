@@ -33,9 +33,8 @@
       }
       if (!rules) return BagrutFacts.isInternalComp(comp, siblings);
     }
-    if (comp.internal === true) return true;
-    if (comp.internal === false) return false;
-    const re = /בית[\s\-־]?ספרי|פנימי/;
+    if (typeof comp.internal === 'boolean') return comp.internal;
+    const re = /בית[\s\-־]?ספרי|פנימי|הערכה\s*חלופית|תלקיט/;
     if (re.test(comp.label || '')) return true;
     const cat = (rules && rules.questionnaires) || (typeof Config !== 'undefined' && typeof Config.rules === 'function' ? (Config.rules().questionnaires || {}) : {});
     return (comp.codes || []).some(code => {

@@ -36,7 +36,7 @@ function loadEngineEnv() {
   return vm.runInContext('({ Util, Config, Parser, Store, BagrutFacts, BagrutPolicies, BagrutEngine })', ctx);
 }
 
-const { Config, Parser, Store, BagrutEngine } = loadEngineEnv();
+const { Config, Parser, Store, BagrutFacts, BagrutEngine } = loadEngineEnv();
 
 const T = n => String(910000000 + n);
 const BAGRUT_MAP = { tz: 'tz', subject: 'subject', questionnaireCode: 'code', finalGrade: 'final', examGrade: 'exam', submissionGrade: 'sub', moed: 'moed' };
@@ -284,4 +284,295 @@ const stu = (n, grade = 'יב', homeroom = 'יב1') => ({
   assert.strictEqual(ev22Block.tier, 3, 'BE-10: single hard units blocker must prevent tier 1/2');
 }
 
-console.log('bagrut-engine-qa.test.cjs: ALL PASSED (BE-02, BE-04, BE-10)');
+/* =====================================================================
+   BE-03: Foreign codes present in rules.questionnaires (e.g. disabled
+          major/subject or catalog-only) must NOT be silently swallowed
+   ===================================================================== */
+{
+  const tzDisabledMajor = T(30);
+  const tzActiveAndTraffic = T(31);
+
+  setupWorld({
+    roster: [stu(30), stu(31)],
+    bagrut: [
+      // Student 30 took Chemistry (37381), which exists in rules.questionnaires, while Chemistry major is disabled
+      ...bagrutFor(tzDisabledMajor, { '37381': 85 }),
+      // Student 31 took active subjects + non-bagrut traffic education (700181)
+      ...bagrutFor(tzActiveAndTraffic, { '700181': 90 })
+    ],
+    rulesPatch: r => {
+      const chem = r.majors.find(m => m.id === 'chemistry');
+      if (chem) chem.enabled = false;
+      // Also disable chemistry in other cohorts so it doesn't match 'other-cohort'
+      Object.values(Config.getCohortProfiles()).forEach(p => {
+        const c = p.rules.majors.find(m => m.id === 'chemistry');
+        if (c) c.enabled = false;
+      });
+    }
+  });
+
+  const evDis = BagrutEngine.evaluate(tzDisabledMajor, { fullMode: true });
+  const hit = evDis.manualReview.foreignCodes.find(f => f.code === '37381');
+  assert.ok(hit, 'BE-03: catalogued questionnaire from disabled major must appear in foreignCodes');
+  assert.strictEqual(hit.reason, 'disabled-or-unmapped', 'BE-03: catalogued unmapped/disabled code gets reason disabled-or-unmapped');
+  assert.strictEqual(evDis.manualReview.required, true, 'BE-03: must trigger manualReview.required');
+
+  const evOk = BagrutEngine.evaluate(tzActiveAndTraffic, { fullMode: true });
+  assert.strictEqual(evOk.manualReview.foreignCodes.length, 0, 'BE-03: active questionnaires and 700181 traffic education must not produce false positives');
+  assert.strictEqual(evOk.manualReview.required, false);
+}
+
+/* =====================================================================
+   BE-05: Preserve magenWeight on sync, distinguish cohort/reference/default
+          in magenWeightInfo, and mark magenFallback on default-30 derived grades
+   ===================================================================== */
+{
+  setupWorld({ roster: [stu(40)], bagrut: [] });
+
+  // 1) _syncQuestionnairesOf preserves magenWeight when adding missing default catalog entries (e.g. 50 / 0)
+  const r = Config.rulesForGrade('יב');
+  delete r.questionnaires['819579']; // Robotics: default magenWeight 50
+  delete r.questionnaires['43283'];  // Biology internal: default magenWeight 0
+  Config._syncQuestionnairesOf(r);
+  assert.strictEqual(r.questionnaires['819579'].magenWeight, 50, 'BE-05: _syncQuestionnairesOf must preserve magenWeight=50');
+  assert.strictEqual(r.questionnaires['43283'].magenWeight, 0, 'BE-05: _syncQuestionnairesOf must preserve magenWeight=0');
+
+  // 2) Legacy saved cohort without magenWeightsMigrated backfills missing magenWeight without overwriting manual value
+  const legacyRules = JSON.parse(JSON.stringify(Config.rulesForGrade('יב')));
+  delete legacyRules.magenWeightsMigrated;
+  delete legacyRules.questionnaires['36361'].magenWeight;
+  legacyRules.questionnaires['36371'].magenWeight = 45; // coordinator manual override
+  Config._syncQuestionnairesOf(legacyRules);
+  assert.strictEqual(legacyRules.questionnaires['36361'].magenWeight, 30, 'BE-05: legacy missing magenWeight backfilled from defaults');
+  assert.strictEqual(legacyRules.questionnaires['36371'].magenWeight, 45, 'BE-05: coordinator manual magenWeight override is never overwritten');
+  assert.strictEqual(legacyRules.magenWeightsMigrated, true);
+
+  // 3) magenWeightInfo distinguishes 'cohort', 'reference', and 'default'
+  const cohortInfo = Config.magenWeightInfo('35471', r);
+  assert.deepStrictEqual({ ...cohortInfo }, { weight: 50, isDefault: false, source: 'cohort' });
+
+  // Upload custom reference catalog with code 899371 (CS, no magenWeight in cohort rules) -> source: 'reference'
+  const refParsed = Parser.parseReferenceCatalogCsv('סמל שאלון,שם שאלון,משקל מגן 9501\n899371,מדעי המחשב,40\n', { fileName: 'ref.csv' });
+  assert.strictEqual(refParsed.ok, true);
+  assert.strictEqual(Config.setReferenceCatalog(refParsed).ok, true);
+  const refInfo = Config.magenWeightInfo('899371', r);
+  assert.deepStrictEqual({ ...refInfo }, { weight: 40, isDefault: false, source: 'reference' });
+
+  // Unknown code with no cohort or reference magenWeight -> falls back to default 30
+  const defInfo = Config.magenWeightInfo('998877', r);
+  assert.deepStrictEqual({ ...defInfo }, { weight: 30, isDefault: true, source: 'default' });
+
+  // 4) Parser.resolveAttempt marks magenFallback: true ONLY when derived falls back to default
+  const derivedDefault = Parser.resolveAttempt('', 60, 100, '998877', r);
+  assert.strictEqual(derivedDefault.derived, true);
+  assert.strictEqual(derivedDefault.magenFallback, true, 'BE-05: derived score using default 30 must set magenFallback=true');
+  assert.strictEqual(derivedDefault.cls.num, 72);
+
+  const derivedKnown = Parser.resolveAttempt('', 60, 100, '35471', r);
+  assert.strictEqual(derivedKnown.derived, true);
+  assert.strictEqual(derivedKnown.magenFallback, undefined, 'BE-05: derived score using cohort magenWeight must NOT set magenFallback');
+  assert.strictEqual(derivedKnown.cls.num, 80);
+
+  const officialFinal = Parser.resolveAttempt(88, 60, 100, '998877', r);
+  assert.strictEqual(officialFinal.derived, false);
+  assert.strictEqual(officialFinal.magenFallback, undefined, 'BE-05: official Mashov final score must NEVER set magenFallback');
+  assert.strictEqual(officialFinal.cls.num, 88);
+
+  Config.resetReferenceCatalog();
+}
+
+/* =====================================================================
+   BE-07: Remove weight<=30 heuristic in _backfillInternalFlags & harden
+          isInternalComp (including 'הערכה חלופית' / 'תלקיט')
+   ===================================================================== */
+{
+  setupWorld({ roster: [stu(50)], bagrut: [] });
+  const refParsed = Parser.parseReferenceCatalogCsv(
+    'סמל שאלון,שם שאלון,סוג היבחנות\n95001,בדיקת מילון פנימית,פנימי\n95002,בדיקת מילון חיצונית,חיצוני\n',
+    { fileName: 'ref-int.csv' }
+  );
+  assert.strictEqual(Config.setReferenceCatalog(refParsed).ok, true);
+
+  const legacy = JSON.parse(JSON.stringify(Config.rulesForGrade('יב')));
+  delete legacy.internalFlagsMigrated;
+  // Strip internal from English 4/5 oral (weight 20%, external)
+  legacy.coreSubjects.find(s => s.id === 'english').levels['4'].forEach(c => { delete c.internal; });
+  legacy.coreSubjects.find(s => s.id === 'english').levels['5'].forEach(c => { delete c.internal; });
+  // Add custom subject with:
+  // - unknown external code at weight 20% (must become false, NOT true!)
+  // - code matched in reference catalog as internal (95001, weight 50%) -> true
+  // - code matched in reference catalog as external (95002, weight 20%) -> false
+  // - component named 'הערכה חלופית' -> true
+  // - component with catalog name 'תלקיט' -> true
+  legacy.questionnaires['95004'] = { name: 'תלקיט שנתי', expectedGrade: 'יב' };
+  legacy.coreSubjects.push({
+    id: 'be07_test',
+    name: 'בדיקת פנימי',
+    units: 2,
+    keywords: ['בדיקת פנימי'],
+    enabled: true,
+    components: [
+      { enabled: true, codes: ['95000'], weight: 20, expectedGrade: 'יב' },
+      { enabled: true, codes: ['95001'], weight: 50, expectedGrade: 'יב' },
+      { enabled: true, codes: ['95002'], weight: 20, expectedGrade: 'יב' },
+      { enabled: true, codes: ['95003'], weight: 30, label: 'הערכה חלופית', expectedGrade: 'יב' },
+      { enabled: true, codes: ['95004'], weight: 25, expectedGrade: 'יב' }
+    ]
+  });
+
+  Config._backfillInternalFlags(legacy);
+  const eng4Oral = legacy.coreSubjects.find(s => s.id === 'english').levels['4'].find(c => c.codes.includes('16486'));
+  const eng5Oral = legacy.coreSubjects.find(s => s.id === 'english').levels['5'].find(c => c.codes.includes('16586'));
+  assert.strictEqual(eng4Oral.internal, false, 'BE-07: English 4u oral 16486 (20%) must be internal:false');
+  assert.strictEqual(eng5Oral.internal, false, 'BE-07: English 5u oral 16586 (20%) must be internal:false');
+
+  const comps = legacy.coreSubjects.find(s => s.id === 'be07_test').components;
+  assert.strictEqual(comps[0].internal, false, 'BE-07: unknown custom code with weight 20% must default to internal:false (no weight heuristic)');
+  assert.strictEqual(comps[1].internal, true, 'BE-07: reference catalog internal:true overrides default even at weight 50%');
+  assert.strictEqual(comps[2].internal, false, 'BE-07: reference catalog internal:false respected at weight 20%');
+  assert.strictEqual(comps[3].internal, true, 'BE-07: explicit label "הערכה חלופית" detected as internal:true');
+  assert.strictEqual(comps[4].internal, true, 'BE-07: explicit catalog name "תלקיט" detected as internal:true');
+
+  // BagrutFacts.isInternalComp recognizes 'הערכה חלופית' and 'תלקיט' on unflagged components, never weight
+  assert.strictEqual(BagrutFacts.isInternalComp({ codes: ['95003'], weight: 30, label: 'הערכה חלופית' }), true);
+  assert.strictEqual(BagrutFacts.isInternalComp({ codes: ['95000'], weight: 20 }), false);
+
+  // Config.upsertComponent always persists explicit boolean internal even if omitted
+  const up = Config.upsertComponent('core', 'history', '', null, { codes: ['95099'], weight: 20 });
+  assert.strictEqual(up.ok, true);
+  const inserted = Config.editRules().coreSubjects.find(s => s.id === 'history').components.find(c => c.codes.includes('95099'));
+  assert.strictEqual(inserted.internal, false, 'BE-07: upsertComponent must persist explicit boolean internal=false when omitted');
+
+  Config.resetReferenceCatalog();
+}
+
+/* =====================================================================
+   BE-06: Remove 5-unit heuristic from "מצטיינים" / "הקבצה א" and flag
+          conflicting level groups instead of arbitrarily picking first
+   ===================================================================== */
+{
+  const tzNoGuess = T(60);
+  const tzExplicit = T(61);
+  const tzConflict = T(62);
+
+  setupWorld({
+    roster: [stu(60), stu(61), stu(62)],
+    bagrut: [
+      // Give basic bagrut records (no math/english questionnaires) so bagrutLoaded=true
+      { tz: tzNoGuess, code: '22283', final: 80 },
+      { tz: tzExplicit, code: '22283', final: 80 },
+      { tz: tzConflict, code: '22283', final: 80 }
+    ],
+    groups: [
+      { tz: tzNoGuess, grade: 'יב', cls: '1', gid: '601', gname: 'מתמטיקה הקבצה א יב1 מורה [601]', teacher: '' },
+      { tz: tzNoGuess, grade: 'יב', cls: '1', gid: '602', gname: 'אנגלית מצטיינים יב1 מורה [602]', teacher: '' },
+      { tz: tzExplicit, grade: 'יב', cls: '1', gid: '603', gname: 'מתמטיקה 5 יח"ל יב1 מורה [603]', teacher: '' },
+      { tz: tzExplicit, grade: 'יב', cls: '1', gid: '604', gname: 'אנגלית רמה 5 יב1 מורה [604]', teacher: '' },
+      // Conflict: student 62 enrolled in BOTH 4-unit and 5-unit Math groups
+      { tz: tzConflict, grade: 'יב', cls: '1', gid: '605', gname: 'מתמטיקה 4 יח"ל יב1 מורה א [605]', teacher: '' },
+      { tz: tzConflict, grade: 'יב', cls: '1', gid: '606', gname: 'מתמטיקה 5 יח"ל יב1 מורה ב [606]', teacher: '' }
+    ]
+  });
+
+  const mathDef = Config.rulesForGrade('יב').coreSubjects.find(s => s.id === 'math');
+  const engDef = Config.rulesForGrade('יב').coreSubjects.find(s => s.id === 'english');
+
+  // 1) "הקבצה א" and "מצטיינים" do NOT set g.units = '5' -> defaultLevel '4' applies
+  assert.strictEqual(Store.groups.get('601').units, null, 'BE-06: "מתמטיקה הקבצה א" must not infer 5 units');
+  assert.strictEqual(Store.groups.get('602').units, null, 'BE-06: "אנגלית מצטיינים" must not infer 5 units');
+  assert.strictEqual(BagrutFacts.levelChoice(tzNoGuess, mathDef).source, 'default');
+  assert.strictEqual(BagrutFacts.levelChoice(tzNoGuess, engDef).source, 'default');
+
+  // 2) Explicit "5 יח\"ל" and "רמה 5" ARE recognized as 5 units
+  assert.strictEqual(Store.groups.get('603').units, '5', 'BE-06: "מתמטיקה 5 יח\\"ל" must be detected as 5 units');
+  assert.strictEqual(Store.groups.get('604').units, '5', 'BE-06: "אנגלית רמה 5" must be detected as 5 units');
+  assert.deepStrictEqual({ ...BagrutFacts.levelChoice(tzExplicit, mathDef) }, { level: '5', source: 'group' });
+  assert.deepStrictEqual({ ...BagrutFacts.levelChoice(tzExplicit, engDef) }, { level: '5', source: 'group' });
+
+  // 3) Conflicting groups (4u and 5u): does NOT arbitrarily accept 'group', raises groupLevelConflict & manualReview
+  const conflictChoice = BagrutFacts.levelChoice(tzConflict, mathDef);
+  assert.notStrictEqual(conflictChoice.source, 'group', 'BE-06: conflicting level groups must not silently pick the first group');
+  assert.deepStrictEqual([...conflictChoice.groupLevelConflict], ['4', '5'], 'BE-06: must report sorted conflicting levels [4, 5]');
+  const evConflict = BagrutEngine.evaluate(tzConflict, { fullMode: true });
+  assert.strictEqual(evConflict.manualReview.required, true, 'BE-06: conflicting level groups must trigger manualReview.required');
+  assert.ok(evConflict.manualReview.reasons.some(r => r.includes('מתמטיקה') && r.includes('4/5')), 'BE-06: conflict reason surfaced in manualReview');
+
+  // Manual level selection resolves the conflict cleanly
+  assert.strictEqual(Config.setSubjectLevel(tzConflict, 'math', '5').ok, true);
+  assert.strictEqual(BagrutFacts.levelChoice(tzConflict, mathDef).groupLevelConflict, undefined);
+  assert.strictEqual(BagrutEngine.evaluate(tzConflict, { fullMode: true }).manualReview.required, false);
+}
+
+/* =====================================================================
+   BE-08: Store.bestOf precedence — passing num > pass > failing num
+          (and 0 never overrides pass or hides block)
+   ===================================================================== */
+{
+  const mk = val => {
+    const res = Parser.resolveAttempt(val, '', '', '22261');
+    return { final: String(val), shown: res.shown, scoreRaw: res.shown, cls: res.cls, partial: res.partial };
+  };
+
+  // [0, pass] -> pass wins over numeric 0
+  const zeroAndPass = Store.bestOf([mk(0), mk('עבר')], 55);
+  assert.deepStrictEqual({ ...zeroAndPass }, { kind: 'pass' }, 'BE-08: pass must beat numeric 0');
+
+  // [40, pass] -> pass wins over failing numeric 40
+  const failNumAndPass = Store.bestOf([mk(40), mk('בוצע')], 55);
+  assert.deepStrictEqual({ ...failNumAndPass }, { kind: 'pass' }, 'BE-08: pass must beat failing numeric < passGrade');
+
+  // [82, pass] -> passing numeric 82 wins over pass
+  const passNumAndPass = Store.bestOf([mk(82), mk('עבר')], 55);
+  assert.deepStrictEqual({ ...passNumAndPass }, { kind: 'num', num: 82 }, 'BE-08: passing numeric >= passGrade must beat verbal pass');
+
+  // [0, block] -> block is preserved, NOT swallowed by 0
+  const zeroAndBlock = Store.bestOf([mk(0), mk('חסם')], 55);
+  assert.deepStrictEqual({ ...zeroAndBlock }, { kind: 'fail', block: true }, 'BE-08: block must survive alongside numeric 0');
+
+  // [0] alone -> stays numeric 0 (fails without points compensation)
+  const zeroOnly = Store.bestOf([mk(0)], 55);
+  assert.deepStrictEqual({ ...zeroOnly }, { kind: 'num', num: 0 }, 'BE-08: standalone numeric 0 stays kind=num, num=0');
+
+  // End-to-end check: student with 0 + חסם on History external gets bagrut-block blocker
+  const tzBlock = T(70);
+  setupWorld({
+    roster: [stu(70)],
+    bagrut: [
+      ...bagrutFor(tzBlock, { '22261': null }),
+      { tz: tzBlock, code: '22261', final: 0, moed: 'קיץ' },
+      { tz: tzBlock, code: '22261', final: 'חסם', moed: 'חורף' }
+    ]
+  });
+  const evBlock = BagrutEngine.evaluate(tzBlock, { fullMode: true });
+  assert.ok(evBlock.blockers.some(b => b.k === 'bagrut-block' && b.hard), 'BE-08: 0 + חסם must preserve bagrut-block in BagrutEngine');
+}
+
+/* =====================================================================
+   BE-09: Extended FAIL_RE statuses + non-blocking warning on unrecognized
+          text values in Bagrut grade columns (zero PII)
+   ===================================================================== */
+{
+  for (const text of ['נפסל', 'פסול', 'חשד להעתקה', 'מעוכב', 'אי זכאות', 'אי-זכאות', 'אי־זכאות']) {
+    const c = Parser.classify(text);
+    assert.strictEqual(c.kind, 'fail', `BE-09: classify("${text}") must be fail, got ${c.kind}`);
+  }
+  // Existing non-fail semantics preserved
+  assert.strictEqual(Parser.classify('לא נבחן').kind, 'none');
+  assert.strictEqual(Parser.classify('פטור').exempt, true);
+  assert.strictEqual(Parser.classify('חסם').block, true);
+
+  // Unrecognized non-empty grade text triggers non-blocking import warning without PII
+  const norm = Parser.normalize('bagrut', [
+    { tz: T(80), code: '22261', final: 'בהמתנה לוועדה', exam: '', sub: '' },
+    { tz: T(81), code: '22261', final: '-', exam: '', sub: '' },
+    { tz: T(82), code: '22261', final: 'נפסל', exam: '', sub: '' }
+  ], BAGRUT_MAP);
+  assert.strictEqual(norm.rows.length, 3, 'BE-09: import must stay non-blocking');
+  assert.strictEqual(norm.rows[0].cls.kind, 'none');
+  assert.strictEqual(norm.rows[2].cls.kind, 'fail');
+  assert.strictEqual(norm.warnings.length, 1, 'BE-09: unrecognized text must emit exactly one summary warning (ignoring "-" and "נפסל")');
+  assert.ok(norm.warnings[0].includes('בהמתנה לוועדה'), 'BE-09: warning includes unrecognized token sample');
+  assert.ok(!norm.warnings[0].includes(T(80)), 'BE-09: warning must never leak student ID / PII');
+}
+
+console.log('bagrut-engine-qa.test.cjs: ALL PASSED (BE-02, BE-03, BE-04, BE-05, BE-06, BE-07, BE-08, BE-09, BE-10)');

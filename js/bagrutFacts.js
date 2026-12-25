@@ -161,9 +161,10 @@ const BagrutFacts = (() => {
     const compatible = reported.length ? levels.filter(level => reported.every(code => codeLevels.get(code).has(level))) : [];
     if (compatible.length === 1) return { level: compatible[0], source: 'questionnaires' };
     const candidates = compatible.length ? compatible : levels;
-    const g = Store.groupsOf(tz).find(x => !x.reinforcement && Util.matchKeywords(x.subject, subj.keywords) &&
-      x.units && candidates.includes(String(x.units)));
-    if (g) return { level: String(g.units), source: 'group' };
+    const matchingGroups = Store.groupsOf(tz).filter(x => !x.reinforcement && Util.matchKeywords(x.subject, subj.keywords));
+    const groupLevels = [...new Set(matchingGroups.map(x => (x.units ? String(x.units) : '')).filter(u => u && candidates.includes(u)))].sort();
+    if (groupLevels.length === 1) return { level: groupLevels[0], source: 'group' };
+    const groupLevelConflict = groupLevels.length > 1 ? groupLevels : null;
     let best = null, bestScore = 0, partialBest = null, partialScore = 0;
     candidates.forEach(l => {
       const comps = activeOnly(subj.levels[l]);
@@ -175,10 +176,30 @@ const BagrutFacts = (() => {
       if (score > bestScore || (score > 0 && score === bestScore && l === String(subj.defaultLevel))) { best = l; bestScore = score; }
       if (incompleteScore > partialScore || (incompleteScore > 0 && incompleteScore === partialScore && l === String(subj.defaultLevel))) { partialBest = l; partialScore = incompleteScore; }
     });
-    return { level: String(best || partialBest || (candidates.includes(String(subj.defaultLevel)) ? subj.defaultLevel : candidates[0])),
-      source: best || partialBest ? 'questionnaires' : 'default' };
+    return {
+      level: String(best || partialBest || (candidates.includes(String(subj.defaultLevel)) ? subj.defaultLevel : candidates[0])),
+      source: best || partialBest ? 'questionnaires' : 'default',
+      ...(groupLevelConflict ? { groupLevelConflict } : {})
+    };
   }
   function detectLevel(tz, subj) { return levelChoice(tz, subj).level; }
+
+  /** קונפליקטים של שיבוץ ל-2+ קבוצות ברמות יח"ל שונות במקצוע רב-רמתי ללא הכרעה ידנית או שאלוני בגרות חד-משמעיים */
+  function detectGroupLevelConflicts(tz, rules = Config.rules()) {
+    const out = [];
+    activeOnly((rules && rules.coreSubjects) || []).filter(s => s.variableUnits).forEach(s => {
+      const lc = levelChoice(tz, s);
+      if (lc.groupLevelConflict) {
+        out.push({
+          subjectId: s.id,
+          subject: s.name,
+          levels: lc.groupLevelConflict,
+          text: `שיבוץ לקבוצות ברמות יח"ל שונות ב${s.name} (${lc.groupLevelConflict.join('/')}) — דורש החלטת רכזת`
+        });
+      }
+    });
+    return out;
+  }
 
   function componentsOf(tz, subj) {
     if (subj.variableUnits) {
@@ -188,12 +209,11 @@ const BagrutFacts = (() => {
     return { level: subj.units, comps: activeOnly(subj.components) };
   }
 
-  /** רכיב בית-ספרי (30%/20%), לפי סדר עדיפות: internal מפורש (true / false) ← תווית הרכיב ← שמות השאלונים בקטלוג */
+  /** רכיב בית-ספרי (30%/20%), לפי סדר עדיפות: internal מפורש (true / false) ← תווית הרכיב ← שמות השאלונים בקטלוג (ללא תלות במשקל) */
   function isInternalComp(comp, siblings) {
     if (!comp) return false;
-    if (comp.internal === true) return true;
-    if (comp.internal === false) return false;
-    const re = /בית[\s\-־]?ספרי|פנימי/;
+    if (typeof comp.internal === 'boolean') return comp.internal;
+    const re = /בית[\s\-־]?ספרי|פנימי|הערכה\s*חלופית|תלקיט/;
     if (re.test(comp.label || '')) return true;
     const cat = Config.rules().questionnaires || {};
     return (comp.codes || []).some(code => { const q = cat[Util.normQuestionnaireCode(code)]; return !!q && re.test(q.name || ''); });
@@ -255,11 +275,14 @@ const BagrutFacts = (() => {
     if (b && b.incomplete) {
       const forecast = ctx.useCurrent && cur != null ? partials.map(a => {
         const score = Util.parseScore(a.partial === 'exam' ? a.exam : a.submission);
-        const weight = Config.magenWeight(a.code, ctx.rules) / 100;
-        return { a, score, num: a.partial === 'exam' ? Parser.roundWeightedScore(cur, score, weight) : Parser.roundWeightedScore(score, cur, weight) };
+        const info = typeof Config.magenWeightInfo === 'function'
+          ? Config.magenWeightInfo(a.code, ctx.rules)
+          : { weight: Config.magenWeight(a.code, ctx.rules), isDefault: false };
+        const weight = info.weight / 100;
+        return { a, score, magenFallback: !!info.isDefault, num: a.partial === 'exam' ? Parser.roundWeightedScore(cur, score, weight) : Parser.roundWeightedScore(score, cur, weight) };
       }).sort((x, y) => y.num - x.num || x.a.code.localeCompare(y.a.code) || x.a.partial.localeCompare(y.a.partial) || y.score - x.score)[0] : null;
-      if (forecast && !ctx.strict) return { ...base, code: forecast.a.code, state: 'num', num: forecast.num, reportedNum: forecast.score, magenForecast: true, incompleteAttempt: true };
-      return { ...base, state: 'missing', incompleteAttempt: true, ...(forecast ? { forecastNum: forecast.num, magenForecast: true } : {}) };
+      if (forecast && !ctx.strict) return { ...base, code: forecast.a.code, state: 'num', num: forecast.num, reportedNum: forecast.score, magenForecast: true, ...(forecast.magenFallback ? { magenFallback: true } : {}), incompleteAttempt: true };
+      return { ...base, state: 'missing', incompleteAttempt: true, ...(forecast ? { forecastNum: forecast.num, magenForecast: true, ...(forecast.magenFallback ? { magenFallback: true } : {}) } : {}) };
     }
     if ((!b || b.kind === 'none') && !(b && (b.block || b.incomplete))) {
       if (internal) {
@@ -362,6 +385,8 @@ const BagrutFacts = (() => {
           return unique.some(code => Store.bagrutBest(tz, [code]));
         });
         if (hits.length > 1) reasons.push(`רמות יח"ל מעורבות ב${s.name} (${hits.join('/')})`);
+        const lc = levelChoice(tz, s);
+        if (lc.groupLevelConflict) reasons.push(`שיבוץ לקבוצות ברמות יח"ל שונות ב${s.name} (${lc.groupLevelConflict.join('/')})`);
       });
     }
 
@@ -425,6 +450,7 @@ const BagrutFacts = (() => {
       else if (otherLevel.has(code)) { const e = otherLevel.get(code); hit = { reason: 'other-level', subjectId: e.s.id, subject: e.s.name, level: e.levels.join('/') }; }
       else if (otherCohort.has(code)) { const e = otherCohort.get(code); hit = { reason: 'other-cohort', subjectId: e.subjectId, subject: e.subject, cohort: e.cohort }; }
       else if (!(rules.questionnaires || {})[code]) hit = { reason: 'unlisted-code', subjectId: bySubject ? bySubject.id : '', subject: bySubject ? bySubject.name : a.subject || '' };
+      else hit = { reason: 'disabled-or-unmapped', subjectId: bySubject ? bySubject.id : '', subject: bySubject ? bySubject.name : ((rules.questionnaires || {})[code].name || a.subject || '') };
       if (!hit) return;
       const kind = (a.cls && a.cls.kind) || 'none', num = kind === 'num' ? a.cls.num : null;
       const prev = found.get(code);
@@ -988,7 +1014,7 @@ const BagrutFacts = (() => {
     DEFAULT_OPTS, COHORT_MIN_PCT, COHORT_MAJOR_PCT,
     activeOnly, validRank, gradeRank, codeOfComp, compOrd, resolveTiming, timingClass,
     cohortOf, levelScope, enrolledInMajor, activeCohortQuestionnaires,
-    detectLevel, levelChoice, componentsOf, isInternalComp, bestResult, resolveComp, currentInfo,
+    detectLevel, levelChoice, detectGroupLevelConflicts, componentsOf, isInternalComp, bestResult, resolveComp, currentInfo,
     groupsLoadedFor, scienceMajorCount, countUnits, immigrantCodeSet, immigrantReason, isNonBagrut,
     detectPotentialException, detectForeignCodes, subjectSignature, advisoryHints, passesUnder,
     buildCtx, buildStudentFacts,

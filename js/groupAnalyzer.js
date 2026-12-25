@@ -149,7 +149,7 @@ const Store = {
       let r = r0;
       if (r0.derived || r0.partial) {
         const res = Parser.resolveAttempt(r0.final, r0.exam, r0.submission, r0.code, Config.rulesForGrade(t.gradeKey));
-        r = { ...r0, cls: res.cls, shown: res.shown, scoreRaw: res.shown, derived: res.derived, partial: res.partial };
+        r = { ...r0, cls: res.cls, shown: res.shown, scoreRaw: res.shown, derived: res.derived, partial: res.partial, magenFallback: !!res.magenFallback };
       }
       t.inBagrut = true;
       if (!bagrut.has(r.tz)) bagrut.set(r.tz, new Map());
@@ -157,7 +157,12 @@ const Store = {
       if (!byCode.has(r.code)) byCode.set(r.code, { code: r.code, subject: r.subject, attempts: [], best: null });
       byCode.get(r.code).attempts.push(r);
     });
-    bagrut.forEach(byCode => byCode.forEach(e => { e.best = Store.bestOf(e.attempts); }));
+    bagrut.forEach((byCode, tz) => {
+      const t = T.get(tz);
+      const passGrade = t && typeof Config !== 'undefined' && typeof Config.rulesForGrade === 'function'
+        ? Config.rulesForGrade(t.gradeKey).passGrade : undefined;
+      byCode.forEach(e => { e.best = Store.bestOf(e.attempts, passGrade); });
+    });
 
     /* קבוצות שכל חבריהן מז-ט (נשארה רק שורת מורה) אינן מוצגות */
     juniorGroups.forEach(id => {
@@ -174,8 +179,8 @@ const Store = {
       const subject = Util.stripQuotes(g.subject);
       const um = subject.match(/(?:^|[^\d+])([1-5])\s*(?:יחל|יחידות)(?![א-ת])/);
       const unitIndex = um ? um.index + um[0].indexOf(um[1]) : -1;
-      g.units = um && !/\+\s*$/.test(subject.slice(0, unitIndex)) ? um[1] :
-        /(?:^|\s)(?:רמה\s*5|מצטיינים|הקבצה\s*א)(?=$|[\s,./-])/.test(subject) ? '5' : null;
+      const rm = subject.match(/(?:^|\s)רמה\s*([1-5])(?=$|[\s,./-])/);
+      g.units = um && !/\+\s*$/.test(subject.slice(0, unitIndex)) ? um[1] : (rm ? rm[1] : null);
       g.reinforcement = /תגבור/.test(`${g.subject} ${g.name}`);
       const mem = g.inFile ? g.members : g.gradeMembers;
       const cnt = {};
@@ -268,7 +273,10 @@ const Store = {
     this.missed = GroupAnalyzer.detectMissed(gradesByTz);
   },
 
-  bestOf(attempts) {
+  bestOf(attempts, passGrade) {
+    const passFloor = passGrade !== undefined && passGrade !== null && Number.isFinite(Number(passGrade))
+      ? Number(passGrade)
+      : (typeof Config !== 'undefined' && typeof Config.rules === 'function' ? (Number(Config.rules().passGrade) || 55) : 55);
     let num = null, pass = false, exempt = false, fail = false, block = false, incomplete = false;
     attempts.forEach(a => {
       if (a.partial) { incomplete = true; return; }
@@ -277,10 +285,11 @@ const Store = {
       else if (a.cls.kind === 'pass') pass = true;
       else if (a.cls.kind === 'fail') { fail = true; if (a.cls.block) block = true; }
     });
-    if (num != null) return { kind: 'num', num };
+    if (num != null && Math.round(num) >= passFloor) return { kind: 'num', num };
     if (pass) return { kind: 'pass' };
+    if (num != null && !(num === 0 && block)) return { kind: 'num', num };
     if (exempt) return { kind: 'pass', exempt: true };
-    if (fail) return { kind: 'fail', block };
+    if (fail || block) return { kind: 'fail', block };
     return incomplete ? { kind: 'none', incomplete: true } : { kind: 'none' };
   },
 
@@ -348,14 +357,23 @@ const Store = {
   bagrutBest(tz, codes) {
     const m = this._bagrut.get(tz);
     if (!m) return null;
+    const passFloor = typeof Config !== 'undefined' && typeof Config.rules === 'function' ? (Number(Config.rules().passGrade) || 55) : 55;
+    const rankOf = b => {
+      if (b.kind === 'num' && Math.round(b.num) >= passFloor) return 6;
+      if (b.kind === 'pass' && !b.exempt) return 5;
+      if (b.kind === 'num' && b.num > 0) return 4;
+      if (b.kind === 'fail' && b.block) return 3.5;
+      if (b.kind === 'num') return 3;
+      if (b.kind === 'pass' && b.exempt) return 2;
+      if (b.kind === 'fail') return 1;
+      return 0;
+    };
     let best = null;
-    const rank = { num: 3, pass: 2, fail: 1, none: 0 };
     codes.forEach(c => {
       const e = m.get(String(c));
       if (!e) return;
       const b = { ...e.best, code: String(c) };
-      if (!best || rank[b.kind] > rank[best.kind] || (b.kind === 'num' && best.kind === 'num' && b.num > best.num) ||
-          (b.kind === 'pass' && best.kind === 'pass' && best.exempt && !b.exempt) ||
+      if (!best || rankOf(b) > rankOf(best) || (b.kind === 'num' && best.kind === 'num' && b.num > best.num) ||
           (b.kind === 'none' && best.kind === 'none' && b.incomplete && !best.incomplete)) best = b;
     });
     return best;

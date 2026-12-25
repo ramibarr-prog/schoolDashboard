@@ -187,7 +187,7 @@ const BagrutAdvisor = (() => {
     };
   }
 
-  const FOREIGN_REASON = { immigrant: 'שאלון עולים / מותאם', 'other-level': 'רמת יח"ל אחרת', 'other-cohort': 'שאלון ממחזור אחר', 'unlisted-code': 'סמל שאינו מוגדר בפרופיל' };
+  const FOREIGN_REASON = { immigrant: 'שאלון עולים / מותאם', 'other-level': 'רמת יח"ל אחרת', 'other-cohort': 'שאלון ממחזור אחר', 'unlisted-code': 'סמל שאינו מוגדר בפרופיל', 'disabled-or-unmapped': 'שאלון בקטלוג שאינו משויך למסלול פעיל' };
 
   /** שורות פירוט לסימון "נדרשת בדיקה ידנית": סמל השאלון, המקצוע, הסיבה והציון (מערך ריק כשאין סימון) */
   function manualReviewLines(ev) {

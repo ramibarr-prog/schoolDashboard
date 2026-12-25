@@ -597,7 +597,10 @@ const BagrutPolicies = (() => {
         (f.reason === 'other-level' && (ex.subjectLevels || {})[f.subjectId] === String((subjects.find(s => s.id === f.subjectId) || {}).units))
         ? { ...f, informational: true } : f)) : [];
     const reviewCodes = foreignCodes.filter(f => !f.informational);
-    const reviewReasons = !manual && !noBagrut ? B.filter(b => b.k === 'exempt-review').map(b => b.text) : [];
+    const groupConflicts = !noBagrut && typeof BagrutFacts.detectGroupLevelConflicts === 'function'
+      ? BagrutFacts.detectGroupLevelConflicts(tz, rules) : [];
+    const reviewReasons = !manual && !noBagrut
+      ? [...B.filter(b => b.k === 'exempt-review').map(b => b.text), ...groupConflicts.map(c => c.text)] : [];
     const reviewRequired = reviewCodes.length > 0 || reviewReasons.length > 0;
     /* ממתין להחלטת רכזת: אינו נספר כזכאי (דרגות 1–2) לפני הכרעה ידנית */
     const reviewHold = reviewRequired && autoTier <= 2;
@@ -625,8 +628,10 @@ const BagrutPolicies = (() => {
     const paceStatus = paceStatusOf(paceInfo, tier, noBagrut);
     paceInfo.paceStatus = paceStatus;
 
-    /* סיבות חשד שאינן כבר מפורטות בבדיקת הרכזת (שאלון עולים שזוהה גם כסמל זר מפורט שם): התצוגה מציגה "חשד לחריג" לצד "נדרשת החלטת רכזת" רק בגינן */
-    const suspectExtra = potential.reasons.filter(r => !reviewCodes.some(f => f.reason === 'immigrant' && r === immigrantReason(f.code)));
+    /* סיבות חשד שאינן כבר מפורטות בבדיקת הרכזת (שאלון עולים שזוהה גם כסמל זר או קונפליקט רמות קבוצה שמוצג שם): התצוגה מציגה "חשד לחריג" לצד "נדרשת החלטת רכזת" רק בגינן */
+    const suspectExtra = potential.reasons.filter(r =>
+      !reviewCodes.some(f => f.reason === 'immigrant' && r === immigrantReason(f.code)) &&
+      !groupConflicts.some(c => c.text.startsWith(r)));
     potential.reasons.push(...reviewReasons, ...reviewCodes.map(f => `שאלון ${f.code} אינו ממופה למסלול — דורש החלטת רכזת`));
     potential.isPotentialException = potential.reasons.length > 0;
     potential.reason = potential.reasons.join(' · ');
@@ -640,7 +645,7 @@ const BagrutPolicies = (() => {
       advisoryHints: noBagrut ? [] : facts.advisoryHints(subjects),
       overrideStatus: manual ? overrideKey(ex.overrideStatus) : '', exceptionReason: manual ? ex.reason : '',
       isPotentialException: potential.isPotentialException, potentialExceptionReason: potential.reason, suspect: potential.reasons, suspectExtra,
-      manualReview: { required: reviewRequired, foreignCodes, reasons: reviewReasons },
+      manualReview: { required: reviewRequired, foreignCodes, reasons: reviewReasons, ...(groupConflicts.length ? { groupLevelConflicts: groupConflicts } : {}) },
       tierText: manual ? ov.label : noBagrut ? NO_BAGRUT_TEXT : reviewHold ? `${tierTexts[autoTier]} — ממתין להחלטת רכזת` : tierTexts[tier],
       gates: { 1: gateStatus(1), 2: gateStatus(2), 3: gateStatus(3) },
       subjects, major, internals, blockers, notes, usedForecast, reverse, savable, compensation: real.length ? null : (ctx.compensation || null),

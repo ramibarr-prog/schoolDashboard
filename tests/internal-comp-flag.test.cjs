@@ -291,9 +291,9 @@ function loadEnv({ includeBagrutFacts = true, includeRulesView = false } = {}) {
   const regexSubj = r.coreSubjects.find(x => x.id === 'custom_regex');
   assert.deepStrictEqual(plain(regexSubj.components.map(c => c.internal)), [true, true], 'priority 2: regex on label and catalog backfills internal:true');
 
-  // Priority 3: legacy weight fallback
+  // Priority 5: no weight heuristic fallback — unlabelled low-weight components default to external (false)
   const legacyWSubj = r.coreSubjects.find(x => x.id === 'custom_legacy_weight');
-  assert.deepStrictEqual(plain(legacyWSubj.components.map(c => c.internal)), [true, false], 'priority 3: legacy weight<=30 fallback backfills explicit booleans');
+  assert.deepStrictEqual(plain(legacyWSubj.components.map(c => c.internal)), [false, false], 'BE-07: weight<=30 heuristic removed — unlabelled components default to internal:false');
 
   // Explicit flags untouched
   const explicitSubj = r.coreSubjects.find(x => x.id === 'custom_explicit_kept');

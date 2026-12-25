@@ -163,6 +163,7 @@ function defaultBagrutRules() {
     version: RULES_VERSION,
     englishOral16586Migrated: true,
     internalFlagsMigrated: true,
+    magenWeightsMigrated: true,
     passGrade: 55,
     compensationMin: 45,
     compensationMax: 54,
@@ -1802,10 +1803,10 @@ const Config = {
   },
 
   /**
-   * משקל ציון המגן (ההגשה) באחוזים בחישוב ציון שאלון מהגשה ובחינה; הבחינה מקבלת את השאר.
-   * עם סמל: דריסה ברכיב ליבה פעיל המכיל אותו, אחריה דריסה בקטלוג; אחרת ברירת המחדל של המחזור (30).
+   * משקל ציון המגן (ההגשה) באחוזים + מקור הקביעה ({ weight, isDefault, source: 'cohort' | 'reference' | 'default' }).
+   * קדימות: דריסה ברכיב ליבה פעיל ← דריסה בקטלוג המחזור ← מילון הייחוס ← ברירת המחדל של המחזור (30).
    */
-  magenWeight(code, rules) {
+  magenWeightInfo(code, rules) {
     const r = rules || this.rules();
     const valid = v => v !== undefined && v !== null && v !== '' && isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= 100;
     if (code != null && code !== '') {
@@ -1813,11 +1814,24 @@ const Config = {
       const comp = (r.coreSubjects || []).filter(s => s && s.enabled !== false)
         .flatMap(s => s.variableUnits ? Object.values(s.levels || {}).flat() : (s.components || []))
         .find(c => c && c.enabled !== false && valid(c.magenWeight) && (c.codes || []).some(x => Util.normQuestionnaireCode(x) === norm));
-      if (comp) return Number(comp.magenWeight);
+      if (comp) return { weight: Number(comp.magenWeight), isDefault: false, source: 'cohort' };
       const q = (r.questionnaires || {})[norm];
-      if (q && valid(q.magenWeight)) return Number(q.magenWeight);
+      if (q && valid(q.magenWeight)) return { weight: Number(q.magenWeight), isDefault: false, source: 'cohort' };
+      const customRef = this.data && this.data.referenceCatalog && this.data.referenceCatalog.items && this.data.referenceCatalog.items[norm];
+      if (customRef && valid(customRef.m)) return { weight: Number(customRef.m), isDefault: false, source: 'reference' };
+      if (!q) {
+        const ref = this.lookupReferenceQuestionnaire(norm);
+        if (ref && valid(ref.magenWeight)) return { weight: Number(ref.magenWeight), isDefault: false, source: 'reference' };
+      }
     }
-    return valid(r.magenWeight) ? Number(r.magenWeight) : 30;
+    return { weight: valid(r.magenWeight) ? Number(r.magenWeight) : 30, isDefault: true, source: 'default' };
+  },
+
+  /**
+   * משקל ציון המגן (ההגשה) באחוזים בחישוב ציון שאלון מהגשה ובחינה; הבחינה מקבלת את השאר.
+   */
+  magenWeight(code, rules) {
+    return this.magenWeightInfo(code, rules).weight;
   },
 
   /** ערך ריק מסיר את הדריסה (undefined); אחרת מספר 0..100 */
@@ -1938,9 +1952,12 @@ const Config = {
 
   /**
    * מילוי internal (true/false מפורש) ברכיבי ליבה של פרופילים שמורים מ-Firestore לפני המעבר לשדה מפורש.
-   * סדר עדיפויות: (1) התאמה לפי סמל שאלון לרכיב ב-defaultBagrutRules();
-   * (2) רג'קס שם/קטלוג (/בית[\s\-־]?ספרי|פנימי/);
-   * (3) fallback אחרון ליוריסטיקת המשקל הישנה (רק לרכיבים ישנים ללא internal בוליאני).
+   * סדר עדיפויות דטרמיניסטי (ללא שום יוריסטיקת משקל):
+   * (1) דגל internal בוליאני קיים;
+   * (2) התאמה לפי סמל שאלון לרכיב ב-defaultBagrutRules();
+   * (3) התאמה מול מילון הייחוס (Config.lookupReferenceQuestionnaire) אם קיים שדה פנימי/חיצוני;
+   * (4) תבנית שם מפורשת לפנימי (/בית[\s\-־]?ספרי|פנימי|הערכה\s*חלופית|תלקיט/);
+   * (5) ברירת מחדל: false (חיצוני).
    */
   _backfillInternalFlags(r) {
     if (!r || !Array.isArray(r.coreSubjects)) return;
@@ -1957,7 +1974,7 @@ const Config = {
       });
     });
     const catalog = r.questionnaires || {};
-    const re = /בית[\s\-־]?ספרי|פנימי/;
+    const re = /בית[\s\-־]?ספרי|פנימי|הערכה\s*חלופית|תלקיט/;
     const normCodes = c => (c && Array.isArray(c.codes) ? c.codes : []).map(Util.normQuestionnaireCode).filter(Boolean);
     const keyOf = c => normCodes(c).sort().join(',');
     r.coreSubjects.forEach(s => {
@@ -1967,7 +1984,6 @@ const Config = {
         : [[s.components, ds ? ds.components : null]];
       pairs.forEach(([list, defList]) => {
         const all = list || [];
-        const active = all.filter(x => x && x.enabled !== false);
         all.forEach(c => {
           if (!c || !Array.isArray(c.codes) || typeof c.internal === 'boolean') return;
           const codes = normCodes(c);
@@ -1978,15 +1994,16 @@ const Config = {
           }
           const byAnyCode = codes.find(code => defaultCodeInternal.has(code));
           if (byAnyCode !== undefined) { c.internal = defaultCodeInternal.get(byAnyCode); return; }
+          for (const code of codes) {
+            const ref = this.lookupReferenceQuestionnaire(code);
+            if (ref && typeof ref.internal === 'boolean') { c.internal = ref.internal; return; }
+          }
           if (re.test(c.label || '')) { c.internal = true; return; }
           if ((c.codes || []).some(raw => {
             const q = catalog[Util.normQuestionnaireCode(raw)] || catalog[String(raw)];
             return !!q && re.test(q.name || '');
           })) { c.internal = true; return; }
-          const pool = active.includes(c) ? active : all;
-          const weights = pool.map(x => Number(x && x.weight) || 0);
-          const w = Number(c.weight);
-          c.internal = pool.length > 1 && w > 0 && w <= 30 && w < Math.max(...weights);
+          c.internal = false;
         });
       });
     });
@@ -2012,14 +2029,22 @@ const Config = {
     }
     if (r.minUnits === undefined) r.minUnits = defaultBagrutRules().minUnits;
     this._backfillExpectedGrades(r);
-    /* קטלוג חדש אינו מחליף רכיבים, משקלים או מטא-דאטה שכבר נשמרו במחזור; סמל חסר נוסף בלי דריסת מגן,
-       כדי שמחזור שמור ימשיך לחשב לפי משקל המגן שכבר הוגדר בו */
-    Object.entries(defaultBagrutRules().questionnaires).forEach(([code, entry]) => {
+    /* קטלוג חדש אינו מחליף רכיבים, משקלים או מטא-דאטה שכבר נשמרו במחזור; סמל חסר נוסף יחד עם משקל המגן הרשמי שלו */
+    const defaultQuestionnaires = defaultBagrutRules().questionnaires;
+    Object.entries(defaultQuestionnaires).forEach(([code, entry]) => {
       if (r.questionnaires[code]) return;
-      const added = Util.clone(entry);
-      delete added.magenWeight;
-      r.questionnaires[code] = added;
+      r.questionnaires[code] = Util.clone(entry);
     });
+    if (r.magenWeightsMigrated !== true) {
+      Object.entries(r.questionnaires).forEach(([code, q]) => {
+        if (!q || q.magenWeight !== undefined) return;
+        const defEntry = defaultQuestionnaires[code];
+        if (defEntry && defEntry.magenWeight !== undefined) { q.magenWeight = defEntry.magenWeight; return; }
+        const ref = this.lookupReferenceQuestionnaire(code);
+        if (ref && ref.magenWeight != null) q.magenWeight = ref.magenWeight;
+      });
+      r.magenWeightsMigrated = true;
+    }
     if (r.internalFlagsMigrated !== true) {
       this._backfillInternalFlags(r);
       r.internalFlagsMigrated = true;
@@ -2123,6 +2148,7 @@ const Config = {
       else { c.units = c.units || 5; c.codes = c.codes || []; }
       list.push(c);
       const items = kind === 'core' ? [...c.components, ...Object.values(c.levels || {}).flat()] : [c];
+      if (kind === 'core') items.forEach(item => { if (item && typeof item.internal !== 'boolean') item.internal = Boolean(item.internal); });
       items.filter(item => item.expectedGrade).forEach(item => this._syncExpectedGrade(r, item.codes, item.expectedGrade));
     });
   },
@@ -2152,6 +2178,7 @@ const Config = {
       if (!codes.length) throw new Error('נדרש סמל שאלון');
       const item = { enabled: true, ...(list[index] || {}), ...comp, codes, weight: Number(comp.weight) };
       if ('internal' in comp && comp.internal !== undefined) item.internal = Boolean(comp.internal);
+      else if (typeof item.internal !== 'boolean') item.internal = false;
       const hasMagen = 'magenWeight' in comp;
       if (hasMagen) {
         const mw = this._normMagen(comp.magenWeight);

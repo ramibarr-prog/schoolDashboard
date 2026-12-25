@@ -429,9 +429,30 @@ const Parser = (() => {
   }
 
   /* ---------- פענוח ערכים ---------- */
-  const FAIL_RE = /לא עמד|לא עבר|לא ניגש|לא הוגש|חסם|פסילה|(^|\s)ח\.?\s?ד(\s|$)/;
+  const FAIL_RE = /לא עמד|לא עבר|לא ניגש|לא הוגש|חסם|פסילה|נפסל|פסול|חשד\s+להעתקה|מעוכב|אי[\s\-־–]+זכאות|(^|\s)ח\.?\s?ד(\s|$)/;
   const PASS_RE = /בוצע|עמד בדרישות|עבודה עיונית|(^|[^א-ת])(עבר|עברה|השלים|השלימה)(?![א-ת])/;
   const EXEMPT_RE = /(^|[^א-ת])פטור(?![א-ת])/;
+  const BLANK_GRADE_RE = /^[-–—.\/\\]+$/;
+
+  function _collectUnrecognizedGrade(tracker, ...values) {
+    values.forEach(v => {
+      if (v == null) return;
+      const s = String(v).trim();
+      if (!s || BLANK_GRADE_RE.test(s)) return;
+      if (classify(s).kind === 'none') {
+        const token = s.slice(0, 30);
+        tracker.count++;
+        tracker.samples.set(token, (tracker.samples.get(token) || 0) + 1);
+      }
+    });
+  }
+
+  function _formatUnrecognizedGradeWarning(tracker) {
+    if (!tracker || !tracker.count) return '';
+    const sample = [...tracker.samples.keys()].slice(0, 5).map(x => `"${x}"`).join(', ');
+    const more = tracker.samples.size > 5 ? ` (+${tracker.samples.size - 5} נוספים)` : '';
+    return `זוהו ${tracker.count} ערכי ציון טקסטואליים לא מוכרים בקובץ הבגרויות (נקלטו כחסרים): ${sample}${more}.`;
+  }
 
   /** סיווג ערך ציון: מספר / עבר / לא עבר-חסר / ריק. "חסם" מסומן ב-block כדי להציגו כחסם בגרות */
   function classify(v) {
@@ -541,9 +562,12 @@ const Parser = (() => {
     }
     const e = Util.parseScore(exam), s = Util.parseScore(sub);
     if (e !== null && s !== null) {
-      const w = Config.magenWeight(code, rules) / 100;
+      const info = typeof Config !== 'undefined' && typeof Config.magenWeightInfo === 'function'
+        ? Config.magenWeightInfo(code, rules)
+        : { weight: Config.magenWeight(code, rules), isDefault: false, source: 'cohort' };
+      const w = info.weight / 100;
       const num = roundWeightedScore(s, e, w);
-      return { cls: { kind: 'num', num }, shown: String(num), derived: true, partial: '' };
+      return { cls: { kind: 'num', num }, shown: String(num), derived: true, partial: '', ...(info.isDefault ? { magenFallback: true } : {}) };
     }
     for (const [v, partial] of [[exam, 'exam'], [sub, 'magen']]) {
       const c = classify(v);
@@ -557,6 +581,8 @@ const Parser = (() => {
   function normalize(type, rows, mapping) {
     const get = (r, k) => (mapping[k] ? r[mapping[k]] : '');
     const out = [];
+    const warnings = [];
+    const unrecognized = { count: 0, samples: new Map() };
     let skipped = 0;
 
     rows.forEach(r => {
@@ -599,17 +625,21 @@ const Parser = (() => {
         const code = Util.normQuestionnaireCode(String(get(r, 'questionnaireCode')).trim().replace(/\.0+$/, '').replace(/\D/g, ''));
         if (!tz || !code) { skipped++; return; }
         const submission = get(r, 'submissionGrade'), exam = get(r, 'examGrade'), fin = get(r, 'finalGrade');
+        _collectUnrecognizedGrade(unrecognized, fin, exam, submission);
         const res = resolveAttempt(fin, exam, submission, code);
         const g = Util.parseClass(get(r, 'grade'), '');
         out.push({
           tz, name: String(get(r, 'name') || `${get(r, 'firstName') || ''} ${get(r, 'lastName') || ''}`).trim(), gradeKey: g.gradeKey,
           subject: String(get(r, 'subject') ?? '').trim(), code, questionnaireCode: code,
           submission: String(submission ?? '').trim(), exam: String(exam ?? '').trim(), final: String(fin ?? '').trim(),
-          moed: String(get(r, 'moed') ?? '').trim(), cls: res.cls, shown: res.shown, scoreRaw: res.shown, derived: res.derived, partial: res.partial
+          moed: String(get(r, 'moed') ?? '').trim(), cls: res.cls, shown: res.shown, scoreRaw: res.shown, derived: res.derived, partial: res.partial,
+          ...(res.magenFallback ? { magenFallback: true } : {})
         });
       }
     });
-    return { rows: out, skipped };
+    const unrecWarn = _formatUnrecognizedGradeWarning(unrecognized);
+    if (unrecWarn) warnings.push(unrecWarn);
+    return { rows: out, skipped, warnings };
   }
 
   /* ---------- פורמט "מטריצה רחבה" של משוב (קבוצות לימוד / סדין / בגרות) ---------- */
@@ -819,6 +849,7 @@ const Parser = (() => {
       });
     });
     const rows = [];
+    const unrecognized = { count: 0, samples: new Map() };
     wideStudents(aoa, headerIdx, col).forEach(s => {
       const attempts = new Map();
       cols.forEach(c => {
@@ -829,15 +860,23 @@ const Parser = (() => {
         attempts.get(key)[c.type] = v;
       });
       attempts.forEach(a => {
+        _collectUnrecognizedGrade(unrecognized, a.final, a.exam, a.submission);
         const res = resolveAttempt(a.final, a.exam, a.submission, a.c.code);
         rows.push({
           tz: s.tz, name: s.name, gradeKey: s.cls.gradeKey, classKey: s.cls.classKey,
           subject: a.c.subject, code: a.c.code, questionnaireCode: a.c.code,
           submission: String(a.submission ?? '').trim(), exam: String(a.exam ?? '').trim(), final: String(a.final ?? '').trim(),
-          moed: a.c.moed, moedCode: a.c.moedCode, cls: res.cls, shown: res.shown, scoreRaw: res.shown, derived: res.derived, partial: res.partial
+          moed: a.c.moed, moedCode: a.c.moedCode, cls: res.cls, shown: res.shown, scoreRaw: res.shown, derived: res.derived, partial: res.partial,
+          ...(res.magenFallback ? { magenFallback: true } : {})
         });
       });
     });
+    const fallbackCodes = [...new Set(rows.filter(r => r.magenFallback).map(r => r.code))];
+    if (fallbackCodes.length) {
+      warnings.push(`חושב ציון משוקלל לפי ברירת מחדל (30% מגן) בשאלונים ללא משקל מגן מוגדר: ${fallbackCodes.slice(0, 8).join(', ')}${fallbackCodes.length > 8 ? ` (+${fallbackCodes.length - 8})` : ''}.`);
+    }
+    const unrecWarn = _formatUnrecognizedGradeWarning(unrecognized);
+    if (unrecWarn) warnings.push(unrecWarn);
     return { rows, skipped: 0, warnings };
   }
 
@@ -855,7 +894,11 @@ const Parser = (() => {
         if (r.score == null && r.scoreRaw != null && String(r.scoreRaw).trim() !== '') o.scoreRaw = String(r.scoreRaw).trim();
         return o;
       },
-      bagrut: pickFields(['tz', 'name', 'gradeKey', 'classKey', 'subject', 'code', 'submission', 'exam', 'final', 'moed', 'moedCode', 'cls', 'derived', 'partial', 'scoreRaw'])
+      bagrut: r => {
+        const o = Object.fromEntries(['tz', 'name', 'gradeKey', 'classKey', 'subject', 'code', 'submission', 'exam', 'final', 'moed', 'moedCode', 'cls', 'derived', 'partial', 'scoreRaw'].map(f => [f, r[f]]));
+        if (r.magenFallback) o.magenFallback = true;
+        return o;
+      }
     }[type];
     return slim ? rows.map(slim) : rows;
   }
@@ -966,8 +1009,12 @@ const Parser = (() => {
     const { skipped } = normalized;
     const { rows, ignored } = dropJunior(type, normalized.rows);
     const check = validateAgainstRoster(rows);
+    const fallbackCodes = type === 'bagrut' ? [...new Set(rows.filter(r => r.magenFallback).map(r => r.code))] : [];
+    const fallbackWarnings = fallbackCodes.length
+      ? [`חושב ציון משוקלל לפי ברירת מחדל (30% מגן) בשאלונים ללא משקל מגן מוגדר: ${fallbackCodes.slice(0, 8).join(', ')}${fallbackCodes.length > 8 ? ` (+${fallbackCodes.length - 8})` : ''}.`]
+      : [];
     return { targetType, type, fileName: file.name, headerRow: table.headerRow, sheetName: table.sheetName, rows, skipped, ignored, mapping,
-      unmatchedIds: check.unmatchedIds, matchedCount: check.matchedCount, rosterEmpty: check.rosterEmpty, warnings: [...table.warnings, ...takeIdWarnings()] };
+      unmatchedIds: check.unmatchedIds, matchedCount: check.matchedCount, rosterEmpty: check.rosterEmpty, warnings: [...table.warnings, ...(normalized.warnings || []), ...fallbackWarnings, ...takeIdWarnings()] };
   }
 
   /* ---------- פרסור ואימות קטלוג שאלוני משרד החינוך (מילון ייחוס) ---------- */
