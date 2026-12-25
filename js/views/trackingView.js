@@ -2269,7 +2269,7 @@
         : '';
       const backBtnHtml = st.origin === 'weakness'
         ? '<button type="button" class="tracking-back-btn" data-tracking-back data-act="trackingBack" title="חזרה לסימני דאגה"><span class="ui-back-arrow" aria-hidden="true">→</span> חזרה לסימני דאגה</button>'
-        : '<button type="button" class="tracking-back-btn" data-tracking-back title="חזרה לדשבורד"><span class="ui-back-arrow is-left" aria-hidden="true">←</span> חזרה לדשבורד</button>';
+        : '<button type="button" class="tracking-back-btn" data-tracking-back title="חזרה לדשבורד"><span class="ui-back-arrow" aria-hidden="true">→</span> חזרה לדשבורד</button>';
       const cloudStatusEl = typeof document !== 'undefined' && typeof document.getElementById === 'function'
         ? document.getElementById('headerCloudStatus') : null;
       const cloudStatusText = cloudStatusEl && cloudStatusEl.textContent ? cloudStatusEl.textContent.trim() : '';
