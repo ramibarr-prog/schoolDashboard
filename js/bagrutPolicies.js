@@ -281,50 +281,119 @@ const BagrutPolicies = (() => {
       const enrolled = enrolledInMajor(tz, m, requiredUnits);
       /* סף הדיווח של מגמה (15%) נמדד מתוך הלומדים אותה בשכבה, לא מכלל השכבה */
       const mScope = { key: `major:${m.id}`, min: Number(rules.cohortMajorMinPct) || BagrutFacts.COHORT_MAJOR_PCT, test: t => enrolledInMajor(t, m, requiredUnits) };
-      /* חלק = קבוצת סמלי שאלון חלופיים (מספיק אחד). ב-codeMode 'any' כל סמלי המגמה הם חלק אחד; אחרת כל סמל הוא חלק נפרד.
-         משקל כל חלק נקבע ב-m.weights (קוד ראשון ← משקל) ובברירת מחדל שווה */
-      const parts = (m.codeMode === 'any' ? [m.codes] : m.codes.map(code => [code])).map(codes => {
-        const w = Number(m.weights && m.weights[codes[0]]);
-        const found = codes.map(code => bestResult(tz, [code]));
-        const nums = found.filter(b => b && b.kind === 'num').map(b => b.num);
-        const hasPartAttempt = found.some(b => b && (b.kind !== 'none' || b.incomplete));
+
+      /* הפרדה בין רכיבי חובה (צימוד הכול-או-כלום עם שקלול אמיתי) לבין רכיבי הרחבה אופציונליים (+3/+5 יח"ל) */
+      const explicitComps = typeof BagrutFacts.majorComponentsOf === 'function' ? BagrutFacts.majorComponentsOf(m) : null;
+      const mandatoryDefs = explicitComps
+        ? explicitComps.filter(comp => !comp.optional)
+        : (m.codeMode === 'any' ? [m.codes] : (m.codes || []).map(code => [code])).map((codes, idx) => ({
+            id: `part_${idx + 1}`, name: m.name, codes,
+            weight: Number(m.weights && m.weights[codes[0]]) || 1,
+            internal: false, expectedGrade: m.expectedGrade
+          }));
+      const optionalDefs = explicitComps
+        ? explicitComps.filter(comp => comp.optional === true && Number(comp.extraUnits) > 0)
+        : [];
+
+      const evalPart = (comp, isOptional) => {
+        const codes = (comp.codes || []).map(String).filter(Boolean);
+        const b = bestResult(tz, codes);
+        const w = Number(comp.weight);
+        const hasAttempt = !!(b && (b.kind !== 'none' || b.incomplete));
         const timing = resolveTiming({
-          ord: compOrd({ codes, expectedGrade: m.expectedGrade }, Store.bagrutBest(tz, codes)), rank: ctx.rank, strict: ctx.strict,
-          cohTaken: cohortOf(ctx.gradeKey, codes, mScope).taken, hasAttempt: hasPartAttempt
+          ord: compOrd({ codes, expectedGrade: comp.expectedGrade || m.expectedGrade }, b), rank: ctx.rank, strict: ctx.strict,
+          cohTaken: cohortOf(ctx.gradeKey, codes, mScope).taken, hasAttempt
         });
+        const num = b && b.kind === 'num' ? b.num : null;
+        const pass = !!(b && b.kind === 'pass' && !b.exempt);
+        const exempt = !!(b && b.exempt);
+        const fail = !!(b && b.kind === 'fail');
+        const block = !!(b && b.block);
+        const incomplete = !!(b && b.incomplete);
+        const state = num != null ? 'num' : exempt ? 'exempt' : pass ? 'pass' : 'missing';
         return {
-          codes, w: w > 0 ? w : 1, nums, num: nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null,
-          pass: found.some(b => b && b.kind === 'pass' && !b.exempt),
-          exempt: !nums.length && found.some(b => b && b.exempt) && !found.some(b => b && b.kind === 'pass' && !b.exempt),
-          fail: found.some(b => b && b.kind === 'fail'), block: found.some(b => b && b.block), incomplete: found.some(b => b && b.incomplete), due: timing.due
+          id: comp.id || codes[0] || '',
+          name: comp.name || '',
+          codes,
+          code: (b && b.code) || codes[0] || '',
+          w: w > 0 ? w : 0,
+          weight: w > 0 ? w : 0,
+          internal: !!comp.internal,
+          optional: !!isOptional,
+          extraUnits: isOptional ? (Number(comp.extraUnits) || 0) : 0,
+          num, pass, exempt, fail, block, incomplete, due: timing.due, state,
+          passed: pass || (num != null && Math.round(num) >= rules.passGrade)
         };
-      });
+      };
+
+      const parts = mandatoryDefs.map(comp => evalPart(comp, false));
+      const extParts = optionalDefs.map(comp => evalPart(comp, true));
+
       const nums = parts.filter(p => p.num != null);
       const passes = parts.filter(p => p.num == null && p.pass);
       const exempt = parts.some(p => p.exempt);
       const blocked = parts.find(p => p.block && p.num == null && !p.pass);
-      const missing = parts.filter(p => p.num == null && !p.pass && !p.exempt && p.due);
-      if (!enrolled && !nums.length && !passes.length && !exempt && !parts.some(p => p.incomplete)) return;
-      const sumW = list => list.reduce((a, p) => a + p.w, 0);
+      const missingDue = parts.filter(p => p.num == null && !p.pass && !p.exempt && p.due);
+      const missingAny = parts.filter(p => p.num == null && !p.pass && !p.exempt);
+      const hasAnyAttempt = parts.some(p => p.num != null || p.pass || p.exempt || p.fail || p.block || p.incomplete)
+        || extParts.some(p => p.num != null || p.pass || p.exempt || p.fail || p.block || p.incomplete);
+      if (!enrolled && !hasAnyAttempt) return;
+
+      const sumW = list => list.reduce((a, p) => a + (p.w > 0 ? p.w : 1), 0);
       const cur = enrolled ? currentInfo(tz, m.keywords).value : null;
       const groups = Store.groupsOf(tz).filter(g => !g.reinforcement && Util.matchKeywords(g.subject, m.keywords));
       const group = groups.find(g => Number(g.units) >= requiredUnits);
       const belowThreshold = groups.length && !groups.some(g => !g.units || Number(g.units) >= requiredUnits);
-      const c = { id: m.id, unitSubjectId: m.coreId || m.id, name: m.name,
-        units: belowThreshold ? Math.max(...groups.map(g => Number(g.units))) : Number(m.units) || (group && Number(group.units)) || requiredUnits,
-        complete: parts.every(p => p.num != null || p.pass), exempt,
-        enrolled, bagrut: null, bagrutPass: passes.length > 0, failed: parts.some(p => p.fail && p.num == null && !p.pass), current: cur, grade: null, source: 'none', status: 'nodata', forecast: false, missing: missing.map(p => p.codes.join('/')), blocked: blocked ? blocked.codes[0] : '' };
+      const baseUnits = belowThreshold
+        ? Math.max(...groups.map(g => Number(g.units)))
+        : (Number(m.units) || (group && Number(group.units)) || requiredUnits);
+      /* כלל השלמה קשיח (הכול או כלום): מגמה שלמה רק כשכל רכיבי החובה קיבלו ציון/הכרעה */
+      const complete = parts.length > 0 && parts.every(p => p.num != null || p.pass);
+      const c = {
+        id: m.id, unitSubjectId: m.coreId || m.id, name: m.name,
+        baseUnits, extraUnits: 0, units: baseUnits,
+        complete, exempt, enrolled, bagrut: null, bagrutPass: passes.length > 0,
+        failed: parts.some(p => p.fail && p.num == null && !p.pass), current: cur,
+        grade: null, source: 'none', status: 'nodata', forecast: false,
+        missing: missingDue.map(p => p.codes.join('/')),
+        missingComponents: missingAny.map(p => ({ id: p.id, name: p.name, codes: p.codes, weight: p.weight })),
+        components: [...parts, ...extParts].map(p => ({
+          id: p.id, name: p.name, codes: p.codes, code: p.code, weight: p.weight,
+          internal: p.internal, optional: p.optional, extraUnits: p.extraUnits,
+          state: p.state, num: p.num, failed: p.fail, blocked: p.block, due: p.due
+        })),
+        blocked: blocked ? blocked.codes[0] : ''
+      };
+
       if (nums.length) {
-        const numSum = nums.reduce((a, p) => a + p.num * p.w, 0);
-        c.bagrut = numSum / sumW(nums);
-        if (!missing.length) { c.grade = c.bagrut; c.source = 'bagrut'; }
-        else if (ctx.useCurrent && cur != null && !(ctx.strict && missing.some(p => p.incomplete))) { c.grade = (numSum + cur * sumW(missing)) / (sumW(nums) + sumW(missing)); c.source = 'bagrut'; c.forecast = full; }
-        else c.status = 'missing';
+        const wNums = sumW(nums);
+        const numSum = nums.reduce((a, p) => a + p.num * (p.w > 0 ? p.w : 1), 0);
+        c.bagrut = wNums > 0 ? numSum / wNums : null;
+        if (complete) {
+          c.grade = c.bagrut;
+          c.source = 'bagrut';
+        } else if (missingDue.length) {
+          if (ctx.useCurrent && cur != null && !(ctx.strict && missingDue.some(p => p.incomplete))) {
+            const wMiss = sumW(missingDue);
+            c.grade = (numSum + cur * wMiss) / (wNums + wMiss);
+            c.source = 'bagrut';
+            c.forecast = full;
+          } else {
+            c.status = 'missing';
+          }
+        } else {
+          /* רכיב חובה חסר שטרם דווח לשכבה במצב מותאם: המגמה אינה שלמה ואינה עוברת */
+          c.status = ctx.adaptive && enrolled ? 'pending' : 'missing';
+        }
       } else if (passes.length) {
         c.source = 'bagrut';
-        c.status = missing.length ? 'missing' : 'pass';
-      } else if (ctx.strict && missing.some(p => p.incomplete)) c.status = 'missing';
-      else if (cur != null && (ctx.useCurrent || !full)) { c.grade = cur; c.source = 'current'; c.forecast = full; }
+        c.status = complete ? 'pass' : (missingDue.length ? 'missing' : (ctx.adaptive && enrolled ? 'pending' : 'missing'));
+      } else if (ctx.strict && missingDue.some(p => p.incomplete)) {
+        c.status = 'missing';
+      } else if (cur != null && (ctx.useCurrent || !full)) {
+        c.grade = cur; c.source = 'current'; c.forecast = full;
+      }
+
       if (c.grade != null) {
         const v = c.grade;
         c.adj = v;
@@ -336,6 +405,12 @@ const BagrutPolicies = (() => {
       }
       /* רשום למגמה ועדיין אין ציון שנדרש כעת: "לומד" (לא חסם) */
       if ((!full || ctx.adaptive) && c.status === 'nodata' && enrolled) c.status = 'pending';
+
+      /* הרחבה אופציונלית (+3 / +5 יח"ל): נזקפת אך ורק כשהמגמה הבסיסית שלמה ועברה, ורכיב ההרחבה עבר */
+      if (c.complete && c.status === 'pass' && !c.exempt && !c.forecast && extParts.length) {
+        c.extraUnits = extParts.filter(p => p.passed).reduce((sum, p) => sum + p.extraUnits, 0);
+        c.units = c.baseUnits + c.extraUnits;
+      }
       cands.push(c);
     });
 
@@ -428,7 +503,7 @@ const BagrutPolicies = (() => {
       pool.push({ name: s.name, units: Number(s.units), grade: Math.round(s.adj) });
     });
     (major.cands || []).forEach(c => {
-      if (c.status !== 'pass' || c.adj == null || c.coreId) return;
+      if (c.status !== 'pass' || !c.complete || c.adj == null || c.coreId) return;
       const id = c.unitSubjectId || c.id;
       if (seenIds.has(id)) return;
       const units = Number(c.units) || requiredUnits;

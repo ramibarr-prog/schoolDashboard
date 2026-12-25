@@ -1905,7 +1905,11 @@
   calibDetach(r, code) {
     const strip = list => { for (let i = list.length - 1; i >= 0; i--) { list[i].codes = (list[i].codes || []).filter(c => String(c) !== code); if (!list[i].codes.length) list.splice(i, 1); } };
     r.coreSubjects.forEach(s => { if (s.variableUnits) Object.values(s.levels || {}).forEach(strip); else strip(s.components || (s.components = [])); });
-    r.majors.forEach(m => { m.codes = m.codes.filter(c => String(c) !== code); if (m.weights) delete m.weights[code]; });
+    r.majors.forEach(m => {
+      m.codes = m.codes.filter(c => String(c) !== code);
+      if (m.weights) delete m.weights[code];
+      if (Array.isArray(m.components)) m.components.forEach(comp => { comp.codes = (comp.codes || []).filter(c => String(c) !== code); });
+    });
     r.internals.forEach(i => { i.codes = i.codes.filter(c => String(c) !== code); });
     if (r.exceptionDetection && r.exceptionDetection.immigrantCodes) r.exceptionDetection.immigrantCodes = r.exceptionDetection.immigrantCodes.filter(c => String(c) !== code);
   },
@@ -1953,6 +1957,9 @@
         } else if (v.target.startsWith('major:')) {
           const m = r.majors.find(x => x.id === v.target.slice(6));
           m.codes.push(code);
+          if (Array.isArray(m.components) && m.components.length && !m.components.some(comp => (comp.codes || []).includes(code))) {
+            m.components[0].codes.push(code);
+          }
         } else if (v.target.startsWith('internal:')) {
           r.internals.find(x => x.id === v.target.slice(9)).codes.push(code);
         } else {

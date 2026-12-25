@@ -164,6 +164,7 @@ function defaultBagrutRules() {
     englishOral16586Migrated: true,
     internalFlagsMigrated: true,
     magenWeightsMigrated: true,
+    majorComponentsMigrated: true,
     passGrade: 55,
     compensationMin: 45,
     compensationMax: 54,
@@ -210,21 +211,59 @@ function defaultBagrutRules() {
           '5': on([{ codes: ['35571', '35581'], weight: 60, expectedGrade: 'יא', magenWeight: 50, internal: false }, { codes: ['35572', '35582'], weight: 40, expectedGrade: 'יב', magenWeight: 50, internal: false }])
         } }
     ],
-    /* מגמות: codeMode 'any' = מספיק שאלון אחד מהרשימה (חלופות); majorNames = שמות המגמה בעמודת "מגמה" של קובץ קבוצות הלימוד */
+    /* מגמות: מבנה רכיבים ומשקלים מפורש (זהה למקצועות חובה) + units (1..10) + תמיכה בהרחבה אופציונלית (optional, extraUnits).
+       m.codes נשמר מסונכרן מתוך components לשמירת תאימות זמנית מול מסכים קיימים. */
     majors: on([
-      { id: 'cs', name: 'מדעי המחשב / הנדסת תוכנה', science: true, codeMode: 'any', keywords: ['מדעי המחשב', 'הנדסת תוכנה', 'מחשבים'], majorNames: ['מדעי המחשב', 'הנדסת תוכנה'], codes: ['899371', '899271'] },
-      { id: 'robotics', name: 'מכטרוניקה / בקרת מכונות / רובוטיקה', codeMode: 'any', keywords: ['מכטרוניקה', 'רובוטיקה', 'בקרת מכונות', 'בקרה'], majorNames: ['מכטרוניקה', 'רובוטיקה', 'בקרת מכונות'], codes: ['819579', '805589', '841387'] },
-      { id: 'business', name: 'ניהול עסקי / מינהל וכלכלה', codeMode: 'any', keywords: ['ניהול עסקי', 'מינהל וכלכלה', 'מנהל וכלכלה'], majorNames: ['ניהול עסקי', 'מינהל וכלכלה', 'מנהל וכלכלה'], codes: ['839381', '839283', '839282'] },
-      { id: 'physics', name: 'פיזיקה', science: true, codeMode: 'any', keywords: ['פיזיקה'], majorNames: ['פיזיקה'], codes: ['36361', '36371'] },
-      { id: 'biology', name: 'ביולוגיה', science: true, codeMode: 'any', keywords: ['ביולוגיה'], majorNames: ['ביולוגיה'], codes: ['43381', '43379', '43279', '43283'] },
-      { id: 'chemistry', name: 'כימיה', science: true, codeMode: 'any', keywords: ['כימיה'], majorNames: ['כימיה'], codes: ['37381'] },
-      { id: 'art', name: 'אמנות חזותית / שימושית', codeMode: 'any', keywords: ['אומנות', 'אמנות'], majorNames: ['אמנות חזותית', 'אמנות שימושית', 'אומנות חזותית'], codes: ['816183', '50386', '50283'] },
-      { id: 'russian', name: 'רוסית', codeMode: 'any', keywords: ['רוסית'], majorNames: ['רוסית'], codes: ['585282'] },
-      { id: 'geography', name: 'גיאוגרפיה', codeMode: 'any', keywords: ['גיאוגרפיה'], majorNames: ['גיאוגרפיה'], codes: ['57381', '57283', '57288', '57282', '57387', '57379', '57279'] },
-      { id: 'philosophy', name: 'פילוסופיה', codeMode: 'all', keywords: ['פילוסופיה'], majorNames: ['פילוסופיה'], codes: ['40371', '40373'], weights: { '40371': 40, '40373': 60 } },
-      { id: 'music', name: 'מוזיקה', codeMode: 'any', keywords: ['מוזיקה', 'מוסיקה'], majorNames: ['מוזיקה', 'מוסיקה', 'אומנות המוסיקה והמחול'], codes: ['48282', '48283'] },
-      { id: 'pe', name: 'חנ"ג מוגבר', codeMode: 'any', keywords: ['חנג מוגבר', 'חינוך גופני מוגבר', 'חנג מורחב'], majorNames: ['חינוך גופני'], codes: ['41381'] },
-      { id: 'portuguese', name: 'פורטוגזית', codeMode: 'any', keywords: ['פורטוגזית'], majorNames: ['פורטוגזית'], codes: ['581282', '581283', '581382', '581385', '581589'] }
+      { id: 'cs', name: 'מדעי המחשב / הנדסת תוכנה', units: 5, science: true, keywords: ['מדעי המחשב', 'הנדסת תוכנה', 'מחשבים'], majorNames: ['מדעי המחשב', 'הנדסת תוכנה'], codes: ['899371', '899271'],
+        components: on([{ id: 'main', name: 'בחינה', codes: ['899371', '899271'], weight: 100, internal: false, expectedGrade: 'יב' }]) },
+      { id: 'robotics', name: 'מכטרוניקה / בקרת מכונות / רובוטיקה', units: 5, keywords: ['מכטרוניקה', 'רובוטיקה', 'בקרת מכונות', 'בקרה'], majorNames: ['מכטרוניקה', 'רובוטיקה', 'בקרת מכונות'], codes: ['819579', '805589', '841387'],
+        components: on([{ id: 'project', name: 'פרויקט / עבודת גמר', codes: ['819579', '805589', '841387'], weight: 100, internal: false, magenWeight: 50, expectedGrade: 'יב' }]) },
+      { id: 'business', name: 'ניהול עסקי / מינהל וכלכלה', units: 5, keywords: ['ניהול עסקי', 'מינהל וכלכלה', 'מנהל וכלכלה'], majorNames: ['ניהול עסקי', 'מינהל וכלכלה', 'מנהל וכלכלה'], codes: ['839381', '839283', '839282'],
+        components: on([
+          { id: 'exam', name: 'בחינה (70%)', codes: ['839381'], weight: 70, internal: false, magenWeight: 30, expectedGrade: 'יב' },
+          { id: 'internal', name: 'הערכה חלופית / משלים (30%)', codes: ['839283', '839282'], weight: 30, internal: true, magenWeight: 0, expectedGrade: 'יב' }
+        ]) },
+      { id: 'physics', name: 'פיזיקה', units: 5, science: true, keywords: ['פיזיקה'], majorNames: ['פיזיקה'], codes: ['36361', '36371'],
+        components: on([
+          { id: 'mechanics', name: 'מכניקה (30%)', codes: ['36361'], weight: 30, internal: false, magenWeight: 30, expectedGrade: 'יב' },
+          { id: 'electricity', name: 'חשמל (25%)', codes: ['36371'], weight: 25, internal: false, magenWeight: 30, expectedGrade: 'יב' }
+        ]) },
+      { id: 'biology', name: 'ביולוגיה', units: 5, science: true, keywords: ['ביולוגיה'], majorNames: ['ביולוגיה'], codes: ['43381', '43379', '43283', '43279'],
+        components: on([
+          { id: 'exam', name: 'בחינה / עבודה בכתב (55%)', codes: ['43381', '43379'], weight: 55, internal: false, expectedGrade: 'יב' },
+          { id: 'bioheker', name: 'ביוחקר והערכה חלופית (30%)', codes: ['43283', '43279'], weight: 30, internal: true, magenWeight: 0, expectedGrade: 'יב' }
+        ]) },
+      { id: 'chemistry', name: 'כימיה', units: 5, science: true, keywords: ['כימיה'], majorNames: ['כימיה'], codes: ['37381'],
+        components: on([{ id: 'exam', name: 'בחינה חיצונית', codes: ['37381'], weight: 100, internal: false, magenWeight: 30, expectedGrade: 'יב' }]) },
+      { id: 'art', name: 'אמנות חזותית / שימושית', units: 5, keywords: ['אומנות', 'אמנות'], majorNames: ['אמנות חזותית', 'אמנות שימושית', 'אומנות חזותית'], codes: ['50386', '50283', '816183'],
+        components: on([
+          { id: 'exam', name: 'בחינה מתוקשבת (50%)', codes: ['50386'], weight: 50, internal: false, magenWeight: 30, expectedGrade: 'יב' },
+          { id: 'internal', name: 'הערכה חלופית / פנימי (50%)', codes: ['50283', '816183'], weight: 50, internal: true, magenWeight: 0, expectedGrade: 'יב' }
+        ]) },
+      { id: 'russian', name: 'רוסית', units: 5, keywords: ['רוסית'], majorNames: ['רוסית'], codes: ['585282'],
+        components: on([{ id: 'main', name: 'בחינה', codes: ['585282'], weight: 100, internal: false, expectedGrade: 'יב' }]) },
+      { id: 'geography', name: 'גיאוגרפיה', units: 5, keywords: ['גיאוגרפיה'], majorNames: ['גיאוגרפיה'], codes: ['57381', '57283', '57288', '57282', '57387', '57379', '57279'],
+        components: on([
+          { id: 'exam', name: 'בחינה חיצונית / עבודה בכתב (60%)', codes: ['57381', '57387', '57379'], weight: 60, internal: false, expectedGrade: 'יב' },
+          { id: 'internal', name: 'הערכה חלופית / גיאוטופ (40%)', codes: ['57283', '57288', '57282', '57279'], weight: 40, internal: true, magenWeight: 0, expectedGrade: 'יב' }
+        ]) },
+      { id: 'philosophy', name: 'פילוסופיה', units: 5, keywords: ['פילוסופיה'], majorNames: ['פילוסופיה'], codes: ['40371', '40373'],
+        components: on([
+          { id: 'exam', name: 'בחינה (40%)', codes: ['40371'], weight: 40, internal: false, magenWeight: 30, expectedGrade: 'יב' },
+          { id: 'internal', name: 'הערכה חלופית (60%)', codes: ['40373'], weight: 60, internal: true, magenWeight: 0, expectedGrade: 'יב' }
+        ]) },
+      { id: 'music', name: 'מוזיקה', units: 5, keywords: ['מוזיקה', 'מוסיקה'], majorNames: ['מוזיקה', 'מוסיקה', 'אומנות המוסיקה והמחול'], codes: ['48282', '48283'],
+        components: on([
+          { id: 'exam', name: 'בחינה (50%)', codes: ['48282'], weight: 50, internal: false, magenWeight: 0, expectedGrade: 'יב' },
+          { id: 'internal', name: 'הערכה חלופית (50%)', codes: ['48283'], weight: 50, internal: true, magenWeight: 0, expectedGrade: 'יב' }
+        ]) },
+      { id: 'pe', name: 'חנ"ג מוגבר', units: 5, keywords: ['חנג מוגבר', 'חינוך גופני מוגבר', 'חנג מורחב'], majorNames: ['חינוך גופני'], codes: ['41381'],
+        components: on([{ id: 'exam', name: 'בחינה', codes: ['41381'], weight: 100, internal: false, magenWeight: 30, expectedGrade: 'יב' }]) },
+      { id: 'portuguese', name: 'פורטוגזית', units: 5, keywords: ['פורטוגזית'], majorNames: ['פורטוגזית'], codes: ['581282', '581283', '581382', '581385', '581589'],
+        components: on([
+          { id: 'exam', name: 'בחינה / בעל-פה (60%)', codes: ['581382', '581385', '581589'], weight: 60, internal: false, expectedGrade: 'יב' },
+          { id: 'internal', name: 'הערכה חלופית / משלים (40%)', codes: ['581282', '581283'], weight: 40, internal: true, magenWeight: 0, expectedGrade: 'יב' }
+        ]) }
     ]),
     /* groupKeywords: שם קבוצת הלימוד המקבילה ביחידה (חניך המשובץ אליה נחשב "בלימוד", גם כשהציון טרם הוזן) */
     internals: on([
@@ -404,6 +443,10 @@ const Config = {
       if (rules.internalFlagsMigrated !== true) {
         this._backfillInternalFlags(rules);
         rules.internalFlagsMigrated = true;
+      }
+      if (rules.majorComponentsMigrated !== true) {
+        this._migrateMajorComponents(rules);
+        rules.majorComponentsMigrated = true;
       }
       if (rules.englishOral16586Migrated === true) return;
       const english = rules.coreSubjects.find(s => s.id === 'english' && s.variableUnits);
@@ -1885,7 +1928,15 @@ const Config = {
     const badQ = Object.entries(r.questionnaires || {}).find(([, q]) => q && !optMagen(q.magenWeight));
     if (badQ) return `משקל מגן לא תקין בשאלון ${badQ[0]} (0–100 או ריק)`;
     if (r.internals.some(i => !i || !i.id || !i.name || !Array.isArray(i.codes))) return 'יחידה פנימית לא תקינה';
-    if (r.majors.some(m => !m || !m.id || !m.name || !Array.isArray(m.codes))) return 'מגמה לא תקינה (נדרשים שם וסמלי שאלון)';
+    for (const m of r.majors) {
+      if (!m || !m.id || !m.name || !Array.isArray(m.codes)) return 'מגמה לא תקינה (נדרשים שם וסמלי שאלון)';
+      if (m.units !== undefined && !num(Number(m.units), 1, 10)) return `מספר יח"ל לא תקין במגמה ${m.name} (1–10)`;
+      if (m.components !== undefined) {
+        if (!Array.isArray(m.components) || badList(m.components)) return `משקל או סמל שאלון לא תקין במגמה ${m.name}`;
+        if (badMagen(m.components)) return `משקל מגן לא תקין במגמה ${m.name} (0–100 או ריק)`;
+        if (m.components.some(c => c && c.extraUnits !== undefined && !num(Number(c.extraUnits), 0, 10))) return `יחידות הרחבה לא תקינות במגמה ${m.name} (0–10)`;
+      }
+    }
     return '';
   },
 
@@ -2009,6 +2060,86 @@ const Config = {
     });
   },
 
+  /**
+   * מיגרציה חד-פעמית לא-דורסנית של מגמות בפרופילים שמורים למבנה units + components מפורש.
+   * משמרת enabled, expectedGrade, keywords, majorNames וכל סמל מותאם שהרכזת הוסיפה ידנית.
+   */
+  _migrateMajorComponents(r) {
+    if (!r || !Array.isArray(r.majors)) return;
+    const defMajors = defaultBagrutRules().majors;
+    const normCodes = codes => [...new Set((codes || []).map(Util.normQuestionnaireCode).filter(Boolean))];
+    r.majors.forEach(m => {
+      if (!m || typeof m !== 'object') return;
+      const def = defMajors.find(d => d.id === m.id);
+      if (!(Number(m.units) >= 1 && Number(m.units) <= 10)) {
+        m.units = (def && Number(def.units)) || 5;
+      }
+      const savedCodes = normCodes(m.codes);
+      if (!Array.isArray(m.components) || !m.components.length) {
+        const grade = Util.normGrade(m.expectedGrade) || 'יב';
+        if (def && Array.isArray(def.components) && def.components.length) {
+          const comps = Util.clone(def.components).map(c => ({ ...c, expectedGrade: grade }));
+          const defSet = new Set(comps.flatMap(c => normCodes(c.codes)));
+          const extras = savedCodes.filter(c => !defSet.has(c));
+          if (extras.length) {
+            if (m.codeMode === 'all') {
+              extras.forEach(code => comps.push({
+                id: `custom_${code}`,
+                name: ((r.questionnaires || {})[code] && r.questionnaires[code].name) || m.name,
+                codes: [code],
+                weight: Number(m.weights && m.weights[code]) || 0,
+                internal: false,
+                enabled: true,
+                expectedGrade: grade
+              }));
+            } else {
+              comps[0].codes = normCodes([...comps[0].codes, ...extras]);
+            }
+          }
+          m.components = comps;
+        } else if (m.codeMode === 'all' && savedCodes.length > 1) {
+          const eq = Math.round(100 / savedCodes.length);
+          m.components = savedCodes.map((code, idx) => ({
+            id: `part_${idx + 1}`,
+            name: ((r.questionnaires || {})[code] && r.questionnaires[code].name) || m.name,
+            codes: [code],
+            weight: Number(m.weights && m.weights[code]) || eq,
+            internal: false,
+            enabled: true,
+            expectedGrade: grade
+          }));
+        } else {
+          m.components = [{
+            id: 'main',
+            name: m.name,
+            codes: savedCodes,
+            weight: 100,
+            internal: false,
+            enabled: true,
+            expectedGrade: grade
+          }];
+        }
+        delete m.codeMode;
+      }
+      this._syncMajorCodes(m);
+    });
+  },
+
+  _syncMajorCodes(m) {
+    if (!m || !Array.isArray(m.components) || !m.components.length) return;
+    const normCodes = codes => [...new Set((codes || []).map(Util.normQuestionnaireCode).filter(Boolean))];
+    m.components.forEach((c, idx) => {
+      if (!c) return;
+      c.codes = normCodes(c.codes);
+      if (typeof c.internal !== 'boolean') c.internal = Boolean(c.internal);
+      if (!c.id) c.id = `part_${idx + 1}`;
+    });
+    const compCodes = normCodes(m.components.flatMap(c => (c && c.codes) || []));
+    const compSet = new Set(compCodes);
+    const prevOrder = normCodes(m.codes).filter(c => compSet.has(c));
+    m.codes = normCodes([...prevOrder, ...compCodes]);
+  },
+
   _syncQuestionnairesOf(r) {
     const normalizeCodes = codes => [...new Set((codes || []).map(Util.normQuestionnaireCode).filter(Boolean))];
     const items = [
@@ -2018,6 +2149,14 @@ const Config = {
     items.forEach(item => {
       item.codes = normalizeCodes(item.codes);
       if (item.weights) item.weights = Object.fromEntries(Object.entries(item.weights).map(([code, weight]) => [Util.normQuestionnaireCode(code), weight]));
+    });
+    if (r.majorComponentsMigrated !== true) {
+      this._migrateMajorComponents(r);
+      r.majorComponentsMigrated = true;
+    }
+    r.majors.forEach(m => {
+      if (!(Number(m.units) >= 1 && Number(m.units) <= 10)) m.units = 5;
+      if (Array.isArray(m.components) && m.components.length) this._syncMajorCodes(m);
     });
     const catalog = r.questionnaires || {};
     r.questionnaires = Object.fromEntries(Object.entries(catalog).map(([code, entry]) => {
@@ -2145,10 +2284,17 @@ const Config = {
       if (list.some(x => x.id === c.id)) throw new Error('מזהה סעיף כבר קיים');
       if (kind === 'internal') c.codes = c.codes || [];
       else if (kind === 'core') { c.units = c.units || 2; c.variableUnits = !!c.variableUnits; c.components = c.components || []; if (c.variableUnits) c.levels = c.levels || { 3: [], 4: [], 5: [] }; }
-      else { c.units = c.units || 5; c.codes = c.codes || []; }
+      else {
+        c.units = Number(c.units) || 5;
+        c.codes = c.codes || [];
+        if (!Array.isArray(c.components) || !c.components.length) {
+          c.components = [{ id: 'main', name: c.name, codes: c.codes.slice(), weight: 100, internal: false, enabled: true, expectedGrade: c.expectedGrade || 'יב' }];
+        }
+        this._syncMajorCodes(c);
+      }
       list.push(c);
-      const items = kind === 'core' ? [...c.components, ...Object.values(c.levels || {}).flat()] : [c];
-      if (kind === 'core') items.forEach(item => { if (item && typeof item.internal !== 'boolean') item.internal = Boolean(item.internal); });
+      const items = kind === 'core' ? [...c.components, ...Object.values(c.levels || {}).flat()] : kind === 'major' ? c.components : [c];
+      if (kind === 'core' || kind === 'major') items.forEach(item => { if (item && typeof item.internal !== 'boolean') item.internal = Boolean(item.internal); });
       items.filter(item => item.expectedGrade).forEach(item => this._syncExpectedGrade(r, item.codes, item.expectedGrade));
     });
   },
@@ -2188,22 +2334,44 @@ const Config = {
       const grade = Util.normGrade(item.expectedGrade);
       if (grade) item.expectedGrade = grade; else delete item.expectedGrade;
       if (index == null || index < 0 || index >= list.length) list.push(item); else list[index] = item;
+      if (kind === 'major') {
+        const major = this._clauseList(r, 'major').find(x => x.id === id);
+        if (major) this._syncMajorCodes(major);
+      }
       if (grade) this._syncExpectedGrade(r, codes, grade);
       if (hasMagen) this._syncMagenWeight(r, codes, item.magenWeight);
     });
   },
 
   removeComponent(kind, id, level, index) {
-    return this.updateRules(r => { this._components(r, kind, id, level).splice(index, 1); });
+    return this.updateRules(r => {
+      this._components(r, kind, id, level).splice(index, 1);
+      if (kind === 'major') {
+        const major = this._clauseList(r, 'major').find(x => x.id === id);
+        if (major) this._syncMajorCodes(major);
+      }
+    });
   },
 
   /** מעדכן סמלי שאלון של מגמה או יחידה פנימית (רשימה מופרדת בפסיקים) */
   setClauseCodes(kind, id, codes) {
-    const list = (Array.isArray(codes) ? codes : String(codes).split(',')).map(c => String(c).trim()).filter(Boolean);
+    const list = (Array.isArray(codes) ? codes : String(codes).split(',')).map(c => Util.normQuestionnaireCode(c)).filter(Boolean);
     return this.updateRules(r => {
       const c = this._clauseList(r, kind).find(x => x.id === id);
       if (!c) throw new Error('סעיף לא נמצא');
       c.codes = list;
+      if (kind === 'major' && Array.isArray(c.components) && c.components.length) {
+        if (c.components.length === 1) {
+          c.components[0].codes = list.slice();
+        } else {
+          const wanted = new Set(list);
+          c.components.forEach(comp => { comp.codes = (comp.codes || []).filter(code => wanted.has(Util.normQuestionnaireCode(code))); });
+          const existing = new Set(c.components.flatMap(comp => comp.codes || []));
+          const added = list.filter(code => !existing.has(code));
+          if (added.length) c.components[0].codes = [...c.components[0].codes, ...added];
+        }
+        this._syncMajorCodes(c);
+      }
       if (c.expectedGrade) this._syncExpectedGrade(r, list, c.expectedGrade);
     });
   },

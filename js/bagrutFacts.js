@@ -201,6 +201,19 @@ const BagrutFacts = (() => {
     return out;
   }
 
+  /** מחזיר רשימת רכיבים פעילים של מגמה (חובה + הרחבות אופציונליות) או null אם מוגדרת בפורמט הישן */
+  function majorComponentsOf(m) {
+    if (!m || !Array.isArray(m.components) || !m.components.length) return null;
+    return activeOnly(m.components);
+  }
+
+  /** כל סמלי השאלון הפעילים של מגמה (כולל רכיבי חובה והרחבות אופציונליות) – למניעת false positives */
+  function majorCodesOf(m) {
+    const comps = majorComponentsOf(m);
+    const raw = comps ? comps.flatMap(c => c.codes || []) : (m && m.codes) || [];
+    return [...new Set(raw.map(c => Util.normQuestionnaireCode(c)).filter(Boolean))];
+  }
+
   function componentsOf(tz, subj) {
     if (subj.variableUnits) {
       const level = detectLevel(tz, subj);
@@ -427,7 +440,7 @@ const BagrutFacts = (() => {
         otherLevel.set(c, e);
       }));
     });
-    activeOnly(rules.majors).forEach(m => (m.codes || []).forEach(c => expected.add(String(c))));
+    activeOnly(rules.majors).forEach(m => majorCodesOf(m).forEach(c => expected.add(c)));
     activeOnly(rules.internals).forEach(i => (i.codes || []).forEach(c => expected.add(String(c))));
 
     const ownCohort = Config.getCohortIdForGrade(ctx.gradeKey);
@@ -435,7 +448,7 @@ const BagrutFacts = (() => {
     Object.values(Config.getCohortProfiles()).filter(p => p.id !== ownCohort).forEach(p => {
       const add = (codes, item) => codes.forEach(c => { if (!otherCohort.has(c)) otherCohort.set(c, { subjectId: item.id, subject: item.name, cohort: p.name }); });
       activeOnly(p.rules.coreSubjects).forEach(s => [...(s.components || []), ...Object.values(s.levels || {}).flat()].forEach(c => add((c.codes || []).map(String), s)));
-      activeOnly(p.rules.majors).forEach(m => add((m.codes || []).map(String), m));
+      activeOnly(p.rules.majors).forEach(m => add(majorCodesOf(m), m));
       activeOnly(p.rules.internals).forEach(i => add((i.codes || []).map(String), i));
     });
     const immigrant = immigrantCodeSet(rules);
@@ -622,6 +635,25 @@ const BagrutFacts = (() => {
 
     activeOnly(rules.majors).filter(m => m.id !== 'english').forEach(m => {
       const shortName = shortMajorName(m.name);
+      const comps = majorComponentsOf(m);
+      if (comps) {
+        comps.forEach(comp => {
+          const isInt = isInternalComp(comp, comps);
+          (comp.codes || []).forEach(codeRaw => {
+            const code = Util.normQuestionnaireCode(codeRaw);
+            if (!code) return;
+            const q = (rules.questionnaires || {})[code];
+            const internal = typeof comp.internal === 'boolean' ? comp.internal
+              : (isInt || !!(q && /הערכה חלופית|בית[\s\-־]?ספרי|פנימי|ביוחקר/.test(q.name || '')));
+            register(code, {
+              lens: 'majors', subjectId: m.id, subjectShort: shortName,
+              majorId: m.id, majorName: shortName, level: null, isInternal30: internal,
+              primaryCode: code, altCodes: [code]
+            });
+          });
+        });
+        return;
+      }
       (m.codes || []).forEach(codeRaw => {
         const code = Util.normQuestionnaireCode(codeRaw);
         const q = (rules.questionnaires || {})[code];
@@ -1014,7 +1046,7 @@ const BagrutFacts = (() => {
     DEFAULT_OPTS, COHORT_MIN_PCT, COHORT_MAJOR_PCT,
     activeOnly, validRank, gradeRank, codeOfComp, compOrd, resolveTiming, timingClass,
     cohortOf, levelScope, enrolledInMajor, activeCohortQuestionnaires,
-    detectLevel, levelChoice, detectGroupLevelConflicts, componentsOf, isInternalComp, bestResult, resolveComp, currentInfo,
+    detectLevel, levelChoice, detectGroupLevelConflicts, majorComponentsOf, majorCodesOf, componentsOf, isInternalComp, bestResult, resolveComp, currentInfo,
     groupsLoadedFor, scienceMajorCount, countUnits, immigrantCodeSet, immigrantReason, isNonBagrut,
     detectPotentialException, detectForeignCodes, subjectSignature, advisoryHints, passesUnder,
     buildCtx, buildStudentFacts,

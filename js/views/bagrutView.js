@@ -851,7 +851,9 @@
       const sheet = new Map((Store.loaded.grades ? GroupAnalyzer.sadinSheet(matrix.rows.map(r => r.t), {}) : []).map(r => [r.t.tz, r]));
       matrix.rows.forEach(r => {
         const comps = kind === 'major'
-          ? (def.codeMode === 'any' ? [{ codes: def.codes, expectedGrade: def.expectedGrade }] : def.codes.map(code => ({ codes: [code], expectedGrade: def.expectedGrade })))
+          ? (Array.isArray(def.components) && def.components.length
+              ? def.components.filter(c => c.enabled !== false && !c.optional).map(c => ({ codes: c.codes, expectedGrade: c.expectedGrade || def.expectedGrade }))
+              : (def.codeMode === 'any' ? [{ codes: def.codes, expectedGrade: def.expectedGrade }] : def.codes.map(code => ({ codes: [code], expectedGrade: def.expectedGrade }))))
           : (def.variableUnits ? def.levels[r.level] : def.components) || [];
         const active = comps.filter(c => c.enabled !== false);
         const passed = c => {
@@ -1436,6 +1438,36 @@
     const def = cand && rules && Array.isArray(rules.majors) ? rules.majors.find(m => m.id === cand.id) : null;
     if (!def || !Array.isArray(def.codes) || !def.codes.length || typeof BagrutFacts === 'undefined' || typeof BagrutFacts.bestResult !== 'function') {
       return [];
+    }
+    const explicitComps = Array.isArray(def.components) && def.components.length
+      ? def.components.filter(c => c.enabled !== false)
+      : null;
+    if (explicitComps) {
+      return explicitComps.map(comp => {
+        const codes = (comp.codes || []).map(String).filter(Boolean);
+        const result = BagrutFacts.bestResult(tz, codes);
+        if (result && result.kind !== 'none') {
+          return {
+            code: result.code,
+            codes,
+            weight: Number(comp.weight) || 0,
+            internal: !!comp.internal,
+            optional: !!comp.optional,
+            state: result.exempt ? 'exempt' : result.kind,
+            num: result.num,
+            blocked: result.block,
+            failed: result.kind === 'fail'
+          };
+        }
+        return {
+          code: codes[0] || '',
+          codes,
+          weight: Number(comp.weight) || 0,
+          internal: !!comp.internal,
+          optional: !!comp.optional,
+          state: 'missing'
+        };
+      });
     }
     const groups = def.codeMode === 'any' ? [def.codes] : def.codes.map(code => [code]);
     return groups.flatMap(codes => {

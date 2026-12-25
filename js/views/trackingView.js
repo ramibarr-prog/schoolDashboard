@@ -1880,11 +1880,16 @@
               allCodes.forEach(c => { if (byCode.has(c)) relevantAttempts.push(byCode.get(c)); });
             }
           } else {
-            const codes = [...new Set((subject.def.codes || []).map(Util.normQuestionnaireCode).filter(Boolean))];
+            const mComps = Array.isArray(subject.def.components) && subject.def.components.length
+              ? activeOnly(subject.def.components).filter(c => !c.optional)
+              : null;
+            const codes = [...new Set((mComps ? mComps.flatMap(c => c.codes || []) : (subject.def.codes || [])).map(Util.normQuestionnaireCode).filter(Boolean))];
             codes.forEach(c => { if (byCode.has(c)) relevantAttempts.push(byCode.get(c)); });
             if (codes.length) {
               const passedCode = c => byCode.has(c) && bagrutRawFinal(byCode.get(c), passGrade).pass;
-              passedAll = subject.def.codeMode === 'any' ? codes.some(passedCode) : codes.every(passedCode);
+              passedAll = mComps
+                ? mComps.every(comp => (comp.codes || []).map(Util.normQuestionnaireCode).some(passedCode))
+                : (subject.def.codeMode === 'any' ? codes.some(passedCode) : codes.every(passedCode));
             }
           }
         }

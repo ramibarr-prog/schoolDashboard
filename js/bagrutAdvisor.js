@@ -273,8 +273,14 @@ const BagrutAdvisor = (() => {
       colMap.set(key, c);
     };
     if (major) {
-      const parts = major.codeMode === 'any' ? [major.codes] : major.codes.map(c => [c]);
-      defs = parts.map(codes => ({ codes, weight: Number(major.weights && major.weights[codes[0]]) || 100 / parts.length, expectedGrade: major.expectedGrade }));
+      const mComps = typeof BagrutFacts.majorComponentsOf === 'function' ? BagrutFacts.majorComponentsOf(major) : null;
+      if (mComps && mComps.length) {
+        const mandatory = mComps.filter(c => !c.optional);
+        defs = (mandatory.length ? mandatory : mComps).map(c => ({ codes: c.codes, weight: Number(c.weight) || 0, expectedGrade: c.expectedGrade || major.expectedGrade }));
+      } else {
+        const parts = major.codeMode === 'any' ? [major.codes] : major.codes.map(c => [c]);
+        defs = parts.map(codes => ({ codes, weight: Number(major.weights && major.weights[codes[0]]) || 100 / parts.length, expectedGrade: major.expectedGrade }));
+      }
       defs.forEach(d => addCol(d.codes, d.weight, d.expectedGrade));
     } else levels.forEach(l => compsOf(l).forEach(c => addCol(c.codes, c.weight, c.expectedGrade)));
     const questionnaires = [...colMap.values()].map(c => ({ ...c, code: codeOfComp(c), weightText: [...c.weights].sort((a, b) => b - a).join('/') }));

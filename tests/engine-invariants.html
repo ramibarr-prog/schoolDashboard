@@ -47,7 +47,7 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
   /* a fully eligible 12th grader: every core subject, a 5-unit physics major and all internal units */
   const BASE = {
     '22283': 70, '22261': 70, '34221': 70, '34225': 70, '8283': 70, '8281': 70, '1263': 70, '1264': 70, '11283': 70, '11281': 70,
-    '16382': 80, '16471': 80, '16483': 80, '16486': 80, '35471': 80, '35472': 80, '36361': 80,
+    '16382': 80, '16471': 80, '16483': 80, '16486': 80, '35471': 80, '35472': 80, '36361': 80, '36371': 80,
     '86083': 'עמד בדרישות', '41083': 'בוצע', '43183': 70, '82083': 'בוצע'
   };
   const profile = (tz, changes = {}) => Object.entries({ ...BASE, ...changes }).filter(([, value]) => value !== null)
@@ -115,7 +115,7 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
     senior(6, 'יב2', { '22283': null, '22261': 60 });
     senior(7, 'יב2', { '22283': null, '22261': 20 });
     senior(8, 'יב2', { '35571': 80, '35471': 60, '35472': 70 });
-    senior(9, 'יב2', { '43183': null, '43381': 80 });
+    senior(9, 'יב2', { '43183': null, '43381': 80, '43283': 80 });
     senior(10, 'יב2', { ...Object.fromEntries(Object.keys(BASE).map(code => [code, null])) });
     senior(11, 'יב2', { '22283': 30, '22261': 30, '34221': 30, '34225': 30, '5384': { final: 70, subject: 'אנגלית' } });
     senior(12, 'יב1', { '22283': 55, '22261': 54 });
@@ -382,7 +382,7 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
         MATH[m].forEach(code => { changes[code] = gm; });
         return changes;
       };
-      const pointsCase = (e, m, ge, gm, withMajor = false) => evalFull(solo({ '22283': 30, '22261': 30, ...levelChanges(e, m, ge, gm), ...(withMajor ? {} : { '36361': null }) }));
+      const pointsCase = (e, m, ge, gm, withMajor = false) => evalFull(solo({ '22283': 30, '22261': 30, ...levelChanges(e, m, ge, gm), ...(withMajor ? {} : { '36361': null, '36371': null }) }));
 
       await part('QA-2.5 allowed single failure and points compensation', async () => {
         const range = evalFull(solo({ '22283': 50, '22261': 50 }));
@@ -446,7 +446,7 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
         const one = evalFull(solo({ '43183': null }));
         const sci1 = one.internals.find(i => i.id === 'science');
         check(sci1.required && !sci1.exempt && kinds(one).includes('internal'), 'One science major must still require the science unit');
-        const two = evalFull(solo({ '43183': null, '43381': 80 }));
+        const two = evalFull(solo({ '43183': null, '43381': 80, '43283': 80 }));
         const sci2 = two.internals.find(i => i.id === 'science');
         check(sci2.exempt === true && two.tier === 1 && !kinds(two).length, 'Two science majors must exempt the science unit');
       });
@@ -454,7 +454,7 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
       await part('QA-2.12 an extended core subject doubling as the major is counted once', async () => {
         const lit = Config.rulesForGrade('יב').coreSubjects.find(s => s.id === 'literature');
         lit.units = 5; lit.majorEligible = true;
-        const ev = evalFull(solo({ '36361': null }));
+        const ev = evalFull(solo({ '36361': null, '36371': null }));
         check(ev.major.chosen && ev.major.chosen.coreId === 'literature' && !kinds(ev).length && ev.tier === 1, 'The extended literature subject must satisfy the major gate');
         check(ev.subjects.filter(s => s.id === 'literature').length === 1 && ev.major.cands.filter(c => c.coreId === 'literature').length === 1, 'The subject must not be duplicated');
         resetConfig();
@@ -784,7 +784,7 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
         /* אנגלית/מתמטיקה/מגמה ציון עובר נמוך (56) כדי שפיצוי הנקודות לא "יבלע" את התראת הנכשל השוטף */
         world({
           roster: [stu(1, 'יב', 'יב1')],
-          bagrut: bagrutRows(profile(T(1), { '8283': null, '8281': null, '16382': 56, '16471': 56, '16483': 56, '16486': 56, '35471': 56, '35472': 56, '36361': 56 })),
+          bagrut: bagrutRows(profile(T(1), { '8283': null, '8281': null, '16382': 56, '16471': 56, '16483': 56, '16486': 56, '35471': 56, '35472': 56, '36361': 56, '36371': 56 })),
           sadin: sadinRows([{ tz: T(1), ev: 'מבחן (50)', sc: 40, grp: g, dt: '01/11/2026' }, { tz: T(1), ev: 'בוחן (50)', sc: 40, grp: g, dt: '10/11/2026' }])
         });
         /* ללא תחזית משוטף: מקצוע שהשכבה טרם נבחנה בו הוא "בתהליך" בלבד, גם כשהסדין נכשל */
@@ -1193,7 +1193,7 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
       });
 
       await run(3, 'all core subjects pass but only 19 units', async () => {
-        golden(3, { ...levels(5, 4), '36361': null });
+        golden(3, { ...levels(5, 4), '36361': null, '36371': null });
         const ev = final(3);
         check(ev.subjects.every(s => s.status === 'pass'), 'Every mandatory subject must pass');
         same(ev.totalUnits, 19, 'Five-unit English plus four-unit math and the other cores total 19');
@@ -1201,12 +1201,12 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
       });
 
       await run(4, 'single 40 without enough compensation points', async () => {
-        golden(4, { ...levels(4, 4, 55), '36361': 55, '22283': 40, '22261': 40 });
+        golden(4, { ...levels(4, 4, 55), '36361': 55, '36371': 55, '22283': 40, '22261': 40 });
         const ev = final(4), history = subj(ev, 'history');
         check(history.status === 'severe' && !history.compApplied && ev.compensation === null, 'A 40 without sufficient points is not compensated');
         // Engine contract (classify, unchanged since the pre-split engine; see QA-3.3): one hard blocker = tier 3, compounding hard blockers = tier 4.
         check(ev.tier === 3 && ev.autoTier === 3 && ev.blockers.some(b => b.k === 'severe' && b.hard), `Uncompensated single 40 is a hard blocker, not eligible (got tier ${ev.tier})`);
-        golden(4, { ...levels(4, 4, 55), '36361': 55, '22283': 40, '22261': 40, '34221': 40, '34225': 40 });
+        golden(4, { ...levels(4, 4, 55), '36361': 55, '36371': 55, '22283': 40, '22261': 40, '34221': 40, '34225': 40 });
         const two = final(4);
         check(two.tier === 4 && two.compensation === null && two.blockers.filter(b => b.hard).length >= 2, `Two uncompensated 40s must be tier 4 (got ${two.tier})`);
       });
@@ -1230,7 +1230,7 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
       await run(6, 'special education is evaluated individually but excluded from advisor denominator', async () => {
         world({
           roster: [student(1), student(6, { track: Config.SPECIAL_ED })],
-          bagrut: bagrutRows([...profile(id(1)), ...profile(id(6), { '36361': 40 })])
+          bagrut: bagrutRows([...profile(id(1)), ...profile(id(6), { '36361': 40, '36371': 40 })])
         });
         const regular = final(1), special = final(6), summary = BagrutAdvisor.summarize([regular, special]);
         same([regular.tier, special.tier], [1, 3], 'Both tracks are evaluated by the engine');
@@ -1367,7 +1367,7 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
       });
 
       await run(17, 'twelve-year override leaves eligibility denominator and is not at risk', async () => {
-        golden(17, { '36361': 40 });
+        golden(17, { '36361': 40, '36371': 40 });
         check(Config.setException(id(17), { isException: true, overrideStatus: 'twelve', reason: 'synthetic twelve-year track' }).ok, 'Save twelve-year status');
         const ev = final(17), summary = BagrutAdvisor.summarize([ev]);
         same([ev.tier, ev.overrideStatus, ev.atRisk, summary.total, summary.counted], [5, 'twelve', false, 1, 0], 'Twelve-year student is not a failed eligibility candidate');
@@ -1381,14 +1381,14 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
         const profiles = Util.clone(Config.getCohortProfiles());
         Config.applyCohortState(profiles, Config.getGradeCohortMap());
         same(Config.rulesForGrade('יב').borderlineBonus, 7, 'Old cloud cohort remains readable');
-        golden(18, { '22283': 54, '22261': 54, '36361': 54 });
+        golden(18, { '22283': 54, '22261': 54, '36361': 54, '36371': 54 });
         const ev = final(18, { plus5: true, boostBorderlinePlus5: true });
         same([subj(ev, 'history').adj, subj(ev, 'history').status, ev.major.cands.find(c => c.id === 'physics').adj],
           [54, 'comp', 54], 'Legacy bonus never changes core or major scores');
       });
 
       await run(19, 'failed five-unit primary major blocks gate 2', async () => {
-        golden(19, { '36361': 40 });
+        golden(19, { '36361': 40, '36371': 40 });
         const ev = final(19), physics = ev.major.cands.find(c => c.id === 'physics');
         check(physics.units === 5 && physics.status === 'fail', 'Primary five-unit major failed');
         check(ev.tier === 3 && ev.gates[2] === 'fail' && ev.blockers.some(b => b.k === 'major-fail' && b.gate === 2 && b.hard), 'Major gate blocks eligibility without double-counting the derived unit deficit');

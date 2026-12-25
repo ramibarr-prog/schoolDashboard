@@ -50,7 +50,7 @@ const BASE_SENIOR = {
   '11283': 70, '11281': 70, // hebrew 2u
   '16382': 80, '16471': 80, '16483': 80, '16486': 80, // english 4u
   '35471': 80, '35472': 80, // math 4u
-  '36361': 80,              // physics 5u
+  '36361': 80, '36371': 80, // physics 5u (both mandatory components)
   '86083': 'עמד בדרישות', '41083': 'בוצע', '43183': 70, '82083': 'בוצע'
 };
 
@@ -114,11 +114,11 @@ const stu = (n, grade = 'יב', homeroom = 'יב1') => ({
         '35173': 60, '35371': 60, '35372': 60,
         '35471': null, '35472': null,
         // Majors: CS (1st in list) = 60, Physics = 98
-        '899371': 60, '36361': 98
+        '899371': 60, '36361': 98, '36371': 98
       }),
-      ...bagrutFor(tz2, { '899371': 85, '36361': 85 }),
-      ...bagrutFor(tz3, { '36361': 'עבר' }),
-      ...bagrutFor(tz4, { '899371': 'עבר', '36361': 72 })
+      ...bagrutFor(tz2, { '899371': 85, '36361': 85, '36371': 85 }),
+      ...bagrutFor(tz3, { '36361': 'עבר', '36371': 'עבר' }),
+      ...bagrutFor(tz4, { '899371': 'עבר', '36361': 72, '36371': 72 })
     ]
   });
 
@@ -149,7 +149,7 @@ const stu = (n, grade = 'יב', homeroom = 'יב1') => ({
       '16471': null, '16483': null, '16486': null,
       '35173': 55, '35371': 55, '35372': 55,
       '35471': null, '35472': null,
-      '36361': 74
+      '36361': 74, '36371': 74
     }),
     rulesPatch: r => {
       r.gates.major.requiredUnits = 4;
@@ -179,7 +179,7 @@ const stu = (n, grade = 'יב', homeroom = 'יב1') => ({
       ...bagrutFor(tzPeFail, { '41083': 40, '43183': 40 }),
       ...bagrutFor(tzSocFail, { '86083': 10 }),
       // 2 science majors (CS + Physics) -> Intro to Science exempt even with missing/failing 43183
-      ...bagrutFor(tzSciExempt, { '43183': null, '899371': 80, '36361': 85 }),
+      ...bagrutFor(tzSciExempt, { '43183': null, '899371': 80, '36361': 85, '36371': 85 }),
       ...bagrutFor(tzPass, { '86083': 3, '41083': 'בוצע', '43183': 70, '82083': 'עמד בדרישות' })
     ],
     groups: [
@@ -575,4 +575,160 @@ const stu = (n, grade = 'יב', homeroom = 'יב1') => ({
   assert.ok(!norm.warnings[0].includes(T(80)), 'BE-09: warning must never leak student ID / PII');
 }
 
-console.log('bagrut-engine-qa.test.cjs: ALL PASSED (BE-02, BE-03, BE-04, BE-05, BE-06, BE-07, BE-08, BE-09, BE-10)');
+/* =====================================================================
+   BE-01 + BE-13: Component-based majors — all-or-nothing coupling,
+                  real weighted average, 8/10u & optional extensions,
+                  and non-destructive legacy migration
+   ===================================================================== */
+{
+  // 1) All-or-nothing coupling: student with ONLY 1 of 2 mandatory components
+  //    (e.g. Biology 30% bioheker 43283=95 without 55% exam 43381, OR Physics 36361=90 without 36371)
+  //    -> complete=false, 0 earned units, fails Gate 2, NOT eligible, NOT in compensation pool.
+  const tzBioPartial = T(90);
+  const tzPhysPartial = T(91);
+  setupWorld({
+    roster: [stu(90), stu(91)],
+    bagrut: [
+      ...bagrutFor(tzBioPartial, { '36361': null, '36371': null, '43283': 95 }),
+      ...bagrutFor(tzPhysPartial, {
+        '22283': 30, '22261': 30,
+        '16381': 60, '16382': 60, '16383': 60, '16387': 60,
+        '16471': null, '16483': null, '16486': null,
+        '35173': 60, '35371': 60, '35372': 60,
+        '35471': null, '35472': null,
+        '36361': 95, '36371': null
+      })
+    ]
+  });
+
+  const evBioPart = BagrutEngine.evaluate(tzBioPartial, { fullMode: true });
+  const bioCand = evBioPart.major.cands.find(c => c.id === 'biology');
+  assert.ok(bioCand && bioCand.complete === false, 'BE-01: partial Biology (only 30% internal) must have complete=false');
+  assert.strictEqual(evBioPart.major.chosen, null, 'BE-01: partial major must NOT pass Gate 2');
+  assert.strictEqual(evBioPart.gates[2], 'fail', 'BE-01: Gate 2 must fail when major is incomplete');
+  assert.strictEqual(evBioPart.totalUnits, 18, 'BE-01: incomplete major must award 0 earned units (10 core + 4 eng + 4 math = 18)');
+  assert.ok(evBioPart.tier >= 3, 'BE-01: student with incomplete major must NOT be eligible');
+  assert.ok(bioCand.missingComponents.length === 1 && bioCand.missingComponents[0].codes.includes('43381'), 'BE-01: missingComponents exposes missing mandatory exam');
+
+  const evPhysPart = BagrutEngine.evaluate(tzPhysPartial, { fullMode: true });
+  const physCand = evPhysPart.major.cands.find(c => c.id === 'physics');
+  assert.strictEqual(physCand.complete, false, 'BE-01: Physics with only 36361 (missing 36371) must be incomplete');
+  assert.strictEqual(evPhysPart.major.chosen, null);
+  assert.strictEqual(evPhysPart.compensation, null, 'BE-01: incomplete major (95) must NOT enter points-compensation pool');
+  assert.strictEqual(evPhysPart.totalUnits, 14, 'BE-01: incomplete Physics awards 0 units (8 passing core + 3 eng + 3 math = 14)');
+
+  // 2) Real weighted average (70% / 30% in Business: 839381 [70%] + 839283 [30%])
+  //    Case A: ext=50, int=100 -> 50*0.7 + 100*0.3 = 65 -> PASS (not 75 equal avg)
+  //    Case B: ext=35, int=90  -> 35*0.7 + 90*0.3 = 51.5 -> rounded 52 -> FAIL (whereas equal avg would be 62.5 PASS!)
+  const tzBizPass = T(92);
+  const tzBizFail = T(93);
+  setupWorld({
+    roster: [stu(92), stu(93)],
+    bagrut: [
+      ...bagrutFor(tzBizPass, { '36361': null, '36371': null, '839381': 50, '839283': 100 }),
+      ...bagrutFor(tzBizFail, { '36361': null, '36371': null, '839381': 35, '839283': 90 })
+    ]
+  });
+  const evBizPass = BagrutEngine.evaluate(tzBizPass, { fullMode: true });
+  const bizPass = evBizPass.major.cands.find(c => c.id === 'business');
+  assert.strictEqual(bizPass.complete, true);
+  assert.strictEqual(Math.round(bizPass.adj), 65, 'BE-01: 70/30 weighted Business score must be 65 (not 75 equal avg)');
+  assert.strictEqual(bizPass.status, 'pass');
+  assert.strictEqual(evBizPass.tier, 1);
+
+  const evBizFail = BagrutEngine.evaluate(tzBizFail, { fullMode: true });
+  const bizFail = evBizFail.major.cands.find(c => c.id === 'business');
+  assert.strictEqual(bizFail.complete, true);
+  assert.strictEqual(Math.round(bizFail.adj), 52, 'BE-01: 35*0.7 + 90*0.3 = 51.5 -> 52 (FAIL, not 63 equal avg)');
+  assert.strictEqual(bizFail.status, 'fail');
+  assert.strictEqual(evBizFail.gates[2], 'fail');
+
+  // 3) 8 & 10-unit majors:
+  //    (a) Direct units: 10 major -> complete & pass grants 10 units
+  const tz10Direct = T(94);
+  setupWorld({
+    roster: [stu(94)],
+    bagrut: bagrutFor(tz10Direct, { '36361': null, '36371': null, '899371': 85 }),
+    rulesPatch: r => {
+      const cs = r.majors.find(m => m.id === 'cs');
+      cs.units = 10;
+    }
+  });
+  const ev10Direct = BagrutEngine.evaluate(tz10Direct, { fullMode: true });
+  assert.strictEqual(ev10Direct.major.chosen.units, 10, 'BE-13: direct 10-unit major grants 10 units');
+  assert.strictEqual(ev10Direct.totalUnits, 28, 'BE-13: 10 core + 4 eng + 4 math + 10 cs = 28 units');
+
+  //    (b) Base 5-unit major + optional +5 extension component (total 10u):
+  //        - tzExtPass: base complete (pass) + extension pass -> 10u, no foreign code!
+  //        - tzExtFail: base complete (pass) + extension fail/missing -> 5u (base still passes!)
+  //        - tzExtBaseIncomplete: base incomplete + extension pass -> 0u (all-or-nothing on base!)
+  const tzExtPass = T(95), tzExtFail = T(96), tzExtBaseInc = T(97);
+  setupWorld({
+    roster: [stu(95), stu(96), stu(97)],
+    bagrut: [
+      ...bagrutFor(tzExtPass, { '36361': 80, '36371': 80, '36999': 90 }),
+      ...bagrutFor(tzExtFail, { '36361': 80, '36371': 80, '36999': 40 }),
+      ...bagrutFor(tzExtBaseInc, { '36361': 80, '36371': null, '36999': 95 })
+    ],
+    rulesPatch: r => {
+      const phys = r.majors.find(m => m.id === 'physics');
+      phys.components.push({
+        id: 'ext5', name: 'פרויקט הרחבה +5 יח"ל', codes: ['36999'], weight: 0,
+        internal: false, optional: true, extraUnits: 5, enabled: true, expectedGrade: 'יב'
+      });
+    }
+  });
+
+  const evExtPass = BagrutEngine.evaluate(tzExtPass, { fullMode: true });
+  const cExtPass = evExtPass.major.cands.find(c => c.id === 'physics');
+  assert.strictEqual(cExtPass.baseUnits, 5);
+  assert.strictEqual(cExtPass.extraUnits, 5);
+  assert.strictEqual(cExtPass.units, 10, 'BE-13: base 5 + passing optional +5 grants 10 units');
+  assert.strictEqual(evExtPass.totalUnits, 28, 'BE-13: 10 core + 4 eng + 4 math + 10 phys = 28');
+  assert.strictEqual(evExtPass.manualReview.foreignCodes.length, 0, 'BE-13: optional extension code must NOT trigger foreign code false positive');
+
+  const evExtFail = BagrutEngine.evaluate(tzExtFail, { fullMode: true });
+  const cExtFail = evExtFail.major.cands.find(c => c.id === 'physics');
+  assert.strictEqual(cExtFail.status, 'pass', 'BE-13: failing optional extension must NOT fail base major');
+  assert.strictEqual(cExtFail.extraUnits, 0);
+  assert.strictEqual(cExtFail.units, 5, 'BE-13: base major stays 5 units when optional extension fails');
+  assert.strictEqual(evExtFail.totalUnits, 23);
+
+  const evExtBaseInc = BagrutEngine.evaluate(tzExtBaseInc, { fullMode: true });
+  const cExtBaseInc = evExtBaseInc.major.cands.find(c => c.id === 'physics');
+  assert.strictEqual(cExtBaseInc.complete, false);
+  assert.strictEqual(cExtBaseInc.extraUnits, 0, 'BE-13: passing extension grants 0 extraUnits when base major is incomplete');
+  assert.strictEqual(evExtBaseInc.totalUnits, 18, 'BE-13: incomplete base major grants 0 units even when optional extension passed');
+
+  // 4) Non-destructive migration of legacy cohort without major components:
+  //    preserves enabled:false, expectedGrade, and coordinator custom code without losing it
+  const legacyCohort = JSON.parse(JSON.stringify(Config.rulesForGrade('יב')));
+  delete legacyCohort.majorComponentsMigrated;
+  legacyCohort.majors.forEach(m => {
+    delete m.components;
+    delete m.units;
+    m.codeMode = m.id === 'philosophy' ? 'all' : 'any';
+  });
+  const legacyPhys = legacyCohort.majors.find(m => m.id === 'physics');
+  legacyPhys.codes = ['36361', '36371', '36991']; // coordinator added custom code 36991
+  legacyPhys.expectedGrade = 'יא';
+  const legacyChem = legacyCohort.majors.find(m => m.id === 'chemistry');
+  legacyChem.enabled = false;
+
+  const migrated = Config.normalizeCohorts(
+    { old: { id: 'old', name: 'ישן', rules: legacyCohort } },
+    { '12': 'old', '11': 'old', '10': 'old' }
+  );
+  const mr = migrated.profiles.old.rules;
+  const mPhys = mr.majors.find(m => m.id === 'physics');
+  const mChem = mr.majors.find(m => m.id === 'chemistry');
+  assert.strictEqual(mr.majorComponentsMigrated, true);
+  assert.strictEqual(mPhys.units, 5, 'BE-13 migration: units backfilled to 5');
+  assert.ok(Array.isArray(mPhys.components) && mPhys.components.length === 2, 'BE-13 migration: physics receives explicit 2 components');
+  assert.ok(mPhys.codes.includes('36991'), 'BE-13 migration: coordinator custom code 36991 is preserved in m.codes');
+  assert.ok(mPhys.components.some(c => c.codes.includes('36991')), 'BE-13 migration: coordinator custom code 36991 is preserved in components');
+  assert.strictEqual(mPhys.expectedGrade, 'יא', 'BE-13 migration: expectedGrade preserved');
+  assert.strictEqual(mChem.enabled, false, 'BE-13 migration: enabled:false preserved');
+}
+
+console.log('bagrut-engine-qa.test.cjs: ALL PASSED (BE-01, BE-02, BE-03, BE-04, BE-05, BE-06, BE-07, BE-08, BE-09, BE-10, BE-13)');
