@@ -172,6 +172,7 @@ function defaultBagrutRules() {
     /* חוזר מנכ"ל: מקצוע אחד בציון 5–44 (לא עברית) מפוצה בשני מקצועות של 3+ יח"ל שסכום ציוניהם עומד בסקאלה לפי סכום היחידות */
     pointsCompensation: { enabled: true, minScore: 5, minUnits: 3, table: { 6: 150, 7: 148, 8: 146, 9: 144, 10: 140 } },
     borderlineMin: 50,
+    minUnits: 21,
     /* חוברת משרד החינוך: מגן 30% כברירת מחדל מחזורית; מתמטיקה ופיזיקה מגדירות משקל לפי שאלון */
     magenWeight: 30,
     gates: {
@@ -1852,6 +1853,8 @@ const Config = {
     if (!num(r.passGrade, 0, 100)) return 'ציון עובר חייב להיות בין 0 ל-100';
     if (!num(r.compensationMin, 0, 100) || !num(r.compensationMax, 0, 100) || r.compensationMin > r.compensationMax) return 'טווח הקיזוז לא תקין';
     if (!num(r.maxCompensations, 0, 20)) return 'מכסת קיזוזים לא תקינה';
+    if (r.borderlineMin !== undefined && !num(Number(r.borderlineMin), 0, 100)) return 'תחילת גבולי חייבת להיות בין 0 ל-100';
+    if (r.minUnits !== undefined && !num(Number(r.minUnits), 1, 50)) return 'מינימום יח"ל לזכאות חייב להיות בין 1 ל-50';
     if (r.magenWeight !== undefined && !num(Number(r.magenWeight), 0, 100)) return 'משקל ציון המגן חייב להיות בין 0 ל-100';
     const optMagen = v => v === undefined || v === null || v === '' || num(Number(v), 0, 100);
     const badList = list => (list || []).some(c => !c || !Array.isArray(c.codes) || !num(Number(c.weight), 0, 100));
@@ -2007,6 +2010,7 @@ const Config = {
     if (r.exceptionDetection && Array.isArray(r.exceptionDetection.immigrantCodes)) {
       r.exceptionDetection.immigrantCodes = normalizeCodes(r.exceptionDetection.immigrantCodes);
     }
+    if (r.minUnits === undefined) r.minUnits = defaultBagrutRules().minUnits;
     this._backfillExpectedGrades(r);
     /* קטלוג חדש אינו מחליף רכיבים, משקלים או מטא-דאטה שכבר נשמרו במחזור; סמל חסר נוסף בלי דריסת מגן,
        כדי שמחזור שמור ימשיך לחשב לפי משקל המגן שכבר הוגדר בו */

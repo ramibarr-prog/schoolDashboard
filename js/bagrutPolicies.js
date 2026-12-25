@@ -351,7 +351,14 @@ const BagrutPolicies = (() => {
     });
 
     const eligible = cands.filter(c => Number(c.units) >= requiredUnits);
-    const ok = eligible.find(c => c.status === 'pass') || eligible.find(c => c.status === 'pending');
+    const passing = eligible.filter(c => c.status === 'pass');
+    const ok = passing.length
+      ? passing.reduce((best, cand) => {
+          const bestGrade = best.adj != null ? best.adj : -1;
+          const candGrade = cand.adj != null ? cand.adj : -1;
+          return candGrade > bestGrade ? cand : best;
+        })
+      : (eligible.find(c => c.status === 'pending') || null);
     if (ok) return { cands, chosen: ok };
 
     const blockedCand = eligible.find(c => c.blocked);
@@ -381,21 +388,23 @@ const BagrutPolicies = (() => {
       const b = bestResult(tz, it.codes);
       const ord = Util.ord(it.expectedGrade) || 12;
       const expDue = full ? ord <= ctx.ord : ord < ctx.ord;
-      /* צפי מותאם: יחידה פנימית שהשכבה טרם קיבלה בה ציונים (מתחת לסף הדיווח) אינה חוסר – "בתהליך השנה" */
-      const required = expDue && (ctx.strict || cohortOf(ctx.gradeKey, it.codes).taken);
       /* מעורבות חברתית מדווחת בסולם 1–4: 1 (או 0) לא עבר, 2–4 עבר; ציון 0–100 נשפט לפי ציון עובר */
       const social = it.scale === '1-4' || it.id === 'social';
       const done = !!b && (b.kind === 'pass' || (b.kind === 'num' && ((social && b.num >= 2 && b.num <= 4) || b.num >= rules.passGrade)));
-      const explicitFail = !!b && (b.kind === 'fail' || (social && b.kind === 'num' && (b.num === 1 || b.num === 0)));
+      const explicitFail = !!b && (b.kind === 'fail' || (b.kind === 'num' && !done));
+      /* צפי מותאם: יחידה פנימית שהשכבה טרם קיבלה בה ציונים (מתחת לסף הדיווח) אינה חוסר – "בתהליך השנה",
+         אך כישלון בפועל שדווח ביחידה שמועדה הגיע מחייב חסם גם במצב מותאם */
+      const required = expDue && (ctx.strict || explicitFail || cohortOf(ctx.gradeKey, it.codes).taken);
       const res = { id: it.id, name: it.name, required, pending: !required && !done, done, explicitFail, value: b ? (b.kind === 'num' ? b.num : b.kind) : null, ignored: false, exempt: !!(b && b.exempt),
         inGroup: !!(it.groupKeywords && it.groupKeywords.length && Store.groupsOf(tz).some(g => Util.matchKeywords(g.subject, it.groupKeywords))) };
       if (!required || done) return res;
       if ((it.exemptWithScienceMajors ?? it.id === 'science') && scienceMajors >= 2) { res.exempt = true; return res; }
       /* המתג בסימולטור מתעלם מכל יחידות שער 3, ללא תלות בהגדרה פרטנית */
       if (ctx.ignoreInternals) { res.ignored = true; return res; }
-      /* יחידה פנימית שמועדה הגיע וחסרה היא חסם קשה (גם במצב המותאם, אלא אם החניך לומד אותה השנה) */
+      /* יחידה פנימית שמועדה הגיע וחסרה היא חסם קשה (גם במצב המותאם, אלא אם החניך לומד אותה השנה);
+         כישלון בפועל (מספרי או מילולי) הוא תמיד חסם קשה גם כשהחניך משובץ לקבוצה */
       if (b && b.block) B.push({ gate: 3, k: 'bagrut-block', hard: true, text: `חסם נכשל – ${Config.INTERNAL_GATE_LABEL} – ${it.name}` });
-      else B.push({ gate: 3, k: 'internal', hard: ctx.strict || !res.inGroup, miss: true, inGroup: res.inGroup, text: `${explicitFail ? 'חסם נכשל' : 'חסם חסר'} – ${Config.INTERNAL_GATE_LABEL} – ${it.name}${res.inGroup ? ' (בלימוד)' : ''}` });
+      else B.push({ gate: 3, k: 'internal', hard: ctx.strict || explicitFail || !res.inGroup, miss: !explicitFail, inGroup: res.inGroup, text: `${explicitFail ? 'חסם נכשל' : 'חסם חסר'} – ${Config.INTERNAL_GATE_LABEL} – ${it.name}${res.inGroup ? ' (בלימוד)' : ''}` });
       return res;
     });
   }
@@ -411,10 +420,22 @@ const BagrutPolicies = (() => {
     const failing = subjects.filter(s => ['comp', 'severe', 'fail'].includes(s.status));
     if (failing.length !== 1 || B.some(b => b.k === 'major-fail')) return;
     const pc = Config.pointsCompensation();
-    const pool = subjects.filter(s => s.status === 'pass' && s.adj != null && Number(s.units) >= pc.minUnits)
-      .map(s => ({ name: s.name, units: Number(s.units), grade: Math.round(s.adj) }));
-    const chosen = major.chosen;
-    if (chosen && chosen.adj != null && !chosen.coreId) pool.push({ name: chosen.name, units: 5, grade: Math.round(chosen.adj) });
+    const requiredUnits = (ctx.rules.gates && ctx.rules.gates.major && ctx.rules.gates.major.requiredUnits) || 5;
+    const seenIds = new Set();
+    const pool = [];
+    subjects.filter(s => s.status === 'pass' && s.adj != null && Number(s.units) >= pc.minUnits).forEach(s => {
+      seenIds.add(s.id);
+      pool.push({ name: s.name, units: Number(s.units), grade: Math.round(s.adj) });
+    });
+    (major.cands || []).forEach(c => {
+      if (c.status !== 'pass' || c.adj == null || c.coreId) return;
+      const id = c.unitSubjectId || c.id;
+      if (seenIds.has(id)) return;
+      const units = Number(c.units) || requiredUnits;
+      if (units < pc.minUnits) return;
+      seenIds.add(id);
+      pool.push({ name: c.name, units, grade: Math.round(c.adj) });
+    });
 
     const unitKeys = Object.keys(pc.table).map(Number);
     let best = null;
@@ -495,12 +516,14 @@ const BagrutPolicies = (() => {
   }
 
   /* ---------- סיווג וטקסט אבחוני ---------- */
-  function classify(B, hasComp) {
+  function classify(B, hasComp, rules) {
     const hard = B.filter(b => b.hard), minor = B.filter(b => !b.hard && !b.info);
     if (!hard.length && !minor.length && !hasComp) return 1;
     if (!hard.length && !minor.some(b => b.watch) && minor.length <= 3) return 2;
     if (!hard.length) return 3;
-    const border = hard.filter(b => b.grade != null && b.grade >= 50).length;
+    const rawBorder = rules && rules.borderlineMin;
+    const borderMin = rawBorder !== undefined && rawBorder !== null && rawBorder !== '' && Number.isFinite(Number(rawBorder)) ? Number(rawBorder) : 50;
+    const border = hard.filter(b => b.grade != null && b.grade >= borderMin).length;
     if (hard.length === 1 || (hard.length === 2 && border === 2)) return 3;
     return 4;
   }
@@ -551,12 +574,13 @@ const BagrutPolicies = (() => {
       subjects.map(s => recoverable.has(s.id) ? { ...s, status: 'pass', exempt: false, forecast: false, source: 'bagrut', comps: s.comps.map(c => ({ ...c, state: 'num', incompleteAttempt: false })) } : s),
       { ...major, cands: major.cands.map(c => recoverable.has(c.coreId || c.unitSubjectId || c.id) ? { ...c, status: 'pass', complete: true, exempt: false, forecast: false, source: 'bagrut' } : c) }
     ).totalUnits : units.totalUnits;
-    const derivedUnits = recoveredUnits >= 21;
+    const minUnits = Number(rules.minUnits) || 21;
+    const derivedUnits = recoveredUnits >= minUnits;
     const classificationBlockers = blockers.filter(b => b.k !== 'units' || !derivedUnits);
 
     const usedForecast = ctx.mode === 'full' && (subjects.some(s => s.forecast) || (major.chosen && major.chosen.forecast));
     const real = blockers.filter(b => !b.info);
-    const autoTier = classify(classificationBlockers, !!ctx.compensation);
+    const autoTier = classify(classificationBlockers, !!ctx.compensation, rules);
     const label = Util.gl(t.gradeKey);
     const autoDiag = diagnostic(autoTier, ctx.mode, label, blockers, notes, usedForecast, ctx.adaptive);
 
@@ -636,9 +660,10 @@ const BagrutPolicies = (() => {
   function evalFinalDiploma(facts) {
     if (!facts || !facts.ctx || !facts.ctx.strict) throw new Error('BagrutPolicies.evalFinalDiploma: נדרשות עובדות שנבנו במצב תעודה סופית (fullMode: true)');
     const state = runGates(facts);
-    /* חוקת תעודה סופית בלבד: מינימום 21 יח"ל (בצפי המותאם יחידות שטרם נבחנו אינן חסם) */
-    if (state.units.totalUnits < 21) {
-      state.B.push({ gate: 1, k: 'units', hard: true, text: `חסרות יח"ל לזכאות: ${state.units.totalUnits} מתוך 21` });
+    /* חוקת תעודה סופית בלבד: מינימום יח"ל (ברירת מחדל 21; בצפי המותאם יחידות שטרם נבחנו אינן חסם) */
+    const minUnits = Number(facts.ctx.rules && facts.ctx.rules.minUnits) || 21;
+    if (state.units.totalUnits < minUnits) {
+      state.B.push({ gate: 1, k: 'units', hard: true, text: `חסרות יח"ל לזכאות: ${state.units.totalUnits} מתוך ${minUnits}` });
     }
     /* במצב תעודה סופית mode הוא תמיד 'full', ולכן טקסטי הצפי הם של תעודה מלאה */
     return decide(facts, state, TIER_TEXT.full);

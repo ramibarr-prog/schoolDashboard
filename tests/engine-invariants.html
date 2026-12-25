@@ -497,9 +497,9 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
           check(ev.gates[3] === (done ? 'pass' : 'fail'), `Social ${JSON.stringify(value)}: gate 3 must ${done ? 'pass' : 'fail'}`);
         });
         const pe = evalFull(solo({ '41083': 3 })).internals.find(i => i.id === 'pe');
-        check(!pe.done && !pe.explicitFail, 'Other internal units must keep the 0-100 behaviour (3 is not a pass)');
+        check(!pe.done && pe.explicitFail, 'Other internal units must keep the 0-100 behaviour (3 is a numeric fail, not a pass)');
         const science = evalFull(solo({ '43183': 4 })).internals.find(i => i.id === 'science');
-        check(!science.done && !science.explicitFail, 'Science must not adopt the 1-4 scale');
+        check(!science.done && science.explicitFail, 'Science must not adopt the 1-4 scale (4 is a numeric fail, not a pass)');
       });
     });
 
