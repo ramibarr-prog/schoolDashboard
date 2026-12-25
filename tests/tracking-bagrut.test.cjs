@@ -2343,4 +2343,136 @@ try {
   );
 }
 
+// 37. Current-grade sorting in Bagrut subjectPrep: no-grade + missed exams ranked via -missedCount, no-data always last
+{
+  const { getCurrentGradeSortKey, compareCurrentGradeRows } = TrackingView;
+  assert.strictEqual(typeof getCurrentGradeSortKey, 'function', 'TrackingView.getCurrentGradeSortKey must be exposed');
+  assert.strictEqual(typeof compareCurrentGradeRows, 'function', 'TrackingView.compareCurrentGradeRows must be exposed');
+
+  assert.strictEqual(getCurrentGradeSortKey(null, 3), -3);
+  assert.strictEqual(getCurrentGradeSortKey(null, 1), -1);
+  assert.strictEqual(getCurrentGradeSortKey(0, 0), 0);
+  assert.strictEqual(getCurrentGradeSortKey(55, 0), 55);
+  assert.strictEqual(getCurrentGradeSortKey(90, 2), 90);
+  assert.strictEqual(getCurrentGradeSortKey(null, 0), null);
+  assert.strictEqual(getCurrentGradeSortKey(undefined, 0), null);
+
+  const sampleRows = [
+    { id: 'grade55', grade: 55, missedCount: 0 },
+    { id: 'noData', grade: null, missedCount: 0 },
+    { id: 'missed1', grade: null, missedCount: 1 },
+    { id: 'grade90', grade: 90, missedCount: 0 },
+    { id: 'missed3', grade: null, missedCount: 3 },
+    { id: 'grade0', grade: 0, missedCount: 0 }
+  ];
+  const ascSorted = sampleRows.slice().sort((a, b) => compareCurrentGradeRows(a, b, 'asc'));
+  assert.deepStrictEqual(
+    ascSorted.map(r => r.id),
+    ['missed3', 'missed1', 'grade0', 'grade55', 'grade90', 'noData'],
+    'Ascending sort: 3 missed -> 1 missed -> 0 -> 55 -> 90 -> no data last'
+  );
+
+  const descSorted = sampleRows.slice().sort((a, b) => compareCurrentGradeRows(a, b, 'desc'));
+  assert.deepStrictEqual(
+    descSorted.map(r => r.id),
+    ['grade90', 'grade55', 'grade0', 'missed1', 'missed3', 'noData'],
+    'Descending sort: 90 -> 55 -> 0 -> 1 missed -> 3 missed -> no data last'
+  );
+
+  // Raw grade null must never be mutated to 0
+  sampleRows.forEach(r => {
+    if (r.id === 'noData' || r.id === 'missed1' || r.id === 'missed3') {
+      assert.strictEqual(r.grade, null, `Raw grade for ${r.id} must remain null`);
+    }
+  });
+
+  // End-to-end integration through TrackingView.buildSubjectPrepModel + render
+  const origRaw37 = Store.raw;
+  const origSadin37 = context.SadinView;
+  const origSignal37 = context.SignalEngine;
+  try {
+    const t37 = [
+      { tz: '370000001', firstName: 'חניך', lastName: 'תשעים', grade: 'יב', homeroom: 'יב1', className: '', track: 'רגילה' },
+      { tz: '370000002', firstName: 'חניך', lastName: 'חמישים וחמש', grade: 'יב', homeroom: 'יב1', className: '', track: 'רגילה' },
+      { tz: '370000003', firstName: 'חניך', lastName: 'אפס', grade: 'יב', homeroom: 'יב1', className: '', track: 'רגילה' },
+      { tz: '370000004', firstName: 'חניך', lastName: 'החמצה אחת', grade: 'יב', homeroom: 'יב1', className: '', track: 'רגילה' },
+      { tz: '370000005', firstName: 'חניך', lastName: 'שלוש החמצות', grade: 'יב', homeroom: 'יב1', className: '', track: 'רגילה' },
+      { tz: '370000006', firstName: 'חניך', lastName: 'ללא נתונים', grade: 'יב', homeroom: 'יב1', className: '', track: 'רגילה' }
+    ];
+    const g37 = t37.map(t => ({
+      tz: t.tz, gradeKey: 'יב', classKey: 'יב1', groupId: '3701',
+      groupName: 'היסטוריה יב1 מורה בדיקה [3701]', subject: 'היסטוריה', teacher: 'מורה בדיקה', isTeacher: false, inFile: true
+    }));
+    Store.raw = { roster: t37, groups: g37, grades: [], bagrut: [] };
+    Store.rebuild();
+
+    const specByTz = {
+      '370000001': { avg: 90, missed: 0 },
+      '370000002': { avg: 55, missed: 0 },
+      '370000003': { avg: 0, missed: 0 },
+      '370000004': { avg: null, missed: 1 },
+      '370000005': { avg: null, missed: 3 },
+      '370000006': { avg: null, missed: 0 }
+    };
+    context.SignalEngine = undefined;
+    context.SadinView = {
+      trackingRows: list => list.map(t => {
+        const sp = specByTz[t.tz] || { avg: null, missed: 0 };
+        const missedMap = new Map();
+        for (let i = 1; i <= sp.missed; i++) missedMap.set(`m${i}`, { event: `מבחן ${i}` });
+        const subj = { name: 'היסטוריה', avg: sp.avg, events: [], entries: [], missed: missedMap };
+        return { t, overall: sp.avg, failing: 0, subjects: new Map([['היסטוריה', subj]]) };
+      }),
+      overallCell: () => ({ html: '—', title: '' }),
+      subjectCell: subj => {
+        if (!subj) return '—';
+        const m = subj.missed ? subj.missed.size : 0;
+        if (subj.avg == null && m > 0) return `<span class="sadin-score sadin-score-none">ללא ציון</span><span class="miss-grade">${m === 1 ? '1 הוחמץ' : `${m} הוחמצו`}</span>`;
+        return subj.avg != null ? `<span class="sadin-score">${Math.round(subj.avg)}</span>` : '—';
+      }
+    };
+
+    const mkApp37 = sortDir => ({
+      state: {
+        tab: 'bagrutPrep',
+        filters: { grade: 'יב', cls: 'all', track: 'all', q: '' },
+        tracking: {
+          viewMode: 'subjectPrep', prepSubject: 'core:history', prepGroupId: 'all', prepShowCurrent: true,
+          prepFilters: [], prepFilter: 'all', status: 'all', tag: '', query: '',
+          sort: 'prepCurrent', sortDir, sheet: true, sheetMode: 'current',
+          bagrutLens: 'core', bagrutLevel: 'all', bagrutMajor: '', bagrutExpanded: [], columnOrder: [], focusSubject: ''
+        }
+      },
+      toast: () => {}
+    });
+
+    const ascModel37 = TrackingView.model(mkApp37('asc'));
+    assert.deepStrictEqual(
+      Array.from(ascModel37.prep.visibleStudents.map(t => t.tz)),
+      ['370000005', '370000004', '370000003', '370000002', '370000001', '370000006'],
+      'subjectPrep prepCurrent asc must order 3 missed -> 1 missed -> 0 -> 55 -> 90 -> no data last'
+    );
+    assert.strictEqual(ascModel37.prep.subjByTz.get('370000005').avg, null, 'Raw subj.avg for missed-only student must remain null');
+    assert.strictEqual(ascModel37.prep.subjByTz.get('370000006').avg, null, 'Raw subj.avg for no-data student must remain null');
+
+    const descApp37 = mkApp37('desc');
+    const descModel37 = TrackingView.model(descApp37);
+    assert.deepStrictEqual(
+      Array.from(descModel37.prep.visibleStudents.map(t => t.tz)),
+      ['370000001', '370000002', '370000003', '370000004', '370000005', '370000006'],
+      'subjectPrep prepCurrent desc must order 90 -> 55 -> 0 -> 1 missed -> 3 missed -> no data last'
+    );
+
+    TrackingView.render(descApp37);
+    const html37 = renderedHost.innerHTML;
+    assert.ok(html37.includes('title="אין ציון שוטף — 3 החמצות"'), 'No-grade cell with 3 missed exams must have concise tooltip');
+    assert.ok(html37.includes('title="אין ציון שוטף — החמצה אחת"'), 'No-grade cell with 1 missed exam must have concise tooltip');
+  } finally {
+    context.SignalEngine = origSignal37;
+    context.SadinView = origSadin37;
+    Store.raw = origRaw37;
+    Store.rebuild();
+  }
+}
+
 console.log('tracking-bagrut.test.cjs: all assertions passed');

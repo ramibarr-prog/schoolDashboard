@@ -321,6 +321,26 @@
     }
     return subj.missed ? subj.missed.size : 0;
   };
+  const getCurrentGradeSortKey = (grade, missedCount) => {
+    if (grade != null && grade !== '') {
+      const n = Number(grade);
+      if (Number.isFinite(n)) return n;
+    }
+    const missed = Number(missedCount) || 0;
+    if (missed > 0) return -missed;
+    return null;
+  };
+  const compareCurrentGradeRows = (a, b, dir = 'asc', tieBreaker = null) => {
+    const ak = getCurrentGradeSortKey(a?.grade, a?.missedCount);
+    const bk = getCurrentGradeSortKey(b?.grade, b?.missedCount);
+    if (ak == null || bk == null) {
+      if (ak == null && bk == null) return tieBreaker ? tieBreaker(a, b) : 0;
+      return ak == null ? 1 : -1;
+    }
+    const sign = dir === 'desc' || dir === -1 ? -1 : 1;
+    const diff = sign * (ak - bk);
+    return diff || (tieBreaker ? tieBreaker(a, b) : 0);
+  };
   const scoreTier = scoreVal => {
     if (scoreVal == null || scoreVal === '') return '';
     const n = Number(scoreVal);
@@ -819,7 +839,7 @@
   const clearDropIndicators = () => document.querySelectorAll('#trackingRoot .tracking-drop-before, #trackingRoot .tracking-drop-after')
     .forEach(el => el.classList.remove('tracking-drop-before', 'tracking-drop-after'));
   window.TrackingView = {
-    traffic, nextTrafficStatus, TRAFFIC_CYCLE, notesCell, preserve, resolveGrade, traineeTags, isCodeIgnored, computePinnedWidths, resolveGroupLevel, colWidthOf, activeStatusFilters, PIN_DEFAULTS, PIN_LIMITS, COL_WIDTH_DEFAULTS, COL_WIDTH_LIMITS,
+    traffic, nextTrafficStatus, TRAFFIC_CYCLE, notesCell, preserve, resolveGrade, traineeTags, isCodeIgnored, computePinnedWidths, resolveGroupLevel, colWidthOf, activeStatusFilters, getCurrentGradeSortKey, compareCurrentGradeRows, PIN_DEFAULTS, PIN_LIMITS, COL_WIDTH_DEFAULTS, COL_WIDTH_LIMITS,
     loadPinnedWidth(app, force = false) {
       if (!force && app._trackingPinnedLoaded) return app._trackingPinnedWidth || { nameWidth: PIN_DEFAULTS.nameWidth, notesWidth: PIN_DEFAULTS.notesWidth };
       app._trackingPinnedLoaded = true;
@@ -1805,7 +1825,7 @@
         if (sortKey === 'prepGroup') return [t.tz, (groupLabelsByTz.get(t.tz) || []).join(', ') || null];
         if (sortKey === 'prepCurrent') {
           const s = subjByTz.get(t.tz);
-          return [t.tz, s && s.avg != null && Number.isFinite(Number(s.avg)) ? Number(s.avg) : null];
+          return [t.tz, getCurrentGradeSortKey(s?.avg, subjectMissedCount(s, t))];
         }
         if (sortKey.startsWith('prepEvt:')) {
           const evId = sortKey.slice(8);
@@ -1819,7 +1839,7 @@
           return [t.tz, bagrutSortValue(t.tz, parts[0], mainItemsByTz.get(t.tz)?.get(parts[0]), passGrade, parts[1])];
         }
         const s = subjByTz.get(t.tz);
-        return [t.tz, s && s.avg != null && Number.isFinite(Number(s.avg)) ? Number(s.avg) : null];
+        return [t.tz, getCurrentGradeSortKey(s?.avg, subjectMissedCount(s, t))];
       }));
       visibleStudents.sort((a, b) => {
         if (sortKey === 'class') return sign * classOrder(a, b);
@@ -2405,7 +2425,11 @@
           const status = Tracking.get(t.tz).status, tint = status ? ` tracking-tint tracking-${status}` : '';
           const subj = prep.subjByTz.get(t.tz);
           const curTier = subjCurrentTier(subj, t);
-          const hasCurrContent = !!(subj && (subj.avg != null || subjectMissedCount(subj, t) > 0));
+          const curMissed = subjectMissedCount(subj, t);
+          const hasCurrContent = !!(subj && (subj.avg != null || curMissed > 0));
+          const curNoGradeTitle = subj && subj.avg == null && curMissed > 0
+            ? `אין ציון שוטף — ${curMissed === 1 ? 'החמצה אחת' : `${curMissed} החמצות`}`
+            : '';
           const groupLabel = (prep.groupLabelsByTz.get(t.tz) || []).join(' · ');
           const byCol = prep.mainItemsByTz.get(t.tz) || new Map();
           const bagrutCells = prep.mainCols.map(col => renderBagrutMainColCell(col, byCol.get(col.code) || null, t, prep.expanded, prep.passGrade)).join('');
@@ -2415,7 +2439,7 @@
             <td class="tracking-pin tracking-pin-name${tint}"><div class="tracking-person"><button type="button" class="tracking-name" data-act="openProfile" data-tz="${E(t.tz)}" title="${E(nameTip)}">${E(t.name)}</button></div></td>
             <td class="tracking-pin tracking-pin-notes">${notesCell(t.tz, true, t, m.gradeFreeTags)}</td>
             ${showGroupCol ? `<td class="tracking-prep-group-cell" title="${E(groupLabel)}">${E(groupLabel)}</td>` : ''}
-            ${showCurrentCol ? `<td class="tracking-grade tracking-prep-current-cell${curTier ? ` tracking-grade-${curTier}` : ''}" data-tracking-cell="prepCurrent">${hasCurrContent ? SadinView.subjectCell(subj, t) : ''}</td>${eventCells}` : ''}
+            ${showCurrentCol ? `<td class="tracking-grade tracking-prep-current-cell${curTier ? ` tracking-grade-${curTier}` : ''}" data-tracking-cell="prepCurrent"${curNoGradeTitle ? ` title="${E(curNoGradeTitle)}"` : ''}>${hasCurrContent ? SadinView.subjectCell(subj, t) : ''}</td>${eventCells}` : ''}
             ${bagrutCells}</tr>`;
         }).join('');
 
