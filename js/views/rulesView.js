@@ -33,7 +33,7 @@
   const computeWeightBreakdown = (items, defaultMagen) => {
     let exam = 0, magen = 0, internal = 0;
     (items || []).forEach(it => {
-      if (!it || it.enabled === false) return;
+      if (!it || it.enabled === false || it.optional === true) return;
       const w = Math.max(0, Number(it.weight) || 0);
       if (it.internal) { internal += w; return; }
       const rawM = it.magenWeight;
@@ -290,14 +290,89 @@
         ${s.variableUnits ? Object.keys(s.levels || {}).sort().map(l => compBlock(s, l, `${l} יח"ל`, s.levels[l])).join('') : compBlock(s, '', '', s.components || [])}
       </div>`)(selected) : '<p class="text-sm text-slate-500">אין מקצועות ליבה. אפשר להוסיף מקצוע בסרגל הצד.</p>') + orphanHtml);
 
-    setHtml('rulesMajor', r.majors.map(m => `
-      <div class="flex flex-wrap items-center gap-2 border border-slate-200 rounded-lg p-2 bg-white text-sm ${m.enabled === false ? 'opacity-60' : ''}">
-        <label class="flex items-center gap-2 font-medium min-w-[180px]"><input type="checkbox" class="w-4 h-4" data-chg="ruleToggle" data-kind="major" data-id="${E(m.id)}" ${m.enabled === false ? '' : 'checked'}>${E(m.name)}</label>
-        <label class="flex items-center gap-1 text-xs">סמלים<input type="text" class="inp w-40" value="${E(m.codes.join(', '))}" data-chg="clauseCodes" data-kind="major" data-id="${E(m.id)}"></label>
-        <label class="flex items-center gap-1 text-xs">נדרש עד שכבה
-          <select class="inp" data-chg="clauseGrade" data-kind="major" data-id="${E(m.id)}">${GRADE_OPTS.map(g => `<option value="${g}" ${m.expectedGrade === g ? 'selected' : ''}>${Util.gl(g)}</option>`).join('')}</select></label>
-        <label class="flex items-center gap-1 text-xs">מילות מפתח<input type="text" class="inp w-44" value="${E((m.keywords || []).join(', '))}" data-chg="clauseKeywords" data-kind="major" data-id="${E(m.id)}"></label>
-        <button type="button" class="btn btn-danger btn-sm mr-auto" data-act="ruleRemove" data-kind="major" data-id="${E(m.id)}">הסרה</button></div>`).join(''));
+    const editable = typeof this.canEdit === 'function' ? this.canEdit() : true;
+    const dis = editable ? '' : ' disabled';
+    const majorCompRow = (m, c, i, comps) => {
+      const codes = Array.isArray(c.codes) ? c.codes : [];
+      const q = r.questionnaires && codes[0] ? r.questionnaires[codes[0]] : null;
+      const compName = c.name || c.label || (q ? q.name : '') || '';
+      const grade = c.expectedGrade || m.expectedGrade || (q ? q.expectedGrade : 'יב');
+      const isInternal = BagrutFacts.isInternalComp(c, comps);
+      const isOptional = c.optional === true;
+      const extraUnits = Number(c.extraUnits) || 5;
+      const defaultMagen = Config.magenWeight(null, r);
+      const effectiveMagen = c.magenWeight ?? defaultMagen;
+      const split = magenSplitMeta(effectiveMagen, isOptional ? 100 : c.weight);
+      const a = attrs('major', m.id, '', i);
+      const magen = isInternal
+        ? `<div class="q-magen-slot-empty" aria-hidden="true"></div>`
+        : `<div class="q-magen-group" data-magen-group data-default-magen="${E(defaultMagen)}" data-comp-weight="${E(isOptional ? 100 : c.weight)}" title="${E(split.title)}">
+            <label class="q-magen-label"><span>מגן</span><input type="number" min="0" max="100" step="1" class="inp q-num q-magen" dir="ltr" placeholder="${E(defaultMagen)}" value="${E(c.magenWeight ?? '')}" data-chg="compMagen" ${a}${dis}><span>%</span></label>
+          </div>`;
+      const weightSlot = isOptional
+        ? `<span class="sd-opt-badge" data-opt-badge title="רכיב הרחבה אופציונלי – אינו נכנס למכנה ה-100% של מגמת הבסיס">+${E(extraUnits)} יח"ל מעל בסיס שלם</span>`
+        : `<label class="q-weight-label"><span>משקל</span><input type="number" min="0" max="100" step="1" class="inp q-num q-weight" dir="ltr" value="${E(c.weight)}" data-chg="compWeight" ${a}${dis}><span>%</span></label>`;
+      return `<div class="q-row sd-major-q-row ${c.enabled === false ? 'opacity-50' : ''} ${isOptional ? 'is-optional' : ''}" data-internal="${isInternal ? '1' : '0'}" data-optional="${isOptional ? '1' : '0'}">
+        <input type="checkbox" class="w-4 h-4 shrink-0" aria-label="פעיל" data-chg="compEnabled" ${a} ${c.enabled === false ? '' : 'checked'}${dis}>
+        <input type="text" class="inp q-name" aria-label="שם הרכיב" placeholder="שם הרכיב" value="${E(compName)}" data-chg="compName" ${a}${dis}>
+        <input type="text" class="inp q-codes" dir="ltr" aria-label="סמלי שאלון" placeholder="סמלים" value="${E(codes.join(', '))}" data-chg="compCodes" ${a}${dis}>
+        ${weightSlot}
+        <select class="inp q-kind" aria-label="פנימי או חיצוני" title="סוג הרכיב: פנימי או חיצוני" data-chg="compInternal" ${a}${dis}>
+          <option value="0" ${!isInternal ? 'selected' : ''}>חיצוני</option>
+          <option value="1" ${isInternal ? 'selected' : ''}>פנימי</option>
+        </select>
+        ${magen}
+        <select class="inp q-grade" aria-label="שכבת יעד" title="שכבת יעד" data-chg="compGrade" ${a}${dis}>${GRADE_OPTS.map(g => `<option value="${g}" ${grade === g ? 'selected' : ''}>${Util.gl(g)}</option>`).join('')}</select>
+        <button type="button" class="btn btn-danger btn-sm shrink-0" aria-label="הסרת רכיב" data-act="compRemove" ${a}${dis}>✕</button>
+        <div class="sd-major-opt-bar">
+          <label class="sd-opt-toggle"><input type="checkbox" class="w-3.5 h-3.5" data-chg="compOptional" ${a} ${isOptional ? 'checked' : ''}${dis}><span>הרחבה (+יח"ל)</span></label>
+          ${isOptional ? `<label class="sd-opt-units-label"><span>יח"ל נוספות</span><input type="number" min="1" max="10" step="1" class="inp sd-major-units" dir="ltr" value="${E(extraUnits)}" data-chg="compExtraUnits" ${a} aria-label="יח&quot;ל נוספות לרכיב הרחבה"${dis}></label>` : ''}
+        </div>
+      </div>`;
+    };
+    const majorCard = m => {
+      const comps = Array.isArray(m.components) ? m.components : [];
+      const defaultMagen = Config.magenWeight(null, r);
+      const breakdown = computeWeightBreakdown(comps.map(c => ({
+        enabled: c.enabled !== false,
+        optional: c.optional === true,
+        weight: c.weight,
+        magenWeight: c.magenWeight,
+        internal: BagrutFacts.isInternalComp(c, comps)
+      })), defaultMagen);
+      const unitsVal = Number(m.units) || 5;
+      return `<div class="sd-major-card border border-slate-200 rounded-lg p-3 bg-white space-y-2 ${m.enabled === false ? 'opacity-60' : ''}" data-comp-block data-kind="major" data-id="${E(m.id)}" data-level="" data-default-magen="${E(defaultMagen)}">
+        <div class="sd-major-head">
+          <label class="sd-major-title"><input type="checkbox" class="w-4 h-4 shrink-0" data-chg="ruleToggle" data-kind="major" data-id="${E(m.id)}" ${m.enabled === false ? '' : 'checked'}${dis}><span>${E(m.name)}</span>${m.science ? '<span class="sd-major-science-badge">מדעית</span>' : ''}</label>
+          <label class="sd-major-units-label"><span>יח"ל בסיס</span><input type="number" min="1" max="10" step="1" class="inp sd-major-units" dir="ltr" value="${E(unitsVal)}" data-chg="clauseUnits" data-kind="major" data-id="${E(m.id)}" aria-label="${E(`יח"ל בסיס: ${m.name}`)}"${dis}></label>
+          <label class="sd-major-grade-label"><span>שכבת יעד</span><select class="inp q-grade" data-chg="clauseGrade" data-kind="major" data-id="${E(m.id)}" aria-label="${E(`שכבת יעד: ${m.name}`)}"${dis}>${GRADE_OPTS.map(g => `<option value="${g}" ${m.expectedGrade === g ? 'selected' : ''}>${Util.gl(g)}</option>`).join('')}</select></label>
+          <button type="button" class="btn btn-danger btn-sm mr-auto" data-act="ruleRemove" data-kind="major" data-id="${E(m.id)}"${dis}>הסרה</button>
+        </div>
+        <div class="sd-weight-bar" data-weight-bar aria-label="${E(breakdown.ariaLabel)}">
+          <div class="sd-weight-external" data-seg="exam" style="width:${breakdown.examWidth}%" title="${E(breakdown.examTitle)}">${E(breakdown.examText)}</div>
+          <div class="sd-weight-magen" data-seg="magen" style="width:${breakdown.magenWidth}%" title="${E(breakdown.magenTitle)}">${E(breakdown.magenText)}</div>
+          <div class="sd-weight-internal" data-seg="internal" style="width:${breakdown.internalWidth}%" title="${E(breakdown.internalTitle)}">${E(breakdown.internalText)}</div>
+        </div>
+        <div class="sd-weight-status">
+          <div class="text-xs ${breakdown.isOk ? 'sd-weight-ok' : 'sd-weight-warning'}" data-weight-total>${E(breakdown.totalText)}</div>
+          <span class="sd-saved-badge" data-saved-badge aria-live="polite">✓ נשמר</span>
+        </div>
+        <div class="space-y-1.5">
+          ${comps.length ? comps.map((c, i) => majorCompRow(m, c, i, comps)).join('') : '<p class="text-xs text-slate-400">אין רכיבים מוגדרים במגמה זו.</p>'}
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <button type="button" class="btn btn-ghost btn-sm" data-act="compAdd" ${attrs('major', m.id, '', '')}${dis}>+ הוסף רכיב</button>
+        </div>
+        <details class="ui-disclosure sd-major-meta">
+          <summary class="text-xs font-medium text-slate-600 cursor-pointer">התאמת שמות קבוצות ומילות מפתח</summary>
+          <div class="sd-major-meta-grid">
+            <label class="flex flex-col gap-1 text-xs"><span>מילות מפתח לזיהוי קבוצה (מופרדות בפסיקים)</span><input type="text" class="inp" value="${E((m.keywords || []).join(', '))}" data-chg="clauseKeywords" data-kind="major" data-id="${E(m.id)}"${dis}></label>
+            <label class="flex flex-col gap-1 text-xs"><span>שמות חלופיים למגמה (מופרדים בפסיקים)</span><input type="text" class="inp" value="${E((m.majorNames || []).join(', '))}" data-chg="clauseMajorNames" data-kind="major" data-id="${E(m.id)}"${dis}></label>
+          </div>
+        </details>
+      </div>`;
+    };
+    setHtml('rulesMajor', r.majors.length ? r.majors.map(majorCard).join('') : '<p class="text-sm text-slate-500">אין מגמות מוגדרות. אפשר להוסיף מגמה חדשה למטה.</p>');
 
     setHtml('rulesInternal', r.internals.map(it => `
       <div class="flex flex-wrap items-center gap-2 border border-slate-200 rounded-lg p-2 bg-white text-sm ${it.enabled === false ? 'opacity-60' : ''}">
@@ -360,10 +435,12 @@
       }));
     } else if (kind === 'major') {
       this.formModal('הוספת מגמה', [
-        { key: 'name', label: 'שם המגמה' }, { key: 'keywords', label: 'מילות מפתח לזיהוי קבוצה (מופרדות בפסיקים)' },
+        { key: 'name', label: 'שם המגמה' },
+        { key: 'units', label: 'יח"ל בסיס (1–10)', type: 'number', value: 5 },
+        { key: 'keywords', label: 'מילות מפתח לזיהוי קבוצה (מופרדות בפסיקים)' },
         { key: 'codes', label: 'סמלי שאלון (מופרדים בפסיקים)' },
         { key: 'grade', label: 'נדרש עד שכבה', type: 'select', value: 'יב', options: gradeOpts }
-      ], v => Config.addClause('major', { name: v.name.trim(), keywords: split(v.keywords).length ? split(v.keywords) : [v.name.trim()], codes: split(v.codes), expectedGrade: v.grade }));
+      ], v => Config.addClause('major', { name: v.name.trim(), units: Number(v.units) || 5, keywords: split(v.keywords).length ? split(v.keywords) : [v.name.trim()], codes: split(v.codes), expectedGrade: v.grade }));
     } else {
       this.formModal('הוספת יחידה פנימית', [
         { key: 'name', label: 'שם היחידה' }, { key: 'codes', label: 'סמלי שאלון (מופרדים בפסיקים)' },
@@ -372,11 +449,15 @@
     }
   },
 
-  /** עדכון רכיב שאלון (קודים / משקל / פעיל) מתוך שורת העורך */
+  /** עדכון רכיב שאלון (קודים / משקל / פנימי / הרחבה / פעיל) מתוך שורת העורך – לליבה ולמגמות */
   patchComp(el, patch) {
     const { kind, id, level } = el.dataset, i = +el.dataset.i;
-    const s = Config.editRules().coreSubjects.find(x => x.id === id);
-    const c = s && (s.variableUnits ? s.levels[level] : s.components)[i];
+    const r = Config.editRules();
+    const s = kind === 'major'
+      ? (r.majors || []).find(x => x.id === id)
+      : (r.coreSubjects || []).find(x => x.id === id);
+    const list = s && (kind === 'major' ? (s.components || []) : (s.variableUnits ? (s.levels || {})[level] : s.components));
+    const c = list && list[i];
     if (c) this.applyRule(Config.upsertComponent(kind, id, level, i, { ...c, ...patch }));
   },
 
@@ -2236,15 +2317,184 @@
     if (c && this.confirmAction(`להסיר את "${c.name}" מכללי הזכאות?`)) this.applyRule(Config.removeClause(el.dataset.kind, el.dataset.id));
   },
   compAdd(el) {
+    if (typeof this.requireEdit === 'function' && !this.requireEdit()) return;
+    if (window.RulesView && typeof window.RulesView.flushPendingCompSaves === 'function') {
+      window.RulesView.flushPendingCompSaves.call(this);
+    }
     const { kind, id, level } = el.dataset;
-    this.formModal('הוספת שאלון', [
-      { key: 'codes', label: 'סמלי שאלון (חלופיים, מופרדים בפסיקים)' },
-      { key: 'weight', label: 'משקל (%)', type: 'number', value: 0 },
-      { key: 'internal', label: 'רכיב', type: 'select', value: '', options: [{ value: '', label: 'בחינה חיצונית' }, { value: '1', label: 'הערכה פנימית' }] },
-      { key: 'label', label: 'תיאור (אופציונלי)' }
-    ], v => Config.upsertComponent(kind, id, level, null, { codes: v.codes.split(',').map(x => x.trim()).filter(Boolean), weight: Number(v.weight), internal: v.internal === '1', label: v.label.trim() }));
+    const isMajor = kind === 'major';
+    const r = Config.editRules();
+    const lookupRef = code => (typeof Config.lookupReferenceQuestionnaire === 'function' ? Config.lookupReferenceQuestionnaire(code) : null);
+    const formatRefHint = ref => {
+      if (!ref) return '';
+      const src = ref.source === 'custom' ? 'קטלוג שהועלה' : 'ברירת מחדל';
+      const parts = [
+        ref.name,
+        ref.weight != null ? `משקל ${ref.weight}%` : '',
+        ref.internal === true ? 'פנימי' : ref.internal === false ? 'חיצוני' : '',
+        ref.magenWeight != null ? `מגן ${ref.magenWeight}%` : ''
+      ].filter(Boolean);
+      return `✓ נמצא במילון הייחוס (${src}): ${parts.join(' · ')}`;
+    };
+    if (!isMajor) {
+      this.formModal('הוספת שאלון', [
+        { key: 'codes', label: 'סמלי שאלון (חלופיים, מופרדים בפסיקים)' },
+        { key: 'weight', label: 'משקל (%)', type: 'number', value: 0 },
+        { key: 'internal', label: 'רכיב', type: 'select', value: '', options: [{ value: '', label: 'בחינה חיצונית' }, { value: '1', label: 'הערכה פנימית' }] },
+        { key: 'label', label: 'תיאור (אופציונלי)' }
+      ], v => Config.upsertComponent(kind, id, level, null, { codes: v.codes.split(',').map(x => x.trim()).filter(Boolean), weight: Number(v.weight), internal: v.internal === '1', label: String(v.label || '').trim() }));
+      if (typeof document !== 'undefined' && document.querySelector) {
+        const modal = $('modalBody') || document;
+        const codesEl = modal.querySelector('[data-f="codes"]');
+        const weightEl = modal.querySelector('[data-f="weight"]');
+        const intEl = modal.querySelector('[data-f="internal"]');
+        const labelEl = modal.querySelector('[data-f="label"]');
+        const touched = { label: false, weight: false, internal: false };
+        if (labelEl) labelEl.addEventListener('input', () => { touched.label = true; });
+        if (weightEl) weightEl.addEventListener('input', () => { touched.weight = true; });
+        if (intEl) intEl.addEventListener('change', () => { touched.internal = true; });
+        if (codesEl) {
+          const applyRef = () => {
+            const first = String(codesEl.value || '').split(',')[0].trim();
+            const ref = first ? lookupRef(first) : null;
+            if (!ref) return;
+            if (labelEl && !touched.label && ref.name) labelEl.value = ref.name;
+            if (weightEl && !touched.weight && ref.weight != null) weightEl.value = String(ref.weight);
+            if (intEl && !touched.internal && ref.internal !== null) intEl.value = ref.internal ? '1' : '';
+          };
+          codesEl.addEventListener('input', applyRef);
+          codesEl.addEventListener('change', applyRef);
+        }
+      }
+      return;
+    }
+    const clause = (r.majors || []).find(x => x.id === id);
+    const existing = clause ? (clause.components || []) : [];
+    const curSum = existing.filter(c => c && c.enabled !== false && c.optional !== true).reduce((sum, c) => sum + (Number(c.weight) || 0), 0);
+    const defaultWeight = Math.max(0, Math.min(100, Math.round(100 - curSum)));
+    const defaultGrade = (clause && clause.expectedGrade) || 'יב';
+    const defaultMagen = Config.magenWeight(null, r);
+    const GRADE_OPTS = ['י', 'יא', 'יב'];
+    this.formCtx = {
+      onSubmit: v => {
+        const codes = String(v.codes || '').split(',').map(x => x.trim()).filter(Boolean);
+        if (!codes.length) return { ok: false, error: 'יש להזין סמל שאלון אחד לפחות' };
+        const optional = v.optional === true || v.optional === '1';
+        const extraUnits = optional ? Number(v.extraUnits) : undefined;
+        if (optional && !(isFinite(extraUnits) && extraUnits >= 1 && extraUnits <= 10)) {
+          return { ok: false, error: 'יח"ל נוספות להרחבה חייבות להיות בין 1 ל-10' };
+        }
+        const weight = optional ? 0 : Number(v.weight);
+        if (!optional && !(isFinite(weight) && weight >= 0 && weight <= 100)) {
+          return { ok: false, error: 'משקל הרכיב חייב להיות בין 0 ל-100' };
+        }
+        const internal = v.internal === '1';
+        const rawMagen = String(v.magenWeight ?? '').trim();
+        const magenVal = internal || rawMagen === '' ? null : Number(rawMagen);
+        if (magenVal !== null && !(isFinite(magenVal) && magenVal >= 0 && magenVal <= 100)) {
+          return { ok: false, error: 'משקל המגן חייב להיות בין 0 ל-100' };
+        }
+        const label = String(v.name || '').trim();
+        const payload = {
+          codes,
+          weight,
+          internal,
+          expectedGrade: v.expectedGrade || defaultGrade,
+          name: label || codes[0],
+          ...(magenVal !== null ? { magenWeight: magenVal } : {}),
+          ...(optional ? { optional: true, extraUnits } : {})
+        };
+        const res = Config.upsertComponent(kind, id, level, null, payload);
+        if (res && res.ok !== false && label) {
+          codes.forEach(code => {
+            if (!r.questionnaires || !r.questionnaires[code] || !r.questionnaires[code].name) {
+              Config.setQuestionnaire(code, { name: label });
+            }
+          });
+        }
+        return res;
+      }
+    };
+    this.openModal(`
+      <h3 class="text-lg font-semibold mb-3">הוספת רכיב למגמה: ${E(clause ? clause.name : '')}</h3>
+      <div class="grid gap-3 text-sm">
+        <label class="flex flex-col gap-1">סמלי שאלון (חלופיים, מופרדים בפסיקים)<input class="inp font-mono" dir="ltr" data-f="codes" placeholder="למשל 36361"></label>
+        <div id="compAddRefHint" class="text-xs text-[#355747]" hidden></div>
+        <label class="flex flex-col gap-1">שם הרכיב<input class="inp" data-f="name" placeholder="למשל בחינה חיצונית / פרויקט"></label>
+        <div class="grid grid-cols-3 gap-3">
+          <label class="flex flex-col gap-1" id="compAddWeightWrap">משקל (%)<input class="inp" type="number" min="0" max="100" dir="ltr" data-f="weight" value="${E(defaultWeight)}"></label>
+          <label class="flex flex-col gap-1">סוג רכיב<select class="inp" data-f="internal"><option value="">בחינה חיצונית</option><option value="1">הערכה פנימית</option></select></label>
+          <label class="flex flex-col gap-1" id="compAddMagenWrap">משקל מגן (%)<input class="inp" type="number" min="0" max="100" dir="ltr" placeholder="${E(defaultMagen)}" data-f="magenWeight" value=""></label>
+        </div>
+        <label class="flex flex-col gap-1">שכבת יעד<select class="inp" data-f="expectedGrade">${GRADE_OPTS.map(g => `<option value="${g}" ${defaultGrade === g ? 'selected' : ''}>${Util.gl(g)}</option>`).join('')}</select></label>
+        <div class="rounded-lg border border-slate-200 bg-slate-50 p-2.5 space-y-2">
+          <label class="flex items-center gap-2 text-xs font-medium cursor-pointer"><input type="checkbox" class="w-4 h-4" data-f="optional" id="compAddOptional">הרחבה אופציונלית (+יח"ל מעל בסיס שלם)</label>
+          <div id="compAddExtraWrap" class="flex items-center gap-2 text-xs" hidden>
+            <label class="flex items-center gap-2">יח"ל נוספות<input class="inp sd-major-units" type="number" min="1" max="10" dir="ltr" data-f="extraUnits" value="5"></label>
+            <span class="text-slate-500">אינו נכנס למכנה ה-100% של מגמת הבסיס</span>
+          </div>
+        </div>
+      </div>
+      <div id="formErr" class="text-sm text-red-600 mt-2" role="alert"></div>
+      <div class="flex gap-2 mt-4"><button type="button" class="btn btn-primary" data-act="formSubmit">הוספה</button><button type="button" class="btn btn-ghost" data-act="closeModal">ביטול</button></div>`);
+    if (typeof document !== 'undefined' && document.querySelector) {
+      const modal = $('modalBody') || document;
+      const codesEl = modal.querySelector('[data-f="codes"]');
+      const nameEl = modal.querySelector('[data-f="name"]');
+      const weightEl = modal.querySelector('[data-f="weight"]');
+      const magenEl = modal.querySelector('[data-f="magenWeight"]');
+      const intEl = modal.querySelector('[data-f="internal"]');
+      const optEl = modal.querySelector('[data-f="optional"]');
+      const extraWrap = $('compAddExtraWrap');
+      const weightWrap = $('compAddWeightWrap');
+      const magenWrap = $('compAddMagenWrap');
+      const hintEl = $('compAddRefHint');
+      const touched = { name: false, weight: false, magen: false, internal: false };
+      if (nameEl) nameEl.addEventListener('input', () => { touched.name = true; });
+      if (weightEl) weightEl.addEventListener('input', () => { touched.weight = true; });
+      if (magenEl) magenEl.addEventListener('input', () => { touched.magen = true; });
+      const syncMagenState = () => {
+        const isInt = intEl && intEl.value === '1';
+        if (magenEl) magenEl.disabled = !!isInt;
+        if (magenWrap) magenWrap.classList.toggle('opacity-50', !!isInt);
+      };
+      if (intEl) intEl.addEventListener('change', () => { touched.internal = true; syncMagenState(); });
+      if (optEl) optEl.addEventListener('change', () => {
+        const on = !!optEl.checked;
+        if (extraWrap) extraWrap.hidden = !on;
+        if (weightEl) weightEl.disabled = on;
+        if (weightWrap) weightWrap.classList.toggle('opacity-50', on);
+      });
+      if (codesEl) {
+        const applyRef = () => {
+          const first = String(codesEl.value || '').split(',')[0].trim();
+          const ref = first ? lookupRef(first) : null;
+          if (hintEl) {
+            hintEl.textContent = formatRefHint(ref);
+            hintEl.hidden = !ref;
+          }
+          if (!ref) return;
+          if (nameEl && !touched.name && ref.name) nameEl.value = ref.name;
+          if (weightEl && !touched.weight && !(optEl && optEl.checked) && ref.weight != null) weightEl.value = String(ref.weight);
+          if (magenEl && !touched.magen && ref.magenWeight != null) magenEl.value = String(ref.magenWeight);
+          if (intEl && !touched.internal && ref.internal !== null) {
+            intEl.value = ref.internal ? '1' : '';
+            syncMagenState();
+          }
+        };
+        codesEl.addEventListener('input', applyRef);
+        codesEl.addEventListener('change', applyRef);
+        if (codesEl.focus) codesEl.focus();
+      }
+    }
   },
-  compRemove(el) { this.applyRule(Config.removeComponent(el.dataset.kind, el.dataset.id, el.dataset.level, +el.dataset.i)); },
+  compRemove(el) {
+    if (window.RulesView && typeof window.RulesView.flushPendingCompSaves === 'function') {
+      window.RulesView.flushPendingCompSaves.call(this);
+    }
+    this.applyRule(Config.removeComponent(el.dataset.kind, el.dataset.id, el.dataset.level, +el.dataset.i));
+    if (typeof this.renderRulesDrawer === 'function') this.renderRulesDrawer();
+  },
   qRemove(el) { this.applyRule(Config.removeQuestionnaire(el.dataset.code)); },
   deleteRoster() {
     if (!this.confirmAction('למחוק את מצבת החניכים? כל הפאנלים יתרוקנו עד לטעינת מצבת חדשה.')) return;
@@ -2294,11 +2544,15 @@
     const rows = block.querySelectorAll ? [...block.querySelectorAll('.q-row')] : [];
     const items = rows.map(row => {
       const enabledEl = row.querySelector('[data-chg="compEnabled"]');
+      const optEl = row.querySelector('[data-chg="compOptional"]');
+      const intEl = row.querySelector('[data-chg="compInternal"]');
       const weightEl = row.querySelector('[data-chg="compWeight"]');
       const magenEl = row.querySelector('[data-chg="compMagen"]');
-      const isInternal = row.dataset && row.dataset.internal === '1';
+      const isOptional = optEl ? !!optEl.checked : (row.dataset && row.dataset.optional === '1');
+      const isInternal = intEl ? (intEl.value === '1' || intEl.checked === true) : (row.dataset && row.dataset.internal === '1');
       return {
         enabled: enabledEl ? enabledEl.checked !== false : true,
+        optional: isOptional,
         weight: weightEl ? weightEl.value : 0,
         magenWeight: magenEl ? magenEl.value : null,
         internal: isInternal
@@ -2392,12 +2646,76 @@
   },
   compGrade(el) {
     RulesView.flushPendingCompSaves.call(this);
-    const level = el && el.dataset ? el.dataset.level : '';
+    const { kind, id, level } = (el && el.dataset) || {};
     this.patchComp(el, { expectedGrade: el.value });
     this.renderRulesDrawer();
-    const host = typeof document !== 'undefined' && document.getElementById ? document.getElementById('rulesCore') : null;
-    const block = host && host.querySelector ? host.querySelector(`[data-comp-block][data-level="${level}"]`) : null;
+    const hostId = kind === 'major' ? 'rulesMajor' : 'rulesCore';
+    const host = typeof document !== 'undefined' && document.getElementById ? document.getElementById(hostId) : null;
+    const block = host && host.querySelector
+      ? host.querySelector(kind === 'major' ? `[data-comp-block][data-id="${id}"]` : `[data-comp-block][data-level="${level}"]`)
+      : null;
     RulesView.showSavedBadge(block || host);
+  },
+  compName(el) {
+    RulesView.flushPendingCompSaves.call(this);
+    this.patchComp(el, { name: String(el.value || '').trim() });
+    RulesView.showSavedBadge(el);
+  },
+  compInternal(el) {
+    RulesView.flushPendingCompSaves.call(this);
+    const { kind, id } = (el && el.dataset) || {};
+    const isInternal = el.value === '1' || el.checked === true;
+    this.patchComp(el, { internal: isInternal });
+    this.renderRulesDrawer();
+    const host = typeof document !== 'undefined' && document.getElementById ? document.getElementById(kind === 'major' ? 'rulesMajor' : 'rulesCore') : null;
+    const block = host && host.querySelector && kind === 'major' ? host.querySelector(`[data-comp-block][data-id="${id}"]`) : null;
+    RulesView.showSavedBadge(block || host);
+  },
+  compOptional(el) {
+    RulesView.flushPendingCompSaves.call(this);
+    const { id, i } = (el && el.dataset) || {};
+    const isOptional = !!el.checked;
+    const m = (Config.editRules().majors || []).find(x => x.id === id);
+    const cur = m && Array.isArray(m.components) ? m.components[+i] : null;
+    const patch = isOptional
+      ? { optional: true, extraUnits: (cur && Number(cur.extraUnits) >= 1) ? Number(cur.extraUnits) : 5, weight: 0 }
+      : { optional: false };
+    this.patchComp(el, patch);
+    this.renderRulesDrawer();
+    const host = typeof document !== 'undefined' && document.getElementById ? document.getElementById('rulesMajor') : null;
+    const block = host && host.querySelector ? host.querySelector(`[data-comp-block][data-id="${id}"]`) : null;
+    RulesView.showSavedBadge(block || host);
+  },
+  compExtraUnits(el) {
+    RulesView.flushPendingCompSaves.call(this);
+    const { id } = (el && el.dataset) || {};
+    const n = Number(String(el.value ?? '').trim());
+    if (!(isFinite(n) && n >= 1 && n <= 10)) {
+      if (typeof this.toast === 'function') this.toast('יח"ל נוספות חייבות להיות בין 1 ל-10', 'error');
+      this.renderRulesDrawer();
+      return;
+    }
+    this.patchComp(el, { optional: true, extraUnits: Math.round(n) });
+    const row = el.closest && el.closest('.q-row');
+    const badge = row && row.querySelector && row.querySelector('[data-opt-badge]');
+    if (badge) badge.textContent = `+${Math.round(n)} יח"ל מעל בסיס שלם`;
+    RulesView.showSavedBadge(el);
+  },
+  clauseUnits(el) {
+    RulesView.flushPendingCompSaves.call(this);
+    const n = Number(String(el.value ?? '').trim());
+    if (!(isFinite(n) && n >= 1 && n <= 10)) {
+      if (typeof this.toast === 'function') this.toast('יח"ל בסיס חייבות להיות בין 1 ל-10', 'error');
+      this.renderRulesDrawer();
+      return;
+    }
+    this.applyRule(Config.patchClause(el.dataset.kind, el.dataset.id, { units: Math.round(n) }));
+    RulesView.showSavedBadge(el);
+  },
+  clauseMajorNames(el) {
+    RulesView.flushPendingCompSaves.call(this);
+    this.applyRule(Config.patchClause(el.dataset.kind, el.dataset.id, { majorNames: el.value.split(',').map(x => x.trim()).filter(Boolean) }));
+    RulesView.showSavedBadge(el);
   },
   /* ריק = מחיקת הדריסה וירושת ברירת המחדל של המחזור; ציונים נגזרים מחושבים מחדש לאחר השהיה קצרה */
   compMagen(el) {
@@ -2407,9 +2725,23 @@
   },
   ruleToggle(el) { this.applyRule(Config.toggleClause(el.dataset.kind, el.dataset.id)); },
   clauseCodes(el) { this.applyRule(Config.setClauseCodes(el.dataset.kind, el.dataset.id, el.value)); },
-  clauseKeywords(el) { this.applyRule(Config.patchClause(el.dataset.kind, el.dataset.id, { keywords: el.value.split(',').map(x => x.trim()).filter(Boolean) })); },
+  clauseKeywords(el) {
+    RulesView.flushPendingCompSaves.call(this);
+    this.applyRule(Config.patchClause(el.dataset.kind, el.dataset.id, { keywords: el.value.split(',').map(x => x.trim()).filter(Boolean) }));
+    RulesView.showSavedBadge(el);
+  },
   internalGrade(el) { this.applyRule(Config.patchClause('internal', el.dataset.id, { expectedGrade: el.value })); },
-  clauseGrade(el) { this.applyRule(Config.patchClause(el.dataset.kind, el.dataset.id, { expectedGrade: el.value })); this.renderRulesDrawer(); },
+  clauseGrade(el) {
+    RulesView.flushPendingCompSaves.call(this);
+    const { kind, id } = (el && el.dataset) || {};
+    this.applyRule(Config.patchClause(kind, id, { expectedGrade: el.value }));
+    this.renderRulesDrawer();
+    if (kind === 'major') {
+      const host = typeof document !== 'undefined' && document.getElementById ? document.getElementById('rulesMajor') : null;
+      const block = host && host.querySelector ? host.querySelector(`[data-comp-block][data-id="${id}"]`) : null;
+      RulesView.showSavedBadge(block || host);
+    }
+  },
   gateToggle(el) { this.applyRule(Config.setGateEnabled(el.dataset.gate, el.checked)); },
   gateUnits(el) { this.applyRule(Config.updateRules(r => { r.gates.major.requiredUnits = Math.max(1, Math.min(5, Number(el.value) || 5)); })); },
   qName(el) { this.applyRule(Config.setQuestionnaire(el.dataset.code, { name: el.value.trim() })); RulesView.showSavedBadge(el); },

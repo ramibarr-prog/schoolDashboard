@@ -343,4 +343,174 @@ assert.match(styleCss, /grid-template-columns:\s*auto\s+minmax\(120px,\s*1\.25fr
 assert.match(styleCss, /#panel-settings\s+#rulesCore\s+\.q-row\s+\.q-codes\s*\{[\s\S]*?direction:\s*ltr;[\s\S]*?text-align:\s*right;/, '.q-codes aligns questionnaire codes flush right in LTR order');
 assert.match(styleCss, /@media\s*\(max-width:\s*860px\)\s*\{[\s\S]*?\.q-magen-slot-empty\s*\{\s*display:\s*none;/, 'Narrow fallback hides empty magen slot to avoid blank gap');
 
+// 11. Gate 2 (Majors) component-based UI: rendering, weight bar ignoring optional, persistence & read-only lock
+{
+  const configSrc = fs.readFileSync(path.join(root, 'js/config.js'), 'utf8');
+  const factsSrc = fs.readFileSync(path.join(root, 'js/bagrutFacts.js'), 'utf8');
+  let rulesMajorHtml = '';
+  let lastModalHtml = '';
+  const storage = new Map();
+  const fullCtx = {
+    console, Math, Date, Map, Set, JSON, Array, Object, String, Number, Boolean, RegExp, Promise, isFinite,
+    setTimeout: () => 1,
+    clearTimeout() {},
+    localStorage: {
+      getItem: k => storage.has(k) ? storage.get(k) : null,
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: k => storage.delete(k)
+    },
+    CustomEvent: function (name, opts) { return { type: name, detail: opts && opts.detail }; },
+    dispatchEvent() {},
+    addEventListener() {},
+    UI: { esc: s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') },
+    Store: { groups: new Map() },
+    document: {
+      getElementById: id => id === 'rulesMajor'
+        ? { set innerHTML(v) { rulesMajorHtml = v; }, get innerHTML() { return rulesMajorHtml; }, querySelector: () => null }
+        : null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener() {}
+    }
+  };
+  fullCtx.window = fullCtx;
+  fullCtx.globalThis = fullCtx;
+  vm.createContext(fullCtx);
+  vm.runInContext(configSrc, fullCtx, { filename: 'config.js' });
+  vm.runInContext(factsSrc, fullCtx, { filename: 'bagrutFacts.js' });
+  vm.runInContext(rulesSrc, fullCtx, { filename: 'rulesView.js' });
+  Object.assign(fullCtx, vm.runInContext('({ Config, Util, BagrutFacts })', fullCtx));
+
+  fullCtx.Config.load();
+
+  // 11a. computeWeightBreakdown excludes optional: true from 100% base denominator
+  const majorBd = fullCtx.RulesView.computeWeightBreakdown([
+    { enabled: true, optional: false, weight: 70, magenWeight: 30, internal: false },
+    { enabled: true, optional: false, weight: 30, internal: true },
+    { enabled: true, optional: true, weight: 50, magenWeight: 30, internal: false }
+  ], 30);
+  assert.strictEqual(majorBd.sum, 100, 'Optional extension must be excluded from 100% base denominator');
+  assert.strictEqual(majorBd.isOk, true);
+  assert.strictEqual(majorBd.exam, 49);
+  assert.strictEqual(majorBd.magen, 21);
+  assert.strictEqual(majorBd.internal, 30);
+
+  // 11b. updateCompBlockBar skips optional rows in DOM as well
+  const optRowDom = {
+    dataset: { internal: '0', optional: '1' },
+    querySelector: sel => sel === '[data-chg="compOptional"]' ? { checked: true }
+      : sel === '[data-chg="compWeight"]' ? { value: '50' }
+      : sel === '[data-chg="compEnabled"]' ? { checked: true } : null
+  };
+  const mandExtDom = {
+    dataset: { internal: '0', optional: '0' },
+    querySelector: sel => sel === '[data-chg="compOptional"]' ? { checked: false }
+      : sel === '[data-chg="compInternal"]' ? { value: '0' }
+      : sel === '[data-chg="compWeight"]' ? { value: '70' }
+      : sel === '[data-chg="compMagen"]' ? { value: '30' }
+      : sel === '[data-chg="compEnabled"]' ? { checked: true } : null
+  };
+  const mandIntDom = {
+    dataset: { internal: '1', optional: '0' },
+    querySelector: sel => sel === '[data-chg="compOptional"]' ? { checked: false }
+      : sel === '[data-chg="compInternal"]' ? { value: '1' }
+      : sel === '[data-chg="compWeight"]' ? { value: '30' }
+      : sel === '[data-chg="compEnabled"]' ? { checked: true } : null
+  };
+  const totalNode = { textContent: '', className: '' };
+  const majorBlockDom = {
+    dataset: { defaultMagen: '30' },
+    querySelector: sel => sel === '[data-weight-total]' ? totalNode : null,
+    querySelectorAll: sel => sel === '.q-row' ? [mandExtDom, mandIntDom, optRowDom] : []
+  };
+  const domBd = fullCtx.RulesView.updateCompBlockBar({ closest: sel => sel === '[data-comp-block]' ? majorBlockDom : null });
+  assert.strictEqual(domBd.sum, 100, 'DOM updateCompBlockBar ignores optional row');
+  assert.ok(totalNode.className.includes('sd-weight-ok'));
+
+  // 11c. Add an optional +5u extension component to Physics, render #rulesMajor, verify HTML & m.codes sync
+  const addRes = fullCtx.Config.upsertComponent('major', 'physics', '', null, {
+    name: 'הרחבת מחקר',
+    codes: ['36999'],
+    weight: 0,
+    internal: true,
+    optional: true,
+    extraUnits: 5,
+    expectedGrade: 'יב'
+  });
+  assert.strictEqual(addRes.ok, true, 'Adding optional major component succeeds');
+  let phys = fullCtx.Config.editRules().majors.find(m => m.id === 'physics');
+  assert.ok(phys.codes.includes('36999'), 'm.codes stays synced with new major component');
+  const addedComp = phys.components.find(c => c.codes.includes('36999'));
+  assert.strictEqual(addedComp.internal, true, 'Explicit boolean internal persisted');
+  assert.strictEqual(addedComp.optional, true, 'optional flag persisted');
+  assert.strictEqual(addedComp.extraUnits, 5, 'extraUnits persisted');
+
+  let editable = true;
+  const majorApp = {
+    state: { selectedCoreSubjectId: '', rulesTab: 'major', sim: {} },
+    canEdit: () => editable,
+    requireEdit: () => editable,
+    renderCohortUi() {},
+    toast() {},
+    openModal(html) { lastModalHtml = html; },
+    patchComp: fullCtx.RulesView.patchComp,
+    applyRule: fullCtx.RulesView.applyRule,
+    renderRulesDrawer: fullCtx.RulesView.renderRulesDrawer
+  };
+  majorApp.renderRulesDrawer();
+
+  assert.match(rulesMajorHtml, /class="sd-major-science-badge">מדעית<\/span>/, 'Science badge renders for science majors');
+  assert.match(rulesMajorHtml, /value="5"[^>]*data-chg="clauseUnits"[^>]*data-id="physics"/, 'Base units input renders for major');
+  assert.match(rulesMajorHtml, /data-weight-bar/, 'Live 3-segment weight bar renders in Gate 2 majors');
+  assert.match(rulesMajorHtml, /\+5 יח"ל מעל בסיס שלם/, 'Optional extension badge renders');
+  assert.match(rulesMajorHtml, /value="5"[^>]*data-chg="compExtraUnits"/, 'extraUnits input renders for optional component');
+  assert.match(rulesMajorHtml, /<details class="ui-disclosure sd-major-meta">/, 'Keywords and majorNames sit inside compact ui-disclosure');
+  assert.match(rulesMajorHtml, /data-chg="clauseMajorNames"/, 'majorNames field renders inside disclosure');
+
+  // 11d. Saving units, editing major component via patchComp/handlers, and removing component re-syncs m.codes
+  fullCtx.RulesView.clauseUnits.call(majorApp, { dataset: { kind: 'major', id: 'physics' }, value: '8' });
+  phys = fullCtx.Config.editRules().majors.find(m => m.id === 'physics');
+  assert.strictEqual(phys.units, 8, 'clauseUnits persists base units');
+
+  const optIdx = phys.components.findIndex(c => c.codes.includes('36999'));
+  fullCtx.RulesView.compExtraUnits.call(majorApp, { dataset: { kind: 'major', id: 'physics', level: '', i: String(optIdx) }, value: '3' });
+  phys = fullCtx.Config.editRules().majors.find(m => m.id === 'physics');
+  assert.strictEqual(phys.components[optIdx].extraUnits, 3, 'compExtraUnits persists updated extraUnits');
+
+  fullCtx.RulesView.compInternal.call(majorApp, { dataset: { kind: 'major', id: 'physics', level: '', i: String(optIdx) }, value: '0' });
+  phys = fullCtx.Config.editRules().majors.find(m => m.id === 'physics');
+  assert.strictEqual(phys.components[optIdx].internal, false, 'compInternal persists explicit false');
+
+  fullCtx.RulesView.compRemove.call(majorApp, { dataset: { kind: 'major', id: 'physics', level: '', i: String(optIdx) } });
+  phys = fullCtx.Config.editRules().majors.find(m => m.id === 'physics');
+  assert.ok(!phys.codes.includes('36999'), 'Removing major component re-syncs and removes code from m.codes');
+
+  // 11e. compAdd opens modal and saves a new major component cleanly via formCtx.onSubmit
+  fullCtx.RulesView.compAdd.call(majorApp, { dataset: { kind: 'major', id: 'physics', level: '' } });
+  assert.match(lastModalHtml, /compAddRefHint/, 'compAdd modal includes reference catalog hint slot');
+  assert.match(lastModalHtml, /compAddOptional/, 'compAdd modal for major includes optional extension toggle');
+  const submitRes = majorApp.formCtx.onSubmit({
+    codes: '36888',
+    name: 'מעבדת חקר',
+    weight: '0',
+    internal: '1',
+    magenWeight: '',
+    expectedGrade: 'יא',
+    optional: true,
+    extraUnits: '3'
+  });
+  assert.strictEqual(submitRes.ok, true, 'compAdd formCtx.onSubmit saves new optional major component');
+  phys = fullCtx.Config.editRules().majors.find(m => m.id === 'physics');
+  const newC = phys.components.find(c => c.codes.includes('36888'));
+  assert.ok(newC && newC.internal === true && newC.optional === true && newC.extraUnits === 3 && newC.expectedGrade === 'יא');
+  assert.ok(phys.codes.includes('36888'), 'm.codes updated after compAdd submit');
+
+  // 11f. Read-only mode locks all inputs and buttons in #rulesMajor
+  editable = false;
+  majorApp.renderRulesDrawer();
+  assert.match(rulesMajorHtml, /data-chg="clauseUnits"[^>]*disabled/, 'clauseUnits disabled in read-only mode');
+  assert.match(rulesMajorHtml, /data-act="compAdd"[^>]*disabled/, 'compAdd button disabled in read-only mode');
+  assert.match(rulesMajorHtml, /data-chg="compOptional"[^>]*disabled/, 'compOptional disabled in read-only mode');
+}
+
 console.log('settings-tabs-ui.test.cjs: ALL PASSED');

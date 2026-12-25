@@ -6151,3 +6151,185 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 #panel-settings #rulesCore .q-row [data-act="compRemove"] {
   flex: 0 0 auto;
 }
+
+/* עורך שער 2 – מגמות: כרטיס רכיבים מלא, יח"ל בסיס, הרחבה אופציונלית והתאמת שמות מתקפלת */
+#panel-settings #rulesMajor .sd-major-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem .85rem;
+}
+#panel-settings #rulesMajor .sd-major-title {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  font-weight: 600;
+  color: var(--forest);
+  min-width: 140px;
+}
+#panel-settings #rulesMajor .sd-major-science-badge {
+  font-size: .72rem;
+  font-weight: 600;
+  color: var(--forest);
+  background: #E7F2EB;
+  border: 1px solid rgba(53, 87, 71, .18);
+  padding: .08rem .46rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+#panel-settings #rulesMajor .sd-major-units-label,
+#panel-settings #rulesMajor .sd-major-grade-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: .75rem;
+  color: #475569;
+  white-space: nowrap;
+}
+#panel-settings .sd-major-units {
+  box-sizing: border-box;
+  width: 58px;
+  min-width: 58px;
+  text-align: center;
+  padding-inline: .3rem;
+  font-variant-numeric: tabular-nums;
+  direction: ltr;
+}
+#panel-settings #rulesMajor .q-row {
+  display: grid;
+  grid-template-columns: auto minmax(108px, 1.2fr) minmax(82px, .85fr) auto auto 136px auto auto;
+  align-items: center;
+  gap: .35rem;
+  padding: .35rem .45rem;
+  border-radius: 10px;
+  background: #FAFAF7;
+  border: 1px solid #ECEEE9;
+}
+#panel-settings #rulesMajor .q-row.is-optional {
+  background: #F4F8F5;
+  border-color: rgba(53, 87, 71, .18);
+}
+#panel-settings #rulesMajor .q-row .q-name {
+  width: 100%;
+  min-width: 0;
+  padding-inline: .45rem;
+}
+#panel-settings #rulesMajor .q-row .q-codes {
+  width: 100%;
+  min-width: 0;
+  padding-inline: .45rem;
+  direction: ltr;
+  text-align: right;
+}
+#panel-settings #rulesMajor .q-row .q-num,
+#panel-settings #rulesMajor .q-row .q-weight,
+#panel-settings #rulesMajor .q-row .q-magen {
+  box-sizing: border-box;
+  width: 72px;
+  min-width: 72px;
+  text-align: center;
+  padding-inline: .28rem;
+  font-variant-numeric: tabular-nums;
+  direction: ltr;
+}
+#panel-settings #rulesMajor .q-row .q-weight-label,
+#panel-settings #rulesMajor .q-row .q-magen-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  font-size: .75rem;
+}
+#panel-settings #rulesMajor .q-row .q-kind {
+  min-width: 72px;
+  padding-inline-start: .42rem;
+  padding-inline-end: 1.45rem;
+}
+#panel-settings #rulesMajor .q-row .q-magen-group {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 3px 6px;
+  border-radius: 10px;
+  background: #F4F1E8;
+  border: 1px solid rgba(53, 87, 71, .14);
+  white-space: nowrap;
+  width: 136px;
+  box-sizing: border-box;
+}
+#panel-settings #rulesMajor .q-row .q-magen-slot-empty {
+  width: 136px;
+  min-height: 1px;
+}
+#panel-settings #rulesMajor .q-row .q-grade {
+  min-width: 64px;
+  padding-inline-start: .45rem;
+  padding-inline-end: 1.5rem;
+}
+#panel-settings #rulesMajor .q-row .sd-opt-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: .72rem;
+  font-weight: 600;
+  color: var(--forest);
+  background: #E4F0E7;
+  border: 1px solid rgba(53, 87, 71, .2);
+  border-radius: 999px;
+  padding: .16rem .52rem;
+  white-space: nowrap;
+}
+#panel-settings #rulesMajor .q-row .sd-major-opt-bar {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .55rem;
+  padding-top: .15rem;
+  font-size: .75rem;
+  color: #475569;
+}
+#panel-settings #rulesMajor .q-row .sd-opt-toggle,
+#panel-settings #rulesMajor .q-row .sd-opt-units-label {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#panel-settings #rulesMajor .sd-major-meta {
+  border-top: 1px solid #e2e8f0;
+  padding-top: .45rem;
+  margin-top: .2rem;
+}
+#panel-settings #rulesMajor .sd-major-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .6rem;
+  margin-top: .5rem;
+}
+@media (max-width: 1080px) {
+  #panel-settings #rulesMajor .q-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .375rem;
+  }
+  #panel-settings #rulesMajor .q-row .q-name,
+  #panel-settings #rulesMajor .q-row .q-codes {
+    flex: 1 1 130px;
+    width: auto;
+  }
+  #panel-settings #rulesMajor .q-row .q-magen-slot-empty {
+    display: none;
+  }
+  #panel-settings #rulesMajor .q-row .sd-major-opt-bar {
+    flex: 1 0 100%;
+    padding-inline-start: 1.4rem;
+  }
+}
+@media (max-width: 640px) {
+  #panel-settings #rulesMajor .sd-major-meta-grid {
+    grid-template-columns: 1fr;
+  }
+}

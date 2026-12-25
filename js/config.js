@@ -1885,10 +1885,13 @@ const Config = {
     return n;
   },
 
-  /** דריסת מגן משותפת לרכיבי הליבה ולרשומות הקטלוג של אותם סמלים, במחזור הנערך בלבד */
+  /** דריסת מגן משותפת לרכיבי הליבה, המגמות ולרשומות הקטלוג של אותם סמלים, במחזור הנערך בלבד */
   _syncMagenWeight(r, codes, value) {
     const affected = new Set((codes || []).map(Util.normQuestionnaireCode));
-    const items = r.coreSubjects.flatMap(s => s.variableUnits ? Object.values(s.levels || {}).flat() : (s.components || []));
+    const items = [
+      ...r.coreSubjects.flatMap(s => s.variableUnits ? Object.values(s.levels || {}).flat() : (s.components || [])),
+      ...(r.majors || []).flatMap(m => Array.isArray(m.components) ? m.components : [])
+    ];
     const apply = obj => { if (value === undefined) delete obj.magenWeight; else obj.magenWeight = value; };
     let size;
     do {
@@ -2126,7 +2129,8 @@ const Config = {
   },
 
   _syncMajorCodes(m) {
-    if (!m || !Array.isArray(m.components) || !m.components.length) return;
+    if (!m || !Array.isArray(m.components)) return;
+    if (!m.components.length) { m.codes = []; return; }
     const normCodes = codes => [...new Set((codes || []).map(Util.normQuestionnaireCode).filter(Boolean))];
     m.components.forEach((c, idx) => {
       if (!c) return;
@@ -2322,9 +2326,27 @@ const Config = {
       const list = this._components(r, kind, id, level);
       const codes = (comp.codes || []).map(c => String(c).trim()).filter(Boolean);
       if (!codes.length) throw new Error('נדרש סמל שאלון');
-      const item = { enabled: true, ...(list[index] || {}), ...comp, codes, weight: Number(comp.weight) };
+      const prev = list[index] || {};
+      const item = { enabled: true, ...prev, ...comp, codes, weight: Number(comp.weight ?? prev.weight ?? 0) };
+      if ('name' in comp) {
+        const cleanName = String(comp.name ?? '').trim();
+        if (cleanName) item.name = cleanName; else delete item.name;
+      }
       if ('internal' in comp && comp.internal !== undefined) item.internal = Boolean(comp.internal);
       else if (typeof item.internal !== 'boolean') item.internal = false;
+      if ('optional' in comp || item.optional === true) {
+        if (item.optional === true) {
+          item.optional = true;
+          const rawExtra = 'extraUnits' in comp ? comp.extraUnits : item.extraUnits;
+          item.extraUnits = (rawExtra !== undefined && rawExtra !== null && String(rawExtra).trim() !== '')
+            ? Number(rawExtra)
+            : 5;
+          if (!isFinite(item.weight)) item.weight = 0;
+        } else {
+          delete item.optional;
+          delete item.extraUnits;
+        }
+      }
       const hasMagen = 'magenWeight' in comp;
       if (hasMagen) {
         const mw = this._normMagen(comp.magenWeight);
@@ -2376,13 +2398,19 @@ const Config = {
     });
   },
 
-  /** עדכון שדה פשוט בסעיף (שם, שכבה צפויה, ignorable וכו') */
+  /** עדכון שדה פשוט בסעיף (שם, שכבה צפויה, יח"ל, שמות חלופיים, ignorable וכו') */
   patchClause(kind, id, patch) {
     return this.updateRules(r => {
       const c = this._clauseList(r, kind).find(x => x.id === id);
       if (!c) throw new Error('סעיף לא נמצא');
       if ('name' in patch && !String(patch.name).trim()) throw new Error('נדרש שם לסעיף');
       Object.assign(c, patch);
+      if ('units' in patch) c.units = Number(patch.units);
+      if ('majorNames' in patch) {
+        const list = (Array.isArray(patch.majorNames) ? patch.majorNames : String(patch.majorNames || '').split(','))
+          .map(x => String(x).trim()).filter(Boolean);
+        if (list.length) c.majorNames = list; else delete c.majorNames;
+      }
       if ('expectedGrade' in patch) {
         const grade = Util.normGrade(patch.expectedGrade);
         if (!grade) throw new Error('שכבה לא תקינה');
@@ -2398,7 +2426,8 @@ const Config = {
     const affected = new Set((codes || []).map(Util.normQuestionnaireCode));
     const items = [
       ...r.coreSubjects.flatMap(s => s.variableUnits ? Object.values(s.levels || {}).flat() : (s.components || [])),
-      ...r.majors, ...r.internals
+      ...r.majors.flatMap(m => (Array.isArray(m.components) && m.components.length) ? m.components : [m]),
+      ...r.internals
     ];
     let size;
     do {

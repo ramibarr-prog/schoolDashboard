@@ -1816,13 +1816,14 @@ const App = {
       this.showTab('settings');
     });
     const editActions = new Set(['ovSave', 'ovRemove', 'ovClearAll', 'excModalSave', 'excModalClear',
-      'ruleRemove', 'compRemove', 'qRemove', 'calibDelete', 'refCatalogUpload', 'refCatalogReset', 'formSubmit', 'deleteRoster',
+      'ruleRemove', 'compAdd', 'compRemove', 'qRemove', 'calibDelete', 'refCatalogUpload', 'refCatalogReset', 'formSubmit', 'deleteRoster',
       'clearPanel', 'clearSadinGrade', 'quarantineClear', 'bagrutPin', 'accomClustersReset',
       'hrAddClass', 'hrDeleteGhostClass', 'hrAddStudent', 'hrBatchApply', 'hrAssignSelectedToClass',
       'hrHideSelected', 'hrHideStudent', 'hrRestoreStudent', 'anomalyTransfer', 'anomalyDismiss',
       'ovPulseToggleDone']);
-    const editChanges = new Set(['backupImport', 'gradeCohort', 'compEnabled', 'compCodes', 'compWeight',
-      'compGrade', 'compMagen', 'ruleToggle', 'clauseCodes', 'clauseKeywords', 'internalGrade',
+    const editChanges = new Set(['backupImport', 'gradeCohort', 'compEnabled', 'compName', 'compCodes', 'compWeight',
+      'compInternal', 'compOptional', 'compExtraUnits', 'compGrade', 'compMagen', 'ruleToggle', 'clauseUnits', 'clauseCodes',
+      'clauseKeywords', 'clauseMajorNames', 'internalGrade',
       'clauseGrade', 'gateToggle', 'gateUnits', 'qName', 'qGrade', 'specialEd', 'classMove', 'classTrack',
       'hrClassReview', 'accomClusterSetting', 'ovPulseAutoHide']);
     const editIds = new Set(['ruleCompEnabled', 'ruleCompPoints', 'ruleCompMin',
@@ -2627,7 +2628,9 @@ const App = {
       const ctx = this.formCtx;
       if (!ctx) return;
       const values = {};
-      document.querySelectorAll('#modal-root [data-f]').forEach(el => { values[el.dataset.f] = el.value; });
+      document.querySelectorAll('#modal-root [data-f]').forEach(el => {
+        values[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value;
+      });
       const res = ctx.onSubmit(values);
       if (res && res.ok === false) { setText('formErr', res.error || 'הערכים שהוזנו אינם תקינים'); return; }
       this.closeModal();
@@ -2709,13 +2712,19 @@ const App = {
     anSubject(el) { this.state.anomalySubject = el.value; this.dirty.add('groups'); this.renderTab('groups'); },
     gradeCohort(...args) { return RulesView.gradeCohort.apply(this, args); },
     compEnabled(...args) { return RulesView.compEnabled.apply(this, args); },
+    compName(...args) { return RulesView.compName.apply(this, args); },
     compCodes(...args) { return RulesView.compCodes.apply(this, args); },
     compWeight(...args) { return RulesView.compWeight.apply(this, args); },
+    compInternal(...args) { return RulesView.compInternal.apply(this, args); },
+    compOptional(...args) { return RulesView.compOptional.apply(this, args); },
+    compExtraUnits(...args) { return RulesView.compExtraUnits.apply(this, args); },
     compGrade(...args) { return RulesView.compGrade.apply(this, args); },
     compMagen(...args) { return RulesView.compMagen.apply(this, args); },
     ruleToggle(...args) { return RulesView.ruleToggle.apply(this, args); },
+    clauseUnits(...args) { return RulesView.clauseUnits.apply(this, args); },
     clauseCodes(...args) { return RulesView.clauseCodes.apply(this, args); },
     clauseKeywords(...args) { return RulesView.clauseKeywords.apply(this, args); },
+    clauseMajorNames(...args) { return RulesView.clauseMajorNames.apply(this, args); },
     internalGrade(...args) { return RulesView.internalGrade.apply(this, args); },
     clauseGrade(...args) { return RulesView.clauseGrade.apply(this, args); },
     gateToggle(...args) { return RulesView.gateToggle.apply(this, args); },
