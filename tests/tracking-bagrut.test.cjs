@@ -44,8 +44,7 @@ context.BagrutEngine = {
   evaluate: () => { throw new Error('BagrutEngine.evaluate must not be called in tracking Bagrut mode'); }
 };
 context.BagrutPolicies = {
-  evalFinalDiploma: () => { throw new Error('BagrutPolicies must not be called'); },
-  evalAdaptivePace: () => { throw new Error('BagrutPolicies must not be called'); }
+  evalFinalDiploma: () => { throw new Error('BagrutPolicies must not be called'); }
 };
 
 vm.createContext(context);

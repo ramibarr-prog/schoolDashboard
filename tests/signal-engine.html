@@ -154,7 +154,7 @@
       const evalFinal = BagrutEngine.evaluate(tz, { fullMode: true });
       assert(evalFinal === BagrutEngine.evaluate(tz, { fullMode: true, ignoreInternal: false }), 'Equivalent options reuse the evaluation');
       assert(evalFinal === SignalEngine.computeAll().byTz.get(tz).ev, 'Grade-12 signals always use final-diploma evaluation');
-      assert(BagrutEngine.evaluate(tz, {}) !== evalFinal, 'Different options do not share evaluations');
+      assert(BagrutEngine.evaluate(tz, { ignoreInternals: true }) !== evalFinal, 'Different options do not share evaluations');
       const first = GroupAnalyzer.sadinSheet(roster);
       const repeated = GroupAnalyzer.sadinSheet([...roster]);
       assert(first !== repeated && first[0] === repeated[0], 'Equivalent rosters reuse sheet rows without sharing the array');

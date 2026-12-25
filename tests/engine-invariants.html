@@ -302,7 +302,7 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
         check(subj(ev, 'history').final === null && subj(ev, 'history').status !== 'fail', 'Unattended/free-text history must stay missing, never a numeric failure');
         check(subj(ev, 'civics').status === 'exempt' && ev.manualReview.required && ev.tier !== 1, 'Exempt text ("פטור") in a core subject must require a coordinator decision, not grant automatic eligibility');
         noNaN(ev, 'ev');
-        noNaN([BagrutAdvisor.summarize([ev]), BagrutAdvisor.summarizePace([ev])], 'advisor');
+        noNaN([BagrutAdvisor.summarize([ev])], 'advisor');
 
         const fraction = evalFull(solo({ '22283': 55.5, '22261': 55.5 }));
         check(subj(fraction, 'history').comps[0].num === 55.5 && subj(fraction, 'history').status === 'pass', '55.5 must be a valid passing grade');
@@ -467,9 +467,8 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
         near(strict.reverse.externalScore, 60, 'External score');
         const hit = subj(evalFull(solo({ '22283': 42, '22261': 60 })), 'history'), miss = subj(evalFull(solo({ '22283': 41, '22261': 60 })), 'history');
         check(hit.status === 'pass' && miss.status !== 'pass', '42 must pass and 41 must not (60 x 70% + internal x 30%)');
-        const adaptive = subj(BagrutEngine.evaluate(solo({ '22283': 40, '22261': null })), 'history');
-        check(adaptive.status === 'await' && adaptive.partial && adaptive.partial.donePct === 30 && adaptive.reverse && adaptive.reverse.required30 === 61, 'A partial subject must await the current-grade missing part (needs 61)');
-        near(adaptive.final, 40, 'Partial score is only the reported previous-grade part');
+        const missingExt = subj(BagrutEngine.evaluate(solo({ '22283': 40, '22261': null })), 'history');
+        check(missingExt.status === 'missing' && missingExt.incomplete && missingExt.reverse && missingExt.reverse.required30 === 61, 'A missing external 70% part must stay missing with reverse target 61');
       });
 
       await part('QA-2.14 INV-7 determinism under shuffled input (10 shuffles)', async () => {
@@ -478,7 +477,7 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
           const ids = Store.traineeList().map(t => t.tz).sort();
           const defaults = ids.map(tz => BagrutEngine.evaluate(tz));
           const finals = ids.map(tz => BagrutEngine.evaluate(tz, { fullMode: true }));
-          return JSON.stringify([defaults, finals, BagrutAdvisor.summarize(defaults), BagrutAdvisor.summarizePace(defaults), BagrutAdvisor.summarize(finals)]);
+          return JSON.stringify([defaults, finals, BagrutAdvisor.summarize(defaults), BagrutAdvisor.summarize(finals)]);
         };
         world(fx);
         const first = fingerprint();
@@ -509,31 +508,6 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
        ==================================================================== */
     await group('Group C — progress advisor: QA-3.1..3.7, INV-4, INV-6', async () => {
       resetConfig();
-      const paceWorld = () => {
-        const roster = [stu(31, 'י', 'י1')], bagrut = [];
-        for (let n = 21; n <= 29; n++) roster.push(stu(n, 'יא', 'יא1'));
-        for (let n = 21; n <= 27; n++) bagrut.push(...partial(n, ELEVENTH));
-        bagrut.push(...partial(28, { ...ELEVENTH, '16382': undefined }).filter(r => r.final !== undefined));
-        bagrut.push(...partial(29, { ...ELEVENTH, '16382': undefined, '35471': undefined }).filter(r => r.final !== undefined));
-        world({ roster, bagrut: bagrutRows(bagrut) });
-      };
-
-      await part('QA-3.1 10th grade without grades is not critical', async () => {
-        paceWorld();
-        const ev = BagrutEngine.evaluate(T(31));
-        check(ev.paceStatus === 'not_started' && ev.atRisk === false, `A 10th grader with no grades must be "not started" and not at risk (got ${ev.paceStatus}, atRisk ${ev.atRisk})`);
-        check(ev.focus.every(f => !f.hard), 'No hard recommendations may be produced for a 10th grader without grades');
-      });
-
-      await part('QA-3.2 11th grade distinguishes on-track, gap and risk', async () => {
-        paceWorld();
-        const evals = Store.traineeList().filter(t => t.gradeKey === 'יא').map(t => BagrutEngine.evaluate(t.tz));
-        const status = n => evals.find(e => e.tz === T(n)).paceStatus;
-        same([status(21), status(28), status(29)], ['on_track', 'pace_warning', 'pace_lag'], 'On-track / single gap / risk classification');
-        const summary = BagrutAdvisor.summarizePace(evals);
-        check(summary.onTrack === 7 && summary.warning === 1 && summary.lag === 1, `Pace summary counts: ${JSON.stringify(summary)}`);
-      });
-
       await part('QA-3.3 12th grade: fixable gap vs structural blocker', async () => {
         const fixable = evalFull(solo({ '22283': null, '22261': 60 }));
         check(fixable.tier === 3 && fixable.savable === true && fixable.reverse.every(r => r.level !== 'red'), 'A single missing 30% part must be fixable (savable)');
@@ -573,24 +547,18 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
         check(lines.every(l => /גם 100/.test(l) && (l.match(/\b\d{1,3}\b/g) || []).every(n => Number(n) <= 100)), `A displayed recommendation contains a number above 100: ${JSON.stringify(lines)}`);
       });
 
-      await part('QA-3.6 INV-4 advisor never contradicts the engine (whole synthetic school)', async () => {
+      await part('QA-3.6 INV-4 advisor never contradicts the engine (grade 12 synthetic school)', async () => {
         world(schoolFixture());
-        const rows = [];
-        Store.traineeList().forEach(t => { rows.push(BagrutEngine.evaluate(t.tz)); rows.push(BagrutEngine.evaluate(t.tz, { fullMode: true })); });
+        const rows = Store.traineeList().filter(t => t.gradeKey === 'יב').map(t => BagrutEngine.evaluate(t.tz));
         rows.forEach(ev => {
           if (ev.manual || ev.tier === 0) return;
-          const label = `${ev.tz}/${ev.adaptive ? 'adaptive' : 'full'}`;
+          const label = `${ev.tz}/full`;
           const texts = [...ev.focus.filter(f => f.kind !== 'manual-review').map(f => f.text), ...ev.blockers.filter(b => !b.info && b.k !== 'enroll').map(b => b.text)];
           ev.subjects.filter(s => s.status === 'pass' && !s.unresolved.length).forEach(s => {
             check(!texts.some(t => t.includes(s.name)), `${label}: advisor recommends action on the completed subject ${s.name}`);
           });
-          if (ev.paceInfo.isSenior) {
-            check(ev.tier > 2 ? ev.focus.length > 0 : ev.focus.every(f => !f.hard), `${label}: tier ${ev.tier} contradicts the advisor focus list`);
-            check(ev.atRisk === (ev.tier === 4), `${label}: atRisk ${ev.atRisk} contradicts tier ${ev.tier}`);
-          } else {
-            check(ev.atRisk === (ev.paceInfo.failedActualCount > 0 || ev.paceInfo.missingDueList.length > 0), `${label}: junior atRisk contradicts the pace data`);
-            if (ev.atRisk) check(ev.focus.length > 0, `${label}: at-risk student has no advisor focus`);
-          }
+          check(ev.tier > 2 ? ev.focus.length > 0 : ev.focus.every(f => !f.hard), `${label}: tier ${ev.tier} contradicts the advisor focus list`);
+          check(ev.atRisk === (ev.tier === 4), `${label}: atRisk ${ev.atRisk} contradicts tier ${ev.tier}`);
         });
         noNaN(rows, 'school');
       });
@@ -669,31 +637,39 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
     });
 
     /* ====================================================================
-       קבוצה E — צפי מותאם לשלב בשנה (fullMode: false) מול מצב תעודה סופית (fullMode: true)
-       נעילת ההתנהגות הנוכחית לפני פיצול bagrutEngine לשכבת עובדות ומנועי מדיניות
+       קבוצה E — מסלול הכרעה יחיד לסוף י״ב (BE-18B): הסרה מלאה של מצב מותאם
        ==================================================================== */
-    await group('Group E — adaptive mid-year forecast vs final-certificate mode (fullMode false/true)', async () => {
+    await group('Group E — single final-diploma path only (BE-18B: adaptive pace removed)', async () => {
       resetConfig();
 
-      await part('E.0 option B: previous-grade questionnaires are always due, while an unreported current-grade questionnaire stays pending', async () => {
-        const previous = BagrutFacts.resolveTiming({ ord: 11, rank: 12, strict: false, cohTaken: false, hasAttempt: false });
-        check(previous.due && previous.missing && !previous.pendingCohort,
-          'A previous-grade questionnaire must be due and missing at 0% cohort reporting');
-        check(BagrutFacts.timingClass(previous) === 'past_grade', 'An untaken previous-grade questionnaire is classified as past_grade');
-        const current = BagrutFacts.resolveTiming({ ord: 12, rank: 12, strict: false, cohTaken: false, hasAttempt: false });
-        check(!current.due && current.pendingCohort && !current.missing,
-          'A current-grade questionnaire must remain pending at 0% cohort reporting');
-        check(BagrutFacts.timingClass(current) === 'current_upcoming', 'An unreported current-grade questionnaire is classified as current_upcoming');
-
-        const tz = solo({ '35471': null, '35472': null });
-        const math = subj(BagrutEngine.evaluate(tz), 'math');
-        check(math.unresolved.some(c => c.codes.includes('35471') && c.due),
-          'A 12th grader missing the 11th-grade math component must have an adaptive deficiency at 0% reporting');
-        check(math.unresolved.every(c => c.codes.includes('35471')) && math.pending.some(c => c.codes.includes('35472')),
-          'The missing previous-grade component is due while the current-grade math component remains pending');
+      await part('E.1 removed adaptive pace APIs are absent from BagrutPolicies, BagrutEngine, BagrutFacts and BagrutAdvisor', async () => {
+        check(BagrutPolicies.evalAdaptivePace === undefined, 'BagrutPolicies.evalAdaptivePace must be undefined');
+        check(BagrutPolicies.PACE_TIER === undefined && BagrutPolicies.paceText === undefined, 'BagrutPolicies pace exports must be undefined');
+        check(BagrutPolicies.TIER_TEXT.adaptive === undefined, 'TIER_TEXT.adaptive must be undefined');
+        check(BagrutEngine.PACE_TIER === undefined && BagrutEngine.paceText === undefined, 'BagrutEngine pace exports must be undefined');
+        check(BagrutEngine.resolveTiming === undefined && BagrutFacts.resolveTiming === undefined, 'resolveTiming must be undefined');
+        check(BagrutFacts.COHORT_MIN_PCT === undefined && BagrutFacts.COHORT_MAJOR_PCT === undefined, 'COHORT_MIN_PCT / COHORT_MAJOR_PCT must be undefined');
+        check(BagrutAdvisor.summarizePace === undefined, 'BagrutAdvisor.summarizePace must be undefined');
       });
 
-      await part('E.0b expectedGrade changes are cohort-local, immediately affect adaptive timing, and preserve full mode', async () => {
+      await part('E.2 BagrutEngine.evaluate always runs final-diploma policy with zero paceStatus/paceInfo/adaptive fields', async () => {
+        const tz = solo({ '22261': null, '35472': null });
+        const evDefault = BagrutEngine.evaluate(tz);
+        const evFalse = BagrutEngine.evaluate(tz, { fullMode: false });
+        const evTrue = BagrutEngine.evaluate(tz, { fullMode: true });
+        check(evDefault.mode === 'full' && evDefault.adaptive === undefined && evDefault.paceStatus === undefined && evDefault.paceInfo === undefined && evDefault.paceText === undefined,
+          'evaluate() returns pure final-diploma result without adaptive/pace fields');
+        same(evDefault, evTrue, 'Default evaluate() equals explicit fullMode: true');
+        same(evFalse, evTrue, 'Passing fullMode: false still executes final-diploma policy');
+        check(evDefault.tier === 4, `Partial subjects and <21 units must block in final mode (tier ${evDefault.tier})`);
+        same([...kinds(evDefault)].sort(), ['questionnaire', 'questionnaire', 'units'], 'Final mode blocker kinds must be exactly two missing-questionnaire blockers plus the units blocker');
+        ['history', 'math'].forEach(id => {
+          const s = subj(evDefault, id);
+          check(s.incomplete === true && s.status === 'missing' && s.missingPct > 0, `${id}: partial subject is marked incomplete/missing`);
+        });
+      });
+
+      await part('E.3 expectedGrade edits stay cohort-local and do not alter final-diploma decisions', async () => {
         const activeId = Config.getActiveCohortId();
         const otherId = Object.keys(Config.getCohortProfiles()).find(id => id !== activeId);
         const activeRules = Config.getCohortProfiles()[activeId].rules;
@@ -701,9 +677,6 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
         const component = activeRules.coreSubjects.find(s => s.id === 'math').levels['4'][0];
         const otherComponent = otherRules.coreSubjects.find(s => s.id === 'math').levels['4'][0];
         const tz = solo({ '35471': null });
-        const before = BagrutEngine.evaluate(tz);
-        check(subj(before, 'math').unresolved.some(c => c.codes.includes('35471')),
-          'Precondition: the 11th-grade math component blocks in adaptive mode for a 12th grader');
         const beforeFull = evalFull(tz);
 
         const changed = Config.upsertComponent('core', 'math', '4', 0, { ...component, expectedGrade: 'יב' });
@@ -713,11 +686,6 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
           'The component and its questionnaire catalog entry must synchronize in the active cohort');
         check(otherComponent.expectedGrade === 'יא' && otherRules.questionnaires['35471'].expectedGrade === 'יא',
           'Changing a component grade must not affect another cohort');
-        const after = BagrutEngine.evaluate(tz);
-        check(!subj(after, 'math').unresolved.some(c => c.codes.includes('35471')) &&
-          subj(after, 'math').pending.some(c => c.codes.includes('35471')),
-          'Moving the component to the current grade must immediately remove its adaptive deficiency at 0% reporting');
-
         const afterFull = evalFull(tz);
         same([beforeFull.tier, kinds(beforeFull)], [afterFull.tier, kinds(afterFull)],
           'Changing expectedGrade must not alter final-certificate mode');
@@ -730,127 +698,16 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
         resetConfig();
       });
 
-      await part('E.1 12th grade mid-year: partial subjects (only the 30%/65% part reported, rest pending for the cohort) and under 21 units', async () => {
-        /* היסטוריה: רק רכיב ה-30% דווח; מתמטיקה 4 יח"ל: רק רכיב ה-65% דווח. חניך יחיד => השכבה מתחת לסף הדיווח ברכיבים החסרים */
-        const tz = solo({ '22261': null, '35472': null });
-        const adaptive = BagrutEngine.evaluate(tz);
-        check(adaptive.adaptive === true && adaptive.tier === 1 && adaptive.tierText === BagrutEngine.TIER_TEXT.adaptive[1],
-          `Adaptive must be tier 1 "צפוי לזכאות" (got tier ${adaptive.tier}, "${adaptive.tierText}")`);
-        same(kinds(adaptive), [], 'Adaptive: no real blockers at all (no partial-missing, no noshow, no units blocker)');
-        ['history', 'math'].forEach(id => {
-          const s = subj(adaptive, id);
-          check(s.incomplete === false && s.status === 'pass' && !!s.partial, `${id}: adaptive must judge by the reported part only (incomplete ${s.incomplete}, status ${s.status})`);
-          check(s.unresolved.length === 0 && s.pending.length === 1 && s.pending[0].pendingCohort === true && s.pending[0].due === false,
-            `${id}: the missing component must stay pending for the cohort (below the 35% reporting threshold), never unresolved`);
-        });
-        check(adaptive.totalUnits < 21, `Scenario precondition: earned units must be below 21 (got ${adaptive.totalUnits})`);
-
-        const full = evalFull(tz);
-        check(full.tier === 4, `Final-certificate mode on the same data must block (tier 4), got ${full.tier}`);
-        /* המנוע מקודד "חלק חסר" במצב סופי כ-incomplete על המקצוע + חסם questionnaire קשה לכל רכיב חסר + חסם units;
-           סוג החסם partial-missing עצמו שמור לרכיב pending שמועדו הגיע ואינו נורה לחניך י"ב במצב strict */
-        same([...kinds(full)].sort(), ['questionnaire', 'questionnaire', 'units'], 'Final mode blocker kinds must be exactly two missing-questionnaire blockers plus the units blocker');
-        check(full.blockers.some(b => b.k === 'units' && b.hard && b.text.includes('21')),
-          `Final mode must raise the under-21-units blocker (got ${JSON.stringify(kinds(full))})`);
-        ['history', 'math'].forEach(id => {
-          const s = subj(full, id);
-          check(s.incomplete === true && s.status === 'missing' && s.missingPct > 0,
-            `${id}: final mode must mark the subject as partially missing (incomplete ${s.incomplete}, status ${s.status}, missingPct ${s.missingPct})`);
-        });
-        const partialHard = full.blockers.filter(b => b.hard && b.miss && b.k !== 'units');
-        check(partialHard.length === 2 && partialHard.some(b => b.text.includes('היסטוריה')) && partialHard.some(b => b.text.includes('מתמטיקה')),
-          `Final mode must raise a hard missing-part blocker per partial subject (got ${JSON.stringify(full.blockers.map(b => b.k + ':' + b.text))})`);
-      });
-
-      await part('E.2 12th grade: a questionnaire the cohort already sat (unresolved, over the 35% threshold) is a real adaptive blocker', async () => {
-        world({
-          roster: [stu(1, 'יב', 'יב1'), stu(2, 'יב', 'יב1'), stu(3, 'יב', 'יב1')],
-          bagrut: bagrutRows([...profile(T(1)), ...profile(T(2)), ...profile(T(3), { '22261': null })])
-        });
-        const ev = BagrutEngine.evaluate(T(3));
-        const hist = subj(ev, 'history');
-        check(hist.unresolved.length === 1 && hist.unresolved[0].due === true && hist.unresolved[0].pendingCohort === false,
-          'The missed questionnaire must be unresolved (cohort over the threshold), not pending');
-        check(hist.status === 'missing', `history must be missing, got ${hist.status}`);
-        const real = ev.blockers.filter(b => !b.info);
-        check(real.length === 1 && real[0].k === 'noshow' && real[0].hard === true && real[0].text.includes('היסטוריה'),
-          `An unresolved component must raise one hard no-show blocker on the subject (got ${JSON.stringify(real.map(b => b.k + ':' + b.text))})`);
-        check(ev.tier !== 1 && ev.tier === 3, `An unresolved component must forbid tier 1 (got tier ${ev.tier})`);
-        check(BagrutEngine.evaluate(T(1)).tier === 1, 'A classmate with the full profile must stay tier 1 in the same world');
-      });
-
-      await part('E.3 12th grade: a failing sadin (current) average in a subject not yet examined is a soft watch, never a hard blocker', async () => {
-        const g = 'ספרות יב1 רות בדיקה [8003]';
-        /* אנגלית/מתמטיקה/מגמה ציון עובר נמוך (56) כדי שפיצוי הנקודות לא "יבלע" את התראת הנכשל השוטף */
-        world({
-          roster: [stu(1, 'יב', 'יב1')],
-          bagrut: bagrutRows(profile(T(1), { '8283': null, '8281': null, '16382': 56, '16471': 56, '16483': 56, '16486': 56, '35471': 56, '35472': 56, '36361': 56, '36371': 56 })),
-          sadin: sadinRows([{ tz: T(1), ev: 'מבחן (50)', sc: 40, grp: g, dt: '01/11/2026' }, { tz: T(1), ev: 'בוחן (50)', sc: 40, grp: g, dt: '10/11/2026' }])
-        });
-        /* ללא תחזית משוטף: מקצוע שהשכבה טרם נבחנה בו הוא "בתהליך" בלבד, גם כשהסדין נכשל */
-        const quiet = BagrutEngine.evaluate(T(1));
-        check(subj(quiet, 'literature').status === 'pending' && kinds(quiet).length === 0,
-          `Without the current-grades forecast a failing sadin average must not block at all (status ${subj(quiet, 'literature').status}, blockers ${JSON.stringify(kinds(quiet))})`);
-        const ev = BagrutEngine.evaluate(T(1), { useCurrent: true });
-        const lit = subj(ev, 'literature');
-        check(lit.source === 'current' && lit.final === 40, `literature must be forecast from the sadin average (source ${lit.source}, final ${lit.final})`);
-        const w = ev.blockers.find(b => b.watch);
-        check(!!w && w.k === 'severe' && w.hard === false && /נכשל שוטף/.test(w.text) && w.text.includes('ספרות'),
-          `A current-only failure must be a soft watch note (got ${JSON.stringify(ev.blockers.map(b => `${b.k}:hard=${b.hard}:watch=${!!b.watch}`))})`);
-        check(ev.blockers.every(b => !b.hard), 'A current-only failure must not create any hard eligibility blocker');
-        check(ev.tier < 4 && ev.atRisk === false, `A current-only failure must not drop the student to tier 4 / at-risk (tier ${ev.tier}, atRisk ${ev.atRisk})`);
-      });
-
-      await part('E.4 11th grade pace: on_track / single due blocker / two or more due blockers', async () => {
-        world({
-          roster: [41, 42, 43, 44].map(n => stu(n, 'יא', 'יא1')),
-          bagrut: bagrutRows([
-            ...partial(41, ELEVENTH),
-            ...partial(42, { ...ELEVENTH, '16382': 40 }),
-            ...partial(43, Object.fromEntries(Object.entries({ ...ELEVENTH, '16382': 40 }).filter(([code]) => code !== '35471'))),
-            ...partial(44, ELEVENTH)
-          ])
-        });
-        const onTrack = BagrutEngine.evaluate(T(41));
-        check(onTrack.paceStatus === 'on_track' && onTrack.atRisk === false, `All due questionnaires passed => on_track (got ${onTrack.paceStatus}, atRisk ${onTrack.atRisk})`);
-        same(kinds(onTrack), [], 'An on-track 11th grader must not be blocked on future 12th-grade questionnaires or on the under-21-units rule');
-        const warning = BagrutEngine.evaluate(T(42));
-        check(warning.paceStatus === 'pace_warning' && warning.paceInfo.failedActualCount === 1 && warning.paceInfo.missingDueList.length === 0,
-          `One failed due questionnaire => pace_warning (got ${warning.paceStatus}, failed ${warning.paceInfo.failedActualCount})`);
-        const lag = BagrutEngine.evaluate(T(43));
-        check(lag.paceStatus === 'pace_lag' && lag.paceInfo.failedActualCount + lag.paceInfo.missingDueList.length === 2,
-          `Two due blockers (one fail + one missing) => pace_lag (got ${lag.paceStatus}, failed ${lag.paceInfo.failedActualCount}, missing ${lag.paceInfo.missingDueList.length})`);
-      });
-
-      await part('E.5 10th grade before any due questionnaire: not_started with zero eligibility blockers', async () => {
-        world({ roster: [stu(51, 'י', 'י1'), stu(52, 'יב', 'יב1')], bagrut: bagrutRows(profile(T(52))) });
-        const ev = BagrutEngine.evaluate(T(51));
-        check(ev.paceStatus === 'not_started' && ev.atRisk === false, `A 10th grader with no due questionnaires must be not_started (got ${ev.paceStatus}, atRisk ${ev.atRisk})`);
-        same(kinds(ev), [], 'A 10th grader before first exams must have zero eligibility blockers');
-        check(ev.paceInfo.dueCount === 0 && ev.paceInfo.failedActualCount === 0 && ev.paceInfo.missingDueList.length === 0,
-          `No questionnaire may be counted as due (due ${ev.paceInfo.dueCount}, failed ${ev.paceInfo.failedActualCount})`);
-      });
-
-      await part('E.6 traffic-education questionnaire (700181) vs a real unlisted foreign code (99999)', async () => {
+      await part('E.4 traffic-education questionnaire (700181) vs a real unlisted foreign code (99999)', async () => {
         const senior = solo({ '700181': { final: 80, subject: 'חינוך תעבורתי' } });
-        [BagrutEngine.evaluate(senior), evalFull(senior)].forEach(ev => {
-          const label = ev.adaptive ? 'adaptive' : 'full';
-          check(ev.manualReview.required === false && ev.manualReview.foreignCodes.length === 0,
-            `700181 must not trigger coordinator review in 12th grade (${label}): required ${ev.manualReview.required}, foreign ${JSON.stringify(ev.manualReview.foreignCodes)}`);
-          check(ev.tier === 1, `700181 must not change the forecast in 12th grade (${label}): tier ${ev.tier}`);
-        });
-        world({ roster: [stu(61, 'יא', 'יא1')], bagrut: bagrutRows([...partial(61, ELEVENTH), { tz: T(61), code: '700181', final: 80, subject: 'חינוך תעבורתי' }]) });
-        const junior = BagrutEngine.evaluate(T(61));
-        check(junior.manualReview.required === false && junior.manualReview.foreignCodes.length === 0,
-          `700181 must not trigger coordinator review in 11th grade: required ${junior.manualReview.required}, foreign ${JSON.stringify(junior.manualReview.foreignCodes)}`);
-
+        const ev = evalFull(senior);
+        check(ev.manualReview.required === false && ev.manualReview.foreignCodes.length === 0 && ev.tier === 1,
+          '700181 must not trigger coordinator review or alter tier in 12th grade');
         const foreign = solo({ '99999': { final: 60, subject: 'מקצוע ניסוי' } });
         const full = evalFull(foreign);
-        check(full.autoTier === 1, `Scenario precondition: every mapped subject passes (autoTier ${full.autoTier})`);
-        check(full.manualReview.required === true && full.manualReview.foreignCodes.length === 1 &&
+        check(full.autoTier === 1 && full.manualReview.required === true && full.manualReview.foreignCodes.length === 1 &&
           full.manualReview.foreignCodes[0].code === '99999' && full.manualReview.foreignCodes[0].reason === 'unlisted-code',
           `An unmapped questionnaire must require a coordinator decision even when everything else passes (got ${JSON.stringify(full.manualReview)})`);
-        check(BagrutEngine.evaluate(foreign).manualReview.required === true, 'The adaptive forecast must flag the unmapped questionnaire as well');
       });
     });
 
@@ -943,17 +800,15 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
           'New civics alternatives must satisfy the subject without a foreign-code warning');
       });
 
-      await part('F.2 vaulted history 30%: pass, soft reverse-pending at 65, or hard reverse30', async () => {
+      await part('F.2 missing history 30%: reverse-calc target in final-diploma mode', async () => {
         [70, 50, 20].forEach(score => {
           const ev = BagrutEngine.evaluate(solo({ '22283': null, '22261': score }));
           const s = subj(ev, 'history'), c = s.comps.find(c => c.codes.includes('22283'));
-          check(c.pendingCohort && !c.due && c.cohortPct === 0, `${score}: vaulted 30% remains pending at 0% reporting`);
+          check(c.due && s.status === 'missing' && s.incomplete, `${score}: missing 30% in final mode is unresolved`);
           if (score === 70) {
-            check(s.status === 'pass' && !ev.blockers.some(b => !b.info), '70 in the 70% exam must pass with no blocker');
+            check(s.reverse && s.reverse.level === 'info' && s.reverse.required30 <= 55, '70 in the 70% exam only needs a positive score in 30%');
           } else if (score === 50) {
-            check(s.status === 'await' && s.reverse.required30 === 65, '50 in the 70% exam must await 65 in the 30%');
-            check(ev.blockers.some(b => b.k === 'reverse-pending' && b.hard === false && b.watch === true) &&
-              ev.blockers.every(b => !b.hard), 'A recoverable pending 30% must raise only a soft watch');
+            check(s.reverse && s.reverse.required30 === 65 && s.reverse.level === 'amber', '50 in the 70% exam requires 65 in the 30%');
           } else {
             check(ev.blockers.some(b => b.k === 'reverse30' && b.hard === true),
               '20 in the 70% exam cannot be rescued even by 100 in the 30% and must block');
@@ -1094,7 +949,7 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
         });
         const fc = BagrutEngine.evaluate(T(1), { useCurrent: true });
         const fcComp = (id, code) => subj(fc, id).comps.find(c => c.codes.includes(code)) || {};
-        same([fcComp('math', '35471').magenForecast, fcComp('math', '35471').num, fcComp('history', '22261').magenForecast, fcComp('history', '22261').num], [true, 60, true, 52],
+        same([fcComp('math', '35471').magenForecast, fcComp('math', '35471').forecastNum, fcComp('history', '22261').magenForecast, fcComp('history', '22261').forecastNum], [true, 60, true, 52],
           'magenForecast: exam 40 + current 80 => 60 in math, 52 in history');
 
         /* override in the 12th-grade cohort only (the cohort being edited) */
@@ -1143,7 +998,7 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
       const final = (n, opts = {}) => {
         const ev = evalFull(id(n), opts);
         evaluated.add(n);
-        check(ev && ev.mode === 'full' && ev.adaptive === false && ev.rank === 12,
+        check(ev && ev.mode === 'full' && !ev.adaptive && ev.paceStatus === undefined && ev.paceInfo === undefined && ev.rank === 12,
           `G-${String(n).padStart(2, '0')}: must use grade 12 final-certificate policy`);
         return ev;
       };

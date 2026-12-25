@@ -20,7 +20,7 @@
   const buildBagrutBreakdown = (t, ev, opts = {}) => {
     const isTrack12 = ev.tier === 5;
     const noData = !isTrack12 && (opts.noData || ev.tier === 0);
-    const enforceUnits = !isTrack12 && !noData && ev.rank >= 12 && ev.mode === 'full' && !ev.adaptive;
+    const enforceUnits = !isTrack12 && !noData && ev.rank >= 12 && ev.mode === 'full';
     const totalUnits = Number.isFinite(ev.totalUnits) && !noData ? ev.totalUnits : null;
     const subjects = [], internals = [], other = [];
     const active = isTrack12 || noData ? [] : ev.blockers.filter(b => !b.info);

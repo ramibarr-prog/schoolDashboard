@@ -200,7 +200,8 @@ Object.defineProperty(window, 'indexedDB', { value: undefined });
     entry.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     assert(Tracking.notes(tz).some(n => n.text === 'עדכון דרך הטבלה'), 'Enter did not save note');
     Tracking.addNote(tz, 'עדכון שני באותה שנייה');
-    const sameStamp = new Date().toISOString();
+    const lastCreatedMs = Tracking.notes(tz).reduce((m, n) => Math.max(m, Date.parse(n.createdAt) || 0), 0);
+    const sameStamp = new Date(Math.max(Date.now(), lastCreatedMs + 1)).toISOString();
     Tracking.update(tz, record => ({ ...record, notes: [...record.notes,
       { id: 'tie-1', text: 'שוויון זמן א', author: 'first@example.test', createdAt: sameStamp },
       { id: 'tie-2', text: 'שוויון זמן ב', author: 'first@example.test', createdAt: sameStamp }

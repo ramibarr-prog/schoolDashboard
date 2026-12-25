@@ -1,7 +1,7 @@
 /* =====================================================================
    combinedSheet.js – שכבת תצוגה בלבד (אפס חישובים מקומיים) עבור
    תת-טאב "סדין ציונים" ב"סדין שכבתי":
-   - עמודות בגרות: מקור אמת יחיד 1:1 מול BagrutEngine.evaluate ו-BagrutView.
+   - עמודות בגרות: עובדות טהורות מתוך BagrutFacts.combinedSheetFacts (ללא מנוע זכאות).
    - עמודות שוטף: מקור אמת יחיד מול SadinView / GroupAnalyzer + טולטיפ עשיר
      המציג את רשימת כל המבחנים בקבוצה (כולל 0 ו-חסר), ללא חישובים.
    - סדר עמודות (combinedOrder) ורשימות הורד-למטה / החזר-למעלה נשמרים
@@ -780,10 +780,10 @@
   }
 
   /**
-   * תא בגרות — שכבת תצוגה בלבד 1:1 מול BagrutEngine.evaluate ו-BagrutView (אפס חישובים מקומיים!):
+   * תא בגרות — שכבת תצוגה בלבד 1:1 מול BagrutFacts.combinedSheetFacts (אפס חישובים מקומיים!):
    * - חסם: רק כש-c.blocked === true (או cand.blocked).
-   * - מקצוע ליבה: קורא ישירות s.adj / s.final מהמנוע (כשלא חלקי/incomplete).
-   * - מגמה: קורא ישירות cand.adj / cand.grade / cand.final + רשימת שאלונים מ-BagrutView.majorExamsFor.
+   * - מקצוע ליבה: קורא ישירות s.adj / s.final מהעובדות (כשלא חלקי/incomplete).
+   * - מגמה: קורא ישירות cand.adj / cand.grade / cand.final + רכיבים מ-BagrutFacts / BagrutView.majorExamsFor.
    * - אין שיקלול מקומי, אין נוסחת 0 ל-30%, ואין תווית אי-הגעה.
    */
   function resolveBagrutCell(subjectEv, opts = {}) {
@@ -972,10 +972,9 @@
     return { state: 'missing', text, missingCount: missing.length, sortVal: -missing.length, items, tooltip: tipLines.join(' · ') };
   }
 
-  /** תא "חריגים" מתוך ev.manualReview.foreignCodes */
-  function resolveForeignCell(ev) {
-    const codes = ev && ev.manualReview && Array.isArray(ev.manualReview.foreignCodes)
-      ? ev.manualReview.foreignCodes : [];
+  /** תא "חריגים" מתוך facts.foreignCodes */
+  function resolveForeignCell(facts) {
+    const codes = facts && Array.isArray(facts.foreignCodes) ? facts.foreignCodes : [];
     if (!codes.length) return { count: 0, text: '', sortVal: 0, items: [], tooltip: '' };
     const items = codes.map(f => ({ code: f.code, grade: f.grade, subject: f.subject || '' }));
     const list = codes.map(f => `${f.code}${f.grade != null ? `: ${Math.round(f.grade)}` : ''}${f.subject ? ` (${f.subject})` : ''}`).join(' · ');
@@ -1023,9 +1022,8 @@
 
   /* remove old buildFocusSubCols placeholder */
 
-  /** בניית מודל מלא לטבלת הסדין המשולב עבור השכבה המסוננת */
+  /** בניית מודל מלא לטבלת הסדין המשולב עבור השכבה המסוננת (עובדות טהורות מ-BagrutFacts בלבד) */
   function buildModel(students, gradeKey, st = {}, deps = {}) {
-    const engine = deps.BagrutEngine || (typeof BagrutEngine !== 'undefined' ? BagrutEngine : null);
     const factsObj = deps.BagrutFacts || (typeof BagrutFacts !== 'undefined' ? BagrutFacts : null);
     const bagrutView = deps.BagrutView || (typeof BagrutView !== 'undefined' ? BagrutView : null);
     const storeObj = deps.Store || (typeof Store !== 'undefined' ? Store : null);
@@ -1080,8 +1078,8 @@
     const focusIsMajor = requestedFocus === 'major1' || requestedFocus === 'major2';
 
     for (const t of list) {
-      const ev = engine && typeof engine.evaluate === 'function'
-        ? engine.evaluate(t.tz, { fullMode: true, useCurrent: false, ignoreInternals: false, sim100, useVault30 })
+      const facts = factsObj && typeof factsObj.combinedSheetFacts === 'function'
+        ? factsObj.combinedSheetFacts(t, rules, { sim100, useVault30 })
         : null;
       const activeCurrent = activeCurrentOf(t.tz);
       const enrolledGroups = groupsOf(t.tz);
@@ -1093,18 +1091,18 @@
       const extraOpts = { groupEventsIndex, enrolledGroups };
       const subjMap = subjectsOf ? subjectsOf(t.tz) : null;
 
-      const subjEvById = new Map(((ev && ev.subjects) || []).map(s => [s.id, s]));
+      const subjById = new Map(((facts && facts.subjects) || []).map(s => [s.id, s]));
       const bagCells = new Map();
       for (const def of coreCols) {
-        const sEv = subjEvById.get(def.id) || { id: def.id, name: def.name, variableUnits: !!def.variableUnits, comps: [] };
-        let levelSource = (sEv && (sEv.levelSource || sEv.unitsSource)) || '';
+        const sFact = subjById.get(def.id) || { id: def.id, name: def.name, variableUnits: !!def.variableUnits, comps: [] };
+        let levelSource = (sFact && (sFact.levelSource || sFact.unitsSource)) || '';
         if (!levelSource && def.variableUnits && def.levels && factsObj && typeof factsObj.levelChoice === 'function') {
           try { levelSource = factsObj.levelChoice(t.tz, def)?.source || ''; } catch (_) { levelSource = ''; }
         }
-        bagCells.set(`core:${def.id}`, resolveBagrutCell(sEv, { passGrade, isMajor: false, attempts, rules, levelSource }));
+        bagCells.set(`core:${def.id}`, resolveBagrutCell(sFact, { passGrade, isMajor: false, attempts, rules, levelSource }));
       }
 
-      const rawMajors = ((ev && ev.major && Array.isArray(ev.major.cands)) ? ev.major.cands : []).filter(c => c && !c.coreId);
+      const rawMajors = ((facts && Array.isArray(facts.majors)) ? facts.majors : []).filter(c => c && !c.coreId);
       if (rawMajors.length >= 2) hasMajor2 = true;
       const majorKeywords = [];
       const buildMajorCell = (cand, slot) => {
@@ -1120,9 +1118,9 @@
       bagCells.set('major1', buildMajorCell(rawMajors[0] || null, 0));
       bagCells.set('major2', buildMajorCell(rawMajors[1] || null, 1));
 
-      const internals = resolveInternalsCell(ev && ev.internals);
+      const internals = resolveInternalsCell(facts && facts.internals);
       if (internals.state !== 'none') hasInternals = true;
-      const foreign = resolveForeignCell(ev);
+      const foreign = resolveForeignCell(facts);
       if (foreign.count > 0) hasForeign = true;
 
       const curCells = new Map();
@@ -1149,9 +1147,9 @@
       const hasBagrutData = (Array.isArray(attempts) && attempts.length > 0) || !bagEmpty || internals.state !== 'none' || foreign.count > 0;
       let auto = '';
       if (!hasCurrentData && !hasBagrutData) auto = 'nodata';
-      else if (ev && (ev.manual === true || (foreign.count > 0 && bagEmpty))) auto = 'program';
+      else if (facts && (facts.manual === true || (foreign.count > 0 && bagEmpty))) auto = 'program';
 
-      rowsByTz.set(t.tz, { tz: t.tz, ev, curCells, curFocus, bagCells, internals, foreign, auto });
+      rowsByTz.set(t.tz, { tz: t.tz, facts, curCells, curFocus, bagCells, internals, foreign, auto });
     }
 
     const focusOptions = [

@@ -2057,7 +2057,7 @@ window.CloudSync = {
         const app = newApp();
         app.state.sim = { ...FULL };
         const senior = app.getEval(T(1));
-        check(senior.adaptive === false && senior.mode === 'full', `Grade 12 always runs in full final-diploma mode`);
+        check(!senior.adaptive && senior.paceStatus === undefined && senior.mode === 'full', `Grade 12 always runs in full final-diploma mode`);
         const sigAll = SignalEngine.computeAll(FULL).byTz;
         check(sigAll.get(T(3)).ev === null && !sigAll.get(T(3)).pedagogical.some(f => f.id.startsWith('bagrut.')),
           'SignalEngine emits null ev and zero bagrut.* signals for grade 11');
@@ -3375,7 +3375,7 @@ window.CloudSync = {
       const count = opts => pendingRoster.filter(t => qualifies(BagrutEngine.evaluate(t.tz, opts))).length;
       const strictForecast = count({ ...FULL, useCurrent: true });
       const adaptiveForecast = count({ ...FULL, fullMode: false, useCurrent: true });
-      check(adaptiveForecast > strictForecast, 'Pending grade-12 external exams distinguish adaptive forecast from final mode');
+      same(adaptiveForecast, strictForecast, 'Pending grade-12 external exams always use final-diploma policy even when fullMode: false is passed');
       pendingApp.renderBagrutPanel();
       const pendingText = $id('bagrut-kpis').textContent;
       check(pendingText.includes(`עומדים היום בתנאי סוף י״ב: ${count(FULL)} מתוך 2`) &&

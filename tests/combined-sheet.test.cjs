@@ -11,8 +11,8 @@ const J = x => JSON.parse(JSON.stringify(x));
 const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
 
 // ---------------------------------------------------------------------------
-// 1. מקור אמת יחיד 1:1 מול BagrutEngine ו-BagrutView (אפס חישובים מקומיים)
-//    - sim100: false ו-sim100: true זהים 1:1 לפלט המנוע
+// 1. מקור אמת יחיד 1:1 מול BagrutFacts.combinedSheetFacts (אפס חישובים מקומיים, ללא BagrutEngine)
+//    - sim100: false ו-sim100: true זהים 1:1 לפלט BagrutFacts
 //    - מגמות עם 839381 (73) / 43381 (90) ב-sim100: false מציגות 73 / 90 1:1
 //    - עברית 70/30 ללא 30%: sim100=false -> '—' (בלי שיקלול 0 מקומי!), sim100=true -> 86
 // ---------------------------------------------------------------------------
@@ -83,7 +83,11 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
       ]
     },
     BagrutEngine: {
-      evaluate: (tz, opts) => {
+      evaluate: () => { throw new Error('CombinedSheet must never call BagrutEngine.evaluate'); }
+    },
+    BagrutFacts: {
+      combinedSheetFacts: (t, _rules, opts) => {
+        const tz = t.tz;
         evalCalls.push({ tz, opts });
         return {
           tz,
@@ -122,14 +126,12 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
               ]
             }
           ],
-          major: {
-            cands: [
-              { id: 'business', name: 'ניהול עסקי / מינהל וכלכלה', complete: true, adj: 73, grade: 73, bagrut: 73, status: 'pass', source: 'bagrut' },
-              { id: 'biology', name: 'ביולוגיה', complete: true, adj: 90, grade: 90, bagrut: 90, status: 'pass', source: 'bagrut' }
-            ]
-          },
+          majors: [
+            { id: 'business', name: 'ניהול עסקי / מינהל וכלכלה', complete: true, adj: 73, grade: 73, bagrut: 73, status: 'pass', source: 'bagrut' },
+            { id: 'biology', name: 'ביולוגיה', complete: true, adj: 90, grade: 90, bagrut: 90, status: 'pass', source: 'bagrut' }
+          ],
           internals: [],
-          manualReview: { foreignCodes: [] }
+          foreignCodes: []
         };
       }
     }
@@ -138,7 +140,7 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   const gradeRoster = [{ tz: 'uri', name: 'אורי בן שלוש' }, { tz: 'peer', name: 'עמית' }];
 
   const mOff = CombinedSheet.buildModel(students, 'יב', { combinedSim100: false }, { ...deps, gradeRoster });
-  assert.deepStrictEqual(evalCalls[0].opts, { fullMode: true, useCurrent: false, ignoreInternals: false, sim100: false, useVault30: false });
+  assert.deepStrictEqual(evalCalls[0].opts, { sim100: false, useVault30: false });
 
   // הפרדה מלאה: שוטף תחילה ואז כל הבגרויות (כולל מגמה א' + מגמה ב')
   assert.deepStrictEqual(mOff.columns.map(c => c.key), [
@@ -211,8 +213,9 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   const multiDeps = {
     ...deps,
     Store: { ...deps.Store, activeCurrentOf: () => [], groupsOf: () => [], attemptsOf: () => [] },
-    BagrutEngine: {
-      evaluate: tz => {
+    BagrutFacts: {
+      combinedSheetFacts: t => {
+        const tz = t.tz;
         if (tz === 's5') return { tz, subjects: [
           { id: 'english', name: 'אנגלית', variableUnits: true, units: '5', final: 88, adj: 88, status: 'pass', comps: [
             { code: '16481', weight: 27, state: 'num', num: 92 }, { code: '16582', weight: 27, state: 'num', num: 84 },
@@ -221,7 +224,7 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
           { id: 'math', name: 'מתמטיקה', variableUnits: true, units: '5', final: null, adj: null, status: 'missing', comps: [
             { code: '35581', weight: 60, state: 'num', num: 72 }, { code: '35582', weight: 40, state: 'missing' }
           ] }
-        ], major: { cands: [] }, internals: [], manualReview: { foreignCodes: [] } };
+        ], majors: [], internals: [], foreignCodes: [] };
         if (tz === 's4') return { tz, subjects: [
           { id: 'english', name: 'אנגלית', variableUnits: true, units: '4', final: 80, adj: 80, status: 'pass', comps: [
             { code: '16381', weight: 27, state: 'num', num: 80 }, { code: '16481', weight: 27, state: 'num', num: 82 }
@@ -229,7 +232,7 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
           { id: 'math', name: 'מתמטיקה', variableUnits: true, units: '4', final: 76, adj: 76, status: 'pass', comps: [
             { code: '35481', weight: 65, state: 'num', num: 74 }, { code: '35482', weight: 35, state: 'num', num: 80 }
           ] }
-        ], major: { cands: [] }, internals: [], manualReview: { foreignCodes: [] } };
+        ], majors: [], internals: [], foreignCodes: [] };
         return { tz, subjects: [
           { id: 'english', name: 'אנגלית', variableUnits: true, units: '3', final: null, adj: null, status: 'missing', comps: [
             { code: '16181', weight: 27, state: 'num', num: 70 }
@@ -239,7 +242,7 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
             { code: '35381', weight: 35, state: 'num', num: 70 },
             { code: '35382', weight: 40, state: 'num', num: 76 }
           ] }
-        ], major: { cands: [] }, internals: [], manualReview: { foreignCodes: [] } };
+        ], majors: [], internals: [], foreignCodes: [] };
       }
     }
   };
@@ -317,8 +320,8 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
     Vault30: { isActive: () => false },
     currentSubjects: ['עברית'],
     Store: { groups: new Map(), missed: [], activeCurrentOf: tz => perTz[tz].cur, groupsOf: () => [], attemptsOf: () => [] },
-    BagrutEngine: {
-      evaluate: tz => ({ tz, subjects: [{ id: 'hebrew', name: 'עברית', comps: [] }], major: { cands: [] }, internals: [], manualReview: { foreignCodes: perTz[tz].foreign } })
+    BagrutFacts: {
+      combinedSheetFacts: t => ({ tz: t.tz, subjects: [{ id: 'hebrew', name: 'עברית', comps: [] }], majors: [], internals: [], foreignCodes: perTz[t.tz].foreign })
     }
   };
   const students = [{ tz: 'normal', name: 'נועם כהן' }, { tz: 'nodata', name: 'דנה לוי' }, { tz: 'prog', name: 'רון ישראלי' }];
@@ -402,7 +405,7 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
       groupsOf: () => [],
       activeCurrentOf: tz => (tz === '111' ? mathSubject.entries : []), attemptsOf: () => []
     },
-    BagrutEngine: { evaluate: tz => ({ tz, subjects: [{ id: 'hebrew', name: 'עברית', comps: [] }], major: { cands: [] }, internals: [], manualReview: { foreignCodes: [] } }) }
+    BagrutFacts: { combinedSheetFacts: t => ({ tz: t.tz, subjects: [{ id: 'hebrew', name: 'עברית', comps: [] }], majors: [], internals: [], foreignCodes: [] }) }
   };
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
@@ -862,16 +865,19 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   const g = vm.runInContext('({ Config, Vault30, BagrutEngine, CombinedSheet: window.CombinedSheet })', sb);
   const list = [...trainees.values()];
 
-  // 8a. sim100 כבוי -> זהה 1:1 לפלט BagrutEngine (בלי 100 מדומה)
-  const offModel = g.CombinedSheet.buildModel(list, 'יב', { combinedSim100: false });
+  // 8a. sim100 כבוי -> זהה 1:1 לפלט BagrutEngine (בלי 100 מדומה), תוך אימות ש-CombinedSheet לא קורא כלל ל-BagrutEngine.evaluate
   const offEv = g.BagrutEngine.evaluate('000001001', { fullMode: true, useCurrent: false, ignoreInternals: false, sim100: false, useVault30: false });
+  const onEv = g.BagrutEngine.evaluate('000001001', { fullMode: true, useCurrent: false, ignoreInternals: false, sim100: true, useVault30: false });
+  const origEval = g.BagrutEngine.evaluate;
+  g.BagrutEngine.evaluate = () => { throw new Error('CombinedSheet must rely on BagrutFacts only, never BagrutEngine.evaluate'); };
+  try {
+  const offModel = g.CombinedSheet.buildModel(list, 'יב', { combinedSim100: false });
   assert.strictEqual(offEv.subjects.find(s => s.id === 'hebrew').final, null);
   assert.strictEqual(offModel.rowsByTz.get('000001001').bagCells.get('core:hebrew').displayText, '—');
   assert.strictEqual(offModel.rowsByTz.get('000001001').bagCells.get('core:history').displayText, '—');
 
   // 8b. sim100 דולק -> 80*0.7 + 100*0.3 = 86 (עברית), 70*0.7 + 100*0.3 = 79 (היסטוריה), זהה 1:1 לזכאות לבגרות
   const onModel = g.CombinedSheet.buildModel(list, 'יב', { combinedSim100: true });
-  const onEv = g.BagrutEngine.evaluate('000001001', { fullMode: true, useCurrent: false, ignoreInternals: false, sim100: true, useVault30: false });
   assert.strictEqual(Math.round(onEv.subjects.find(s => s.id === 'hebrew').final), 86);
   assert.strictEqual(Math.round(onEv.subjects.find(s => s.id === 'history').final), 79);
   assert.strictEqual(onModel.rowsByTz.get('000001001').bagCells.get('core:hebrew').displayText, '86');
@@ -898,6 +904,7 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
   assert.strictEqual(vaultModel.rowsByTz.get('000001001').bagCells.get('core:hebrew').fromVault30, true);
   // היסטוריה ללא כספת -> עדיין מקבלת 100 מדומה (79)
   assert.strictEqual(vaultModel.rowsByTz.get('000001001').bagCells.get('core:history').displayText, '79');
+  } finally { g.BagrutEngine.evaluate = origEval; }
 
   // ---------------------------------------------------------------------------
   // 9. שמות שאלונים ממקור האמת (Config.rules().questionnaires) + שקיפות ברירת מחדל ליח"ל
@@ -934,16 +941,16 @@ const stripTitles = html => html.replace(/\btitle="[^"]*"/g, '');
     { combinedFocus: 'core:english', combinedFocusTrack: '5' },
     {
       Config: { rulesForGrade: () => rulesObj },
-      BagrutEngine: {
-        evaluate: tz => ({
-          tz,
+      BagrutFacts: {
+        combinedSheetFacts: t => ({
+          tz: t.tz,
           subjects: [{
             id: 'english', name: 'אנגלית', variableUnits: true, units: '5', levelSource: 'questionnaires', final: null, adj: null,
             comps: [
               { code: '16586', codes: ['16586'], weight: 20, internal: false, state: 'num', num: 90 }
             ]
           }],
-          major: { cands: [] }, internals: [], manualReview: { foreignCodes: [] }
+          majors: [], internals: [], foreignCodes: []
         })
       },
       Store: { activeCurrentOf: () => [], groupsOf: () => [], attemptsOf: () => [] },

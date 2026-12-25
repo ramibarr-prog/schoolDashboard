@@ -8,7 +8,7 @@
    ===================================================================== */
 
 const BagrutAdvisor = (() => {
-  const { activeOnly, detectLevel, enrolledInMajor, levelScope, codeOfComp, compOrd, gradeRank, resolveTiming, cohortOf, COHORT_MAJOR_PCT } = BagrutEngine;
+  const { activeOnly, detectLevel, enrolledInMajor, codeOfComp, compOrd, gradeRank } = BagrutEngine;
 
   /**
    * הציון הנדרש ברכיב החסר, חסום למינימום 1: ציון גבוה ברכיבים שדווחו נותן required30 של 0 או שלילי,
@@ -73,8 +73,6 @@ const BagrutAdvisor = (() => {
     } else if (s.status === 'pass') {
       const cur = s.source === 'current';
       set('pass', s.allPass ? 'עבר' : String(score), s.partial && s.partial.donePct ? `(${s.partial.donePct}%)` : cur ? '(שוטף)' : '', 'pass');
-    } else if (ctx.adaptive && s.variableUnits && s.learning && hasNum && ext >= pass && !s.unresolved.some(c => c.failed || c.blocked)) {
-      set('pass', String(ext), 'לומד השנה; ממתין לשאלון נוסף', 'pass');
     } else if (s.status === 'await' || (s.status === 'missing' && hasNum)) {
       if (rev && rev.level === 'red') set('rose', String(ext), `גם 100 ב-${rev.pct}% לא מספיק`, 'lost');
       else if (rev) set('sky', String(ext), `צריך ${reverseNeed(rev)}`, 'reverse');
@@ -155,11 +153,11 @@ const BagrutAdvisor = (() => {
 
   /** שדות התצוגה שנוספים לתוצאת BagrutEngine.evaluate: תאי גיליון, תאי מגמה / פנימיות ומיקוד פדגוגי */
   function decorate(ev, env) {
-    const { tz, ctx, juniorPace } = env;
+    const { tz, ctx } = env;
     const cells = {};
     ev.subjects.forEach(s => { cells[s.id] = subjectCell(tz, s, ctx); });
-    const focus = juniorPace ? [...ev.paceInfo.focus, ...focusItems([], ev.reverse)] : focusItems(ev.blockers, ev.reverse);
-    if (!juniorPace && ev.autoTier <= 2 && ev.manualReview.required)
+    const focus = focusItems(ev.blockers, ev.reverse);
+    if (ev.autoTier <= 2 && ev.manualReview.required)
       manualReviewLines(ev).forEach(text => focus.push({ text, hard: true, kind: 'manual-review' }));
     return { cells, majorCell: majorCell(tz, ev.major, ev.blockers, ctx), internalCells: internalCells(ev.internals), focus };
   }
@@ -198,26 +196,6 @@ const BagrutAdvisor = (() => {
       const score = f.grade != null ? `ציון ${Math.round(f.grade)}` : f.status === 'pass' ? 'עובר' : f.status === 'fail' ? 'לא עבר' : 'ללא ציון';
       return `שאלון ${f.code}${where ? ` (${where})` : ''}: ${FOREIGN_REASON[f.reason] || f.reason} · ${score}`;
     });
-  }
-
-  /** תקינות צבירה מצטברת: י' / י"א לפי paceStatus; חניכי י"ב (אם נכללו) לפי צפי הזכאות הרגיל (ללא מסלול 12 שנות לימוד וחנ"מ) */
-  function summarizePace(evals) {
-    const special = Config.SPECIAL_ED;
-    const counted = evals.filter(e => e.tier !== 5 && e.paceStatus !== 'no_data' && e.paceStatus !== 'twelve_years' && trackOf(e.tz) !== special);
-    const ok = e => e.paceStatus === 'on_track' || e.paceStatus === 'not_started' || e.paceStatus === 'eligible';
-    const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
-    const count = (...st) => counted.filter(e => st.includes(e.paceStatus)).length;
-    const rate = pct(counted.filter(ok).length, counted.length);
-    return {
-      total: evals.length,
-      counted: counted.length,
-      onTrack: count('on_track', 'eligible'),
-      notStarted: count('not_started'),
-      warning: count('pace_warning', 'nearly'),
-      lag: count('pace_lag', 'blocked'),
-      pctInclSpecialEd: rate,
-      pctExSpecialEd: rate
-    };
   }
 
   /* ---------- מטריצת שאלונים למקצוע בודד ---------- */
@@ -288,12 +266,11 @@ const BagrutAdvisor = (() => {
     const rows = [];
     trainees.forEach(t => {
       const tz = t.tz;
-      let level = '', comps, scope = null, group;
+      let level = '', comps, group;
       if (major) {
         const enrolled = enrolledInMajor(tz, major, 5);
         if (!enrolled && !hasCodes(tz, [major.codes])) return;
         comps = defs;
-        scope = { key: `major:${major.id}`, min: Number(rules.cohortMajorMinPct) || COHORT_MAJOR_PCT, test: x => enrolledInMajor(x, major, 5) };
         group = Store.groupsOf(tz).find(g => !g.reinforcement && Util.matchKeywords(g.subject, major.keywords));
       } else {
         group = Store.groupsOf(tz).find(g => !g.reinforcement && Util.matchKeywords(g.subject, subj.keywords));
@@ -302,7 +279,6 @@ const BagrutAdvisor = (() => {
           if (lv && level !== String(lv)) return;
           if (!group && !hasCodes(tz, Object.values(subj.levels).flatMap(l => activeOnly(l).map(c => c.codes)))) return;
           if (!subj.levels[level]) return;
-          scope = levelScope(subj, level);
         } else level = String(subj.units || 2);
         comps = compsOf(subj.variableUnits ? level : '');
       }
@@ -317,14 +293,11 @@ const BagrutAdvisor = (() => {
         else if (b && b.kind === 'pass') { cells[key] = { state: 'pass' }; complete = false; anyPass = true; }
         else {
           complete = false;
-          const timing = resolveTiming({
-            ord: compOrd(c, b), rank: gradeRank(t.gradeKey), strict: false,
-            cohTaken: cohortOf(t.gradeKey, c.codes, scope).taken, hasAttempt: !!(b && (b.kind !== 'none' || b.incomplete))
-          });
+          const ord = compOrd(c, b), rank = gradeRank(t.gradeKey);
           if (b && b.kind === 'fail') cells[key] = { state: 'fail' };
           /* שאלון שמועדו בשכבה גבוהה משל החניך וטרם דווח לו ציון: עתידי, לא חסר */
-          else if (timing.future) cells[key] = { state: 'future', target: timing.ord };
-          else cells[key] = { state: timing.due ? 'missed' : 'pending' };
+          else if (ord > rank) cells[key] = { state: 'future', target: ord };
+          else cells[key] = { state: 'missed' };
         }
       });
       const accumulated = Math.round(acc);
@@ -337,5 +310,5 @@ const BagrutAdvisor = (() => {
     return { name, questionnaires, rows, pass };
   }
 
-  return { drillOptions, subjectMatrix, summarize, summarizePace, manualReviewLines, subjectCell, majorCell, internalCells, focusItems, compTip };
+  return { drillOptions, subjectMatrix, summarize, manualReviewLines, subjectCell, majorCell, internalCells, focusItems, compTip };
 })();

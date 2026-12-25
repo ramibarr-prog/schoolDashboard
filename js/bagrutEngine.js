@@ -1,16 +1,11 @@
 /* =====================================================================
-   bagrutEngine.js – מעטפת / נתב דק של מנוע הזכאות, בשלוש שכבות:
+   bagrutEngine.js – מעטפת דקה של מנוע הזכאות לסוף י"ב, בשלוש שכבות:
 
-     1. BagrutFacts    (js/bagrutFacts.js)    – שכבת עובדות טהורה: תזמון, ציונים, רמות,
+     1. BagrutFacts    (js/bagrutFacts.js)    – שכבת עובדות טהורה: ציונים, רמות,
                                                 יחידות, גילוי שאלונים זרים וחשד לחריג.
-     2. BagrutPolicies (js/bagrutPolicies.js) – מנועי מדיניות: evalFinalDiploma (תעודה סופית),
-                                                evalAdaptivePace (צפי מותאם לשלב בשנה),
+     2. BagrutPolicies (js/bagrutPolicies.js) – מנוע מדיניות יחיד: evalFinalDiploma (תעודה סופית),
                                                 evalTechDiploma (שקע עתידי).
-     3. BagrutEngine   (קובץ זה)              – ניתוב, decorators ושמירת ה-API הציבורי.
-
-   זרימת evaluate: normalizeOpts ← BagrutFacts.buildStudentFacts ← ניתוב לפי fullMode
-   למנוע המדיניות המתאים (ההכרעה הידנית של הרכזת מוחלת בתוך הרכבת ההחלטה במנוע
-   המדיניות, מאותן עובדות) ← החלת decorators של שכבת התצוגה ← אותו אובייקט ev בדיוק.
+     3. BagrutEngine   (קובץ זה)              – הרצת evalFinalDiploma, decorators ושמירת ה-API.
 
    שכבת התצוגה והסיכום (תאי גיליון, מיקוד, KPI, מטריצת שאלונים) נשארת ב-bagrutAdvisor.js.
    ===================================================================== */
@@ -36,7 +31,7 @@ const BagrutEngine = (() => {
     return {
       ignoreInternals: !!pick('ignoreInternals', 'ignoreInternal'),
       useCurrent: !!pick('useCurrent', 'useCurrentGradesAsForecast'),
-      fullMode: !!s.fullMode,
+      fullMode: true,
       sim100: !!s.sim100,
       useVault30: s.useVault30 !== undefined ? !!s.useVault30 : defaultVault30
     };
@@ -48,7 +43,7 @@ const BagrutEngine = (() => {
     if (!decorators.includes(fn)) { decorators.push(fn); decoratorVersion++; evaluations.clear(); }
   }
 
-  /* ---------- הערכה מלאה לחניך (לפי כללי המחזור המשויך לשכבתו) ---------- */
+  /* ---------- הערכה מלאה לחניך במצב תעודה סופית (לפי כללי המחזור המשויך לשכבתו) ---------- */
   function evaluate(tz, userOpts) {
     const t = Store.trainees.get(tz);
     if (!t) return null;
@@ -58,15 +53,12 @@ const BagrutEngine = (() => {
       cacheVersion = version; cacheConfigRev = Config.rev; evaluations.clear();
     }
     const opts = normalizeOpts(userOpts);
-    opts.fullMode = opts.fullMode && t.gradeKey === 'יב';
     const key = JSON.stringify([tz, opts]);
     if (evaluations.has(key)) return evaluations.get(key);
     const result = Config.withRulesForGrade(t.gradeKey, () => {
       const facts = BagrutFacts.buildStudentFacts(tz, t, opts);
-      const { ev, ctx, juniorPace } = opts.fullMode
-        ? BagrutPolicies.evalFinalDiploma(facts)
-        : BagrutPolicies.evalAdaptivePace(facts);
-      decorators.forEach(fn => Object.assign(ev, fn(ev, { tz, ctx, juniorPace })));
+      const { ev, ctx } = BagrutPolicies.evalFinalDiploma(facts);
+      decorators.forEach(fn => Object.assign(ev, fn(ev, { tz, ctx })));
       return ev;
     });
     evaluations.set(key, result);
@@ -76,14 +68,11 @@ const BagrutEngine = (() => {
   return {
     DEFAULT_OPTS,
     TIER_TEXT: BagrutPolicies.TIER_TEXT, OVERRIDE: BagrutPolicies.OVERRIDE,
-    COHORT_MIN_PCT: BagrutFacts.COHORT_MIN_PCT, COHORT_MAJOR_PCT: BagrutFacts.COHORT_MAJOR_PCT,
-    PACE_TIER: BagrutPolicies.PACE_TIER,
-    gradeRank: BagrutFacts.gradeRank, paceText: BagrutPolicies.paceText,
+    gradeRank: BagrutFacts.gradeRank,
     isInternalComp: BagrutFacts.isInternalComp, codeOfComp: BagrutFacts.codeOfComp, compOrd: BagrutFacts.compOrd,
-    resolveTiming: BagrutFacts.resolveTiming, passesUnder: BagrutFacts.passesUnder,
+    passesUnder: BagrutFacts.passesUnder,
     evaluate,
     detectPotentialException: BagrutFacts.detectPotentialException, detectForeignCodes: BagrutFacts.detectForeignCodes,
-    activeCohortQuestionnaires: BagrutFacts.activeCohortQuestionnaires, cohortOf: BagrutFacts.cohortOf,
     /* משותפים לשכבת התצוגה */
     get decoratorVersion() { return decoratorVersion; },
     activeOnly: BagrutFacts.activeOnly, detectLevel: BagrutFacts.detectLevel, enrolledInMajor: BagrutFacts.enrolledInMajor,

@@ -2,7 +2,7 @@
    bagrutFacts.js – שכבת העובדות של מנוע הבגרות: קריאה טהורה ודטרמיניסטית של המציאות
    (מצבת, קובצי בגרות / קבוצות / סדין וכללי המחזור) ללא שום החלטת מדיניות.
 
-   כאן אין tier, אין blockers, אין paceStatus ואין diagnostic – רק עובדות:
+   כאן אין tier, אין blockers ואין diagnostic – רק עובדות:
    תזמון רכיבים מול השכבה, ציונים ורמות יח"ל, שיבוצים, יחידות נצברות,
    וגילוי אובייקטיבי של שאלונים זרים / חשד למצב חריג.
 
@@ -10,12 +10,7 @@
    ===================================================================== */
 
 const BagrutFacts = (() => {
-  const DEFAULT_OPTS = { ignoreInternals: false, useCurrent: false, fullMode: false };
-
-  /* סף דיווח שכבתי: רכיב ליבה (שער 1) נחשב "נבחן בשכבה" כשלפחות 35% מהאוכלוסייה הרלוונטית כבר קיבלו בו ציון.
-     למגמות (שער 2) הסף נמוך יותר (15%) ונמדד מתוך הלומדים את המגמה הספציפית */
-  const COHORT_MIN_PCT = 35;
-  const COHORT_MAJOR_PCT = 15;
+  const DEFAULT_OPTS = { ignoreInternals: false, useCurrent: false, fullMode: true };
 
   /* שאלוני עולים / התאמות שמסמנים חשד למצב חריג, בנוסף לרשימה שבכללים */
   const IMMIGRANT_CODES = ['5384', '585580', '581580'];
@@ -61,87 +56,12 @@ const BagrutFacts = (() => {
     return ranks.length ? Math.max(...ranks) : 12;
   }
 
-  /**
-   * תזמון רכיב מול שכבת החניך – אותה הגדרה בשער 1, בשער 2, בתקינות הצבירה ובמטריצת השאלונים.
-   * עתידי: שכבת היעד גבוהה משל החניך וטרם דווח בו כלום. נדרש: דווח בו משהו (גם כישלון / חסם), או שהגיע מועדו
-   * בשכבה קודמת תמיד; בשכבה הנוכחית במצב תעודה סופית או לאחר שהשכבה נבחנה בו.
-   */
-  function resolveTiming({ ord, rank, strict, cohTaken, hasAttempt }) {
-    const has = !!hasAttempt;
-    const pastGrade = ord < rank;
-    const due = has || (ord <= rank && (!!strict || pastGrade || !!cohTaken));
-    return {
-      ord, rank, hasAttempt: has, future: ord > rank && !has, expDue: ord <= rank || has, due,
-      pending: !due, pendingCohort: ord === rank && !has && !strict && !cohTaken, missing: due && !has
-    };
-  }
-
-  /**
-   * שם קנוני לתזמון עובדתי של רכיב:
-   *   past_grade        – מיועד לשכבה קודמת, עם ניסיון או בלעדיו;
-   *   current_tested    – רכיב נדרש בשכבה הנוכחית, או ניסיון מוקדם בשכבה עתידית;
-   *   current_upcoming  – מיועד לשכבה הנוכחית אך עדיין אינו נדרש ("בתהליך השנה");
-   *   future_grade      – שכבת היעד מאוחרת משכבת החניך וטרם דווח בו דבר.
-   */
-  function timingClass(t) {
-    if (t.ord > t.rank && !t.hasAttempt) return 'future_grade';
-    if (t.ord < t.rank) return 'past_grade';
-    if (t.hasAttempt) return 'current_tested';
-    return t.due ? 'current_tested' : 'current_upcoming';
-  }
-
-  /**
-   * מידע שכבתי על רכיב (קבוצת סמלי שאלון חלופיים): כמה מהאוכלוסייה הרלוונטית בשכבה כבר קיבלו בו ציון.
-   * scope מצמצם את האוכלוסייה (רמת יח"ל באנגלית/מתמטיקה, או לומדי מגמה מסוימת) ויכול לקבוע סף משלו.
-   * takenByCohort = הכיסוי הגיע לסף; אחרת pendingCohort ("טרם דווח לשכבה / בתהליך").
-   */
-  function cohortOf(gradeKey, codes, scope) {
-    const key = `${gradeKey}|${scope ? scope.key : ''}|${codes.join(',')}`;
-    let e = Store._cohortCache.get(key);
-    if (!e) {
-      let total = 0, have = 0;
-      Store.trainees.forEach(t => {
-        if (t.gradeKey !== gradeKey || (scope && !scope.test(t.tz))) return;
-        total++;
-        const b = Store.bagrutBest(t.tz, codes);
-        if (b && b.kind !== 'none') have++;
-      });
-      e = { total, have };
-      Store._cohortCache.set(key, e);
-    }
-    const pct = e.total ? (e.have / e.total) * 100 : 0;
-    const min = scope && scope.min != null ? scope.min : (Number(Config.rules().cohortMinPct) || COHORT_MIN_PCT);
-    return { ...e, pct, min, taken: e.total > 0 && pct >= min };
-  }
-
   const levelScope = (subj, level) => (subj.variableUnits ? { key: `${subj.id}@${level}`, test: tz => String(detectLevel(tz, subj)) === String(level) } : null);
 
   function enrolledInMajor(tz, m, requiredUnits) {
     const traineeMajor = Util.norm((Store.trainees.get(tz) || {}).majorName || '');
     const byName = !!traineeMajor && (m.majorNames || []).some(n => { const k = Util.norm(n); return k && traineeMajor.includes(k); });
     return byName || Store.groupsOf(tz).some(g => !g.reinforcement && Util.matchKeywords(g.subject, m.keywords) && !(g.units && +g.units < requiredUnits));
-  }
-
-  /** כל הרכיבים הידועים בכללים (ליבה/פנימיות) והאם נבחנו בשכבה: activeCohortQuestionnaires לשכבה */
-  function activeCohortQuestionnaires(gradeKey) {
-    return Config.withRulesForGrade(gradeKey, () => activeCohortQuestionnairesOf(gradeKey));
-  }
-
-  function activeCohortQuestionnairesOf(gradeKey) {
-    const rules = Config.rules(), out = [];
-    const add = (subject, label, codes, weight, scope, comp) => {
-      if (!codes || !codes.length) return;
-      const c = cohortOf(gradeKey, codes, scope);
-      const rank = compOrd(comp || { codes });
-      out.push({ subject, label, codes, weight, variable: !!scope, pct: Math.round(c.pct), have: c.have, total: c.total, takenByCohort: c.taken, pendingCohort: !c.taken,
-        expectedGrade: Util.GRADE_KEYS.find(k => Util.ord(k) === rank) || 'יב' });
-    };
-    activeOnly(rules.coreSubjects).forEach(s => {
-      const lists = s.variableUnits ? Object.entries(s.levels || {}).map(([lv, list]) => [lv, list]) : [['', s.components]];
-      lists.forEach(([lv, list]) => activeOnly(list).forEach(c => add(s.name + (lv ? ` ${lv} יח"ל` : ''), `${c.weight}%`, c.codes, Number(c.weight) || 0, levelScope(s, lv), c)));
-    });
-    activeOnly(rules.internals).forEach(i => add(i.name, 'פנימי', i.codes, 0, null, i));
-    return out;
   }
 
   /* ---------- רכיבי מקצוע ורמת יח"ל ---------- */
@@ -273,13 +193,12 @@ const BagrutFacts = (() => {
     const code = partials.length ? partials[0].code : codeOfComp(comp, b);
     const ord = compOrd(comp, b);
     const internal = isInternalComp(comp, siblings || [comp]);
-    const coh = cohortOf(ctx.gradeKey, comp.codes, scope);
-    /* צפי מותאם: רק רכיב של השכבה הנוכחית שטרם נבחנה בו נשאר "בתהליך השנה". */
-    const timing = resolveTiming({ ord, rank: ctx.rank, strict: ctx.strict, cohTaken: coh.taken, hasAttempt: !!(b && (b.kind !== 'none' || b.incomplete)) });
+    const hasAttempt = !!(b && (b.kind !== 'none' || b.incomplete));
+    const future = ord > ctx.rank && !hasAttempt;
+    const due = hasAttempt || ord <= ctx.rank;
     const base = {
       codes: comp.codes, code, weight: Number(comp.weight) || 0, targetRank: ord,
-      due: timing.due, pending: timing.pending, pendingCohort: timing.pendingCohort, future: timing.future, hasAttempt: timing.hasAttempt,
-      takenByCohort: coh.taken, cohortPct: Math.round(coh.pct), internal
+      due, pending: !due, future, hasAttempt, internal
     };
     if (b && b.kind === 'num') {
       return { ...base, state: 'num', num: b.num };
@@ -294,7 +213,6 @@ const BagrutFacts = (() => {
         const weight = info.weight / 100;
         return { a, score, magenFallback: !!info.isDefault, num: a.partial === 'exam' ? Parser.roundWeightedScore(cur, score, weight) : Parser.roundWeightedScore(score, cur, weight) };
       }).sort((x, y) => y.num - x.num || x.a.code.localeCompare(y.a.code) || x.a.partial.localeCompare(y.a.partial) || y.score - x.score)[0] : null;
-      if (forecast && !ctx.strict) return { ...base, code: forecast.a.code, state: 'num', num: forecast.num, reportedNum: forecast.score, magenForecast: true, ...(forecast.magenFallback ? { magenFallback: true } : {}), incompleteAttempt: true };
       return { ...base, state: 'missing', incompleteAttempt: true, ...(forecast ? { forecastNum: forecast.num, magenForecast: true, ...(forecast.magenFallback ? { magenFallback: true } : {}) } : {}) };
     }
     if ((!b || b.kind === 'none') && !(b && (b.block || b.incomplete))) {
@@ -333,10 +251,9 @@ const BagrutFacts = (() => {
 
   /* שני מקצועות מדעיים מורחבים (פיזיקה, ביולוגיה, כימיה, מדעי המחשב) פוטרים ממבוא למדעים */
   const SCIENCE_IDS = ['physics', 'biology', 'chemistry', 'cs'];
-  function scienceMajorCount(rules, majorCands, adaptive = false) {
+  function scienceMajorCount(rules, majorCands) {
     const isScience = id => { const m = rules.majors.find(x => x.id === id); return !!(m && (m.science ?? SCIENCE_IDS.includes(id))); };
-    return (majorCands || []).filter(c => isScience(c.id) && !c.failed && !c.blocked && !c.exempt &&
-      (c.status === 'pass' || (adaptive && c.status === 'pending'))).length;
+    return (majorCands || []).filter(c => isScience(c.id) && !c.failed && !c.blocked && !c.exempt && c.status === 'pass').length;
   }
 
   /** יחידות לימוד נצברות מול צפויות, מתוך תוצאות המקצועות והמגמות (עובדה טהורה בנתוני הקלט) */
@@ -527,25 +444,22 @@ const BagrutFacts = (() => {
     });
   }
 
-  /** הקשר עובדתי להערכה: כללי המחזור, דרגת השכבה ודגלי הקלט (מצב תעודה סופית / צפי מותאם, סימולטור) */
-  function buildCtx(t, opts) {
+  /** הקשר עובדתי להערכה: כללי המחזור, דרגת השכבה ודגלי הקלט (מצב תעודה סופית יחיד) */
+  function buildCtx(t, opts = {}) {
     const rules = Config.rules();
-    const mode = t.gradeKey === 'יב' || opts.fullMode ? 'full' : 'ontrack';
     const rank = gradeRank(t.gradeKey);
     return {
-      mode, rules, ord: rank, rank, gradeKey: t.gradeKey, useCurrent: opts.useCurrent,
-      ignoreInternals: opts.ignoreInternals, hasGroups: Store.loaded.groups || Store.loaded.grades,
-      sim100: t.gradeKey === 'יב' && !!opts.fullMode && !!opts.sim100,
+      mode: 'full', rules, ord: rank, rank, gradeKey: t.gradeKey, useCurrent: !!opts.useCurrent,
+      ignoreInternals: !!opts.ignoreInternals, hasGroups: Store.loaded.groups || Store.loaded.grades,
+      sim100: t.gradeKey === 'יב' && !!opts.sim100,
       useVault30: !!opts.useVault30,
-      /* fullMode = "מצב תעודה סופית": כל השאלונים נדרשים; אחרת צפי מותאם לשלב בשנה לפי מה שהשכבה כבר נבחנה בו */
-      strict: !!opts.fullMode, adaptive: !opts.fullMode
+      strict: true
     };
   }
 
   /**
-   * ריכוז עובדות החניך לשימוש משותף של כל מנועי המדיניות (bagrutPolicies.js):
+   * ריכוז עובדות החניך לשימוש משותף של מנוע התעודה הסופית (bagrutPolicies.js):
    * הקשר עובדתי, ההכרעה הידנית הרשומה, ומאחזרי גילוי אובייקטיבי בהקשר החניך.
-   * המאחזרים עצלניים כדי לשמר אחד-לאחד את סדר ותנאי החישוב של המנוע המקורי.
    * חייב להיקרא בתוך Config.withRulesForGrade של שכבת החניך (באחריות BagrutEngine).
    */
   function buildStudentFacts(tz, t, opts) {
@@ -561,6 +475,150 @@ const BagrutFacts = (() => {
       advisoryHints: subjects => advisoryHints(tz, ctx, subjects),
       countUnits: (subjects, major) => countUnits(subjects, major)
     };
+  }
+
+  /**
+   * תמונת מצב עובדתית של ציוני בגרות לסדין המשולב (combinedSheet.js) — ללא מנוע החלטות,
+   * ללא tier, ללא blockers וללא חישוב זכאות.
+   */
+  function combinedSheetFacts(t, rulesArg, opts = {}) {
+    if (!t || !t.tz) return null;
+    const tz = t.tz;
+    const targetRules = rulesArg || Config.rulesForGrade(t.gradeKey || 'יב');
+    return Config.withRules(targetRules, () => {
+      const rules = Config.rules();
+      const passGrade = Number(rules.passGrade) || 55;
+      const requiredUnits = (rules.gates && rules.gates.major && rules.gates.major.requiredUnits) || 5;
+      const ctx = buildCtx(t, { useCurrent: false, ignoreInternals: false, sim100: !!opts.sim100, useVault30: !!opts.useVault30 });
+      const ex = Config.getException(tz);
+
+      const subjects = activeOnly(rules.coreSubjects).map(def => {
+        const lc = def.variableUnits ? levelChoice(tz, def) : { level: def.units, source: '' };
+        const rawComps = activeOnly(def.variableUnits ? (def.levels && def.levels[lc.level]) : def.components);
+        const scope = levelScope(def, lc.level);
+        const comps = rawComps.map(c => resolveComp(tz, c, ctx, rawComps, null, scope, def));
+        let sum = 0, wSum = 0, nPass = 0, exempt = false, hasMissing = false, hasIncompleteAttempt = false, hasFailed = false;
+        comps.forEach(r => {
+          if (r.state === 'num') { sum += r.num * r.weight; wSum += r.weight; }
+          else if (r.state === 'pass') nPass++;
+          else if (r.state === 'exempt') exempt = true;
+          else {
+            hasMissing = true;
+            if (r.incompleteAttempt) hasIncompleteAttempt = true;
+            if (r.failed && !r.incompleteAttempt) hasFailed = true;
+          }
+        });
+        const reported = comps.filter(c => c.state === 'num');
+        const incomplete = (reported.length > 0 || nPass > 0 || hasIncompleteAttempt) && hasMissing && !exempt;
+        const complete = comps.length > 0 && !hasMissing && !exempt;
+        const final = complete && wSum > 0 ? sum / wSum : null;
+        const allPass = complete && final == null && nPass > 0;
+        return {
+          id: def.id, name: def.name, variableUnits: !!def.variableUnits,
+          units: lc.level, levelSource: lc.source || '',
+          comps, final, adj: final, incomplete, allPass, exempt, failed: hasFailed
+        };
+      });
+
+      const majors = [];
+      activeOnly(rules.majors).filter(m => m.id !== 'english').forEach(m => {
+        const enrolled = enrolledInMajor(tz, m, requiredUnits);
+        const explicitComps = majorComponentsOf(m);
+        const mandatoryDefs = explicitComps
+          ? explicitComps.filter(comp => !comp.optional)
+          : (m.codeMode === 'any' ? [m.codes] : (m.codes || []).map(code => [code])).map((codes, idx) => ({
+              id: `part_${idx + 1}`, name: m.name, codes,
+              weight: Number(m.weights && m.weights[codes[0]]) || 1,
+              internal: false, expectedGrade: m.expectedGrade
+            }));
+        const optionalDefs = explicitComps
+          ? explicitComps.filter(comp => comp.optional === true && Number(comp.extraUnits) > 0)
+          : [];
+
+        const evalPart = (comp, isOptional) => {
+          const codes = (comp.codes || []).map(String).filter(Boolean);
+          const b = bestResult(tz, codes);
+          const w = Number(comp.weight);
+          const num = b && b.kind === 'num' ? b.num : null;
+          const pass = !!(b && b.kind === 'pass' && !b.exempt);
+          const exempt = !!(b && b.exempt);
+          const fail = !!(b && b.kind === 'fail');
+          const block = !!(b && b.block);
+          const incompleteAttempt = !!(b && b.incomplete);
+          const state = num != null ? 'num' : exempt ? 'exempt' : pass ? 'pass' : 'missing';
+          return {
+            id: comp.id || codes[0] || '', name: comp.name || '', codes,
+            code: (b && b.code) || codes[0] || '',
+            w: w > 0 ? w : 0, weight: w > 0 ? w : 0,
+            internal: !!comp.internal, optional: !!isOptional,
+            extraUnits: isOptional ? (Number(comp.extraUnits) || 0) : 0,
+            num, pass, exempt, failed: fail, blocked: block, incompleteAttempt, state,
+            passed: pass || (num != null && Math.round(num) >= passGrade)
+          };
+        };
+
+        const parts = mandatoryDefs.map(comp => evalPart(comp, false));
+        const extParts = optionalDefs.map(comp => evalPart(comp, true));
+        const hasAnyAttempt = parts.some(p => p.num != null || p.pass || p.exempt || p.failed || p.blocked || p.incompleteAttempt)
+          || extParts.some(p => p.num != null || p.pass || p.exempt || p.failed || p.blocked || p.incompleteAttempt);
+        if (!enrolled && !hasAnyAttempt) return;
+
+        const nums = parts.filter(p => p.num != null);
+        const passes = parts.filter(p => p.num == null && p.pass);
+        const exempt = parts.some(p => p.exempt);
+        const blocked = parts.find(p => p.blocked && p.num == null && !p.pass);
+        const complete = parts.length > 0 && parts.every(p => p.num != null || p.pass);
+        const sumW = list => list.reduce((a, p) => a + (p.w > 0 ? p.w : 1), 0);
+        let final = null;
+        if (complete && nums.length) {
+          const wNums = sumW(nums);
+          final = wNums > 0 ? nums.reduce((a, p) => a + p.num * (p.w > 0 ? p.w : 1), 0) / wNums : null;
+        }
+        const status = exempt ? 'exempt'
+          : (final != null ? (Math.round(final) >= passGrade ? 'pass' : 'fail')
+            : (complete && passes.length ? 'pass' : (parts.some(p => p.failed && p.num == null && !p.pass) ? 'fail' : 'nodata')));
+        const baseUnits = Number(m.units) || requiredUnits;
+        const extraUnits = (complete && status === 'pass' && !exempt && extParts.length)
+          ? extParts.filter(p => p.passed).reduce((acc, p) => acc + p.extraUnits, 0) : 0;
+
+        majors.push({
+          id: m.id, name: m.name, baseUnits, extraUnits, units: baseUnits + extraUnits,
+          complete, exempt, enrolled, bagrutPass: passes.length > 0,
+          failed: parts.some(p => p.failed && p.num == null && !p.pass),
+          blocked: blocked ? blocked.codes[0] : '',
+          final, grade: final, adj: final, status,
+          comps: [...parts, ...extParts].map(p => ({
+            id: p.id, name: p.name, codes: p.codes, code: p.code, weight: p.weight,
+            internal: p.internal, optional: p.optional, extraUnits: p.extraUnits,
+            state: p.state, num: p.num, failed: p.failed, blocked: p.blocked, incompleteAttempt: p.incompleteAttempt
+          }))
+        });
+      });
+
+      const scienceMajors = scienceMajorCount(rules, majors.filter(c => Number(c.units) >= requiredUnits));
+      const internals = activeOnly(rules.internals).map(it => {
+        const b = bestResult(tz, it.codes);
+        const ord = Util.ord(it.expectedGrade) || 12;
+        const required = ord <= ctx.ord;
+        const social = it.scale === '1-4' || it.id === 'social';
+        const done = !!b && (b.kind === 'pass' || (b.kind === 'num' && ((social && b.num >= 2 && b.num <= 4) || b.num >= passGrade)));
+        const explicitFail = !!b && (b.kind === 'fail' || (b.kind === 'num' && !done));
+        let exempt = !!(b && b.exempt);
+        if (!done && (it.exemptWithScienceMajors ?? it.id === 'science') && scienceMajors >= 2) exempt = true;
+        return {
+          id: it.id, name: it.name, required, pending: !required && !done, done, explicitFail,
+          value: b ? (b.kind === 'num' ? b.num : b.kind) : null, ignored: false, exempt
+        };
+      });
+
+      const manual = !!ex.isException;
+      const foreignCodes = Store.loaded.bagrut ? detectForeignCodes(tz, ctx).map(f =>
+        ((manual && f.reason !== 'other-level') ||
+          (f.reason === 'other-level' && (ex.subjectLevels || {})[f.subjectId] === String((subjects.find(s => s.id === f.subjectId) || {}).units))
+          ? { ...f, informational: true } : f)) : [];
+
+      return { tz, manual, subjects, majors, internals, foreignCodes };
+    });
   }
 
   /**
@@ -1043,13 +1101,13 @@ const BagrutFacts = (() => {
   }
 
   return {
-    DEFAULT_OPTS, COHORT_MIN_PCT, COHORT_MAJOR_PCT,
-    activeOnly, validRank, gradeRank, codeOfComp, compOrd, resolveTiming, timingClass,
-    cohortOf, levelScope, enrolledInMajor, activeCohortQuestionnaires,
+    DEFAULT_OPTS,
+    activeOnly, validRank, gradeRank, codeOfComp, compOrd,
+    levelScope, enrolledInMajor,
     detectLevel, levelChoice, detectGroupLevelConflicts, majorComponentsOf, majorCodesOf, componentsOf, isInternalComp, bestResult, resolveComp, currentInfo,
     groupsLoadedFor, scienceMajorCount, countUnits, immigrantCodeSet, immigrantReason, isNonBagrut,
     detectPotentialException, detectForeignCodes, subjectSignature, advisoryHints, passesUnder,
-    buildCtx, buildStudentFacts,
+    buildCtx, buildStudentFacts, combinedSheetFacts,
     buildTrackingCatalog, orderedLevelSpecs, formatLevelBadge, pickBestAttempt, shortMajorName, shortCodeLabel, shortCodeRole, trackingBagrutSnapshot
   };
 })();

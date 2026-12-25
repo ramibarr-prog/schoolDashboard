@@ -29,14 +29,15 @@ function loadEngineEnv() {
     'js/bagrutFacts.js',
     'js/bagrutPolicies.js',
     'js/bagrutEngine.js',
+    'js/bagrutAdvisor.js',
     'js/groupAnalyzer.js'
   ]) {
     vm.runInContext(fs.readFileSync(path.join(root, rel), 'utf8'), ctx, { filename: rel });
   }
-  return vm.runInContext('({ Util, Config, Parser, Store, BagrutFacts, BagrutPolicies, BagrutEngine })', ctx);
+  return vm.runInContext('({ Util, Config, Parser, Store, BagrutFacts, BagrutPolicies, BagrutEngine, BagrutAdvisor })', ctx);
 }
 
-const { Config, Parser, Store, BagrutFacts, BagrutEngine } = loadEngineEnv();
+const { Config, Parser, Store, BagrutFacts, BagrutPolicies, BagrutEngine, BagrutAdvisor } = loadEngineEnv();
 
 const T = n => String(910000000 + n);
 const BAGRUT_MAP = { tz: 'tz', subject: 'subject', questionnaireCode: 'code', finalGrade: 'final', examGrade: 'exam', submissionGrade: 'sub', moed: 'moed' };
@@ -188,8 +189,8 @@ const stu = (n, grade = 'יב', homeroom = 'יב1') => ({
     ]
   });
 
-  // Adaptive mode (fullMode: false) with inGroup: true on PE and Science
-  const evPe = BagrutEngine.evaluate(tzPeFail, { fullMode: false });
+  // Final diploma mode with inGroup: true on PE and Science
+  const evPe = BagrutEngine.evaluate(tzPeFail);
   const peInt = evPe.internals.find(i => i.id === 'pe');
   const sciInt = evPe.internals.find(i => i.id === 'science');
   assert.strictEqual(peInt.inGroup, true, 'Precondition: student is enrolled in PE group');
@@ -197,11 +198,11 @@ const stu = (n, grade = 'יב', homeroom = 'יב1') => ({
   assert.strictEqual(peInt.explicitFail, true, 'BE-04: PE numeric 40 must be explicitFail');
   assert.strictEqual(sciInt.explicitFail, true, 'BE-04: Science numeric 40 must be explicitFail');
   const peBlocker = evPe.blockers.find(b => b.gate === 3 && b.text.includes('חנ"ג'));
-  assert.ok(peBlocker && peBlocker.hard === true && peBlocker.text.startsWith('חסם נכשל'), 'BE-04: numeric fail in Gate 3 must be hard blocker even with inGroup=true in adaptive mode');
+  assert.ok(peBlocker && peBlocker.hard === true && peBlocker.text.startsWith('חסם נכשל'), 'BE-04: numeric fail in Gate 3 must be hard blocker even with inGroup=true');
   assert.strictEqual(evPe.gates[3], 'fail', 'BE-04: Gate 3 status must be fail');
 
   // Social involvement numeric 10 (outside 2..4 and < 55)
-  const evSoc = BagrutEngine.evaluate(tzSocFail, { fullMode: false });
+  const evSoc = BagrutEngine.evaluate(tzSocFail);
   const socInt = evSoc.internals.find(i => i.id === 'social');
   assert.strictEqual(socInt.done, false);
   assert.strictEqual(socInt.explicitFail, true, 'BE-04: Social numeric 10 must be explicitFail');
@@ -931,4 +932,75 @@ const stu = (n, grade = 'יב', homeroom = 'יב1') => ({
   assert.ok(rDom.get('qualityDetails').innerHTML.includes('999992'), 'BE-18: RulesView renders unmapped code 999992 directly via BagrutFacts without BagrutEngine');
 }
 
-console.log('bagrut-engine-qa.test.cjs: ALL PASSED (BE-01, BE-02, BE-03, BE-04, BE-05, BE-06, BE-07, BE-08, BE-09, BE-10, BE-13, BE-18A)');
+/* =====================================================================
+   BE-18B: Complete removal of adaptive pace from core + CombinedSheet
+           decoupled to pure BagrutFacts
+   ===================================================================== */
+{
+  assert.strictEqual(BagrutPolicies.evalAdaptivePace, undefined, 'BE-18B: BagrutPolicies.evalAdaptivePace must be deleted');
+  assert.strictEqual(BagrutPolicies.PACE_TIER, undefined, 'BE-18B: BagrutPolicies.PACE_TIER must be deleted');
+  assert.strictEqual(BagrutPolicies.paceText, undefined, 'BE-18B: BagrutPolicies.paceText must be deleted');
+  assert.strictEqual(BagrutPolicies.TIER_TEXT.adaptive, undefined, 'BE-18B: TIER_TEXT.adaptive must be deleted');
+  assert.strictEqual(BagrutEngine.PACE_TIER, undefined, 'BE-18B: BagrutEngine.PACE_TIER must be deleted');
+  assert.strictEqual(BagrutEngine.paceText, undefined, 'BE-18B: BagrutEngine.paceText must be deleted');
+  assert.strictEqual(BagrutEngine.resolveTiming, undefined, 'BE-18B: BagrutEngine.resolveTiming must be deleted');
+  assert.strictEqual(BagrutFacts.resolveTiming, undefined, 'BE-18B: BagrutFacts.resolveTiming must be deleted');
+  assert.strictEqual(BagrutFacts.COHORT_MIN_PCT, undefined, 'BE-18B: BagrutFacts.COHORT_MIN_PCT must be deleted');
+  assert.strictEqual(BagrutFacts.COHORT_MAJOR_PCT, undefined, 'BE-18B: BagrutFacts.COHORT_MAJOR_PCT must be deleted');
+  assert.strictEqual(BagrutAdvisor.summarizePace, undefined, 'BE-18B: BagrutAdvisor.summarizePace must be deleted');
+
+  // BagrutEngine.evaluate always uses the single final-diploma path (even without opts or with fullMode: false)
+  const tzSingle = T(320);
+  setupWorld({
+    roster: [stu(320, 'יב', 'יב1')],
+    bagrut: bagrutFor(tzSingle, { '22261': null, '35472': null })
+  });
+  const evDefault = BagrutEngine.evaluate(tzSingle);
+  const evFalse = BagrutEngine.evaluate(tzSingle, { fullMode: false });
+  assert.strictEqual(evDefault.mode, 'full', 'BE-18B: evaluate() always runs in full mode');
+  assert.strictEqual(evDefault.adaptive, undefined, 'BE-18B: ev.adaptive must be absent');
+  assert.strictEqual(evDefault.paceStatus, undefined, 'BE-18B: ev.paceStatus must be absent');
+  assert.strictEqual(evDefault.paceInfo, undefined, 'BE-18B: ev.paceInfo must be absent');
+  assert.strictEqual(evDefault.paceText, undefined, 'BE-18B: ev.paceText must be absent');
+  assert.strictEqual(evDefault.tier, 4, 'BE-18B: partial subjects + <21 units block in single final-diploma mode');
+  assert.deepStrictEqual(evFalse, evDefault, 'BE-18B: passing fullMode: false produces the exact same final-diploma result');
+
+  // CombinedSheet relies exclusively on BagrutFacts.combinedSheetFacts (never calls BagrutEngine.evaluate)
+  const csVm = {
+    console, Math, Date, Map, Set, JSON, Array, Object, String, Number, Boolean, RegExp, Promise, isFinite, parseFloat, parseInt,
+    Intl, TextEncoder, TextDecoder, window: {}, globalThis: null,
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    CustomEvent: function (name, init) { this.type = name; this.detail = init && init.detail; },
+    dispatchEvent: () => {}, addEventListener: () => {},
+    document: { getElementById: () => null, querySelector: () => null, querySelectorAll: () => [] }
+  };
+  csVm.window = csVm; csVm.globalThis = csVm;
+  const readRel = rel => fs.readFileSync(path.join(root, rel), 'utf8');
+  vm.createContext(csVm);
+  vm.runInContext(readRel('js/config.js'), csVm);
+  vm.runInContext(readRel('js/parser.js'), csVm);
+  vm.runInContext(readRel('js/groupAnalyzer.js'), csVm);
+  vm.runInContext(readRel('js/bagrutFacts.js'), csVm);
+  vm.runInContext(readRel('js/views/combinedSheet.js'), csVm);
+  const cs = vm.runInContext('({ Config, Parser, Store, BagrutFacts, CombinedSheet: window.CombinedSheet })', csVm);
+  cs.Config.load();
+  const csRoster = cs.Config.normalizeRosterRows([{ tz: T(321), firstName: 'עובדות', lastName: 'בלבד', grade: 'יב', homeroom: 'יב1', track: 'רגילה' }]);
+  const csBagrut = cs.Parser.normalize('bagrut', bagrutFor(T(321), { '11281': 80, '11283': null, '36361': 84, '36371': 84, '999993': 65 }), BAGRUT_MAP).rows;
+  cs.Config._cache = {
+    masterRoster: { data: csRoster.rows, ignoredIds: [], fileName: 'r.xlsx', uploadedAt: Date.now() },
+    bagrutData: { data: csBagrut, fileName: 'b.xlsx', uploadedAt: Date.now() }
+  };
+  cs.Config._invalidateRoster();
+  cs.Store.refresh();
+  csVm.BagrutEngine = { evaluate: () => { throw new Error('BE-18B: CombinedSheet must never call BagrutEngine.evaluate'); } };
+  const csStudents = cs.Store.traineeList();
+  const csModelOff = cs.CombinedSheet.buildModel(csStudents, 'יב', { combinedSim100: false });
+  const csRowOff = csModelOff.rowsByTz.get(T(321));
+  assert.strictEqual(csRowOff.bagCells.get('core:hebrew').displayText, '—', 'BE-18B: CombinedSheet computes partial core via BagrutFacts');
+  assert.strictEqual(csRowOff.bagCells.get('major1').displayText, '84', 'BE-18B: CombinedSheet computes complete major via BagrutFacts');
+  assert.strictEqual(csRowOff.foreign.count, 1, 'BE-18B: CombinedSheet surfaces foreign code via BagrutFacts');
+  const csModelOn = cs.CombinedSheet.buildModel(csStudents, 'יב', { combinedSim100: true });
+  assert.strictEqual(csModelOn.rowsByTz.get(T(321)).bagCells.get('core:hebrew').displayText, '86', 'BE-18B: CombinedSheet sim100 works via BagrutFacts without BagrutEngine');
+}
+
+console.log('bagrut-engine-qa.test.cjs: ALL PASSED (BE-01, BE-02, BE-03, BE-04, BE-05, BE-06, BE-07, BE-08, BE-09, BE-10, BE-13, BE-18A, BE-18B)');
