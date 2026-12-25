@@ -1816,7 +1816,7 @@ const App = {
       this.showTab('settings');
     });
     const editActions = new Set(['ovSave', 'ovRemove', 'ovClearAll', 'excModalSave', 'excModalClear',
-      'ruleRemove', 'compRemove', 'qRemove', 'calibDelete', 'formSubmit', 'deleteRoster',
+      'ruleRemove', 'compRemove', 'qRemove', 'calibDelete', 'refCatalogUpload', 'refCatalogReset', 'formSubmit', 'deleteRoster',
       'clearPanel', 'clearSadinGrade', 'quarantineClear', 'bagrutPin', 'accomClustersReset',
       'hrAddClass', 'hrDeleteGhostClass', 'hrAddStudent', 'hrBatchApply', 'hrAssignSelectedToClass',
       'hrHideSelected', 'hrHideStudent', 'hrRestoreStudent', 'anomalyTransfer', 'anomalyDismiss',
@@ -2224,6 +2224,8 @@ const App = {
     newYearOpen(...args) { return RulesView.newYearOpen.apply(this, args); },
     newYearConfirm(...args) { return RulesView.newYearConfirm.apply(this, args); },
     calibAdd(...args) { return RulesView.calibAdd.apply(this, args); },
+    refCatalogUpload(...args) { return RulesView.refCatalogUpload.apply(this, args); },
+    refCatalogReset(...args) { return RulesView.refCatalogReset.apply(this, args); },
     calibAssign(...args) { return RulesView.calibAssign.apply(this, args); },
     bagrutAssignQuestionnaire(el) {
       const t = Store.trainees.get(el.dataset.tz), code = el.dataset.code;

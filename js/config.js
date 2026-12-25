@@ -377,6 +377,7 @@ const Config = {
       cohortProfiles: defaultCohortProfiles(defaultBagrutRules()), gradeCohortMap: defaultGradeCohortMap(),
       traineeExceptions: {}, rosterOverrides: {}, rosterMismatchDismissed: {}, dismissedGroupAnomalies: {},
       readinessDoneSubjects: {}, readinessAutoHidePct: 0,
+      referenceCatalog: null,
       ghostClasses: {}, classReviews: {}, reconciliationDiff: null, lastMashovImportAt: 0
     };
   },
@@ -431,6 +432,7 @@ const Config = {
       d.dismissedGroupAnomalies = this.normalizeDismissedGroupAnomalies(stored.dismissedGroupAnomalies);
       d.readinessDoneSubjects = this.normalizeReadinessDoneSubjects(stored.readinessDoneSubjects);
       d.readinessAutoHidePct = this.normalizeReadinessAutoHidePct(stored.readinessAutoHidePct);
+      d.referenceCatalog = this.normalizeReferenceCatalog(stored.referenceCatalog);
       d.ghostClasses = this._normalizeGhostClasses(stored.ghostClasses);
       d.classReviews = stored.classReviews && typeof stored.classReviews === 'object'
         ? Object.fromEntries(Object.entries(stored.classReviews).filter(([k, v]) => k && typeof v === 'boolean')) : {};
@@ -529,6 +531,117 @@ const Config = {
     const result = this.save();
     if (!result.ok) this.data.readinessAutoHidePct = previous;
     return result;
+  },
+
+  /* ---------- קטלוג ייחוס של משרד החינוך (מילון בלבד, ללא דריסת חוקי המחזור) ---------- */
+  REFERENCE_CATALOG_MAX_BYTES: 450000,
+
+  normalizeReferenceCatalog(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const srcItems = raw.items && typeof raw.items === 'object' && !Array.isArray(raw.items) ? raw.items : null;
+    if (!srcItems) return null;
+    const items = {};
+    const numPct = v => {
+      if (v === undefined || v === null || v === '') return undefined;
+      const n = Number(v);
+      return Number.isFinite(n) && n >= 0 && n <= 100 ? Math.round(n * 10) / 10 : undefined;
+    };
+    Object.entries(srcItems).forEach(([rawCode, val]) => {
+      if (['__proto__', 'prototype', 'constructor'].includes(rawCode) || !val || typeof val !== 'object') return;
+      const code = Util.normQuestionnaireCode(rawCode);
+      const name = String(val.n ?? val.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+      if (!code || !/^\d+$/.test(code) || !name) return;
+      const clean = { n: name };
+      const w = numPct(val.w ?? val.weight);
+      if (w !== undefined) clean.w = w;
+      if (val.i === 1 || val.i === true || val.internal === true) clean.i = 1;
+      else if (val.i === 0 || val.i === false || val.internal === false) clean.i = 0;
+      const m = numPct(val.m ?? val.magenWeight);
+      if (m !== undefined) clean.m = m;
+      if (val.im === 1 || val.im === true || val.immigrant === true) clean.im = 1;
+      const rep = String(val.r ?? val.replaces ?? '').trim();
+      if (rep) {
+        const repCodes = [...new Set((rep.match(/\d{3,}/g) || []).map(Util.normQuestionnaireCode).filter(c => c && c !== code))];
+        if (repCodes.length) clean.r = repCodes.slice(0, 4).join(',');
+      }
+      items[code] = clean;
+    });
+    const count = Object.keys(items).length;
+    if (!count) return null;
+    return {
+      fileName: String(raw.fileName || '').trim().slice(0, 160),
+      uploadedAt: Number.isFinite(Number(raw.uploadedAt)) && Number(raw.uploadedAt) > 0 ? Number(raw.uploadedAt) : Date.now(),
+      count,
+      items
+    };
+  },
+
+  _defaultReferenceCatalogItems() {
+    const def = defaultBagrutRules();
+    const qMap = def.questionnaires || {};
+    const items = {};
+    Object.entries(qMap).forEach(([rawCode, q]) => {
+      const code = Util.normQuestionnaireCode(rawCode);
+      if (!code || !q || !q.name) return;
+      const entry = { n: String(q.name).trim() };
+      if (q.magenWeight !== undefined && Number.isFinite(Number(q.magenWeight))) entry.m = Number(q.magenWeight);
+      items[code] = entry;
+    });
+    return items;
+  },
+
+  getReferenceCatalog() {
+    const custom = this.data && this.data.referenceCatalog;
+    if (custom && custom.items && custom.count > 0) {
+      return { source: 'custom', ...custom };
+    }
+    const items = this._defaultReferenceCatalogItems();
+    return { source: 'default', fileName: '', uploadedAt: 0, count: Object.keys(items).length, items };
+  },
+
+  lookupReferenceQuestionnaire(codeRaw) {
+    const code = Util.normQuestionnaireCode(codeRaw);
+    if (!code) return null;
+    const expand = (raw, source) => ({
+      code,
+      name: raw.n,
+      weight: raw.w !== undefined ? raw.w : null,
+      internal: raw.i === 1 ? true : raw.i === 0 ? false : null,
+      magenWeight: raw.m !== undefined ? raw.m : null,
+      immigrant: raw.im === 1,
+      replaces: raw.r ? raw.r.split(',') : [],
+      source
+    });
+    const custom = this.data && this.data.referenceCatalog && this.data.referenceCatalog.items;
+    if (custom && custom[code]) return expand(custom[code], 'custom');
+    const defaults = this._defaultReferenceCatalogItems();
+    if (defaults[code]) return expand(defaults[code], 'default');
+    return null;
+  },
+
+  setReferenceCatalog(catalog) {
+    const denied = this.requireEdit(); if (denied) return denied;
+    const next = this.normalizeReferenceCatalog(catalog);
+    if (!next) return { ok: false, error: 'קטלוג הייחוס אינו תקין או ריק.' };
+    const json = JSON.stringify(next);
+    const bytes = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(json).length : json.length * 2;
+    if (bytes > this.REFERENCE_CATALOG_MAX_BYTES) {
+      return { ok: false, error: 'קובץ הקטלוג גדול מדי לשמירה בענן (חרג ממגבלת הגודל). יש לסנן עמודות או שורות מיותרות.' };
+    }
+    const previous = this.data.referenceCatalog;
+    this.data.referenceCatalog = next;
+    const result = this.save();
+    if (!result.ok) { this.data.referenceCatalog = previous; return result; }
+    return { ok: true, catalog: next, bytes };
+  },
+
+  resetReferenceCatalog() {
+    const denied = this.requireEdit(); if (denied) return denied;
+    const previous = this.data.referenceCatalog;
+    this.data.referenceCatalog = null;
+    const result = this.save();
+    if (!result.ok) { this.data.referenceCatalog = previous; return result; }
+    return { ok: true };
   },
 
   reset(opts = {}) {
@@ -2146,6 +2259,7 @@ const Config = {
       dismissedGroupAnomalies: this.data.dismissedGroupAnomalies,
       readinessDoneSubjects: this.data.readinessDoneSubjects,
       readinessAutoHidePct: this.normalizeReadinessAutoHidePct(this.data.readinessAutoHidePct),
+      referenceCatalog: this.data.referenceCatalog || null,
       ghostClasses: this.data.ghostClasses, classReviews: this.data.classReviews,
       masterRoster: this.getRosterEntry()
     };
@@ -2227,6 +2341,8 @@ const Config = {
       d.readinessDoneSubjects = this.normalizeReadinessDoneSubjects(obj.readinessDoneSubjects);
     if (obj.readinessAutoHidePct !== undefined)
       d.readinessAutoHidePct = this.normalizeReadinessAutoHidePct(obj.readinessAutoHidePct);
+    if (obj.referenceCatalog !== undefined)
+      d.referenceCatalog = this.normalizeReferenceCatalog(obj.referenceCatalog);
     this._invalidateRoster();
     this._syncQuestionnaires();
     const res = this.save();

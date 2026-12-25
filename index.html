@@ -1065,7 +1065,15 @@
         </div>
 
         <div class="card p-4" id="qCalibCard">
-          <h2><button type="button" id="qCalibToggle" class="font-semibold w-full text-right" aria-expanded="false" aria-controls="qCalibBody">קטלוג שאלונים – חיפוש ועריכה לפי סמל ▾</button></h2>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="flex-1 min-w-0"><button type="button" id="qCalibToggle" class="font-semibold w-full text-right" aria-expanded="false" aria-controls="qCalibBody">קטלוג שאלונים – חיפוש ועריכה לפי סמל ▾</button></h2>
+            <div id="refCatalogActions" class="flex flex-wrap items-center gap-2 text-xs">
+              <span id="refCatalogMeta" class="text-slate-500"></span>
+              <button type="button" id="refCatalogUploadBtn" class="btn btn-ghost btn-sm" data-act="refCatalogUpload">העלאת קטלוג חדש</button>
+              <button type="button" id="refCatalogResetBtn" class="btn btn-ghost btn-sm text-rose-700" data-act="refCatalogReset" hidden>שחזר לברירת מחדל</button>
+              <input type="file" id="refCatalogFileInput" accept=".csv,.xlsx,.xls" hidden>
+            </div>
+          </div>
           <div id="qCalibBody" class="space-y-3 mt-3" hidden>
             <p class="text-xs text-slate-500">כל שינוי נשמר מיד ומחשב מחדש את זכאות הבגרות</p>
             <div class="flex flex-wrap items-center gap-2">
@@ -1263,8 +1271,8 @@
     })();
   </script>
 
-  <script src="js/config.js?v=20261230b"></script>
-  <script src="js/syncMerge.js?v=20261230a"></script>
+  <script src="js/config.js?v=20261230c"></script>
+  <script src="js/syncMerge.js?v=20261230b"></script>
   <script src="js/tracking.js?v=20261210g"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js?v=20261209v"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js?v=20261209v"></script>
@@ -1272,11 +1280,11 @@
   <script src="js/firebaseConfig.js?v=20261210g"></script>
   <script src="js/groupTransfers.js?v=20261217a"></script>
   <script src="js/homeroomMobile.js?v=20261210g"></script>
-  <script src="js/storage.js?v=20261230a"></script>
+  <script src="js/storage.js?v=20261230b"></script>
   <script src="js/accommodationsEngine.js?v=20261219e"></script>
   <script src="js/accommodations.js?v=20261210g"></script>
   <script src="js/vault30.js?v=20261224a"></script>
-  <script src="js/parser.js?v=20261210g"></script>
+  <script src="js/parser.js?v=20261230a"></script>
   <script src="js/bagrutFacts.js?v=20261224a"></script>
   <script src="js/bagrutPolicies.js?v=20261210g"></script>
   <script src="js/bagrutEngine.js?v=20261220a"></script>
@@ -1299,7 +1307,7 @@
   <script src="js/views/transferView.js?v=20261230a"></script>
   <script src="js/views/homeroomMobileView.js?v=20261211e"></script>
   <script src="js/views/bagrutView.js?v=20261230a"></script>
-  <script src="js/views/rulesView.js?v=20261230a"></script>
+  <script src="js/views/rulesView.js?v=20261230c"></script>
   <script src="js/importQuarantine.js?v=20261230c"></script>
   <script src="js/reconciliation.js?v=20261212f"></script>
   <script src="js/aiPrivacy.js?v=20261210g"></script>
@@ -1307,6 +1315,6 @@
   <script src="js/views/importView.js?v=20261230a"></script>
   <script src="js/aiContext.js?v=20261229e"></script>
   <script src="js/views/aiAssistantView.js?v=20261210g"></script>
-  <script src="js/app.js?v=20261230c"></script>
+  <script src="js/app.js?v=20261230d"></script>
 </body>
 </html>

@@ -970,10 +970,197 @@ const Parser = (() => {
       unmatchedIds: check.unmatchedIds, matchedCount: check.matchedCount, rosterEmpty: check.rosterEmpty, warnings: [...table.warnings, ...takeIdWarnings()] };
   }
 
+  /* ---------- פרסור ואימות קטלוג שאלוני משרד החינוך (מילון ייחוס) ---------- */
+  const REF_CATALOG_COLS = {
+    code: ['סמלשאלון', 'קודשאלון', 'סמלהשאלון', 'שאלון', 'סמל', 'code', 'questionnairecode'],
+    name: ['שםשאלון', 'שםהשאלון', 'תיאורשאלון', 'תיאור', 'שם', 'name', 'title'],
+    subject: ['שםמקצוע', 'מקצוע', 'שםהמקצוע', 'subject'],
+    weight: ['משקליחסי', 'משקלבציון', 'משקלבגרות', 'משקלשאלון', 'משקל', 'אחוז', 'weight'],
+    examType: ['סוגהיבחנות', 'סוגבחינה', 'סוגשאלון', 'סוגהערכה', 'הערכה', 'פנימיחיצוני', 'פנימי', 'רכיב', 'internal', 'type'],
+    magenWeight: ['משקלמגן', 'מגן9501', 'משקל9501', '9501', 'משקלהגשה', 'אחוזמגן', 'ציוןשנתי', 'משקלשנתי', 'magen', 'magenweight'],
+    immigrant: ['עולים', 'עוליםמותאם', 'עוליםחדשים', 'מותאם', 'אוכלוסיה', 'אוכלוסייה', 'סוגאוכלוסיה', 'התאמה', 'immigrant'],
+    replaces: ['מחליףאת', 'מחליף', 'שאלוןמוחלף', 'תחליףל', 'תחליף', 'סמלמוחלף', 'replaces']
+  };
+  const REF_INTERNAL_RE = /פנימי|בית[\s\-־]?ספרי|הערכה\s*חלופית|תלקיט|ביוחקר|^(?:1|כן|true|v|✓)$/i;
+  const REF_EXTERNAL_RE = /חיצוני|בחינה\s*חיצונית|^(?:0|לא|false)$/i;
+  const REF_IMMIGRANT_RE = /עול|מותאם|^(?:1|כן|true|v|✓)$/i;
+
+  function parseCsvText(text) {
+    const clean = String(text ?? '').replace(/^\uFEFF/, '');
+    if (!clean.trim()) return [];
+    const rows = [];
+    let row = [], cell = '', inQuotes = false;
+    for (let i = 0; i < clean.length; i++) {
+      const ch = clean[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (clean[i + 1] === '"') { cell += '"'; i++; }
+          else inQuotes = false;
+        } else cell += ch;
+      } else if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ',') {
+        row.push(cell); cell = '';
+      } else if (ch === '\r') {
+        if (clean[i + 1] === '\n') i++;
+        row.push(cell); rows.push(row); row = []; cell = '';
+      } else if (ch === '\n') {
+        row.push(cell); rows.push(row); row = []; cell = '';
+      } else {
+        cell += ch;
+      }
+    }
+    if (cell.length || row.length) { row.push(cell); rows.push(row); }
+    return rows;
+  }
+
+  function _parseRefPct(v) {
+    if (v === '' || v == null) return null;
+    if (typeof v === 'number') return Number.isFinite(v) && v >= 0 && v <= 100 ? Math.round(v * 10) / 10 : null;
+    const s = String(v).trim().replace(/%/g, '').replace(',', '.');
+    if (!/^\d+(?:\.\d+)?$/.test(s)) return null;
+    const n = parseFloat(s);
+    return Number.isFinite(n) && n >= 0 && n <= 100 ? Math.round(n * 10) / 10 : null;
+  }
+
+  function _matchRefHeaderRow(aoa) {
+    const limit = Math.min(20, aoa.length);
+    for (let rowIndex = 0; rowIndex < limit; rowIndex++) {
+      const row = aoa[rowIndex] || [];
+      const cells = row.map(hn);
+      const cols = {};
+      const used = new Set();
+      const assign = (key, test) => {
+        if (cols[key] !== undefined) return;
+        for (let i = 0; i < cells.length; i++) {
+          if (used.has(i) || !cells[i]) continue;
+          if (test(cells[i], String(row[i] ?? ''))) { cols[key] = i; used.add(i); return; }
+        }
+      };
+      // Pass 1: exact synonym match
+      Object.entries(REF_CATALOG_COLS).forEach(([key, syns]) => {
+        assign(key, h => syns.some(s => h === hn(s)));
+      });
+      // Pass 2: substring match (and explicit 9501 detection for magenWeight)
+      assign('magenWeight', (h, raw) => /9501/.test(raw) || REF_CATALOG_COLS.magenWeight.some(s => h.includes(hn(s))));
+      Object.entries(REF_CATALOG_COLS).forEach(([key, syns]) => {
+        if (key === 'magenWeight') return;
+        assign(key, h => syns.some(s => { const ns = hn(s); return ns.length >= 3 && h.includes(ns); }));
+      });
+      if (cols.code !== undefined && (cols.name !== undefined || cols.subject !== undefined)) {
+        return { rowIndex, cols };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * פרסור ואימות טהורים של קובץ קטלוג שאלוני משרד החינוך (מילון ייחוס בלבד).
+   * שומר מפה רזה לפי סמל שאלון (ללא עמודת כיתה/שכבה כדי לעולם לא לדרוס expectedGrade).
+   */
+  function parseReferenceCatalogAoa(aoa, opts = {}) {
+    if (!Array.isArray(aoa) || !aoa.some(r => Array.isArray(r) && r.some(c => String(c ?? '').trim() !== ''))) {
+      return { ok: false, error: 'הקובץ ריק או שאינו מכיל שורות נתונים.' };
+    }
+    const header = _matchRefHeaderRow(aoa);
+    if (!header) {
+      return { ok: false, error: 'לא זוהו עמודות חובה בקובץ הקטלוג (נדרשות לפחות עמודות "סמל שאלון" ו-"שם שאלון" / "מקצוע").' };
+    }
+    const { rowIndex, cols } = header;
+    const get = (row, key) => (cols[key] === undefined ? '' : row[cols[key]]);
+    const items = {};
+    let skipped = 0, duplicates = 0;
+
+    for (let r = rowIndex + 1; r < aoa.length; r++) {
+      const row = aoa[r] || [];
+      if (!row.some(c => String(c ?? '').trim() !== '')) continue;
+      const rawCode = String(get(row, 'code') ?? '').trim().replace(/\.0+$/, '').replace(/\D/g, '');
+      const code = Util.normQuestionnaireCode(rawCode);
+      const rawName = String(get(row, 'name') ?? '').replace(/\s+/g, ' ').trim();
+      const rawSubject = String(get(row, 'subject') ?? '').replace(/\s+/g, ' ').trim();
+      let name = rawName;
+      if (rawSubject && rawName) {
+        name = Util.norm(rawName).includes(Util.norm(rawSubject)) ? rawName : `${rawSubject} – ${rawName}`;
+      } else if (!name) {
+        name = rawSubject;
+      }
+      if (!code || !name) { skipped++; continue; }
+
+      const entry = { n: name.slice(0, 120) };
+      const weight = _parseRefPct(get(row, 'weight'));
+      if (weight !== null) entry.w = weight;
+      const examTypeRaw = String(get(row, 'examType') ?? '').trim();
+      if (examTypeRaw) {
+        if (REF_INTERNAL_RE.test(examTypeRaw)) entry.i = 1;
+        else if (REF_EXTERNAL_RE.test(examTypeRaw)) entry.i = 0;
+      }
+      const magen = _parseRefPct(get(row, 'magenWeight'));
+      if (magen !== null) entry.m = magen;
+      const immRaw = String(get(row, 'immigrant') ?? '').trim();
+      if (immRaw && REF_IMMIGRANT_RE.test(immRaw)) entry.im = 1;
+      const repRaw = String(get(row, 'replaces') ?? '').trim();
+      if (repRaw) {
+        const repCodes = [...new Set((repRaw.match(/\d{3,}/g) || []).map(Util.normQuestionnaireCode).filter(c => c && c !== code))];
+        if (repCodes.length) entry.r = repCodes.slice(0, 4).join(',');
+      }
+
+      if (items[code]) {
+        duplicates++;
+        items[code] = { ...items[code], ...entry };
+      } else {
+        items[code] = entry;
+      }
+    }
+
+    const count = Object.keys(items).length;
+    if (!count) {
+      return { ok: false, error: 'לא נמצאו שאלונים תקינים בקובץ (יש לוודא שסמל השאלון מספרי ושקיים שם שאלון).' };
+    }
+    return {
+      ok: true,
+      fileName: String(opts.fileName || '').trim(),
+      uploadedAt: Number.isFinite(opts.uploadedAt) ? opts.uploadedAt : Date.now(),
+      count,
+      skipped,
+      duplicates,
+      items
+    };
+  }
+
+  function parseReferenceCatalogCsv(text, opts = {}) {
+    return parseReferenceCatalogAoa(parseCsvText(text), opts);
+  }
+
+  async function parseReferenceCatalogFile(file) {
+    if (!file) return { ok: false, error: 'לא נבחר קובץ.' };
+    const fileName = String(file.name || '').trim();
+    try {
+      const buf = await file.arrayBuffer();
+      if (!buf || !buf.byteLength) return { ok: false, error: 'הקובץ ריק.' };
+      if (/\.(csv|txt|tsv)$/i.test(fileName) && typeof XLSX === 'undefined') {
+        let text = new TextDecoder('utf-8').decode(buf);
+        if (text.includes('\uFFFD')) text = new TextDecoder('windows-1255').decode(buf);
+        return parseReferenceCatalogCsv(text, { fileName });
+      }
+      const wb = readWorkbook(buf, fileName);
+      let firstError = '';
+      for (const name of wb.SheetNames) {
+        const aoa = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: '' });
+        const parsed = parseReferenceCatalogAoa(aoa, { fileName });
+        if (parsed.ok) return parsed;
+        if (!firstError) firstError = parsed.error;
+      }
+      return { ok: false, error: firstError || 'לא ניתן לקרוא את קובץ הקטלוג.' };
+    } catch (e) {
+      return { ok: false, error: `קריאת הקובץ נכשלה: ${e && e.message ? e.message : 'קובץ לא קריא'}` };
+    }
+  }
+
   return {
     SCHEMA, readFile, readRosterFile, sniffHeader, buildTable, autoMap, missingRequired, normalize, classify,
     parseGroupString, parseEventString, parseEvent: parseEventString, normalizeTz, slimRows, validateAgainstRoster,
-    resolveAttempt, roundWeightedScore, openMappingModal, parseExcelFile, detectWide, detectFileType, readWorkbook, sortImportBatch, canonSubject
+    resolveAttempt, roundWeightedScore, openMappingModal, parseExcelFile, detectWide, detectFileType, readWorkbook, sortImportBatch, canonSubject,
+    parseCsvText, parseReferenceCatalogAoa, parseReferenceCatalogCsv, parseReferenceCatalogFile
   };
 })();
 

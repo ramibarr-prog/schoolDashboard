@@ -155,7 +155,7 @@ const SyncMerge = (() => {
   const maps = ['rosterOverrides', 'studentMeta', 'rosterMismatchDismissed', 'classNicknames',
     'specialEdClasses', 'classReviews', 'ghostClasses', 'accommodationClusters', 'cohortProfiles', 'gradeCohortMap',
     'dismissedGroupAnomalies', 'readinessDoneSubjects'];
-  const files = ['rosterData', 'groupsData', 'sadinData', 'bagrutData', 'reconciliationDiff', 'lastMashovImportAt', 'readinessAutoHidePct'];
+  const files = ['rosterData', 'groupsData', 'sadinData', 'bagrutData', 'reconciliationDiff', 'lastMashovImportAt', 'readinessAutoHidePct', 'referenceCatalog'];
   const units = (a, b) => [
     ...maps.flatMap(field => [...new Set([...Object.keys(a[field] || {}), ...Object.keys(b[field] || {})])]
       .filter(safe).sort().map(key => ({ field, key }))),
@@ -164,6 +164,7 @@ const SyncMerge = (() => {
   const get = (state, unit) => unit.field === 'reconciliationDiff' ? (state.reconciliationDiff ?? null) :
     unit.field === 'lastMashovImportAt' ? (state.lastMashovImportAt || 0) :
     unit.field === 'readinessAutoHidePct' ? (typeof state.readinessAutoHidePct === 'number' && Number.isFinite(state.readinessAutoHidePct) ? state.readinessAutoHidePct : 30) :
+    unit.field === 'referenceCatalog' ? (state.referenceCatalog ?? null) :
     unit.key === undefined ? state[unit.field] : (state[unit.field] || {})[unit.key];
   const changedUnits = (base, state) => units(base, state).filter(unit => canon(get(base, unit)) !== canon(get(state, unit)));
   function mergeMain(base, local, remote, choice) {

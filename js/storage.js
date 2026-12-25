@@ -101,6 +101,8 @@ function sanitizeState(s) {
     result.readinessDoneSubjects = Config.normalizeReadinessDoneSubjects(s.readinessDoneSubjects);
   if (s.readinessAutoHidePct !== undefined)
     result.readinessAutoHidePct = Config.normalizeReadinessAutoHidePct(s.readinessAutoHidePct);
+  if (s.referenceCatalog !== undefined)
+    result.referenceCatalog = Config.normalizeReferenceCatalog(s.referenceCatalog);
   if (s.tracking !== undefined) result.tracking = Tracking.normalize(s.tracking);
   return result;
 }
@@ -1397,6 +1399,7 @@ const CloudSync = {
       dismissedGroupAnomalies: Config.data.dismissedGroupAnomalies,
       readinessDoneSubjects: Config.data.readinessDoneSubjects || {},
       readinessAutoHidePct: Config.normalizeReadinessAutoHidePct(Config.data.readinessAutoHidePct),
+      referenceCatalog: Config.data.referenceCatalog || null,
       reconciliationDiff: Config.data.reconciliationDiff ?? null,
       lastMashovImportAt: Config.data.lastMashovImportAt || 0,
       fileTimestamps: Object.fromEntries(['masterRoster', ...Config.DATASET_KEYS].map(k => {
@@ -1457,6 +1460,7 @@ const CloudSync = {
         if (s.dismissedGroupAnomalies !== undefined) d.dismissedGroupAnomalies = s.dismissedGroupAnomalies;
         if (s.readinessDoneSubjects !== undefined) d.readinessDoneSubjects = s.readinessDoneSubjects;
         if (s.readinessAutoHidePct !== undefined) d.readinessAutoHidePct = Config.normalizeReadinessAutoHidePct(s.readinessAutoHidePct);
+        if (s.referenceCatalog !== undefined) d.referenceCatalog = Config.normalizeReferenceCatalog(s.referenceCatalog);
         d.reconciliationDiff = s.reconciliationDiff;
         if (s.lastMashovImportAt !== undefined) d.lastMashovImportAt = s.lastMashovImportAt || 0;
         Config.applyCohortState(s.cohortProfiles, s.gradeCohortMap, s.customQuestionnaires);
@@ -2875,6 +2879,7 @@ const CloudSync = {
         rosterMismatchDismissed: {}, dismissedGroupAnomalies: {},
         readinessDoneSubjects: {},
         readinessAutoHidePct: Config.normalizeReadinessAutoHidePct(Config.data.readinessAutoHidePct),
+        referenceCatalog: Config.data.referenceCatalog || null,
         reconciliationDiff: null,
         lastMashovImportAt: 0,
         fileTimestamps: { masterRoster: null, groupsData: null, sadinData: null, bagrutData: null }

@@ -1670,7 +1670,11 @@
   calibModel(r = Config.editRules()) {
     const cat = r.questionnaires || {}, rows = [];
     const ordOf = name => { const i = this.CALIB_ORDER.findIndex(n => Util.norm(name).includes(Util.norm(n))); return i < 0 ? 50 : i; };
-    const nameOf = code => (cat[code] && cat[code].name) || '';
+    const nameOf = code => {
+      if (cat[code] && cat[code].name) return cat[code].name;
+      const ref = typeof Config.lookupReferenceQuestionnaire === 'function' ? Config.lookupReferenceQuestionnaire(code) : null;
+      return (ref && ref.name) || '';
+    };
     const subjects = [...r.coreSubjects].sort((a, b) => ordOf(a.name) - ordOf(b.name));
     subjects.forEach(s => {
       const lists = s.variableUnits ? Object.entries(s.levels || {}).sort((a, b) => a[0] - b[0]).map(([l, comps]) => [l, comps]) : [['', s.components || []]];
@@ -1717,7 +1721,31 @@
     return [...found.values()].sort((a, b) => b.count - a.count);
   },
 
+  renderReferenceCatalogBar() {
+    const meta = $('refCatalogMeta');
+    const uploadBtn = $('refCatalogUploadBtn');
+    const resetBtn = $('refCatalogResetBtn');
+    if (!meta && !uploadBtn && !resetBtn) return;
+    const ref = typeof Config.getReferenceCatalog === 'function' ? Config.getReferenceCatalog() : null;
+    if (!ref) return;
+    const editable = typeof this.canEdit === 'function' ? this.canEdit() : true;
+    if (meta) {
+      if (ref.source === 'custom') {
+        const when = ref.uploadedAt ? Util.formatDate(ref.uploadedAt) : '';
+        meta.textContent = `מילון ייחוס: ${ref.fileName || 'קובץ מותאם'}${when ? ` · ${when}` : ''} · ${ref.count} שאלונים`;
+      } else {
+        meta.textContent = `מילון ייחוס: ברירת מחדל (${ref.count} שאלונים)`;
+      }
+    }
+    if (uploadBtn) uploadBtn.disabled = !editable;
+    if (resetBtn) {
+      resetBtn.hidden = ref.source !== 'custom';
+      resetBtn.disabled = !editable;
+    }
+  },
+
   renderCalibration() {
+    RulesView.renderReferenceCatalogBar.call(this);
     const host = $('qCalib');
     if (!host) return;
     const rows = this.calibModel();
@@ -1780,8 +1808,39 @@
     r.internals.forEach(i => targets.push({ v: `internal:${i.id}`, l: `יחידה פנימית: ${i.name}` }));
     targets.push({ v: 'immigrant', l: 'שאלון עולים / מותאם' });
     const subs = this.calibModel(r).filter(x => x.loc.t === 'core' && !x.sub);
-    const cur = row ? { code: row.code, name: row.name, target: row.targetKey, weight: row.weight, internal: row.internal ? '1' : '', sub: row.sub ? `${row.loc.id}|${row.loc.level}|${row.loc.ci}` : '' }
-      : { code: preset.code || '', name: preset.name || '', target: preset.grade ? '' : targets[0].v, weight: 100, internal: '', sub: '' };
+    const lookupRef = code => (typeof Config.lookupReferenceQuestionnaire === 'function' ? Config.lookupReferenceQuestionnaire(code) : null);
+    const presetRef = !row && preset.code ? lookupRef(preset.code) : null;
+    const rowQ = row && r.questionnaires ? r.questionnaires[row.code] : null;
+    const rowComp = row && row.loc && row.loc.t === 'core'
+      ? ((r.coreSubjects.find(x => x.id === row.loc.id) || {})[row.loc.level ? 'levels' : 'components'])
+      : null;
+    const rowCompObj = rowComp ? (row.loc.level ? (rowComp[row.loc.level] || [])[row.loc.ci] : rowComp[row.loc.ci]) : null;
+    const rowMagen = (rowCompObj && rowCompObj.magenWeight != null) ? rowCompObj.magenWeight : (rowQ && rowQ.magenWeight != null ? rowQ.magenWeight : '');
+    const cur = row
+      ? { code: row.code, name: row.name, target: row.targetKey, weight: row.weight, internal: row.internal ? '1' : '', magenWeight: rowMagen, sub: row.sub ? `${row.loc.id}|${row.loc.level}|${row.loc.ci}` : '' }
+      : {
+          code: preset.code || '',
+          name: (presetRef && presetRef.name) || preset.name || '',
+          target: preset.grade ? '' : (presetRef && presetRef.immigrant ? 'immigrant' : targets[0].v),
+          weight: presetRef && presetRef.weight != null ? presetRef.weight : 100,
+          internal: presetRef && presetRef.internal === true ? '1' : '',
+          magenWeight: presetRef && presetRef.magenWeight != null ? presetRef.magenWeight : '',
+          sub: ''
+        };
+    const formatRefHint = ref => {
+      if (!ref) return '';
+      const src = ref.source === 'custom' ? 'קטלוג שהועלה' : 'ברירת מחדל';
+      const parts = [
+        ref.name,
+        ref.weight != null ? `משקל ${ref.weight}%` : '',
+        ref.internal === true ? 'פנימי' : ref.internal === false ? 'חיצוני' : '',
+        ref.magenWeight != null ? `מגן ${ref.magenWeight}%` : '',
+        ref.immigrant ? 'עולים/מותאם' : '',
+        ref.replaces && ref.replaces.length ? `מחליף את ${ref.replaces.join(', ')}` : ''
+      ].filter(Boolean);
+      return `✓ נמצא במילון הייחוס (${src}): ${parts.join(' · ')}`;
+    };
+    const initialRef = row ? lookupRef(row.code) : presetRef;
     const sel = (key, opts, val) => `<select class="inp" data-f="${key}">${opts.map(o => `<option value="${E(o.v)}" ${o.v === val ? 'selected' : ''}>${E(o.l)}</option>`).join('')}</select>`;
     this.formCtx = { onSubmit: values => {
       if (!Config.getCohortProfiles()[cohortId] || (preset.grade && Config.getCohortIdForGrade(preset.grade) !== cohortId))
@@ -1795,17 +1854,52 @@
       ${preset.grade ? `<p class="text-sm text-slate-600 mb-3">השיוך יישמר במחזור ${E(profile.name)} (שכבת ${E(Util.gl(preset.grade))}).</p>` : ''}
       <div class="grid gap-3 text-sm">
         <label class="flex flex-col gap-1">סמל שאלון<input class="inp font-mono" data-f="code" value="${E(cur.code)}" ${row ? 'readonly' : ''}></label>
+        <div id="calibRefHint" class="text-xs text-[#355747]"${initialRef ? '' : ' hidden'}>${E(formatRefHint(initialRef))}</div>
         <label class="flex flex-col gap-1">שם שאלון<input class="inp" data-f="name" value="${E(cur.name)}"></label>
         <label class="flex flex-col gap-1">מקצוע ורמה${sel('target', preset.grade ? [{ v: '', l: 'בחרו מקצוע ורמה' }, ...targets] : targets, cur.target)}</label>
         <label class="flex flex-col gap-1">תחליף לשאלון (עולים / מותאם) – אם נבחר, גובר על המקצוע שלמעלה${sel('sub', [{ v: '', l: '— שאלון עצמאי (לא תחליף) —' }, ...subs.map(s => ({ v: `${s.loc.id}|${s.loc.level}|${s.loc.ci}`, l: `${s.code} · ${s.group}` }))], cur.sub)}</label>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-3 gap-3">
           <label class="flex flex-col gap-1">משקל (%)<input class="inp" type="number" min="0" max="100" data-f="weight" value="${cur.weight ?? ''}"></label>
+          <label class="flex flex-col gap-1">משקל מגן (%)<input class="inp" type="number" min="0" max="100" placeholder="${E(Config.magenWeight(null, r))}" data-f="magenWeight" value="${cur.magenWeight ?? ''}"></label>
           <label class="flex flex-col gap-1">רכיב${sel('internal', [{ v: '', l: 'בחינה חיצונית' }, { v: '1', l: 'הערכה פנימית (בית-ספרי)' }], cur.internal)}</label>
         </div>
         <p class="text-xs text-slate-500">משקל ורכיב חלים על שאלונים בליבה; מגמות, יחידות פנימיות ושאלוני עולים נקבעים לפי הקבוצה.</p>
       </div>
       <div id="formErr" class="text-sm text-red-600 mt-2" role="alert"></div>
       <div class="flex gap-2 mt-4"><button type="button" class="btn btn-primary" data-act="formSubmit">שמירה</button><button type="button" class="btn btn-ghost" data-act="closeModal">ביטול</button></div>`);
+    if (!row && typeof document !== 'undefined' && document.querySelector) {
+      const modal = $('modalBody') || document;
+      const codeEl = modal.querySelector('[data-f="code"]');
+      const nameEl = modal.querySelector('[data-f="name"]');
+      const weightEl = modal.querySelector('[data-f="weight"]');
+      const magenEl = modal.querySelector('[data-f="magenWeight"]');
+      const intEl = modal.querySelector('[data-f="internal"]');
+      const targetEl = modal.querySelector('[data-f="target"]');
+      const hintEl = $('calibRefHint');
+      const touched = { name: false, weight: false, magen: false, internal: false, target: false };
+      if (nameEl) nameEl.addEventListener('input', () => { touched.name = true; });
+      if (weightEl) weightEl.addEventListener('input', () => { touched.weight = true; });
+      if (magenEl) magenEl.addEventListener('input', () => { touched.magen = true; });
+      if (intEl) intEl.addEventListener('change', () => { touched.internal = true; });
+      if (targetEl) targetEl.addEventListener('change', () => { touched.target = true; });
+      if (codeEl) {
+        const applyRef = () => {
+          const ref = lookupRef(codeEl.value);
+          if (hintEl) {
+            hintEl.textContent = formatRefHint(ref);
+            hintEl.hidden = !ref;
+          }
+          if (!ref) return;
+          if (nameEl && !touched.name && ref.name) nameEl.value = ref.name;
+          if (weightEl && !touched.weight && ref.weight != null) weightEl.value = String(ref.weight);
+          if (magenEl && !touched.magen && ref.magenWeight != null) magenEl.value = String(ref.magenWeight);
+          if (intEl && !touched.internal && ref.internal !== null) intEl.value = ref.internal ? '1' : '';
+          if (targetEl && !touched.target && ref.immigrant) targetEl.value = 'immigrant';
+        };
+        codeEl.addEventListener('input', applyRef);
+        codeEl.addEventListener('change', applyRef);
+      }
+    }
   },
 
   calibDetach(r, code) {
@@ -1825,6 +1919,11 @@
     const isCore = v.target.startsWith('core:') || v.sub;
     if (isCore && !(weight >= 0 && weight <= 100)) return { ok: false, error: 'משקל חייב להיות בין 0 ל-100' };
     if (!row && this.calibModel().some(x => x.code === code)) return { ok: false, error: `הסמל ${code} כבר קיים בטבלה – ערכו אותו במקום להוסיף` };
+    const hasMagen = v.magenWeight !== undefined && String(v.magenWeight).trim() !== '';
+    const magenWeight = hasMagen ? Number(v.magenWeight) : undefined;
+    if (hasMagen && !(Number.isFinite(magenWeight) && magenWeight >= 0 && magenWeight <= 100)) {
+      return { ok: false, error: 'משקל המגן חייב להיות בין 0 ל-100' };
+    }
     const res = Config.updateRules(r => {
       const sameSpot = row && row.targetKey === v.target && !!row.sub === !!v.sub;
       const findList = (id, level) => {
@@ -1834,7 +1933,12 @@
       };
       if (sameSpot && row.loc.t === 'core') {
         const comp = findList(row.loc.id, row.loc.level)[row.loc.ci];
-        if (comp) { comp.weight = weight; comp.internal = !!v.internal; }
+        if (comp) {
+          comp.weight = weight;
+          comp.internal = !!v.internal;
+          if (hasMagen) comp.magenWeight = magenWeight;
+          else if ('magenWeight' in v) delete comp.magenWeight;
+        }
       } else {
         if (row) this.calibDetach(r, row.code);
         if (v.sub) {
@@ -1844,7 +1948,7 @@
           comp.codes.push(code);
         } else if (v.target.startsWith('core:')) {
           const [, id, level] = v.target.split(':');
-          const comp = { enabled: true, codes: [code], weight, internal: !!v.internal };
+          const comp = { enabled: true, codes: [code], weight, internal: !!v.internal, ...(hasMagen ? { magenWeight } : {}) };
           findList(id, level).push(comp);
         } else if (v.target.startsWith('major:')) {
           const m = r.majors.find(x => x.id === v.target.slice(6));
@@ -1858,7 +1962,10 @@
       }
       r.questionnaires = r.questionnaires || {};
       const old = r.questionnaires[code] || {};
-      r.questionnaires[code] = { ...old, name: name || old.name || '', expectedGrade: old.expectedGrade || 'יב' };
+      const nextQ = { ...old, name: name || old.name || '', expectedGrade: old.expectedGrade || 'יב' };
+      if (hasMagen) nextQ.magenWeight = magenWeight;
+      else if ('magenWeight' in v) delete nextQ.magenWeight;
+      r.questionnaires[code] = nextQ;
     });
     if (res.ok === false) return res;
     this.afterRulesEdit(res);
@@ -1994,6 +2101,49 @@
     }
   },
   calibAdd() { this.openCalibModal(null); },
+  refCatalogUpload() {
+    if (typeof this.requireEdit === 'function' && !this.requireEdit()) return;
+    const input = $('refCatalogFileInput');
+    if (input) input.click();
+  },
+  async handleReferenceCatalogFile(file) {
+    if (!file) return;
+    if (typeof this.requireEdit === 'function' && !this.requireEdit()) return;
+    const parsed = await Parser.parseReferenceCatalogFile(file);
+    if (!parsed || !parsed.ok) {
+      this.toast((parsed && parsed.error) || 'קריאת קובץ הקטלוג נכשלה', 'error');
+      return;
+    }
+    const current = Config.getReferenceCatalog();
+    const hasCustom = current && current.source === 'custom';
+    const dupNote = parsed.duplicates ? ` (${parsed.duplicates} כפילויות אוחדו)` : '';
+    const label = parsed.fileName || file.name || 'הקובץ החדש';
+    const msg = hasCustom
+      ? `נמצאו ${parsed.count} שאלונים בקובץ "${label}"${dupNote}. להחליף את קטלוג הייחוס הקיים? חוקי המחזור ושכבות היעד לא ישתנו.`
+      : `נמצאו ${parsed.count} שאלונים בקובץ "${label}"${dupNote}. לשמור כקטלוג ייחוס חדש? חוקי המחזור ושכבות היעד לא ישתנו.`;
+    if (!this.confirmAction(msg)) return;
+    const res = Config.setReferenceCatalog(parsed);
+    if (!res || res.ok === false) {
+      this.toast((res && res.error) || 'שמירת קטלוג הייחוס נכשלה', 'error');
+      return;
+    }
+    this.renderCalibration();
+    if (typeof UiMicro !== 'undefined' && typeof UiMicro.flashSent === 'function') {
+      UiMicro.flashSent($('refCatalogUploadBtn'), 'הקטלוג עודכן ✓', 1800);
+    }
+    this.toast(`קטלוג הייחוס עודכן (${res.catalog.count} שאלונים)`, 'ok');
+  },
+  refCatalogReset() {
+    if (typeof this.requireEdit === 'function' && !this.requireEdit()) return;
+    if (!this.confirmAction('למחוק את קובץ הקטלוג שהועלה ולשחזר למילון הייחוס המובנה?')) return;
+    const res = Config.resetReferenceCatalog();
+    if (!res || res.ok === false) {
+      this.toast((res && res.error) || 'שחזור הקטלוג נכשל', 'error');
+      return;
+    }
+    this.renderCalibration();
+    this.toast('קטלוג הייחוס שוחזר לברירת המחדל', 'ok');
+  },
   calibAssign(el) { const u = this._calibUnk[Number(el.dataset.i)]; if (u) this.openCalibModal(null, { code: u.code, name: u.subject }); },
   calibEdit(el) { const r = this._calibRows[Number(el.dataset.i)]; if (r) this.openCalibModal(r); },
   calibDelete(el) {
@@ -2351,6 +2501,11 @@
     on('qCalibToggle', 'click', () => {
       this.state.calibOpen = !this.state.calibOpen;
       this.renderCalibration();
+    });
+    on('refCatalogFileInput', 'change', async e => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (file) await RulesView.handleReferenceCatalogFile.call(this, file);
     });
     document.addEventListener('click', e => {
       const target = e.target.closest && e.target.closest('details.sd-kebab');
