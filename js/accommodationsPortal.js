@@ -300,25 +300,33 @@
     ).join('');
   }
 
-  function copyText(text) {
+  function copyText(text, triggerEl) {
     if (!text) return;
+    const onCopied = () => {
+      if (triggerEl && typeof UiMicro !== 'undefined') UiMicro.flashSent(triggerEl, 'הועתק ✓');
+      toast('הועתק ללוח');
+    };
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text)
-        .then(() => toast('הועתק ללוח'))
-        .catch(() => fallbackCopy(text));
+        .then(onCopied)
+        .catch(() => fallbackCopy(text, triggerEl));
     } else {
-      fallbackCopy(text);
+      fallbackCopy(text, triggerEl);
     }
   }
 
-  function fallbackCopy(text) {
+  function fallbackCopy(text, triggerEl) {
     const ta = document.createElement('textarea');
     ta.value = text;
     ta.style.position = 'fixed';
     ta.style.opacity = '0';
     document.body.appendChild(ta);
     ta.select();
-    try { document.execCommand('copy'); toast('הועתק ללוח'); }
+    try {
+      document.execCommand('copy');
+      if (triggerEl && typeof UiMicro !== 'undefined') UiMicro.flashSent(triggerEl, 'הועתק ✓');
+      toast('הועתק ללוח');
+    }
     catch { toast('לא ניתן להעתיק אוטומטית'); }
     ta.remove();
   }
@@ -1175,12 +1183,12 @@
         render();
         window.scrollTo({ top: 0, behavior: 'auto' });
       } else if (act === 'copyMatrix') {
-        copyText(buildMatrixPlainText());
+        copyText(buildMatrixPlainText(), actEl);
       } else if (act === 'copyHomeroom') {
-        copyText(buildHomeroomPlainText());
+        copyText(buildHomeroomPlainText(), actEl);
       } else if (act === 'copyStudentCurrent') {
         const txt = buildCurrentStudentPlainText();
-        if (txt) copyText(txt);
+        if (txt) copyText(txt, actEl);
       } else if (act === 'printView') {
         window.print();
       }

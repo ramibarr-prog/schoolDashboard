@@ -2451,7 +2451,7 @@
       GroupDeskView.renderGroupDeskPanel.call(this);
     },
 
-    gdCopyLists() {
+    gdCopyLists(el) {
       const st = ensureLoaded(this);
       if (!st.items.length) return;
       const allGroups = GroupAnalyzer.explorerModel().groups;
@@ -2464,6 +2464,7 @@
         : (Sandbox.isTrafficFilterActive(st) ? ' (מסונן לפי רמזור)' : '');
       if (typeof this.copyText === 'function') {
         this.copyText(text).then(ok => {
+          if (ok && el && typeof UiMicro !== 'undefined') UiMicro.flashSent(el, 'הועתק ✓');
           if (this.toast) this.toast(ok ? `הועתקו רשימות של ${st.items.length} קבוצות ללוח${filterSuffix}` : 'ההעתקה ללוח נכשלה', ok ? 'ok' : 'error');
         });
       }

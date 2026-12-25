@@ -64,7 +64,7 @@
       return `<li><span><strong>${E(item.name)}</strong>${!noData && adaptive && !item.required && !item.done && !item.exempt ? ' <small class="bagrut-internal-hint">(טרם נדרש לשלב בשנה)</small>' : ''}${item.id === 'science' && (item.status === 'נכשל' || item.status === 'חסר') ? ` ${scienceHint}` : ''}</span>
         <span class="bagrut-internal-result"><span>ציון: <bdi>${E(value)}</bdi></span><span class="bagrut-subject-status is-${state}">${E(item.status)}</span></span></li>`;
     }).join('');
-    return `<details class="bagrut-internal-details"><summary><span>${E(Config.INTERNAL_GATE_LABEL)}</span> <span class="bagrut-subject-status is-${statusClass}">${E(summary)}</span></summary>
+    return `<details class="bagrut-internal-details ui-disclosure"><summary><span>${E(Config.INTERNAL_GATE_LABEL)}</span> <span class="bagrut-subject-status is-${statusClass}">${E(summary)}</span></summary>
       ${items.length ? `<ul>${rows}</ul>` : '<p>לא מוגדרים מקצועות בשער 3.</p>'}
       ${items.some(item => item.ignored) ? '<p>הבדיקה מתעלמת מהיחידות הפנימיות; מוצגים הציונים בפועל.</p>' : ''}
     </details>`;
@@ -1373,7 +1373,7 @@
     const cohort = gk => ` • ${E(Config.getCohortNameForGrade(gk))}`;
     const grade = this.state.filters.grade;
     box.innerHTML = `<div class="bagrut-toolbar${this.state.tab === 'bagrut' ? '' : ' hidden'}" data-bagrut-only>
-      <div class="bagrut-title">${this.state.bagrut.targets ? '<button type="button" class="nav-back" data-act="bagrutTargets" aria-pressed="true">→ חזרה לזכאות לבגרות</button>' : this.state.bagrut.drill !== 'all' ? '<button type="button" class="nav-back" data-act="bagrutDrillBack">→ חזרה לזכאות לבגרות</button>' : ''}<h1>זכאות לבגרות</h1><span class="bagrut-grade">${grade === 'all' ? 'כל השכבות' : `שכבת ${E(Util.gl(grade))}`}</span></div>
+      <div class="bagrut-title">${this.state.bagrut.targets ? '<button type="button" class="nav-back" data-act="bagrutTargets" aria-pressed="true"><span class="ui-back-arrow" aria-hidden="true">→</span> חזרה לזכאות לבגרות</button>' : this.state.bagrut.drill !== 'all' ? '<button type="button" class="nav-back" data-act="bagrutDrillBack"><span class="ui-back-arrow" aria-hidden="true">→</span> חזרה לזכאות לבגרות</button>' : ''}<h1>זכאות לבגרות</h1><span class="bagrut-grade">${grade === 'all' ? 'כל השכבות' : `שכבת ${E(Util.gl(grade))}`}</span></div>
       <div class="bagrut-controls"><span class="bagrut-subject-slot"></span>
         ${this.state.bagrut.targets ? '' : '<button type="button" class="btn btn-ghost btn-sm bagrut-tool" data-act="bagrutTargets" aria-pressed="false">יעד 30% וייצוא</button>'}
         <span class="bagrut-quality-slot"></span></div></div>

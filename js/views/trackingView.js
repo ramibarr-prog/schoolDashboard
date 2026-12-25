@@ -2268,8 +2268,8 @@
         ? `<button type="button" class="tracking-fs-btn" data-tracking-fullscreen data-fs="${isFs ? 'on' : 'off'}" aria-pressed="${isFs}" aria-label="${fsLabel}" title="${fsLabel}"><svg class="tracking-fs-ico-enter" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg><svg class="tracking-fs-ico-exit" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg></button>`
         : '';
       const backBtnHtml = st.origin === 'weakness'
-        ? '<button type="button" class="tracking-back-btn" data-tracking-back data-act="trackingBack" title="חזרה לסימני דאגה">→ חזרה לסימני דאגה</button>'
-        : '<button type="button" class="tracking-back-btn" data-tracking-back title="חזרה לדשבורד">← חזרה לדשבורד</button>';
+        ? '<button type="button" class="tracking-back-btn" data-tracking-back data-act="trackingBack" title="חזרה לסימני דאגה"><span class="ui-back-arrow" aria-hidden="true">→</span> חזרה לסימני דאגה</button>'
+        : '<button type="button" class="tracking-back-btn" data-tracking-back title="חזרה לדשבורד"><span class="ui-back-arrow is-left" aria-hidden="true">←</span> חזרה לדשבורד</button>';
       const cloudStatusEl = typeof document !== 'undefined' && typeof document.getElementById === 'function'
         ? document.getElementById('headerCloudStatus') : null;
       const cloudStatusText = cloudStatusEl && cloudStatusEl.textContent ? cloudStatusEl.textContent.trim() : '';
@@ -2451,7 +2451,7 @@
             <button type="button" class="tracking-name" data-act="openProfile" data-tz="${E(entry.t.tz)}" title="${E(tip)}">${E(entry.t.name)}</button>${entry.statusText ? `<span class="tracking-prep-unassigned-status"> · ${E(entry.statusText)}</span>` : ''}</li>`;
         };
         const unassignedHtml = prep.unassigned.total > 0
-          ? `<details class="tracking-prep-unassigned" data-tracking-details="prep-unassigned">
+          ? `<details class="tracking-prep-unassigned ui-disclosure" data-tracking-details="prep-unassigned">
               <summary>חניכי שכבת ${E(Util.gl(m.grade))} שאינם משובצים לקבוצה ב${E(prep.subject?.name || '')} (${prep.unassigned.total})</summary>
               <div class="tracking-prep-unassigned-body">
                 <ul class="tracking-prep-unassigned-list">${prep.unassigned.all.map(renderUnassignedItem).join('')}</ul>
@@ -2752,7 +2752,7 @@
         </div>
         ${mainTableHtml}
         ${mode === 'current' && !currentOpen ? '<p class="tracking-muted" role="status">אין עדיין נתוני ציונים שוטפים לשכבה/כיתה שנבחרו. המעקב זמין כרגיל.</p>' : ''}
-        ${m.unmatched.length ? `<details class="tracking-unmatched"><summary>חניכים עם מעקב שאינם במצבת הנוכחית (${m.unmatched.length})</summary>
+        ${m.unmatched.length ? `<details class="tracking-unmatched ui-disclosure"><summary>חניכים עם מעקב שאינם במצבת הנוכחית (${m.unmatched.length})</summary>
           ${m.unmatched.map(id => `<section><h3>ת״ז ${E(id)}</h3>${traffic(id)}${notesCell(id, false)}</section>`).join('')}</details>` : ''}`, () => { this.applyPinnedWidth(app); this.fitViewport(); this.syncCombinedSplit(); });
       this.closeCsHiddenPortal();
       this.positionPopovers(app);
@@ -3270,7 +3270,7 @@
         body.style.top = `${Math.max(16, Math.min(window.innerHeight - body.offsetHeight - 16, anchor.bottom + 6))}px`;
       });
     },
-    copyPrepList(app) {
+    copyPrepList(app, triggerBtn) {
       const m = this.model(app);
       if (m.viewMode !== 'subjectPrep' || !m.prep) return;
       const prep = m.prep;
@@ -3296,7 +3296,10 @@
         return `• ${t.name} (${Config.classLabel(t.classKey)}) — שוטף: ${avgText}${missedText ? ` (${missedText})` : ''}${bagrutParts.length ? ` | בגרות: ${bagrutParts.join(', ')}` : ''}`;
       });
       const text = [header, sub, ...lines].join('\n');
-      const done = () => app.toast('רשימת החיזוק הועתקה ללוח', 'ok');
+      const done = () => {
+        if (triggerBtn && typeof UiMicro !== 'undefined') UiMicro.flashSent(triggerBtn, 'הועתק ✓');
+        app.toast('רשימת החיזוק הועתקה ללוח', 'ok');
+      };
       if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
         navigator.clipboard.writeText(text).then(done).catch(() => {
           app.toast('לא ניתן להעתיק ללוח באופן אוטומטי', 'warn');
@@ -3629,7 +3632,7 @@
             if (this.unhideAll(app)) this.render(app);
           }
           else if (el.hasAttribute('data-tracking-prep-copy')) {
-            this.copyPrepList(app);
+            this.copyPrepList(app, el);
           }
           else if (el.dataset.trackingMode) { this.setSheetMode(app, el.dataset.trackingMode); }
           else if (el.dataset.trackingBagrutLens) {

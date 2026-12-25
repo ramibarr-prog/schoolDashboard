@@ -75,9 +75,10 @@
       state.app.toast(state.error, 'error');
     } finally { state.busy = false; render(state.app); }
   }
-  async function copyText(value, message) {
+  async function copyText(value, message, triggerEl) {
     try {
       await navigator.clipboard.writeText(value);
+      if (triggerEl && typeof UiMicro !== 'undefined') UiMicro.flashSent(triggerEl, 'הועתק ✓');
       state.app?.toast(message, 'ok');
     } catch (error) {
       state.app?.toast('לא ניתן להעתיק ללוח', 'error');
@@ -499,7 +500,7 @@
       const action = el.dataset.haAction, m = model();
       if (action === 'wizard-backdrop' && event.target !== el) return;
       if (action === 'reset-round-backdrop' && event.target !== el) return;
-      if (action === 'copy-portal') return copyText(homeroomUrl(), 'הקישור למחנכים הועתק ללוח');
+      if (action === 'copy-portal') return copyText(homeroomUrl(), 'הקישור למחנכים הועתק ללוח', el);
       if (action === 'qr-portal') {
         return window.QrShare?.openModal({
           title: 'אישור כיתות אם',
@@ -512,7 +513,7 @@
           .map(r => HomeroomAudit.name(r))
           .sort((a, b) => a.localeCompare(b, 'he'));
         if (!names.length) return state.app?.toast('אין שמות להעתקה בכיתה זו', 'warn');
-        return copyText(names.join('\n'), `הועתקו ${names.length} שמות ללוח`);
+        return copyText(names.join('\n'), `הועתקו ${names.length} שמות ללוח`, el);
       }
       if (action === 'grade') { state.grade = el.dataset.grade; return render(state.app); }
       if (action === 'class') { state.cls = el.dataset.cls; state.report = false; state.error = ''; return render(state.app); }
@@ -769,7 +770,7 @@
         </aside>
         <section class="ha-class-panel" aria-live="polite">
           ${state.report ? `
-            <div class="ha-heading"><button type="button" class="nav-back" data-ha-action="report-back">→ חזרה לכיתה</button><h3>עדכונים פתוחים למזכירה (${m.gaps.length})</h3>
+            <div class="ha-heading"><button type="button" class="nav-back" data-ha-action="report-back"><span class="ui-back-arrow" aria-hidden="true">→</span> חזרה לכיתה</button><h3>עדכונים פתוחים למזכירה (${m.gaps.length})</h3>
               <div class="ha-actions"><button type="button" class="ha-btn ha-btn-secondary" data-ha-action="excel" ${canExport ? '' : 'disabled'}>הורד לאקסל</button>
               ${state.sheetUrl ? `<a class="ha-btn ha-btn-secondary" href="${E(state.sheetUrl)}" target="_blank" rel="noopener noreferrer">פתח גיליון</a>` : ''}</div>
             </div>

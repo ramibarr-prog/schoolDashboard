@@ -2185,11 +2185,14 @@ const App = {
         })
         .catch(e => this.toast(e.message, 'error'));
     },
-    accomCopyPortalLink() {
+    accomCopyPortalLink(el) {
       const url = new URL('accommodations.html', location.href).href;
       const copyDone = navigator.clipboard && navigator.clipboard.writeText
-        ? navigator.clipboard.writeText(url).catch(() => {})
-        : Promise.resolve();
+        ? navigator.clipboard.writeText(url).then(() => true).catch(() => false)
+        : Promise.resolve(true);
+      copyDone.then(ok => {
+        if (ok && el && typeof UiMicro !== 'undefined') UiMicro.flashSent(el, 'הועתק ✓');
+      });
       if (typeof CloudSync !== 'undefined' && typeof CloudSync.refreshAccommodationsPortal === 'function') {
         copyDone.then(() => CloudSync.refreshAccommodationsPortal({ explicit: true }))
           .then(snap => {
@@ -2569,7 +2572,7 @@ const App = {
     gdResetSandbox() { return GroupDeskView.gdResetSandbox.call(this); },
     gdCancelInlineForm() { return GroupDeskView.gdCancelInlineForm.call(this); },
     gdReturnStudent(el) { return GroupDeskView.gdReturnStudent.call(this, el); },
-    gdCopyLists() { return GroupDeskView.gdCopyLists.call(this); },
+    gdCopyLists(el) { return GroupDeskView.gdCopyLists.call(this, el); },
     anCat(el) { return GroupsView.anCat.call(this, el); },
     anomalyTransfer(el) { return GroupsView.anomalyTransfer.call(this, el); },
     anomalyDismiss(el) { return GroupsView.anomalyDismiss.call(this, el); },
@@ -2594,7 +2597,10 @@ const App = {
     showMissed() { this.showMissed(); },
     copyAlert(el) {
       const a = this.alertOut[+el.dataset.i];
-      if (a) this.copyText(a.text).then(ok => this.toast(ok ? 'הועתק ללוח' : 'ההעתקה נכשלה', ok ? 'ok' : 'error'));
+      if (a) this.copyText(a.text).then(ok => {
+        if (ok && el && typeof UiMicro !== 'undefined') UiMicro.flashSent(el, 'הועתק ✓');
+        this.toast(ok ? 'הועתק ללוח' : 'ההעתקה נכשלה', ok ? 'ok' : 'error');
+      });
     },
     async waAlert(el) {
       const a = this.alertOut[+el.dataset.i];

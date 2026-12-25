@@ -98,7 +98,7 @@
           issuesHtml = '<p class="vault30-ok">כל השורות תקינות.</p>';
         } else {
           if (sum.issues.length) {
-            issuesHtml += `<details class="vault30-issues"><summary>שורות שלא נכנסו לחישוב (${sum.issues.length})</summary><ul>${sum.issues.map(iss => `<li>${E(vault30IssueText(iss))}</li>`).join('')}</ul></details>`;
+            issuesHtml += `<details class="vault30-issues ui-disclosure"><summary>שורות שלא נכנסו לחישוב (${sum.issues.length})</summary><ul>${sum.issues.map(iss => `<li>${E(vault30IssueText(iss))}</li>`).join('')}</ul></details>`;
           }
           if (sum.unmappedTabsWithData.length) {
             issuesHtml += `<p class="vault30-unmapped">נמצאו לשוניות נוספות בגיליון שלא נקראות: ${E(sum.unmappedTabsWithData.join(', '))}</p>`;
@@ -119,7 +119,7 @@
         ${addSelectHtml}
       </div>
       ${issuesHtml}
-      <details class="vault30-link-edit">
+      <details class="vault30-link-edit ui-disclosure">
         <summary>החלפת קישור גיליון</summary>
         <div class="vault30-connect-row">
           <input type="text" id="vault30SheetInput" class="inp vault30-sheet-inp" dir="ltr" autocomplete="off" value="${E(sheetUrl)}" placeholder="קישור או מזהה Google Sheet..."${disabledAttr}>
@@ -598,10 +598,17 @@
       let copyTimer;
       copyAddress.addEventListener('click', async () => {
         const ok = await app.copyText('chrome://extensions');
-        clearTimeout(copyTimer);
-        copyAddress.textContent = ok ? 'הועתק' : 'העתק';
-        if (ok) copyTimer = setTimeout(() => { copyAddress.textContent = 'העתק'; }, 1000);
-        else app.toast('ההעתקה נכשלה – אפשר להעתיק את הכתובת ידנית.', 'error');
+        if (ok) {
+          if (typeof UiMicro !== 'undefined') {
+            UiMicro.flashSent(copyAddress, 'הועתק ✓', 1500);
+          } else {
+            clearTimeout(copyTimer);
+            copyAddress.textContent = 'הועתק';
+            copyTimer = setTimeout(() => { copyAddress.textContent = 'העתק'; }, 1000);
+          }
+        } else {
+          app.toast('ההעתקה נכשלה – אפשר להעתיק את הכתובת ידנית.', 'error');
+        }
       });
     }
     for (const id of ['mashovReloadDashboard', 'mashovReloadNow']) {

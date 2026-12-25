@@ -376,7 +376,7 @@
     });
     const unmatched = outside.unmatchedList || [];
     if (!details.length && !unmatched.length) return '';
-    return `<details class="p-3 text-sm text-slate-600" aria-label="איכות נתוני שיבוץ">
+    return `<details class="p-3 text-sm text-slate-600 ui-disclosure" aria-label="איכות נתוני שיבוץ">
       <summary class="font-semibold">איכות נתונים: ${details.length} חניכים עם ציונים ללא שיבוץ · ${unmatched.length} חניכים מחוץ למצבת בכלל הקבצים</summary>
       ${details.length ? `<ul class="mt-1 text-xs space-y-1">${details.join('')}</ul>` : ''}
       ${unmatched.length ? `<ul class="mt-1 text-xs space-y-1">${unmatched.map(u => `<li><span class="tz-col">${E(u.tz)}</span> ${E(u.name || '—')} · ${E(u.sources.join(' • '))}</li>`).join('')}</ul>` : ''}
@@ -820,7 +820,7 @@
     </div>`;
     const dismissed = am.dismissedRows || [];
     const displayKind = row => row.kind === 'grade' ? 'קבוצה משכבה אחרת' : row.kind === 'sadin' ? 'הוזן ציון בקבוצה אחרת' : row.kindLabel;
-    const approved = dismissed.length ? `<details class="ga-approved"><summary>חריגים שאושרו כתקין (${dismissed.length})</summary>
+    const approved = dismissed.length ? `<details class="ga-approved ui-disclosure"><summary>חריגים שאושרו כתקין (${dismissed.length})</summary>
       <ul>${dismissed.map(row => `<li><span>${E(row.t.name)} · ${E(Config.classLabel(row.t.classKey))} · ${E(row.subject)} · ${E(displayKind(row))}</span>
         <button type="button" class="ga-approve" data-act="anomalyDismiss" data-key="${E(GroupAnalyzer.anomalyKey(row))}" data-undo="true">בטל אישור</button></li>`).join('')}</ul></details>` : '';
     const transferNotice = transfers.error ? `<p role="alert" class="ga-action-note">טעינת בקשות המעבר נכשלה: ${E(transfers.error)} <button type="button" class="ga-approve" data-act="anomalyRetry">נסה שוב</button></p>` :

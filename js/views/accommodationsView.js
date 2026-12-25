@@ -112,7 +112,7 @@
   const unmatchedMarkup = () => {
     const unmatched = Accommodations.matched(Store).unmatched;
     const people = new Set(unmatched.map(row => row.id)).size;
-    return people ? `<details class="accom-unmatched"><summary>${people} חניכים מגיליון ההתאמות שאינם במצבת הנוכחית</summary><ul>${unmatched.map(row =>
+    return people ? `<details class="accom-unmatched ui-disclosure"><summary>${people} חניכים מגיליון ההתאמות שאינם במצבת הנוכחית</summary><ul>${unmatched.map(row =>
       `<li><bdi>${E(row.name || row.id)}</bdi> · <bdi>${E(row.id)}</bdi> · ${E(row.type)} · ${E(row.subjects.join(', '))}${row.source ? ` · ${E(row.source)}` : ''}</li>`).join('')}</ul></details>` : '';
   };
   const collectExamSubjects = () => {
@@ -158,7 +158,7 @@
       }).join('')}</ul>` : '<p class="accom-map-empty">אין מקצועות בקטגוריה זו.</p>'}
     </section>`;
 
-    return `<details id="accomMappingPanel" class="accom-mapping-panel"${isOpen ? ' open' : ''}>
+    return `<details id="accomMappingPanel" class="accom-mapping-panel ui-disclosure"${isOpen ? ' open' : ''}>
       <summary class="accom-mapping-summary">
         <span class="accom-mapping-title">ניהול שיוך מקצועות ל-5 אשכולות משרד החינוך (${subjects.length} מקצועות${unassignedCount ? ` · ${unassignedCount} לא משויכים` : ''}${overrideCount ? ` · ${overrideCount} עריכות ידניות` : ''})</span>
         <span class="accom-mapping-sub">משפיע מיידית על דף ההתאמות לצוות</span>
@@ -294,7 +294,7 @@
         });
       }
     },
-    async cloudAccommodationsSave() {
+    async cloudAccommodationsSave(el) {
       const input = $('cloudAccommodationsSheet'), tab = $('cloudAccommodationsTab');
       const statusEl = $('cloudAccommodationsStatus');
       const cloud = this.cloudService ? this.cloudService() : CloudSync;
@@ -306,6 +306,7 @@
         if (tab) tab.value = cloud.accommodationsSheetSettings().sheetName;
         Accommodations.settingsChanged(cloud);
         if (statusEl) statusEl.textContent = 'ההגדרה נשמרה';
+        if (el && typeof UiMicro !== 'undefined') UiMicro.flashSent(el, 'נשמר ✓');
       } catch (error) {
         if (statusEl) statusEl.textContent = `שמירת ההגדרה נכשלה: ${error.message}`;
       } finally {

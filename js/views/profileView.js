@@ -929,7 +929,7 @@
               <h3 class="p360-subhead">מקצועות פנימיים</h3>
               <ul class="p360-internals-grid">${g3}</ul>
             </div>
-            <details id="profile-more" class="p360-sub-details" data-p360-detail="source">
+            <details id="profile-more" class="p360-sub-details ui-disclosure" data-p360-detail="source">
               <summary class="profile-360-more">נתוני מקור: שאלונים וקבוצות</summary>
               <div class="flex flex-wrap gap-2 my-2" role="tablist" aria-label="נתוני חניך" data-profile-tabs="source">${PROFILE_TABS.map(([id, label]) => `
                 <button type="button" role="tab" class="chip" data-act="profTab" data-sub="${id}" aria-controls="profile-source-${id}" aria-selected="${profTab === id}" aria-pressed="${profTab === id}">${label} (${counts[id]})</button>`).join('')}</div>
@@ -1109,7 +1109,7 @@
     const prev = $('profPrev'), next = $('profNext');
     if (back) {
       back.classList.toggle('hidden', !o);
-      if (o) back.textContent = `→ חזרה ל${o.label}`;
+      if (o) back.innerHTML = `<span class="ui-back-arrow" aria-hidden="true">→</span> חזרה ל${E(o.label)}`;
     }
     if (findBtn) findBtn.classList.toggle('hidden', !!o);
     if (stepper) stepper.classList.toggle('hidden', !(o && total > 1));

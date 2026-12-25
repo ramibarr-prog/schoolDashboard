@@ -1647,7 +1647,7 @@ try {
     TrackingView.render(msApp);
     const tbHtml = renderedHost.innerHTML;
     assert.ok(tbHtml.includes('class="tracking-heading tracking-topbar"'), 'Must render unified slim .tracking-topbar');
-    assert.ok(tbHtml.includes('data-tracking-back') && tbHtml.includes('← חזרה לדשבורד'), 'Topbar must render back-to-dashboard button');
+    assert.ok(tbHtml.includes('data-tracking-back') && tbHtml.includes('חזרה לדשבורד') && tbHtml.includes('ui-back-arrow'), 'Topbar must render back-to-dashboard button');
     assert.ok(tbHtml.includes('data-tracking-fullscreen') && tbHtml.includes('title="מסך מלא"'), 'Topbar must render browser fullscreen toggle button');
     assert.ok(tbHtml.includes('tracking-topbar-sync') && tbHtml.includes('נשמר בענן'), 'Topbar must surface compact cloud sync status when banner is hidden');
     assert.ok(tbHtml.includes('data-act="trackingAlerts"') && tbHtml.includes('data-tracking-print'), 'Topbar must keep alerts and print actions');

@@ -209,12 +209,12 @@ const TransferView = (() => {
         }).join('') || '<p class="transfer-empty-msg">לא נמצאו קבוצות לימוד המשויכות למורה זה.</p>'}</div>`;
     }
     if (!group) {
-      return `<button type="button" class="transfer-back" data-transfer="back-groups">→ חזרה לקבוצות שלי</button><p class="transfer-empty-msg">הקבוצה שנבחרה אינה זמינה.</p>`;
+      return `<button type="button" class="transfer-back" data-transfer="back-groups"><span class="ui-back-arrow" aria-hidden="true">→</span> חזרה לקבוצות שלי</button><p class="transfer-empty-msg">הקבוצה שנבחרה אינה זמינה.</p>`;
     }
     const students = groupStudents(group);
     const title = GroupTransfers.formatGroupCompositionLabel(group, students, { includeTeacher: false });
     const studentsBySid = studentMap();
-    return `<button type="button" class="transfer-back" data-transfer="back-groups"${state.busy ? ' disabled' : ''}>→ חזרה לקבוצות שלי</button>
+    return `<button type="button" class="transfer-back" data-transfer="back-groups"${state.busy ? ' disabled' : ''}><span class="ui-back-arrow" aria-hidden="true">→</span> חזרה לקבוצות שלי</button>
       <header class="transfer-heading">
         <h2>${E(title)}</h2>
         <p>${E(groupMeta(group, students.length))}</p>
@@ -377,7 +377,7 @@ const TransferView = (() => {
     target.innerHTML = `<p class="transfer-error" role="alert">${E(state.requestsError || state.error)}</p><p role="status">${E(state.message)}</p>
       ${state.requestsError ? button('retry', 'טעינה מחדש') : !state.requestsReady ? '<p role="status">טוען בקשות...</p>' : `
       <h2>בקשות פתוחות</h2>${requestTable(sorted.filter(open), 'בקשות פתוחות', 'אין בקשות פתוחות כרגע')}
-      <details><summary>יומן ביצוע (${sorted.filter(r => !open(r)).length})</summary>${requestTable(sorted.filter(r => !open(r)), 'יומן ביצוע', 'אין רשומות ביומן הביצוע')}</details>`}`;
+      <details class="ui-disclosure"><summary>יומן ביצוע (${sorted.filter(r => !open(r)).length})</summary>${requestTable(sorted.filter(r => !open(r)), 'יומן ביצוע', 'אין רשומות ביומן הביצוע')}</details>`}`;
   }
 
   function digestBarHtml() {
@@ -567,7 +567,7 @@ const TransferView = (() => {
     }));
   }
 
-  async function action(name) {
+  async function action(name, triggerEl) {
     if (state.busy || state.transitioning) return;
     state.error = ''; state.message = '';
     if (name === 'change-teacher') {
@@ -644,6 +644,7 @@ const TransferView = (() => {
     } else if (name === 'copy') {
       const url = new URL(location.href); url.search = '?mode=transfer'; url.hash = '';
       await navigator.clipboard.writeText(url.href);
+      if (triggerEl && typeof UiMicro !== 'undefined') UiMicro.flashSent(triggerEl, 'הועתק ✓');
       state.message = 'הקישור למורים הועתק';
     } else if (name === 'qr') {
       const url = new URL(location.href); url.search = '?mode=transfer'; url.hash = '';
@@ -753,7 +754,7 @@ const TransferView = (() => {
         if (target.dataset.transfer === 'close-add' &&
             target.classList.contains('transfer-modal-backdrop') &&
             event.target !== target) return;
-        action(target.dataset.transfer).catch(fail);
+        action(target.dataset.transfer, target).catch(fail);
       }
     });
     root.addEventListener('input', event => {

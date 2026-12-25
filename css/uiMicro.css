@@ -1,0 +1,190 @@
+/* =====================================================================
+ * uiMicro.css — Consistent micro-interactions across all active screens
+ * Shared by index.html and accommodations.html.
+ * Subtle <= 220ms animations enabled unconditionally for all users.
+ * ===================================================================== */
+
+/* ---------------------------------------------------------------------
+ * 1. To Sent — In-button confirmation (✓) with zero horizontal shift
+ * --------------------------------------------------------------------- */
+[data-sent="true"] {
+  box-sizing: border-box;
+  border-color: #3f7a5a !important;
+  color: #184837 !important;
+  background-color: #e6f4ec !important;
+  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+}
+
+.ui-sent-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .28rem;
+  white-space: nowrap;
+}
+
+.ui-sent-check {
+  display: inline-block;
+  font-weight: 800;
+  line-height: 1;
+  animation: uiSentCheckPop 210ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes uiSentCheckPop {
+  0% { opacity: 0; transform: scale(0.55); }
+  65% { opacity: 1; transform: scale(1.14); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+/* ---------------------------------------------------------------------
+ * 2. Plus to Cross — Smooth disclosure toggle on quiet <details> blocks
+ *    Explicitly scoped to .ui-disclosure (never touches table popovers,
+ *    .profile-360-details, .sd-kebab, .tracking-tag-trigger, etc.)
+ * --------------------------------------------------------------------- */
+details.ui-disclosure > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  cursor: pointer;
+}
+
+details.ui-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.ui-disclosure > summary::before {
+  content: '';
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  background:
+    linear-gradient(currentColor, currentColor) center / 10px 1.6px no-repeat,
+    linear-gradient(currentColor, currentColor) center / 1.6px 10px no-repeat;
+  opacity: .72;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
+}
+
+details.ui-disclosure > summary:hover::before {
+  opacity: 1;
+}
+
+details.ui-disclosure[open] > summary::before {
+  transform: rotate(45deg);
+  opacity: .9;
+}
+
+/* ---------------------------------------------------------------------
+ * 3. Selection Hop — Triggered ONLY on the clicked filter/mode pill
+ *    (applied via UiMicro after innerHTML re-renders)
+ * --------------------------------------------------------------------- */
+@keyframes uiHopPop {
+  0% { transform: translateY(0) scale(1); }
+  45% { transform: translateY(-2px) scale(1.03); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+.ui-hop-pop {
+  animation: uiHopPop 190ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:is(
+  .tracking-filter, .tracking-tag-filter, .cs-30-toggle-btn, .cs-track-pill,
+  .tracking-prep-level-btn, .tracking-prep-filter-btn, .vault30-toggle-btn,
+  .hm-pill, .hm-gap-pill,
+  .ac-core-pill, .ac-grp-tag, .ac-multi-toggle,
+  .gd-dock-seg-btn, .gd-tf-dot-btn, .gd-gf-btn, .gd-cls-pill,
+  .an-card, .ga-routine, .sm-scope-btn,
+  .bagrut-tabs .gstat, [data-subject-kpis] .gstat, [data-act="bagrutReadinessClass"], #bagrut-whatif .seg button,
+  #settingsTabs .seg-tab, .cohort-tab, #quarantineReports .hr-pill,
+  [data-profile-tabs] .chip, .care-lens-tab, .care-stone
+):active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* ---------------------------------------------------------------------
+ * 4. Pen Underline — Smooth RTL underline (right -> left)
+ *    4a. Clickable student & subject names (overflow:hidden / ellipsis safe)
+ * --------------------------------------------------------------------- */
+.tracking-name,
+.bagrut-name,
+#panel-groups .ga-student,
+.ac-student-link,
+#panel-groups .ga-subject-chip,
+#panel-groups .ga-major-finding,
+.gd-stu-name {
+  background-image: linear-gradient(currentColor, currentColor);
+  background-repeat: no-repeat;
+  background-position: right bottom;
+  background-size: 0% 1.5px;
+  transition: background-size 220ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms ease;
+}
+
+.tracking-name:hover,
+.tracking-name:focus-visible,
+.bagrut-name:hover,
+.bagrut-name:focus-visible,
+#panel-groups .ga-student:hover,
+#panel-groups .ga-student:focus-visible,
+.ac-student-link:hover,
+.ac-student-link:focus-visible,
+#panel-groups .ga-subject-chip:hover,
+#panel-groups .ga-subject-chip:focus-visible,
+#panel-groups .ga-major-finding:hover,
+#panel-groups .ga-major-finding:focus-visible,
+.gd-stu-name:hover,
+.gd-stu-name:focus-visible {
+  background-size: 100% 1.5px;
+  text-decoration: none;
+}
+
+/* 4b. Subject & mode context tabs (.tracking-context-tab) */
+.tracking-context-tab {
+  position: relative;
+  border-bottom-color: transparent !important;
+}
+
+.tracking-context-tab::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  bottom: -2.5px;
+  height: 2.5px;
+  background: var(--forest, #2f5a47);
+  border-radius: 2px;
+  transform-origin: right center;
+  transform: scaleX(0);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.tracking-context-tab:hover::after,
+.tracking-context-tab:focus-visible::after,
+.tracking-context-tab[aria-pressed="true"]::after,
+.tracking-context-tab.active::after {
+  transform: scaleX(1);
+}
+
+/* ---------------------------------------------------------------------
+ * 5. Bonus — Back buttons: slide only the arrow icon on hover
+ * --------------------------------------------------------------------- */
+.tracking-back-btn:hover,
+.gd-back-btn:hover {
+  transform: none;
+}
+
+.ui-back-arrow,
+.gd-back-btn svg {
+  display: inline-block;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:is(.tracking-back-btn, .gd-back-btn, .nav-back, .transfer-back):hover .ui-back-arrow:not(.is-left),
+.gd-back-btn:hover svg {
+  transform: translateX(3px);
+}
+
+:is(.tracking-back-btn, .nav-back, .transfer-back):hover .ui-back-arrow.is-left {
+  transform: translateX(-3px);
+}

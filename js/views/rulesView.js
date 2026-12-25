@@ -275,7 +275,7 @@
       ...r.internals.flatMap(i => i.codes || []), ...r.majors.flatMap(m => m.codes || [])
     ].map(String));
     const orphans = Object.keys(r.questionnaires || {}).filter(code => !used.has(code));
-    const orphanHtml = orphans.length ? `<details class="border border-dashed border-slate-300 rounded-lg p-2 bg-white text-xs">
+    const orphanHtml = orphans.length ? `<details class="border border-dashed border-slate-300 rounded-lg p-2 bg-white text-xs ui-disclosure">
       <summary class="font-medium text-slate-600 mb-1 cursor-pointer">שאלונים בקטלוג ללא שימוש (${orphans.length})</summary>
       ${orphans.map(code => `<div class="flex items-center gap-2 py-0.5"><span class="tz-col">${E(code)}</span><span class="text-slate-500 truncate">${E(r.questionnaires[code].name || '')}</span>
         <button type="button" class="btn btn-danger btn-sm mr-auto" aria-label="הסרת שאלון ${E(code)} מהקטלוג" data-act="qRemove" data-code="${E(code)}">הסרה</button></div>`).join('')}</details>` : '';
@@ -1591,13 +1591,14 @@
     });
   },
 
-  async cloudSecretarySave() {
+  async cloudSecretarySave(el) {
     const input = $('cloudSecretaryEmail'), cloud = this.cloudService();
     if (!input || input.disabled) return;
     try {
       input.disabled = true;
       input.value = await cloud.setSecretaryEmail(input.value);
       setText('cloudSecretaryStatus', 'ההגדרה נשמרה');
+      if (el && typeof UiMicro !== 'undefined') UiMicro.flashSent(el, 'נשמר ✓');
     } catch (error) { setText('cloudSecretaryStatus', `שמירת ההגדרה נכשלה: ${error.message}`); }
     finally { input.disabled = false; }
   },
@@ -1918,9 +1919,10 @@
       successMessage: 'השינויים נשמרו בענן'
     });
   },
-  async cloudJoinLink() {
+  async cloudJoinLink(el) {
     try {
       await navigator.clipboard.writeText(this.cloudService().teamJoinLink());
+      if (el && typeof UiMicro !== 'undefined') UiMicro.flashSent(el, 'הועתק ✓');
       this.toast('קישור המערכת הועתק.', 'ok');
     } catch (e) { this.toast(`העתקת הקישור נכשלה: ${e.message}`, 'error'); }
   },
