@@ -81,7 +81,7 @@
         : `מחובר ל-${subjCount} ${subjCount === 1 ? 'מקצוע' : 'מקצועות'} · טרם נמשכו ציונים`;
 
       const pillsHtml = connectedTabs.map(tab => {
-        const cnt = (sum.bySubject && sum.bySubject[tab.subject]) || 0;
+        const cnt = (tab.subjectId && sum.bySubjectId && sum.bySubjectId[tab.subjectId]) || (sum.bySubject && sum.bySubject[tab.subject]) || 0;
         return `<span class="vault30-subj-pill">${E(tab.subject)} <strong>${cnt}</strong><button type="button" class="vault30-subj-detach" data-v30-act="detach" data-subject="${E(tab.subject)}" aria-label="${E(`נתק את ${tab.subject} מהכספת`)}" title="ניתוק מהכספת (הלשונית בגיליון אינה נמחקת)"${disabledAttr}>×</button></span>`;
       }).join('');
 
@@ -92,11 +92,17 @@
           </select>`
         : '';
 
+      const conflicts = Array.isArray(sum.duplicateConflicts) ? sum.duplicateConflicts : [];
       let issuesHtml = '';
       if (sum.lastSyncedAt) {
-        if (!sum.issues.length && !sum.unmappedTabsWithData.length) {
+        if (!sum.issues.length && !sum.unmappedTabsWithData.length && !conflicts.length) {
           issuesHtml = '<p class="vault30-ok">כל השורות תקינות.</p>';
         } else {
+          if (conflicts.length) {
+            const sample = conflicts.slice(0, 3).map(c => `${c.subject} (${(c.scores || []).join(' / ')})`).join(', ');
+            const more = conflicts.length > 3 ? ` +${conflicts.length - 3} נוספות` : '';
+            issuesHtml += `<p class="vault30-unmapped" data-vault30-conflicts="${conflicts.length}">אזהרה: נמצאו ${conflicts.length} כפילויות עם ציונים סותרים בכספת (${E(sample)}${more}) — נלקח הציון האחרון ונוספה התראה לבדיקת רכזת.</p>`;
+          }
           if (sum.issues.length) {
             issuesHtml += `<details class="vault30-issues ui-disclosure"><summary>שורות שלא נכנסו לחישוב (${sum.issues.length})</summary><ul>${sum.issues.map(iss => `<li>${E(vault30IssueText(iss))}</li>`).join('')}</ul></details>`;
           }

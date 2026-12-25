@@ -7,6 +7,14 @@
   'use strict';
 
   const DEFAULT_SUBJECT_NAMES = ['היסטוריה', 'ספרות', 'אזרחות', 'תנ"ך', 'עברית'];
+  const DEFAULT_SUBJECT_ALIASES = {
+    history: ['היסטוריה'],
+    literature: ['ספרות'],
+    civics: ['אזרחות'],
+    tanach: ['תנך', 'תנ"ך', 'מקרא'],
+    bible: ['תנך', 'תנ"ך', 'מקרא'],
+    hebrew: ['עברית', 'הבעה', 'לשון']
+  };
   const CACHE_KEY = (typeof Config !== 'undefined' && Config.KEYS && Config.KEYS.vault30Cache) || 'sd.vault30.cache.v1';
   const PREF_KEY = (typeof Config !== 'undefined' && Config.KEYS && Config.KEYS.vault30Pref) || 'sd.vault30.use.v1';
 
@@ -60,10 +68,41 @@
         id: subj.id,
         name: subj.name,
         units: subj.units,
+        keywords: Array.isArray(subj.keywords) ? subj.keywords.slice() : [],
         internalComp: internals[0]
       });
     });
     return out;
+  }
+
+  /**
+   * שיוך שורת כספת למקצוע ליבה זכאי לפי סדר עדיפות:
+   * 1. subjectId מפורש (עמיד לשינוי שם המקצוע בכללים)
+   * 2. שם מנורמל מדויק של המקצוע בכללים
+   * 3. זיהוי לפי מזהה המקצוע או מילות מפתח/כינויי ברירת מחדל (כששם המקצוע שונה קוסמטית בכללים)
+   */
+  function resolveEligibleSubject(row, eligible) {
+    if (!row || !Array.isArray(eligible) || !eligible.length) return null;
+    const rawId = String(row.subjectId ?? '').trim();
+    if (rawId) {
+      const byId = eligible.find(s => String(s.id || '').trim() === rawId);
+      if (byId) return byId;
+    }
+    const rawSubject = String(row.subject ?? '').trim();
+    const subjNorm = normText(rawSubject);
+    if (!subjNorm) return null;
+    const byName = eligible.find(s => normText(s.name) === subjNorm);
+    if (byName) return byName;
+    const byIdText = eligible.find(s => normText(s.id) === subjNorm);
+    if (byIdText) return byIdText;
+    const byKeyword = eligible.find(s => {
+      const kws = [...(s.keywords || []), ...(DEFAULT_SUBJECT_ALIASES[s.id] || [])];
+      return kws.some(k => {
+        const kn = normText(k);
+        return kn && (kn === subjNorm || subjNorm.includes(kn));
+      });
+    });
+    return byKeyword || null;
   }
 
   /** 5 מקצועות ברירת המחדל בהתאמה לשמות המדויקים ב-config.js */
@@ -96,6 +135,12 @@
     return id && subj ? `${id}|${subj}` : '';
   }
 
+  function makeIdKey(tz, subjectId) {
+    const id = normId(tz);
+    const sid = String(subjectId ?? '').trim();
+    return id && sid ? `${id}|${sid}` : '';
+  }
+
   function buildActiveTzSet(trainees) {
     if (!trainees) return null;
     const set = new Set();
@@ -111,17 +156,19 @@
 
   /**
    * פונקציה טהורה: נרמול, סינון ואינדוקס של שורות כספת 30% גולמיות.
-   * ללא בקרת פערים מול משו"ב; כפילות באותו ציון מאוחדת בשקט; כפילות בשני ציונים שונים — השורה האחרונה מנצחת + issue.
+   * שיוך ראשי לפי subj.id (עם fallback לשם/מילות מפתח).
+   * כפילות באותו ציון מאוחדת בשקט; כפילות בציונים שונים — השורה האחרונה מנצחת + issue + קונפליקט מפורש.
    */
   function normalizeRows(rawRows, opts = {}) {
     const rules = opts.rules || (typeof Config !== 'undefined' && typeof Config.rules === 'function' ? Config.rules() : null);
     const eligible = eligibleVault30Subjects(rules);
-    const eligibleByNorm = new Map(eligible.map(s => [normText(s.name), s.name]));
     const activeTzSet = opts.trainees !== undefined
       ? buildActiveTzSet(opts.trainees)
       : (typeof Store !== 'undefined' && Store.trainees ? buildActiveTzSet(Store.trainees) : null);
 
     const byTzSubject = new Map();
+    const byTzSubjectId = new Map();
+    const conflictsByKey = new Map();
     const issues = [];
     const list = Array.isArray(rawRows) ? rawRows : [];
 
@@ -129,9 +176,10 @@
       const row = list[i];
       if (!row || typeof row !== 'object') continue;
       const rawSubject = String(row.subject ?? '').trim();
-      const subjNorm = normText(rawSubject);
-      const canonicalSubject = eligibleByNorm.get(subjNorm);
-      if (!canonicalSubject) {
+      const matched = resolveEligibleSubject(row, eligible);
+      const canonicalSubject = matched ? matched.name : '';
+      const subjectId = matched ? String(matched.id || '').trim() : '';
+      if (!matched || !canonicalSubject) {
         issues.push({
           reason: 'subject_not_eligible',
           subject: rawSubject,
@@ -148,6 +196,7 @@
       if (!tz || (activeTzSet && !activeTzSet.has(tz))) {
         issues.push({
           reason: 'unknown_tz',
+          subjectId,
           subject: canonicalSubject,
           sheetId: row.sheetId ?? null,
           rowNum: row.rowNum ?? null,
@@ -162,6 +211,7 @@
       if (score === null) {
         issues.push({
           reason: 'invalid_score',
+          subjectId,
           subject: canonicalSubject,
           sheetId: row.sheetId ?? null,
           rowNum: row.rowNum ?? null,
@@ -173,8 +223,10 @@
       }
 
       const key = `${tz}|${normText(canonicalSubject)}`;
+      const idKey = subjectId ? `${tz}|${subjectId}` : '';
       const entry = {
         tz,
+        subjectId,
         subject: canonicalSubject,
         score,
         note: String(row.note ?? '').trim(),
@@ -184,17 +236,39 @@
         rowNum: row.rowNum ?? null
       };
 
-      const prev = byTzSubject.get(key);
+      const prev = (idKey && byTzSubjectId.get(idKey)) || byTzSubject.get(key);
       if (prev) {
         if (prev.score === score) {
-          /* אותו ציון פעמיים ← איחוד שקט (שומר הערה אם נוספה) */
+          /* אותו ציון פעמיים ← איחוד שקט (שומר הערה אם נוספה, ושומר קונפליקט אם כבר נרשם קודם) */
           if (!prev.note && entry.note) prev.note = entry.note;
+          if (prev.hasConflict) {
+            const c = conflictsByKey.get(idKey || key);
+            if (c && entry.rowNum != null && !c.rows.includes(entry.rowNum)) c.rows.push(entry.rowNum);
+          }
           continue;
         }
-        /* שני ציונים שונים ← השורה האחרונה מנצחת + הערת duplicate_diff */
+        /* שני ציונים שונים ← השורה האחרונה מנצחת + הערת duplicate_diff + קונפליקט מפורש */
+        const prevScores = Array.isArray(prev.conflictScores) ? prev.conflictScores : [prev.score];
+        const conflictScores = prevScores.includes(score) ? prevScores.slice() : [...prevScores, score];
+        const prevRows = Array.isArray(prev.conflictRows) ? prev.conflictRows : (prev.rowNum != null ? [prev.rowNum] : []);
+        const conflictRows = entry.rowNum != null && !prevRows.includes(entry.rowNum) ? [...prevRows, entry.rowNum] : prevRows.slice();
+        entry.hasConflict = true;
+        entry.conflictScores = conflictScores;
+        entry.conflictRows = conflictRows;
         byTzSubject.set(key, entry);
+        if (idKey) byTzSubjectId.set(idKey, entry);
+        conflictsByKey.set(idKey || key, {
+          tz,
+          subjectId,
+          subject: canonicalSubject,
+          sheetId: entry.sheetId,
+          scores: conflictScores.slice(),
+          chosenScore: entry.score,
+          rows: conflictRows.slice()
+        });
         issues.push({
           reason: 'duplicate_diff',
+          subjectId,
           subject: canonicalSubject,
           sheetId: entry.sheetId,
           rowNum: entry.rowNum,
@@ -208,12 +282,17 @@
       }
 
       byTzSubject.set(key, entry);
+      if (idKey) byTzSubjectId.set(idKey, entry);
     }
 
     const bySubject = {};
+    const bySubjectId = {};
     byTzSubject.forEach(entry => {
       bySubject[entry.subject] = (bySubject[entry.subject] || 0) + 1;
+      if (entry.subjectId) bySubjectId[entry.subjectId] = (bySubjectId[entry.subjectId] || 0) + 1;
     });
+
+    const duplicateConflicts = [...conflictsByKey.values()];
 
     const unmappedTabsWithData = Array.isArray(opts.unmappedTabsWithData)
       ? opts.unmappedTabsWithData.map(x => String(x || '').trim()).filter(Boolean)
@@ -226,10 +305,14 @@
       configured: opts.configured !== false,
       spreadsheetId: String(opts.spreadsheetId || '').trim(),
       byTzSubject,
+      byTzSubjectId,
       entries: [...byTzSubject.values()],
       totalValid: byTzSubject.size,
       bySubject,
+      bySubjectId,
       issues,
+      duplicateConflicts,
+      conflicts: duplicateConflicts,
       missingSheetIds,
       unmappedTabsWithData,
       lastSyncedAt: opts.lastSyncedAt ?? null,
@@ -260,10 +343,14 @@
       spreadsheetId: '',
       rawRows: [],
       byTzSubject: new Map(),
+      byTzSubjectId: new Map(),
       entries: [],
       totalValid: 0,
       bySubject: {},
+      bySubjectId: {},
       issues: [],
+      duplicateConflicts: [],
+      conflicts: [],
       missingSheetIds: [],
       unmappedTabsWithData: [],
       lastSyncedAt: null,
@@ -344,19 +431,44 @@
       return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     },
 
-    get(tz, subjectName) {
+    get(tz, subjectOrId, fallbackName) {
+      if (!this.state) return null;
+      let subjectId = '';
+      let subjectName = '';
+      if (subjectOrId && typeof subjectOrId === 'object') {
+        subjectId = String(subjectOrId.id ?? '').trim();
+        subjectName = String(subjectOrId.name ?? '').trim();
+      } else {
+        const first = String(subjectOrId ?? '').trim();
+        const second = String(fallbackName ?? '').trim();
+        if (second) {
+          subjectId = first;
+          subjectName = second;
+        } else {
+          subjectId = first;
+          subjectName = first;
+        }
+      }
+      if (subjectId && this.state.byTzSubjectId) {
+        const idKey = makeIdKey(tz, subjectId);
+        if (idKey && this.state.byTzSubjectId.has(idKey)) return this.state.byTzSubjectId.get(idKey);
+      }
       const key = makeKey(tz, subjectName);
-      return (key && this.state && this.state.byTzSubject) ? (this.state.byTzSubject.get(key) || null) : null;
+      return (key && this.state.byTzSubject) ? (this.state.byTzSubject.get(key) || null) : null;
     },
 
     summary() {
       const s = this.state || emptyState();
+      const duplicateConflicts = Array.isArray(s.duplicateConflicts) ? s.duplicateConflicts.map(c => ({ ...c, scores: (c.scores || []).slice(), rows: (c.rows || []).slice() })) : [];
       return {
         configured: s.configured,
         spreadsheetId: s.spreadsheetId,
         totalValid: s.totalValid,
         bySubject: { ...s.bySubject },
+        bySubjectId: { ...(s.bySubjectId || {}) },
         issues: s.issues.slice(),
+        duplicateConflicts,
+        conflicts: duplicateConflicts.slice(),
         missingSheetIds: s.missingSheetIds.slice(),
         unmappedTabsWithData: s.unmappedTabsWithData.slice(),
         lastSyncedAt: s.lastSyncedAt,

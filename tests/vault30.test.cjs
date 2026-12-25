@@ -484,4 +484,33 @@ function loadEngineEnv() {
   assert.strictEqual(Vault30.isAvailable(null), false, 'Zero-noise: isAvailable is false when no sheet/data');
 }
 
-console.log('PASS vault30: eligibility, normalization, duplicates, BagrutEngine precedence (Mashov > Vault30 > sim100), cross-view parity, toggle, and Apps Script handlers');
+// 6. BE-14: subj.id resolution after cosmetic subject rename + duplicateConflicts reporting
+{
+  const { Config, Store, Vault30, BagrutEngine, setBagrut } = loadEngineEnv();
+  const tz1 = '000001001';
+  const rules = Config.rules();
+  const tanach = rules.coreSubjects.find(s => s.id === 'tanach');
+  tanach.name = 'תנ"ך 2 יח"ל';
+  setBagrut(tz1, '1264', { kind: 'num', num: 78 });
+  setBagrut(tz1, '22261', { kind: 'num', num: 80 });
+
+  Vault30.useVault30 = true;
+  Vault30.applyRaw({
+    configured: true,
+    spreadsheetId: 'vault_id_test',
+    rows: [
+      { subject: 'תנ"ך', sheetId: 13, rowNum: 2, tzRaw: tz1, scoreRaw: '91', note: 'תנך כספת' },
+      { subject: 'היסטוריה', sheetId: 10, rowNum: 2, tzRaw: tz1, scoreRaw: '75', note: '' },
+      { subject: 'היסטוריה', sheetId: 10, rowNum: 4, tzRaw: tz1, scoreRaw: '92', note: '' }
+    ]
+  }, { store: Store, rules });
+
+  assert.strictEqual(Vault30.get(tz1, { id: 'tanach', name: 'תנ"ך 2 יח"ל' }).score, 91, 'Vault30.get resolves by subj.id despite renamed subj.name');
+  assert.strictEqual(Vault30.summary().duplicateConflicts.length, 1, 'Summary exposes duplicateConflicts for differing scores');
+  const ev = BagrutEngine.evaluate(tz1, { fullMode: true });
+  assert.strictEqual(ev.subjects.find(s => s.id === 'tanach').comps[0].num, 91, 'Engine pulls 91 for renamed tanach via subj.id');
+  assert.strictEqual(ev.manualReview.required, true, 'Engine surfaces Vault30 conflicting duplicate in manualReview');
+  assert.strictEqual(ev.manualReview.vaultConflicts.length, 1);
+}
+
+console.log('PASS vault30: eligibility, normalization, duplicates, BagrutEngine precedence (Mashov > Vault30 > sim100), cross-view parity, toggle, BE-14 subj.id/conflicts, and Apps Script handlers');

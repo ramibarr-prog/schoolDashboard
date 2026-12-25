@@ -1003,4 +1003,193 @@ const stu = (n, grade = 'יב', homeroom = 'יב1') => ({
   assert.strictEqual(csModelOn.rowsByTz.get(T(321)).bagCells.get('core:hebrew').displayText, '86', 'BE-18B: CombinedSheet sim100 works via BagrutFacts without BagrutEngine');
 }
 
-console.log('bagrut-engine-qa.test.cjs: ALL PASSED (BE-01, BE-02, BE-03, BE-04, BE-05, BE-06, BE-07, BE-08, BE-09, BE-10, BE-13, BE-18A, BE-18B)');
+/* =====================================================================
+   BE-11: Mixed levels ALWAYS trigger reviewHold regardless of autoTier;
+          manual subjectLevels resolves the reviewHold cleanly
+   ===================================================================== */
+{
+  const tzMixed4 = T(330);
+  // Student has 3u (35173, 35371) and 4u (35471) math questionnaires, missing 35472 and failing History + Civics -> autoTier === 4
+  setupWorld({
+    roster: [stu(330, 'יב', 'יב1')],
+    bagrut: bagrutFor(tzMixed4, {
+      '22283': 30, '22261': 30, // History fail
+      '34221': 30, '34225': 30, // Civics fail (prevents compensation -> guaranteed autoTier === 4)
+      '35471': 80, '35472': null, // 4u math partial
+      '35173': 85, '35371': 82 // 3u math questionnaires (mixed levels!)
+    })
+  });
+  const evMixed = BagrutEngine.evaluate(tzMixed4);
+  assert.strictEqual(evMixed.autoTier, 4, 'BE-11 precondition: heuristic autoTier drops student to tier 4');
+  assert.strictEqual(evMixed.reviewHold, true, 'BE-11: mixed levels must ALWAYS trigger reviewHold even when autoTier === 4');
+  assert.strictEqual(evMixed.manualReview.required, true, 'BE-11: manualReview.required must be true');
+  assert.strictEqual(evMixed.manualReview.mixedLevelHold, true, 'BE-11: manualReview.mixedLevelHold must be true');
+  assert.strictEqual(evMixed.tier, 3, 'BE-11: reviewHold holds student at tier 3 (awaiting decision), not tier 4 ineligible');
+  assert.ok(evMixed.tierText.includes('ממתין להחלטת רכזת'), 'BE-11: tierText clearly indicates awaiting coordinator decision');
+  assert.ok(evMixed.diagnostic.includes('ממתין להחלטת רכזת'), 'BE-11: diagnostic indicates awaiting coordinator decision');
+
+  // Setting manual subjectLevels removes the mixed-level reviewHold cleanly
+  assert.strictEqual(Config.setSubjectLevel(tzMixed4, 'math', '4').ok, true, 'BE-11: setSubjectLevel succeeds');
+  const evResolved = BagrutEngine.evaluate(tzMixed4);
+  assert.strictEqual(evResolved.reviewHold, false, 'BE-11: manual subjectLevels removes mixed-level reviewHold');
+  assert.strictEqual(evResolved.manualReview.required, false, 'BE-11: manualReview.required clears once level is chosen');
+  assert.strictEqual(evResolved.tier, 4, 'BE-11: after manual level resolution, true autoTier (4) applies');
+  Config.setSubjectLevel(tzMixed4, 'math', '');
+}
+
+/* =====================================================================
+   BE-14: Vault30 links by subj.id (resilient to cosmetic name renames)
+          + conflicting duplicate scores raise conflict & manualReview
+          (while identical duplicates stay silent & Mashov still wins)
+   ===================================================================== */
+{
+  const vStorage = new Map();
+  const vCtx = {
+    console, Math, Date, Map, Set, JSON, Array, Object, String, Number, Boolean, RegExp, Promise, isFinite, parseFloat, parseInt,
+    Intl, TextEncoder, TextDecoder, window: {}, globalThis: null,
+    localStorage: {
+      getItem: k => (vStorage.has(k) ? vStorage.get(k) : null),
+      setItem: (k, v) => vStorage.set(String(k), String(v)),
+      removeItem: k => vStorage.delete(k)
+    },
+    CustomEvent: function (name, init) { this.type = name; this.detail = init && init.detail; },
+    dispatchEvent() {}, addEventListener() {},
+    document: { getElementById: () => null, querySelector: () => null, querySelectorAll: () => [] }
+  };
+  vCtx.window = vCtx; vCtx.globalThis = vCtx;
+  const readRel = rel => fs.readFileSync(path.join(root, rel), 'utf8');
+  vm.createContext(vCtx);
+  for (const rel of ['js/config.js', 'js/parser.js', 'js/vault30.js', 'js/bagrutFacts.js', 'js/bagrutPolicies.js', 'js/bagrutEngine.js', 'js/groupAnalyzer.js']) {
+    vm.runInContext(readRel(rel), vCtx, { filename: rel });
+  }
+  const v = vm.runInContext('({ Config, Parser, Store, Vault30, BagrutEngine })', vCtx);
+  v.Config.load();
+
+  const tzRename = T(340);
+  const tzConflict = T(341);
+  const tzMashovWins = T(342);
+  const vRoster = v.Config.normalizeRosterRows([
+    { tz: tzRename, firstName: 'שינוי', lastName: 'שם', grade: 'יב', homeroom: 'יב1', track: 'רגילה' },
+    { tz: tzConflict, firstName: 'כפילות', lastName: 'סותרת', grade: 'יב', homeroom: 'יב1', track: 'רגילה' },
+    { tz: tzMashovWins, firstName: 'משוב', lastName: 'גובר', grade: 'יב', homeroom: 'יב1', track: 'רגילה' }
+  ]);
+  const vBagrut = v.Parser.normalize('bagrut', [
+    ...bagrutFor(tzRename, { '1263': null, '1264': 80 }),      // Tanach missing internal 30%
+    ...bagrutFor(tzConflict, { '22283': null, '22261': 80, '8283': null, '8281': 80 }), // History & Literature missing 30%
+    ...bagrutFor(tzMashovWins, { '22283': 88, '22261': 80 })   // History has official Mashov 88
+  ], BAGRUT_MAP).rows;
+  v.Config._cache = {
+    masterRoster: { data: vRoster.rows, ignoredIds: [], fileName: 'r.xlsx', uploadedAt: Date.now() },
+    bagrutData: { data: vBagrut, fileName: 'b.xlsx', uploadedAt: Date.now() }
+  };
+  v.Config._invalidateRoster();
+  v.Store.refresh();
+
+  // Cosmetic rename of Tanach ('tanach' -> 'תנ"ך 2 יח"ל') AND custom dynamic subject with id 'bible' renamed to 'תנ"ך מורחב'
+  const rules12 = v.Config.rulesForGrade('יב');
+  const tanachSubj = rules12.coreSubjects.find(s => s.id === 'tanach');
+  tanachSubj.name = 'תנ"ך 2 יח"ל';
+
+  v.Vault30.useVault30 = true;
+  v.Vault30.applyRaw({
+    configured: true,
+    spreadsheetId: 'vault_be14',
+    rows: [
+      // Sheet tab still says 'תנ"ך' (or has subjectId: 'tanach') while rules renamed subject to 'תנ"ך 2 יח"ל'
+      { subject: 'תנ"ך', sheetId: 1, rowNum: 2, tzRaw: tzRename, scoreRaw: '94', note: 'כספת תנך' },
+      // History conflicting duplicates (75 and 92) -> conflict!
+      { subject: 'היסטוריה', sheetId: 2, rowNum: 2, tzRaw: tzConflict, scoreRaw: '75', note: 'שורה 1' },
+      { subject: 'היסטוריה', sheetId: 2, rowNum: 5, tzRaw: tzConflict, scoreRaw: '92', note: 'שורה 2' },
+      // Literature identical duplicates (85 and 85) -> NO conflict!
+      { subject: 'ספרות', sheetId: 3, rowNum: 2, tzRaw: tzConflict, scoreRaw: '85', note: '' },
+      { subject: 'ספרות', sheetId: 3, rowNum: 4, tzRaw: tzConflict, scoreRaw: '85', note: 'זהה' },
+      // Conflicting duplicates for tzMashovWins (60 and 95) -> Mashov official 88 MUST override without vault conflict in manualReview
+      { subject: 'היסטוריה', sheetId: 2, rowNum: 6, tzRaw: tzMashovWins, scoreRaw: '60', note: '' },
+      { subject: 'היסטוריה', sheetId: 2, rowNum: 7, tzRaw: tzMashovWins, scoreRaw: '95', note: '' }
+    ]
+  }, { store: v.Store, rules: rules12 });
+
+  const sum14 = v.Vault30.summary();
+  assert.strictEqual(sum14.duplicateConflicts.length, 2, 'BE-14: summary reports exactly 2 conflicting duplicates (identical 85/85 is silent)');
+  const confHist = sum14.duplicateConflicts.find(c => c.tz === tzConflict && c.subjectId === 'history');
+  assert.ok(confHist && confHist.scores.includes(75) && confHist.scores.includes(92) && confHist.chosenScore === 92,
+    'BE-14: conflict records both scores (75, 92) and winning last score (92)');
+
+  // 1) Renamed subject ('תנ"ך 2 יח"ל', id 'tanach') still pulls 94 from Vault30!
+  const evRename = v.BagrutEngine.evaluate(tzRename);
+  const tanComp = evRename.subjects.find(s => s.id === 'tanach').comps[0];
+  assert.strictEqual(tanComp.fromVault30, true, 'BE-14: renamed subject still pulls from Vault30 via subj.id');
+  assert.strictEqual(tanComp.num, 94, 'BE-14: renamed subject gets exact Vault30 score 94');
+
+  // 2) Conflicting duplicate without Mashov raises manualReview + vaultConflicts, while identical 85/85 does not
+  const evConflict = v.BagrutEngine.evaluate(tzConflict);
+  const histComp = evConflict.subjects.find(s => s.id === 'history').comps[0];
+  const litComp = evConflict.subjects.find(s => s.id === 'literature').comps[0];
+  assert.strictEqual(histComp.num, 92, 'BE-14: last conflicting Vault30 score (92) is used');
+  assert.strictEqual(histComp.vaultConflict, true, 'BE-14: conflicting Vault30 component carries vaultConflict: true');
+  assert.strictEqual(litComp.num, 85, 'BE-14: identical duplicate still provides score 85');
+  assert.strictEqual(litComp.vaultConflict, undefined, 'BE-14: identical duplicate (85/85) raises NO vaultConflict');
+  assert.strictEqual(evConflict.manualReview.required, true, 'BE-14: active Vault30 conflict triggers manualReview.required');
+  assert.strictEqual(evConflict.manualReview.vaultConflicts.length, 1, 'BE-14: manualReview.vaultConflicts lists exactly the 1 conflicting subject');
+
+  // 3) Mashov official score (88) still beats Vault30 (60/95) and raises NO vault conflict in manualReview
+  const evMashov = v.BagrutEngine.evaluate(tzMashovWins);
+  const mashovHistComp = evMashov.subjects.find(s => s.id === 'history').comps[0];
+  assert.strictEqual(mashovHistComp.num, 88, 'BE-14: official Mashov 88 overrides conflicting Vault30');
+  assert.strictEqual(mashovHistComp.fromVault30, undefined, 'BE-14: Mashov component is not marked fromVault30');
+  assert.strictEqual(evMashov.manualReview.required, false, 'BE-14: overridden Vault30 conflict does not trigger manualReview');
+  assert.strictEqual(evMashov.manualReview.vaultConflicts, undefined, 'BE-14: no vaultConflicts when Mashov wins');
+}
+
+/* =====================================================================
+   BE-16: Corrupted/unrecognized overrideStatus in DB does NOT silently
+          fall back to 'atrisk' (tier 3); returns to automatic calculation
+          and surfaces invalidOverrideStatus + manualReview warning
+   ===================================================================== */
+{
+  const tzCorrupt = T(350);
+  setupWorld({
+    roster: [stu(350, 'יב', 'יב1')],
+    bagrut: bagrutFor(tzCorrupt) // fully eligible student (autoTier === 1)
+  });
+  // Simulate corrupted DB record directly (bypassing UI validation)
+  Config.data.traineeExceptions[tzCorrupt] = {
+    isException: true,
+    overrideStatus: 'corrupted_value',
+    reason: 'רשומה ישנה פגומה'
+  };
+  Config.emit('exceptions-changed', { tz: tzCorrupt });
+
+  const evCorrupt = BagrutEngine.evaluate(tzCorrupt);
+  assert.strictEqual(evCorrupt.manual, false, 'BE-16: corrupted overrideStatus must NOT apply manual override');
+  assert.strictEqual(evCorrupt.overrideStatus, '', 'BE-16: corrupted overrideStatus must NOT become "atrisk"');
+  assert.strictEqual(evCorrupt.autoTier, 1, 'BE-16: automatic calculation stays intact (tier 1)');
+  assert.strictEqual(evCorrupt.invalidOverrideStatus, 'corrupted_value', 'BE-16: invalidOverrideStatus diagnostic flag exposed on ev');
+  assert.strictEqual(evCorrupt.manualReview.required, true, 'BE-16: corrupted overrideStatus triggers manualReview');
+  assert.strictEqual(evCorrupt.manualReview.invalidOverrideStatus, 'corrupted_value', 'BE-16: invalidOverrideStatus exposed in manualReview');
+  assert.ok(evCorrupt.notes.some(n => n.includes('corrupted_value')), 'BE-16: diagnostic notes mention the corrupted override value');
+
+  // Verify on a failing student (autoTier === 4) too: must stay tier 4 (not silently promoted to tier 3 'atrisk'!)
+  const tzCorruptFail = T(351);
+  setupWorld({
+    roster: [stu(351, 'יב', 'יב1')],
+    bagrut: bagrutFor(tzCorruptFail, { '22283': 30, '22261': 30, '34221': 30, '34225': 30 })
+  });
+  Config.data.traineeExceptions[tzCorruptFail] = {
+    isException: true,
+    overrideStatus: 'legacy_garbage',
+    reason: ''
+  };
+  Config.emit('exceptions-changed', { tz: tzCorruptFail });
+
+  const evCorruptFail = BagrutEngine.evaluate(tzCorruptFail);
+  assert.strictEqual(evCorruptFail.manual, false, 'BE-16: corrupted override on tier-4 student does not apply manual override');
+  assert.strictEqual(evCorruptFail.tier, 4, 'BE-16: tier-4 student stays tier 4 (never silently turned into tier 3 atrisk)');
+  assert.strictEqual(evCorruptFail.invalidOverrideStatus, 'legacy_garbage', 'BE-16: invalidOverrideStatus reported');
+
+  delete Config.data.traineeExceptions[tzCorrupt];
+  delete Config.data.traineeExceptions[tzCorruptFail];
+  Config.emit('exceptions-changed', {});
+}
+
+console.log('bagrut-engine-qa.test.cjs: ALL PASSED (BE-01, BE-02, BE-03, BE-04, BE-05, BE-06, BE-07, BE-08, BE-09, BE-10, BE-11, BE-13, BE-14, BE-16, BE-18A, BE-18B)');

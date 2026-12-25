@@ -156,7 +156,31 @@ const BagrutFacts = (() => {
     return Store.bagrutBest(tz, codes);
   }
 
-  /** מאתר רשומת כספת 30% עבור רכיב פנימי יחיד של מקצוע ליבה חד-רמתי בלבד */
+  /** זיהוי רמות יח"ל מעורבות במקצועות רב-רמתיים (שאלונים ייחודיים מ-2+ רמות שונות ללא בחירת רמה ידנית) */
+  function detectMixedLevels(tz, rules = Config.rules()) {
+    const out = [];
+    const ex = Config.getException(tz);
+    activeOnly((rules && rules.coreSubjects) || []).filter(s => s.variableUnits).forEach(s => {
+      const lv = Object.keys(s.levels || {});
+      if (lv.includes((ex.subjectLevels || {})[s.id])) return;
+      const hits = lv.filter(l => {
+        const others = new Set(lv.filter(x => x !== l).flatMap(x => (s.levels[x] || []).flatMap(c => c.codes)));
+        const unique = (s.levels[l] || []).flatMap(c => c.codes).filter(code => !others.has(code));
+        return unique.some(code => Store.bagrutBest(tz, [code]));
+      });
+      if (hits.length > 1) {
+        out.push({
+          subjectId: s.id,
+          subject: s.name,
+          levels: hits,
+          text: `רמות יח"ל מעורבות ב${s.name} (${hits.join('/')})`
+        });
+      }
+    });
+    return out;
+  }
+
+  /** מאתר רשומת כספת 30% עבור רכיב פנימי יחיד של מקצוע ליבה חד-רמתי בלבד (לפי subj.id עם fallback לשם) */
   function vault30EntryForComp(tz, comp, ctx, scope, subj) {
     if (!ctx || !ctx.useVault30 || scope || typeof Vault30 === 'undefined' || typeof Vault30.get !== 'function') return null;
     const rules = ctx.rules || Config.rules();
@@ -175,7 +199,7 @@ const BagrutFacts = (() => {
     const activeComps = activeOnly(targetSubj.components);
     const internals = activeComps.filter(c => isInternalComp(c, activeComps));
     if (internals.length !== 1) return null;
-    const entry = Vault30.get(tz, targetSubj.name);
+    const entry = Vault30.get(tz, targetSubj) || Vault30.get(tz, targetSubj.name);
     return entry && Number.isFinite(entry.score) ? entry : null;
   }
 
@@ -219,7 +243,17 @@ const BagrutFacts = (() => {
       if (internal) {
         const vaultEntry = vault30EntryForComp(tz, comp, ctx, scope, subj);
         if (vaultEntry) {
-          return { ...base, state: 'num', num: vaultEntry.score, fromVault30: true, vaultNote: vaultEntry.note || '' };
+          return {
+            ...base,
+            state: 'num',
+            num: vaultEntry.score,
+            fromVault30: true,
+            vaultNote: vaultEntry.note || '',
+            ...(vaultEntry.hasConflict ? {
+              vaultConflict: true,
+              vaultConflictScores: Array.isArray(vaultEntry.conflictScores) ? vaultEntry.conflictScores.slice() : []
+            } : {})
+          };
         }
         if (ctx.sim100) {
           return { ...base, state: 'num', num: 100, simulated: true };
@@ -306,15 +340,10 @@ const BagrutFacts = (() => {
     if (hit) reasons.push(immigrantReason(hit.code));
 
     if (det.flagMixedLevels !== false) {
+      detectMixedLevels(tz, rules).forEach(m => reasons.push(m.text));
       rules.coreSubjects.filter(s => s.enabled !== false && s.variableUnits).forEach(s => {
         const lv = Object.keys(s.levels || {});
         if (lv.includes((Config.getException(tz).subjectLevels || {})[s.id])) return;
-        const hits = lv.filter(l => {
-          const others = new Set(lv.filter(x => x !== l).flatMap(x => (s.levels[x] || []).flatMap(c => c.codes)));
-          const unique = (s.levels[l] || []).flatMap(c => c.codes).filter(code => !others.has(code));
-          return unique.some(code => Store.bagrutBest(tz, [code]));
-        });
-        if (hits.length > 1) reasons.push(`רמות יח"ל מעורבות ב${s.name} (${hits.join('/')})`);
         const lc = levelChoice(tz, s);
         if (lc.groupLevelConflict) reasons.push(`שיבוץ לקבוצות ברמות יח"ל שונות ב${s.name} (${lc.groupLevelConflict.join('/')})`);
       });
@@ -1104,7 +1133,7 @@ const BagrutFacts = (() => {
     DEFAULT_OPTS,
     activeOnly, validRank, gradeRank, codeOfComp, compOrd,
     levelScope, enrolledInMajor,
-    detectLevel, levelChoice, detectGroupLevelConflicts, majorComponentsOf, majorCodesOf, componentsOf, isInternalComp, bestResult, resolveComp, currentInfo,
+    detectLevel, levelChoice, detectMixedLevels, detectGroupLevelConflicts, majorComponentsOf, majorCodesOf, componentsOf, isInternalComp, bestResult, resolveComp, currentInfo,
     groupsLoadedFor, scienceMajorCount, countUnits, immigrantCodeSet, immigrantReason, isNonBagrut,
     detectPotentialException, detectForeignCodes, subjectSignature, advisoryHints, passesUnder,
     buildCtx, buildStudentFacts, combinedSheetFacts,

@@ -23,10 +23,17 @@ const BagrutPolicies = (() => {
     full: { 1: 'זכאי מלא', 2: 'צפוי לזכאות', 3: 'בסיכון / במרחק נגיעה', 4: 'לא זכאי', 5: 'מסלול 12 שנות לימוד' }
   };
 
-  /* הכרעה ידנית: צפי וכותרת לכל סטטוס (מקור יחיד: Config.OVERRIDE_STATUSES) */
+  /* הכרעה ידנית: צפי וכותרת לכל סטטוס (מקור יחיד: Config.OVERRIDE_STATUSES). ערך לא חוקי מחזיר null ואינו נופל בשקט ל-'atrisk' */
   const OVERRIDE = Object.fromEntries(Config.OVERRIDE_STATUSES.map(s => [s.value, { tier: s.tier, label: s.short }]));
   const OVERRIDE_BY_LABEL = Object.fromEntries(Object.entries(OVERRIDE).map(([k, v]) => [v.label, k]));
-  const overrideKey = s => (OVERRIDE[s] ? s : OVERRIDE_BY_LABEL[s] || 'atrisk');
+  const overrideKey = s => {
+    if (s == null || s === '') return null;
+    const raw = String(s).trim();
+    if (!raw) return null;
+    if (OVERRIDE[raw]) return raw;
+    if (OVERRIDE_BY_LABEL[raw]) return OVERRIDE_BY_LABEL[raw];
+    return null;
+  };
 
   const NO_BAGRUT_TEXT = 'טרם נטען קובץ בגרויות';
   const GATE_KEY = { 1: 'core', 2: 'major', 3: 'internal' };
@@ -543,8 +550,11 @@ const BagrutPolicies = (() => {
 
     const potential = facts.potentialException(subjects);
     const ex = facts.exception;
-    const manual = !!ex.isException;
-    const ov = OVERRIDE[overrideKey(ex.overrideStatus)];
+    const rawOverride = ex.overrideStatus != null ? String(ex.overrideStatus).trim() : '';
+    const resolvedOverrideKey = overrideKey(rawOverride);
+    const invalidOverrideStatus = !!ex.isException && !!rawOverride && !resolvedOverrideKey ? rawOverride : null;
+    const manual = !!ex.isException && !!resolvedOverrideKey;
+    const ov = manual ? OVERRIDE[resolvedOverrideKey] : null;
     /* אין קובץ בגרויות ואין תחזית משוטף: מצב ניטרלי במקום סימון כולם כנכשלים */
     const noBagrut = !manual && !facts.bagrutLoaded && !opts.useCurrent;
 
@@ -556,11 +566,39 @@ const BagrutPolicies = (() => {
     const reviewCodes = foreignCodes.filter(f => !f.informational);
     const groupConflicts = !noBagrut && typeof BagrutFacts.detectGroupLevelConflicts === 'function'
       ? BagrutFacts.detectGroupLevelConflicts(tz, rules) : [];
+    const mixedLevels = !manual && !noBagrut && typeof BagrutFacts.detectMixedLevels === 'function'
+      ? BagrutFacts.detectMixedLevels(tz, rules) : [];
+    /* קונפליקט כפילות סותרת בכספת 30% — מופעל רק כשאין ציון רשמי ממשו"ב שגובר על הכספת */
+    const vaultConflicts = !manual && !noBagrut
+      ? subjects.flatMap(s => s.comps
+          .filter(c => c.fromVault30 && c.vaultConflict)
+          .map(c => ({
+            subjectId: s.id,
+            subject: s.name,
+            code: c.code,
+            scores: Array.isArray(c.vaultConflictScores) ? c.vaultConflictScores.slice() : [],
+            chosenScore: c.num,
+            text: `כפילות ציונים סותרת בכספת 30% ב${s.name} (${(c.vaultConflictScores || []).join(' / ')}) — דורש בדיקת רכזת`
+          })))
+      : [];
+    const invalidOverrideNote = invalidOverrideStatus
+      ? `ערך הכרעה ידנית לא תקין ("${invalidOverrideStatus}") — המערכת חזרה לחישוב אוטומטי`
+      : '';
+    if (invalidOverrideNote) notes.push(invalidOverrideNote);
     const reviewReasons = !manual && !noBagrut
-      ? [...B.filter(b => b.k === 'exempt-review').map(b => b.text), ...groupConflicts.map(c => c.text)] : [];
+      ? [
+          ...B.filter(b => b.k === 'exempt-review').map(b => b.text),
+          ...groupConflicts.map(c => c.text),
+          ...vaultConflicts.map(c => c.text),
+          ...(invalidOverrideNote ? [invalidOverrideNote] : [])
+        ]
+      : (invalidOverrideNote ? [invalidOverrideNote] : []);
     const reviewRequired = reviewCodes.length > 0 || reviewReasons.length > 0;
-    /* ממתין להחלטת רכזת: אינו נספר כזכאי (דרגות 1–2) לפני הכרעה ידנית */
-    const reviewHold = reviewRequired && autoTier <= 2;
+    /* רמות מעורבות (שאלונים משתי רמות שונות ללא בחירת subjectLevels ידנית וללא הכרעה ידנית)
+       מפעילות תמיד reviewHold — גם כש-autoTier הוא 3 או 4 */
+    const hasMixedLevelHold = !manual && !noBagrut && (mixedLevels.length > 0 || reviewCodes.some(f => f.reason === 'other-level'));
+    /* ממתין להחלטת רכזת: אינו נספר כזכאי (דרגות 1–2) לפני הכרעה ידנית, וברמות מעורבות ממתין גם מדרגה 3–4 */
+    const reviewHold = !manual && !noBagrut && ((reviewRequired && autoTier <= 2) || hasMixedLevelHold);
     const tier = manual ? ov.tier : noBagrut ? 0 : reviewHold ? 3 : autoTier;
 
     /* מחשבון הפוך: פעולות נדרשות ב-30% החסר. "ניתן להציל" = אין חסם קשה מלבד ה-30% החסר, ושום מקצוע אינו אבוד גם עם 100 */
@@ -587,13 +625,22 @@ const BagrutPolicies = (() => {
     const atRisk = tier === 4;
 
     const ev = {
-      tz, mode: 'full', tier, autoTier, manual, exception: ex, ...units,
+      tz, mode: 'full', tier, autoTier, manual, reviewHold, exception: ex, ...units,
       rank: ctx.rank, atRisk,
       cohortId: Config.getCohortIdForGrade(t.gradeKey), cohortName: Config.getCohortNameForGrade(t.gradeKey),
       advisoryHints: noBagrut ? [] : facts.advisoryHints(subjects),
-      overrideStatus: manual ? overrideKey(ex.overrideStatus) : '', exceptionReason: manual ? ex.reason : '',
+      overrideStatus: manual ? resolvedOverrideKey : '', exceptionReason: manual ? ex.reason : '',
+      ...(invalidOverrideStatus ? { invalidOverrideStatus } : {}),
       isPotentialException: potential.isPotentialException, potentialExceptionReason: potential.reason, suspect: potential.reasons, suspectExtra,
-      manualReview: { required: reviewRequired, foreignCodes, reasons: reviewReasons, ...(groupConflicts.length ? { groupLevelConflicts: groupConflicts } : {}) },
+      manualReview: {
+        required: reviewRequired,
+        foreignCodes,
+        reasons: reviewReasons,
+        ...(hasMixedLevelHold ? { mixedLevelHold: true } : {}),
+        ...(groupConflicts.length ? { groupLevelConflicts: groupConflicts } : {}),
+        ...(vaultConflicts.length ? { vaultConflicts } : {}),
+        ...(invalidOverrideStatus ? { invalidOverrideStatus } : {})
+      },
       tierText: manual ? ov.label : noBagrut ? NO_BAGRUT_TEXT : reviewHold ? `${tierTexts[autoTier]} — ממתין להחלטת רכזת` : tierTexts[tier],
       gates: { 1: gateStatus(1), 2: gateStatus(2), 3: gateStatus(3) },
       subjects, major, internals, blockers, notes, usedForecast, reverse, savable, compensation: real.length ? null : (ctx.compensation || null),
