@@ -61,7 +61,7 @@ const App = {
     sadinColWidths: {},
     sadin: { subject: 'all', teacher: 'all', view: 'sheet', mode: 'early', strip: 'all', alertBy: 'teacher', initials: false, weakLens: 'students', careLens: 'breadth-failures', weakClassKey: '', weakSubjectKey: '', weakGroupKey: null, weakSubjectKind: 'all', weakStudentFilter: 'all', weakStudentTz: null, weakDisconnectedOpen: false, weakInfoOpen: false, weakShowAll: false },
     profileTz: null,
-    profile: { sectionsTz: null, openSections: {}, sadinTab: 'events', activeTab: 'current', searchQuery: '', searchClass: 'all' },
+    profile: { sectionsTz: null, openSections: {}, sadinTab: 'events', activeTab: 'current', bagrutMode: 'subjects', searchQuery: '', searchClass: 'all' },
     selectedSearchTz: null,
     /* חניך שחלונית "מפת שיבוצים" הצפה פתוחה עבורו במסך שיבוצים לתיקון (null = סגורה) */
     studentMapTz: null,
@@ -2189,6 +2189,7 @@ const App = {
       ProfileView.selectMainTab.call(this, next);
     },
     profileMainTab(el) { ProfileView.selectMainTab.call(this, el.dataset.profileTab); },
+    profileBagrutMode(el) { ProfileView.setBagrutMode.call(this, el.dataset.mode); },
     profFindAnother() { ProfileView.openFinder.call(this); },
     profPickStudent(el) { ProfileView.pickStudent.call(this, el.dataset.tz); },
     profPrev() { this.profileStep(-1); },

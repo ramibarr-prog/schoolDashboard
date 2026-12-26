@@ -174,7 +174,333 @@
     return { subjects, majors, internals, foreignCodes };
   }
 
+  /**
+   * פונקציה טהורה לחלוקת מקצועות הבגרות והפנימיים של חניך לשלוש קבוצות עובדתיות:
+   * 1. passed (סיים בהצלחה)
+   * 2. open (פתוח להשלמה)
+   * 3. failed (נכשל / חסום / לבדיקה)
+   * מכבדת את מתג כספת 30% הפעיל ואינה משנה שום מצב ב-Store/Config/Tracking.
+   */
+  function classifyBagrutBuckets(t, evInput, rulesOrOpts) {
+    const opts = rulesOrOpts && !Array.isArray(rulesOrOpts.coreSubjects) ? rulesOrOpts : {};
+    const rules = rulesOrOpts && Array.isArray(rulesOrOpts.coreSubjects)
+      ? rulesOrOpts
+      : (opts.rules || (t && typeof Config !== 'undefined' && typeof Config.rulesForGrade === 'function'
+        ? Config.rulesForGrade(t.gradeKey)
+        : Config.rules()));
+    const useVault30 = opts.useVault30 !== undefined
+      ? !!opts.useVault30
+      : (typeof Vault30 !== 'undefined' && typeof Vault30.isActive === 'function' ? Vault30.isActive() : false);
+
+    let ev = evInput;
+    if (!ev && t && typeof BagrutFacts !== 'undefined' && typeof BagrutPolicies !== 'undefined') {
+      ev = Config.withRulesForGrade(t.gradeKey, () => {
+        const facts = BagrutFacts.buildStudentFacts(t.tz, t, {
+          fullMode: true, useCurrent: false, ignoreInternals: false, sim100: false, useVault30
+        });
+        return BagrutPolicies.evalFinalDiploma(facts).ev;
+      });
+    }
+    const safeEv = ev || { subjects: [], major: { cands: [] }, internals: [], manualReview: {}, totalUnits: 0 };
+    const passGrade = Number(rules && rules.passGrade) || 55;
+    const compMin = Number(rules && rules.compensationMin) || 45;
+    const pc = typeof Config !== 'undefined' && typeof Config.pointsCompensation === 'function'
+      ? Config.pointsCompensation()
+      : { enabled: true, minScore: 5 };
+    const pcMin = Number(pc && pc.minScore) || 5;
+    const requiredMajorUnits = (rules && rules.gates && rules.gates.major && rules.gates.major.requiredUnits) || 5;
+    const minUnits = Number(rules && rules.minUnits) || 21;
+
+    const mr = safeEv.manualReview || {};
+    const activeForeign = (mr.foreignCodes || []).filter(f => f && !f.informational);
+    const vaultConflictIds = new Set((mr.vaultConflicts || []).map(v => v.subjectId).filter(Boolean));
+    const groupConflictIds = new Set((mr.groupLevelConflicts || []).map(g => g.subjectId).filter(Boolean));
+    const otherLevelBySubj = new Map();
+    activeForeign.filter(f => f.reason === 'other-level' && f.subjectId).forEach(f => {
+      const list = otherLevelBySubj.get(f.subjectId) || [];
+      list.push(f);
+      otherLevelBySubj.set(f.subjectId, list);
+    });
+    const mixedIds = new Set(
+      t && typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.detectMixedLevels === 'function'
+        ? BagrutFacts.detectMixedLevels(t.tz, rules).map(m => m.subjectId)
+        : []
+    );
+
+    const passed = [];
+    const open = [];
+    const failed = [];
+
+    const numericFailTag = (rounded, isCritical) => {
+      if (isCritical || rounded === 0 || (rounded != null && rounded >= 1 && rounded <= 4)) {
+        return { tag: 'חובה — ללא פיצוי', tagKind: 'no-comp', reason: isCritical ? 'critical' : rounded === 0 ? 'zero' : 'block' };
+      }
+      if (rounded != null && rounded >= pcMin && rounded < compMin) {
+        return { tag: 'בטווח פיצוי (5–44)', tagKind: 'comp-range', reason: 'comp-range' };
+      }
+      return { tag: 'נכשל (45–54)', tagKind: 'comp-45-54', reason: 'comp-45-54' };
+    };
+
+    /* 1. מקצועות חובה וליבה + אנגלית ומתמטיקה */
+    (safeEv.subjects || []).forEach(s => {
+      const comps = Array.isArray(s.comps) ? s.comps : [];
+      const usedVault30 = comps.some(c => c.fromVault30);
+      const hasVaultConflict = vaultConflictIds.has(s.id) || comps.some(c => c.fromVault30 && c.vaultConflict);
+      const hasMixedLevel = !!(s.variableUnits && (mixedIds.has(s.id) || otherLevelBySubj.has(s.id) || groupConflictIds.has(s.id)));
+      const isExemptReview = !!s.exempt || comps.some(c => c.state === 'exempt');
+      const hasBlock = comps.some(c => c.blocked);
+      const hasExplicitFail = comps.some(c => c.failed && !c.blocked);
+      const reportedNums = comps.filter(c => c.state === 'num');
+      const reportedCount = comps.filter(c => c.state !== 'missing' || c.failed || c.blocked).length;
+      const allResolved = comps.length > 0 && comps.every(c => c.state === 'num' || c.state === 'pass');
+      const weightedScore = s.final != null ? s.final : (s.reportedScore != null ? s.reportedScore : null);
+      const roundedScore = weightedScore != null ? Math.round(weightedScore) : null;
+      const isCritical = !!(s.critical || s.id === 'hebrew');
+      const extraComps = hasMixedLevel && otherLevelBySubj.has(s.id)
+        ? otherLevelBySubj.get(s.id).map(f => ({
+            code: f.code,
+            state: f.grade != null ? 'num' : f.status === 'pass' ? 'pass' : 'missing',
+            num: f.grade,
+            reportedNum: f.grade,
+            failed: f.status === 'fail',
+            blocked: false,
+            internal: null,
+            weight: 0,
+            alternative: true
+          }))
+        : [];
+      const detailComps = extraComps.length ? [...comps, ...extraComps] : comps;
+
+      const baseItem = {
+        id: `core:${s.id}`,
+        subjectId: s.id,
+        name: s.name,
+        kind: s.variableUnits ? 'modular' : 'core',
+        kindLabel: 'ליבה',
+        units: Number(s.units) || 0,
+        comps: detailComps,
+        score: weightedScore,
+        allPass: !!s.allPass,
+        exempt: isExemptReview,
+        autoExempt: false,
+        usedVault30,
+        hasBlock
+      };
+
+      if (isExemptReview || hasVaultConflict || hasMixedLevel) {
+        const reason = isExemptReview ? 'exempt-review' : hasVaultConflict ? 'vault-conflict' : 'mixed-levels';
+        failed.push({ ...baseItem, tag: 'לבדיקת רכזת', tagKind: 'review', reason, statusText: 'לבדיקת רכזת' });
+        return;
+      }
+      if (hasBlock) {
+        failed.push({ ...baseItem, tag: 'חובה — ללא פיצוי', tagKind: 'no-comp', reason: 'block', statusText: 'חובה — ללא פיצוי' });
+        return;
+      }
+      if (hasExplicitFail) {
+        failed.push({ ...baseItem, tag: 'חובה — ללא פיצוי', tagKind: 'no-comp', reason: 'fail', statusText: 'חובה — ללא פיצוי' });
+        return;
+      }
+      if (allResolved) {
+        if (s.allPass || (roundedScore != null && roundedScore >= passGrade)) {
+          passed.push({ ...baseItem, statusText: 'עבר' });
+        } else {
+          const info = numericFailTag(roundedScore, isCritical);
+          failed.push({ ...baseItem, ...info, statusText: info.tag });
+        }
+        return;
+      }
+      if (reportedCount > 0) {
+        const hasZeroComp = reportedNums.some(c => Math.round(c.reportedNum ?? c.num) === 0);
+        const failingComps = reportedNums.filter(c => Math.round(c.reportedNum ?? c.num) < passGrade);
+        if (hasZeroComp) {
+          failed.push({ ...baseItem, tag: 'חובה — ללא פיצוי', tagKind: 'no-comp', reason: 'zero', statusText: 'חובה — ללא פיצוי' });
+          return;
+        }
+        if (failingComps.length > 0) {
+          const rep = roundedScore != null ? roundedScore : Math.round(failingComps[0].reportedNum ?? failingComps[0].num);
+          const info = numericFailTag(rep, isCritical);
+          failed.push({ ...baseItem, ...info, statusText: info.tag });
+          return;
+        }
+        open.push({
+          ...baseItem,
+          statusText: comps.length ? `דווחו ${reportedCount} מתוך ${comps.length}` : 'דווח חלקית'
+        });
+        return;
+      }
+      open.push({ ...baseItem, statusText: s.group ? 'משובץ · טרם דווח' : 'טרם דווח' });
+    });
+
+    /* 2. מגמות ומקצועות בחירה (ללא כפילות של מתמטיקה 5 יח״ל) */
+    const realMajors = ((safeEv.major && safeEv.major.cands) || []).filter(c => c && !c.coreId);
+    if (!realMajors.length) {
+      open.push({
+        id: 'major:missing',
+        subjectId: 'major',
+        name: `מגמה (${requiredMajorUnits} יח״ל)`,
+        kind: 'major',
+        kindLabel: 'מגמה',
+        units: requiredMajorUnits,
+        comps: [],
+        score: null,
+        allPass: false,
+        exempt: false,
+        autoExempt: false,
+        usedVault30: false,
+        hasBlock: false,
+        placeholder: true,
+        statusText: 'טרם דווח'
+      });
+    } else {
+      realMajors.forEach(m => {
+        const comps = Array.isArray(m.components) ? m.components : [];
+        const mandatory = comps.filter(c => !c.optional);
+        const reportedCount = mandatory.filter(c => c.state !== 'missing' || c.failed || c.blocked).length;
+        const hasBlock = !!m.blocked || mandatory.some(c => c.blocked);
+        const hasFail = !!m.failed || m.status === 'fail' || mandatory.some(c => c.failed || (c.state === 'num' && Math.round(c.num) < passGrade));
+        const score = m.grade != null ? m.grade : (m.bagrut != null ? m.bagrut : null);
+        const usedVault30 = comps.some(c => c.fromVault30);
+        const baseItem = {
+          id: `major:${m.id}`,
+          subjectId: m.id,
+          name: m.name,
+          kind: 'major',
+          kindLabel: 'מגמה',
+          units: Number(m.units) || requiredMajorUnits,
+          comps,
+          score,
+          allPass: !!(m.bagrutPass && score == null),
+          exempt: !!m.exempt,
+          autoExempt: false,
+          usedVault30,
+          hasBlock
+        };
+        if (m.exempt) {
+          failed.push({ ...baseItem, tag: 'לבדיקת רכזת', tagKind: 'review', reason: 'exempt-review', statusText: 'לבדיקת רכזת' });
+        } else if (hasBlock || hasFail) {
+          failed.push({ ...baseItem, tag: 'חובה — ללא פיצוי', tagKind: 'no-comp', reason: hasBlock ? 'block' : 'major-fail', statusText: 'חובה — ללא פיצוי' });
+        } else if (m.complete && m.status === 'pass') {
+          passed.push({ ...baseItem, statusText: 'עבר' });
+        } else {
+          open.push({
+            ...baseItem,
+            statusText: reportedCount > 0 && mandatory.length
+              ? `דווחו ${reportedCount} מתוך ${mandatory.length}`
+              : (m.enrolled ? 'משובץ · טרם דווח' : 'טרם דווח')
+          });
+        }
+      });
+    }
+
+    /* 3. מקצועות שער 3 (פנימיים) */
+    (safeEv.internals || []).forEach(it => {
+      const def = ((rules && rules.internals) || []).find(x => x.id === it.id);
+      const label = it.id === 'pe' ? 'חינוך גופני' : it.name;
+      const code = (def && def.codes && def.codes[0]) || '';
+      const isNum = typeof it.value === 'number';
+      const social = !!(def && (def.scale === '1-4' || def.id === 'social')) || it.id === 'social';
+      const compState = it.done && it.exempt ? 'exempt'
+        : isNum ? 'num'
+        : it.value === 'pass' ? 'pass'
+        : it.exempt ? 'exempt'
+        : 'missing';
+      const comps = code ? [{
+        code,
+        internal: true,
+        weight: 0,
+        state: compState,
+        num: isNum ? it.value : null,
+        reportedNum: isNum ? it.value : null,
+        failed: !!it.explicitFail,
+        blocked: false,
+        social
+      }] : [];
+      const baseItem = {
+        id: `internal:${it.id}`,
+        subjectId: it.id,
+        name: label,
+        kind: 'internal',
+        kindLabel: 'פנימי',
+        units: 0,
+        comps,
+        score: isNum ? it.value : null,
+        allPass: !!(it.done && !isNum && !it.exempt),
+        exempt: !!it.exempt,
+        autoExempt: !!(it.done && it.exempt),
+        usedVault30: false,
+        hasBlock: false,
+        social
+      };
+      if (it.done) {
+        passed.push({ ...baseItem, statusText: it.exempt ? 'פטור אוטומטי (2 מדעיות)' : 'עבר' });
+      } else if (it.exempt) {
+        failed.push({ ...baseItem, tag: 'לבדיקת רכזת', tagKind: 'review', reason: 'exempt-review', statusText: 'לבדיקת רכזת' });
+      } else if (it.explicitFail || it.value === 'fail' || isNum) {
+        failed.push({ ...baseItem, tag: 'חובה — ללא פיצוי', tagKind: 'no-comp', reason: 'internal-fail', statusText: 'חובה — ללא פיצוי' });
+      } else {
+        open.push({ ...baseItem, statusText: it.inGroup ? 'משובץ · טרם דווח' : 'טרם דווח' });
+      }
+    });
+
+    /* 4. שאלונים זרים (שאינם other-level, שכבר שויכו למקצוע הרב-רמתי) */
+    activeForeign.filter(f => f.reason !== 'other-level').forEach(f => {
+      const comp = {
+        code: f.code,
+        internal: null,
+        weight: 0,
+        state: f.grade != null ? 'num' : f.status === 'pass' ? 'pass' : 'missing',
+        num: f.grade,
+        reportedNum: f.grade,
+        failed: f.status === 'fail',
+        blocked: false
+      };
+      failed.push({
+        id: `foreign:${f.code}`,
+        subjectId: f.subjectId || f.code,
+        name: f.subject ? `${f.subject} (שאלון ${f.code})` : `שאלון ${f.code}`,
+        kind: 'foreign',
+        kindLabel: 'שאלון זר',
+        units: 0,
+        comps: [comp],
+        score: f.grade != null ? f.grade : null,
+        allPass: f.status === 'pass',
+        exempt: false,
+        autoExempt: false,
+        usedVault30: false,
+        hasBlock: false,
+        tag: 'לבדיקת רכזת',
+        tagKind: 'review',
+        reason: 'foreign-code',
+        statusText: 'לבדיקת רכזת'
+      });
+    });
+
+    return {
+      order: ['passed', 'open', 'failed'],
+      passed,
+      open,
+      failed,
+      counts: {
+        passed: passed.length,
+        open: open.length,
+        failed: failed.length,
+        earnedUnits: Number(safeEv.totalUnits) || 0,
+        minUnits
+      }
+    };
+  }
+
   window.ProfileView = {
+  classifyBagrutBuckets,
+
+  setBagrutMode(mode) {
+    const next = mode === 'buckets' ? 'buckets' : 'subjects';
+    if (!this.state.profile) this.state.profile = {};
+    if ((this.state.profile.bagrutMode || 'subjects') === next) return;
+    this.state.profile.bagrutMode = next;
+    this.dirty.add('profile');
+    this.renderTab('profile');
+  },
   selectMainTab(tabId) {
     const next = MAIN_TABS.includes(tabId) ? tabId : 'current';
     this.state.profile.activeTab = next;
@@ -486,8 +812,8 @@
       `<span class="${Math.round(value) < rules.passGrade ? 'score-alert' : 'text-slate-800 font-normal'} p360-val-num"${detail ? ` title="${E(detail)}"` : ''}>${E(Util.fmt(value, 0))}</span>`;
     const detailsToggle = key => `<details class="profile-360-details" data-p360-detail="${E(key)}"><summary aria-label="פתיחת פירוט שאלונים"><span class="p360-chevron" aria-hidden="true">⌄</span></summary></details>`;
     const detailsRow = (comps, key) => `<tr class="room-divider p360-detail-row" data-p360-detail-row="${E(key)}"><td colspan="6"><div class="profile-360-detail-content">${comps.length ? comps.map(c => {
-      const value = c.state === 'num' ? Util.fmt(c.reportedNum ?? c.num, 0) : c.state === 'pass' ? 'עבר' : c.state === 'exempt' ? 'פטור' : c.failed || c.blocked ? 'לא עבר' : 'טרם דווח';
-      const bad = c.failed || c.blocked || (c.state === 'num' && !passingScore(c.reportedNum ?? c.num, ''));
+      const value = c.state === 'num' ? Util.fmt(c.reportedNum ?? c.num, 0) : c.state === 'pass' ? 'עבר' : c.state === 'exempt' ? 'פטור' : c.blocked && c.blockScore != null ? `חסם (${Util.fmt(c.blockScore, 0)})` : c.failed || c.blocked ? 'לא עבר' : 'טרם דווח';
+      const bad = c.failed || c.blocked || (c.state === 'num' && !passingScore(c.reportedNum ?? c.num, c.social ? 'מעורבות חברתית' : ''));
       const vCls = c.fromVault30 ? ' vault30-mark' : '';
       const vTip = c.fromVault30 && typeof Vault30 !== 'undefined' ? ` title="${E(Vault30.tooltip(c.vaultNote))}"` : '';
       return `<div class="p360-detail-item"><strong>שאלון ${E(c.code)}</strong>${c.alternative ? ' (חלופה)' : ''}${c.optional ? ` (הרחבה +${E(c.extraUnits)} יח״ל)` : ''} · <span class="${bad ? 'score-alert' : ''}${vCls}"${vTip}>${E(value)}</span>${c.internal == null ? '' : ` · ${c.internal ? 'פנימי' : 'חיצוני'}`}${c.weight ? ` ${E(c.weight)}%` : ''}${c.magenForecast ? ' · מגן משוער' : ''}</div>`;
@@ -710,7 +1036,126 @@
       this.state.profile.activeTab = 'accommodations';
     }
     const activeTab = MAIN_TABS.includes(this.state.profile.activeTab) ? this.state.profile.activeTab : 'current';
+    const bagrutMode = this.state.profile.bagrutMode === 'buckets' ? 'buckets' : 'subjects';
     const accomCount = typeof Accommodations !== 'undefined' ? Accommodations.forTrainee(t.tz).length : 0;
+
+    /* תצוגת "סיים · פתוח · נכשל" (מופעלת רק כשנבחרה — התצוגה המקורית "לפי מקצועות" נותרת זהה לחלוטין) */
+    let bagrutBodyHtml = '';
+    if (bagrutMode === 'buckets') {
+      const buckets = classifyBagrutBuckets(t, null, rules);
+      const renderBucketScoreCell = item => {
+        const vCls = item.usedVault30 ? ' vault30-mark' : '';
+        const vaultComp = (item.comps || []).find(c => c.fromVault30);
+        const vTip = vaultComp && typeof Vault30 !== 'undefined' ? ` title="${E(Vault30.tooltip(vaultComp.vaultNote))}"` : '';
+        if (item.autoExempt) return '<span class="p360-val-pass">פטור</span>';
+        if (item.exempt) return '<span class="p360-val-exempt">פטור</span>';
+        if (item.hasBlock) return `<span class="score-alert p360-val-num${vCls}"${vTip}>חסם</span>`;
+        if (item.score != null) {
+          const isPass = item.social ? SignalEngine.isPassingScore(item.score, { social: true }, rules) : Math.round(item.score) >= rules.passGrade;
+          return `<span class="${isPass ? 'text-slate-800 font-normal' : 'score-alert'} p360-val-num${vCls}"${vTip}>${E(Util.fmt(item.score, 0))}</span>`;
+        }
+        if (item.allPass) return '<span class="p360-val-pass">עבר</span>';
+        if ((item.comps || []).some(c => c.failed || c.blocked)) return `<span class="score-alert${vCls}"${vTip}>לא עבר</span>`;
+        return '<span class="p360-val-empty">—</span>';
+      };
+      const renderBucketInternalCell = item => {
+        const internals = (item.comps || []).filter(c => c.internal === true);
+        if (!internals.length) return '<span class="p360-val-empty">—</span>';
+        if (item.kind === 'internal') {
+          if (item.autoExempt) return '<span class="p360-val-pass">פטור</span>';
+          if (item.exempt) return '<span class="p360-val-exempt">פטור</span>';
+          if (item.score != null) {
+            const isPass = item.social ? SignalEngine.isPassingScore(item.score, { social: true }, rules) : Math.round(item.score) >= rules.passGrade;
+            return `<span class="${isPass ? 'text-slate-800 font-normal' : 'score-alert'} p360-val-num">${E(Util.fmt(item.score, 0))}</span>`;
+          }
+          if (item.allPass) return '<span class="p360-val-pass">עבר</span>';
+          if ((item.comps || []).some(c => c.failed || c.blocked)) return '<span class="score-alert">לא עבר</span>';
+          return '<span class="p360-val-empty">—</span>';
+        }
+        const blockedVault = internals.find(c => c.blocked && c.fromVault30);
+        if (blockedVault) {
+          const tip = typeof Vault30 !== 'undefined' ? ` title="${E(Vault30.tooltip(blockedVault.vaultNote))}"` : '';
+          return `<span class="whitespace-nowrap score-alert vault30-mark"${tip}>לא עבר</span>`;
+        }
+        return this.profileComponents(internals, false);
+      };
+      const renderBucketStatusPill = (bucketKey, item) => {
+        if (bucketKey === 'passed') {
+          return `<span class="p360-pill p360-pill-pass">${E(item.statusText || 'עבר')}</span>`;
+        }
+        if (bucketKey === 'open') {
+          return `<span class="p360-pill p360-pill-slate">${E(item.statusText || 'טרם דווח')}</span>`;
+        }
+        const pillCls = item.tagKind === 'no-comp' ? 'p360-pill-terra' : 'p360-pill-amber';
+        return `<span class="p360-pill ${pillCls}">${E(item.tag || item.statusText || 'לבדיקת רכזת')}</span>`;
+      };
+      const bucketDefs = [
+        { key: 'passed', title: 'סיים בהצלחה', tone: 'is-passed', empty: 'טרם נסגרו מקצועות', items: buckets.passed },
+        { key: 'open', title: 'פתוח להשלמה', tone: 'is-open', empty: 'אין מקצועות פתוחים להשלמה', items: buckets.open },
+        { key: 'failed', title: 'נכשל / חסום / לבדיקה', tone: 'is-failed', empty: 'אין נכשלים או חסמים שדווחו', items: buckets.failed }
+      ];
+      const groupsHtml = bucketDefs.map(group => {
+        const rowsHtml = group.items.map(item => {
+          const comps = item.comps || [];
+          const external = comps.filter(c => c.internal === false);
+          const hasDetails = comps.length > 0;
+          const detailKeyId = `bucket:${item.id}`;
+          return `<tr${hasDetails ? ` data-act="profileSubjectToggle" data-p360-bucket-item="${E(item.id)}"` : ''}>
+            <td class="p360-col-subj"><strong>${E(item.name)}</strong>${item.units && !item.placeholder ? ` <span class="p360-units">· ${E(item.units)} יח״ל</span>` : ''} <span class="p360-kind-tag">${E(item.kindLabel)}</span></td>
+            <td class="p360-col-ext">${renderExternalCell(external)}</td>
+            <td class="p360-col-int">${renderBucketInternalCell(item)}</td>
+            <td class="p360-col-final">${renderBucketScoreCell(item)}</td>
+            <td class="p360-col-status">${renderBucketStatusPill(group.key, item)}</td>
+            <td class="p360-col-toggle">${hasDetails ? detailsToggle(detailKeyId) : ''}</td>
+          </tr>${hasDetails ? detailsRow(comps, detailKeyId) : ''}`;
+        }).join('');
+        return `<div class="p360-zone p360-bucket-group ${group.tone}" data-p360-bucket="${E(group.key)}">
+          <div class="p360-bucket-head">
+            <h3 class="p360-subhead">${E(group.title)}</h3>
+            <span class="p360-bucket-count">${group.items.length}</span>
+          </div>
+          ${group.items.length
+            ? `<div class="tbl-wrap"><table class="grid w-full" aria-label="${E(group.title)}"><thead><tr><th class="p360-col-subj">מקצוע ויח״ל</th><th class="p360-col-ext">בחינה חיצונית</th><th class="p360-col-int">הערכה פנימית</th><th class="p360-col-final">ציון משוקלל</th><th class="p360-col-status">סטטוס / דיווח</th><th class="p360-col-toggle" aria-label="פירוט שאלונים"></th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`
+            : `<div class="p360-bucket-empty">${E(group.empty)}</div>`}
+        </div>`;
+      }).join('');
+      bagrutBodyHtml = `
+        <div class="p360-buckets-bar" aria-label="סיכום מצב מקצועות" data-p360-buckets-summary>
+          <span class="p360-bbar-item is-passed">סיים: <strong>${buckets.counts.passed}</strong></span>
+          <span class="p360-dot" aria-hidden="true">·</span>
+          <span class="p360-bbar-item is-open">פתוח: <strong>${buckets.counts.open}</strong></span>
+          <span class="p360-dot" aria-hidden="true">·</span>
+          <span class="p360-bbar-item is-failed">נכשל / חסום: <strong>${buckets.counts.failed}</strong></span>
+          <span class="p360-dot" aria-hidden="true">·</span>
+          <span class="p360-bbar-item is-units">יח״ל שנסגרו: <strong dir="ltr">${buckets.counts.earnedUnits} / ${buckets.counts.minUnits}</strong></span>
+        </div>
+        <section id="profile-academic" class="profile-360-academic p360-buckets-view" data-p360-buckets>
+          ${groupsHtml}
+        </section>`;
+    } else {
+      bagrutBodyHtml = `
+        <section id="profile-academic" class="profile-360-academic">
+          <div class="p360-zone" data-p360-zone="core">
+            <h3 class="p360-subhead">מקצועות חובה וליבה</h3>
+            <div class="tbl-wrap"><table class="grid w-full" aria-label="מקצועות חובה וליבה"><thead><tr><th class="p360-col-subj">מקצוע ויח״ל</th><th class="p360-col-ext">בחינה חיצונית</th><th class="p360-col-int">הערכה פנימית</th><th class="p360-col-final">ציון משוקלל</th><th class="p360-col-status">דיווח</th><th class="p360-col-toggle" aria-label="פירוט שאלונים"></th></tr></thead><tbody>
+              ${g1 || '<tr><td colspan="6" class="text-slate-500">אין מקצועות פעילים</td></tr>'}
+            </tbody></table></div>
+          </div>
+          ${modularCardsHtml ? `<div class="p360-zone" data-p360-zone="modular">
+            <h3 class="p360-subhead">אנגלית ומתמטיקה</h3>
+            <div class="p360-mod-grid">${modularCardsHtml}</div>
+          </div>` : ''}
+          <div class="p360-zone" data-p360-zone="majors">
+            <h3 class="p360-subhead">מגמות ומקצועות בחירה</h3>
+            ${majorsZoneHtml}
+          </div>
+        </section>
+        <div class="p360-zone p360-internals-block" data-p360-internals>
+          <h3 class="p360-subhead">מקצועות פנימיים</h3>
+          <ul class="p360-internals-grid">${g3}</ul>
+        </div>
+        ${unmappedZoneHtml}`;
+    }
 
     setHtml('profBody', `
       <div class="p360-sheet p360-layout" data-profile-tz="${E(t.tz)}">
@@ -738,28 +1183,12 @@
           <section id="p360-panel-bagrut" class="card p360-surface" role="tabpanel" data-p360-panel="bagrut" ${activeTab === 'bagrut' ? '' : 'hidden'}>
             <header class="p360-bagrut-head">
               <h2 class="p360-bagrut-title">בגרות ופנימיים — נתונים שדווחו</h2>
+              <div class="p360-bagrut-mode-switch" role="group" aria-label="אופן ארגון מקצועות הבגרות" data-p360-bagrut-mode>
+                <button type="button" class="p360-mode-btn" data-act="profileBagrutMode" data-mode="subjects" aria-pressed="${bagrutMode === 'subjects'}">לפי מקצועות</button>
+                <button type="button" class="p360-mode-btn" data-act="profileBagrutMode" data-mode="buckets" aria-pressed="${bagrutMode === 'buckets'}">סיים · פתוח · נכשל</button>
+              </div>
             </header>
-            <section id="profile-academic" class="profile-360-academic">
-              <div class="p360-zone" data-p360-zone="core">
-                <h3 class="p360-subhead">מקצועות חובה וליבה</h3>
-                <div class="tbl-wrap"><table class="grid w-full" aria-label="מקצועות חובה וליבה"><thead><tr><th class="p360-col-subj">מקצוע ויח״ל</th><th class="p360-col-ext">בחינה חיצונית</th><th class="p360-col-int">הערכה פנימית</th><th class="p360-col-final">ציון משוקלל</th><th class="p360-col-status">דיווח</th><th class="p360-col-toggle" aria-label="פירוט שאלונים"></th></tr></thead><tbody>
-                  ${g1 || '<tr><td colspan="6" class="text-slate-500">אין מקצועות פעילים</td></tr>'}
-                </tbody></table></div>
-              </div>
-              ${modularCardsHtml ? `<div class="p360-zone" data-p360-zone="modular">
-                <h3 class="p360-subhead">אנגלית ומתמטיקה</h3>
-                <div class="p360-mod-grid">${modularCardsHtml}</div>
-              </div>` : ''}
-              <div class="p360-zone" data-p360-zone="majors">
-                <h3 class="p360-subhead">מגמות ומקצועות בחירה</h3>
-                ${majorsZoneHtml}
-              </div>
-            </section>
-            <div class="p360-zone p360-internals-block" data-p360-internals>
-              <h3 class="p360-subhead">מקצועות פנימיים</h3>
-              <ul class="p360-internals-grid">${g3}</ul>
-            </div>
-            ${unmappedZoneHtml}
+            ${bagrutBodyHtml}
             <details id="profile-more" class="p360-sub-details ui-disclosure" data-p360-detail="source">
               <summary class="profile-360-more">נתוני מקור: שאלונים וקבוצות</summary>
               <div class="flex flex-wrap gap-2 my-2" role="tablist" aria-label="נתוני חניך" data-profile-tabs="source">${PROFILE_TABS.map(([id, label]) => `

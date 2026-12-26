@@ -1341,12 +1341,71 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 #panel-profile .profile-360-fix { margin-inline-start: .5rem; color: var(--forest); font-size: .75rem; font-weight: 600; text-decoration: underline; cursor: pointer; }
 #panel-profile .profile-360-more { color: var(--forest); cursor: pointer; font-weight: 600; font-size: .8rem; }
 
-/* כותרת ראשית עובדתית ושקטה למסך בגרות ופנימיים */
+/* כותרת ראשית עובדתית ושקטה למסך בגרות ופנימיים + מתג ארגון דו-מצבי */
 #panel-profile .p360-bagrut-head {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem;
   padding-bottom: .65rem; border-bottom: 1px solid rgba(53, 87, 71, .08);
 }
 #panel-profile .p360-bagrut-title {
   margin: 0; color: var(--forest); font-size: 1.08rem; font-weight: 700; line-height: 1.3;
+}
+#panel-profile .p360-bagrut-mode-switch {
+  display: inline-flex; align-items: center; gap: .18rem; padding: .2rem;
+  border-radius: 999px; background: var(--bg-subtle, #EEF2EC);
+  border: 1px solid var(--border-soft, rgba(53, 87, 71, .12)); flex-shrink: 0;
+}
+#panel-profile .p360-mode-btn {
+  box-sizing: border-box; padding: .3rem .78rem; border: 0; border-radius: 999px;
+  background: transparent; color: var(--muted); font-size: .78rem; font-weight: 600;
+  line-height: 1.3; cursor: pointer; white-space: nowrap;
+  transition: background .15s ease, color .15s ease;
+}
+#panel-profile .p360-mode-btn:hover { color: var(--forest); background: rgba(53, 87, 71, .07); }
+#panel-profile .p360-mode-btn[aria-pressed="true"] {
+  background: var(--forest); color: #fff; font-weight: 600;
+  box-shadow: 0 1px 4px rgba(34, 51, 43, .16);
+}
+#panel-profile .p360-mode-btn:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
+
+/* מצב "סיים · פתוח · נכשל" — פס מונים שקט ושלוש קבוצות רכות */
+#panel-profile .p360-buckets-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .65rem;
+  padding: .58rem .9rem; border-radius: 12px;
+  background: var(--bg-canvas, #F6F7F4); border: 1px solid var(--border-soft, rgba(53, 87, 71, .1));
+  color: var(--text-secondary, var(--muted)); font-size: .83rem;
+  font-variant-numeric: tabular-nums;
+}
+#panel-profile .p360-bbar-item strong { font-weight: 700; color: var(--text-primary, var(--ink)); }
+#panel-profile .p360-bbar-item.is-passed strong { color: var(--forest-700, var(--forest)); }
+#panel-profile .p360-bbar-item.is-open strong { color: var(--slate-700, #3F574C); }
+#panel-profile .p360-bbar-item.is-failed strong { color: var(--terra-700, var(--terracotta)); }
+#panel-profile .p360-bbar-item.is-units strong { color: var(--forest); }
+#panel-profile .p360-bucket-group { display: grid; gap: .45rem; }
+#panel-profile .p360-bucket-head {
+  display: flex; align-items: center; gap: .5rem; padding-inline-start: .6rem;
+  border-inline-start: 3px solid var(--border-soft, #CBD5E1);
+}
+#panel-profile .p360-bucket-group.is-passed .p360-bucket-head { border-inline-start-color: var(--forest-500, var(--sage)); }
+#panel-profile .p360-bucket-group.is-open .p360-bucket-head { border-inline-start-color: var(--slate-500, #64748B); }
+#panel-profile .p360-bucket-group.is-failed .p360-bucket-head { border-inline-start-color: var(--terra-500, var(--terracotta)); }
+#panel-profile .p360-bucket-count {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 1.45rem; height: 1.35rem;
+  padding: 0 .42rem; border-radius: 999px; font-size: .73rem; font-weight: 700;
+  font-variant-numeric: tabular-nums; background: var(--bg-subtle, #EEF2EC); color: var(--text-secondary, var(--muted));
+}
+#panel-profile .p360-bucket-group.is-passed .p360-bucket-count { background: var(--forest-100, #E5EFE7); color: var(--forest-700, var(--forest)); }
+#panel-profile .p360-bucket-group.is-open .p360-bucket-count { background: var(--slate-100, #EBF2EC); color: var(--slate-700, #3F574C); }
+#panel-profile .p360-bucket-group.is-failed .p360-bucket-count { background: var(--terra-100, #FBECE8); color: var(--terra-700, var(--terracotta)); }
+#panel-profile .p360-bucket-empty {
+  padding: .72rem .95rem; border-radius: 12px;
+  background: var(--bg-canvas, #F6F7F4); border: 1px solid var(--border-soft, rgba(53, 87, 71, .09));
+  color: var(--text-secondary, var(--muted)); font-size: .81rem;
+}
+#panel-profile .p360-kind-tag {
+  display: inline-flex; align-items: center; margin-inline-start: .28rem;
+  padding: .06rem .42rem; border-radius: 999px;
+  background: var(--bg-subtle, #EEF2EC); color: var(--text-secondary, var(--muted));
+  font-size: .69rem; font-weight: 500; vertical-align: middle; white-space: nowrap;
 }
 
 /* חלוקה ל-4 אזורים ייעודיים ב-Borderless Soft UI: 100% רוחב וללא גלילה אופקית */
