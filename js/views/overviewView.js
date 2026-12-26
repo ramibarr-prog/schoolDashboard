@@ -3,6 +3,7 @@
   const E = Util.esc;
   const $ = id => document.getElementById(id);
   const setHtml = (id, html) => { const el = $(id); if (el) el.innerHTML = html; return el; };
+  let overviewModelVersion = '', overviewModelCache = [];
   const prerequisites = list => new Map([...new Set(list.map(t => t.gradeKey))]
     .map(grade => [grade, SignalEngine.prerequisitesFor(grade)]));
 
@@ -86,6 +87,24 @@
 
   overviewModel() {
     const list = this.overviewList();
+    const version = `${Store.version}|${Config.rev}|${Store.loaded.groups ? 1 : 0}${Store.loaded.grades ? 1 : 0}${Store.loaded.bagrut ? 1 : 0}${Store.loaded.roster ? 1 : 0}|${typeof BagrutFacts !== 'undefined' ? 1 : 0}`;
+    if (version !== overviewModelVersion) { overviewModelVersion = version; overviewModelCache = []; }
+    const cacheable = list.every(t => Store.trainees.get(t.tz) === t);
+    const key = cacheable ? list.map(t => t.tz).join('\u0000') : '';
+    const rules = Config.rules();
+    const cacheIdx = cacheable ? overviewModelCache.findIndex(entry => entry.key === key && entry.rules === rules) : -1;
+    if (cacheIdx >= 0) {
+      const entry = overviewModelCache.splice(cacheIdx, 1)[0];
+      overviewModelCache.push(entry);
+      const m = entry.model;
+      return {
+        ...m,
+        list: m.list.slice(),
+        sheet: m.sheet.slice(),
+        multi: m.multi.slice(),
+        graded: m.graded.slice()
+      };
+    }
     const sheet = Store.loaded.grades ? GroupAnalyzer.sadinSheet(list, {}) : [];
     const anomaliesModel = defaultAnomaliesModel(this.placementAnomaliesModel(list));
     const missingStudents = new Set(anomaliesModel && Array.isArray(anomaliesModel.rows) ? anomaliesModel.rows.filter(r => r.category === 'missing').map(r => r.tz) : []).size;
@@ -104,12 +123,23 @@
         return BagrutFacts.detectForeignCodes(t.tz, ctx).some(code => code.reason === 'unlisted-code');
       })
     ));
-    return {
+    const model = {
       list, sheet, anomaliesModel, multi, graded,
       missingStudents, noMajorStudents, dupStudents, uniqueStudents,
       coverage, hasUnmappedCodes,
       avg: summary.avg,
       clean: summary.cleanCount
+    };
+    if (cacheable) {
+      if (overviewModelCache.length >= 4) overviewModelCache.shift();
+      overviewModelCache.push({ key, rules, model });
+    }
+    return {
+      ...model,
+      list: model.list.slice(),
+      sheet: model.sheet.slice(),
+      multi: model.multi.slice(),
+      graded: model.graded.slice()
     };
   },
 

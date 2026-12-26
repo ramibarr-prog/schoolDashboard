@@ -12,6 +12,7 @@ const ROUTINE_DUPLICATE_SUBJECTS = ['חינוך', 'מגדר', 'מפגש בוקר
 /* מקצועות שמכילים "חינוך" אך אינם שגרתיים: חינוך גופני ותעבורתי לעולם לא מוסתרים */
 const NON_ROUTINE_SUBJECTS = ['חינוך גופני', 'חנ"ג', 'חנג', 'תעבורתי'];
 const traineeNameCollator = new Intl.Collator('he');
+const naturalCollator = new Intl.Collator('he', { numeric: true });
 /** האם שם המקצוע זהה לאחד המקצועות השגרתיים או מכיל אותו (מנורמל מגרשיים) */
 function isRoutineDuplicateSubject(subjectName) {
   const s = Util.norm(subjectName);
@@ -384,6 +385,8 @@ const Store = {
    ניתוחים
    --------------------------------------------------------------------- */
 let sadinSheetVersion = '', sadinSheetCache = [];
+let explorerModelVersion = '', explorerModelCache = null;
+let placementAnomaliesVersion = '', placementAnomaliesCache = [];
 const GroupAnalyzer = {
   coreSubjects() { return Config.rules().coreSubjects.filter(s => s.enabled !== false); },
 
@@ -436,6 +439,11 @@ const GroupAnalyzer = {
    * state של קבוצה: clean / minor (עירוב כיתות קל) / bad (כפולים או חניכי שכבה אחרת).
    */
   explorerModel() {
+    const version = `${Store.version}|${Config.rev}`;
+    const rules = Config.rules();
+    if (explorerModelVersion === version && explorerModelCache && explorerModelCache.rules === rules) {
+      return { groups: explorerModelCache.groups.slice(), sadinLoaded: explorerModelCache.sadinLoaded };
+    }
     const MIN_MAIN = 5, GRADE_SHARE = 0.6, CLASS_SHARE = 0.5, MAX_STRAY = 2, STRAY_GRADE_SHARE = 0.25;
     const sadinLoaded = Store.loaded.grades;
     const roster = Config.rosterMap();
@@ -445,14 +453,62 @@ const GroupAnalyzer = {
     Store.groups.forEach(g => cats.set(g.groupId, this.categoryOf(g)));
     const topOf = m => [...m.entries()].sort((a, b) => b[1] - a[1])[0] || ['', 0];
     const label = g => `${g.subject}${g.teacher ? ` • ${g.teacher}` : ''} [${g.groupId}]`;
-    const byRoom = (a, b) => Util.ord(a.gradeKey) - Util.ord(b.gradeKey) || natural(a.classKey, b.classKey) || a.name.localeCompare(b.name, 'he');
+    const byRoom = (a, b) => Util.ord(a.gradeKey) - Util.ord(b.gradeKey) || natural(a.classKey, b.classKey) || traineeNameCollator.compare(a.name, b.name);
     const SEVERITY = { dup: 0, grade: 0, 'sadin-other': 1, outlier: 2 };
+
+    // Pre-rank all trainees once; equal keys share the same rank so stable sort preserves g.members order on ties.
+    const sortedAll = [...Store.trainees.values()].sort(byRoom);
+    const traineeRank = new Map();
+    let prevT = null, rank = 0;
+    for (let i = 0; i < sortedAll.length; i++) {
+      const t = sortedAll[i];
+      if (prevT && byRoom(prevT, t) !== 0) rank++;
+      traineeRank.set(t.tz, rank);
+      prevT = t;
+    }
+    const byRank = (a, b) => traineeRank.get(a.tz) - traineeRank.get(b.tz);
+
+    // Pre-index in-file groups per (tz, catKey) and sadin entries per tz once.
+    const inFileGroupsByTzCat = new Map();
+    Store.trainees.forEach((t, tz) => {
+      const gs = Store.groupsOf(tz);
+      if (!gs.length) return;
+      const byCat = new Map();
+      for (let i = 0; i < gs.length; i++) {
+        const o = gs[i];
+        if (!o.inFile) continue;
+        const ck = (cats.get(o.groupId) || {}).key;
+        let arr = byCat.get(ck);
+        if (!arr) { arr = []; byCat.set(ck, arr); }
+        arr.push(o);
+      }
+      if (byCat.size) inFileGroupsByTzCat.set(tz, byCat);
+    });
+
+    const sadinByTz = new Map();
+    if (sadinLoaded) {
+      Store.trainees.forEach((t, tz) => {
+        if (!sadinGrades.has(t.gradeKey)) return;
+        const rawEntries = Store.currentOf(tz);
+        if (!rawEntries.length) return;
+        let groupIds = null, firstByCat = null;
+        for (let i = 0; i < rawEntries.length; i++) {
+          const e = rawEntries[i];
+          if (!e.groupId || !e.events.length) continue;
+          if (!groupIds) { groupIds = new Set(); firstByCat = new Map(); }
+          groupIds.add(e.groupId);
+          const ck = (cats.get(e.groupId) || {}).key;
+          if (!firstByCat.has(ck)) firstByCat.set(ck, e);
+        }
+        if (groupIds) sadinByTz.set(tz, { groupIds, firstByCat });
+      });
+    }
 
     const groups = [];
     Store.groups.forEach(g => {
       if (!g.inFile) return;
       const cat = cats.get(g.groupId);
-      const people = [...g.members].map(tz => Store.trainees.get(tz)).filter(Boolean).sort(byRoom);
+      const people = [...g.members].map(tz => Store.trainees.get(tz)).filter(Boolean).sort(byRank);
       const total = people.length;
       const byClass = new Map(), byGrade = new Map();
       people.forEach(t => {
@@ -475,37 +531,61 @@ const GroupAnalyzer = {
       const coreClasses = classes.filter(c => c.kind === 'main' || c.kind === 'normal');
       const mainLabel = coreClasses.map(c => Config.classLabel(c.classKey)).slice(0, 3).join('-') || Config.classLabel(domClass);
 
+      const counts = { dup: 0, grade: 0, outlier: 0, sadin: 0 };
+      let anomalyCount = 0;
       const members = people.map(t => {
         const diag = [];
-        Store.groupsOf(t.tz).filter(o => o.groupId !== g.groupId && o.inFile && (cats.get(o.groupId) || {}).key === cat.key)
-          .forEach(o => diag.push({ kind: 'dup', other: o.groupId, text: `כפול: רשום גם אצל ${o.teacher || 'ללא מורה'} [${o.groupId}]`, title: 'רשום ביותר מקבוצה אחת באותו מקצוע במשוב' }));
+        const tzByCat = inFileGroupsByTzCat.get(t.tz);
+        const sameCat = tzByCat ? tzByCat.get(cat.key) : null;
+        if (sameCat) {
+          for (let i = 0; i < sameCat.length; i++) {
+            const o = sameCat[i];
+            if (o.groupId === g.groupId) continue;
+            diag.push({ kind: 'dup', other: o.groupId, text: `כפול: רשום גם אצל ${o.teacher || 'ללא מורה'} [${o.groupId}]`, title: 'רשום ביותר מקבוצה אחת באותו מקצוע במשוב' });
+          }
+        }
         const k = kindOf.get(t.classKey);
         if (k === 'straggler') diag.push({ kind: 'grade', text: `חריג שכבה (משובץ מ-${Config.classLabel(t.classKey)})`, title: `חניך משכבה ${Util.gl(t.gradeKey)} בקבוצה של שכבה ${Util.gl(domGrade)} – ייתכן מעבר שלא עודכן במשוב` });
         else if (k === 'minor' && cat.kind !== 'major') diag.push({ kind: 'outlier', text: `בודד מכיתה ${Config.classLabel(t.classKey)} בקבוצה של ${mainLabel}`, title: 'חניך בודד מכיתת אם שונה מרוב הקבוצה – ייתכן מעבר שלא עודכן במשוב' });
         /* הצלבה מול הסדין: מוצגת רק כשהחניך מקבל ציונים בקבוצה אחרת באותו מקצוע */
-        if (sadinLoaded && sadinGrades.has(t.gradeKey)) {
-          const entries = Store.currentOf(t.tz).filter(e => e.groupId && e.events.length);
-          if (!entries.some(e => e.groupId === g.groupId)) {
-            const other = entries.find(e => (cats.get(e.groupId) || {}).key === cat.key);
+        if (sadinLoaded) {
+          const se = sadinByTz.get(t.tz);
+          if (se && !se.groupIds.has(g.groupId)) {
+            const other = se.firstByCat.get(cat.key);
             if (other) {
               const og = Store.groups.get(other.groupId);
               diag.push({ kind: 'sadin-other', other: other.groupId, text: `ציונים בסדין בקבוצה אחרת [${other.groupId}]`, title: og ? `מקבל ציונים ב-${label(og)} ולא בקבוצה הרשומה` : 'מקבל ציונים בקבוצה אחרת' });
             }
           }
         }
-        diag.sort((a, b) => SEVERITY[a.kind] - SEVERITY[b.kind]);
+        if (diag.length) {
+          diag.sort((a, b) => SEVERITY[a.kind] - SEVERITY[b.kind]);
+          anomalyCount++;
+          let hasDup = false, hasGrade = false, hasOutlier = false, hasSadin = false;
+          for (let i = 0; i < diag.length; i++) {
+            const dk = diag[i].kind;
+            if (dk === 'dup') hasDup = true;
+            else if (dk === 'grade') hasGrade = true;
+            else if (dk === 'outlier') hasOutlier = true;
+            else if (dk === 'sadin-other') hasSadin = true;
+          }
+          if (hasDup) counts.dup++;
+          if (hasGrade) counts.grade++;
+          if (hasOutlier) counts.outlier++;
+          if (hasSadin) counts.sadin++;
+        }
         return { t, diag, severity: diag.length ? SEVERITY[diag[0].kind] : 9 };
       });
-      const count = kind => members.filter(m => m.diag.some(d => d.kind === kind)).length;
-      const counts = { dup: count('dup'), grade: count('grade'), outlier: count('outlier'), sadin: count('sadin-other') };
       groups.push({
         groupId: g.groupId, subject: g.subject, teacher: g.teacher || '', targetClasses: g.targetClasses || '', declared: g.declared,
         reinforcement: g.reinforcement, cat, total, classes, domClass, domGrade, members, counts,
         state: counts.dup || counts.grade ? 'bad' : counts.outlier || counts.sadin ? 'minor' : 'clean',
-        anomalyCount: members.filter(m => m.diag.length).length
+        anomalyCount
       });
     });
-    return { groups, sadinLoaded };
+    explorerModelVersion = version;
+    explorerModelCache = { rules, groups, sadinLoaded };
+    return { groups: groups.slice(), sadinLoaded };
   },
 
   /**
@@ -664,7 +744,8 @@ const GroupAnalyzer = {
       return entry.rows.slice();
     }
     const teacherOf = e => (Store.groups.get(e.groupId) || {}).teacher || e.teacher || '';
-    const eventKey = (groupId, subjectName, teacherName, name, date, weight) => JSON.stringify([groupId || '', subjectName, teacherName, name || '', date || '', weight]);
+    const eventKey = (groupId, subjectName, teacherName, name, date, weight) =>
+      `${groupId || ''}\u0000${subjectName}\u0000${teacherName}\u0000${name || ''}\u0000${date || ''}\u0000${weight == null ? '\u0001' : (typeof weight === 'number' ? weight : `\u0002${weight}`)}`;
     const matches = (s, t) => (subject === 'all' || subject === s) && (teacher === 'all' || teacher === t);
     const missedByTz = new Map();
     Store.missed.forEach(m => {
@@ -697,8 +778,13 @@ const GroupAnalyzer = {
           if (item.score === 0) s.missed.set(item.key, { ...item, kind: 'zero' });
         });
       });
+      const entryByGroupId = new Map();
+      for (let i = 0; i < entries.length; i++) {
+        const e = entries[i];
+        if (!entryByGroupId.has(e.groupId)) entryByGroupId.set(e.groupId, e);
+      }
       (missedByTz.get(t.tz) || []).forEach(m => {
-        const entry = entries.find(e => e.groupId === m.groupId);
+        const entry = entryByGroupId.get(m.groupId);
         const s = entry ? entry.subject : this.sadinSubject(m.subject);
         const teacherName = entry ? entry.teacher : teacherOf(m);
         if (!matches(s, teacherName)) return;
@@ -771,6 +857,20 @@ const GroupAnalyzer = {
    * groups = הקבוצות הרשומות במקצוע; sadinGroups = קבוצה שבה מתקבלים ציונים בסדין (בפער מול סדין).
    */
   placementAnomalies(roster) {
+    const version = `${Store.version}|${Config.rev}`;
+    if (version !== placementAnomaliesVersion) { placementAnomaliesVersion = version; placementAnomaliesCache = []; }
+    const cacheable = roster.every(t => Store.trainees.get(t.tz) === t);
+    const key = cacheable ? roster.map(t => t.tz).join('\u0000') : '';
+    const rules = Config.rules();
+    const cacheIdx = cacheable ? placementAnomaliesCache.findIndex(entry => entry.key === key && entry.rules === rules) : -1;
+    if (cacheIdx >= 0) {
+      const entry = placementAnomaliesCache.splice(cacheIdx, 1)[0];
+      placementAnomaliesCache.push(entry);
+      return {
+        rows: entry.result.rows.slice(),
+        outside: { unmatched: entry.result.outside.unmatched, unmatchedList: entry.result.outside.unmatchedList.slice() }
+      };
+    }
     const people = new Map(roster.map(t => [t.tz, t]));
     const enrolled = (tz, catKey) => Store.groupsOf(tz).filter(g => g.inFile && this.categoryOf(g).key === catKey)
       .map(g => ({ groupId: g.groupId, teacher: g.teacher || '', subject: g.subject }));
@@ -809,7 +909,15 @@ const GroupAnalyzer = {
 
     const ORDER = { missing: 0, missing_major: 1, duplicate: 2, suspect: 3 };
     rows.sort((a, b) => ORDER[a.category] - ORDER[b.category] || Util.ord(a.t.gradeKey) - Util.ord(b.t.gradeKey) || natural(a.t.classKey, b.t.classKey) || a.t.name.localeCompare(b.t.name, 'he') || natural(a.subject, b.subject));
-    return { rows, outside: { unmatched: analysis.counts.unmatched, unmatchedList: analysis.unmatched } };
+    const result = { rows, outside: { unmatched: analysis.counts.unmatched, unmatchedList: analysis.unmatched } };
+    if (cacheable) {
+      if (placementAnomaliesCache.length >= 4) placementAnomaliesCache.shift();
+      placementAnomaliesCache.push({ key, rules, result });
+    }
+    return {
+      rows: result.rows.slice(),
+      outside: { unmatched: result.outside.unmatched, unmatchedList: result.outside.unmatchedList.slice() }
+    };
   },
 
   /** תווית "מקצוע" לחריגת היעדר מגמה, ומפתח המקצוע המיוחד שמעביר את בדיקת קבוצת היעד למצב השוואת מגמות */
@@ -1037,4 +1145,4 @@ const GroupAnalyzer = {
   }
 };
 
-function natural(a, b) { return String(a).localeCompare(String(b), 'he', { numeric: true }); }
+function natural(a, b) { return naturalCollator.compare(String(a), String(b)); }
