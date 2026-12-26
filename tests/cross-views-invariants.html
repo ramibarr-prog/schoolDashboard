@@ -506,18 +506,23 @@ window.CloudSync = {
         let version = Store.version;
         $id('ruleParamMagen').value = '41';
         $id('ruleParamMagen').dispatchEvent(new Event('change', { bubbles: true }));
-        same(Store.version, version + 1, 'Changing the default magen weight rebuilds once');
+        same(Store.version, version, 'Changing the default magen weight stays in draft without rebuilding');
+        RulesView.rulesDraftSave.call(app);
+        same(Store.version, version + 1, 'Saving the default magen weight rebuilds once');
         const component = $id('rulesCore').querySelector('[data-chg="compMagen"]');
         check(!!component, 'The edited cohort exposes a component magen control');
         version = Store.version;
         component.value = '42';
         RulesView.compMagen.call(app, component);
-        RulesView.flushPendingCompSaves.call(app);
-        same(Store.version, version + 1, 'Changing a component weight rebuilds once');
+        same(Store.version, version, 'Changing a component weight stays in draft without rebuilding');
+        RulesView.rulesDraftSave.call(app);
+        same(Store.version, version + 1, 'Saving a component weight rebuilds once');
         version = Store.version;
         app.confirmAction = () => true;
         $id('rulesReset').click();
-        same(Store.version, version + 1, 'Resetting the rules rebuilds once');
+        same(Store.version, version, 'Resetting the rules stays in draft without rebuilding');
+        RulesView.rulesDraftSave.call(app);
+        same(Store.version, version + 1, 'Saving reset rules rebuilds once');
       } finally {
         clearTimeout(app._timer);
         windowListeners.forEach(args => window.removeEventListener(...args));
