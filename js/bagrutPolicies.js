@@ -417,14 +417,25 @@ const BagrutPolicies = (() => {
       const required = ord <= ctx.ord;
       /* מעורבות חברתית מדווחת בסולם 1–4: 1 (או 0) לא עבר, 2–4 עבר; ציון 0–100 נשפט לפי ציון עובר */
       const social = it.scale === '1-4' || it.id === 'social';
-      const done = !!b && (b.kind === 'pass' || (b.kind === 'num' && ((social && b.num >= 2 && b.num <= 4) || b.num >= rules.passGrade)));
+      const autoScienceExempt = !!(it.exemptWithScienceMajors ?? it.id === 'science') && scienceMajors >= 2;
+      const done = !!b && ((b.kind === 'pass' && !b.exempt) || (b.kind === 'num' && ((social && b.num >= 2 && b.num <= 4) || b.num >= rules.passGrade)));
       const explicitFail = !!b && (b.kind === 'fail' || (b.kind === 'num' && !done));
-      const res = { id: it.id, name: it.name, required, pending: !required && !done, done, explicitFail, value: b ? (b.kind === 'num' ? b.num : b.kind) : null, ignored: false, exempt: !!(b && b.exempt),
-        inGroup: !!(it.groupKeywords && it.groupKeywords.length && Store.groupsOf(tz).some(g => Util.matchKeywords(g.subject, it.groupKeywords))) };
+      const res = {
+        id: it.id, name: it.name, required, pending: !required && !done, done, explicitFail,
+        value: b ? (b.kind === 'num' ? b.num : b.exempt ? 'exempt' : b.kind) : null,
+        ignored: false, exempt: !!(b && b.exempt),
+        inGroup: !!(it.groupKeywords && it.groupKeywords.length && Store.groupsOf(tz).some(g => Util.matchKeywords(g.subject, it.groupKeywords)))
+      };
       if (!required || done) return res;
-      if ((it.exemptWithScienceMajors ?? it.id === 'science') && scienceMajors >= 2) { res.exempt = true; return res; }
+      /* פטור אוטומטי חוקי ממבוא למדעים (2 מגמות מדעיות שלמות) — עומד תקנית גם אם הוזן "פטור" ב-43183 */
+      if (autoScienceExempt) { res.exempt = true; res.done = true; res.pending = false; res.explicitFail = false; return res; }
       /* המתג בסימולטור מתעלם מכל יחידות שער 3, ללא תלות בהגדרה פרטנית */
       if (ctx.ignoreInternals) { res.ignored = true; return res; }
+      /* "פטור" מילולי במשו"ב בשער 3 אינו מאושר אוטומטית — דורש החלטת רכזת (exempt-review) */
+      if (res.exempt) {
+        B.push({ gate: 3, k: 'exempt-review', hard: true, text: `פטור ביחידה פנימית (${it.name}) — דורש החלטת רכזת` });
+        return res;
+      }
       if (b && b.block) B.push({ gate: 3, k: 'bagrut-block', hard: true, text: `חסם נכשל – ${Config.INTERNAL_GATE_LABEL} – ${it.name}` });
       else B.push({ gate: 3, k: 'internal', hard: true, miss: !explicitFail, inGroup: res.inGroup, text: `${explicitFail ? 'חסם נכשל' : 'חסם חסר'} – ${Config.INTERNAL_GATE_LABEL} – ${it.name}${res.inGroup ? ' (בלימוד)' : ''}` });
       return res;
@@ -578,7 +589,7 @@ const BagrutPolicies = (() => {
             subject: s.name,
             code: c.code,
             scores: Array.isArray(c.vaultConflictScores) ? c.vaultConflictScores.slice() : [],
-            chosenScore: c.num,
+            chosenScore: c.blockScore ?? c.num,
             text: `כפילות ציונים סותרת בכספת 30% ב${s.name} (${(c.vaultConflictScores || []).join(' / ')}) — דורש בדיקת רכזת`
           })))
       : [];
@@ -644,7 +655,7 @@ const BagrutPolicies = (() => {
       },
       tierText: manual ? ov.label : noBagrut ? NO_BAGRUT_TEXT : reviewHold ? `${tierTexts[autoTier]} — ממתין להחלטת רכזת` : tierTexts[tier],
       gates: { 1: gateStatus(1), 2: gateStatus(2), 3: gateStatus(3) },
-      subjects, major, internals, blockers, notes, usedForecast, reverse, savable, compensation: real.length ? null : (ctx.compensation || null),
+      subjects, major, internals, blockers, notes, usedForecast, reverse, savable, compensation: classificationBlockers.some(b => !b.info) ? null : (ctx.compensation || null),
       reverseText: reverse.map(r => `${r.subject}: ${r.text}`).join(' | '),
       singleBlocker: !manual && !noBagrut && classificationBlockers.filter(b => !b.info).length === 1,
       diagnostic: manual

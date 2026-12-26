@@ -132,8 +132,9 @@ const BagrutAdvisor = (() => {
     return internals.map(i => {
       let state = 'pending', title = 'טרם נדרש בשכבה';
       if (i.explicitFail) { state = 'miss'; title = 'לא עבר'; }
+      else if (i.exempt && i.done) { state = 'na'; title = 'פטור (שני מקצועות מדעיים מורחבים)'; }
+      else if (i.exempt) { state = 'miss'; title = 'פטור — נדרשת החלטת רכזת'; }
       else if (i.done) { state = 'ok'; title = 'עומד'; }
-      else if (i.exempt) { state = 'na'; title = 'פטור (שני מקצועות מדעיים מורחבים)'; }
       else if (i.ignored) { state = 'na'; title = 'הוזנח בסימולציה'; }
       else if (i.required) { state = i.inGroup ? 'learning' : 'miss'; title = i.inGroup ? 'חסר ציון (לומד השנה)' : 'חסר'; }
       return { id: i.id, name: i.name, icon: INTERNAL_ICON[i.id] || '▫️', state, tip: `${i.name}: ${title}` };

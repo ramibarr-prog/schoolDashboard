@@ -948,11 +948,11 @@
   /** סיכום עמודת "פנימיים" מתוך ev.internals */
   function resolveInternalsCell(internals) {
     const list = Array.isArray(internals) ? internals : [];
-    const active = list.filter(it => it && !it.ignored && !it.exempt && (it.required || it.done || it.explicitFail));
-    const required = list.filter(it => it && it.required && !it.ignored && !it.exempt);
+    const active = list.filter(it => it && !it.ignored && !(it.exempt && it.done) && (it.required || it.done || it.explicitFail || it.exempt));
+    const required = list.filter(it => it && it.required && !it.ignored && !(it.exempt && it.done));
     const items = list.filter(Boolean).map(it => {
-      const kind = it.exempt ? 'exempt' : it.ignored ? 'ignored' : it.explicitFail ? 'fail' : it.done ? 'done' : it.required ? 'missing' : 'pending';
-      const status = it.exempt ? 'פטור' : it.ignored ? 'הוחרג' : it.explicitFail ? 'נכשל' : it.done ? '✓ הושלם' : it.required ? 'חסר' : 'בתהליך';
+      const kind = it.exempt ? (it.done ? 'exempt' : 'exempt-review') : it.ignored ? 'ignored' : it.explicitFail ? 'fail' : it.done ? 'done' : it.required ? 'missing' : 'pending';
+      const status = it.exempt ? (it.done ? 'פטור' : 'פטור — לבדיקת רכזת') : it.ignored ? 'הוחרג' : it.explicitFail ? 'נכשל' : it.done ? '✓ הושלם' : it.required ? 'חסר' : 'בתהליך';
       return { name: it.name, kind, status };
     });
     const tipLines = items.map(x => `${x.name}: ${x.status}`);

@@ -1394,4 +1394,164 @@ const stu = (n, grade = 'יב', homeroom = 'יב1') => ({
   assert.ok(evExHard.manualReview.reasons.some(r => r.includes('פטור')), 'Must still surface exemption reason for coordinator');
 }
 
-console.log('bagrut-engine-qa.test.cjs: ALL PASSED (BE-01..BE-18B + QA-ARENA-1/2/3)');
+/* =====================================================================
+   QA-ARENA-4: Vault30 numeric block 1-4 (W12-08) + conflict chosenScore
+   ===================================================================== */
+{
+  const vStorage = new Map();
+  const vCtx = {
+    console, Math, Date, Map, Set, JSON, Array, Object, String, Number, Boolean, RegExp, Promise, isFinite, parseFloat, parseInt,
+    Intl, TextEncoder, TextDecoder, window: {}, globalThis: null,
+    localStorage: {
+      getItem: k => (vStorage.has(k) ? vStorage.get(k) : null),
+      setItem: (k, v) => vStorage.set(String(k), String(v)),
+      removeItem: k => vStorage.delete(k)
+    },
+    CustomEvent: function (name, init) { this.type = name; this.detail = init && init.detail; },
+    dispatchEvent() {}, addEventListener() {},
+    document: { getElementById: () => null, querySelector: () => null, querySelectorAll: () => [] }
+  };
+  vCtx.window = vCtx; vCtx.globalThis = vCtx;
+  const readRel = rel => fs.readFileSync(path.join(root, rel), 'utf8');
+  vm.createContext(vCtx);
+  for (const rel of ['js/config.js', 'js/parser.js', 'js/vault30.js', 'js/bagrutFacts.js', 'js/bagrutPolicies.js', 'js/bagrutEngine.js', 'js/groupAnalyzer.js']) {
+    vm.runInContext(readRel(rel), vCtx, { filename: rel });
+  }
+  const v = vm.runInContext('({ Config, Parser, Store, Vault30, BagrutEngine })', vCtx);
+  v.Config.load();
+
+  const tzVaultBlock = T(390);
+  const tzVaultBlockConflict = T(391);
+  const vRoster = v.Config.normalizeRosterRows([
+    { tz: tzVaultBlock, firstName: 'כספת', lastName: 'חסם', grade: 'יב', homeroom: 'יב1', track: 'רגילה' },
+    { tz: tzVaultBlockConflict, firstName: 'כספת', lastName: 'כפילותחסם', grade: 'יב', homeroom: 'יב1', track: 'רגילה' }
+  ]);
+  const vBagrut = v.Parser.normalize('bagrut', [
+    // Literature missing 8283 (30%), 8281 (70%) = 95, strong 5+5 surplus (190) -> score 3 in Vault30 must BLOCK, never average to 67
+    ...bagrutFor(tzVaultBlock, {
+      '8283': null, '8281': 95,
+      '35571': 95, '35572': 95, '35471': null, '35472': null,
+      '899371': 95
+    }),
+    ...bagrutFor(tzVaultBlockConflict, { '8283': null, '8281': 95 })
+  ], BAGRUT_MAP).rows;
+  v.Config._cache = {
+    masterRoster: { data: vRoster.rows, ignoredIds: [], fileName: 'r.xlsx', uploadedAt: Date.now() },
+    bagrutData: { data: vBagrut, fileName: 'b.xlsx', uploadedAt: Date.now() }
+  };
+  v.Config._invalidateRoster();
+  v.Store.refresh();
+
+  const rules12 = v.Config.rulesForGrade('יב');
+  v.Vault30.useVault30 = true;
+  v.Vault30.applyRaw({
+    configured: true,
+    spreadsheetId: 'vault_w12_08',
+    rows: [
+      { subjectId: 'literature', subject: 'ספרות', sheetId: 1, rowNum: 2, tzRaw: tzVaultBlock, scoreRaw: '3', note: 'חסם בכספת' },
+      { subjectId: 'literature', subject: 'ספרות', sheetId: 1, rowNum: 3, tzRaw: tzVaultBlockConflict, scoreRaw: '88', note: 'שורה 1' },
+      { subjectId: 'literature', subject: 'ספרות', sheetId: 1, rowNum: 4, tzRaw: tzVaultBlockConflict, scoreRaw: '3', note: 'שורה 2' }
+    ]
+  }, { store: v.Store, rules: rules12, persist: false });
+
+  // 1) Vault30 score 3 vs 95 external -> blocked, not averaged, notEligible
+  const evVB = v.BagrutEngine.evaluate(tzVaultBlock, { fullMode: true, useVault30: true });
+  const litVB = evVB.subjects.find(s => s.id === 'literature');
+  const compVB = litVB.comps[0];
+  assert.strictEqual(compVB.fromVault30, true, 'W12-08: blocked Vault30 component keeps fromVault30: true');
+  assert.strictEqual(compVB.state, 'missing', 'W12-08: Vault30 numeric block 3 must produce state=missing (not num)');
+  assert.strictEqual(compVB.blocked, true, 'W12-08: Vault30 numeric block 3 must mark blocked=true');
+  assert.strictEqual(compVB.blockScore, 3, 'W12-08: Vault30 numeric block 3 preserves blockScore=3');
+  assert.strictEqual(litVB.final, null, 'W12-08: Vault30 score 3 must NOT average with 95 external');
+  assert.ok(evVB.blockers.some(b => b.gate === 1 && b.k === 'bagrut-block' && b.hard), 'W12-08: emits hard bagrut-block');
+  assert.ok(evVB.tier >= 3 && !evVB.reviewHold, 'W12-08: Vault30 numeric block must be notEligible');
+
+  // 2) Vault30 conflicting duplicates ending in 3 -> blocked AND reports vaultConflicts with chosenScore: 3
+  const evVBC = v.BagrutEngine.evaluate(tzVaultBlockConflict, { fullMode: true, useVault30: true });
+  assert.ok(evVBC.tier >= 3 && !evVBC.reviewHold, 'Vault30 conflict with block 3 is notEligible (hard block)');
+  assert.ok(evVBC.blockers.some(b => b.gate === 1 && b.k === 'bagrut-block' && b.hard), 'Emits hard bagrut-block');
+  assert.strictEqual(evVBC.manualReview.required, true, 'Conflicting Vault30 block still triggers manualReview.required');
+  assert.ok(Array.isArray(evVBC.manualReview.vaultConflicts) && evVBC.manualReview.vaultConflicts.length === 1, 'vaultConflicts is populated');
+  assert.strictEqual(evVBC.manualReview.vaultConflicts[0].chosenScore, 3, 'vaultConflicts chosenScore must be 3 (via c.blockScore ?? c.num)');
+  assert.deepStrictEqual([...evVBC.manualReview.vaultConflicts[0].scores], [88, 3], 'vaultConflicts preserves all conflicting scores');
+}
+
+/* =====================================================================
+   QA-ARENA-5: Gate 3 verbal "פטור" requires coordinator review
+               (W11-07, W13-10), while legal automatic science exemption
+               (2 complete science majors) stays eligible without review
+   ===================================================================== */
+{
+  const tzPeExempt = T(395);
+  const tzSciExempt0Maj = T(396);
+  const tzSciExempt2Maj = T(397);
+  const tzGate3ExemptPlusHard = T(398);
+  const tzGate3ExemptWithComp = T(399);
+
+  setupWorld({
+    roster: [stu(395), stu(396), stu(397), stu(398), stu(399)],
+    bagrut: [
+      // 1) Verbal "פטור" in PE 41083 alone (with 2 science majors for science auto-exempt) -> reviewHold (W11-07)
+      ...bagrutFor(tzPeExempt, { '41083': 'פטור', '43183': null, '43283': 84, '43381': 84, '700181': 85 }),
+      // 2) Verbal "פטור" in Intro to Science 43183 with 0 science majors (only Philosophy) -> reviewHold
+      ...bagrutFor(tzSciExempt0Maj, { '36361': null, '36371': null, '40371': 80, '40373': 80, '43183': 'פטור' }),
+      // 3) Verbal "פטור" in Intro to Science 43183 WITH 2 complete science majors (Physics + Biology) -> eligible!
+      ...bagrutFor(tzSciExempt2Maj, { '43183': 'פטור', '43283': 84, '43381': 84 }),
+      // 4) Verbal "פטור" in PE 41083 + independent hard blocker (Literature 0) -> notEligible + manualReview.required
+      ...bagrutFor(tzGate3ExemptPlusHard, { '41083': 'פטור', '8283': 0, '8281': 0 }),
+      // 5) Verbal "פטור" in Gate 3 + valid points compensation (W13-10) -> reviewHold + compensation preserved
+      ...bagrutFor(tzGate3ExemptWithComp, {
+        '34221': 32, '34225': 32, // Civics 32 rescued by 5u Physics (80) + 4u Math (80) = 160 >= 144
+        '43183': 'פטור', '82083': 'פטור'
+      })
+    ]
+  });
+
+  // 1) PE "פטור" alone -> reviewHold
+  const evPeEx = BagrutEngine.evaluate(tzPeExempt);
+  const peExItem = evPeEx.internals.find(i => i.id === 'pe');
+  const sciAutoItem = evPeEx.internals.find(i => i.id === 'science');
+  assert.strictEqual(peExItem.exempt, true);
+  assert.strictEqual(peExItem.done, false, 'W11-07: verbal exempt in PE must NOT be done=true');
+  assert.strictEqual(sciAutoItem.exempt, true);
+  assert.strictEqual(sciAutoItem.done, true, 'W11-07: legal 2-science-majors exemption must be done=true');
+  assert.strictEqual(evPeEx.reviewHold, true, 'W11-07: verbal exempt in PE alone must trigger reviewHold');
+  assert.strictEqual(evPeEx.tier, 3);
+  assert.strictEqual(evPeEx.manualReview.required, true);
+  assert.ok(evPeEx.blockers.some(b => b.gate === 3 && b.k === 'exempt-review' && b.hard), 'W11-07: emits Gate 3 exempt-review blocker');
+  const peCell = evPeEx.internalCells.find(c => c.id === 'pe');
+  const sciCell = evPeEx.internalCells.find(c => c.id === 'science');
+  assert.ok(peCell && peCell.state === 'miss' && peCell.tip.includes('נדרשת החלטת רכזת'), 'Advisor internalCell shows PE verbal exempt as requiring coordinator review');
+  assert.ok(sciCell && sciCell.state === 'na' && sciCell.tip.includes('שני מקצועות מדעיים'), 'Advisor internalCell keeps legal science exemption label');
+
+  // 2) Science "פטור" with 0 science majors -> reviewHold
+  const evSci0 = BagrutEngine.evaluate(tzSciExempt0Maj);
+  assert.strictEqual(evSci0.internals.find(i => i.id === 'science').done, false, 'Science verbal exempt with 0 science majors is NOT done');
+  assert.strictEqual(evSci0.reviewHold, true, 'Science verbal exempt with 0 science majors must trigger reviewHold');
+  assert.strictEqual(evSci0.manualReview.required, true);
+  assert.ok(evSci0.blockers.some(b => b.gate === 3 && b.k === 'exempt-review'));
+
+  // 3) Science "פטור" with 2 complete science majors -> eligible (auto-exempt takes precedence)
+  const evSci2 = BagrutEngine.evaluate(tzSciExempt2Maj);
+  const sci2Item = evSci2.internals.find(i => i.id === 'science');
+  assert.strictEqual(sci2Item.exempt, true);
+  assert.strictEqual(sci2Item.done, true, '2 complete science majors legal exemption sets done=true even when 43183="פטור"');
+  assert.strictEqual(evSci2.reviewHold, false, 'Legal science exemption must NOT trigger reviewHold');
+  assert.strictEqual(evSci2.manualReview.required, false, 'Legal science exemption must NOT require manualReview');
+  assert.strictEqual(evSci2.tier, 1, 'Legal science exemption yields eligible (tier 1)');
+
+  // 4) Gate 3 verbal "פטור" + independent hard blocker -> notEligible + manualReview.required
+  const evG3Hard = BagrutEngine.evaluate(tzGate3ExemptPlusHard);
+  assert.strictEqual(evG3Hard.reviewHold, false, 'Gate 3 exempt + independent hard blocker must be notEligible (not reviewHold)');
+  assert.ok(evG3Hard.tier >= 3);
+  assert.strictEqual(evG3Hard.manualReview.required, true, 'Must still require manualReview for Gate 3 verbal exempt');
+
+  // 5) Gate 3 verbal "פטור" + valid points compensation (W13-10) -> reviewHold + compensation preserved
+  const evG3Comp = BagrutEngine.evaluate(tzGate3ExemptWithComp);
+  assert.strictEqual(evG3Comp.reviewHold, true, 'W13-10: Gate 3 exempt + compensated core triggers reviewHold');
+  assert.strictEqual(evG3Comp.autoTier, 2);
+  assert.strictEqual(evG3Comp.compensation && evG3Comp.compensation.type, 'points', 'W13-10: points compensation remains exposed on ev.compensation');
+  assert.strictEqual(evG3Comp.manualReview.required, true);
+}
+
+console.log('bagrut-engine-qa.test.cjs: ALL PASSED (BE-01..BE-18B + QA-ARENA-1..5)');

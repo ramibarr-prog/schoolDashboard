@@ -245,7 +245,7 @@
     }).filter(Boolean);
 
     const internals = BagrutFacts.activeOnly(rules.internals).map(it => {
-      const res = BagrutFacts.bestResult(t.tz, it.codes || []);
+      const res = BagrutFacts.bestResult(t.tz, it.codes || [], { numericBlock: false });
       const social = it.scale === '1-4' || it.id === 'social';
       let state = 'missing', value = null;
       if (res && res.kind !== 'none') {
@@ -695,7 +695,8 @@
     const g3 = bagrutFacts.internals.map(i => {
       const label = i.id === 'pe' ? 'חינוך גופני' : i.name;
       const tone = i.state === 'fail' || i.state === 'num-fail' ? 'is-fail'
-        : i.state === 'pass' || i.state === 'num-pass' || i.state === 'exempt' ? 'is-pass' : 'is-pending';
+        : i.state === 'exempt' ? 'is-warn'
+        : i.state === 'pass' || i.state === 'num-pass' ? 'is-pass' : 'is-pending';
       const text = i.state === 'fail' ? 'לא עבר'
         : i.state === 'exempt' ? 'פטור'
         : i.state === 'pass' ? 'עבר'

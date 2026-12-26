@@ -7,6 +7,7 @@
 window.fetch = () => { throw new Error('Outbound network blocked by engine invariant tests (QA-0.4)'); };
 </script>
 <script src="../js/config.js"></script>
+<script src="../js/vault30.js"></script>
 <script src="../js/parser.js"></script>
 <script src="../js/bagrutFacts.js"></script>
 <script src="../js/bagrutPolicies.js"></script>
@@ -1332,7 +1333,45 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
         const ev11 = final(24);
         check(ev11.rank === 12 && subj(ev11, 'literature').status === 'missing' && ev11.tier >= 3 && !ev11.reviewHold, 'Grade-11 student missing Literature cannot be eligible in final diploma mode');
       });
-      same([...evaluated].sort((a, b) => a - b), Array.from({ length: 24 }, (_, i) => i + 1), 'All 24 distinct golden profiles were evaluated in fullMode');
+
+      await run(25, 'vault30 numeric block 1-4 blocks without averaging and preserves vaultConflicts chosenScore', async () => {
+        golden(25, { '8283': null, '8281': 95, '35571': 95, '35572': 95, '35471': null, '35472': null, '899371': 95 });
+        const rules12 = Config.rulesForGrade('יב');
+        Vault30.useVault30 = true;
+        Vault30.applyRaw({
+          configured: true, spreadsheetId: 'eng-inv-vault',
+          rows: [{ subjectId: 'literature', subject: 'ספרות', sheetId: 1, rowNum: 2, tzRaw: id(25), scoreRaw: '3', note: 'חסם' }]
+        }, { store: Store, rules: rules12, persist: false });
+        const evBlock = final(25, { useVault30: true });
+        check(subj(evBlock, 'literature').final === null && kinds(evBlock).includes('bagrut-block') && evBlock.tier >= 3 && !evBlock.reviewHold, 'Vault30 score 3 must block Literature instead of averaging with 95');
+        Vault30.applyRaw({
+          configured: true, spreadsheetId: 'eng-inv-vault',
+          rows: [
+            { subjectId: 'literature', subject: 'ספרות', sheetId: 1, rowNum: 2, tzRaw: id(25), scoreRaw: '90', note: '' },
+            { subjectId: 'literature', subject: 'ספרות', sheetId: 1, rowNum: 3, tzRaw: id(25), scoreRaw: '3', note: '' }
+          ]
+        }, { store: Store, rules: rules12, persist: false });
+        const evConf = final(25, { useVault30: true });
+        check(evConf.manualReview.required === true && evConf.manualReview.vaultConflicts && evConf.manualReview.vaultConflicts[0].chosenScore === 3 && kinds(evConf).includes('bagrut-block'), 'Vault30 conflict ending on block 3 keeps chosenScore=3 and bagrut-block');
+        Vault30.useVault30 = false;
+        Vault30.clear();
+      });
+
+      await run(26, 'gate 3 verbal exempt triggers reviewHold while 2-science-major exemption stays eligible', async () => {
+        golden(26, { '41083': 'פטור' });
+        const evPe = final(26);
+        check(evPe.reviewHold === true && evPe.manualReview.required === true && evPe.blockers.some(b => b.gate === 3 && b.k === 'exempt-review'), 'Verbal exempt in PE triggers reviewHold');
+        golden(26, { '36361': null, '36371': null, '40371': 80, '40373': 80, '43183': 'פטור' });
+        const evSci0 = final(26);
+        check(evSci0.reviewHold === true && evSci0.manualReview.required === true && evSci0.blockers.some(b => b.gate === 3 && b.k === 'exempt-review'), 'Verbal exempt in Science with 0 science majors triggers reviewHold');
+        golden(26, { '43183': 'פטור', '43283': 84, '43381': 84 });
+        const evSci2 = final(26);
+        check(evSci2.tier === 1 && !evSci2.reviewHold && !evSci2.manualReview.required && evSci2.internals.find(i => i.id === 'science').done === true, 'Science verbal exempt with 2 complete science majors stays eligible');
+        golden(26, { '41083': 'פטור', '8283': 0, '8281': 0 });
+        const evHard = final(26);
+        check(!evHard.reviewHold && evHard.tier >= 3 && evHard.manualReview.required === true, 'Gate 3 verbal exempt alongside independent hard blocker is notEligible with manualReview.required');
+      });
+      same([...evaluated].sort((a, b) => a - b), Array.from({ length: 26 }, (_, i) => i + 1), 'All 26 distinct golden profiles were evaluated in fullMode');
       resetConfig();
     });
   } catch (e) {

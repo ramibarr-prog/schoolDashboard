@@ -38,7 +38,7 @@
 
   function internalStatus(item, ev, noData) {
     if (noData) return 'לא ידוע';
-    if (item.exempt) return 'פטור';
+    if (item.exempt) return item.done ? 'פטור' : 'פטור — נדרשת החלטת רכזת';
     if (item.done) return 'עובר';
     if (item.explicitFail || typeof item.value === 'number' ||
         ev.blockers.some(b => b.gate === 3 && b.k === 'bagrut-block' && b.text.includes(item.name))) return 'נכשל';
@@ -57,7 +57,7 @@
     const rows = items.map(item => {
       const state = item.status === 'עובר' || item.status === 'פטור' ? 'pass' : item.status === 'לא ידוע' ? 'neutral' : 'bad';
       const value = typeof item.value === 'number' ? Util.fmt(item.value, 1) :
-        item.value === 'pass' ? 'עבר' : item.value === 'fail' ? 'נכשל' : '—';
+        item.value === 'exempt' ? 'פטור' : item.value === 'pass' ? 'עבר' : item.value === 'fail' ? 'נכשל' : '—';
       return `<li><span><strong>${E(item.name)}</strong>${item.id === 'science' && (item.status === 'נכשל' || item.status === 'חסר') ? ` ${scienceHint}` : ''}</span>
         <span class="bagrut-internal-result"><span>ציון: <bdi>${E(value)}</bdi></span><span class="bagrut-subject-status is-${state}">${E(item.status)}</span></span></li>`;
     }).join('');

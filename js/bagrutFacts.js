@@ -255,16 +255,29 @@ const BagrutFacts = (() => {
       if (internal) {
         const vaultEntry = vault30EntryForComp(tz, comp, ctx, scope, subj);
         if (vaultEntry) {
+          const conflictMeta = vaultEntry.hasConflict ? {
+            vaultConflict: true,
+            vaultConflictScores: Array.isArray(vaultEntry.conflictScores) ? vaultEntry.conflictScores.slice() : []
+          } : {};
+          if (isNumericBlockScore(vaultEntry.score)) {
+            return {
+              ...base,
+              state: 'missing',
+              failed: true,
+              blocked: true,
+              blockScore: vaultEntry.score,
+              fromVault30: true,
+              vaultNote: vaultEntry.note || '',
+              ...conflictMeta
+            };
+          }
           return {
             ...base,
             state: 'num',
             num: vaultEntry.score,
             fromVault30: true,
             vaultNote: vaultEntry.note || '',
-            ...(vaultEntry.hasConflict ? {
-              vaultConflict: true,
-              vaultConflictScores: Array.isArray(vaultEntry.conflictScores) ? vaultEntry.conflictScores.slice() : []
-            } : {})
+            ...conflictMeta
           };
         }
         if (ctx.sim100) {
@@ -642,13 +655,14 @@ const BagrutFacts = (() => {
         const ord = Util.ord(it.expectedGrade) || 12;
         const required = ord <= ctx.ord;
         const social = it.scale === '1-4' || it.id === 'social';
-        const done = !!b && (b.kind === 'pass' || (b.kind === 'num' && ((social && b.num >= 2 && b.num <= 4) || b.num >= passGrade)));
-        const explicitFail = !!b && (b.kind === 'fail' || (b.kind === 'num' && !done));
+        const autoScienceExempt = !!(it.exemptWithScienceMajors ?? it.id === 'science') && scienceMajors >= 2;
+        let done = !!b && ((b.kind === 'pass' && !b.exempt) || (b.kind === 'num' && ((social && b.num >= 2 && b.num <= 4) || b.num >= passGrade)));
+        let explicitFail = !!b && (b.kind === 'fail' || (b.kind === 'num' && !done));
         let exempt = !!(b && b.exempt);
-        if (!done && (it.exemptWithScienceMajors ?? it.id === 'science') && scienceMajors >= 2) exempt = true;
+        if (!done && autoScienceExempt) { exempt = true; done = true; explicitFail = false; }
         return {
           id: it.id, name: it.name, required, pending: !required && !done, done, explicitFail,
-          value: b ? (b.kind === 'num' ? b.num : b.kind) : null, ignored: false, exempt
+          value: b ? (b.kind === 'num' ? b.num : b.exempt ? 'exempt' : b.kind) : null, ignored: false, exempt
         };
       });
 
