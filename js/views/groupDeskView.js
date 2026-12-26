@@ -2736,7 +2736,7 @@
               ${indicatorHtml}
               <button type="button" class="gd-stu-name" data-act="gdPickStudent" data-tz="${E(tz)}" title="${E(m.t.name)}${brush && st.brushLabels[brush] ? ` · ${E(st.brushLabels[brush])}` : ''}">${E(m.t.name)}</button>
               ${movedBadge}
-              <button type="button" class="gd-stu-360" data-act="openProfile" data-tz="${E(tz)}" title="פתח כרטיס 360°" aria-label="פתח כרטיס 360° של ${E(m.t.name)}">↗</button>
+              <button type="button" class="gd-stu-360" data-act="openProfile" data-tz="${E(tz)}" title="פתח תיק חניך" aria-label="פתח תיק חניך של ${E(m.t.name)}">↗</button>
             </li>`;
         }).join('');
 

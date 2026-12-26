@@ -84,9 +84,9 @@
     return `${title}${parts.length ? ` | ${parts.join(' · ')}` : ''}`;
   }
 
-  /** איסוף עובדות בגרות גולמיות בלבד לתיק חניך — מ-BagrutFacts, Store ו-Vault30, ללא מנוע זכאות */
+  /** איסוף עובדות בגרות גולמיות בלבד לתיק חניך — מ-BagrutFacts, Store ו-Vault30 (כספת 30% פעילה תמיד בתיק חניך), ללא מנוע זכאות */
   function buildProfileBagrutFacts(t, rules) {
-    const useVault30 = typeof Vault30 !== 'undefined' && typeof Vault30.isActive === 'function' ? Vault30.isActive() : false;
+    const useVault30 = true;
     const ctx = BagrutFacts.buildCtx(t, { fullMode: true, useCurrent: false, ignoreInternals: false, sim100: false, useVault30 });
     const requiredUnits = (rules.gates && rules.gates.major && rules.gates.major.requiredUnits) || 5;
     const activeCore = BagrutFacts.activeOnly(rules.coreSubjects);
@@ -102,7 +102,7 @@
         units = level ? Number(level) : 0;
       }
       const rawComps = def.variableUnits ? (level ? BagrutFacts.activeOnly((def.levels || {})[level] || []) : []) : BagrutFacts.activeOnly(def.components || []);
-      const comps = rawComps.map(c => BagrutFacts.resolveComp(t.tz, c, rawComps, ctx));
+      const comps = rawComps.map(c => BagrutFacts.resolveComp(t.tz, c, ctx, rawComps, null, null, def));
       const nums = comps.filter(c => c.state === 'num');
       const numWeight = nums.reduce((sum, c) => sum + (Number(c.weight) || 0), 0);
       const totalWeight = comps.reduce((sum, c) => sum + (Number(c.weight) || 0), 0);
@@ -188,9 +188,7 @@
       : (opts.rules || (t && typeof Config !== 'undefined' && typeof Config.rulesForGrade === 'function'
         ? Config.rulesForGrade(t.gradeKey)
         : Config.rules()));
-    const useVault30 = opts.useVault30 !== undefined
-      ? !!opts.useVault30
-      : (typeof Vault30 !== 'undefined' && typeof Vault30.isActive === 'function' ? Vault30.isActive() : false);
+    const useVault30 = true;
 
     let ev = evInput;
     if (!ev && t && typeof BagrutFacts !== 'undefined' && typeof BagrutPolicies !== 'undefined') {

@@ -274,7 +274,7 @@
             <span class="accom-opt-side"><span class="accom-tag${cnt ? ' is-has' : ' is-none'}">${E(countLabel(cnt))}</span><span class="accom-opt-chev" aria-hidden="true">‹</span></span>
           </li>`;
         }).join('')}</ul>` : '<p class="accom-empty" role="status">לא נמצאו חניכים בשם זה.</p>') : ''}
-        ${selected && selected.inRoster === true ? `<section class="accom-search-selected"><div class="accom-search-heading"><strong>${E(selected.name)} · ${E(Config.classLabel(selected.classKey))}</strong><button type="button" class="accom-link" data-act="openProfile" data-section="accommodations" data-tz="${E(selected.tz)}">פתח כרטיס חניך 360</button></div>${AccommodationsView.profileMarkup(selected)}</section>` : ''}`;
+        ${selected && selected.inRoster === true ? `<section class="accom-search-selected"><div class="accom-search-heading"><strong>${E(selected.name)} · ${E(Config.classLabel(selected.classKey))}</strong><button type="button" class="accom-link" data-act="openProfile" data-section="accommodations" data-tz="${E(selected.tz)}">פתח תיק חניך</button></div>${AccommodationsView.profileMarkup(selected)}</section>` : ''}`;
     },
     toggleSource() {
       this.state.accommodations.sourceOpen = !this.state.accommodations.sourceOpen;

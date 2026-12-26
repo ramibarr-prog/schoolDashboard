@@ -1205,7 +1205,7 @@
       ${navBar}
       ${body}
       <footer class="sm-foot">
-        <button type="button" class="sm-link" data-act="studentMapProfile" data-tz="${E(t.tz)}">מעבר לכרטיס 360°</button>
+        <button type="button" class="sm-link" data-act="studentMapProfile" data-tz="${E(t.tz)}">מעבר לתיק חניך</button>
       </footer></div>`;
     box.classList.remove('hidden');
     bindAnomalyActionControls(box, transfers, box.firstElementChild);

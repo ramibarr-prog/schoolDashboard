@@ -310,7 +310,8 @@ const findIn = (list, pred) => list.find(pred);
   assert(mathItem && mathItem.tag === 'לבדיקת רכזת', `Expected mixed levels in math to be לבדיקת רכזת, got ${mathItem && mathItem.tag}`);
 }
 
-// 5. Respects Vault30 toggle AND zero mutations to Store / Config / Tracking / localStorage
+// 5. Profile ALWAYS includes Vault30 (even when Vault30 toggle is OFF in other screens)
+//    AND zero mutations to Store / Config / Tracking / localStorage
 {
   const { Store, Config, Vault30, Tracking, storage, ProfileView, setScore } = loadEnv();
   const tz = '000001001';
@@ -328,26 +329,28 @@ const findIn = (list, pred) => list.find(pred);
     ]
   });
 
-  // Vault30 OFF -> History is open (missing 30%)
+  // Vault30 toggle OFF globally (e.g. turned off in bagrutView / combinedSheet) ->
+  // profileView / classifyBagrutBuckets MUST STILL show Vault30 data
   Vault30.useVault30 = false;
   const storeVOff = Store.version;
   const configRevOff = Config.rev;
   const storageOff = JSON.stringify([...storage._map.entries()]);
   const offRes = ProfileView.classifyBagrutBuckets(t, null, rules);
-  assert(findIn(offRes.open, x => x.id === 'core:history'), 'With Vault30 OFF, history missing 30% must be in open');
-  assert.strictEqual(findIn(offRes.passed, x => x.id === 'core:history'), undefined);
-  assert.strictEqual(Store.version, storeVOff, 'classifyBagrutBuckets (Vault30 OFF) must not mutate Store');
-  assert.strictEqual(Config.rev, configRevOff, 'classifyBagrutBuckets (Vault30 OFF) must not mutate Config');
-  assert.strictEqual(JSON.stringify([...storage._map.entries()]), storageOff, 'classifyBagrutBuckets (Vault30 OFF) must not mutate localStorage');
+  const histPassedWhenOff = findIn(offRes.passed, x => x.id === 'core:history');
+  assert(histPassedWhenOff && histPassedWhenOff.usedVault30 === true, 'Profile must ALWAYS include Vault30 even when global toggle is OFF');
+  assert.strictEqual(findIn(offRes.open, x => x.id === 'core:history'), undefined);
+  assert.strictEqual(Store.version, storeVOff, 'classifyBagrutBuckets (Vault30 global OFF) must not mutate Store');
+  assert.strictEqual(Config.rev, configRevOff, 'classifyBagrutBuckets (Vault30 global OFF) must not mutate Config');
+  assert.strictEqual(JSON.stringify([...storage._map.entries()]), storageOff, 'classifyBagrutBuckets (Vault30 global OFF) must not mutate localStorage');
 
-  // Vault30 ON -> History closes and moves to passed with usedVault30 = true
+  // Vault30 toggle ON globally -> identical result in profile
   Vault30.useVault30 = true;
   const storeVOn = Store.version;
   const configRevOn = Config.rev;
   const storageOn = JSON.stringify([...storage._map.entries()]);
   const onRes = ProfileView.classifyBagrutBuckets(t, null, rules);
   const histPassed = findIn(onRes.passed, x => x.id === 'core:history');
-  assert(histPassed && histPassed.usedVault30 === true, 'With Vault30 ON, history must move to passed with usedVault30');
+  assert(histPassed && histPassed.usedVault30 === true, 'With Vault30 ON, history must remain in passed with usedVault30');
 
   // Toggle sub-view mode in ProfileView (in-memory only: bySubject | passed | open | failed)
   const fakeApp = {

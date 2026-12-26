@@ -115,7 +115,7 @@
       ${metric(unitLabel, units, b.enforceUnits && b.totalUnits < 21)}
       ${metric('מקצועות חסרים או חסומים', neutral ? '—' : b.subjectCount, b.subjectCount > 0)}
       ${metric('חסמים פנימיים', neutral ? '—' : b.internalCount, b.internalCount > 0)}</div>`;
-    const open360 = opts.showOpen360 ? `<button type="button" class="bg-bd-open" data-act="openProfile" data-tz="${esc(b.tz)}">פתח כרטיס 360 מלא</button>` : '';
+    const open360 = opts.showOpen360 ? `<button type="button" class="bg-bd-open" data-act="openProfile" data-tz="${esc(b.tz)}">פתח תיק חניך</button>` : '';
     if (opts.matrixSubjects) {
       const cellBadge = (text, state, forecast = false) => `<span class="bagrut-cell bagrut-cell-${esc(state)}${state === 'bad' ? ' score-alert' : ''}${forecast ? ' bagrut-cell-forecast' : ''}">${esc(text)}</span>`;
       const rows = opts.matrixSubjects.map(s => `<li class="bg-drawer-subject${s.state === 'bad' && !s.forecastOnly ? ' bg-drawer-subject-blocked' : ''}"><span class="bg-drawer-subject-name">${esc(s.label)}</span>${cellBadge(s.text, s.state, s.forecastOnly)}${s.more ? `<span class="bagrut-more">+${esc(s.more)}</span>` : ''}${s.gap ? `<span class="bg-drawer-subject-gap">${esc(s.gap)}</span>` : ''}</li>`).join('');
