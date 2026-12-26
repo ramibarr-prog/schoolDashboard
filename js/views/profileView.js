@@ -501,6 +501,15 @@
     this.dirty.add('profile');
     this.renderTab('profile');
   },
+
+  jumpToBucket(bucketKey) {
+    const key = ['passed', 'open', 'failed'].includes(bucketKey) ? bucketKey : '';
+    if (!key || typeof document === 'undefined') return;
+    const target = document.querySelector(`#panel-profile [data-p360-bucket="${key}"]`);
+    if (target && typeof target.scrollIntoView === 'function') {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  },
   selectMainTab(tabId) {
     const next = MAIN_TABS.includes(tabId) ? tabId : 'current';
     this.state.profile.activeTab = next;
@@ -581,9 +590,9 @@
     const vaultComp = nums.find(c => c.fromVault30);
     const vaultTip = vaultComp && typeof Vault30 !== 'undefined' ? Vault30.tooltip(vaultComp.vaultNote) : '';
     const fullDetail = vaultTip ? (detail ? `${vaultTip} | ${detail}` : vaultTip) : detail;
-    const cls = exempt ? 'text-amber-700 font-semibold' : score != null && score < Config.rules().passGrade || value === 'לא עבר' ? 'score-alert' : value === '—' ? 'text-slate-400' : 'text-slate-800 font-normal';
+    const cls = exempt ? 'text-amber-700 font-semibold' : score != null && score < Config.rules().passGrade || value === 'לא עבר' ? 'score-alert' : value === '—' ? 'p360-val-empty' : 'p360-comp-num';
     const vCls = vaultComp ? ' vault30-mark' : '';
-    const valCls = score != null ? ' p360-val-num' : value === '—' ? ' p360-val-empty' : '';
+    const valCls = value === '—' ? '' : '';
     return `<span class="whitespace-nowrap ${cls}${vCls}${valCls}" title="${E(fullDetail)}">${E(value)}</span>`;
   },
 
@@ -808,8 +817,28 @@
       if (!groups.length) return '<span class="text-slate-500">—</span>';
       return `<span class="flex max-w-[11rem] items-center gap-1" title="${E(groups.map(g => `${g.teacher || 'ללא מורה'} [${g.groupId}]`).join(' · '))}"><span class="truncate min-w-0">${E(groups[0].teacher || 'ללא מורה')}</span>${groups.length > 1 ? `<span class="shrink-0">(+${groups.length - 1})</span>` : ''}</span>`;
     };
-    const scoreText = (value, detail = '') => value == null ? '<span class="text-slate-400 p360-val-empty">—</span>' :
-      `<span class="${Math.round(value) < rules.passGrade ? 'score-alert' : 'text-slate-800 font-normal'} p360-val-num"${detail ? ` title="${E(detail)}"` : ''}>${E(Util.fmt(value, 0))}</span>`;
+    const finalToneCls = (value, opts = {}) => {
+      if (value == null || !Number.isFinite(Number(value))) return '';
+      if (opts.social) {
+        return SignalEngine.isPassingScore(value, { social: true }, rules) ? 'is-high' : 'is-low';
+      }
+      const r = Math.round(Number(value));
+      if (r < rules.passGrade) return 'is-low';
+      if (r < 70) return 'is-mid';
+      return 'is-high';
+    };
+    const scoreText = (value, detail = '', opts = {}) => value == null ? '<span class="p360-val-empty">—</span>' :
+      `<span class="p360-final-pill ${finalToneCls(value, opts)}${opts.extraCls || ''}"${detail ? ` title="${E(detail)}"` : ''}>${E(Util.fmt(value, 0))}</span>`;
+    const rowStateCls = (comps, opts = {}) => {
+      const list = comps || [];
+      if (opts.exempt || list.some(c => c.state === 'exempt')) return 'is-row-review';
+      if (opts.hasBlock || list.some(c => c.blocked || c.failed)) return 'is-row-fail';
+      const reported = list.filter(c => c.state !== 'missing' || c.failed || c.blocked).length;
+      if (reported === 0) return 'is-row-empty';
+      if (opts.score != null && Math.round(Number(opts.score)) < rules.passGrade) return 'is-row-fail';
+      if (list.length > 0 && reported < list.length) return 'is-row-partial';
+      return 'is-row-pass';
+    };
     const detailsToggle = key => `<details class="profile-360-details" data-p360-detail="${E(key)}"><summary aria-label="פתיחת פירוט שאלונים"><span class="p360-chevron" aria-hidden="true">⌄</span></summary></details>`;
     const detailsRow = (comps, key) => `<tr class="room-divider p360-detail-row" data-p360-detail-row="${E(key)}"><td colspan="6"><div class="profile-360-detail-content">${comps.length ? comps.map(c => {
       const value = c.state === 'num' ? Util.fmt(c.reportedNum ?? c.num, 0) : c.state === 'pass' ? 'עבר' : c.state === 'exempt' ? 'פטור' : c.blocked && c.blockScore != null ? `חסם (${Util.fmt(c.blockScore, 0)})` : c.failed || c.blocked ? 'לא עבר' : 'טרם דווח';
@@ -833,7 +862,7 @@
       const reported = external.filter(c => c.state === 'num' || c.state === 'pass' || c.state === 'exempt' || c.failed || c.blocked).length;
       const compMarkup = this.profileComponents(external, false);
       if (reported > 0) {
-        return `<span class="p360-ext-cell">${compMarkup} <span class="p360-ext-count">(${reported} מתוך ${external.length})</span></span>`;
+        return `<span class="p360-ext-cell">${compMarkup} <span class="p360-ext-count" dir="ltr">${reported}/${external.length}</span></span>`;
       }
       return `<span class="p360-ext-cell"><span class="p360-val-empty">—</span></span>`;
     };
@@ -856,7 +885,8 @@
     const g1 = coreFixedSubjects.map(s => {
       const subjectUnits = this.profileSubjectUnits(t.tz, s, s.def);
       const external = s.comps.filter(c => !c.internal), internal = s.comps.filter(c => c.internal);
-      return `<tr data-act="profileSubjectToggle" data-p360-subject="${E(s.id)}"><td class="p360-col-subj"><strong>${E(s.name)}</strong>${subjectUnits ? ` <span class="p360-units">· ${E(subjectUnits)} יח״ל</span>` : ''}</td>
+      const rCls = rowStateCls(s.comps, { score: s.reportedAvg });
+      return `<tr class="${rCls}" data-act="profileSubjectToggle" data-p360-subject="${E(s.id)}"><td class="p360-col-subj"><strong>${E(s.name)}</strong>${subjectUnits ? ` <span class="p360-units">· ${E(subjectUnits)} יח״ל</span>` : ''}</td>
         <td class="p360-col-ext">${renderExternalCell(external)}</td><td class="p360-col-int">${this.profileComponents(internal, false)}</td>
         <td class="p360-col-final">${renderReportedAvgCell(s)}</td><td class="p360-col-status">${renderFactualReportPill(s.comps, s.groups)}</td><td class="p360-col-toggle">${detailsToggle(`core:${s.id}`)}</td></tr>${detailsRow(s.comps, `core:${s.id}`)}`;
     }).join('');
@@ -866,25 +896,29 @@
       const subjectUnits = this.profileSubjectUnits(t.tz, s, s.def);
       const totalComps = s.comps.length;
       const reportedComps = s.comps.filter(c => c.state !== 'missing' || c.failed || c.blocked).length;
-      const ratioHtml = totalComps ? ` <span class="p360-mod-ratio">(${reportedComps} מתוך ${totalComps} דווחו)</span>` : '';
-      const summaryHtml = s.reportedAvg != null
-        ? `<span class="p360-mod-summary">ציון משוקלל: <strong dir="ltr">${E(Util.fmt(s.reportedAvg, 0))}</strong>${ratioHtml}</span>`
-        : `<span class="p360-mod-summary"><span class="p360-mod-ratio">${totalComps ? `${reportedComps} מתוך ${totalComps} שאלונים דווחו` : 'טרם דווח'}</span></span>`;
+      const avgPillHtml = s.reportedAvg != null
+        ? scoreText(s.reportedAvg, `ציון משוקלל: ${Util.fmt(s.reportedAvg, 1)}`)
+        : '';
+      const ratioHtml = totalComps
+        ? `<span class="p360-mod-ratio" dir="ltr">${reportedComps}/${totalComps}</span> <span class="p360-mod-ratio-lbl">דווחו</span>`
+        : '<span class="p360-mod-ratio-lbl">טרם דווח</span>';
 
       const tilesHtml = s.comps.map(c => {
         const qMeta = (rules.questionnaires || {})[c.code] || {};
         const isOral = /בעל\s*פה|בע["״׳']פ/.test(qMeta.name || '');
         const typeLabel = isOral ? 'בע״פ' : c.internal ? 'פנימי' : 'חיצוני';
-        const isFail = c.failed || c.blocked || (c.state === 'num' && !passingScore(c.reportedNum ?? c.num, s.name));
+        const numVal = c.state === 'num' ? (c.reportedNum ?? c.num) : null;
+        const isFail = c.failed || c.blocked || (numVal != null && !passingScore(numVal, s.name));
+        const isMid = !isFail && numVal != null && Math.round(numVal) < 70;
         const isPass = !isFail && (c.state === 'num' || c.state === 'pass');
         const isExempt = c.state === 'exempt';
-        const toneCls = isPass ? 'is-pass' : isFail ? 'is-fail' : isExempt ? 'is-warn' : 'is-pending';
+        const toneCls = isFail ? 'is-fail' : isExempt ? 'is-warn' : isMid ? 'is-mid' : isPass ? 'is-pass' : 'is-pending';
         const vCls = c.fromVault30 ? ' vault30-mark' : '';
         const tip = factualCompTip(t.tz, c, rules);
         const valHtml = c.state === 'num'
-          ? `<span class="p360-q-val">ציון: <strong class="${isFail ? 'score-alert' : ''}${vCls}" dir="ltr">${E(Util.fmt(c.reportedNum ?? c.num, 0))}</strong>${c.magenForecast ? ' <span class="p360-q-note">(מגן משוער)</span>' : ''}</span>`
+          ? `<span class="p360-q-val"><strong class="p360-q-score ${isFail ? 'is-low' : isMid ? 'is-mid' : 'is-high'}${vCls}" dir="ltr">${E(Util.fmt(numVal, 0))}</strong>${c.magenForecast ? ' <span class="p360-q-note">(מגן משוער)</span>' : ''}</span>`
           : c.state === 'pass'
-            ? '<span class="p360-q-val"><strong>עבר</strong></span>'
+            ? '<span class="p360-q-val p360-val-pass"><strong>עבר</strong></span>'
             : c.state === 'exempt'
               ? '<span class="p360-q-val p360-val-exempt">פטור</span>'
               : c.failed || c.blocked
@@ -892,9 +926,8 @@
                 : '<span class="p360-q-val is-muted">טרם דווח</span>';
         return `<div class="p360-q-tile ${toneCls}" title="${E(tip)}">
           <div class="p360-q-top">
-            <span class="p360-q-dot" aria-hidden="true"></span>
             <span class="p360-q-code">שאלון ${E(c.code)}</span>
-            <span class="p360-q-meta">(${E(typeLabel)})${c.weight ? ` · ${E(c.weight)}%` : ''}</span>
+            <span class="p360-q-meta">${E(typeLabel)}${c.weight ? ` · ${E(c.weight)}%` : ''}</span>
           </div>
           <div class="p360-q-bottom">${valHtml}</div>
         </div>`;
@@ -904,9 +937,11 @@
         <header class="p360-mod-head">
           <div class="p360-mod-title-row">
             <h4 class="p360-mod-title"><strong>${E(s.name)}</strong>${subjectUnits ? ` <span class="p360-units">· ${E(subjectUnits)} יח״ל</span>` : ''}</h4>
-            ${renderFactualReportPill(s.comps, s.groups)}
+            <div class="p360-mod-head-end">
+              ${avgPillHtml}
+              <span class="p360-mod-ratio-wrap">${ratioHtml}</span>
+            </div>
           </div>
-          ${summaryHtml}
         </header>
         <div class="p360-mod-tiles">${tilesHtml || '<div class="p360-q-empty">אין שאלונים זמינים</div>'}</div>
       </article>`;
@@ -917,7 +952,8 @@
     const majorRows = majors.map(m => {
       const external = m.comps.filter(c => !c.internal), internal = m.comps.filter(c => c.internal);
       const units = m.groups.find(g => Number(g.units) > 0)?.units || m.units;
-      return `<tr data-act="profileSubjectToggle" data-p360-major="${E(m.id)}"><td class="p360-col-subj"><strong>${E(m.name)}</strong>${units ? ` <span class="p360-units">· ${E(units)} יח״ל</span>` : ''}</td>
+      const rCls = rowStateCls(m.comps, { score: m.reportedAvg });
+      return `<tr class="${rCls}" data-act="profileSubjectToggle" data-p360-major="${E(m.id)}"><td class="p360-col-subj"><strong>${E(m.name)}</strong>${units ? ` <span class="p360-units">· ${E(units)} יח״ל</span>` : ''}</td>
         <td class="p360-col-ext">${renderExternalCell(external)}</td><td class="p360-col-int">${this.profileComponents(internal, false)}</td>
         <td class="p360-col-final">${m.reportedAvg != null ? scoreText(m.reportedAvg) : m.comps.some(c => c.state === 'pass') ? '<span class="p360-val-pass">עבר</span>' : m.comps.some(c => c.state === 'exempt') ? '<span class="p360-val-exempt">פטור</span>' : '<span class="p360-val-empty">—</span>'}</td>
         <td class="p360-col-status">${renderFactualReportPill(m.comps, m.groups)}</td><td class="p360-col-toggle">${detailsToggle(`major:${m.id}`)}</td></tr>${detailsRow(m.comps, `major:${m.id}`)}`;
@@ -1049,13 +1085,13 @@
         const vTip = vaultComp && typeof Vault30 !== 'undefined' ? ` title="${E(Vault30.tooltip(vaultComp.vaultNote))}"` : '';
         if (item.autoExempt) return '<span class="p360-val-pass">פטור</span>';
         if (item.exempt) return '<span class="p360-val-exempt">פטור</span>';
-        if (item.hasBlock) return `<span class="score-alert p360-val-num${vCls}"${vTip}>חסם</span>`;
+        if (item.hasBlock) return `<span class="p360-final-pill is-low${vCls}"${vTip}>חסם</span>`;
         if (item.score != null) {
-          const isPass = item.social ? SignalEngine.isPassingScore(item.score, { social: true }, rules) : Math.round(item.score) >= rules.passGrade;
-          return `<span class="${isPass ? 'text-slate-800 font-normal' : 'score-alert'} p360-val-num${vCls}"${vTip}>${E(Util.fmt(item.score, 0))}</span>`;
+          const tone = finalToneCls(item.score, { social: !!item.social });
+          return `<span class="p360-final-pill ${tone}${vCls}"${vTip}>${E(Util.fmt(item.score, 0))}</span>`;
         }
         if (item.allPass) return '<span class="p360-val-pass">עבר</span>';
-        if ((item.comps || []).some(c => c.failed || c.blocked)) return `<span class="score-alert${vCls}"${vTip}>לא עבר</span>`;
+        if ((item.comps || []).some(c => c.failed || c.blocked)) return `<span class="p360-final-pill is-low${vCls}"${vTip}>לא עבר</span>`;
         return '<span class="p360-val-empty">—</span>';
       };
       const renderBucketInternalCell = item => {
@@ -1066,7 +1102,7 @@
           if (item.exempt) return '<span class="p360-val-exempt">פטור</span>';
           if (item.score != null) {
             const isPass = item.social ? SignalEngine.isPassingScore(item.score, { social: true }, rules) : Math.round(item.score) >= rules.passGrade;
-            return `<span class="${isPass ? 'text-slate-800 font-normal' : 'score-alert'} p360-val-num">${E(Util.fmt(item.score, 0))}</span>`;
+            return `<span class="${isPass ? 'p360-comp-num' : 'score-alert'}">${E(Util.fmt(item.score, 0))}</span>`;
           }
           if (item.allPass) return '<span class="p360-val-pass">עבר</span>';
           if ((item.comps || []).some(c => c.failed || c.blocked)) return '<span class="score-alert">לא עבר</span>';
@@ -1100,7 +1136,10 @@
           const external = comps.filter(c => c.internal === false);
           const hasDetails = comps.length > 0;
           const detailKeyId = `bucket:${item.id}`;
-          return `<tr${hasDetails ? ` data-act="profileSubjectToggle" data-p360-bucket-item="${E(item.id)}"` : ''}>
+          const rowTone = group.key === 'passed' ? 'is-row-pass'
+            : group.key === 'failed' ? (item.tagKind === 'review' ? 'is-row-review' : 'is-row-fail')
+            : (comps.some(c => c.state !== 'missing' || c.failed || c.blocked) ? 'is-row-partial' : 'is-row-empty');
+          return `<tr class="${rowTone}"${hasDetails ? ` data-act="profileSubjectToggle" data-p360-bucket-item="${E(item.id)}"` : ''}>
             <td class="p360-col-subj"><strong>${E(item.name)}</strong>${item.units && !item.placeholder ? ` <span class="p360-units">· ${E(item.units)} יח״ל</span>` : ''} <span class="p360-kind-tag">${E(item.kindLabel)}</span></td>
             <td class="p360-col-ext">${renderExternalCell(external)}</td>
             <td class="p360-col-int">${renderBucketInternalCell(item)}</td>
@@ -1121,13 +1160,10 @@
       }).join('');
       bagrutBodyHtml = `
         <div class="p360-buckets-bar" aria-label="סיכום מצב מקצועות" data-p360-buckets-summary>
-          <span class="p360-bbar-item is-passed">סיים: <strong>${buckets.counts.passed}</strong></span>
-          <span class="p360-dot" aria-hidden="true">·</span>
-          <span class="p360-bbar-item is-open">פתוח: <strong>${buckets.counts.open}</strong></span>
-          <span class="p360-dot" aria-hidden="true">·</span>
-          <span class="p360-bbar-item is-failed">נכשל / חסום: <strong>${buckets.counts.failed}</strong></span>
-          <span class="p360-dot" aria-hidden="true">·</span>
-          <span class="p360-bbar-item is-units">יח״ל שנסגרו: <strong dir="ltr">${buckets.counts.earnedUnits} / ${buckets.counts.minUnits}</strong></span>
+          <button type="button" class="p360-bbar-pill is-passed" data-act="profileBagrutJump" data-bucket="passed">סיים: <strong>${buckets.counts.passed}</strong></button>
+          <button type="button" class="p360-bbar-pill is-open" data-act="profileBagrutJump" data-bucket="open">פתוח: <strong>${buckets.counts.open}</strong></button>
+          <button type="button" class="p360-bbar-pill is-failed" data-act="profileBagrutJump" data-bucket="failed">נכשל / חסום: <strong>${buckets.counts.failed}</strong></button>
+          <span class="p360-bbar-item is-units">יח״ל שנסגרו: <strong class="p360-units-ltr" dir="ltr">${buckets.counts.earnedUnits} / ${buckets.counts.minUnits}</strong></span>
         </div>
         <section id="profile-academic" class="profile-360-academic p360-buckets-view" data-p360-buckets>
           ${groupsHtml}
@@ -1327,9 +1363,16 @@
     const o = this.state.navOrigin;
     if (this.state.tab !== 'profile') {
       if (!(this.state.tab === 'tracking' && this.state.tracking.origin)) this.rememberScreenFilters();
-      const targetTab = el && el.dataset.section === 'accommodations' ? 'accommodations' : (this.state.profile.activeTab || 'current');
-      this.state.profile.activeTab = MAIN_TABS.includes(targetTab) ? targetTab : 'current';
-      this.state.profileSection = this.state.profile.activeTab === 'accommodations' ? 'accommodations' : 'overview';
+      const fromCareSignals = this.state.tab === 'sadin' && this.state.sadin && this.state.sadin.mode !== 'full';
+      if (fromCareSignals) {
+        this.state.profile.activeTab = 'current';
+        this.state.profile.sadinTab = 'summary';
+        this.state.profileSection = 'overview';
+      } else {
+        const targetTab = el && el.dataset.section === 'accommodations' ? 'accommodations' : (this.state.profile.activeTab || 'current');
+        this.state.profile.activeTab = MAIN_TABS.includes(targetTab) ? targetTab : 'current';
+        this.state.profileSection = this.state.profile.activeTab === 'accommodations' ? 'accommodations' : 'overview';
+      }
       this.captureNavOrigin(tz, el);
     } else if (o) {
       o.tz = tz;

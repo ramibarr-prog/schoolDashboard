@@ -367,4 +367,72 @@ const findIn = (list, pred) => list.find(pred);
   assert.strictEqual(JSON.stringify([...storage._map.entries()]), storageOn, 'localStorage must not be mutated');
 }
 
+// 6. Routing from סימני דאגה opens ציונים שוטפים -> סיכום לפי מקצוע & preserves navOrigin.careLens
+//    Other screens keep their existing default tab behavior.
+{
+  const { Store, ProfileView } = loadEnv();
+  const tz = '000001001';
+  const makeApp = (tab, sadinMode, activeTab, sadinTab) => {
+    const app = {
+      state: {
+        tab,
+        profileTz: '000001002',
+        profileSection: 'overview',
+        profile: { activeTab, sadinTab, bagrutMode: 'buckets' },
+        sadin: { mode: sadinMode, view: 'sheet', careLens: 'breadth-failures' },
+        groupsViewMode: 'table',
+        bagrut: { drill: '' },
+        tracking: { origin: null },
+        navOrigin: null
+      },
+      NAV_LABELS: { sadin: 'סדין ציונים', bagrut: 'זכאות לבגרות' },
+      dirty: new Set(),
+      rememberScreenFilters() {},
+      filtered() { return Store.traineeList(); },
+      navScrollTarget() { return null; },
+      closeModal() {},
+      showTab(next) { this.state.tab = next; },
+      scrollToTop() {},
+      captureNavOrigin(id, el) { return ProfileView.captureNavOrigin.call(this, id, el); }
+    };
+    return app;
+  };
+
+  // From care signals after previously viewing bagrut + events
+  const careApp = makeApp('sadin', 'early', 'bagrut', 'events');
+  ProfileView.openProfile.call(careApp, tz, null);
+  assert.strictEqual(careApp.state.profile.activeTab, 'current', 'Care signals must route to current tab');
+  assert.strictEqual(careApp.state.profile.sadinTab, 'summary', 'Care signals must route to summary sub-tab');
+  assert.strictEqual(careApp.state.navOrigin.tab, 'sadin', 'navOrigin.tab must remain sadin');
+  assert.strictEqual(careApp.state.navOrigin.careLens, 'breadth-failures', 'navOrigin.careLens must be preserved');
+  assert.strictEqual(careApp.state.navOrigin.label, 'סימני דאגה', 'navOrigin.label must remain סימני דאגה');
+
+  // From regular bagrut view -> preserves previous activeTab/sadinTab
+  const bagrutApp = makeApp('bagrut', 'full', 'bagrut', 'events');
+  ProfileView.openProfile.call(bagrutApp, tz, null);
+  assert.strictEqual(bagrutApp.state.profile.activeTab, 'bagrut', 'Non-care-signals navigation must preserve activeTab');
+  assert.strictEqual(bagrutApp.state.profile.sadinTab, 'events', 'Non-care-signals navigation must preserve sadinTab');
+
+  // From full sadin view -> preserves previous activeTab/sadinTab
+  const sadinFullApp = makeApp('sadin', 'full', 'bagrut', 'events');
+  ProfileView.openProfile.call(sadinFullApp, tz, null);
+  assert.strictEqual(sadinFullApp.state.profile.activeTab, 'bagrut', 'Full sadin view must preserve activeTab');
+  assert.strictEqual(sadinFullApp.state.profile.sadinTab, 'events', 'Full sadin view must preserve sadinTab');
+}
+
+// 7. Static markup contract for units dir="ltr" and clickable bucket jump pills
+{
+  const src = fs.readFileSync(path.join(rootDir, 'js/views/profileView.js'), 'utf8');
+  assert(
+    src.includes('class="p360-units-ltr" dir="ltr">${buckets.counts.earnedUnits} / ${buckets.counts.minUnits}</strong>'),
+    'Units counter must wrap earnedUnits / minUnits in dir="ltr"'
+  );
+  assert(
+    src.includes('data-act="profileBagrutJump" data-bucket="passed"') &&
+    src.includes('data-act="profileBagrutJump" data-bucket="open"') &&
+    src.includes('data-act="profileBagrutJump" data-bucket="failed"'),
+    'Summary bar pills must be clickable jump buttons for passed, open, and failed'
+  );
+}
+
 console.log('profile-bagrut-buckets.test.cjs: ALL PASSED');

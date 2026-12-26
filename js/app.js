@@ -2190,6 +2190,7 @@ const App = {
     },
     profileMainTab(el) { ProfileView.selectMainTab.call(this, el.dataset.profileTab); },
     profileBagrutMode(el) { ProfileView.setBagrutMode.call(this, el.dataset.mode); },
+    profileBagrutJump(el) { ProfileView.jumpToBucket.call(this, el.dataset.bucket); },
     profFindAnother() { ProfileView.openFinder.call(this); },
     profPickStudent(el) { ProfileView.pickStudent.call(this, el.dataset.tz); },
     profPrev() { this.profileStep(-1); },
