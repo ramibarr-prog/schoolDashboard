@@ -1472,6 +1472,7 @@
       };
     },
     buildSubjectPrepModel(grade, gradeRoster, st, opts = null) {
+      const isPulseOnly = !!(opts && opts.pulseOnly);
       const rules = Config.rulesForGrade(grade);
       const passGrade = Number(rules.passGrade) || 55;
       const activeOnly = list => (typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.activeOnly === 'function'
@@ -1479,11 +1480,11 @@
       const shortMaj = name => (typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.shortMajorName === 'function'
         ? BagrutFacts.shortMajorName(name) : String(name || '').split('/')[0].trim());
       const pickBest = arr => (arr.length === 1 ? arr[0] : (typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.pickBestAttempt === 'function' ? BagrutFacts.pickBestAttempt(arr) : arr[0]));
-      const catalog = typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.buildTrackingCatalog === 'function'
+      const catalog = !isPulseOnly && typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.buildTrackingCatalog === 'function'
         ? BagrutFacts.buildTrackingCatalog(rules) : new Map();
-      const shortRole = (code, meta) => (typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.shortCodeRole === 'function'
+      const shortRole = (code, meta) => (!isPulseOnly && typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.shortCodeRole === 'function'
         ? BagrutFacts.shortCodeRole(code, meta, rules) : '');
-      const shortLbl = code => (typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.shortCodeLabel === 'function'
+      const shortLbl = code => (!isPulseOnly && typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.shortCodeLabel === 'function'
         ? BagrutFacts.shortCodeLabel(code, rules) : `שאלון ${code}`);
 
       const coreDefs = activeOnly(rules.coreSubjects);
@@ -1493,7 +1494,7 @@
       ].map(s => ({ key: `core:${s.id}`, kind: 'core', id: s.id, name: s.name, def: s }));
 
       const requiredUnits = (rules.gates && rules.gates.major && rules.gates.major.requiredUnits) || 5;
-      const majorDefs = activeOnly(rules.majors).filter(m => m.id !== 'english')
+      const majorDefs = isPulseOnly ? [] : activeOnly(rules.majors).filter(m => m.id !== 'english')
         .map(m => ({ key: `major:${m.id}`, kind: 'major', id: m.id, name: shortMaj(m.name), fullName: m.name, def: m }));
 
       const groupMatchesSubject = (g, subjDef) => {
@@ -1512,36 +1513,38 @@
         return Util.matchKeywords(g.subject, subjDef.def.keywords) && !(g.units && +g.units < requiredUnits);
       };
 
-      const groupsBySubjKey = new Map();
+      const groupsBySubjKey = (opts && opts.groupsBySubjKey) ? opts.groupsBySubjKey : new Map();
       const allDefs = [...coreSorted, ...majorDefs];
-      allDefs.forEach(sd => groupsBySubjKey.set(sd.key, new Map()));
-      gradeRoster.forEach(t => {
-        const gs = Store.groupsOf(t.tz).filter(g => g && g.inFile === true && !g.reinforcement);
-        gs.forEach(g => {
-          allDefs.forEach(sd => {
-            if (!groupMatchesSubject(g, sd)) return;
-            const gMap = groupsBySubjKey.get(sd.key);
-            const gid = String(g.groupId || `${g.teacher || ''}|${g.subject || ''}`);
-            let entry = gMap.get(gid);
-            if (!entry) {
-              entry = {
-                groupId: gid,
-                teacher: String(g.teacher || '').trim() || 'ללא מורה',
-                subject: g.subject || sd.name,
-                groupName: g.groupName || g.name || '',
-                units: g.units ? String(g.units) : '',
-                membersSet: new Set(),
-                classCounts: new Map()
-              };
-              gMap.set(gid, entry);
-            }
-            if (!entry.membersSet.has(t.tz)) {
-              entry.membersSet.add(t.tz);
-              entry.classCounts.set(t.classKey, (entry.classCounts.get(t.classKey) || 0) + 1);
-            }
+      if (!(opts && opts.groupsBySubjKey)) {
+        allDefs.forEach(sd => groupsBySubjKey.set(sd.key, new Map()));
+        gradeRoster.forEach(t => {
+          const gs = Store.groupsOf(t.tz).filter(g => g && g.inFile === true && !g.reinforcement);
+          gs.forEach(g => {
+            allDefs.forEach(sd => {
+              if (!groupMatchesSubject(g, sd)) return;
+              const gMap = groupsBySubjKey.get(sd.key);
+              const gid = String(g.groupId || `${g.teacher || ''}|${g.subject || ''}`);
+              let entry = gMap.get(gid);
+              if (!entry) {
+                entry = {
+                  groupId: gid,
+                  teacher: String(g.teacher || '').trim() || 'ללא מורה',
+                  subject: g.subject || sd.name,
+                  groupName: g.groupName || g.name || '',
+                  units: g.units ? String(g.units) : '',
+                  membersSet: new Set(),
+                  classCounts: new Map()
+                };
+                gMap.set(gid, entry);
+              }
+              if (!entry.membersSet.has(t.tz)) {
+                entry.membersSet.add(t.tz);
+                entry.classCounts.set(t.classKey, (entry.classCounts.get(t.classKey) || 0) + 1);
+              }
+            });
           });
         });
-      });
+      }
 
       const snapshot = (opts && opts.snapshot) ? opts.snapshot
         : (typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.trackingBagrutSnapshot === 'function'
@@ -1562,7 +1565,8 @@
       if (subject && st.prepSubject !== subject.key) st.prepSubject = subject.key;
 
       const grades = (opts && opts.grades) ? opts.grades : SadinView.trackingRows(gradeRoster);
-      const rowByTz = new Map(grades.map(r => [r.t.tz, r]));
+      const rosterByTz = (opts && opts.rosterByTz) ? opts.rosterByTz : new Map(gradeRoster.map(t => [t.tz, t]));
+      const rowByTz = (opts && opts.rowByTz) ? opts.rowByTz : new Map(grades.map(r => [r.t.tz, r]));
       const extractCurrentSubj = (row, sd) => {
         if (!row || !row.subjects || !sd) return null;
         if (sd.kind === 'core') {
@@ -1608,7 +1612,7 @@
         let lowCount = 0, hasAnyCurrent = false;
         members.forEach(tz => {
           const s = subjByTz.get(tz);
-          const tObj = gradeRoster.find(x => x.tz === tz);
+          const tObj = rosterByTz.get(tz);
           if (s) {
             if (s.avg != null || (s.events && s.events.length > 0) || subjectMissedCount(s, tObj) > 0) hasAnyCurrent = true;
             if (s.avg != null && Math.round(Number(s.avg)) < 60) lowCount++;
@@ -1698,6 +1702,18 @@
         ? assignedPool.filter(t => selectedPrepFilters.some(k =>
           k === 'unmarked' ? !Tracking.get(t.tz).status : classifyFilter(t) === k))
         : assignedPool.slice();
+
+      if (opts && opts.pulseOnly) {
+        return {
+          grade, passGrade, coreSubjects: coreSorted, activeMajors, subject, isVarUnits,
+          groups, visibleGroups, availableLevels, levelCounts, selectedLevel,
+          selectedGroupId, selectedGroup, groupLabelsByTz,
+          subjByTz, filterCounts, filterBuckets, prepFilter, activePrepFilters: selectedPrepFilters,
+          showCurrent: false, prepEvents: [], currentExpanded: false,
+          visibleStudents, mainCols: [], mainItemsByTz: new Map(), expanded: new Set(),
+          unassigned: { total: 0, all: [], passed: [], notPassed: [] }
+        };
+      }
 
       const showCurrent = st.prepShowCurrent !== false;
       const prepEvents = showCurrent
@@ -1955,12 +1971,19 @@
         return Boolean(String(item.exam || '').trim());
       };
 
-      const presentGrades = Util.GRADE_KEYS.filter(g => list.some(t => t.gradeKey === g));
+      const rosterByGrade = new Map();
+      list.forEach(t => {
+        if (!t || !t.gradeKey) return;
+        let arr = rosterByGrade.get(t.gradeKey);
+        if (!arr) { arr = []; rosterByGrade.set(t.gradeKey, arr); }
+        arr.push(t);
+      });
+      const presentGrades = Util.GRADE_KEYS.filter(g => rosterByGrade.has(g));
       const allSubjects = [];
 
       presentGrades.forEach(grade => {
-        const gradeRoster = list.filter(t => t.gradeKey === grade);
-        if (!gradeRoster.length) return;
+        const gradeRoster = rosterByGrade.get(grade);
+        if (!gradeRoster || !gradeRoster.length) return;
         const rules = Config.rulesForGrade(grade);
         const passGrade = Number(rules.passGrade) || 55;
         const coreDefs = activeOnly(rules.coreSubjects);
@@ -1969,9 +1992,59 @@
           ...coreDefs.filter(s => !PREP_CORE_ORDER.includes(s.id))
         ];
         const gradesData = hasGrades ? SadinView.trackingRows(gradeRoster) : [];
+        const rosterByTz = new Map(gradeRoster.map(t => [t.tz, t]));
+        const rowByTz = new Map(gradesData.map(r => [r.t.tz, r]));
         const snapshot = typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.trackingBagrutSnapshot === 'function'
           ? BagrutFacts.trackingBagrutSnapshot(grade, gradeRoster)
           : { gradeKey: grade, hasAnyBagrut: false, trainees: new Map(), availableMathLevels: [], availableEnglishLevels: [], availableMajors: [] };
+
+        // Pre-index groups per core subject once per grade (avoids O(subjects * students * groups * allDefs))
+        const coreDefsWrapped = coreSorted.map(s => ({ key: `core:${s.id}`, kind: 'core', id: s.id, name: s.name, def: s }));
+        const groupsBySubjKey = new Map();
+        coreDefsWrapped.forEach(sd => groupsBySubjKey.set(sd.key, new Map()));
+        const hasCoreOf = typeof GroupAnalyzer !== 'undefined' && typeof GroupAnalyzer.coreOf === 'function';
+        const coreDefById = new Map(coreDefsWrapped.map(sd => [sd.id, sd]));
+        const coreOfCache = new Map();
+        const matchCoreOf = subjStr => {
+          const k = subjStr || '';
+          if (coreOfCache.has(k)) return coreOfCache.get(k);
+          const hit = hasCoreOf ? GroupAnalyzer.coreOf(k) : null;
+          const res = hit
+            ? (coreDefById.has(hit.id) ? [coreDefById.get(hit.id)] : [])
+            : coreDefsWrapped.filter(sd => Util.matchKeywords(k, sd.def.keywords));
+          coreOfCache.set(k, res);
+          return res;
+        };
+        gradeRoster.forEach(t => {
+          const gs = Store.groupsOf(t.tz);
+          for (let gi = 0; gi < gs.length; gi++) {
+            const g = gs[gi];
+            if (!g || g.inFile !== true || g.reinforcement) continue;
+            const matched = matchCoreOf(g.subject);
+            for (let mi = 0; mi < matched.length; mi++) {
+              const sd = matched[mi];
+              const gMap = groupsBySubjKey.get(sd.key);
+              const gid = String(g.groupId || `${g.teacher || ''}|${g.subject || ''}`);
+              let entry = gMap.get(gid);
+              if (!entry) {
+                entry = {
+                  groupId: gid,
+                  teacher: String(g.teacher || '').trim() || 'ללא מורה',
+                  subject: g.subject || sd.name,
+                  groupName: g.groupName || g.name || '',
+                  units: g.units ? String(g.units) : '',
+                  membersSet: new Set(),
+                  classCounts: new Map()
+                };
+                gMap.set(gid, entry);
+              }
+              if (!entry.membersSet.has(t.tz)) {
+                entry.membersSet.add(t.tz);
+                entry.classCounts.set(t.classKey, (entry.classCounts.get(t.classKey) || 0) + 1);
+              }
+            }
+          }
+        });
 
         coreSorted.forEach(s => {
           const subjectKey = `core:${s.id}`;
@@ -2002,17 +2075,26 @@
             prepSubject: subjectKey, prepLevel: 'all', prepGroupId: 'all',
             prepFilters: [], prepFilter: 'all', prepShowCurrent: false, bagrutExpanded: []
           };
-          const prep = this.buildSubjectPrepModel(grade, gradeRoster, tempState, { grades: gradesData, snapshot });
+          const prep = this.buildSubjectPrepModel(grade, gradeRoster, tempState, {
+            grades: gradesData, snapshot, rowByTz, rosterByTz, groupsBySubjKey, pulseOnly: true
+          });
           const assignedStudents = prep.visibleStudents || [];
           const hasLeveledGroups = !!(s.variableUnits && (prep.groups || []).some(g => g.level));
+          const levelPoolCache = hasLeveledGroups ? new Map() : null;
 
           const evaluatedComps = [];
           plannedComps.forEach(comp => {
             let compPool = assignedStudents;
             if (s.variableUnits && comp.level && hasLeveledGroups) {
-              const levelTzSet = new Set();
-              (prep.groups || []).filter(g => g.level === comp.level).forEach(g => g.members.forEach(tz => levelTzSet.add(tz)));
-              compPool = assignedStudents.filter(t => levelTzSet.has(t.tz));
+              compPool = levelPoolCache.get(comp.level);
+              if (!compPool) {
+                const levelTzSet = new Set();
+                (prep.groups || []).forEach(g => {
+                  if (g.level === comp.level) g.members.forEach(tz => levelTzSet.add(tz));
+                });
+                compPool = assignedStudents.filter(t => levelTzSet.has(t.tz));
+                levelPoolCache.set(comp.level, compPool);
+              }
             }
             if (!compPool.length) return;
             const primaryCode = comp.codes[0];
