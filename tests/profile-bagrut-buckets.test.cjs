@@ -349,16 +349,22 @@ const findIn = (list, pred) => list.find(pred);
   const histPassed = findIn(onRes.passed, x => x.id === 'core:history');
   assert(histPassed && histPassed.usedVault30 === true, 'With Vault30 ON, history must move to passed with usedVault30');
 
-  // Toggle mode in ProfileView (in-memory only)
+  // Toggle sub-view mode in ProfileView (in-memory only: bySubject | passed | open | failed)
   const fakeApp = {
-    state: { profile: { bagrutMode: 'subjects' } },
+    state: { profile: { bagrutMode: 'bySubject' } },
     dirty: new Set(),
     renderTab() {}
   };
-  ProfileView.setBagrutMode.call(fakeApp, 'buckets');
-  assert.strictEqual(fakeApp.state.profile.bagrutMode, 'buckets');
-  ProfileView.setBagrutMode.call(fakeApp, 'subjects');
-  assert.strictEqual(fakeApp.state.profile.bagrutMode, 'subjects');
+  ProfileView.setBagrutMode.call(fakeApp, 'passed');
+  assert.strictEqual(fakeApp.state.profile.bagrutMode, 'passed');
+  ProfileView.setBagrutMode.call(fakeApp, 'open');
+  assert.strictEqual(fakeApp.state.profile.bagrutMode, 'open');
+  ProfileView.setBagrutMode.call(fakeApp, 'failed');
+  assert.strictEqual(fakeApp.state.profile.bagrutMode, 'failed');
+  ProfileView.setBagrutMode.call(fakeApp, 'bySubject');
+  assert.strictEqual(fakeApp.state.profile.bagrutMode, 'bySubject');
+  ProfileView.setBagrutMode.call(fakeApp, 'unknown');
+  assert.strictEqual(fakeApp.state.profile.bagrutMode, 'bySubject');
 
   // Zero mutation checks
   assert.strictEqual(Store.version, storeVOn, 'Store must not be mutated');
@@ -420,18 +426,30 @@ const findIn = (list, pred) => list.find(pred);
   assert.strictEqual(sadinFullApp.state.profile.sadinTab, 'events', 'Full sadin view must preserve sadinTab');
 }
 
-// 7. Static markup contract for units dir="ltr" and clickable bucket jump pills
+// 7. Static markup contract for folder tab bar, unified 4-tab pill bar, single-table view, and Hebrew units format
 {
   const src = fs.readFileSync(path.join(rootDir, 'js/views/profileView.js'), 'utf8');
+  assert(src.includes('class="p360-folder-shell"'), 'Main 4 tabs and panels must be wrapped in .p360-folder-shell');
+  assert(!src.includes('בגרות ופנימיים — נתונים שדווחו'), 'Redundant heading must be removed from bagrut tab');
+  assert(!src.includes('profileBagrutJump'), 'Old jump-scroll handler must be removed');
   assert(
-    src.includes('class="p360-units-ltr" dir="ltr">${buckets.counts.earnedUnits} / ${buckets.counts.minUnits}</strong>'),
-    'Units counter must wrap earnedUnits / minUnits in dir="ltr"'
+    src.includes('data-act="profileBagrutMode" data-mode="bySubject"') &&
+    src.includes('data-act="profileBagrutMode" data-mode="passed"') &&
+    src.includes('data-act="profileBagrutMode" data-mode="open"') &&
+    src.includes('data-act="profileBagrutMode" data-mode="failed"'),
+    'Unified 4-tab pill bar must expose bySubject, passed, open, and failed'
   );
   assert(
-    src.includes('data-act="profileBagrutJump" data-bucket="passed"') &&
-    src.includes('data-act="profileBagrutJump" data-bucket="open"') &&
-    src.includes('data-act="profileBagrutJump" data-bucket="failed"'),
-    'Summary bar pills must be clickable jump buttons for passed, open, and failed'
+    src.includes('<strong>${buckets.counts.earnedUnits}</strong> מתוך <strong>${buckets.counts.minUnits}</strong> יח״ל'),
+    'Units counter must render in natural Hebrew: X מתוך 21 יח״ל'
+  );
+  assert(
+    !src.includes('${buckets.counts.earnedUnits} / ${buckets.counts.minUnits}'),
+    'Old slash format must be removed'
+  );
+  assert(
+    src.includes('const group = bucketMeta[bagrutMode];'),
+    'Selecting passed/open/failed must render only a single group table'
   );
 }
 

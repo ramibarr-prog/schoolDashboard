@@ -494,21 +494,13 @@
   classifyBagrutBuckets,
 
   setBagrutMode(mode) {
-    const next = mode === 'buckets' ? 'buckets' : 'subjects';
+    const allowed = ['bySubject', 'passed', 'open', 'failed'];
+    const next = allowed.includes(mode) ? mode : 'bySubject';
     if (!this.state.profile) this.state.profile = {};
-    if ((this.state.profile.bagrutMode || 'subjects') === next) return;
+    if ((this.state.profile.bagrutMode || 'bySubject') === next) return;
     this.state.profile.bagrutMode = next;
     this.dirty.add('profile');
     this.renderTab('profile');
-  },
-
-  jumpToBucket(bucketKey) {
-    const key = ['passed', 'open', 'failed'].includes(bucketKey) ? bucketKey : '';
-    if (!key || typeof document === 'undefined') return;
-    const target = document.querySelector(`#panel-profile [data-p360-bucket="${key}"]`);
-    if (target && typeof target.scrollIntoView === 'function') {
-      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
   },
   selectMainTab(tabId) {
     const next = MAIN_TABS.includes(tabId) ? tabId : 'current';
@@ -1072,13 +1064,26 @@
       this.state.profile.activeTab = 'accommodations';
     }
     const activeTab = MAIN_TABS.includes(this.state.profile.activeTab) ? this.state.profile.activeTab : 'current';
-    const bagrutMode = this.state.profile.bagrutMode === 'buckets' ? 'buckets' : 'subjects';
+    const rawBagrutMode = this.state.profile.bagrutMode;
+    const bagrutMode = ['bySubject', 'passed', 'open', 'failed'].includes(rawBagrutMode) ? rawBagrutMode : 'bySubject';
     const accomCount = typeof Accommodations !== 'undefined' ? Accommodations.forTrainee(t.tz).length : 0;
 
-    /* תצוגת "סיים · פתוח · נכשל" (מופעלת רק כשנבחרה — התצוגה המקורית "לפי מקצועות" נותרת זהה לחלוטין) */
+    /* חישוב מונים וחלוקה עובדתית — תמיד זמין לשורת הגלולות המאוחדת בראש בגרות ופנימיים */
+    const buckets = classifyBagrutBuckets(t, null, rules);
+    const bagrutBarHtml = `
+      <div class="p360-bagrut-bar" data-p360-bagrut-bar>
+        <div class="p360-bagrut-pills" role="tablist" aria-label="אופן הצגת מקצועות הבגרות" data-p360-bagrut-mode>
+          <button type="button" role="tab" class="p360-filter-pill" data-act="profileBagrutMode" data-mode="bySubject" aria-selected="${bagrutMode === 'bySubject'}" aria-pressed="${bagrutMode === 'bySubject'}">לפי מקצועות</button>
+          <button type="button" role="tab" class="p360-filter-pill${buckets.counts.passed === 0 ? ' is-zero' : ''}" data-act="profileBagrutMode" data-mode="passed" aria-selected="${bagrutMode === 'passed'}" aria-pressed="${bagrutMode === 'passed'}">סיים <span class="p360-fp-count">(${buckets.counts.passed})</span></button>
+          <button type="button" role="tab" class="p360-filter-pill${buckets.counts.open === 0 ? ' is-zero' : ''}" data-act="profileBagrutMode" data-mode="open" aria-selected="${bagrutMode === 'open'}" aria-pressed="${bagrutMode === 'open'}">פתוח <span class="p360-fp-count">(${buckets.counts.open})</span></button>
+          <button type="button" role="tab" class="p360-filter-pill is-failed-tab${buckets.counts.failed > 0 ? ' has-alert' : ' is-zero'}${bagrutMode === 'failed' && buckets.counts.failed > 0 ? ' is-active-alert' : ''}" data-act="profileBagrutMode" data-mode="failed" aria-selected="${bagrutMode === 'failed'}" aria-pressed="${bagrutMode === 'failed'}">נכשל / חסום <span class="p360-fp-count">(${buckets.counts.failed})</span></button>
+        </div>
+        <div class="p360-units-summary" aria-label="יחידות לימוד שנסגרו"><strong>${buckets.counts.earnedUnits}</strong> מתוך <strong>${buckets.counts.minUnits}</strong> יח״ל</div>
+      </div>`;
+
+    /* תצוגת טבלה אחת בלבד לפי הבחירה: לפי מקצועות | סיים | פתוח | נכשל / חסום */
     let bagrutBodyHtml = '';
-    if (bagrutMode === 'buckets') {
-      const buckets = classifyBagrutBuckets(t, null, rules);
+    if (bagrutMode !== 'bySubject') {
       const renderBucketScoreCell = item => {
         const vCls = item.usedVault30 ? ' vault30-mark' : '';
         const vaultComp = (item.comps || []).find(c => c.fromVault30);
@@ -1125,48 +1130,34 @@
         const pillCls = item.tagKind === 'no-comp' ? 'p360-pill-terra' : 'p360-pill-amber';
         return `<span class="p360-pill ${pillCls}">${E(item.tag || item.statusText || 'לבדיקת רכזת')}</span>`;
       };
-      const bucketDefs = [
-        { key: 'passed', title: 'סיים בהצלחה', tone: 'is-passed', empty: 'טרם נסגרו מקצועות', items: buckets.passed },
-        { key: 'open', title: 'פתוח להשלמה', tone: 'is-open', empty: 'אין מקצועות פתוחים להשלמה', items: buckets.open },
-        { key: 'failed', title: 'נכשל / חסום / לבדיקה', tone: 'is-failed', empty: 'אין נכשלים או חסמים שדווחו', items: buckets.failed }
-      ];
-      const groupsHtml = bucketDefs.map(group => {
-        const rowsHtml = group.items.map(item => {
-          const comps = item.comps || [];
-          const external = comps.filter(c => c.internal === false);
-          const hasDetails = comps.length > 0;
-          const detailKeyId = `bucket:${item.id}`;
-          const rowTone = group.key === 'passed' ? 'is-row-pass'
-            : group.key === 'failed' ? (item.tagKind === 'review' ? 'is-row-review' : 'is-row-fail')
-            : (comps.some(c => c.state !== 'missing' || c.failed || c.blocked) ? 'is-row-partial' : 'is-row-empty');
-          return `<tr class="${rowTone}"${hasDetails ? ` data-act="profileSubjectToggle" data-p360-bucket-item="${E(item.id)}"` : ''}>
-            <td class="p360-col-subj"><strong>${E(item.name)}</strong>${item.units && !item.placeholder ? ` <span class="p360-units">· ${E(item.units)} יח״ל</span>` : ''} <span class="p360-kind-tag">${E(item.kindLabel)}</span></td>
-            <td class="p360-col-ext">${renderExternalCell(external)}</td>
-            <td class="p360-col-int">${renderBucketInternalCell(item)}</td>
-            <td class="p360-col-final">${renderBucketScoreCell(item)}</td>
-            <td class="p360-col-status">${renderBucketStatusPill(group.key, item)}</td>
-            <td class="p360-col-toggle">${hasDetails ? detailsToggle(detailKeyId) : ''}</td>
-          </tr>${hasDetails ? detailsRow(comps, detailKeyId) : ''}`;
-        }).join('');
-        return `<div class="p360-zone p360-bucket-group ${group.tone}" data-p360-bucket="${E(group.key)}">
-          <div class="p360-bucket-head">
-            <h3 class="p360-subhead">${E(group.title)}</h3>
-            <span class="p360-bucket-count">${group.items.length}</span>
-          </div>
+      const bucketMeta = {
+        passed: { title: 'סיים בהצלחה', empty: 'טרם נסגרו מקצועות', items: buckets.passed },
+        open: { title: 'פתוח להשלמה', empty: 'אין מקצועות פתוחים להשלמה', items: buckets.open },
+        failed: { title: 'נכשל / חסום / לבדיקה', empty: 'אין נכשלים או חסמים שדווחו', items: buckets.failed }
+      };
+      const group = bucketMeta[bagrutMode];
+      const rowsHtml = group.items.map(item => {
+        const comps = item.comps || [];
+        const external = comps.filter(c => c.internal === false);
+        const hasDetails = comps.length > 0;
+        const detailKeyId = `bucket:${item.id}`;
+        const rowTone = bagrutMode === 'passed' ? 'is-row-pass'
+          : bagrutMode === 'failed' ? (item.tagKind === 'review' ? 'is-row-review' : 'is-row-fail')
+          : (comps.some(c => c.state !== 'missing' || c.failed || c.blocked) ? 'is-row-partial' : 'is-row-empty');
+        return `<tr class="${rowTone}"${hasDetails ? ` data-act="profileSubjectToggle" data-p360-bucket-item="${E(item.id)}"` : ''}>
+          <td class="p360-col-subj"><strong>${E(item.name)}</strong>${item.units && !item.placeholder ? ` <span class="p360-units">· ${E(item.units)} יח״ל</span>` : ''} <span class="p360-kind-tag">${E(item.kindLabel)}</span></td>
+          <td class="p360-col-ext">${renderExternalCell(external)}</td>
+          <td class="p360-col-int">${renderBucketInternalCell(item)}</td>
+          <td class="p360-col-final">${renderBucketScoreCell(item)}</td>
+          <td class="p360-col-status">${renderBucketStatusPill(bagrutMode, item)}</td>
+          <td class="p360-col-toggle">${hasDetails ? detailsToggle(detailKeyId) : ''}</td>
+        </tr>${hasDetails ? detailsRow(comps, detailKeyId) : ''}`;
+      }).join('');
+      bagrutBodyHtml = `
+        <section id="profile-academic" class="profile-360-academic p360-single-bucket" data-p360-bucket="${E(bagrutMode)}">
           ${group.items.length
             ? `<div class="tbl-wrap"><table class="grid w-full" aria-label="${E(group.title)}"><thead><tr><th class="p360-col-subj">מקצוע ויח״ל</th><th class="p360-col-ext">בחינה חיצונית</th><th class="p360-col-int">הערכה פנימית</th><th class="p360-col-final">ציון משוקלל</th><th class="p360-col-status">סטטוס / דיווח</th><th class="p360-col-toggle" aria-label="פירוט שאלונים"></th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`
             : `<div class="p360-bucket-empty">${E(group.empty)}</div>`}
-        </div>`;
-      }).join('');
-      bagrutBodyHtml = `
-        <div class="p360-buckets-bar" aria-label="סיכום מצב מקצועות" data-p360-buckets-summary>
-          <button type="button" class="p360-bbar-pill is-passed" data-act="profileBagrutJump" data-bucket="passed">סיים: <strong>${buckets.counts.passed}</strong></button>
-          <button type="button" class="p360-bbar-pill is-open" data-act="profileBagrutJump" data-bucket="open">פתוח: <strong>${buckets.counts.open}</strong></button>
-          <button type="button" class="p360-bbar-pill is-failed" data-act="profileBagrutJump" data-bucket="failed">נכשל / חסום: <strong>${buckets.counts.failed}</strong></button>
-          <span class="p360-bbar-item is-units">יח״ל שנסגרו: <strong class="p360-units-ltr" dir="ltr">${buckets.counts.earnedUnits} / ${buckets.counts.minUnits}</strong></span>
-        </div>
-        <section id="profile-academic" class="profile-360-academic p360-buckets-view" data-p360-buckets>
-          ${groupsHtml}
         </section>`;
     } else {
       bagrutBodyHtml = `
@@ -1196,52 +1187,48 @@
     setHtml('profBody', `
       <div class="p360-sheet p360-layout" data-profile-tz="${E(t.tz)}">
         <div class="p360-main">
-          <div class="p360-tabs" role="tablist" aria-label="לשוניות תיק חניך" data-p360-tabs>
-            <button type="button" class="p360-tab${activeTab === 'current' ? ' is-active' : ''}" role="tab" data-act="profileMainTab" data-profile-tab="current" aria-controls="p360-panel-current" aria-selected="${activeTab === 'current'}">ציונים שוטפים</button>
-            <button type="button" class="p360-tab${activeTab === 'bagrut' ? ' is-active' : ''}" role="tab" data-act="profileMainTab" data-profile-tab="bagrut" aria-controls="p360-panel-bagrut" aria-selected="${activeTab === 'bagrut'}">בגרות ופנימיים</button>
-            <button type="button" class="p360-tab${activeTab === 'groups' ? ' is-active' : ''}" role="tab" data-act="profileMainTab" data-profile-tab="groups" aria-controls="p360-panel-groups" aria-selected="${activeTab === 'groups'}">קבוצות ומורים</button>
-            <button type="button" class="p360-tab${activeTab === 'accommodations' ? ' is-active' : ''}" role="tab" data-act="profileMainTab" data-profile-tab="accommodations" aria-controls="p360-panel-accommodations" aria-selected="${activeTab === 'accommodations'}">התאמות${accomCount ? ` <span class="p360-tab-count">${accomCount}</span>` : ''}</button>
-          </div>
-
-          <section id="p360-panel-current" class="card p360-surface" role="tabpanel" data-p360-panel="current" ${activeTab === 'current' ? '' : 'hidden'}>
-            ${currentContextHtml}
-            ${!prereqs.hasSadin ? `<p class="text-slate-500 text-xs">${UI.signalBadge('sadin.unknown')}</p>` : ''}
-            <div class="flex flex-wrap gap-2" role="tablist" aria-label="תצוגת ציונים שוטפים" data-profile-tabs="sadin">${[['events', `ציר אירועי הערכה (${events.length})`], ['summary', 'סיכום לפי מקצוע וקבוצה']].map(([id, label]) => `
-              <button type="button" role="tab" class="chip" data-act="profileSadinTab" data-sub="${id}" aria-controls="profile-sadin-${id}" aria-selected="${sadinTab === id}" aria-pressed="${sadinTab === id}">${label}</button>`).join('')}</div>
-            <div id="profile-sadin-events" role="tabpanel" data-profile-panel="sadin" data-sub="events" ${sadinTab === 'events' ? '' : 'hidden'}><div class="tbl-wrap">${tabTables.events}</div></div>
-            <div id="profile-sadin-summary" role="tabpanel" data-profile-panel="sadin" data-sub="summary" ${sadinTab === 'summary' ? '' : 'hidden'}>
-              ${!prereqs.hasSadin ? '' :
-                `<div class="tbl-wrap"><table class="grid w-full" aria-label="ציונים שוטפים לחניך"><thead><tr><th>מקצוע</th><th>קבוצה ומורה</th><th>ציון שוטף</th><th>הוחמצו</th></tr></thead><tbody>${sadinRows || emptyRow(4, 'אין ציונים שוטפים להצגה')}</tbody></table></div>`}
-              ${inactiveRows ? `<div class="text-slate-500 text-xs mt-2"><strong>ציונים מקבוצה קודמת (לא נכללים בממוצע)</strong><ul class="mt-1 space-y-1">${inactiveRows}</ul></div>` : ''}
+          <div class="p360-folder-shell">
+            <div class="p360-tabs" role="tablist" aria-label="לשוניות תיק חניך" data-p360-tabs>
+              <button type="button" class="p360-tab${activeTab === 'current' ? ' is-active' : ''}" role="tab" data-act="profileMainTab" data-profile-tab="current" aria-controls="p360-panel-current" aria-selected="${activeTab === 'current'}">ציונים שוטפים</button>
+              <button type="button" class="p360-tab${activeTab === 'bagrut' ? ' is-active' : ''}" role="tab" data-act="profileMainTab" data-profile-tab="bagrut" aria-controls="p360-panel-bagrut" aria-selected="${activeTab === 'bagrut'}">בגרות ופנימיים</button>
+              <button type="button" class="p360-tab${activeTab === 'groups' ? ' is-active' : ''}" role="tab" data-act="profileMainTab" data-profile-tab="groups" aria-controls="p360-panel-groups" aria-selected="${activeTab === 'groups'}">קבוצות ומורים</button>
+              <button type="button" class="p360-tab${activeTab === 'accommodations' ? ' is-active' : ''}" role="tab" data-act="profileMainTab" data-profile-tab="accommodations" aria-controls="p360-panel-accommodations" aria-selected="${activeTab === 'accommodations'}">התאמות${accomCount ? ` <span class="p360-tab-count">${accomCount}</span>` : ''}</button>
             </div>
-          </section>
 
-          <section id="p360-panel-bagrut" class="card p360-surface" role="tabpanel" data-p360-panel="bagrut" ${activeTab === 'bagrut' ? '' : 'hidden'}>
-            <header class="p360-bagrut-head">
-              <h2 class="p360-bagrut-title">בגרות ופנימיים — נתונים שדווחו</h2>
-              <div class="p360-bagrut-mode-switch" role="group" aria-label="אופן ארגון מקצועות הבגרות" data-p360-bagrut-mode>
-                <button type="button" class="p360-mode-btn" data-act="profileBagrutMode" data-mode="subjects" aria-pressed="${bagrutMode === 'subjects'}">לפי מקצועות</button>
-                <button type="button" class="p360-mode-btn" data-act="profileBagrutMode" data-mode="buckets" aria-pressed="${bagrutMode === 'buckets'}">סיים · פתוח · נכשל</button>
+            <section id="p360-panel-current" class="card p360-surface" role="tabpanel" data-p360-panel="current" ${activeTab === 'current' ? '' : 'hidden'}>
+              ${currentContextHtml}
+              ${!prereqs.hasSadin ? `<p class="text-slate-500 text-xs">${UI.signalBadge('sadin.unknown')}</p>` : ''}
+              <div class="flex flex-wrap gap-2" role="tablist" aria-label="תצוגת ציונים שוטפים" data-profile-tabs="sadin">${[['events', `ציר אירועי הערכה (${events.length})`], ['summary', 'סיכום לפי מקצוע וקבוצה']].map(([id, label]) => `
+                <button type="button" role="tab" class="chip" data-act="profileSadinTab" data-sub="${id}" aria-controls="profile-sadin-${id}" aria-selected="${sadinTab === id}" aria-pressed="${sadinTab === id}">${label}</button>`).join('')}</div>
+              <div id="profile-sadin-events" role="tabpanel" data-profile-panel="sadin" data-sub="events" ${sadinTab === 'events' ? '' : 'hidden'}><div class="tbl-wrap">${tabTables.events}</div></div>
+              <div id="profile-sadin-summary" role="tabpanel" data-profile-panel="sadin" data-sub="summary" ${sadinTab === 'summary' ? '' : 'hidden'}>
+                ${!prereqs.hasSadin ? '' :
+                  `<div class="tbl-wrap"><table class="grid w-full" aria-label="ציונים שוטפים לחניך"><thead><tr><th>מקצוע</th><th>קבוצה ומורה</th><th>ציון שוטף</th><th>הוחמצו</th></tr></thead><tbody>${sadinRows || emptyRow(4, 'אין ציונים שוטפים להצגה')}</tbody></table></div>`}
+                ${inactiveRows ? `<div class="text-slate-500 text-xs mt-2"><strong>ציונים מקבוצה קודמת (לא נכללים בממוצע)</strong><ul class="mt-1 space-y-1">${inactiveRows}</ul></div>` : ''}
               </div>
-            </header>
-            ${bagrutBodyHtml}
-            <details id="profile-more" class="p360-sub-details ui-disclosure" data-p360-detail="source">
-              <summary class="profile-360-more">נתוני מקור: שאלונים וקבוצות</summary>
-              <div class="flex flex-wrap gap-2 my-2" role="tablist" aria-label="נתוני חניך" data-profile-tabs="source">${PROFILE_TABS.map(([id, label]) => `
-                <button type="button" role="tab" class="chip" data-act="profTab" data-sub="${id}" aria-controls="profile-source-${id}" aria-selected="${profTab === id}" aria-pressed="${profTab === id}">${label} (${counts[id]})</button>`).join('')}</div>
-              ${PROFILE_TABS.map(([id]) => `<div id="profile-source-${id}" role="tabpanel" data-profile-panel="source" data-sub="${id}" ${profTab === id ? '' : 'hidden'}><div class="tbl-wrap">${tabTables[id]}</div></div>`).join('')}
-            </details>
-          </section>
+            </section>
 
-          <section id="p360-panel-groups" class="card p360-surface" role="tabpanel" data-p360-panel="groups" ${activeTab === 'groups' ? '' : 'hidden'}>
-            ${!prereqs.hasGroups ? `<p class="text-slate-500 text-xs">${UI.signalBadge('placement.unknown')}</p>` :
-              `<div class="tbl-wrap"><table class="grid w-full" aria-label="קבוצות לימוד ומורים"><thead><tr><th>מקצוע</th><th>מורה וקבוצה</th><th>מצב שיבוץ</th></tr></thead><tbody>${placementMapRows || emptyRow(3, 'לא נמצאו קבוצות לימוד לחניך זה')}</tbody></table></div>`}
-            ${qualityHtml}
-          </section>
+            <section id="p360-panel-bagrut" class="card p360-surface" role="tabpanel" data-p360-panel="bagrut" ${activeTab === 'bagrut' ? '' : 'hidden'}>
+              ${bagrutBarHtml}
+              ${bagrutBodyHtml}
+              <details id="profile-more" class="p360-sub-details ui-disclosure" data-p360-detail="source">
+                <summary class="profile-360-more">נתוני מקור: שאלונים וקבוצות</summary>
+                <div class="flex flex-wrap gap-2 my-2" role="tablist" aria-label="נתוני חניך" data-profile-tabs="source">${PROFILE_TABS.map(([id, label]) => `
+                  <button type="button" role="tab" class="chip" data-act="profTab" data-sub="${id}" aria-controls="profile-source-${id}" aria-selected="${profTab === id}" aria-pressed="${profTab === id}">${label} (${counts[id]})</button>`).join('')}</div>
+                ${PROFILE_TABS.map(([id]) => `<div id="profile-source-${id}" role="tabpanel" data-profile-panel="source" data-sub="${id}" ${profTab === id ? '' : 'hidden'}><div class="tbl-wrap">${tabTables[id]}</div></div>`).join('')}
+              </details>
+            </section>
 
-          <section id="p360-panel-accommodations" class="card p360-surface" role="tabpanel" data-p360-panel="accommodations" ${activeTab === 'accommodations' ? '' : 'hidden'}>
-            ${typeof AccommodationsView !== 'undefined' ? AccommodationsView.profileMarkup(t) : ''}
-          </section>
+            <section id="p360-panel-groups" class="card p360-surface" role="tabpanel" data-p360-panel="groups" ${activeTab === 'groups' ? '' : 'hidden'}>
+              ${!prereqs.hasGroups ? `<p class="text-slate-500 text-xs">${UI.signalBadge('placement.unknown')}</p>` :
+                `<div class="tbl-wrap"><table class="grid w-full" aria-label="קבוצות לימוד ומורים"><thead><tr><th>מקצוע</th><th>מורה וקבוצה</th><th>מצב שיבוץ</th></tr></thead><tbody>${placementMapRows || emptyRow(3, 'לא נמצאו קבוצות לימוד לחניך זה')}</tbody></table></div>`}
+              ${qualityHtml}
+            </section>
+
+            <section id="p360-panel-accommodations" class="card p360-surface" role="tabpanel" data-p360-panel="accommodations" ${activeTab === 'accommodations' ? '' : 'hidden'}>
+              ${typeof AccommodationsView !== 'undefined' ? AccommodationsView.profileMarkup(t) : ''}
+            </section>
+          </div>
         </div>
 
         <aside class="p360-side" aria-label="מעקב וצוות">
