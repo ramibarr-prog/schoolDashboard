@@ -81,6 +81,192 @@
   const pendingCompPatches = new Map();
   let compSaveTimer = null;
   let savedBadgeTimer = null;
+  let draftRules = null;
+  let draftCohortId = null;
+  let draftDirty = false;
+  let draftBaseRev = null;
+  const cloneObj = o => (o == null ? o : JSON.parse(JSON.stringify(o)));
+  const activeCohortKey = () => (typeof Config !== 'undefined' && typeof Config.getActiveCohortId === 'function' ? Config.getActiveCohortId() : 'default');
+  const currentConfigRev = () => (typeof Config !== 'undefined' && typeof Config.rev === 'number' ? Config.rev : 0);
+  const ensureDraft = () => {
+    const cid = activeCohortKey();
+    const rev = currentConfigRev();
+    if (!draftDirty && (!draftRules || draftCohortId !== cid || draftBaseRev !== rev)) {
+      draftRules = cloneObj(Config.editRules());
+      draftCohortId = cid;
+      draftBaseRev = rev;
+    }
+    return draftRules;
+  };
+  const draftClauseList = (r, kind) => {
+    if (!r) return [];
+    return ({ core: r.coreSubjects, major: r.majors, internal: r.internals })[kind] || [];
+  };
+  const draftCompList = (r, kind, id, level) => {
+    const s = draftClauseList(r, kind).find(x => x && x.id === id);
+    if (!s) return null;
+    if (kind === 'major') {
+      if (!Array.isArray(s.components)) s.components = [];
+      return s.components;
+    }
+    if (s.variableUnits) {
+      s.levels = s.levels || {};
+      s.levels[level] = s.levels[level] || [];
+      return s.levels[level];
+    }
+    if (!Array.isArray(s.components)) s.components = [];
+    return s.components;
+  };
+  const syncDraftMajorCodes = major => {
+    if (!major) return;
+    const seen = new Set();
+    const codes = [];
+    (major.components || []).forEach(c => {
+      (Array.isArray(c.codes) ? c.codes : []).forEach(code => {
+        const clean = String(code || '').trim();
+        if (clean && !seen.has(clean)) { seen.add(clean); codes.push(clean); }
+      });
+    });
+    major.codes = codes;
+  };
+  const getDraftWeightWarnings = r => {
+    if (!r) return [];
+    const bad = [];
+    const checkSum = (label, comps) => {
+      const sum = (comps || [])
+        .filter(c => c && c.enabled !== false && c.optional !== true)
+        .reduce((acc, c) => acc + (Number(c.weight) || 0), 0);
+      if (Math.round(sum) !== 100) bad.push(label);
+    };
+    (r.coreSubjects || []).forEach(s => {
+      if (!s || s.enabled === false) return;
+      if (s.variableUnits) {
+        Object.entries(s.levels || {}).forEach(([lv, comps]) => checkSum(`${s.name} ${lv}`, comps));
+      } else {
+        checkSum(s.name, s.components || []);
+      }
+    });
+    (r.majors || []).forEach(m => {
+      if (!m || m.enabled === false) return;
+      checkSum(m.name, m.components || []);
+    });
+    return bad;
+  };
+  const renderDraftActionBar = () => {
+    const bar = typeof document !== 'undefined' && document.getElementById ? document.getElementById('rulesDraftBar') : null;
+    if (!bar) return;
+    bar.hidden = !draftDirty;
+    if (!draftDirty) return;
+    const warnEl = typeof document !== 'undefined' && document.getElementById ? document.getElementById('rulesDraftWarn') : null;
+    if (!warnEl) return;
+    const bad = getDraftWeightWarnings(draftRules);
+    if (bad.length) {
+      warnEl.hidden = false;
+      warnEl.textContent = bad.length === 1
+        ? `סכום משקלים לא 100% ב-${bad[0]}`
+        : `סכום משקלים לא 100% ב-${bad.length} מקצועות (${bad.slice(0, 2).join(', ')}${bad.length > 2 ? '…' : ''})`;
+    } else {
+      warnEl.hidden = true;
+      warnEl.textContent = '';
+    }
+  };
+  const markDraftDirty = () => {
+    draftDirty = true;
+    renderDraftActionBar();
+  };
+  const resetDraft = () => {
+    draftDirty = false;
+    draftRules = cloneObj(Config.editRules());
+    draftCohortId = activeCohortKey();
+    draftBaseRev = currentConfigRev();
+    renderDraftActionBar();
+  };
+  const syncDraftFromConfig = () => {
+    if (draftDirty) return false;
+    draftRules = cloneObj(Config.editRules());
+    draftCohortId = activeCohortKey();
+    draftBaseRev = currentConfigRev();
+    renderDraftActionBar();
+    return true;
+  };
+  const syncDraftExpectedGrade = (r, codes, grade) => {
+    if (!r || !r.questionnaires || !grade) return;
+    (codes || []).forEach(code => {
+      const k = String(code || '').trim();
+      if (!k) return;
+      if (!r.questionnaires[k]) r.questionnaires[k] = { name: '', expectedGrade: grade };
+      else r.questionnaires[k].expectedGrade = grade;
+    });
+  };
+  const syncDraftMagen = (r, codes, mw) => {
+    if (!r || !r.questionnaires) return;
+    (codes || []).forEach(code => {
+      const k = String(code || '').trim();
+      if (!k || !r.questionnaires[k]) return;
+      if (mw === undefined || mw === null) delete r.questionnaires[k].magenWeight;
+      else r.questionnaires[k].magenWeight = mw;
+    });
+  };
+  const normDraftGrade = v => (typeof Util !== 'undefined' && typeof Util.normGrade === 'function')
+    ? Util.normGrade(v)
+    : (['י', 'יא', 'יב'].includes(v) ? v : '');
+  const normDraftCode = v => (typeof Util !== 'undefined' && typeof Util.normQuestionnaireCode === 'function')
+    ? Util.normQuestionnaireCode(v)
+    : String(v || '').trim();
+  const makeDraftUid = prefix => (typeof Util !== 'undefined' && typeof Util.uid === 'function')
+    ? Util.uid(prefix)
+    : `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const mutateDraftComp = (el, patch) => {
+    if (!el || !el.dataset) return null;
+    const { kind, id, level } = el.dataset;
+    const i = +el.dataset.i;
+    const r = ensureDraft();
+    const list = draftCompList(r, kind, id, level);
+    if (!list || !list[i]) return null;
+    const prev = list[i];
+    const item = { enabled: true, ...prev, ...patch };
+    if ('codes' in patch) {
+      item.codes = (patch.codes || []).map(c => String(c).trim()).filter(Boolean);
+    }
+    if ('weight' in patch) {
+      item.weight = Number(patch.weight);
+    }
+    if ('name' in patch) {
+      const cleanName = String(patch.name ?? '').trim();
+      if (cleanName) item.name = cleanName; else delete item.name;
+    }
+    if ('internal' in patch && patch.internal !== undefined) item.internal = Boolean(patch.internal);
+    if ('optional' in patch || item.optional === true) {
+      if (item.optional === true) {
+        item.optional = true;
+        const rawExtra = 'extraUnits' in patch ? patch.extraUnits : item.extraUnits;
+        item.extraUnits = (rawExtra !== undefined && rawExtra !== null && String(rawExtra).trim() !== '') ? Number(rawExtra) : 5;
+        if (!isFinite(item.weight)) item.weight = 0;
+      } else {
+        delete item.optional;
+        delete item.extraUnits;
+      }
+    }
+    const hasMagen = 'magenWeight' in patch;
+    if (hasMagen) {
+      if (patch.magenWeight === null || patch.magenWeight === undefined || String(patch.magenWeight).trim() === '') delete item.magenWeight;
+      else item.magenWeight = Math.max(0, Math.min(100, Math.round(Number(patch.magenWeight))));
+    }
+    if ('expectedGrade' in patch) {
+      const g = normDraftGrade(patch.expectedGrade);
+      if (g) item.expectedGrade = g; else delete item.expectedGrade;
+      if (g) syncDraftExpectedGrade(r, item.codes, g);
+    }
+    list[i] = item;
+    if (kind === 'major') {
+      const major = draftClauseList(r, 'major').find(x => x && x.id === id);
+      syncDraftMajorCodes(major);
+    }
+    if (hasMagen) syncDraftMagen(r, item.codes, item.magenWeight);
+    markDraftDirty();
+    return item;
+  };
+  let deferredDiagTimer = null;
   const $ = id => document.getElementById(id);
   const setHtml = (id, html) => { const el = $(id); if (el) el.innerHTML = html; return el; };
   const setText = (id, text) => { const el = $(id); if (el) el.textContent = text; };
@@ -165,6 +351,11 @@
   };
 
   window.RulesView = {
+  getDraftRules: () => ensureDraft(),
+  isDraftDirty: () => draftDirty,
+  resetDraft,
+  syncDraftFromConfig,
+  renderDraftActionBar,
   applyRule(res) {
     if (res && res.ok === false) { this.toast(res.error || 'השינוי נדחה', 'error'); this.renderRulesDrawer(); }
   },
@@ -206,7 +397,7 @@
           `<option value="${E(value)}"${Accommodations.resolveAccommodationCluster(subject) === value ? ' selected' : ''}>${E(label)}</option>`).join('')}</select></label>`).join('') ||
         '<p class="text-sm text-slate-500">יש לטעון שיבוצי משו"ב כדי להציג מקצועות לשיוך.</p>');
     }
-    const r = Config.editRules();
+    const r = ensureDraft();
     if (!r.coreSubjects.some(s => s.id === this.state.selectedCoreSubjectId))
       this.state.selectedCoreSubjectId = r.coreSubjects.length ? r.coreSubjects[0].id : '';
     const warnings = Config.rulesWarnings(r);
@@ -421,18 +612,40 @@
       ${coreButtons}<button type="button" class="btn btn-ghost btn-sm mt-2" data-rule-add="core">+ הוספת מקצוע ליבה</button>
       <div class="sd-rules-divider"></div>${RULE_TABS.map(([id, label]) => `<button type="button" role="tab" data-act="rulesTab" data-sub="${id}" aria-selected="${tab === id}" aria-pressed="${tab === id}">${E(label)}</button>`).join('')}`);
     document.querySelectorAll('[data-rules-pane]').forEach(p => { p.hidden = p.dataset.rulesPane !== tab; });
+    renderDraftActionBar();
   },
 
   ruleAdd(kind) {
     const split = v => String(v || '').split(',').map(x => x.trim()).filter(Boolean);
     const gradeOpts = ['י', 'יא', 'יב'].map(g => ({ value: g, label: Util.gl(g) }));
+    const addDraftClause = clause => {
+      const r = ensureDraft();
+      const list = draftClauseList(r, kind);
+      const c = { enabled: true, keywords: [], ...clause, id: clause.id || makeDraftUid(kind) };
+      if (!c.name) return { ok: false, error: 'נדרש שם לסעיף' };
+      if (kind === 'internal') c.codes = c.codes || [];
+      else if (kind === 'core') { c.units = c.units || 2; c.variableUnits = !!c.variableUnits; c.components = c.components || []; if (c.variableUnits) c.levels = c.levels || { 3: [], 4: [], 5: [] }; }
+      else {
+        c.units = Number(c.units) || 5;
+        c.codes = c.codes || [];
+        if (!Array.isArray(c.components) || !c.components.length) {
+          c.components = [{ id: 'main', name: c.name, codes: c.codes.slice(), weight: 100, internal: false, enabled: true, expectedGrade: c.expectedGrade || 'יב' }];
+        }
+        syncDraftMajorCodes(c);
+      }
+      list.push(c);
+      if (kind === 'core') this.state.selectedCoreSubjectId = c.id;
+      markDraftDirty();
+      this.renderRulesDrawer();
+      return { ok: true };
+    };
     if (kind === 'core') {
       this.formModal('הוספת מקצוע ליבה', [
         { key: 'name', label: 'שם המקצוע' }, { key: 'units', label: 'יח"ל', type: 'number', value: 2 },
         { key: 'keywords', label: 'מילות מפתח לזיהוי קבוצה (מופרדות בפסיקים)' },
         { key: 'code', label: 'סמל שאלון ראשון (אופציונלי)' }, { key: 'weight', label: 'משקל השאלון (%)', type: 'number', value: 100 },
         { key: 'grade', label: 'נדרש עד שכבה', type: 'select', value: 'יב', options: gradeOpts }
-      ], v => Config.addClause('core', {
+      ], v => addDraftClause({
         name: v.name.trim(), units: Number(v.units) || 2, keywords: split(v.keywords).length ? split(v.keywords) : [v.name.trim()],
         components: v.code.trim() ? [{ codes: split(v.code), weight: Number(v.weight), expectedGrade: v.grade, enabled: true }] : []
       }));
@@ -443,28 +656,21 @@
         { key: 'keywords', label: 'מילות מפתח לזיהוי קבוצה (מופרדות בפסיקים)' },
         { key: 'codes', label: 'סמלי שאלון (מופרדים בפסיקים)' },
         { key: 'grade', label: 'נדרש עד שכבה', type: 'select', value: 'יב', options: gradeOpts }
-      ], v => Config.addClause('major', { name: v.name.trim(), units: Number(v.units) || 5, keywords: split(v.keywords).length ? split(v.keywords) : [v.name.trim()], codes: split(v.codes), expectedGrade: v.grade }));
+      ], v => addDraftClause({ name: v.name.trim(), units: Number(v.units) || 5, keywords: split(v.keywords).length ? split(v.keywords) : [v.name.trim()], codes: split(v.codes), expectedGrade: v.grade }));
     } else {
       this.formModal('הוספת יחידה פנימית', [
         { key: 'name', label: 'שם היחידה' }, { key: 'codes', label: 'סמלי שאלון (מופרדים בפסיקים)' },
         { key: 'grade', label: 'נדרש עד שכבה', type: 'select', value: 'יב', options: gradeOpts }
-      ], v => Config.addClause('internal', { name: v.name.trim(), codes: split(v.codes), expectedGrade: v.grade }));
+      ], v => addDraftClause({ name: v.name.trim(), codes: split(v.codes), expectedGrade: v.grade }));
     }
   },
 
-  /** עדכון רכיב שאלון (קודים / משקל / פנימי / הרחבה / פעיל) מתוך שורת העורך – לליבה ולמגמות */
+  /** עדכון רכיב שאלון (קודים / משקל / פנימי / הרחבה / פעיל) בזיכרון בלבד על draftRules */
   patchComp(el, patch) {
-    const { kind, id, level } = el.dataset, i = +el.dataset.i;
-    const r = Config.editRules();
-    const s = kind === 'major'
-      ? (r.majors || []).find(x => x.id === id)
-      : (r.coreSubjects || []).find(x => x.id === id);
-    const list = s && (kind === 'major' ? (s.components || []) : (s.variableUnits ? (s.levels || {})[level] : s.components));
-    const c = list && list[i];
-    if (c) this.applyRule(Config.upsertComponent(kind, id, level, i, { ...c, ...patch }));
+    mutateDraftComp(el, patch);
   },
 
-  renderSettingsNav() {
+  renderSettingsNav(opts) {
     const admin = this.cloudService().isAdmin();
     const overridesTab = document.querySelector('#settingsTabs [data-view="overrides"]');
     if (overridesTab) overridesTab.hidden = !SHOW_HOMEROOM_ORG_TAB;
@@ -484,7 +690,7 @@
     badge('ovLogBadge', 0, '');
     const unmapped = this.unrecognizedCodes().length;
     badge('setBadgeRules', unmapped, `${unmapped} שאלונים שטרם שויכו`);
-    RulesView.renderDataStatus.call(this);
+    if (!opts || !opts.skipDataStatus) RulesView.renderDataStatus.call(this);
   },
 
   renderDataStatus(records) {
@@ -592,9 +798,19 @@
     this.renderCloudCard();
     this.renderCalibration();
     this.renderRulesDrawer();
-    this.renderSettingsNav();
+    this.renderSettingsNav({ skipDataStatus: true });
     this.renderQualityCard();
-    RulesView.renderQuarantineReports.call(this);
+    if (this.state.settingsView === 'system') {
+      RulesView.renderQuarantineReports.call(this);
+    } else {
+      if (deferredDiagTimer) { clearTimeout(deferredDiagTimer); deferredDiagTimer = null; }
+      if (typeof setTimeout === 'function') {
+        deferredDiagTimer = setTimeout(() => {
+          deferredDiagTimer = null;
+          if (this.state.tab === 'settings') RulesView.renderQuarantineReports.call(this);
+        }, 0);
+      }
+    }
   },
 
   renderOutsideRosterNotice() {
@@ -2281,12 +2497,35 @@
     this.toast('כל השינויים הידניים בוטלו – חזרו השיוכים שבקובץ', 'ok');
     this.afterDataChange();
   },
-  rulesTab(el) { RulesView.flushPendingCompSaves.call(this); this.state.rulesTab = el.dataset.sub; this.renderRulesDrawer(); },
+  rulesTab(el) { this.state.rulesTab = el.dataset.sub; this.renderRulesDrawer(); },
   cohortEdit(el) {
-    RulesView.flushPendingCompSaves.call(this);
-    Config.setActiveCohort(el.dataset.id);
+    const nextId = el.dataset.id;
+    if (draftDirty && nextId !== draftCohortId) {
+      if (typeof this.toast === 'function') this.toast('יש שינויים שלא נשמרו — שמור והחל או בטל שינויים לפני מעבר מחזור', 'warn');
+      return;
+    }
+    Config.setActiveCohort(nextId);
+    resetDraft();
     ['settings'].forEach(t => this.dirty.add(t));
     this.renderTab('settings');
+  },
+  rulesDraftSave() {
+    if (typeof this.requireEdit === 'function' && !this.requireEdit()) return;
+    if (!draftRules) return;
+    const res = Config.setRules(draftRules);
+    if (res && res.ok === false) {
+      if (typeof this.toast === 'function') this.toast(res.error || 'שמירת החוקים נכשלה', 'error');
+      return res;
+    }
+    resetDraft();
+    if (typeof this.toast === 'function') this.toast('חוקי הבגרות נשמרו והוחלו', 'ok');
+    if (typeof this.renderRulesDrawer === 'function') this.renderRulesDrawer();
+    return res;
+  },
+  rulesDraftDiscard() {
+    resetDraft();
+    if (typeof this.renderRulesDrawer === 'function') this.renderRulesDrawer();
+    if (typeof this.toast === 'function') this.toast('השינויים בוטלו', 'info');
   },
   cohortCopy() {
     const to = Config.getActiveCohortId();
@@ -2315,18 +2554,21 @@
     }, 'הוספה');
   },
   ruleRemove(el) {
-    const list = Config.editRules()[{ core: 'coreSubjects', major: 'majors', internal: 'internals' }[el.dataset.kind]] || [];
-    const c = list.find(x => x.id === el.dataset.id);
-    if (c && this.confirmAction(`להסיר את "${c.name}" מכללי הזכאות?`)) this.applyRule(Config.removeClause(el.dataset.kind, el.dataset.id));
+    const r = ensureDraft();
+    const list = draftClauseList(r, el.dataset.kind);
+    const i = list.findIndex(x => x.id === el.dataset.id);
+    const c = i >= 0 ? list[i] : null;
+    if (c && this.confirmAction(`להסיר את "${c.name}" מכללי הזכאות?`)) {
+      list.splice(i, 1);
+      markDraftDirty();
+      this.renderRulesDrawer();
+    }
   },
   compAdd(el) {
     if (typeof this.requireEdit === 'function' && !this.requireEdit()) return;
-    if (window.RulesView && typeof window.RulesView.flushPendingCompSaves === 'function') {
-      window.RulesView.flushPendingCompSaves.call(this);
-    }
     const { kind, id, level } = el.dataset;
     const isMajor = kind === 'major';
-    const r = Config.editRules();
+    const r = ensureDraft();
     const lookupRef = code => (typeof Config.lookupReferenceQuestionnaire === 'function' ? Config.lookupReferenceQuestionnaire(code) : null);
     const formatRefHint = ref => {
       if (!ref) return '';
@@ -2339,13 +2581,37 @@
       ].filter(Boolean);
       return `✓ נמצא במילון הייחוס (${src}): ${parts.join(' · ')}`;
     };
+    const appendDraftComp = payload => {
+      const dr = ensureDraft();
+      const list = draftCompList(dr, kind, id, level);
+      if (!list) return { ok: false, error: 'סעיף לא נמצא' };
+      const item = { enabled: true, ...payload };
+      if (item.expectedGrade) {
+        const g = normDraftGrade(item.expectedGrade);
+        if (g) { item.expectedGrade = g; syncDraftExpectedGrade(dr, item.codes, g); }
+        else delete item.expectedGrade;
+      }
+      list.push(item);
+      if (kind === 'major') {
+        const major = draftClauseList(dr, 'major').find(x => x && x.id === id);
+        syncDraftMajorCodes(major);
+      }
+      if ('magenWeight' in payload) syncDraftMagen(dr, item.codes, item.magenWeight);
+      markDraftDirty();
+      if (typeof this.renderRulesDrawer === 'function') this.renderRulesDrawer();
+      return { ok: true };
+    };
     if (!isMajor) {
       this.formModal('הוספת שאלון', [
         { key: 'codes', label: 'סמלי שאלון (חלופיים, מופרדים בפסיקים)' },
         { key: 'weight', label: 'משקל (%)', type: 'number', value: 0 },
         { key: 'internal', label: 'רכיב', type: 'select', value: '', options: [{ value: '', label: 'בחינה חיצונית' }, { value: '1', label: 'הערכה פנימית' }] },
         { key: 'label', label: 'תיאור (אופציונלי)' }
-      ], v => Config.upsertComponent(kind, id, level, null, { codes: v.codes.split(',').map(x => x.trim()).filter(Boolean), weight: Number(v.weight), internal: v.internal === '1', label: String(v.label || '').trim() }));
+      ], v => {
+        const codes = String(v.codes || '').split(',').map(x => x.trim()).filter(Boolean);
+        if (!codes.length) return { ok: false, error: 'נדרש סמל שאלון' };
+        return appendDraftComp({ codes, weight: Number(v.weight), internal: v.internal === '1', label: String(v.label || '').trim() });
+      });
       if (typeof document !== 'undefined' && document.querySelector) {
         const modal = $('modalBody') || document;
         const codesEl = modal.querySelector('[data-f="codes"]');
@@ -2407,11 +2673,13 @@
           ...(magenVal !== null ? { magenWeight: magenVal } : {}),
           ...(optional ? { optional: true, extraUnits } : {})
         };
-        const res = Config.upsertComponent(kind, id, level, null, payload);
+        const res = appendDraftComp(payload);
         if (res && res.ok !== false && label) {
+          const dr = ensureDraft();
+          dr.questionnaires = dr.questionnaires || {};
           codes.forEach(code => {
-            if (!r.questionnaires || !r.questionnaires[code] || !r.questionnaires[code].name) {
-              Config.setQuestionnaire(code, { name: label });
+            if (!dr.questionnaires[code] || !dr.questionnaires[code].name) {
+              dr.questionnaires[code] = { ...(dr.questionnaires[code] || { expectedGrade: payload.expectedGrade }), name: label };
             }
           });
         }
@@ -2492,13 +2760,24 @@
     }
   },
   compRemove(el) {
-    if (window.RulesView && typeof window.RulesView.flushPendingCompSaves === 'function') {
-      window.RulesView.flushPendingCompSaves.call(this);
+    const { kind, id, level } = el.dataset;
+    const r = ensureDraft();
+    const list = draftCompList(r, kind, id, level);
+    if (list) list.splice(+el.dataset.i, 1);
+    if (kind === 'major') {
+      syncDraftMajorCodes(draftClauseList(r, 'major').find(x => x && x.id === id));
     }
-    this.applyRule(Config.removeComponent(el.dataset.kind, el.dataset.id, el.dataset.level, +el.dataset.i));
+    markDraftDirty();
     if (typeof this.renderRulesDrawer === 'function') this.renderRulesDrawer();
   },
-  qRemove(el) { this.applyRule(Config.removeQuestionnaire(el.dataset.code)); },
+  qRemove(el) {
+    const r = ensureDraft();
+    if (r.questionnaires && el.dataset.code in r.questionnaires) {
+      delete r.questionnaires[el.dataset.code];
+      markDraftDirty();
+      if (typeof this.renderRulesDrawer === 'function') this.renderRulesDrawer();
+    }
+  },
   deleteRoster() {
     if (!this.confirmAction('למחוק את מצבת החניכים? כל הפאנלים יתרוקנו עד לטעינת מצבת חדשה.')) return;
     const res = Config.clearRoster();
@@ -2527,15 +2806,13 @@
     }
   },
   compEnabled(el) {
-    RulesView.flushPendingCompSaves.call(this);
-    this.patchComp(el, { enabled: el.checked });
+    mutateDraftComp(el, { enabled: el.checked });
+    const row = el.closest && el.closest('.q-row');
+    if (row && row.classList) row.classList.toggle('opacity-50', !el.checked);
     RulesView.updateCompBlockBar.call(this, el);
-    RulesView.showSavedBadge(el);
   },
   compCodes(el) {
-    RulesView.flushPendingCompSaves.call(this);
-    this.patchComp(el, { codes: el.value.split(',').map(x => x.trim()).filter(Boolean) });
-    RulesView.showSavedBadge(el);
+    mutateDraftComp(el, { codes: el.value.split(',').map(x => x.trim()).filter(Boolean) });
   },
   magenSplitMeta,
   computeWeightBreakdown,
@@ -2636,122 +2913,131 @@
     if (el.dataset.chg === 'compWeight') {
       const v = String(el.value ?? '').trim();
       const n = Number(v);
-      if (v !== '' && isFinite(n) && n >= 0 && n <= 100) RulesView.scheduleCompCommit.call(this, el, { weight: n });
+      if (v !== '' && isFinite(n) && n >= 0 && n <= 100) mutateDraftComp(el, { weight: n });
     } else if (el.dataset.chg === 'compMagen') {
       const v = String(el.value ?? '').trim();
       const n = Number(v);
-      if (v === '') RulesView.scheduleCompCommit.call(this, el, { magenWeight: null });
-      else if (isFinite(n) && n >= 0 && n <= 100) RulesView.scheduleCompCommit.call(this, el, { magenWeight: n });
+      if (v === '') mutateDraftComp(el, { magenWeight: null });
+      else if (isFinite(n) && n >= 0 && n <= 100) mutateDraftComp(el, { magenWeight: n });
     }
   },
   compWeight(el) {
     RulesView.handleCompNumInput.call(this, el);
   },
   compGrade(el) {
-    RulesView.flushPendingCompSaves.call(this);
-    const { kind, id, level } = (el && el.dataset) || {};
-    this.patchComp(el, { expectedGrade: el.value });
-    this.renderRulesDrawer();
-    const hostId = kind === 'major' ? 'rulesMajor' : 'rulesCore';
-    const host = typeof document !== 'undefined' && document.getElementById ? document.getElementById(hostId) : null;
-    const block = host && host.querySelector
-      ? host.querySelector(kind === 'major' ? `[data-comp-block][data-id="${id}"]` : `[data-comp-block][data-level="${level}"]`)
-      : null;
-    RulesView.showSavedBadge(block || host);
+    mutateDraftComp(el, { expectedGrade: el.value });
+    if (typeof this.renderRulesDrawer === 'function') this.renderRulesDrawer();
   },
   compName(el) {
-    RulesView.flushPendingCompSaves.call(this);
-    this.patchComp(el, { name: String(el.value || '').trim() });
-    RulesView.showSavedBadge(el);
+    mutateDraftComp(el, { name: String(el.value || '').trim() });
   },
   compInternal(el) {
-    RulesView.flushPendingCompSaves.call(this);
-    const { kind, id } = (el && el.dataset) || {};
     const isInternal = el.value === '1' || el.checked === true;
-    this.patchComp(el, { internal: isInternal });
-    this.renderRulesDrawer();
-    const host = typeof document !== 'undefined' && document.getElementById ? document.getElementById(kind === 'major' ? 'rulesMajor' : 'rulesCore') : null;
-    const block = host && host.querySelector && kind === 'major' ? host.querySelector(`[data-comp-block][data-id="${id}"]`) : null;
-    RulesView.showSavedBadge(block || host);
+    mutateDraftComp(el, { internal: isInternal });
+    if (typeof this.renderRulesDrawer === 'function') this.renderRulesDrawer();
   },
   compOptional(el) {
-    RulesView.flushPendingCompSaves.call(this);
     const { id, i } = (el && el.dataset) || {};
     const isOptional = !!el.checked;
-    const m = (Config.editRules().majors || []).find(x => x.id === id);
+    const m = (ensureDraft().majors || []).find(x => x.id === id);
     const cur = m && Array.isArray(m.components) ? m.components[+i] : null;
     const patch = isOptional
       ? { optional: true, extraUnits: (cur && Number(cur.extraUnits) >= 1) ? Number(cur.extraUnits) : 5, weight: 0 }
       : { optional: false };
-    this.patchComp(el, patch);
-    this.renderRulesDrawer();
-    const host = typeof document !== 'undefined' && document.getElementById ? document.getElementById('rulesMajor') : null;
-    const block = host && host.querySelector ? host.querySelector(`[data-comp-block][data-id="${id}"]`) : null;
-    RulesView.showSavedBadge(block || host);
+    mutateDraftComp(el, patch);
+    if (typeof this.renderRulesDrawer === 'function') this.renderRulesDrawer();
   },
   compExtraUnits(el) {
-    RulesView.flushPendingCompSaves.call(this);
-    const { id } = (el && el.dataset) || {};
     const n = Number(String(el.value ?? '').trim());
     if (!(isFinite(n) && n >= 1 && n <= 10)) {
       if (typeof this.toast === 'function') this.toast('יח"ל נוספות חייבות להיות בין 1 ל-10', 'error');
-      this.renderRulesDrawer();
       return;
     }
-    this.patchComp(el, { optional: true, extraUnits: Math.round(n) });
+    mutateDraftComp(el, { optional: true, extraUnits: Math.round(n) });
     const row = el.closest && el.closest('.q-row');
     const badge = row && row.querySelector && row.querySelector('[data-opt-badge]');
     if (badge) badge.textContent = `+${Math.round(n)} יח"ל מעל בסיס שלם`;
-    RulesView.showSavedBadge(el);
   },
   clauseUnits(el) {
-    RulesView.flushPendingCompSaves.call(this);
     const n = Number(String(el.value ?? '').trim());
     if (!(isFinite(n) && n >= 1 && n <= 10)) {
       if (typeof this.toast === 'function') this.toast('יח"ל בסיס חייבות להיות בין 1 ל-10', 'error');
-      this.renderRulesDrawer();
       return;
     }
-    this.applyRule(Config.patchClause(el.dataset.kind, el.dataset.id, { units: Math.round(n) }));
-    RulesView.showSavedBadge(el);
+    const c = draftClauseList(ensureDraft(), el.dataset.kind).find(x => x && x.id === el.dataset.id);
+    if (c) { c.units = Math.round(n); markDraftDirty(); }
   },
   clauseMajorNames(el) {
-    RulesView.flushPendingCompSaves.call(this);
-    this.applyRule(Config.patchClause(el.dataset.kind, el.dataset.id, { majorNames: el.value.split(',').map(x => x.trim()).filter(Boolean) }));
-    RulesView.showSavedBadge(el);
+    const c = draftClauseList(ensureDraft(), el.dataset.kind).find(x => x && x.id === el.dataset.id);
+    if (c) { c.majorNames = el.value.split(',').map(x => x.trim()).filter(Boolean); markDraftDirty(); }
   },
-  /* ריק = מחיקת הדריסה וירושת ברירת המחדל של המחזור; ציונים נגזרים מחושבים מחדש לאחר השהיה קצרה */
+  /* ריק = מחיקת הדריסה וירושת ברירת המחדל של המחזור; נשמר בטיוטה בזיכרון בלבד עד "שמור והחל" */
   compMagen(el) {
     const v = String(el.value ?? '').trim(), n = Number(v);
-    if (v !== '' && !(isFinite(n) && n >= 0 && n <= 100)) { this.toast('משקל המגן חייב להיות בין 0 ל-100', 'error'); this.renderRulesDrawer(); return; }
+    if (v !== '' && !(isFinite(n) && n >= 0 && n <= 100)) { if (typeof this.toast === 'function') this.toast('משקל המגן חייב להיות בין 0 ל-100', 'error'); return; }
     RulesView.handleCompNumInput.call(this, el);
   },
-  ruleToggle(el) { this.applyRule(Config.toggleClause(el.dataset.kind, el.dataset.id)); },
-  clauseCodes(el) { this.applyRule(Config.setClauseCodes(el.dataset.kind, el.dataset.id, el.value)); },
-  clauseKeywords(el) {
-    RulesView.flushPendingCompSaves.call(this);
-    this.applyRule(Config.patchClause(el.dataset.kind, el.dataset.id, { keywords: el.value.split(',').map(x => x.trim()).filter(Boolean) }));
-    RulesView.showSavedBadge(el);
-  },
-  internalGrade(el) { this.applyRule(Config.patchClause('internal', el.dataset.id, { expectedGrade: el.value })); },
-  clauseGrade(el) {
-    RulesView.flushPendingCompSaves.call(this);
-    const { kind, id } = (el && el.dataset) || {};
-    this.applyRule(Config.patchClause(kind, id, { expectedGrade: el.value }));
-    this.renderRulesDrawer();
-    if (kind === 'major') {
-      const host = typeof document !== 'undefined' && document.getElementById ? document.getElementById('rulesMajor') : null;
-      const block = host && host.querySelector ? host.querySelector(`[data-comp-block][data-id="${id}"]`) : null;
-      RulesView.showSavedBadge(block || host);
+  ruleToggle(el) {
+    const c = draftClauseList(ensureDraft(), el.dataset.kind).find(x => x && x.id === el.dataset.id);
+    if (c) {
+      c.enabled = c.enabled === false;
+      const card = el.closest && el.closest('.sd-major-card, .border');
+      if (card && card.classList) card.classList.toggle('opacity-60', c.enabled === false);
+      markDraftDirty();
     }
   },
-  gateToggle(el) { this.applyRule(Config.setGateEnabled(el.dataset.gate, el.checked)); },
-  gateUnits(el) { this.applyRule(Config.updateRules(r => { r.gates.major.requiredUnits = Math.max(1, Math.min(5, Number(el.value) || 5)); })); },
-  qName(el) { this.applyRule(Config.setQuestionnaire(el.dataset.code, { name: el.value.trim() })); RulesView.showSavedBadge(el); },
+  clauseCodes(el) {
+    const c = draftClauseList(ensureDraft(), el.dataset.kind).find(x => x && x.id === el.dataset.id);
+    if (c) {
+      c.codes = String(el.value || '').split(',').map(x => normDraftCode(x)).filter(Boolean);
+      markDraftDirty();
+    }
+  },
+  clauseKeywords(el) {
+    const c = draftClauseList(ensureDraft(), el.dataset.kind).find(x => x && x.id === el.dataset.id);
+    if (c) { c.keywords = el.value.split(',').map(x => x.trim()).filter(Boolean); markDraftDirty(); }
+  },
+  internalGrade(el) {
+    const c = draftClauseList(ensureDraft(), 'internal').find(x => x && x.id === el.dataset.id);
+    if (c) { c.expectedGrade = el.value; markDraftDirty(); }
+  },
+  clauseGrade(el) {
+    const { kind, id } = (el && el.dataset) || {};
+    const c = draftClauseList(ensureDraft(), kind).find(x => x && x.id === id);
+    if (c) {
+      c.expectedGrade = el.value;
+      markDraftDirty();
+      if (typeof this.renderRulesDrawer === 'function') this.renderRulesDrawer();
+    }
+  },
+  gateToggle(el) {
+    const r = ensureDraft();
+    r.gates = r.gates || {};
+    if (r.gates[el.dataset.gate]) { r.gates[el.dataset.gate].enabled = !!el.checked; markDraftDirty(); }
+  },
+  gateUnits(el) {
+    const r = ensureDraft();
+    r.gates = r.gates || {};
+    r.gates.major = r.gates.major || {};
+    r.gates.major.requiredUnits = Math.max(1, Math.min(5, Number(el.value) || 5));
+    markDraftDirty();
+  },
+  qName(el) {
+    const r = ensureDraft();
+    r.questionnaires = r.questionnaires || {};
+    const code = el.dataset.code;
+    if (code) {
+      r.questionnaires[code] = { ...(r.questionnaires[code] || { expectedGrade: 'יב' }), name: el.value.trim() };
+      markDraftDirty();
+    }
+  },
   qGrade(el) {
-    let res;
-    el.dataset.code.split(',').filter(Boolean).forEach(code => { res = Config.setQuestionnaire(code, { expectedGrade: el.value }); });
-    this.applyRule(res);
+    const r = ensureDraft();
+    r.questionnaires = r.questionnaires || {};
+    el.dataset.code.split(',').filter(Boolean).forEach(code => {
+      r.questionnaires[code] = { ...(r.questionnaires[code] || { name: '' }), expectedGrade: el.value };
+    });
+    markDraftDirty();
   },
   specialEd(el) {
     const res = Config.setSpecialEdClass(el.dataset.class, el.checked);
@@ -2870,19 +3156,43 @@
       }).join('');
       this.openModal(`<div class="flex items-center justify-between gap-2"><h3 class="text-lg font-semibold">${E(group[0])} · ${traineeCount(group[1].length)}</h3><button type="button" class="btn btn-ghost btn-sm" data-act="closeModal">סגירה</button></div><ul class="text-sm space-y-3 mt-3">${rows}</ul>`, true);
     });
-    const num = (id, fn) => on(id, 'change', e => (e.target.value === '' ? this.renderRulesDrawer() : this.applyRule(fn(Number(e.target.value)))));
-    on('ruleCompEnabled', 'change', e => this.applyRule(Config.setCompensation({ enabled: e.target.checked })));
-    on('ruleCompPoints', 'change', e => this.applyRule(Config.setCompensation({ pointsEnabled: e.target.checked })));
-    num('ruleCompMin', v => Config.setCompensation({ min: v }));
-    num('ruleCompMax', v => Config.setCompensation({ max: v }));
-    num('ruleCompCount', v => Config.setCompensation({ maxCount: v }));
-    on('ruleCompExcluded', 'change', e => this.applyRule(Config.setCompensation({ excludedSubjects: e.target.value.split(',') })));
-    num('ruleParamPass', v => Config.setRuleParam('passGrade', v));
-    num('ruleParamBorderline', v => Config.setRuleParam('borderlineMin', v));
-    num('ruleParamMagen', v => Config.setRuleParam('magenWeight', v));
+    const numDraft = (id, fn) => {
+      const apply = e => {
+        if (e.target.value === '') return;
+        const n = Number(e.target.value);
+        if (!isFinite(n)) return;
+        fn(ensureDraft(), n);
+        markDraftDirty();
+      };
+      on(id, 'input', apply);
+      on(id, 'change', apply);
+    };
+    on('ruleCompEnabled', 'change', e => { ensureDraft().allowCompensationRule = !!e.target.checked; markDraftDirty(); });
+    on('ruleCompPoints', 'change', e => {
+      const r = ensureDraft();
+      r.pointsCompensation = { ...(typeof Config.pointsCompensation === 'function' ? Config.pointsCompensation(r) : (r.pointsCompensation || {})), enabled: !!e.target.checked };
+      markDraftDirty();
+    });
+    numDraft('ruleCompMin', (r, v) => { r.compensationMin = v; });
+    numDraft('ruleCompMax', (r, v) => { r.compensationMax = v; });
+    numDraft('ruleCompCount', (r, v) => { r.maxCompensations = v; });
+    const updateExcluded = e => { ensureDraft().compensationExcludedSubjects = e.target.value.split(',').map(s => s.trim()).filter(Boolean); markDraftDirty(); };
+    on('ruleCompExcluded', 'input', updateExcluded);
+    on('ruleCompExcluded', 'change', updateExcluded);
+    numDraft('ruleParamPass', (r, v) => { r.passGrade = v; });
+    numDraft('ruleParamBorderline', (r, v) => { r.borderlineMin = v; });
+    numDraft('ruleParamMagen', (r, v) => { r.magenWeight = v; });
     on('rulesReset', 'click', () => {
       if (!this.confirmAction(`לשחזר את כללי הזכאות והמשקלים של ${this.cohortName(Config.getActiveCohortId())} לברירת המחדל?`)) return;
-      this.applyRule(Config.resetRules());
+      if (typeof defaultBagrutRules === 'function') {
+        draftRules = cloneObj(defaultBagrutRules());
+        markDraftDirty();
+        this.renderRulesDrawer();
+        if (typeof this.toast === 'function') this.toast('נטענו ברירות מחדל לטיוטה — לחץ שמור והחל כדי לשמור', 'info');
+      } else {
+        this.applyRule(Config.resetRules());
+        resetDraft();
+      }
     });
 
     on('ovTableSearch', 'input', e => {
@@ -2978,6 +3288,26 @@
         setHtml('hrPopList', RulesView.hrClassPopoverRowsHtml.call(this, filtered));
       } else if (e.target.dataset && (e.target.dataset.chg === 'compMagen' || e.target.dataset.chg === 'compWeight')) {
         RulesView.handleCompNumInput.call(this, e.target);
+      } else if (e.target.dataset && e.target.dataset.chg === 'compName') {
+        RulesView.compName.call(this, e.target);
+      } else if (e.target.dataset && e.target.dataset.chg === 'compCodes') {
+        RulesView.compCodes.call(this, e.target);
+      } else if (e.target.dataset && e.target.dataset.chg === 'qName') {
+        RulesView.qName.call(this, e.target);
+      } else if (e.target.dataset && e.target.dataset.chg === 'clauseCodes') {
+        RulesView.clauseCodes.call(this, e.target);
+      } else if (e.target.dataset && e.target.dataset.chg === 'clauseKeywords') {
+        RulesView.clauseKeywords.call(this, e.target);
+      } else if (e.target.dataset && e.target.dataset.chg === 'clauseMajorNames') {
+        RulesView.clauseMajorNames.call(this, e.target);
+      } else if (e.target.dataset && e.target.dataset.chg === 'clauseUnits') {
+        const n = Number(String(e.target.value ?? '').trim());
+        if (e.target.value !== '' && isFinite(n) && n >= 1 && n <= 10) RulesView.clauseUnits.call(this, e.target);
+      } else if (e.target.dataset && e.target.dataset.chg === 'compExtraUnits') {
+        const n = Number(String(e.target.value ?? '').trim());
+        if (e.target.value !== '' && isFinite(n) && n >= 1 && n <= 10) RulesView.compExtraUnits.call(this, e.target);
+      } else if (e.target.dataset && e.target.dataset.chg === 'gateUnits') {
+        RulesView.gateUnits.call(this, e.target);
       }
     });
     document.addEventListener('keydown', e => {
@@ -2994,13 +3324,9 @@
       target.value = String(next);
       RulesView.handleCompNumInput.call(this, target);
     });
-    document.addEventListener('focusout', e => {
-      if (e.target && e.target.dataset && (e.target.dataset.chg === 'compMagen' || e.target.dataset.chg === 'compWeight')) {
-        RulesView.flushPendingCompSaves.call(this);
-      }
-    });
+    document.addEventListener('focusout', () => {});
     if (typeof window !== 'undefined' && window.addEventListener) {
-      window.addEventListener('beforeunload', () => RulesView.flushPendingCompSaves.call(this));
+      window.addEventListener('beforeunload', () => {});
     }
     document.addEventListener('change', e => {
       const chk = e.target.dataset && e.target.dataset.hrCheck;

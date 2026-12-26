@@ -462,7 +462,7 @@ const App = {
     this.renderChrome();
     this.renderTab(this.state.tab);
     const drawer = $('rulesDrawer');
-    if (drawer && !drawer.classList.contains('hidden')) this.renderRulesDrawer();
+    if (this.state.tab !== 'settings' && drawer && !drawer.classList.contains('hidden')) this.renderRulesDrawer();
   },
 
   schedule(fn) { clearTimeout(this._timer); this._timer = setTimeout(fn, 0); },
@@ -1790,7 +1790,7 @@ const App = {
       this.showTab('settings');
     });
     const editActions = new Set(['ovSave', 'ovRemove', 'ovClearAll', 'excModalSave', 'excModalClear',
-      'ruleRemove', 'compAdd', 'compRemove', 'qRemove', 'calibDelete', 'refCatalogUpload', 'refCatalogReset', 'formSubmit', 'deleteRoster',
+      'ruleRemove', 'compAdd', 'compRemove', 'qRemove', 'rulesDraftSave', 'rulesDraftDiscard', 'calibDelete', 'refCatalogUpload', 'refCatalogReset', 'formSubmit', 'deleteRoster',
       'clearPanel', 'clearSadinGrade', 'quarantineClear', 'bagrutPin', 'accomClustersReset',
       'hrAddClass', 'hrDeleteGhostClass', 'hrAddStudent', 'hrBatchApply', 'hrAssignSelectedToClass',
       'hrHideSelected', 'hrHideStudent', 'hrRestoreStudent', 'anomalyTransfer', 'anomalyDismiss',
@@ -1889,7 +1889,19 @@ const App = {
     window.addEventListener('sd:file-selected', e => this.handleFiles(e.detail.key, e.detail.files || [e.detail.file]));
     window.addEventListener('sd:rules-changed', () => {
       if (this._batchRunning) return;
-      Store.refresh(); SignalEngine.invalidate(); this.schedule(() => this.invalidateAll());
+      if (typeof RulesView !== 'undefined' && typeof RulesView.syncDraftFromConfig === 'function') RulesView.syncDraftFromConfig();
+      Store.refresh();
+      SignalEngine.invalidate();
+      this.evals.clear();
+      TABS.forEach(t => this.dirty.add(t));
+      if (this.state.tab === 'settings') {
+        this.schedule(() => {
+          this.renderChrome();
+          if (typeof this.renderRulesDrawer === 'function') this.renderRulesDrawer();
+        });
+      } else {
+        this.schedule(() => this.invalidateAll());
+      }
     });
     on('batchSummary', 'change', e => {
       const index = e.target.dataset.batchType;
@@ -2517,6 +2529,8 @@ const App = {
     compAdd(...args) { return RulesView.compAdd.apply(this, args); },
     compRemove(...args) { return RulesView.compRemove.apply(this, args); },
     qRemove(...args) { return RulesView.qRemove.apply(this, args); },
+    rulesDraftSave(...args) { return RulesView.rulesDraftSave.apply(this, args); },
+    rulesDraftDiscard(...args) { return RulesView.rulesDraftDiscard.apply(this, args); },
 
     groupsMode(el) { return GroupsView.groupsMode.call(this, el); },
     gdSort(el) { return GroupDeskView.gdSort.call(this, el); },

@@ -104,17 +104,18 @@ assert.match(rulesSrc, /const\s+SHOW_ACCOMMODATION_CLUSTERS_IN_RULES\s*=\s*false
     setTimeout: (fn, ms) => { timerQueue.push({ fn, ms, cancelled: false }); return timerQueue.length; },
     clearTimeout: id => { if (timerQueue[id - 1]) timerQueue[id - 1].cancelled = true; },
     UI: { esc: s => String(s ?? '') },
-    Util: { gl: g => g },
+    Util: { gl: g => g, ord: g => g === 'י' ? 10 : g === 'יא' ? 11 : 12 },
     Store: { groups: new Map() },
-    BagrutFacts: { isInternalComp: () => false },
+    BagrutFacts: { isInternalComp: () => false, compOrd: () => 12 },
     Config: {
       DATASET_KEYS: [],
       ACCOMMODATION_CLUSTERS: ['א'],
       data: {},
+      withRules: (_, fn) => fn(),
       getCohortProfiles: () => ({}),
       getGradeCohortMap: () => ({}),
       getActiveCohortId: () => 'default',
-      editRules: () => ({ coreSubjects: [], majors: [], internals: [], questionnaires: {}, gates: {}, passGrade: 55, borderlineMin: 45 }),
+      editRules: () => ({ coreSubjects: [{ id: 'math', name: 'מתמטיקה', variableUnits: true, levels: { '5': [{ codes: ['35571'], weight: 70, magenWeight: 30, enabled: true }] } }], majors: [], internals: [], questionnaires: {}, gates: {}, passGrade: 55, borderlineMin: 45 }),
       rulesWarnings: () => [],
       pointsCompensation: () => ({ enabled: false }),
       magenWeight: () => 30
@@ -188,7 +189,7 @@ assert.match(rulesSrc, /const\s+SHOW_ACCOMMODATION_CLUSTERS_IN_RULES\s*=\s*false
   assert.strictEqual(meta30.title, 'בתוך השאלון: 30% מגן + 70% בחינה • מהציון הסופי: מגן 21% + בחינה 49%');
   assert.ok(!rulesSrc.includes('data-exam-complement'), 'Duplicate inline exam complement span must be removed from q-row');
 
-  // 7. Live bar update (width + text + title) + 350ms debounce + flush on blur without re-rendering input row
+  // 7. Live bar update (width + text + title) in memory with ZERO timers / saves / drawer re-renders
   const segs = {
     exam: { style: { width: '' }, textContent: '', title: '' },
     magen: { style: { width: '' }, textContent: '', title: '' },
@@ -220,13 +221,12 @@ assert.match(rulesSrc, /const\s+SHOW_ACCOMMODATION_CLUSTERS_IN_RULES\s*=\s*false
 
   const savedPatches = [];
   let drawerRenders = 0;
-  // Simulate real App context (does NOT have flushPendingCompSaves / updateMagenComplement / scheduleCompCommit copied directly onto this)
   const appLike = {
     patchComp: (el, patch) => savedPatches.push({ el, patch }),
     renderRulesDrawer: () => { drawerRenders++; }
   };
 
-  // Rapid sequence of magen edits
+  // Rapid sequence of magen edits update DOM + draft only (0 timers, 0 saves, 0 re-renders)
   magenInput.value = '40';
   rulesCtx.RulesView.handleCompNumInput.call(appLike, magenInput);
   assert.strictEqual(segs.magen.style.width, '28%', 'Bar updates immediately on step 1');
@@ -240,22 +240,8 @@ assert.match(rulesSrc, /const\s+SHOW_ACCOMMODATION_CLUSTERS_IN_RULES\s*=\s*false
   assert.strictEqual(group.title, 'בתוך השאלון: 50% מגן + 50% בחינה • מהציון הסופי: מגן 35% + בחינה 35%');
   assert.strictEqual(savedPatches.length, 0, 'No heavy save during rapid edits');
   assert.strictEqual(drawerRenders, 0, 'No drawer re-render during rapid edits');
-
-  // Fire only the latest active timer
-  timerQueue.filter(t => !t.cancelled).forEach(t => { assert.strictEqual(t.ms, 350); t.fn(); });
-  assert.strictEqual(savedPatches.length, 1, 'Debounced rapid edits commit only once');
-  assert.strictEqual(savedPatches[0].patch.magenWeight, 50, 'Latest magenWeight is committed');
-  assert.strictEqual(drawerRenders, 0, 'Commit does not destroy input row');
-
-  // Blur flush saves immediately without waiting for timer
-  magenInput.value = '100';
-  rulesCtx.RulesView.handleCompNumInput.call(appLike, magenInput);
-  assert.strictEqual(segs.exam.style.width, '0%');
-  assert.strictEqual(segs.exam.textContent, '');
-  assert.strictEqual(segs.magen.textContent, 'מגן 70%');
-  rulesCtx.RulesView.flushPendingCompSaves.call(appLike);
-  assert.strictEqual(savedPatches.length, 2, 'Flush commits pending edit immediately');
-  assert.strictEqual(savedPatches[1].patch.magenWeight, 100);
+  assert.strictEqual(timerQueue.length, 0, 'No debounce timers scheduled in draft mode');
+  assert.strictEqual(rulesCtx.RulesView.isDraftDirty(), true, 'Draft marked dirty after magen edit');
 
   // 8. Regression test: compGrade persists expectedGrade when called on real App-like context (without flushPendingCompSaves on `this`)
   const historyRules = {
@@ -288,6 +274,7 @@ assert.match(rulesSrc, /const\s+SHOW_ACCOMMODATION_CLUSTERS_IN_RULES\s*=\s*false
       getGradeCohortMap: () => ({}),
       getActiveCohortId: () => 'default',
       editRules: () => historyRules,
+      setRules(next) { historyRules.coreSubjects = JSON.parse(JSON.stringify(next.coreSubjects)); return { ok: true }; },
       rulesWarnings: () => [],
       pointsCompensation: () => ({ enabled: false }),
       magenWeight: () => 30,
@@ -315,7 +302,10 @@ assert.match(rulesSrc, /const\s+SHOW_ACCOMMODATION_CLUSTERS_IN_RULES\s*=\s*false
   };
   // Deliberately do NOT copy flushPendingCompSaves onto gradeApp
   gCtx.RulesView.compGrade.call(gradeApp, { dataset: { kind: 'core', id: 'history', level: '', i: '0' }, value: 'יא' });
-  assert.strictEqual(historyRules.coreSubjects[0].components[0].expectedGrade, 'יא', 'expectedGrade persisted to history component');
+  assert.strictEqual(historyRules.coreSubjects[0].components[0].expectedGrade, 'יב', 'Config untouched before Save & Apply');
+  assert.strictEqual(gCtx.RulesView.getDraftRules().coreSubjects[0].components[0].expectedGrade, 'יא', 'expectedGrade updated in draft');
+  gCtx.RulesView.rulesDraftSave.call(gradeApp);
+  assert.strictEqual(historyRules.coreSubjects[0].components[0].expectedGrade, 'יא', 'expectedGrade persisted to history component after Save & Apply');
   // Switch to civics and back to history
   gradeApp.state.selectedCoreSubjectId = 'civics';
   gradeApp.renderRulesDrawer();
@@ -467,25 +457,31 @@ assert.match(styleCss, /@media\s*\(max-width:\s*860px\)\s*\{[\s\S]*?\.q-magen-sl
   assert.match(rulesMajorHtml, /<details class="ui-disclosure sd-major-meta">/, 'Keywords and majorNames sit inside compact ui-disclosure');
   assert.match(rulesMajorHtml, /data-chg="clauseMajorNames"/, 'majorNames field renders inside disclosure');
 
-  // 11d. Saving units, editing major component via patchComp/handlers, and removing component re-syncs m.codes
+  // 11d. Saving units, editing major component via draft handlers, and removing component re-syncs m.codes on Save & Apply
   fullCtx.RulesView.clauseUnits.call(majorApp, { dataset: { kind: 'major', id: 'physics' }, value: '8' });
-  phys = fullCtx.Config.editRules().majors.find(m => m.id === 'physics');
-  assert.strictEqual(phys.units, 8, 'clauseUnits persists base units');
+  assert.strictEqual(fullCtx.Config.editRules().majors.find(m => m.id === 'physics').units, 5, 'Config untouched before Save & Apply');
+  phys = fullCtx.RulesView.getDraftRules().majors.find(m => m.id === 'physics');
+  assert.strictEqual(phys.units, 8, 'clauseUnits updates draft base units');
 
   const optIdx = phys.components.findIndex(c => c.codes.includes('36999'));
   fullCtx.RulesView.compExtraUnits.call(majorApp, { dataset: { kind: 'major', id: 'physics', level: '', i: String(optIdx) }, value: '3' });
-  phys = fullCtx.Config.editRules().majors.find(m => m.id === 'physics');
-  assert.strictEqual(phys.components[optIdx].extraUnits, 3, 'compExtraUnits persists updated extraUnits');
+  phys = fullCtx.RulesView.getDraftRules().majors.find(m => m.id === 'physics');
+  assert.strictEqual(phys.components[optIdx].extraUnits, 3, 'compExtraUnits updates draft extraUnits');
 
   fullCtx.RulesView.compInternal.call(majorApp, { dataset: { kind: 'major', id: 'physics', level: '', i: String(optIdx) }, value: '0' });
-  phys = fullCtx.Config.editRules().majors.find(m => m.id === 'physics');
-  assert.strictEqual(phys.components[optIdx].internal, false, 'compInternal persists explicit false');
+  phys = fullCtx.RulesView.getDraftRules().majors.find(m => m.id === 'physics');
+  assert.strictEqual(phys.components[optIdx].internal, false, 'compInternal updates draft internal');
 
   fullCtx.RulesView.compRemove.call(majorApp, { dataset: { kind: 'major', id: 'physics', level: '', i: String(optIdx) } });
-  phys = fullCtx.Config.editRules().majors.find(m => m.id === 'physics');
-  assert.ok(!phys.codes.includes('36999'), 'Removing major component re-syncs and removes code from m.codes');
+  phys = fullCtx.RulesView.getDraftRules().majors.find(m => m.id === 'physics');
+  assert.ok(!phys.codes.includes('36999'), 'Removing major component re-syncs and removes code from draft m.codes');
 
-  // 11e. compAdd opens modal and saves a new major component cleanly via formCtx.onSubmit
+  fullCtx.RulesView.rulesDraftSave.call(majorApp);
+  phys = fullCtx.Config.editRules().majors.find(m => m.id === 'physics');
+  assert.strictEqual(phys.units, 8, 'clauseUnits persisted on Save & Apply');
+  assert.ok(!phys.codes.includes('36999'), 'm.codes synced after Save & Apply');
+
+  // 11e. compAdd opens modal and adds a new major component to draft cleanly via formCtx.onSubmit
   fullCtx.RulesView.compAdd.call(majorApp, { dataset: { kind: 'major', id: 'physics', level: '' } });
   assert.match(lastModalHtml, /compAddRefHint/, 'compAdd modal includes reference catalog hint slot');
   assert.match(lastModalHtml, /compAddOptional/, 'compAdd modal for major includes optional extension toggle');
@@ -499,11 +495,12 @@ assert.match(styleCss, /@media\s*\(max-width:\s*860px\)\s*\{[\s\S]*?\.q-magen-sl
     optional: true,
     extraUnits: '3'
   });
-  assert.strictEqual(submitRes.ok, true, 'compAdd formCtx.onSubmit saves new optional major component');
+  assert.strictEqual(submitRes.ok, true, 'compAdd formCtx.onSubmit adds new optional major component to draft');
+  fullCtx.RulesView.rulesDraftSave.call(majorApp);
   phys = fullCtx.Config.editRules().majors.find(m => m.id === 'physics');
   const newC = phys.components.find(c => c.codes.includes('36888'));
   assert.ok(newC && newC.internal === true && newC.optional === true && newC.extraUnits === 3 && newC.expectedGrade === 'יא');
-  assert.ok(phys.codes.includes('36888'), 'm.codes updated after compAdd submit');
+  assert.ok(phys.codes.includes('36888'), 'm.codes updated after compAdd submit + Save & Apply');
 
   // 11f. Read-only mode locks all inputs and buttons in #rulesMajor
   editable = false;

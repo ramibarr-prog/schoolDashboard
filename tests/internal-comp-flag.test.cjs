@@ -337,11 +337,13 @@ function loadEnv({ includeBagrutFacts = true, includeRulesView = false } = {}) {
   assert.ok(intField && intField.type === 'select' && intField.value === '', 'compAdd includes compact internal select defaulting to external');
   const addExtRes = fakeApp._modal.onSubmit({ codes: '96004', weight: '20', internal: '', label: '' });
   assert.strictEqual(addExtRes.ok, true);
+  RulesView.rulesDraftSave.call(fakeApp);
   const added4 = Config.editRules().coreSubjects.find(s => s.id === 'history').components.find(c => c.codes.includes('96004'));
   assert.strictEqual(added4.internal, false, 'compAdd persists explicit internal:false on weight 20');
 
   const addIntRes = fakeApp._modal.onSubmit({ codes: '96005', weight: '65', internal: '1', label: '' });
   assert.strictEqual(addIntRes.ok, true);
+  RulesView.rulesDraftSave.call(fakeApp);
   const added5 = Config.editRules().coreSubjects.find(s => s.id === 'history').components.find(c => c.codes.includes('96005'));
   assert.strictEqual(added5.internal, true, 'compAdd persists explicit internal:true on weight 65');
 }

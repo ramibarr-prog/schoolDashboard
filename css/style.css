@@ -6164,6 +6164,61 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
 #panel-settings .sd-saved-badge.is-visible {
   opacity: 1;
 }
+#panel-settings .sd-rules-draft-bar {
+  position: sticky;
+  bottom: 12px;
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem 1rem;
+  margin-top: 1rem;
+  padding: .75rem 1rem;
+  border-radius: 14px;
+  background: #F7F3E8;
+  border: 1px solid rgba(53, 87, 71, .28);
+  box-shadow: 0 8px 24px rgba(32, 48, 40, .14);
+}
+#panel-settings .sd-rules-draft-bar[hidden] {
+  display: none;
+}
+#panel-settings .sd-rules-draft-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem .75rem;
+  min-width: 0;
+}
+#panel-settings .sd-rules-draft-text {
+  font-size: .875rem;
+  font-weight: 700;
+  color: #355747;
+}
+#panel-settings .sd-rules-draft-warn {
+  font-size: .78rem;
+  font-weight: 600;
+  color: #92400E;
+  background: #FEF3C7;
+  border: 1px solid #FCD34D;
+  padding: .15rem .55rem;
+  border-radius: 999px;
+}
+#panel-settings .sd-rules-draft-actions {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  flex-shrink: 0;
+}
+#panel-settings .sd-rules-draft-save {
+  background: #355747;
+  border-color: #355747;
+  color: #fff;
+}
+#panel-settings .sd-rules-draft-save:hover {
+  background: #284336;
+  border-color: #284336;
+}
 #panel-settings #rulesCore .q-row {
   display: grid;
   grid-template-columns: auto minmax(120px, 1.25fr) minmax(92px, .9fr) auto 136px auto auto;
