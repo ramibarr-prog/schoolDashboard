@@ -68,96 +68,6 @@
     return name.includes(q) || tz.includes(q) || cls.includes(q);
   }
 
-  function bindQuickSwitcher(app) {
-    const input = $('profQuickInput'), listEl = $('profQuickList');
-    if (!input || !listEl || input._p360Bound) return;
-    input._p360Bound = true;
-    let activeIdx = -1;
-    let matches = [];
-
-    const close = () => {
-      listEl.hidden = true;
-      listEl.innerHTML = '';
-      input.setAttribute('aria-expanded', 'false');
-      activeIdx = -1;
-      matches = [];
-    };
-
-    const highlight = idx => {
-      const items = [...listEl.querySelectorAll('[role="option"]')];
-      if (!items.length) { activeIdx = -1; return; }
-      activeIdx = ((idx % items.length) + items.length) % items.length;
-      items.forEach((btn, i) => {
-        const on = i === activeIdx;
-        btn.classList.toggle('is-active', on);
-        btn.setAttribute('aria-selected', String(on));
-        if (on && typeof btn.scrollIntoView === 'function') btn.scrollIntoView({ block: 'nearest' });
-      });
-    };
-
-    const renderList = () => {
-      const q = (input.value || '').trim();
-      const all = app.sortTrainees(Store.traineeList());
-      matches = q ? all.filter(t => matchStudent(t, q, 'all')).slice(0, 12) : all.slice(0, 12);
-      if (!matches.length) {
-        listEl.innerHTML = '<div class="p360-quick-empty">לא נמצאו חניכים מתאימים</div>';
-        listEl.hidden = false;
-        input.setAttribute('aria-expanded', 'true');
-        activeIdx = -1;
-        return;
-      }
-      listEl.innerHTML = matches.map((t, i) => `
-        <button type="button" class="p360-quick-item${t.tz === app.state.profileTz ? ' is-current' : ''}" role="option" aria-selected="${i === 0}" data-quick-tz="${E(t.tz)}">
-          <span class="p360-quick-name">${E(t.name)}</span>
-          <span class="p360-quick-meta">${E(Config.classLabel(t.classKey))} · ${E(t.tz)}</span>
-        </button>`).join('');
-      listEl.hidden = false;
-      input.setAttribute('aria-expanded', 'true');
-      activeIdx = 0;
-      highlight(0);
-    };
-
-    const choose = tz => {
-      if (!tz) return;
-      input.value = '';
-      close();
-      app.setProfile(tz);
-    };
-
-    input.addEventListener('input', () => {
-      if (!input.value.trim()) { close(); return; }
-      renderList();
-    });
-    input.addEventListener('focus', () => {
-      if (input.value.trim()) renderList();
-    });
-    input.addEventListener('keydown', e => {
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        if (listEl.hidden) renderList();
-        else highlight(activeIdx + 1);
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        if (!listEl.hidden) highlight(activeIdx - 1);
-      } else if (e.key === 'Enter') {
-        if (!listEl.hidden && matches.length) {
-          e.preventDefault();
-          const chosen = matches[activeIdx >= 0 ? activeIdx : 0];
-          if (chosen) choose(chosen.tz);
-        }
-      } else if (e.key === 'Escape') {
-        if (!listEl.hidden) { e.stopPropagation(); close(); }
-      }
-    });
-    listEl.addEventListener('mousedown', e => {
-      const btn = e.target.closest('[data-quick-tz]');
-      if (!btn) return;
-      e.preventDefault();
-      choose(btn.dataset.quickTz);
-    });
-    input.addEventListener('blur', () => { setTimeout(close, 120); });
-  }
-
   /** תא תיאור עובדתי לשאלון בודד מתוך רשומות משו״ב / כספת 30% בלבד (ללא מנוע זכאות) */
   function factualCompTip(tz, c, rules) {
     const q = (rules.questionnaires || {})[c.code];
@@ -514,7 +424,6 @@
     const bagrutFacts = buildProfileBagrutFacts(t, rules);
 
     if (sel) sel.innerHTML = list.map(x => `<option value="${E(x.tz)}" ${x.tz === t.tz ? 'selected' : ''}>${E(Config.classLabel(x.classKey))} · ${E(x.name)}</option>`).join('');
-    bindQuickSwitcher(this);
     this.renderProfileNav(idx + 1, list.length);
 
     /* כרטיס זהות נקי: רמזור ליד השם, שורת מטא שקטה אחת, תגיות מערכת אוטומטיות לקריאה בלבד — ללא תגי זכאות */
@@ -633,7 +542,7 @@
       const reportedComps = s.comps.filter(c => c.state !== 'missing' || c.failed || c.blocked).length;
       const ratioHtml = totalComps ? ` <span class="p360-mod-ratio">(${reportedComps} מתוך ${totalComps} דווחו)</span>` : '';
       const summaryHtml = s.reportedAvg != null
-        ? `<span class="p360-mod-summary">ממוצע מדווח: <strong dir="ltr">${E(Util.fmt(s.reportedAvg, 0))}</strong>${ratioHtml}</span>`
+        ? `<span class="p360-mod-summary">ציון משוקלל: <strong dir="ltr">${E(Util.fmt(s.reportedAvg, 0))}</strong>${ratioHtml}</span>`
         : `<span class="p360-mod-summary"><span class="p360-mod-ratio">${totalComps ? `${reportedComps} מתוך ${totalComps} שאלונים דווחו` : 'טרם דווח'}</span></span>`;
 
       const tilesHtml = s.comps.map(c => {
@@ -688,7 +597,7 @@
         <td class="p360-col-status">${renderFactualReportPill(m.comps, m.groups)}</td><td class="p360-col-toggle">${detailsToggle(`major:${m.id}`)}</td></tr>${detailsRow(m.comps, `major:${m.id}`)}`;
     });
     const majorsZoneHtml = majorRows.length
-      ? `<div class="tbl-wrap"><table class="grid w-full" aria-label="מגמות ומקצועות בחירה"><thead><tr><th class="p360-col-subj">מקצוע ויח״ל</th><th class="p360-col-ext">בחינה חיצונית</th><th class="p360-col-int">הערכה פנימית</th><th class="p360-col-final">ממוצע מדווח</th><th class="p360-col-status">דיווח</th><th class="p360-col-toggle" aria-label="פירוט שאלונים"></th></tr></thead><tbody>${majorRows.join('')}</tbody></table></div>`
+      ? `<div class="tbl-wrap"><table class="grid w-full" aria-label="מגמות ומקצועות בחירה"><thead><tr><th class="p360-col-subj">מקצוע ויח״ל</th><th class="p360-col-ext">בחינה חיצונית</th><th class="p360-col-int">הערכה פנימית</th><th class="p360-col-final">ציון משוקלל</th><th class="p360-col-status">דיווח</th><th class="p360-col-toggle" aria-label="פירוט שאלונים"></th></tr></thead><tbody>${majorRows.join('')}</tbody></table></div>`
       : '<div class="p360-major-banner is-neutral">לא רשומה מגמת בחירה לחניך זה</div>';
 
     /* אזור ד': מקצועות פנימיים — עובדות דיווח בלבד */
@@ -833,7 +742,7 @@
             <section id="profile-academic" class="profile-360-academic">
               <div class="p360-zone" data-p360-zone="core">
                 <h3 class="p360-subhead">מקצועות חובה וליבה</h3>
-                <div class="tbl-wrap"><table class="grid w-full" aria-label="מקצועות חובה וליבה"><thead><tr><th class="p360-col-subj">מקצוע ויח״ל</th><th class="p360-col-ext">בחינה חיצונית</th><th class="p360-col-int">הערכה פנימית</th><th class="p360-col-final">ממוצע מדווח</th><th class="p360-col-status">דיווח</th><th class="p360-col-toggle" aria-label="פירוט שאלונים"></th></tr></thead><tbody>
+                <div class="tbl-wrap"><table class="grid w-full" aria-label="מקצועות חובה וליבה"><thead><tr><th class="p360-col-subj">מקצוע ויח״ל</th><th class="p360-col-ext">בחינה חיצונית</th><th class="p360-col-int">הערכה פנימית</th><th class="p360-col-final">ציון משוקלל</th><th class="p360-col-status">דיווח</th><th class="p360-col-toggle" aria-label="פירוט שאלונים"></th></tr></thead><tbody>
                   ${g1 || '<tr><td colspan="6" class="text-slate-500">אין מקצועות פעילים</td></tr>'}
                 </tbody></table></div>
               </div>

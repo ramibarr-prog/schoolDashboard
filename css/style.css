@@ -1104,34 +1104,6 @@ body.sadin-active:not(.sadin-weak-active) #fClear.hidden { display: none !import
 }
 #panel-profile .p360-nav-quiet:hover { background: #fff; border-color: var(--sage-soft); }
 #panel-profile .p360-nav-quiet.hidden { display: none; }
-#panel-profile .p360-nav-switcher { position: relative; flex: 1 1 16rem; max-width: 22rem; min-width: 12rem; }
-#panel-profile .p360-quick { position: relative; width: 100%; }
-#panel-profile .p360-quick-input {
-  width: 100%; height: 2.25rem; padding: .3rem .85rem; border-radius: 10px;
-  border: 1px solid rgba(53, 87, 71, .14); background: rgba(255, 255, 255, .92);
-  color: var(--ink); font-size: .84rem; transition: border-color .15s, box-shadow .15s;
-}
-#panel-profile .p360-quick-input:focus {
-  outline: none; border-color: var(--sage); background: #fff; box-shadow: 0 0 0 3px rgba(117, 151, 125, .18);
-}
-#panel-profile .p360-quick-list {
-  position: absolute; inset-inline: 0; top: calc(100% + 4px); z-index: 40;
-  max-height: 18rem; overflow-y: auto; padding: .3rem;
-  background: #fff; border: 1px solid rgba(53, 87, 71, .14); border-radius: 12px;
-  box-shadow: 0 10px 26px -8px rgba(34, 51, 43, .2);
-}
-#panel-profile .p360-quick-list[hidden] { display: none; }
-#panel-profile .p360-quick-item {
-  display: flex; align-items: center; justify-content: space-between; gap: .5rem; width: 100%;
-  padding: .45rem .65rem; border-radius: 8px; text-align: right; cursor: pointer;
-  color: var(--ink); font-size: .83rem; transition: background .12s;
-}
-#panel-profile .p360-quick-item:hover,
-#panel-profile .p360-quick-item.is-active { background: var(--sage-tint); }
-#panel-profile .p360-quick-item.is-current .p360-quick-name { color: var(--forest); font-weight: 700; }
-#panel-profile .p360-quick-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#panel-profile .p360-quick-meta { font-size: .74rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-#panel-profile .p360-quick-empty { padding: .6rem .75rem; font-size: .8rem; color: var(--muted); text-align: center; }
 #panel-profile .p360-nav-stepper {
   display: inline-flex; align-items: center; gap: .35rem; padding: .2rem .35rem;
   border-radius: 10px; background: rgba(255, 255, 255, .82); border: 1px solid rgba(53, 87, 71, .12);
