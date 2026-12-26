@@ -1192,4 +1192,206 @@ const stu = (n, grade = 'יב', homeroom = 'יב1') => ({
   Config.emit('exceptions-changed', {});
 }
 
-console.log('bagrut-engine-qa.test.cjs: ALL PASSED (BE-01, BE-02, BE-03, BE-04, BE-05, BE-06, BE-07, BE-08, BE-09, BE-10, BE-11, BE-13, BE-14, BE-16, BE-18A, BE-18B)');
+/* =====================================================================
+   QA-ARENA-1: Numeric block scores 1-4 in Gates 1 & 2 (without breaking
+               social involvement 86083 1-4 scale in Gate 3)
+   ===================================================================== */
+{
+  const tzMajorBlock = T(360);
+  const tzCoreBlockZero = T(361);
+  const tzCoreBlockCleared = T(362);
+  const tzCoreBlockVerbalCleared = T(363);
+  const tzSocial2 = T(364);
+  const tzSocial3 = T(365);
+  const tzSocial4 = T(366);
+  const tzSocial1 = T(367);
+
+  setupWorld({
+    roster: [stu(360), stu(361), stu(362), stu(363), stu(364), stu(365), stu(366), stu(367)],
+    bagrut: [
+      // Philosophy major (40371=40% ext, 40373=60% int): score 2 + 95 must NOT average to 58; must block major (0 units)
+      ...bagrutFor(tzMajorBlock, { '36361': null, '36371': null, '40371': 2, '40373': 95 }),
+      // Gate 1 English 4u: [1, 0] on 16486 (20%) with 95 on rest (80%) must NOT average to 76 or be compensated
+      ...bagrutFor(tzCoreBlockZero, { '16382': 95, '16471': 95, '16483': 95, '16486': null }),
+      { tz: tzCoreBlockZero, code: '16486', final: 1, moed: 'חורף' },
+      { tz: tzCoreBlockZero, code: '16486', final: 0, moed: 'קיץ' },
+      // Gate 1 repeat sitting [1, 75] clears the block and passes
+      ...bagrutFor(tzCoreBlockCleared, { '16382': 95, '16471': 95, '16483': 95, '16486': null }),
+      { tz: tzCoreBlockCleared, code: '16486', final: 1, moed: 'חורף' },
+      { tz: tzCoreBlockCleared, code: '16486', final: 75, moed: 'קיץ' },
+      // Gate 1 repeat sitting [1, 'עבר'] clears the block
+      ...bagrutFor(tzCoreBlockVerbalCleared, { '16382': 95, '16471': 95, '16483': 95, '16486': null }),
+      { tz: tzCoreBlockVerbalCleared, code: '16486', final: 1, moed: 'חורף' },
+      { tz: tzCoreBlockVerbalCleared, code: '16486', final: 'עבר', moed: 'קיץ' },
+      // Gate 3 social involvement 86083 on 1-4 scale: 2/3/4 pass, 1 fails
+      ...bagrutFor(tzSocial2, { '86083': 2 }),
+      ...bagrutFor(tzSocial3, { '86083': 3 }),
+      ...bagrutFor(tzSocial4, { '86083': 4 }),
+      ...bagrutFor(tzSocial1, { '86083': 1 })
+    ]
+  });
+
+  // 1) Major with numeric block 2 + 95
+  const evMajorBlock = BagrutEngine.evaluate(tzMajorBlock);
+  const phil = evMajorBlock.major.cands.find(c => c.id === 'philosophy');
+  assert.ok(phil && phil.complete === false && phil.blocked === '40371', 'Numeric block 2 in major must block component and prevent completion');
+  assert.strictEqual(evMajorBlock.major.chosen, null, 'Blocked major must not pass Gate 2');
+  assert.strictEqual(evMajorBlock.totalUnits, 18, 'Blocked major must grant 0 units (18 total, not 23)');
+  assert.ok(evMajorBlock.tier >= 3 && !evMajorBlock.reviewHold, 'Blocked major must be notEligible');
+  assert.ok(evMajorBlock.blockers.some(b => b.gate === 2 && b.k === 'bagrut-block' && b.hard), 'Blocked major emits hard Gate 2 bagrut-block');
+
+  // 2) Gate 1 [1, 0] with 95 on rest
+  const evCoreBlock = BagrutEngine.evaluate(tzCoreBlockZero);
+  const engBlock = evCoreBlock.subjects.find(s => s.id === 'english');
+  assert.strictEqual(engBlock.final, null, 'Gate 1 [1, 0] must NOT average into subject final score');
+  assert.strictEqual(engBlock.status, 'missing', 'Gate 1 [1, 0] leaves subject unresolved/missing');
+  assert.strictEqual(engBlock.comps.find(c => c.codes.includes('16486')).blocked, true, '16486 component must be marked blocked');
+  assert.ok(evCoreBlock.blockers.some(b => b.gate === 1 && b.k === 'bagrut-block' && b.hard && b.text.includes('16486')), 'Gate 1 [1, 0] emits hard bagrut-block');
+  assert.strictEqual(evCoreBlock.compensation, null, 'Blocked component cannot be compensated');
+  assert.ok(evCoreBlock.tier >= 3 && !evCoreBlock.reviewHold, 'Gate 1 [1, 0] must be notEligible');
+
+  // 3) Gate 1 [1, 75] repeat sitting clears block
+  const evCleared = BagrutEngine.evaluate(tzCoreBlockCleared);
+  const engCleared = evCleared.subjects.find(s => s.id === 'english');
+  assert.strictEqual(engCleared.comps.find(c => c.codes.includes('16486')).num, 75, '[1, 75] repeat sitting resolves to 75');
+  assert.strictEqual(engCleared.status, 'pass');
+  assert.strictEqual(evCleared.tier, 1, '[1, 75] repeat sitting clears block and yields eligible (tier 1)');
+
+  // 4) Gate 1 [1, 'עבר'] repeat sitting clears block
+  const evVerbalCleared = BagrutEngine.evaluate(tzCoreBlockVerbalCleared);
+  assert.strictEqual(evVerbalCleared.tier, 1, '[1, עבר] repeat sitting clears block and yields eligible (tier 1)');
+
+  // 5) Social involvement 86083: 2/3/4 remain passing in Gate 3, 1 fails
+  for (const [tzSoc, val] of [[tzSocial2, 2], [tzSocial3, 3], [tzSocial4, 4]]) {
+    const evSoc = BagrutEngine.evaluate(tzSoc);
+    const soc = evSoc.internals.find(i => i.id === 'social');
+    assert.strictEqual(soc.done, true, `Social 86083=${val} must stay done=true`);
+    assert.strictEqual(soc.value, val, `Social 86083=${val} must preserve numeric value ${val}`);
+    assert.strictEqual(evSoc.gates[3], 'pass', `Social 86083=${val} must pass Gate 3`);
+    assert.strictEqual(evSoc.tier, 1, `Social 86083=${val} must remain eligible`);
+  }
+  const evSoc1 = BagrutEngine.evaluate(tzSocial1);
+  assert.strictEqual(evSoc1.internals.find(i => i.id === 'social').done, false, 'Social 86083=1 must fail');
+  assert.strictEqual(evSoc1.gates[3], 'fail', 'Social 86083=1 must fail Gate 3');
+  assert.ok(evSoc1.tier >= 3, 'Social 86083=1 must block eligibility');
+}
+
+/* =====================================================================
+   QA-ARENA-2: evalFinalDiploma pins rank=12 for all grades (no pending
+               exemptions for grade 10/11), while buildCtx & combinedSheet
+               continue using the student's actual grade rank
+   ===================================================================== */
+{
+  const tz11 = T(370);
+  const tz10 = T(371);
+  setupWorld({
+    roster: [stu(370, 'יא', 'יא1'), stu(371, 'י', 'י1')],
+    bagrut: [
+      // Grade 11 student with 23 earned units (5u English + 4u Math + 5u Physics + 4 cores) but MISSING Literature (grade-12 subject)
+      ...bagrutFor(tz11, {
+        '8283': null, '8281': null,
+        '16471': null, '16483': null, '16486': null, '16382': null,
+        '16582': 90, '16583': 90, '16584': 90, '16586': 90,
+        '35471': 90, '35472': 90,
+        '36361': 90, '36371': 90,
+        '899371': 90
+      }),
+      // Grade 10 student missing Literature and PE (grade-12 internal)
+      ...bagrutFor(tz10, { '8283': null, '8281': null, '41083': null })
+    ]
+  });
+
+  const ev11 = BagrutEngine.evaluate(tz11, { fullMode: true });
+  const lit11 = ev11.subjects.find(s => s.id === 'literature');
+  assert.strictEqual(ev11.rank, 12, 'evalFinalDiploma must pin ev.rank to 12 for grade 11');
+  assert.strictEqual(lit11.status, 'missing', 'Grade 11 missing Literature must be missing (not pending)');
+  assert.strictEqual(lit11.pending.length, 0, 'evalFinalDiploma must not leave grade-12 components pending');
+  assert.ok(ev11.blockers.some(b => b.gate === 1 && b.k === 'questionnaire' && b.hard && b.text.includes('ספרות')), 'Missing Literature must emit hard blocker');
+  assert.ok(ev11.tier >= 3 && !ev11.reviewHold, 'Grade 11 student missing Literature must be notEligible even with >=21 units');
+
+  const ev10 = BagrutEngine.evaluate(tz10, { fullMode: true });
+  assert.strictEqual(ev10.rank, 12, 'evalFinalDiploma must pin ev.rank to 12 for grade 10');
+  assert.strictEqual(ev10.internals.find(i => i.id === 'pe').required, true, 'Gate 3 grade-12 internal must be required in final diploma mode for grade 10');
+  assert.strictEqual(ev10.gates[3], 'fail', 'Missing PE must fail Gate 3 for grade 10 in final diploma mode');
+  assert.ok(ev10.tier >= 3, 'Grade 10 student missing Literature & PE must be notEligible');
+
+  // Verify BagrutFacts.buildCtx and combinedSheetFacts still use student's actual grade rank (11 / 10)
+  const t11 = Store.trainees.get(tz11);
+  const ctx11 = Config.withRulesForGrade('יא', () => BagrutFacts.buildCtx(t11));
+  assert.strictEqual(ctx11.rank, 11, 'BagrutFacts.buildCtx must still return student actual grade rank (11)');
+  const cs11 = BagrutFacts.combinedSheetFacts(t11);
+  const csLit11 = cs11.subjects.find(s => s.id === 'literature');
+  assert.ok(csLit11.comps.every(c => c.pending === true), 'combinedSheetFacts must keep grade-12 components pending for grade 11');
+}
+
+/* =====================================================================
+   QA-ARENA-3: exempt-review excluded from classificationBlockers:
+               - exempt alone (or with valid range comp) -> reviewHold
+               - exempt + independent hard blocker -> notEligible + manualReview.required
+   ===================================================================== */
+{
+  const tzExemptAlone = T(380);
+  const tzExemptWithComp = T(381);
+  const tzExempt3uUnits = T(382);
+  const tzExemptMajor = T(383);
+  const tzExemptPlusHard = T(384);
+
+  setupWorld({
+    roster: [stu(380), stu(381), stu(382), stu(383), stu(384)],
+    bagrut: [
+      // 1) Exempt alone in Literature (21 earned units from remaining subjects)
+      ...bagrutFor(tzExemptAlone, { '8283': 'פטור', '8281': 'פטור' }),
+      // 2) Exempt in Literature + valid borderline 50 in Civics (W7-07)
+      ...bagrutFor(tzExemptWithComp, { '8283': 'פטור', '8281': 'פטור', '34221': 50, '34225': 50 }),
+      // 3) Exempt in History with 3u English + 3u Math + 5u Physics (19 earned units -> 21 if exemption resolved)
+      ...bagrutFor(tzExempt3uUnits, {
+        '22283': 'פטור', '22261': 'פטור',
+        '16381': 80, '16382': 80, '16383': 80, '16387': 80,
+        '16471': null, '16483': null, '16486': null,
+        '35173': 80, '35371': 80, '35372': 80,
+        '35471': null, '35472': null
+      }),
+      // 4) Exempt in 5u Major (Physics) alone (18 earned units -> 23 if exemption resolved)
+      ...bagrutFor(tzExemptMajor, { '36361': 'פטור', '36371': 'פטור' }),
+      // 5) Exempt in Hebrew + independent hard blockers: Literature 0 + PE 40 (W9-10)
+      ...bagrutFor(tzExemptPlusHard, { '11283': 'פטור', '11281': 'פטור', '8283': 0, '8281': 0, '41083': 40 })
+    ]
+  });
+
+  // 1) Exempt alone -> reviewHold
+  const evExAlone = BagrutEngine.evaluate(tzExemptAlone);
+  assert.strictEqual(evExAlone.autoTier, 1, 'Exempt alone must have autoTier=1');
+  assert.strictEqual(evExAlone.reviewHold, true, 'Exempt alone must trigger reviewHold=true');
+  assert.strictEqual(evExAlone.tier, 3, 'reviewHold holds tier at 3 (never eligible)');
+  assert.strictEqual(evExAlone.manualReview.required, true, 'Exempt alone sets manualReview.required=true');
+  assert.ok(evExAlone.blockers.some(b => b.k === 'exempt-review' && b.hard), 'exempt-review stays in blockers for coordinator visibility');
+
+  // 2) Exempt + valid range comp (50) -> reviewHold
+  const evExComp = BagrutEngine.evaluate(tzExemptWithComp);
+  assert.strictEqual(evExComp.autoTier, 2, 'Exempt + compensated 50 must have autoTier=2');
+  assert.strictEqual(evExComp.reviewHold, true, 'Exempt + compensated 50 must trigger reviewHold=true');
+  assert.strictEqual(evExComp.tier, 3, 'reviewHold holds tier at 3');
+  assert.strictEqual(evExComp.manualReview.required, true);
+
+  // 3) Exempt in 3u+3u+5u (unit deficit derived solely from exempt subject) -> reviewHold
+  const evEx3u = BagrutEngine.evaluate(tzExempt3uUnits);
+  assert.strictEqual(evEx3u.autoTier, 1, 'Unit deficit caused solely by exempt subject must not block autoTier');
+  assert.strictEqual(evEx3u.reviewHold, true, 'Exempt on 3u+3u+5u must trigger reviewHold=true');
+  assert.strictEqual(evEx3u.manualReview.required, true);
+
+  // 4) Exempt in 5u Major alone -> reviewHold
+  const evExMajor = BagrutEngine.evaluate(tzExemptMajor);
+  assert.strictEqual(evExMajor.autoTier, 1, 'Major exemption alone must have autoTier=1');
+  assert.strictEqual(evExMajor.reviewHold, true, 'Major exemption alone must trigger reviewHold=true');
+  assert.strictEqual(evExMajor.manualReview.required, true);
+
+  // 5) Exempt + independent hard blockers (Literature 0 + PE 40) -> notEligible + manualReview.required=true
+  const evExHard = BagrutEngine.evaluate(tzExemptPlusHard);
+  assert.strictEqual(evExHard.autoTier, 4, 'Exempt + Literature 0 + PE 40 must have autoTier=4');
+  assert.strictEqual(evExHard.reviewHold, false, 'Exempt + independent hard blockers must NOT trigger reviewHold (notEligible)');
+  assert.strictEqual(evExHard.tier, 4, 'Must remain tier 4 (notEligible)');
+  assert.strictEqual(evExHard.manualReview.required, true, 'Must still flag manualReview.required=true');
+  assert.ok(evExHard.manualReview.reasons.some(r => r.includes('פטור')), 'Must still surface exemption reason for coordinator');
+}
+
+console.log('bagrut-engine-qa.test.cjs: ALL PASSED (BE-01..BE-18B + QA-ARENA-1/2/3)');

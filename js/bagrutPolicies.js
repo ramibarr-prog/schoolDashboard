@@ -332,7 +332,7 @@ const BagrutPolicies = (() => {
           c.grade = c.bagrut;
           c.source = 'bagrut';
         } else if (missingDue.length) {
-          if (ctx.useCurrent && cur != null && !missingDue.some(p => p.incomplete)) {
+          if (ctx.useCurrent && cur != null && !missingDue.some(p => p.incomplete || p.fail || p.block)) {
             const wMiss = sumW(missingDue);
             c.grade = (numSum + cur * wMiss) / (wNums + wMiss);
             c.source = 'bagrut';
@@ -359,7 +359,7 @@ const BagrutPolicies = (() => {
       }
       if (exempt) {
         c.status = 'exempt';
-        B.push({ gate: 2, k: 'exempt-review', hard: true, text: `פטור במגמה (${m.name}) — דורש החלטת רכזת` });
+        B.push({ gate: 2, k: 'exempt-review', hard: true, unitSubject: c.coreId || c.unitSubjectId || c.id, text: `פטור במגמה (${m.name}) — דורש החלטת רכזת` });
       }
 
       /* הרחבה אופציונלית (+3 / +5 יח"ל): נזקפת אך ורק כשהמגמה הבסיסית שלמה ועברה, ורכיב ההרחבה עבר */
@@ -412,7 +412,7 @@ const BagrutPolicies = (() => {
     const rules = ctx.rules;
     const scienceMajors = scienceMajorCount(rules, majorCands);
     return rules.internals.filter(it => it.enabled !== false).map(it => {
-      const b = bestResult(tz, it.codes);
+      const b = bestResult(tz, it.codes, { numericBlock: false });
       const ord = Util.ord(it.expectedGrade) || 12;
       const required = ord <= ctx.ord;
       /* מעורבות חברתית מדווחת בסולם 1–4: 1 (או 0) לא עבר, 2–4 עבר; ציון 0–100 נשפט לפי ציון עובר */
@@ -532,16 +532,17 @@ const BagrutPolicies = (() => {
     /* שער שכובה בכללים אינו מייצר חסמים */
     const gateOn = g => !(rules.gates && rules.gates[GATE_KEY[g]] && rules.gates[GATE_KEY[g]].enabled === false);
     const blockers = B.filter(b => b.k === 'units' || b.k === 'exempt-review' || gateOn(b.gate));
-    /* בודקים אם פתרון החסמים הקיימים משלים את סף היחידות, בלי לזקוף יחידות של תחזיות או מקצועות אחרים. */
+    /* בודקים אם פתרון החסמים הקיימים (כולל פטור הממתין להכרעת רכזת) משלים את סף היחידות, בלי לזקוף יחידות של תחזיות או מקצועות אחרים. */
     const recoverable = new Set(blockers.some(b => b.k === 'units')
-      ? blockers.filter(b => b.hard && b.unitSubject && b.k !== 'exempt-review').map(b => b.unitSubject) : []);
+      ? blockers.filter(b => b.hard && b.unitSubject).map(b => b.unitSubject) : []);
     const recoveredUnits = recoverable.size ? facts.countUnits(
       subjects.map(s => recoverable.has(s.id) ? { ...s, status: 'pass', exempt: false, forecast: false, source: 'bagrut', comps: s.comps.map(c => ({ ...c, state: 'num', incompleteAttempt: false })) } : s),
       { ...major, cands: major.cands.map(c => recoverable.has(c.coreId || c.unitSubjectId || c.id) ? { ...c, status: 'pass', complete: true, exempt: false, forecast: false, source: 'bagrut' } : c) }
     ).totalUnits : units.totalUnits;
     const minUnits = Number(rules.minUnits) || 21;
     const derivedUnits = recoveredUnits >= minUnits;
-    const classificationBlockers = blockers.filter(b => b.k !== 'units' || !derivedUnits);
+    /* חסם exempt-review נשאר ב-blockers וב-manualReview.reasons, אך מוחרג מ-autoTier כדי שפטור ללא חסם קשה עצמאי אחר ייעצר ב-reviewHold */
+    const classificationBlockers = blockers.filter(b => (b.k !== 'units' || !derivedUnits) && b.k !== 'exempt-review');
 
     const usedForecast = subjects.some(s => s.forecast) || (major.chosen && major.chosen.forecast);
     const real = blockers.filter(b => !b.info);
@@ -654,17 +655,19 @@ const BagrutPolicies = (() => {
   }
 
   /**
-   * מצב תעודה סופית לסוף י״ב: כל השאלונים שמועדם הגיע נדרשים, מקצוע חלקי הוא חוסר,
+   * מצב תעודה סופית לסוף י״ב: כל השאלונים נדרשים (rank = 12), מקצוע חלקי הוא חוסר,
    * ומינימום היח"ל (ברירת מחדל 21) נאכף. מחזיר { ev, ctx } להפעלת decorators במעטפת.
    */
   function evalFinalDiploma(facts) {
     if (!facts || !facts.ctx) throw new Error('BagrutPolicies.evalFinalDiploma: נדרשות עובדות חניך תקינות');
-    const state = runGates(facts);
-    const minUnits = Number(facts.ctx.rules && facts.ctx.rules.minUnits) || 21;
+    const finalCtx = { ...facts.ctx, ord: 12, rank: 12 };
+    const finalFacts = { ...facts, ctx: finalCtx };
+    const state = runGates(finalFacts);
+    const minUnits = Number(finalCtx.rules && finalCtx.rules.minUnits) || 21;
     if (state.units.totalUnits < minUnits) {
       state.B.push({ gate: 1, k: 'units', hard: true, text: `חסרות יח"ל לזכאות: ${state.units.totalUnits} מתוך ${minUnits}` });
     }
-    return decide(facts, state, TIER_TEXT.full);
+    return decide(finalFacts, state, TIER_TEXT.full);
   }
 
   /**

@@ -152,8 +152,20 @@ const BagrutFacts = (() => {
     return (comp.codes || []).some(code => { const q = cat[Util.normQuestionnaireCode(code)]; return !!q && re.test(q.name || ''); });
   }
 
-  function bestResult(tz, codes) {
-    return Store.bagrutBest(tz, codes);
+  /** ציון מספרי 1–4 בשאלון בגרות (שערים 1 ו-2) הוא ציון "חסם" לפי נוהל משרד החינוך */
+  function isNumericBlockScore(num) {
+    if (!Number.isFinite(num) || num <= 0) return false;
+    const r = Math.round(num);
+    return r >= 1 && r <= 4;
+  }
+
+  function bestResult(tz, codes, opts) {
+    const b = Store.bagrutBest(tz, codes);
+    if (!b) return null;
+    if ((!opts || opts.numericBlock !== false) && b.kind === 'num' && isNumericBlockScore(b.num)) {
+      return { kind: 'fail', block: true, code: b.code, blockScore: b.num };
+    }
+    return b;
   }
 
   /** זיהוי רמות יח"ל מעורבות במקצועות רב-רמתיים (שאלונים ייחודיים מ-2+ רמות שונות ללא בחירת רמה ידנית) */
@@ -626,7 +638,7 @@ const BagrutFacts = (() => {
 
       const scienceMajors = scienceMajorCount(rules, majors.filter(c => Number(c.units) >= requiredUnits));
       const internals = activeOnly(rules.internals).map(it => {
-        const b = bestResult(tz, it.codes);
+        const b = bestResult(tz, it.codes, { numericBlock: false });
         const ord = Util.ord(it.expectedGrade) || 12;
         const required = ord <= ctx.ord;
         const social = it.scale === '1-4' || it.id === 'social';

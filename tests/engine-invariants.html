@@ -406,7 +406,9 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
           check(ev.tier >= 3 && ev.gates[1] === 'fail' && kinds(ev).includes('critical'), `Hebrew ${grade} must block eligibility even with strong other subjects`);
         });
         const below5 = evalFull(solo({ '22283': 3, '22261': 3 }));
-        check(below5.tier >= 3 && kinds(below5).includes('fail'), 'A grade below 5 must block eligibility');
+        check(below5.tier >= 3 && kinds(below5).includes('bagrut-block'), 'Numeric block grade 1-4 must emit bagrut-block and block eligibility');
+        const zeroFail = evalFull(solo({ '22283': 0, '22261': 0 }));
+        check(zeroFail.tier >= 3 && kinds(zeroFail).includes('fail'), 'Grade 0 must emit non-compensable fail and block eligibility');
         const short = pointsCase(4, 4, 73, 72);
         check(kinds(short).includes('severe') && short.tier >= 3, 'Points below the required sum must block eligibility');
       });
@@ -523,9 +525,9 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
             const s = subj(evalFull(solo({ [internal]: null, [external]: ext })), id);
             check(!!s.reverse, `${id} ext ${ext}: reverse calculator missing`);
             if (!s.reverse) return;
-            const need = Math.max(1, s.reverse.required30);
+            const need = Math.max(5, s.reverse.required30);
             check(subj(evalFull(solo({ [internal]: need, [external]: ext })), id).status === 'pass', `${id} ext ${ext}: target ${need} must pass`);
-            if (s.reverse.required30 > 1) check(subj(evalFull(solo({ [internal]: need - 1, [external]: ext })), id).status !== 'pass', `${id} ext ${ext}: ${need - 1} must not pass (target is not minimal)`);
+            if (s.reverse.required30 > 5) check(subj(evalFull(solo({ [internal]: need - 1, [external]: ext })), id).status !== 'pass', `${id} ext ${ext}: ${need - 1} must not pass (target is not minimal)`);
           });
         });
         [40, 50, 55, 60].forEach(ext => {
@@ -1201,8 +1203,12 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
       await run(15, 'mandatory-subject exemption needs coordinator review', async () => {
         golden(15, { '22283': 'פטור', '22261': 'פטור' });
         const ev = final(15);
-        check(subj(ev, 'history').status === 'exempt' && ev.manualReview.required === true, 'Exemption cannot silently grant eligibility');
-        check(ev.tier >= 3 && ev.blockers.some(b => b.k === 'exempt-review' && b.hard), 'Exemption raises an explicit review blocker');
+        check(subj(ev, 'history').status === 'exempt' && ev.manualReview.required === true && ev.reviewHold === true && ev.autoTier === 1, 'Exemption alone triggers reviewHold and cannot silently grant eligibility');
+        check(ev.tier === 3 && ev.blockers.some(b => b.k === 'exempt-review' && b.hard), 'Exemption raises an explicit review blocker');
+        golden(15, { '22283': 'פטור', '22261': 'פטור', '8283': 0, '8281': 0, '41083': 40 });
+        const withHard = final(15);
+        check(!withHard.reviewHold && withHard.tier === 4 && withHard.manualReview.required === true, 'Exemption alongside independent hard blockers is notEligible with manualReview.required');
+        golden(15, { '22283': 'פטור', '22261': 'פטור' });
         check(Config.setException(id(15), { isException: true, overrideStatus: 'eligible', reason: 'synthetic exemption approval' }).ok, 'Save exemption decision');
         check(final(15).tier === 1 && final(15).manual, 'Only the coordinator decision permits eligibility');
       });
@@ -1300,7 +1306,33 @@ window.fetch = () => { throw new Error('Outbound network blocked by engine invar
         same(Store.classes(), classesBefore, 'Removing ghost class restores exact class list');
         check(!Store.trainees.has(T(888)) && Object.keys(Config.getGhostClasses()).length === 0, 'No residual ghost state');
       });
-      same([...evaluated].sort((a, b) => a - b), Array.from({ length: 22 }, (_, i) => i + 1), 'All 22 distinct golden profiles were evaluated in fullMode');
+
+      await run(23, 'numeric block 1-4 in gates 1-2 blocks without averaging; repeat sitting >=5 clears', async () => {
+        golden(23, { '36361': null, '36371': null, '40371': 2, '40373': 95 });
+        const evMaj = final(23);
+        check(evMaj.major.chosen === null && evMaj.totalUnits === 18 && evMaj.tier >= 3 && kinds(evMaj).includes('bagrut-block'), 'Numeric block 2 in major blocks completion and grants 0 units');
+        const rowsBlock = [...profile(id(23), { '16382': 95, '16471': 95, '16483': 95, '16486': null }),
+          { tz: id(23), code: '16486', final: 1, moed: 'חורף' },
+          { tz: id(23), code: '16486', final: 0, moed: 'קיץ' }];
+        world({ roster: [student(23)], bagrut: bagrutRows(rowsBlock) });
+        const evCoreBlock = final(23);
+        check(subj(evCoreBlock, 'english').final === null && kinds(evCoreBlock).includes('bagrut-block') && evCoreBlock.tier >= 3, '[1, 0] in Gate 1 remains blocked and never averages');
+        const rowsCleared = [...profile(id(23), { '16382': 95, '16471': 95, '16483': 95, '16486': null }),
+          { tz: id(23), code: '16486', final: 1, moed: 'חורף' },
+          { tz: id(23), code: '16486', final: 75, moed: 'קיץ' }];
+        world({ roster: [student(23)], bagrut: bagrutRows(rowsCleared) });
+        check(final(23).tier === 1, '[1, 75] repeat sitting clears block and passes');
+      });
+
+      await run(24, 'final diploma mode evaluates grade-11 student with rank 12 (missing Literature blocks)', async () => {
+        world({
+          roster: [student(24, { grade: 'יא', homeroom: 'יא1' })],
+          bagrut: bagrutRows(profile(id(24), { '8283': null, '8281': null, '899371': 90 }))
+        });
+        const ev11 = final(24);
+        check(ev11.rank === 12 && subj(ev11, 'literature').status === 'missing' && ev11.tier >= 3 && !ev11.reviewHold, 'Grade-11 student missing Literature cannot be eligible in final diploma mode');
+      });
+      same([...evaluated].sort((a, b) => a - b), Array.from({ length: 24 }, (_, i) => i + 1), 'All 24 distinct golden profiles were evaluated in fullMode');
       resetConfig();
     });
   } catch (e) {

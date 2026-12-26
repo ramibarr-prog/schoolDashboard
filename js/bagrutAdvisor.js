@@ -287,7 +287,9 @@ const BagrutAdvisor = (() => {
       comps.forEach(c => {
         const w = Number(c.weight) || 0;
         totalW += w;
-        const b = Store.bagrutBest(tz, c.codes);
+        const b = typeof BagrutFacts !== 'undefined' && typeof BagrutFacts.bestResult === 'function'
+          ? BagrutFacts.bestResult(tz, c.codes)
+          : Store.bagrutBest(tz, c.codes);
         const key = c.codes.join(',');
         if (b && b.kind === 'num') { cells[key] = { state: 'num', num: b.num }; acc += b.num * w / 100; doneW += w; }
         else if (b && b.kind === 'pass') { cells[key] = { state: 'pass' }; complete = false; anyPass = true; }
