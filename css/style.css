@@ -4375,8 +4375,8 @@ body.tracking-workspace.tracking-workspace-leaving #trackingRoot {
 .tracking-bagrut-open .tracking-bagrut-th-extra { min-width:0; }
 .tracking-bagrut-open tbody td.tracking-bagrut-grp-0 { background:#fafcfa; }
 .tracking-bagrut-open tbody td.tracking-bagrut-grp-1 { background:#f7f9fc; }
-.tracking-bagrut-open tbody tr:nth-child(even) > td.tracking-bagrut-grp-0 { background:#f4f8f5; }
-.tracking-bagrut-open tbody tr:nth-child(even) > td.tracking-bagrut-grp-1 { background:#f1f5fa; }
+.tracking-bagrut-open tbody tr:where(:nth-child(even)) > td.tracking-bagrut-grp-0 { background:#f4f8f5; }
+.tracking-bagrut-open tbody tr:where(:nth-child(even)) > td.tracking-bagrut-grp-1 { background:#f1f5fa; }
 .tracking-bagrut-col-head { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:.14rem; width:100%; min-width:0; overflow:hidden; }
 .tracking-bagrut-th .tracking-col-level-chip { display:inline-block; padding:0 .38rem; border-radius:999px; background:#e2ece5; color:#2b4b3a; font-size:.63rem; font-weight:700; line-height:1.45; box-shadow:none; cursor:default; white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
 .tracking-table th.tracking-subject-start, .tracking-table td.tracking-subject-start,
@@ -4464,7 +4464,7 @@ button.tracking-bagrut-chip:hover { filter:brightness(.95); }
 .tracking-table td { height:34px; padding:3px 8px; font-size:13px; line-height:20px; }
 .tracking-table th { position:sticky; top:0; background:#e2e8f0; color:#1e293b; z-index:4; font-size:.85rem; font-weight:700; border-bottom:2px solid #94a3b8; }
 .tracking-table tbody tr:not(.tracking-empty-row) > td { background:#ffffff; }
-.tracking-table tbody tr:not(.tracking-empty-row):nth-child(even) > td:not(.tracking-tint) { background:#f8fafc; }
+.tracking-table tbody tr:not(.tracking-empty-row):where(:nth-child(even)) > td { background:#f8fafc; }
 .tracking-lights { display:flex; gap:9px; align-items:center; justify-content:center; min-height:30px; }
 .tracking-table .tracking-lights { min-height:26px; width:100%; }
 .tracking-table th.tracking-pin-light, .tracking-table td.tracking-pin-light { padding-inline:4px; text-align:center; }
@@ -5516,7 +5516,7 @@ html.transfer-mode body { background: #f5f3ee; color: #303e39; }
   height: auto;
 }
 .tracking-table tbody td.cs-exp-cell { background: #f8fbf9; }
-.tracking-table tbody tr:nth-child(even) td.cs-exp-cell { background: #f2f7f4; }
+.tracking-table tbody tr:where(:nth-child(even)) td.cs-exp-cell { background: #f2f7f4; }
 .cs-exp-start { border-right: 2px solid #475569 !important; }
 .cs-exp-end { border-left: 2px solid #475569 !important; }
 .cs-sub-val {
