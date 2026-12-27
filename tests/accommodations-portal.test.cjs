@@ -323,6 +323,52 @@ assert.deepStrictEqual(checkDefault.rows.map(r => r.student.name), ['אביגי�
 const checkAllCols = Portal.buildStudentCheckMatrix(groupRecords, { showAllColumns: true });
 assert.strictEqual(checkAllCols.columns.length, 13);
 
+// 9a. Row-per-student mode Parity test ("שורה לכל חניך") — 0 lost/added pairs, full data preserved
+{
+  const extractPairs = m => {
+    const pairs = [];
+    for (const col of m.columns) {
+      for (const cell of col.cells) {
+        pairs.push(`${cell.student.id}|${col.key}|${cell.accommodations.map(a => `${a.type}:${a.category}:${(a.subjects || []).join(',')}`).join(';')}`);
+      }
+    }
+    return pairs.sort();
+  };
+  const extractAlignedPairs = aligned => {
+    const pairs = [];
+    for (const row of aligned.rows) {
+      for (const col of aligned.columns) {
+        const cell = row.cellsByCol.get(col.key || col.title);
+        if (!cell) continue;
+        pairs.push(`${cell.student.id}|${col.key}|${cell.accommodations.map(a => `${a.type}:${a.category}:${(a.subjects || []).join(',')}`).join(';')}`);
+      }
+    }
+    return pairs.sort();
+  };
+
+  for (const cfg of [
+    { snap: snapshotDefault, opts: { grade: 'יא', category: 'רבי מלל', hideEmpty: false } },
+    { snap: snapshotDefault, opts: { grade: 'יא', category: 'רבי מלל', hideEmpty: true } },
+    { snap: snapshotDefault, opts: { grade: 'יא', category: 'רבי מלל', hideEmpty: true, columnOrder: ['שאלון מותאם', 'בחינה בע"פ (במחשב)', 'תוספת זמן (25%)'] } },
+    { snap: snapshotWithExtra, opts: { grade: 'יא', category: 'רבי מלל', hideEmpty: false } },
+    { snap: snapshotWithExtra, opts: { grade: 'יא', category: 'רבי מלל', hideEmpty: true, columnOrder: ['התאמות נוספות'] } }
+  ]) {
+    const mat = Engine.buildExcelMatrix(cfg.snap, cfg.opts);
+    const aligned = Portal.buildRowPerStudentMatrix(mat);
+    assert.deepStrictEqual(aligned.columns, mat.columns, 'Columns and their order must stay identical');
+    assert.strictEqual(aligned.rowCount, mat.eligibleStudentsCount, 'Exactly one row per eligible student');
+    assert.strictEqual(aligned.totalAllocationsCount, mat.totalAllocationsCount, 'Total allocations count must match');
+    assert.strictEqual(aligned.hasExtraColumn, mat.hasExtraColumn, 'Extra column flag must match');
+    assert.deepStrictEqual(extractAlignedPairs(aligned), extractPairs(mat), 'Exact parity of (student, column, accommodation details)');
+  }
+
+  // Row order must be alphabetical by student name, with Noam holding 3 accommodations on one horizontal row
+  const alignedDef = Portal.buildRowPerStudentMatrix(Engine.buildExcelMatrix(snapshotDefault, { grade: 'יא', category: 'רבי מלל' }));
+  assert.deepStrictEqual(alignedDef.rows.map(r => r.student.name), ['אביגיל בר', 'דנה לוי', 'נועם כהן']);
+  const noamRow = alignedDef.rows.find(r => r.student.name === 'נועם כהן');
+  assert.strictEqual(noamRow.cellsByCol.size, 3, 'Noam must have all 3 accommodations aligned on his single row');
+}
+
 // 9b. Excel Slicer group selection logic (single-select default, Ctrl+Click, multi-select toggle, clear)
 {
   let s = { selectedGroupIds: [], multiSelectGroups: false };
@@ -390,6 +436,8 @@ assert.ok(!slicerSrc.includes('כל הקבוצות'), 'Slicer must not render a 
 assert.ok(slicerSrc.includes('בחירה מרובה') && slicerSrc.includes('הצג הכל ×'), 'Slicer must include בחירה מרובה toggle and הצג הכל × reset');
 assert.ok(slicerSrc.indexOf('הצג הכל ×') < slicerSrc.indexOf('ac-slicer-sep'), 'הצג הכל × must sit before the vertical separator beside בחירה מרובה');
 assert.ok(portalJs.includes('ac-col-drag-handle'), 'Draggable column headers must display subtle ⋮⋮ drag handle');
+assert.ok(portalJs.includes('repRowPerStudent: false') && portalJs.includes('שורה לכל חניך') && portalJs.includes('ac-desktop-only'), 'Row-per-student toggle must exist, default to false, and be desktop-only');
+assert.ok(portalCss.includes('@media (max-width: 959px)') && portalCss.includes('.ac-desktop-only'), 'Mobile CSS must hide desktop-only toggle');
 
 // Print gridlines guard: border-collapse: separate + border-spacing: 0 + pt borders
 const printCss = portalCss.slice(portalCss.indexOf('@media print'));

@@ -647,6 +647,12 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   accent-color: var(--forest);
 }
 
+@media (max-width: 959px) {
+  .ac-desktop-only {
+    display: none !important;
+  }
+}
+
 /* Segmented Control Capsule (exact twin of tracking-mode-switch) */
 .ac-mode-bar {
   display: inline-flex;
@@ -1169,6 +1175,14 @@ body.ac-is-resizing {
 
 .ac-grid-table tbody tr:hover td {
   background: var(--row-hover);
+}
+
+.ac-grid-table.is-row-per-student tbody tr:hover td {
+  background: #eef5f0;
+}
+
+.ac-grid-table.is-row-per-student tbody tr:hover td.ac-col-num {
+  background: #e1ece5;
 }
 
 /* Sticky right columns (RTL) */

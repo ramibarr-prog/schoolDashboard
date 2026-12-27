@@ -91,7 +91,43 @@
     return { selectedGroupIds: current, multiSelectGroups: multi };
   }
 
-  const exportedApi = { buildStudentCheckMatrix, applyGroupSelection };
+  /**
+   * Pure builder that aligns an Excel matrix so each row belongs to one student
+   * across all columns (sorting/rearranging only — zero filtering or data loss).
+   */
+  function buildRowPerStudentMatrix(matrix) {
+    const columns = Array.isArray(matrix?.columns) ? matrix.columns : [];
+    const byStudent = new Map();
+
+    for (const col of columns) {
+      const colKey = col.key || col.title;
+      const cells = Array.isArray(col.cells) ? col.cells : [];
+      for (const cell of cells) {
+        if (!cell?.student) continue;
+        const sid = cell.student.id || cell.student.name;
+        if (!byStudent.has(sid)) {
+          byStudent.set(sid, { student: cell.student, cellsByCol: new Map() });
+        }
+        byStudent.get(sid).cellsByCol.set(colKey, cell);
+      }
+    }
+
+    const rows = [...byStudent.values()].sort((a, b) =>
+      Engine.naturalSort(a.student.name, b.student.name) ||
+      Engine.naturalSort(a.student.homeroomLabel, b.student.homeroomLabel)
+    );
+
+    return {
+      columns,
+      rows,
+      rowCount: rows.length,
+      eligibleStudentsCount: matrix?.eligibleStudentsCount ?? rows.length,
+      totalAllocationsCount: matrix?.totalAllocationsCount ?? 0,
+      hasExtraColumn: Boolean(matrix?.hasExtraColumn)
+    };
+  }
+
+  const exportedApi = { buildStudentCheckMatrix, buildRowPerStudentMatrix, applyGroupSelection };
   if (typeof module === 'object' && module.exports) {
     module.exports = exportedApi;
   }
@@ -230,6 +266,7 @@
     multiSelectGroups: false,
     repShowExtraGroups: false,
     repHideEmpty: false,
+    repRowPerStudent: false,
     // Tab 2: התאמות לפי כיתת אם (Homeroom — homerooms ONLY, no study groups)
     hrGrade: 'all',
     hrHomeroom: 'all',
@@ -448,7 +485,9 @@
     });
 
     const updatedText = formatDate(state.snapshot?.updatedAt);
-    const displayRows = Math.max(matrix.rowCount, 1);
+    const useRowPerStudent = Boolean(state.repRowPerStudent && isDesktop());
+    const alignedMatrix = useRowPerStudent ? buildRowPerStudentMatrix(matrix) : null;
+    const displayRows = Math.max(useRowPerStudent ? alignedMatrix.rowCount : matrix.rowCount, 1);
     const isCoreSelected = exam.selectedSubject && exam.catalog.core.some(c => c.subject === exam.selectedSubject);
     const extraDropdownValue = isCoreSelected ? '' : state.repSelection;
     const hasExtraSubjects = exam.catalog.ravMelalMajors.length > 0 ||
@@ -499,7 +538,7 @@
 
     host.innerHTML = `
       <div class="ac-print-header">
-        <h2>תיכון אתגרי העתיד · דוח היערכות למבחן · ${esc(exam.subjectTitle)}</h2>
+        <h2>תיכון אתגרי העתיד · דוח היערכות למבחן · ${esc(exam.subjectTitle)}${useRowPerStudent ? ' · שורה לכל חניך' : ''}</h2>
         <p>${esc(exam.statusLine)} | נבחנים זכאים: ${matrix.eligibleStudentsCount} | התאמות מוקצות: ${matrix.totalAllocationsCount} | עודכן: ${esc(updatedText)}</p>
       </div>
 
@@ -533,6 +572,10 @@
             <label class="ac-check">
               <input type="checkbox" id="repHideEmpty"${state.repHideEmpty ? ' checked' : ''}>
               <span>הסתר עמודות ריקות</span>
+            </label>
+            <label class="ac-check ac-desktop-only">
+              <input type="checkbox" id="repRowPerStudent"${state.repRowPerStudent ? ' checked' : ''}>
+              <span>שורה לכל חניך</span>
             </label>
             ${showResetCols ? `<button type="button" class="ac-reset-cols-btn" data-act="resetColumns">איפוס עמודות</button>` : ''}
             <span class="ac-tool-sep" aria-hidden="true"></span>
@@ -585,7 +628,7 @@
           </div>
         ` : `
           <div class="ac-table-scroll">
-            <table class="ac-grid-table is-excel-sheet is-matrix" data-excel-table="report" aria-label="דוח היערכות למבחן">
+            <table class="ac-grid-table is-excel-sheet is-matrix${useRowPerStudent ? ' is-row-per-student' : ''}" data-excel-table="report" aria-label="דוח היערכות למבחן">
               <colgroup>
                 <col style="width:36px;">
                 ${matrix.columns.map((col, i) => `<col data-col-key="${esc(col.key)}" style="width:${colWidths[i]}px;">`).join('')}
@@ -607,7 +650,9 @@
                   <tr>
                     <td class="ac-col-num ac-sticky-num">${rowIdx + 1}</td>
                     ${matrix.columns.map(col => {
-                      const cell = col.cells[rowIdx];
+                      const cell = useRowPerStudent
+                        ? alignedMatrix.rows[rowIdx]?.cellsByCol.get(col.key || col.title)
+                        : col.cells[rowIdx];
                       if (!cell) return '<td></td>';
                       const s = cell.student;
                       const types = [...new Set(cell.accommodations.map(a => a.type).filter(Boolean))].join(', ');
@@ -912,6 +957,21 @@
       hideEmpty: state.repHideEmpty,
       columnOrder: colPrefs.order
     });
+    if (state.repRowPerStudent && isDesktop()) {
+      const aligned = buildRowPerStudentMatrix(matrix);
+      const lines = [
+        `דוח היערכות למבחן | ${exam.statusLine} | שורה לכל חניך`,
+        `נבחנים זכאים: ${matrix.eligibleStudentsCount} | התאמות מוקצות: ${matrix.totalAllocationsCount}`,
+        ''
+      ];
+      for (const row of aligned.rows) {
+        const cols = aligned.columns
+          .filter(col => row.cellsByCol.has(col.key || col.title))
+          .map(col => col.title);
+        lines.push(`• ${row.student.name}${row.student.homeroomLabel ? ` (${row.student.homeroomLabel})` : ''} — ${cols.join(', ')}`);
+      }
+      return lines.join('\n').trim();
+    }
     const lines = [
       `דוח היערכות למבחן | ${exam.statusLine}`,
       `נבחנים זכאים: ${matrix.eligibleStudentsCount} | התאמות מוקצות: ${matrix.totalAllocationsCount}`,
@@ -1250,6 +1310,9 @@
         }
       } else if (id === 'repHideEmpty') {
         state.repHideEmpty = e.target.checked;
+        render();
+      } else if (id === 'repRowPerStudent') {
+        state.repRowPerStudent = e.target.checked;
         render();
       } else if (id === 'hrGrade') {
         state.hrGrade = e.target.value;
