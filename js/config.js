@@ -1315,25 +1315,34 @@ const Config = {
   getDataset(key) { return this.DATASET_KEYS.includes(key) ? (this._cache[key] || null) : null; },
 
   /**
-   * מיזוג מצטבר של קובץ משנה: משוב מייצא קבוצות וסדין לכל שכבה בנפרד, ולכן טעינת י"ב אינה מוחקת את י' ו-י"א.
+   * מיזוג מצטבר של קובץ משנה: משוב מייצא קבוצות, סדין ובגרות לכל שכבה בנפרד, ולכן טעינת י"ב אינה מוחקת את י' ו-י"א.
    *  groups / sadin: מוחלפות רק שורות השכבות (וחניכים) שמופיעים בשורות החדשות; שורות שכבות אחרות נשמרות.
    *    שכבת שורה = gradeKey, ובהיעדרו שכבת החניך במצבת. כשאין שכבה כלל (קובץ שטוח ישן) – החלפה מלאה.
-   *  bagrut: upsert לפי ת.ז + שאלון + מועד.
-   * meta: { fileName }. מחזיר { ok, count, total, grades }.
+   *  bagrut: החלפה נקייה לפי השכבות שהקובץ מכסה (משו"ב כמקור אמת יחיד לכל שכבה, כולל הסרת רשומות ישנות/מחוקות
+   *    ומועדים ישנים). כשאין שכבה מזוהה כלל (קובץ שטוח חריג) – fallback בטיחותי ל-upsert ממוקד לפי ת.ז + שאלון + מועד.
+   * meta: { fileName, grades }. מחזיר { ok, count, total, grades }.
    */
   async upsertDataset(key, newRows, meta = {}) {
     const denied = this.requireEdit(); if (denied) return denied;
     if (!this.DATASET_KEYS.includes(key)) return { ok: false, error: `מפתח נתונים לא מוכר: ${key}` };
     if (!Array.isArray(newRows)) return { ok: false, error: 'פורמט נתונים לא תקין.' };
     const roster = this.rosterMap();
-    const gradeOf = r => r.gradeKey || (roster.get(r.tz) || {}).grade || '';
+    const incomingGradesMap = new Map();
+    newRows.forEach(r => { if (r.tz && r.gradeKey) incomingGradesMap.set(r.tz, r.gradeKey); });
+    const gradeOf = r => r.gradeKey || (roster.get(r.tz) || {}).grade || incomingGradesMap.get(r.tz) || '';
     const old = this.getRows(key);
-    const grades = [...new Set(newRows.map(gradeOf).filter(Boolean))];
+    const metaGrades = Array.isArray(meta.grades) ? meta.grades.map(Util.normGrade).filter(g => g && !Util.isJunior(g)) : [];
+    const grades = [...new Set([...metaGrades, ...newRows.map(gradeOf)].filter(Boolean))];
     let kept;
     if (key === 'bagrutData') {
-      const keyOf = r => `${r.tz}|${r.code}|${r.moedCode || r.moed || ''}`;
-      const incoming = new Set(newRows.map(keyOf));
-      kept = old.filter(r => !incoming.has(keyOf(r)));
+      if (grades.length) {
+        const scope = new Set(grades);
+        kept = old.filter(r => !scope.has(gradeOf(r)));
+      } else {
+        const keyOf = r => `${r.tz}|${r.code}|${r.moedCode || r.moed || ''}`;
+        const incoming = new Set(newRows.map(keyOf));
+        kept = old.filter(r => !incoming.has(keyOf(r)));
+      }
     } else if (!grades.length) {
       kept = [];
     } else {

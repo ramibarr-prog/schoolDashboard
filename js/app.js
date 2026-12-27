@@ -1565,7 +1565,7 @@ const App = {
       return false;
     }
     this.captureImportReconciliation();
-    const saved = await Config.upsertDataset(key, Parser.slimRows(res.type, res.rows), { fileName: file.name });
+    const saved = await Config.upsertDataset(key, Parser.slimRows(res.type, res.rows), { fileName: file.name, grades: res.grades });
     if (!saved.ok) { this.toast(saved.error, 'error'); return false; }
     this._reconciliationImport.changed = true;
     this.toast(`נטענו ${res.rows.length} שורות מ-"${file.name}"`, 'ok');

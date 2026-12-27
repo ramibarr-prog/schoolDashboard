@@ -661,11 +661,19 @@ const Parser = (() => {
     return col;
   }
 
+  const BAGRUT_GRADE_TYPE = [[/סופי/, 'final'], [/שנתי|מגן|הגשה/, 'submission'], [/בחינה/, 'exam']];
+  const bagrutGradeType = line => (BAGRUT_GRADE_TYPE.find(([re]) => re.test(line)) || [])[1] || '';
+
   /** מזהה את סוג המטריצה הרחבה לפי כותרות העמודות: 'groups' | 'grades' | 'bagrut' | null */
   function detectWide(aoa, headerIdx) {
     const cells = (aoa[headerIdx] || []).map(c => String(c ?? ''));
     const count = fn => cells.filter(fn).length;
-    if (count(c => { const lines = c.split(/\r?\n/).map(cleanLine).filter(Boolean); return lines.length >= 3 && /\(\d+\)\s*$/.test(lines[0]); }) >= 1) return 'bagrut';
+    if (count(c => {
+      const lines = c.split(/\r?\n/).map(cleanLine).filter(Boolean);
+      if (lines.length < 3) return false;
+      if (/\(\d+\)\s*$/.test(lines[0])) return true;
+      return /^\(\d+\)$/.test(lines[1]) && !!bagrutGradeType(lines[2]);
+    }) >= 1) return 'bagrut';
     if (count(c => /\n/.test(c) && /משקל\s*[\d.]+\s*$/.test(c.trim()) && /\[\d+\]/.test(c)) >= 1) return 'grades';
     if (count(c => !/\n/.test(c) && /\[\d+\]\s*$/.test(c.trim())) >= 3) return 'groups';
     return null;
@@ -829,28 +837,33 @@ const Parser = (() => {
     return { rows, skipped: 0 };
   }
 
-  /** "ציון הגשה לבגרות, בחינה וסופי": 3 עמודות (מגן / בחינה / סופי) לכל שאלון × מועד, מאוחדות לרשומה אחת לחניך */
+  /** "ציון הגשה לבגרות, בחינה וסופי": 3 עמודות (מגן / בחינה / סופי) לכל שאלון (עם או בלי מועד), מאוחדות לרשומה אחת לחניך */
   function parseWideBagrut(aoa, headerIdx) {
     const header = aoa[headerIdx] || [];
     const col = fixedCols(header);
-    const TYPE = [[/סופי/, 'final'], [/שנתי|מגן|הגשה/, 'submission'], [/בחינה/, 'exam']];
     const cols = [], warnings = [];
     header.forEach((c, i) => {
       const lines = String(c ?? '').split(/\r?\n/).map(cleanLine).filter(Boolean);
       if (lines.length < 3) return;
-      const code = Util.normQuestionnaireCode((lines[0].match(/\((\d+)\)\s*$/) || [])[1]);
-      const type = (TYPE.find(([re]) => re.test(lines[2])) || [])[1];
+      const codeLine0 = (lines[0].match(/\((\d+)\)\s*$/) || [])[1];
+      const codeLine1 = codeLine0 ? '' : (lines[1].match(/^\((\d+)\)$/) || [])[1];
+      const code = Util.normQuestionnaireCode(codeLine0 || codeLine1);
       if (!code) return;
+      const type = bagrutGradeType(lines[2]);
       if (!type) { warnings.push(`עמודת בגרות דולגה עקב כותרת ציון לא מזוהה: "${lines.join(' · ')}".`); return; }
-      const moed = lines[1].match(/^(.*?)\s*\((\d+)\)\s*$/);
+      const moed = codeLine0 ? lines[1].match(/^(.*?)\s*\((\d+)\)\s*$/) : null;
       cols.push({
-        i, code, type, moed: moed ? moed[1].trim() : lines[1], moedCode: moed ? moed[2] : lines[1],
+        i, code, type,
+        moed: codeLine0 ? (moed ? moed[1].trim() : lines[1]) : '',
+        moedCode: codeLine0 ? (moed ? moed[2] : lines[1]) : '',
         subject: lines[0].replace(/\s*\(\d+\)\s*$/, '').replace(/\s*\((?:הערכה|הערכת)[^)]*\)\s*$/, '').trim()
       });
     });
     const rows = [];
     const unrecognized = { count: 0, samples: new Map() };
-    wideStudents(aoa, headerIdx, col).forEach(s => {
+    const students = wideStudents(aoa, headerIdx, col);
+    const grades = [...new Set(students.map(s => s.cls.gradeKey).filter(g => g && !Util.isJunior(g)))];
+    students.forEach(s => {
       const attempts = new Map();
       cols.forEach(c => {
         const v = s.row[c.i];
@@ -877,7 +890,7 @@ const Parser = (() => {
     }
     const unrecWarn = _formatUnrecognizedGradeWarning(unrecognized);
     if (unrecWarn) warnings.push(unrecWarn);
-    return { rows, skipped: 0, warnings };
+    return { rows, skipped: 0, warnings, grades };
   }
 
   const WIDE_PARSERS = { groups: parseWideGroups, grades: parseWideGrades, bagrut: parseWideBagrut };
@@ -992,7 +1005,7 @@ const Parser = (() => {
       const wide = WIDE_PARSERS[wideKind](table.aoa, table.headerIdx);
       const { rows, ignored } = dropJunior(type, wide.rows);
       const check = validateAgainstRoster(rows);
-      const grades = [...new Set(rows.map(r => r.gradeKey).filter(Boolean))];
+      const grades = [...new Set([...(wide.grades || []), ...rows.map(r => r.gradeKey)].filter(g => g && !Util.isJunior(g)))];
       return { targetType, type, wide: true, grades, fileName: file.name, headerRow: table.headerRow, sheetName: table.sheetName, rows, skipped: wide.skipped, ignored,
         mapping: null, unmatchedIds: check.unmatchedIds, matchedCount: check.matchedCount, rosterEmpty: check.rosterEmpty, warnings: [...table.warnings, ...(wide.warnings || []), ...takeIdWarnings()] };
     }
