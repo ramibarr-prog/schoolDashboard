@@ -268,6 +268,31 @@
     return parts.join(' · ') || noId || raw;
   }
 
+  function normalizeSearchText(value) {
+    return String(value ?? '')
+      .toLowerCase()
+      .replace(/["'״׳`]/g, '')
+      .replace(/[-–—·/,()[\]]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  /**
+   * Filters group options ({ value, label, searchText }) by space-separated tokens
+   * in any order, forgiving Hebrew quotes/dashes and extra spaces.
+   */
+  function filterGroupOptions(options, query) {
+    const list = Array.isArray(options) ? [...options] : [];
+    const sorted = list.sort((a, b) => naturalCompare(a?.label || a?.value || '', b?.label || b?.value || ''));
+    const normQuery = normalizeSearchText(query);
+    if (!normQuery) return sorted;
+    const tokens = normQuery.split(' ').filter(Boolean);
+    return sorted.filter(opt => {
+      const hay = normalizeSearchText(opt?.searchText || `${opt?.label || ''} ${opt?.value || ''}`);
+      return tokens.every(tok => hay.includes(tok));
+    });
+  }
+
   /**
    * Deterministic canonical fingerprint of a `docShareMeta/roster` payload
    * (ignores `updatedAt` so identical roster/groups/nicknames/PINs skip redundant writes).
@@ -403,6 +428,7 @@
     buildRosterSyncPayload,
     formatClassLabel,
     formatGroupLabelWithAnimals,
+    filterGroupOptions,
     computeRosterFingerprint,
     evaluateDocShareAutoSync,
     evaluateAccommodationsAutoSync,

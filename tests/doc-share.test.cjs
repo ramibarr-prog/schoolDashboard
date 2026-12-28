@@ -524,3 +524,50 @@ test('trashFolder sends PATCH trashed:true with supportsAllDrives, handles 404 a
     err => err.status === 403 && /אין לך הרשאה/.test(err.message)
   );
 });
+
+test('filterGroupOptions supports order-independent multi-token search by subject, teacher, animal name, empty query, and no matches', () => {
+  const options = [
+    {
+      value: 'אזרחות י1-י3 רמי בר [9]',
+      label: 'אזרחות · י 1 (שועל), י 2 (נשר), י 3 (אריה) · רמי בר',
+      searchText: 'אזרחות · י 1 (שועל), י 2 (נשר), י 3 (אריה) · רמי בר אזרחות י1-י3 רמי בר [9]'
+    },
+    {
+      value: 'היסטוריה יא1-יא2 דנה לוי [12]',
+      label: 'היסטוריה · יא 1 (צבי), יא 2 (דולפין) · דנה לוי',
+      searchText: 'היסטוריה · יא 1 (צבי), יא 2 (דולפין) · דנה לוי היסטוריה יא1-יא2 דנה לוי [12]'
+    },
+    {
+      value: 'אנגלית 5 יח"ל יב1 שרה כהן [30]',
+      label: 'אנגלית 5 יח"ל · יב 1 (ינשוף) · שרה כהן',
+      searchText: 'אנגלית 5 יח"ל · יב 1 (ינשוף) · שרה כהן אנגלית 5 יח"ל יב1 שרה כהן [30]'
+    }
+  ];
+
+  // Empty query -> returns all options sorted
+  assert.equal(Core.filterGroupOptions(options, '').length, 3);
+  assert.equal(Core.filterGroupOptions(options, '   ').length, 3);
+
+  // Order-independent multi-word search (teacher + subject)
+  const byTeacherSubject = Core.filterGroupOptions(options, 'רמי אזרחות');
+  assert.equal(byTeacherSubject.length, 1);
+  assert.equal(byTeacherSubject[0].value, 'אזרחות י1-י3 רמי בר [9]');
+
+  // Search by animal name + subject
+  const byAnimal = Core.filterGroupOptions(options, 'דולפין היסטוריה');
+  assert.equal(byAnimal.length, 1);
+  assert.equal(byAnimal[0].value, 'היסטוריה יא1-יא2 דנה לוי [12]');
+
+  // Forgiving Hebrew quotes (יחל matches יח"ל)
+  const byQuotes = Core.filterGroupOptions(options, 'יחל ינשוף');
+  assert.equal(byQuotes.length, 1);
+  assert.equal(byQuotes[0].value, 'אנגלית 5 יח"ל יב1 שרה כהן [30]');
+
+  // Search by teacher name only
+  const byTeacher = Core.filterGroupOptions(options, 'דנה');
+  assert.equal(byTeacher.length, 1);
+  assert.equal(byTeacher[0].value, 'היסטוריה יא1-יא2 דנה לוי [12]');
+
+  // No matches
+  assert.deepEqual(Core.filterGroupOptions(options, 'פיזיקה קוונטית'), []);
+});

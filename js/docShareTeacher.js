@@ -23,6 +23,9 @@
     subject: '',
     audienceMode: 'class', // 'class' | 'group'
     selectedTarget: '',
+    groupQuery: '',
+    groupDropdownOpen: false,
+    groupActiveIdx: -1,
     selectedSids: new Set(),
     templateUrl: '',
     checklistOpen: true,
@@ -72,6 +75,32 @@
 
   function groupDisplay(groupName) {
     return Core.formatGroupLabelWithAnimals(groupName, state.roster?.students, rosterClassNicknames()) || groupName || '';
+  }
+
+  function groupOptionsList() {
+    return availableGroups().map(g => {
+      const label = groupDisplay(g);
+      return {
+        value: g,
+        label,
+        count: studentsForTarget('group', g).length,
+        searchText: `${label} ${g}`
+      };
+    });
+  }
+
+  function renderGroupListboxInner(matches) {
+    if (!matches.length) {
+      return '<div class="ds-combo-empty">לא נמצאו קבוצות תואמות</div>';
+    }
+    return matches.map((opt, idx) => {
+      const isActive = idx === state.groupActiveIdx;
+      const isSelected = opt.value === state.selectedTarget;
+      return `<button type="button" class="ds-combo-opt${isActive ? ' is-active' : ''}${isSelected ? ' is-selected' : ''}" role="option" aria-selected="${isSelected}" data-act="pickGroupOption" data-value="${esc(opt.value)}" data-label="${esc(opt.label)}">
+        <span class="ds-combo-opt-label">${esc(opt.label)}</span>
+        <span class="ds-combo-opt-count tabular">${opt.count} חניכים</span>
+      </button>`;
+    }).join('');
   }
 
   function assignmentTargetDisplay(assignment) {
@@ -308,10 +337,19 @@
               <button type="button" data-act="audienceMode" data-mode="class" aria-pressed="${state.audienceMode === 'class'}"${state.distributing ? ' disabled' : ''}>כיתת אם</button>
               <button type="button" data-act="audienceMode" data-mode="group" aria-pressed="${state.audienceMode === 'group'}"${state.distributing ? ' disabled' : ''}>קבוצת לימוד</button>
             </div>
-            <select id="dsTargetSelect" class="ds-select" style="flex:1 1 240px;max-width:420px;" aria-label="${state.audienceMode === 'class' ? 'בחירת כיתת אם' : 'בחירת קבוצת לימוד'}"${state.distributing ? ' disabled' : ''}>
-              <option value="">${state.audienceMode === 'class' ? 'בחרו כיתת אם...' : 'בחרו קבוצת לימוד...'}</option>
-              ${targets.map(t => `<option value="${esc(t)}"${t === state.selectedTarget ? ' selected' : ''}>${esc(state.audienceMode === 'class' ? classDisplay(t) : groupDisplay(t))}</option>`).join('')}
-            </select>
+            ${state.audienceMode === 'class' ? `<select id="dsTargetSelect" class="ds-select" style="flex:1 1 240px;max-width:420px;" aria-label="בחירת כיתת אם"${state.distributing ? ' disabled' : ''}>
+              <option value="">בחרו כיתת אם...</option>
+              ${targets.map(t => `<option value="${esc(t)}"${t === state.selectedTarget ? ' selected' : ''}>${esc(classDisplay(t))}</option>`).join('')}
+            </select>` : (() => {
+              const matches = Core.filterGroupOptions(groupOptionsList(), state.groupQuery);
+              return `<div class="ds-combo" id="dsGroupCombo">
+                <input type="text" id="dsGroupSearch" class="ds-input ds-combo-input" role="combobox" aria-autocomplete="list" aria-expanded="${state.groupDropdownOpen}" aria-controls="dsGroupListbox" value="${esc(state.groupQuery)}" placeholder="הקלידו מקצוע, שם מורה או שם כיתה..." autocomplete="off"${state.distributing ? ' disabled' : ''}>
+                <button type="button" id="dsGroupClearBtn" class="ds-combo-clear" data-act="clearGroupSearch" aria-label="נקה בחירת קבוצה"${!state.groupQuery || state.distributing ? ' hidden' : ''}>✕</button>
+                <div id="dsGroupListbox" class="ds-combo-list" role="listbox" aria-label="קבוצות לימוד תואמות"${state.groupDropdownOpen ? '' : ' hidden'}>
+                  ${renderGroupListboxInner(matches)}
+                </div>
+              </div>`;
+            })()}
           </div>
         </div>
 
@@ -483,6 +521,35 @@
       </div>
       ${renderPinLookupCard()}
     </div>${renderDeleteModal()}`;
+  }
+
+  function updateGroupComboUi() {
+    const inp = $('dsGroupSearch');
+    const listEl = $('dsGroupListbox');
+    const clearBtn = $('dsGroupClearBtn');
+    if (inp) inp.setAttribute('aria-expanded', String(state.groupDropdownOpen));
+    if (clearBtn) clearBtn.hidden = !state.groupQuery || state.distributing;
+    if (listEl) {
+      const matches = Core.filterGroupOptions(groupOptionsList(), state.groupQuery);
+      listEl.innerHTML = renderGroupListboxInner(matches);
+      listEl.hidden = !state.groupDropdownOpen;
+      if (state.groupDropdownOpen && state.groupActiveIdx >= 0) {
+        const activeEl = listEl.querySelector('.ds-combo-opt.is-active');
+        if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+          activeEl.scrollIntoView({ block: 'nearest' });
+        }
+      }
+    }
+    updateTemplateHintOnly();
+  }
+
+  function pickGroupOption(value, label) {
+    state.selectedTarget = value;
+    state.groupQuery = label || groupDisplay(value);
+    state.groupDropdownOpen = false;
+    state.groupActiveIdx = -1;
+    syncSelectedTargetStudents();
+    render();
   }
 
   function updatePinResultsOnly() {
@@ -853,9 +920,23 @@
         if (state.audienceMode !== mode) {
           state.audienceMode = mode;
           state.selectedTarget = '';
+          state.groupQuery = '';
+          state.groupDropdownOpen = false;
+          state.groupActiveIdx = -1;
           state.selectedSids = new Set();
           render();
         }
+      } else if (act === 'pickGroupOption') {
+        pickGroupOption(btn.dataset.value || '', btn.dataset.label || '');
+      } else if (act === 'clearGroupSearch') {
+        state.selectedTarget = '';
+        state.groupQuery = '';
+        state.groupDropdownOpen = true;
+        state.groupActiveIdx = -1;
+        state.selectedSids = new Set();
+        render();
+        const inp = $('dsGroupSearch');
+        if (inp) inp.focus();
       } else if (act === 'selectAllStudents') {
         syncSelectedTargetStudents();
         render();
@@ -901,10 +982,57 @@
       }
     });
 
+    document.addEventListener('click', e => {
+      if (state.groupDropdownOpen) {
+        const combo = $('dsGroupCombo');
+        if (combo && !combo.contains(e.target)) {
+          state.groupDropdownOpen = false;
+          state.groupActiveIdx = -1;
+          updateGroupComboUi();
+        }
+      }
+    });
+
+    document.addEventListener('focusin', e => {
+      if (e.target && e.target.id === 'dsGroupSearch' && !state.groupDropdownOpen) {
+        state.groupDropdownOpen = true;
+        state.groupActiveIdx = -1;
+        updateGroupComboUi();
+      }
+    });
+
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape' && state.deleteModalAssignmentId && !state.deletingAssignment) {
         state.deleteModalAssignmentId = '';
         render();
+        return;
+      }
+      if (e.target && e.target.id === 'dsGroupSearch') {
+        const matches = Core.filterGroupOptions(groupOptionsList(), state.groupQuery);
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          state.groupDropdownOpen = true;
+          if (matches.length) {
+            state.groupActiveIdx = (state.groupActiveIdx + 1) % matches.length;
+          }
+          updateGroupComboUi();
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          state.groupDropdownOpen = true;
+          if (matches.length) {
+            state.groupActiveIdx = state.groupActiveIdx <= 0 ? matches.length - 1 : state.groupActiveIdx - 1;
+          }
+          updateGroupComboUi();
+        } else if (e.key === 'Enter' && state.groupDropdownOpen && matches.length) {
+          e.preventDefault();
+          const chosen = matches[state.groupActiveIdx >= 0 ? state.groupActiveIdx : 0];
+          if (chosen) pickGroupOption(chosen.value, chosen.label);
+        } else if (e.key === 'Escape' && state.groupDropdownOpen) {
+          e.preventDefault();
+          state.groupDropdownOpen = false;
+          state.groupActiveIdx = -1;
+          updateGroupComboUi();
+        }
       }
     });
 
@@ -919,6 +1047,22 @@
       } else if (id === 'dsTemplateUrl') {
         state.templateUrl = e.target.value;
         updateTemplateHintOnly();
+      } else if (id === 'dsGroupSearch') {
+        const val = e.target.value;
+        const hadSelection = Boolean(state.selectedTarget);
+        state.groupQuery = val;
+        state.groupDropdownOpen = true;
+        state.groupActiveIdx = -1;
+        if (hadSelection && val !== groupDisplay(state.selectedTarget)) {
+          state.selectedTarget = '';
+          state.selectedSids = new Set();
+          const pos = e.target.selectionStart;
+          render();
+          const inp = $('dsGroupSearch');
+          if (inp) { inp.focus(); try { inp.setSelectionRange(pos, pos); } catch {} }
+        } else {
+          updateGroupComboUi();
+        }
       } else if (id === 'dsPinSearch') {
         state.pinQuery = e.target.value;
         updatePinResultsOnly();

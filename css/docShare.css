@@ -502,6 +502,106 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   grid-column: 1 / -1;
 }
 
+/* ==================== Searchable Group Combobox ==================== */
+.ds-combo {
+  position: relative;
+  flex: 1 1 280px;
+  max-width: 540px;
+}
+
+.ds-combo-input {
+  padding-inline-end: 36px;
+}
+
+.ds-combo-clear {
+  position: absolute;
+  inset-inline-end: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ds-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.ds-combo-clear:hover {
+  background: #E8E3D8;
+  color: var(--ds-ink);
+}
+
+.ds-combo-list {
+  position: absolute;
+  inset-inline: 0;
+  top: calc(100% + 6px);
+  z-index: 45;
+  max-height: 280px;
+  overflow-y: auto;
+  background: var(--ds-surface);
+  border-radius: 16px;
+  box-shadow: 0 14px 34px rgba(24, 38, 31, 0.15);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ds-combo-opt {
+  width: 100%;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  padding: 9px 12px;
+  text-align: right;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.89rem;
+  color: var(--ds-ink);
+  transition: background 0.12s ease;
+}
+
+.ds-combo-opt:hover,
+.ds-combo-opt.is-active {
+  background: var(--ds-forest-soft);
+  color: var(--ds-forest);
+}
+
+.ds-combo-opt.is-selected {
+  background: #DCEADFA0;
+  font-weight: 700;
+  color: var(--ds-forest);
+}
+
+.ds-combo-opt-label {
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.ds-combo-opt-count {
+  flex-shrink: 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ds-muted);
+  background: var(--ds-surface-soft);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.ds-combo-empty {
+  padding: 16px 12px;
+  text-align: center;
+  font-size: 0.88rem;
+  color: var(--ds-muted);
+}
+
 /* Student checklist inside teacher distribute card */
 .ds-checklist-box {
   border-radius: 14px;
