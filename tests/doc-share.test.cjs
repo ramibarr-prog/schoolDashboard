@@ -466,3 +466,61 @@ test('DocShare internal panel omits routine manual refresh button and keeps Anti
   assert.ok(adminSrc.includes('רשימת קודים להדפסה'), 'Primary print PINs button must be present');
   assert.ok(adminSrc.includes('אשר ועדכן ידנית'), 'Anti-Wipe manual confirmation button must be preserved');
 });
+
+test('formatGroupLabelWithAnimals lists every participating animal class, strips Mashov range and [ID], and handles missing nicknames', () => {
+  const grpName = 'אזרחות י1-יב4 רמי בר [2521]';
+  const students = {
+    '1': { cls: 'יב4', groups: [grpName] },
+    '2': { cls: 'י1', groups: [grpName] },
+    '3': { cls: 'יא2', groups: [grpName] },
+    '4': { cls: 'י3', groups: [grpName] },
+    '5': { cls: 'י2', groups: ['קבוצה אחרת'] }
+  };
+  const nicknames = {
+    'י1': 'י 1 (שועל)',
+    'י3': 'י 3 (אריה)',
+    'יא2': 'יא 2 (נשר)',
+    'יב4': 'יב 4 (צבי)'
+  };
+
+  const label = Core.formatGroupLabelWithAnimals(grpName, students, nicknames);
+  assert.equal(label, 'אזרחות · י 1 (שועל), י 3 (אריה), יא 2 (נשר), יב 4 (צבי) · רמי בר');
+  assert.ok(!label.includes('[2521]'), 'Bracketed Mashov ID must be stripped');
+  assert.ok(!label.includes('י1-יב4'), 'Mashov class range must be stripped');
+
+  // Without nicknames: falls back to sorted raw participating homeroom classes
+  const noNickLabel = Core.formatGroupLabelWithAnimals('היסטוריה ט\' ט1-יב4 דנה לוי [6]', {
+    '10': { cls: 'י3', groups: ['היסטוריה ט\' ט1-יב4 דנה לוי [6]'] },
+    '11': { cls: 'י1', groups: ['היסטוריה ט\' ט1-יב4 דנה לוי [6]'] }
+  }, {});
+  assert.equal(noNickLabel, 'היסטוריה · י1, י3 · דנה לוי');
+
+  // Group with no matching students falls back cleanly without [ID]
+  assert.equal(Core.formatGroupLabelWithAnimals('סדנת כתיבה [12]', {}, {}), 'סדנת כתיבה');
+});
+
+test('trashFolder sends PATCH trashed:true with supportsAllDrives, handles 404 as alreadyGone, and throws friendly error on 403', async () => {
+  const calls = [];
+  const okFetch = async (url, opts) => {
+    calls.push({ url, method: opts.method, body: JSON.parse(opts.body) });
+    return { ok: true, status: 200, json: async () => ({ id: 'fld-1', trashed: true }) };
+  };
+  const okRes = await Drive.trashFolder('tok-1', 'fld-1', { fetchImpl: okFetch });
+  assert.deepEqual(okRes, { trashed: true, alreadyGone: false });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'PATCH');
+  assert.ok(calls[0].url.includes('/files/fld-1?supportsAllDrives=true'));
+  assert.deepEqual(calls[0].body, { trashed: true });
+
+  // 404 -> alreadyGone: true (allows Firestore cleanup)
+  const notFoundFetch = async () => ({ ok: false, status: 404, statusText: 'Not Found', json: async () => ({ error: { message: 'File not found' } }) });
+  const goneRes = await Drive.trashFolder('tok-1', 'fld-missing', { fetchImpl: notFoundFetch });
+  assert.deepEqual(goneRes, { trashed: false, alreadyGone: true });
+
+  // 403 -> throws explicit Hebrew error with status 403
+  const forbiddenFetch = async () => ({ ok: false, status: 403, statusText: 'Forbidden', json: async () => ({ error: { message: 'Insufficient permissions' } }) });
+  await assert.rejects(
+    () => Drive.trashFolder('tok-1', 'fld-locked', { fetchImpl: forbiddenFetch }),
+    err => err.status === 403 && /אין לך הרשאה/.test(err.message)
+  );
+});

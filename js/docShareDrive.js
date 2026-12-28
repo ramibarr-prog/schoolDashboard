@@ -342,6 +342,39 @@
     );
   }
 
+  /**
+   * Moves an assignment folder (and all student copies inside it) to Google Drive Trash
+   * via PATCH { trashed: true } (never permanent DELETE).
+   * - HTTP 404 is treated as alreadyGone: true so orphaned Firestore records can be cleaned up.
+   * - HTTP 403 throws a friendly Hebrew error so Firestore is NOT deleted silently.
+   */
+  async function trashFolder(token, folderId, { fetchImpl } = {}) {
+    const cleanId = String(folderId ?? '').trim();
+    if (!cleanId) return { trashed: false, alreadyGone: true };
+    try {
+      await driveRequest(
+        token,
+        `/files/${encodeURIComponent(cleanId)}?supportsAllDrives=true`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ trashed: true })
+        },
+        { fetchImpl }
+      );
+      return { trashed: true, alreadyGone: false };
+    } catch (err) {
+      if (Number(err?.status) === 404) {
+        return { trashed: false, alreadyGone: true };
+      }
+      if (Number(err?.status) === 403) {
+        const forbidden = new Error('אין לך הרשאה להעביר את תיקיית המטלה לאשפה ב-Google Drive. המטלה לא נמחקה כדי שלא תישאר תיקייה יתומה בדרייב.');
+        forbidden.status = 403;
+        throw forbidden;
+      }
+      throw err;
+    }
+  }
+
   const api = {
     DRIVE_SCOPE,
     extractFileId,
@@ -351,7 +384,8 @@
     ensureFolderPath,
     copyAndShareForStudent,
     runBatched,
-    setAssignmentLock
+    setAssignmentLock,
+    trashFolder
   };
 
   if (typeof module === 'object' && module.exports) {

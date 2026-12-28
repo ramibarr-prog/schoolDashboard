@@ -11,6 +11,7 @@
   const state = {
     authReady: false,
     user: null,
+    isAdmin: false,
     authError: '',
     loadingData: false,
     config: null,
@@ -37,6 +38,8 @@
     addStudentAssignmentId: '',
     addStudentSid: '',
     addStudentTemplateOverride: '',
+    deleteModalAssignmentId: '',
+    deletingAssignment: false,
 
     // Quick PIN lookup
     pinQuery: ''
@@ -65,6 +68,24 @@
 
   function classDisplay(cls) {
     return Core.formatClassLabel(cls, rosterClassNicknames()) || cls || '';
+  }
+
+  function groupDisplay(groupName) {
+    return Core.formatGroupLabelWithAnimals(groupName, state.roster?.students, rosterClassNicknames()) || groupName || '';
+  }
+
+  function assignmentTargetDisplay(assignment) {
+    const raw = String(assignment?.targetLabel || '').trim();
+    if (!raw) return '';
+    if (availableGroups().includes(raw)) return groupDisplay(raw);
+    return classDisplay(raw);
+  }
+
+  function canDeleteAssignment(assignment) {
+    if (!assignment || !state.user) return false;
+    const myEmail = (state.user.email || '').toLowerCase();
+    const ownerEmail = (assignment.teacherEmail || '').toLowerCase();
+    return Boolean(state.isAdmin || (myEmail && ownerEmail && myEmail === ownerEmail));
   }
 
   function rosterStudentsList() {
@@ -289,7 +310,7 @@
             </div>
             <select id="dsTargetSelect" class="ds-select" style="flex:1 1 240px;max-width:420px;" aria-label="${state.audienceMode === 'class' ? 'בחירת כיתת אם' : 'בחירת קבוצת לימוד'}"${state.distributing ? ' disabled' : ''}>
               <option value="">${state.audienceMode === 'class' ? 'בחרו כיתת אם...' : 'בחרו קבוצת לימוד...'}</option>
-              ${targets.map(t => `<option value="${esc(t)}"${t === state.selectedTarget ? ' selected' : ''}>${esc(state.audienceMode === 'class' ? classDisplay(t) : t)}</option>`).join('')}
+              ${targets.map(t => `<option value="${esc(t)}"${t === state.selectedTarget ? ' selected' : ''}>${esc(state.audienceMode === 'class' ? classDisplay(t) : groupDisplay(t))}</option>`).join('')}
             </select>
           </div>
         </div>
@@ -321,7 +342,7 @@
     const filtered = state.assignments.filter(a => {
       if (state.filterScope === 'mine' && (a.teacherEmail || '').toLowerCase() !== myEmail) return false;
       if (!q) return true;
-      const targetDisplay = classDisplay(a.targetLabel);
+      const targetDisplay = assignmentTargetDisplay(a);
       const hay = `${a.title || ''} ${a.subject || ''} ${a.targetLabel || ''} ${targetDisplay} ${a.teacherName || ''}`.toLowerCase();
       return hay.includes(q);
     });
@@ -346,7 +367,7 @@
                 <div class="ds-assignment-meta">
                   <span>${esc(a.subject || '')}</span>
                   <span class="ds-meta-dot">•</span>
-                  <span>${esc(classDisplay(a.targetLabel))}</span>
+                  <span>${esc(assignmentTargetDisplay(a))}</span>
                   <span class="ds-meta-dot">•</span>
                   <span>${esc(Core.formatDateDDMMYY(a.createdAt))}</span>
                   <span class="ds-meta-dot">•</span>
@@ -373,6 +394,10 @@
               <button type="button" class="ds-btn ds-btn-ghost ds-btn-sm" data-act="toggleAddStudent" data-id="${esc(a.id)}"${isBusy ? ' disabled' : ''}>
                 + הוסף חניך למטלה
               </button>
+              ${canDeleteAssignment(a) ? `<button type="button" class="ds-btn ds-btn-delete-subtle ds-btn-sm" data-act="openDeleteModal" data-id="${esc(a.id)}"${isBusy ? ' disabled' : ''}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                <span>מחק מטלה</span>
+              </button>` : ''}
             </div>
 
             ${addOpen ? `<div class="ds-add-student-box">
@@ -405,6 +430,32 @@
     </section>`;
   }
 
+  function renderDeleteModal() {
+    if (!state.deleteModalAssignmentId) return '';
+    const a = state.assignments.find(item => item.id === state.deleteModalAssignmentId);
+    if (!a) return '';
+    const copyCount = Object.keys(a.copies || {}).length;
+    const dis = state.deletingAssignment ? ' disabled' : '';
+
+    return `<div class="ds-modal-backdrop" data-act="closeDeleteModalBackdrop" role="presentation">
+      <div class="ds-modal-card" role="dialog" aria-modal="true" aria-labelledby="dsDeleteModalTitle">
+        <h3 id="dsDeleteModalTitle" class="ds-modal-title">מחיקת מטלה והעברה לאשפה</h3>
+        <p class="ds-modal-body">
+          המטלה <strong>"${esc(a.title || 'מטלה ללא שם')}"</strong> (<span class="tabular">${copyCount}</span> עותקים) תוסר מרשימת המורים ומדף החניכים.
+        </p>
+        <p class="ds-modal-note">
+          תיקיית המסמכים ב-Google Drive תועבר לאשפה בלבד (ניתן לשחזר אותה במשך 30 יום מתוך האשפה בדרייב).
+        </p>
+        <div class="ds-modal-actions">
+          <button type="button" class="ds-btn ds-btn-ghost" data-act="closeDeleteModal"${dis}>ביטול</button>
+          <button type="button" class="ds-btn ds-btn-danger-solid" data-act="confirmDeleteAssignment" data-id="${esc(a.id)}"${dis}>
+            ${state.deletingAssignment ? 'מעביר לאשפה...' : 'העבר לאשפה ומחק מטלה'}
+          </button>
+        </div>
+      </div>
+    </div>`;
+  }
+
   function render() {
     renderTopbar();
     const main = $('dsTeacherMain');
@@ -431,7 +482,7 @@
         ${renderAssignmentsCard()}
       </div>
       ${renderPinLookupCard()}
-    </div>`;
+    </div>${renderDeleteModal()}`;
   }
 
   function updatePinResultsOnly() {
@@ -498,7 +549,7 @@
     const title = state.title.trim();
     const subject = state.subject.trim();
     const rawTarget = state.selectedTarget;
-    const targetLabel = state.audienceMode === 'class' ? classDisplay(rawTarget) : rawTarget;
+    const targetLabel = state.audienceMode === 'class' ? classDisplay(rawTarget) : groupDisplay(rawTarget);
     const templateId = Drive.extractFileId(state.templateUrl);
     const chosen = studentsForTarget(state.audienceMode, rawTarget).filter(s => state.selectedSids.has(s.sid));
 
@@ -718,16 +769,52 @@
     }
   }
 
+  async function handleConfirmDeleteAssignment(assignmentId) {
+    const assignment = state.assignments.find(a => a.id === assignmentId);
+    if (!assignment || state.deletingAssignment) return;
+
+    // Request Drive token immediately inside user click gesture to prevent popup blocking
+    let token;
+    try {
+      token = await ensureDriveToken(false);
+      renderTopbar();
+    } catch (err) {
+      toast(err?.message || 'נדרש חיבור ל-Google Drive כדי להעביר את תיקיית המטלה לאשפה.', true);
+      return;
+    }
+
+    state.deletingAssignment = true;
+    render();
+
+    try {
+      const trashRes = await Drive.trashFolder(token, assignment.folderId);
+      await fbDb.collection('docShareAssignments').doc(assignmentId).delete();
+      state.deleteModalAssignmentId = '';
+      toast(trashRes.alreadyGone
+        ? 'המטלה הוסרה מהרשימה (התיקייה כבר לא הייתה קיימת בדרייב).'
+        : 'המטלה הועברה לאשפה ונמחקה מהרשימה.');
+    } catch (err) {
+      toast(err?.message || 'מחיקת המטלה נכשלה.', true);
+    } finally {
+      state.deletingAssignment = false;
+      render();
+    }
+  }
+
   async function loadDataForTeacher() {
     state.loadingData = true;
+    state.isAdmin = false;
     render();
     try {
-      const [cfgSnap, rosterSnap] = await Promise.all([
+      const emailLower = (state.user?.email || '').toLowerCase();
+      const [cfgSnap, rosterSnap, allowedSnap] = await Promise.all([
         fbDb.collection('docShareMeta').doc('config').get(),
-        fbDb.collection('docShareMeta').doc('roster').get()
+        fbDb.collection('docShareMeta').doc('roster').get(),
+        emailLower ? fbDb.collection('allowedUsers').doc(emailLower).get().catch(() => null) : Promise.resolve(null)
       ]);
       state.config = cfgSnap.exists ? cfgSnap.data() : null;
       state.roster = rosterSnap.exists ? rosterSnap.data() : null;
+      state.isAdmin = Boolean(allowedSnap && allowedSnap.exists && allowedSnap.data()?.active !== false && allowedSnap.data()?.role === 'admin');
 
       if (unsubAssignments) unsubAssignments();
       unsubAssignments = fbDb.collection('docShareAssignments').onSnapshot(snap => {
@@ -795,6 +882,29 @@
         render();
       } else if (act === 'confirmAddStudent') {
         handleAddStudent(btn.dataset.id);
+      } else if (act === 'openDeleteModal') {
+        state.deleteModalAssignmentId = btn.dataset.id || '';
+        state.deletingAssignment = false;
+        render();
+      } else if (act === 'closeDeleteModal') {
+        if (!state.deletingAssignment) {
+          state.deleteModalAssignmentId = '';
+          render();
+        }
+      } else if (act === 'closeDeleteModalBackdrop') {
+        if (e.target === btn && !state.deletingAssignment) {
+          state.deleteModalAssignmentId = '';
+          render();
+        }
+      } else if (act === 'confirmDeleteAssignment') {
+        handleConfirmDeleteAssignment(btn.dataset.id);
+      }
+    });
+
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && state.deleteModalAssignmentId && !state.deletingAssignment) {
+        state.deleteModalAssignmentId = '';
+        render();
       }
     });
 

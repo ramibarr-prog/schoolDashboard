@@ -209,6 +209,65 @@
     return nick && nick !== raw ? nick : raw;
   }
 
+  const GRADE_ORDER = { 'ז': 7, 'ח': 8, 'ט': 9, 'י': 10, 'יא': 11, 'יב': 12 };
+
+  function classSortRank(cls) {
+    const clean = String(cls ?? '').replace(/["״׳']/g, '').trim();
+    const m = clean.match(/^(יב|יא|[זחטי])\s*(\d+)?/);
+    if (!m) return { g: 99, n: 999, raw: clean };
+    return { g: GRADE_ORDER[m[1]] || 99, n: m[2] ? Number(m[2]) : 0, raw: clean };
+  }
+
+  function compareClasses(a, b) {
+    const ra = classSortRank(a);
+    const rb = classSortRank(b);
+    if (ra.g !== rb.g) return ra.g - rb.g;
+    if (ra.n !== rb.n) return ra.n - rb.n;
+    return naturalCompare(a, b);
+  }
+
+  /**
+   * Formats a Mashov study group name with EVERY participating homeroom class's
+   * animal nickname (never abbreviating to first-last) and strips Mashov class
+   * ranges (e.g. "י1-י3", "ט' ט1-יב4") and trailing bracketed IDs ("[9]", "[2521]").
+   */
+  function formatGroupLabelWithAnimals(groupName, rosterStudents, classNicknames) {
+    const raw = String(groupName ?? '').trim();
+    if (!raw) return '';
+
+    // 1. Collect all participating homeroom classes from rosterStudents
+    const studentList = toIterableList(rosterStudents);
+    const classSet = new Set();
+    for (const s of studentList) {
+      if (!s || !Array.isArray(s.groups)) continue;
+      if (s.groups.includes(raw) && s.cls) {
+        classSet.add(String(s.cls).trim());
+      }
+    }
+    const sortedClasses = [...classSet].sort(compareClasses);
+    const classLabels = sortedClasses.map(cls => formatClassLabel(cls, classNicknames));
+
+    // 2. Strip trailing Mashov ID/count like [6] or [2521]
+    const noId = raw.replace(/\s*\[\s*\d+\s*\]\s*$/, '').trim();
+
+    // 3. Locate and remove Mashov class-range token (e.g. "י1-י3", "י 1", "ט' ט1-יב4", "יא1-יא3")
+    const rangeRe = /(?:^|\s)(?:(?:י["״׳']?[אב]|[זחטי]["״׳']?)\s+)?(?:י["״׳']?[אב]|[זחטי])\s*\d{1,2}(?:\s*[-–—]\s*(?:י["״׳']?[אב]|[זחטי])\s*\d{1,2})*(?=\s|$)/;
+    const match = noId.match(rangeRe);
+    let subjectPart = noId;
+    let teacherPart = '';
+    if (match && typeof match.index === 'number') {
+      subjectPart = noId.slice(0, match.index).trim().replace(/[-–—·]+$/, '').trim();
+      teacherPart = noId.slice(match.index + match[0].length).trim().replace(/^[-–—·]+/, '').trim();
+    }
+
+    const parts = [];
+    if (subjectPart) parts.push(subjectPart);
+    if (classLabels.length) parts.push(classLabels.join(', '));
+    if (teacherPart) parts.push(teacherPart);
+
+    return parts.join(' · ') || noId || raw;
+  }
+
   /**
    * Deterministic canonical fingerprint of a `docShareMeta/roster` payload
    * (ignores `updatedAt` so identical roster/groups/nicknames/PINs skip redundant writes).
@@ -343,6 +402,7 @@
     generateStudentPin,
     buildRosterSyncPayload,
     formatClassLabel,
+    formatGroupLabelWithAnimals,
     computeRosterFingerprint,
     evaluateDocShareAutoSync,
     evaluateAccommodationsAutoSync,
