@@ -467,6 +467,39 @@ const App = {
 
   schedule(fn) { clearTimeout(this._timer); this._timer = setTimeout(fn, 0); },
 
+  schedulePostImportSync(importedKeys) {
+    const keys = Array.isArray(importedKeys) ? importedKeys : [];
+    if (!keys.some(k => k === 'masterRoster' || k === 'groupsData')) return;
+    if (typeof clearTimeout === 'function') clearTimeout(this._postImportSyncTimer);
+    this._postImportSyncTimer = setTimeout(() => {
+      this._postImportSyncTimer = null;
+      const cloud = this.cloudService();
+      if (!cloud || !cloud.configured() || !cloud.identity() || cloud._suppress || cloud._wiping) return;
+      const studentCount = typeof Store !== 'undefined' && Store.trainees ? Store.trainees.size : 0;
+      if (studentCount <= 0) return;
+
+      // 1. Quiet DocShare roster sync (with Anti-Wipe & fingerprint guards)
+      if (typeof DocShareAdmin !== 'undefined' && typeof DocShareAdmin.runAutoSync === 'function') {
+        DocShareAdmin.runAutoSync(cloud).catch(err => console.warn('DocShare post-import sync', err));
+      }
+
+      // 2. Quiet Accommodations Portal sync (with strict overwrite guard)
+      const accomGuard = typeof DocShareCore !== 'undefined' && typeof DocShareCore.evaluateAccommodationsAutoSync === 'function'
+        ? DocShareCore.evaluateAccommodationsAutoSync({
+          authorized: true,
+          isReset: false,
+          studentCount,
+          accommodationsState: typeof Accommodations !== 'undefined' ? Accommodations.state : null
+        })
+        : { shouldSync: false };
+      if (accomGuard.shouldSync && typeof cloud.refreshAccommodationsPortal === 'function') {
+        cloud.refreshAccommodationsPortal({ explicit: false }).catch(err =>
+          console.warn('Accommodations portal post-import sync', err)
+        );
+      }
+    }, 1200);
+  },
+
   afterDataChange() {
     Store.refresh();
     if (typeof Vault30 !== 'undefined') {
@@ -1241,7 +1274,10 @@ const App = {
       }
       this._batchRunning = false;
       this.busy = false;
-      if (begun) this.afterDataChange();
+      if (begun) {
+        this.afterDataChange();
+        if (importedAny) this.schedulePostImportSync([key]);
+      }
     }
   },
 
@@ -1460,7 +1496,13 @@ const App = {
       this._batchRunning = false;
       this.busy = false;
       this._batchFinished = true;
-      if (begun) this.afterDataChange();
+      if (begun) {
+        this.afterDataChange();
+        if (importedAny) {
+          const succeededKeys = active.filter(item => item.status === 'נקלט בהצלחה').map(item => BATCH_KEYS[item.type]);
+          this.schedulePostImportSync(succeededKeys);
+        }
+      }
       this.renderBatchSummary();
     }
   },

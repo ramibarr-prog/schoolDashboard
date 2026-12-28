@@ -8,6 +8,8 @@
   let configBusy = false;
   let loaded = false;
   let loadingPromise = null;
+  let autoSyncTimer = null;
+  let antiWipeBlocked = null; // { existingCount, nextCount, dropPct }
   let panelStatusMsg = '';
   let panelStatusIsErr = false;
   let configStatusMsg = '';
@@ -52,8 +54,96 @@
   }
 
   function formatSyncSummary() {
-    if (!rosterMeta.updatedAt) return 'טרם בוצע סנכרון חניכים ל-DocShare.';
-    return `מסונכרנים ${rosterMeta.totalStudents} חניכים ב-${rosterMeta.totalGroups} קבוצות · סנכרון אחרון: ${Core.formatDateTime(rosterMeta.updatedAt)}`;
+    if (!rosterMeta.updatedAt) {
+      return 'הרשימה מסתנכרנת אוטומטית אחרי ייבוא משו״ב · טרם בוצע סנכרון.';
+    }
+    return `הרשימה מסתנכרנת אוטומטית אחרי ייבוא משו״ב · ${rosterMeta.totalStudents} חניכים ב-${rosterMeta.totalGroups} קבוצות · סנכרון אחרון: ${Core.formatDateTime(rosterMeta.updatedAt)}`;
+  }
+
+  function refreshPanelIfMounted(cloud) {
+    const panelHost = document.getElementById('docSharePanelRoot');
+    if (panelHost) renderPanelHtml(panelHost, cloud || panelHost._dsCloud);
+  }
+
+  async function runAutoSync(cloud) {
+    if (syncBusy) return { action: 'skip', reason: 'busy' };
+    const db = getDb(cloud);
+    const authorized = Boolean(db && cloud && typeof cloud.configured === 'function' && cloud.configured() &&
+      typeof cloud.identity === 'function' && cloud.identity() && !cloud._suppress && !cloud._wiping);
+    const studentCount = typeof Store !== 'undefined' && Store.trainees ? Store.trainees.size : 0;
+
+    if (!authorized || studentCount <= 0) {
+      return Core.evaluateDocShareAutoSync({ authorized, studentCount });
+    }
+
+    try {
+      const [existingRosterSnap, existingPinsSnap] = await Promise.all([
+        db.collection('docShareMeta').doc('roster').get(),
+        db.collection('docShareMeta').doc('pins').get()
+      ]);
+      const existingRoster = existingRosterSnap.exists ? existingRosterSnap.data() : null;
+      const existingPins = existingPinsSnap.exists ? existingPinsSnap.data() : null;
+      const classNicknames = collectClassNicknames();
+      const { payload, pinsPayload, stats } = Core.buildRosterSyncPayload({
+        trainees: Store.trainees,
+        groups: Store.groups,
+        classNicknames,
+        existingRoster,
+        existingPins
+      });
+
+      const decision = Core.evaluateDocShareAutoSync({
+        authorized,
+        studentCount: stats.totalStudents,
+        existingRoster,
+        nextPayload: payload
+      });
+
+      if (decision.action === 'anti_wipe') {
+        antiWipeBlocked = {
+          existingCount: decision.existingCount,
+          nextCount: decision.nextCount,
+          dropPct: Math.round(decision.dropRatio * 100)
+        };
+        refreshPanelIfMounted(cloud);
+        return decision;
+      }
+
+      if (decision.action !== 'sync') {
+        if (antiWipeBlocked && decision.reason === 'unchanged') {
+          antiWipeBlocked = null;
+          refreshPanelIfMounted(cloud);
+        }
+        return decision;
+      }
+
+      await Promise.all([
+        db.collection('docShareMeta').doc('pins').set(pinsPayload),
+        db.collection('docShareMeta').doc('roster').set(payload)
+      ]);
+      antiWipeBlocked = null;
+      rosterMeta = {
+        totalStudents: stats.totalStudents,
+        totalGroups: stats.totalGroups,
+        updatedAt: payload.updatedAt,
+        students: payload.students,
+        classNicknames: payload.classNicknames
+      };
+      loaded = true;
+      refreshPanelIfMounted(cloud);
+      return decision;
+    } catch (err) {
+      console.warn('DocShare quiet auto-sync skipped:', err);
+      return { action: 'skip', reason: 'error', error: err };
+    }
+  }
+
+  function scheduleAutoSync(cloud, delayMs = 1200) {
+    if (typeof clearTimeout === 'function') clearTimeout(autoSyncTimer);
+    autoSyncTimer = setTimeout(() => {
+      autoSyncTimer = null;
+      runAutoSync(cloud).catch(err => console.warn('DocShare auto-sync error:', err));
+    }, delayMs);
   }
 
   async function loadMeta(cloud, force = false) {
@@ -225,22 +315,27 @@
         </article>
       </section>
 
-      <section aria-label="מצבת חניכים וקודים אישיים" class="rounded-2xl p-5 space-y-4" style="background:#FFFFFF;box-shadow:0 4px 18px rgba(34,51,43,0.06);">
+      <section aria-label="רשימת חניכים וקודים אישיים" class="rounded-2xl p-5 space-y-4" style="background:#FFFFFF;box-shadow:0 4px 18px rgba(34,51,43,0.06);">
         <div class="space-y-1">
-          <h3 class="text-base font-bold text-[#355747]">מצבת חניכים וקודים אישיים</h3>
+          <h3 class="text-base font-bold text-[#355747]">רשימת חניכים וקודים אישיים</h3>
           <p class="text-sm text-slate-600" style="font-variant-numeric:tabular-nums;">${esc(formatSyncSummary())}</p>
         </div>
 
+        ${antiWipeBlocked ? `<div class="rounded-xl px-4 py-3 text-sm space-y-2.5" style="background:#FDF3DF;color:#8A530B;" role="alert">
+          <p><strong>הסנכרון האוטומטי נעצר להגנה על הרשימה:</strong> במצבת הנוכחית יש <span style="font-variant-numeric:tabular-nums;">${antiWipeBlocked.nextCount}</span> חניכים לעומת <span style="font-variant-numeric:tabular-nums;">${antiWipeBlocked.existingCount}</span> בסנכרון הקודם (ירידה של ${antiWipeBlocked.dropPct}%). אם זהו שינוי מכוון, ניתן לאשר עדכון ידני.</p>
+          <button type="button" class="btn btn-primary btn-sm" data-ds-panel="syncRoster"${dis}>${syncBusy ? 'מעדכן...' : 'אשר ועדכן ידנית'}</button>
+        </div>` : ''}
+
         <div class="flex flex-wrap items-center gap-2.5">
-          <button type="button" class="btn btn-primary btn-sm" data-ds-panel="syncRoster"${dis}>
-            ${syncBusy ? 'מסנכרן...' : 'סנכרן רשימת חניכים וקבוצות ל-DocShare'}
-          </button>
-          <button type="button" class="btn btn-ghost btn-sm" data-ds-panel="printPins"${syncBusy || !rosterMeta.totalStudents ? ' disabled' : ''}>
+          <button type="button" class="btn btn-primary btn-sm" data-ds-panel="printPins"${syncBusy || !rosterMeta.totalStudents ? ' disabled' : ''}>
             רשימת קודים להדפסה
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" data-ds-panel="syncRoster"${dis}>
+            ${syncBusy ? 'מרענן...' : 'רענון ידני'}
           </button>
         </div>
 
-        <p class="text-xs text-slate-500">בכל סנכרון נשמרים הקודים הקיימים לצמיתות, מוגרלים קודים חדשים למצטרפים חדשים, ומתעדכנים שמות הכיתות וקבוצות הלימוד.</p>
+        <p class="text-xs text-slate-500">הקודים האישיים של חניכים קיימים נשמרים לצמיתות, למצטרפים חדשים מוגרל קוד אוטומטית, ושמות הכיתות וקבוצות הלימוד מתעדכנים עם כל ייבוא משו״ב.</p>
         ${panelStatusMsg ? `<p class="text-sm ${panelStatusIsErr ? 'text-rose-700 font-semibold' : 'text-[#355747] font-semibold'}" role="status" aria-live="polite">${esc(panelStatusMsg)}</p>` : ''}
       </section>
     </div>`;
@@ -310,6 +405,7 @@
               db.collection('docShareMeta').doc('pins').set(pinsPayload),
               db.collection('docShareMeta').doc('roster').set(payload)
             ]);
+            antiWipeBlocked = null;
             rosterMeta = {
               totalStudents: stats.totalStudents,
               totalGroups: stats.totalGroups,
@@ -443,5 +539,5 @@
     }
   }
 
-  root.DocShareAdmin = { render, renderPanel, openPrintablePinList, collectClassNicknames };
+  root.DocShareAdmin = { render, renderPanel, openPrintablePinList, collectClassNicknames, scheduleAutoSync, runAutoSync };
 })(typeof window !== 'undefined' ? window : globalThis);

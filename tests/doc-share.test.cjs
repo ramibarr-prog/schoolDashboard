@@ -351,3 +351,106 @@ test('firestore.rules enforces DocShare access matrix (anonymous, org teacher, g
     { code: 'permission-denied' }
   );
 });
+
+test('evaluateDocShareAutoSync enforces auth, non-empty roster, >30% Anti-Wipe guard, and real-change fingerprint', () => {
+  const mkStudents = n => {
+    const out = {};
+    for (let i = 1; i <= n; i++) {
+      out[String(1000 + i)] = { firstName: `תלמיד${i}`, lastName: 'בדיקה', cls: 'י1', grade: 'י', groups: ['אנגלית'], pin: '4829' };
+    }
+    return out;
+  };
+  const existingRoster = {
+    updatedAt: 1000,
+    students: mkStudents(100),
+    groups: ['אנגלית'],
+    classNicknames: { 'י1': 'שועל' }
+  };
+
+  // Unauthorized -> skip
+  assert.equal(
+    Core.evaluateDocShareAutoSync({ authorized: false, studentCount: 100, existingRoster, nextPayload: existingRoster }).action,
+    'skip'
+  );
+
+  // Empty roster -> skip
+  const emptyRes = Core.evaluateDocShareAutoSync({ authorized: true, studentCount: 0, existingRoster, nextPayload: { students: {}, groups: [] } });
+  assert.equal(emptyRes.action, 'skip');
+  assert.equal(emptyRes.reason, 'empty_roster');
+
+  // Drop > 30% (100 -> 60 = 40% drop) -> anti_wipe
+  const wipeRes = Core.evaluateDocShareAutoSync({
+    authorized: true,
+    studentCount: 60,
+    existingRoster,
+    nextPayload: { updatedAt: 2000, students: mkStudents(60), groups: ['אנגלית'], classNicknames: { 'י1': 'שועל' } }
+  });
+  assert.equal(wipeRes.action, 'anti_wipe');
+  assert.equal(wipeRes.reason, 'anti_wipe_drop');
+  assert.equal(wipeRes.existingCount, 100);
+  assert.equal(wipeRes.nextCount, 60);
+
+  // Identical roster with different updatedAt -> skip (unchanged fingerprint)
+  const sameRes = Core.evaluateDocShareAutoSync({
+    authorized: true,
+    studentCount: 100,
+    existingRoster,
+    nextPayload: { updatedAt: 999999, students: mkStudents(100), groups: ['אנגלית'], classNicknames: { 'י1': 'שועל' } }
+  });
+  assert.equal(sameRes.action, 'skip');
+  assert.equal(sameRes.reason, 'unchanged');
+
+  // Real change (e.g. classNickname updated or small legitimate drop <= 30%) -> sync
+  const nickChangedRes = Core.evaluateDocShareAutoSync({
+    authorized: true,
+    studentCount: 100,
+    existingRoster,
+    nextPayload: { updatedAt: 3000, students: mkStudents(100), groups: ['אנגלית'], classNicknames: { 'י1': 'נשר' } }
+  });
+  assert.equal(nickChangedRes.action, 'sync');
+  assert.equal(nickChangedRes.reason, 'changed');
+
+  const smallDropRes = Core.evaluateDocShareAutoSync({
+    authorized: true,
+    studentCount: 80,
+    existingRoster,
+    nextPayload: { updatedAt: 4000, students: mkStudents(80), groups: ['אנגלית'], classNicknames: { 'י1': 'שועל' } }
+  });
+  assert.equal(smallDropRes.action, 'sync');
+});
+
+test('evaluateAccommodationsAutoSync enforces overwrite guards and blocks resetForNewYear', () => {
+  const populated = { configured: true, rows: [{ id: '111', type: 'תוספת זמן' }] };
+
+  assert.deepEqual(
+    Core.evaluateAccommodationsAutoSync({ authorized: true, isReset: true, studentCount: 50, accommodationsState: populated }),
+    { shouldSync: false, reason: 'new_year_reset' }
+  );
+  assert.deepEqual(
+    Core.evaluateAccommodationsAutoSync({ authorized: false, isReset: false, studentCount: 50, accommodationsState: populated }),
+    { shouldSync: false, reason: 'unauthorized' }
+  );
+  assert.deepEqual(
+    Core.evaluateAccommodationsAutoSync({ authorized: true, isReset: false, studentCount: 0, accommodationsState: populated }),
+    { shouldSync: false, reason: 'empty_roster' }
+  );
+  assert.deepEqual(
+    Core.evaluateAccommodationsAutoSync({ authorized: true, isReset: false, studentCount: 50, accommodationsState: { configured: false, rows: [{ id: '1' }] } }),
+    { shouldSync: false, reason: 'accommodations_not_configured' }
+  );
+  assert.deepEqual(
+    Core.evaluateAccommodationsAutoSync({ authorized: true, isReset: false, studentCount: 50, accommodationsState: { configured: true, rows: [] } }),
+    { shouldSync: false, reason: 'accommodations_empty' }
+  );
+  assert.deepEqual(
+    Core.evaluateAccommodationsAutoSync({ authorized: true, isReset: false, studentCount: 50, accommodationsState: populated }),
+    { shouldSync: true, reason: 'ok' }
+  );
+
+  // Confirm resetForNewYear path in rulesView.js never triggers post-import auto-sync
+  const rulesViewSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'views', 'rulesView.js'), 'utf8');
+  const newYearBlock = rulesViewSrc.slice(rulesViewSrc.indexOf('async newYearConfirm()'), rulesViewSrc.indexOf('calibAdd()'));
+  assert.ok(!newYearBlock.includes('schedulePostImportSync'), 'newYearConfirm must not trigger schedulePostImportSync');
+  assert.ok(!newYearBlock.includes('runAutoSync'), 'newYearConfirm must not trigger DocShare runAutoSync');
+  assert.ok(!newYearBlock.includes('refreshAccommodationsPortal'), 'newYearConfirm must not trigger refreshAccommodationsPortal');
+});

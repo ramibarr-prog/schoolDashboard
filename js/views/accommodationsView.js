@@ -50,7 +50,8 @@
     if (s.loading) return `<p class="accom-status" role="status">טוען התאמות... ${synced}</p>`;
     if (s.error) return `<p class="accom-status" role="status">${synced}${synced ? ' · ' : ''}${E(s.error)} <button type="button" class="btn btn-ghost btn-sm" data-act="accomRefresh">נסה שוב</button></p>`;
     if (!s.configured) return '<p class="accom-status">גיליון ההתאמות טרם הוגדר או טרם נטען. <button type="button" class="btn btn-ghost btn-sm" data-act="accomRefresh">טעינת התאמות</button></p>';
-    return `<p class="accom-status">${synced} <button type="button" class="btn btn-ghost btn-sm" data-act="accomRefresh">רענון התאמות</button></p>`;
+    return `<p class="accom-status">${synced} <button type="button" class="btn btn-ghost btn-sm" data-act="accomRefresh">רענון התאמות</button></p>
+      <p class="accom-status text-xs text-slate-500" style="margin-top:2px;">המצבת והקבוצות מתעדכנות בדף ההתאמות לצוות אוטומטית אחרי ייבוא משו״ב · לשינויים בגיליון ההתאמות השתמשו ברענון הידני.</p>`;
   };
   const schoolGroups = () => [...Store.groups.values()].filter(g => g.inFile && g.subject);
   const reportSubject = app => {

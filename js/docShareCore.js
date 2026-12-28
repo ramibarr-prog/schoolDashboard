@@ -209,6 +209,102 @@
     return nick && nick !== raw ? nick : raw;
   }
 
+  /**
+   * Deterministic canonical fingerprint of a `docShareMeta/roster` payload
+   * (ignores `updatedAt` so identical roster/groups/nicknames/PINs skip redundant writes).
+   */
+  function computeRosterFingerprint(rosterPayload) {
+    if (!rosterPayload || typeof rosterPayload !== 'object') return '';
+    const studentsObj = rosterPayload.students && typeof rosterPayload.students === 'object'
+      ? rosterPayload.students
+      : {};
+    const sortedStudents = Object.keys(studentsObj).sort().map(sid => {
+      const s = studentsObj[sid] || {};
+      const groups = Array.isArray(s.groups) ? [...s.groups].sort(naturalCompare) : [];
+      return [
+        sid,
+        String(s.firstName || ''),
+        String(s.lastName || ''),
+        String(s.cls || ''),
+        String(s.grade || ''),
+        String(s.pin || ''),
+        groups
+      ];
+    });
+    const sortedGroups = Array.isArray(rosterPayload.groups)
+      ? [...rosterPayload.groups].sort(naturalCompare)
+      : [];
+    const nickObj = rosterPayload.classNicknames && typeof rosterPayload.classNicknames === 'object'
+      ? rosterPayload.classNicknames
+      : {};
+    const sortedNicks = Object.keys(nickObj).sort().map(k => [k, String(nickObj[k] || '')]);
+    return JSON.stringify({ students: sortedStudents, groups: sortedGroups, classNicknames: sortedNicks });
+  }
+
+  /**
+   * Pure gatekeeper for automatic quiet DocShare roster sync after Mashov imports.
+   * Enforces: authorized user, non-empty roster, >30% Anti-Wipe drop guard, and real-change fingerprint check.
+   */
+  function evaluateDocShareAutoSync({
+    authorized = false,
+    studentCount = 0,
+    existingRoster = null,
+    nextPayload = null,
+    antiWipeThreshold = 0.30
+  } = {}) {
+    const existingCount = existingRoster && existingRoster.students && typeof existingRoster.students === 'object'
+      ? Object.keys(existingRoster.students).length
+      : 0;
+    const nextCount = Number.isFinite(Number(studentCount)) ? Number(studentCount) : 0;
+
+    if (!authorized) {
+      return { action: 'skip', reason: 'unauthorized', existingCount, nextCount, dropRatio: 0 };
+    }
+    if (nextCount <= 0) {
+      return { action: 'skip', reason: 'empty_roster', existingCount, nextCount, dropRatio: 0 };
+    }
+    if (existingCount > 0 && nextCount < existingCount) {
+      const dropRatio = (existingCount - nextCount) / existingCount;
+      if (dropRatio > antiWipeThreshold) {
+        return { action: 'anti_wipe', reason: 'anti_wipe_drop', existingCount, nextCount, dropRatio };
+      }
+    }
+    if (existingRoster && nextPayload && computeRosterFingerprint(existingRoster) === computeRosterFingerprint(nextPayload)) {
+      return { action: 'skip', reason: 'unchanged', existingCount, nextCount, dropRatio: 0 };
+    }
+    return {
+      action: 'sync',
+      reason: 'changed',
+      existingCount,
+      nextCount,
+      dropRatio: existingCount > 0 && nextCount < existingCount ? (existingCount - nextCount) / existingCount : 0
+    };
+  }
+
+  /**
+   * Pure gatekeeper for automatic quiet Accommodations Portal sync after Mashov imports.
+   * Never overwrites when accommodations are unloaded/empty, when roster is empty, or during resetForNewYear.
+   */
+  function evaluateAccommodationsAutoSync({
+    authorized = false,
+    isReset = false,
+    studentCount = 0,
+    accommodationsState = null
+  } = {}) {
+    if (isReset) return { shouldSync: false, reason: 'new_year_reset' };
+    if (!authorized) return { shouldSync: false, reason: 'unauthorized' };
+    if (!Number.isFinite(Number(studentCount)) || Number(studentCount) <= 0) {
+      return { shouldSync: false, reason: 'empty_roster' };
+    }
+    if (!accommodationsState || accommodationsState.configured !== true) {
+      return { shouldSync: false, reason: 'accommodations_not_configured' };
+    }
+    if (!Array.isArray(accommodationsState.rows) || accommodationsState.rows.length === 0) {
+      return { shouldSync: false, reason: 'accommodations_empty' };
+    }
+    return { shouldSync: true, reason: 'ok' };
+  }
+
   function formatDateDDMMYY(ts) {
     const n = Number(ts);
     const d = Number.isFinite(n) && n > 0 ? new Date(n) : new Date();
@@ -247,6 +343,9 @@
     generateStudentPin,
     buildRosterSyncPayload,
     formatClassLabel,
+    computeRosterFingerprint,
+    evaluateDocShareAutoSync,
+    evaluateAccommodationsAutoSync,
     formatDateDDMMYY,
     formatDateTime,
     studentDisplayName
