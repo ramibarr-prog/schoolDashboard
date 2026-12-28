@@ -53,13 +53,18 @@
     return Math.floor(Math.random() * maxExclusive);
   }
 
-  function generateStudentPin(randomFn) {
-    for (let attempt = 0; attempt < 200; attempt++) {
+  function generateStudentPin(randomFn, forbiddenPins = null) {
+    const blocked = forbiddenPins instanceof Set ? forbiddenPins : null;
+    for (let attempt = 0; attempt < 400; attempt++) {
       const n = typeof randomFn === 'function'
         ? Math.floor(Math.abs(Number(randomFn())) * 10000) % 10000
         : defaultRandomInt(10000);
       const pin = String(n).padStart(4, '0');
-      if (!isTrivialPin(pin)) return pin;
+      if (!isTrivialPin(pin) && (!blocked || !blocked.has(pin))) return pin;
+    }
+    for (let fallback = 1024; fallback < 9999; fallback++) {
+      const pin = String(fallback).padStart(4, '0');
+      if (!isTrivialPin(pin) && (!blocked || !blocked.has(pin))) return pin;
     }
     return '4829';
   }
@@ -126,25 +131,25 @@
     let preservedPins = 0;
     let generatedPins = 0;
 
+    // Pre-collect active trainees and seed used PINs by class & full name from preserved PINs
+    const prepared = [];
+    const pinsByClass = new Map();
+    const pinsByName = new Map();
+    const recordPin = (cls, nameKey, pin) => {
+      if (cls) {
+        if (!pinsByClass.has(cls)) pinsByClass.set(cls, new Set());
+        pinsByClass.get(cls).add(pin);
+      }
+      if (nameKey) {
+        if (!pinsByName.has(nameKey)) pinsByName.set(nameKey, new Set());
+        pinsByName.get(nameKey).add(pin);
+      }
+    };
+
     for (const t of traineeList) {
       if (!t) continue;
       const sid = String(t.sid || t.tz || '').trim();
       if (!sid) continue;
-
-      let pin;
-      if (nextPins[sid] && /^\d{4}$/.test(nextPins[sid])) {
-        pin = nextPins[sid];
-        preservedPins++;
-      } else {
-        pin = generateStudentPin(randomFn);
-        nextPins[sid] = pin;
-        generatedPins++;
-      }
-
-      const studentGroups = groupsBySid.has(sid)
-        ? [...groupsBySid.get(sid)].sort(naturalCompare)
-        : [];
-      for (const grpName of studentGroups) activeGroupsSet.add(grpName);
 
       let firstName = String(t.firstName || '').trim();
       let lastName = String(t.lastName || '').trim();
@@ -153,12 +158,40 @@
         firstName = parts[0] || '';
         lastName = parts.slice(1).join(' ');
       }
+      const cls = String(t.cls || t.classKey || t.homeroom || '').trim();
+      const grade = String(t.grade || t.gradeKey || '').trim();
+      const nameKey = normalizeSearchText(`${firstName} ${lastName}`);
+      const existingPin = nextPins[sid] && /^\d{4}$/.test(nextPins[sid]) ? nextPins[sid] : '';
+      if (existingPin) recordPin(cls, nameKey, existingPin);
+      prepared.push({ sid, firstName, lastName, cls, grade, nameKey, existingPin });
+    }
 
-      students[sid] = {
-        firstName,
-        lastName,
-        cls: String(t.cls || t.classKey || t.homeroom || '').trim(),
-        grade: String(t.grade || t.gradeKey || '').trim(),
+    for (const p of prepared) {
+      let pin = p.existingPin;
+      if (pin) {
+        preservedPins++;
+      } else {
+        const forbidden = new Set();
+        const clsPins = pinsByClass.get(p.cls);
+        if (clsPins) for (const v of clsPins) forbidden.add(v);
+        const namePins = pinsByName.get(p.nameKey);
+        if (namePins) for (const v of namePins) forbidden.add(v);
+        pin = generateStudentPin(randomFn, forbidden);
+        nextPins[p.sid] = pin;
+        recordPin(p.cls, p.nameKey, pin);
+        generatedPins++;
+      }
+
+      const studentGroups = groupsBySid.has(p.sid)
+        ? [...groupsBySid.get(p.sid)].sort(naturalCompare)
+        : [];
+      for (const grpName of studentGroups) activeGroupsSet.add(grpName);
+
+      students[p.sid] = {
+        firstName: p.firstName,
+        lastName: p.lastName,
+        cls: p.cls,
+        grade: p.grade,
         groups: studentGroups,
         pin
       };
@@ -344,6 +377,11 @@
       });
     }
 
+    const dupNames = duplicateFullNamesSet(allStudents);
+    for (const item of pinSearchItems) {
+      item.displayName = studentTeacherLabel(item, dupNames);
+    }
+
     const cmpStudent = (a, b) => naturalCompare(a.firstName, b.firstName) || naturalCompare(a.lastName, b.lastName);
     for (const list of studentsByClass.values()) list.sort(cmpStudent);
     for (const list of studentsByGroup.values()) list.sort(cmpStudent);
@@ -375,6 +413,7 @@
       classNicknames,
       classes,
       allStudents,
+      duplicateNames: dupNames,
       studentsByGroup,
       studentsByClass,
       groupLabelByName,
@@ -555,6 +594,36 @@
     return `${first} ${last}`.trim();
   }
 
+  function duplicateFullNamesSet(students) {
+    const counts = new Map();
+    for (const s of toIterableList(students)) {
+      if (!s) continue;
+      const key = normalizeSearchText(studentDisplayName(s));
+      if (!key) continue;
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    const dups = new Set();
+    for (const [k, count] of counts.entries()) {
+      if (count > 1) dups.add(k);
+    }
+    return dups;
+  }
+
+  /**
+   * Teacher-only display name: appends last 3 ID digits in parentheses ONLY when
+   * another active student shares the exact same full name.
+   */
+  function studentTeacherLabel(student, dupNamesSet) {
+    const base = studentDisplayName(student);
+    if (!base) return '';
+    if (dupNamesSet instanceof Set && dupNamesSet.has(normalizeSearchText(base))) {
+      const sidDigits = String(student?.sid || student?.tz || '').replace(/\D/g, '');
+      const suffix = sidDigits.length >= 3 ? sidDigits.slice(-3) : sidDigits;
+      if (suffix) return `${base} (${suffix})`;
+    }
+    return base;
+  }
+
   const api = {
     ORG_DOMAIN,
     naturalCompare,
@@ -573,7 +642,9 @@
     evaluateAccommodationsAutoSync,
     formatDateDDMMYY,
     formatDateTime,
-    studentDisplayName
+    studentDisplayName,
+    duplicateFullNamesSet,
+    studentTeacherLabel
   };
 
   if (typeof module === 'object' && module.exports) {

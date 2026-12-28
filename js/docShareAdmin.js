@@ -211,13 +211,15 @@
     }
     const sortedClasses = [...byClass.keys()].sort(Core.naturalCompare);
 
+    const dupNames = Core.duplicateFullNamesSet(entries);
+
     const sectionsHtml = sortedClasses.map((cls, idx) => {
       const list = byClass.get(cls).sort((a, b) =>
         Core.naturalCompare(a.lastName, b.lastName) || Core.naturalCompare(a.firstName, b.firstName)
       );
       const clsLabel = cls === 'ללא כיתת אם' ? cls : Core.formatClassLabel(cls, nickMap);
       const rowsHtml = list.map(s => `<tr>
-        <td>${esc(Core.studentDisplayName(s))}</td>
+        <td>${esc(Core.studentTeacherLabel(s, dupNames))}</td>
         <td class="pin-cell">${esc(s.pin || '----')}</td>
       </tr>`).join('');
       return `<section class="cls-sheet${idx > 0 ? ' page-break' : ''}">

@@ -13,6 +13,7 @@
     classNicknames: {},
     classes: [],
     allStudents: [],
+    duplicateNames: new Set(),
     studentsByGroup: new Map(),
     studentsByClass: new Map(),
     groupLabelByName: new Map(),
@@ -283,7 +284,7 @@
             const checked = state.selectedSids.has(s.sid);
             return `<label class="ds-check-item">
               <input type="checkbox" data-student-sid="${esc(s.sid)}"${checked ? ' checked' : ''}${state.distributing ? ' disabled' : ''}>
-              <span>${esc(Core.studentDisplayName(s))}</span>
+              <span>${esc(Core.studentTeacherLabel(s, state.indexes.duplicateNames))}</span>
             </label>`;
           }).join('')}
         </div>` : ''}
@@ -443,7 +444,7 @@
             ${addOpen ? `<div class="ds-add-student-box">
               <select class="ds-select" id="dsAddStudentSelect" aria-label="בחירת חניך להוספה למטלה">
                 <option value="">בחרו חניך מהרשימה...</option>
-                ${missingStudents.map(s => `<option value="${esc(s.sid)}"${s.sid === state.addStudentSid ? ' selected' : ''}>${esc(Core.studentDisplayName(s))}${s.cls ? ` (${esc(classDisplay(s.cls))})` : ''}</option>`).join('')}
+                ${missingStudents.map(s => `<option value="${esc(s.sid)}"${s.sid === state.addStudentSid ? ' selected' : ''}>${esc(Core.studentTeacherLabel(s, state.indexes.duplicateNames))}${s.cls ? ` (${esc(classDisplay(s.cls))})` : ''}</option>`).join('')}
               </select>
               ${!a.templateId ? `<input type="url" id="dsAddStudentTemplate" class="ds-input ds-input-ltr" style="flex:1 1 220px;min-height:36px;" value="${esc(state.addStudentTemplateOverride)}" placeholder="קישור למסמך התבנית ב-Google Docs">` : ''}
               <button type="button" class="ds-btn ds-btn-primary ds-btn-sm" data-act="confirmAddStudent" data-id="${esc(a.id)}"${isBusy ? ' disabled' : ''}>הפק עותק לחניך</button>

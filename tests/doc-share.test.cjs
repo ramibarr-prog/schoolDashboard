@@ -713,3 +713,39 @@ test('Drive API requests include minimal fields parameters alongside supportsAll
   assert.ok(urls.some(u => u.method === 'POST' && u.url.includes('/permissions?supportsAllDrives=true&fields=id')), 'permissions.create must request fields=id');
   assert.ok(urls.some(u => u.method === 'PATCH' && u.url.includes('/permissions/perm-1?supportsAllDrives=true&fields=id')), 'permissions.update must request fields=id');
 });
+
+test('buildRosterSyncPayload prevents PIN collisions for same-name / same-class students and studentTeacherLabel appends last 3 ID digits only for duplicates', () => {
+  const trainees = new Map([
+    ['100000123', { tz: '100000123', firstName: 'נועה', lastName: 'כהן', classKey: 'י1', gradeKey: 'י' }],
+    ['200000456', { tz: '200000456', firstName: 'נועה', lastName: 'כהן', classKey: 'י1', gradeKey: 'י' }],
+    ['300000789', { tz: '300000789', firstName: 'דניאל', lastName: 'לוי', classKey: 'י1', gradeKey: 'י' }]
+  ]);
+
+  // Force randomFn to return the exact same PIN (5829) twice, then 7391, then 8412
+  const seq = [0.5829, 0.5829, 0.7391, 0.5829, 0.8412];
+  let idx = 0;
+  const { payload } = Core.buildRosterSyncPayload({
+    trainees,
+    groups: [],
+    now: 9000,
+    randomFn: () => seq[idx++ % seq.length]
+  });
+
+  const pin1 = payload.students['100000123'].pin;
+  const pin2 = payload.students['200000456'].pin;
+  const pin3 = payload.students['300000789'].pin;
+  assert.equal(pin1, '5829');
+  assert.equal(pin2, '7391');
+  assert.equal(pin3, '8412');
+  assert.notEqual(pin1, pin2, 'Two students with the same name must never get the same PIN');
+  assert.notEqual(pin1, pin3, 'Two students in the same class must never get the same PIN');
+
+  // Teacher label appends last 3 digits ONLY for duplicate full names
+  const indexes = Core.buildDocShareIndexes(payload);
+  const noa1 = indexes.pinSearchItems.find(s => s.sid === '100000123');
+  const noa2 = indexes.pinSearchItems.find(s => s.sid === '200000456');
+  const daniel = indexes.pinSearchItems.find(s => s.sid === '300000789');
+  assert.equal(noa1.displayName, 'נועה כהן (123)');
+  assert.equal(noa2.displayName, 'נועה כהן (456)');
+  assert.equal(daniel.displayName, 'דניאל לוי');
+});
