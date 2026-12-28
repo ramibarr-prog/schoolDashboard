@@ -571,3 +571,145 @@ test('filterGroupOptions supports order-independent multi-token search by subjec
   // No matches
   assert.deepEqual(Core.filterGroupOptions(options, 'פיזיקה קוונטית'), []);
 });
+
+test('Performance at scale: buildDocShareIndexes (1000 students, 700 groups) < 50ms and filterGroupOptions < 5ms', () => {
+  const subjects = ['מתמטיקה', 'אנגלית', 'אזרחות', 'היסטוריה', 'עברית', 'ספרות', 'תנ"ך', 'פיזיקה', 'ביולוגיה', 'כימיה', 'מדעי המחשב', 'גאוגרפיה', 'ספורט', 'חינוך'];
+  const teachers = ['רמי בר', 'דנה לוי', 'שרה כהן', 'יוסי מזרחי', 'נועה שחר', 'אבי גולן', 'מיכל כץ', 'עומר אברהם'];
+  const animals = ['שועל', 'נשר', 'אריה', 'צבי', 'דולפין', 'ינשוף', 'זאב', 'נמר', 'פנתר', 'אייל', 'בז', 'דרור'];
+  const grades = ['ז', 'ח', 'ט', 'י', 'יא', 'יב'];
+
+  const classes = [];
+  const classNicknames = {};
+  for (const g of grades) {
+    for (let n = 1; n <= 6; n++) {
+      const cls = `${g}${n}`;
+      classes.push(cls);
+      classNicknames[cls] = `${g} ${n} (${animals[(classes.length - 1) % animals.length]})`;
+    }
+  }
+
+  const groups = [];
+  for (let i = 0; i < 700; i++) {
+    const subj = subjects[i % subjects.length];
+    const teacher = teachers[i % teachers.length];
+    const c1 = classes[i % classes.length];
+    const c2 = classes[(i + 2) % classes.length];
+    groups.push(`${subj} ${c1}-${c2} ${teacher} [${1000 + i}]`);
+  }
+
+  const students = {};
+  for (let i = 0; i < 1000; i++) {
+    const sid = String(300000000 + i);
+    const cls = classes[i % classes.length];
+    const studentGroups = [
+      groups[i % 700],
+      groups[(i * 3 + 7) % 700],
+      groups[(i * 7 + 13) % 700],
+      groups[(i * 11 + 29) % 700],
+      groups[(i * 17 + 41) % 700],
+      groups[(i * 23 + 53) % 700]
+    ];
+    students[sid] = {
+      firstName: `חניך${i}`,
+      lastName: `משפחה${i % 80}`,
+      cls,
+      grade: cls.replace(/\d+$/, ''),
+      groups: studentGroups,
+      pin: String(1000 + (i % 8999))
+    };
+  }
+
+  const roster = { updatedAt: Date.now(), students, groups, classNicknames };
+
+  const t0 = performance.now();
+  const indexes = Core.buildDocShareIndexes(roster);
+  const indexMs = performance.now() - t0;
+
+  assert.equal(indexes.allStudents.length, 1000);
+  assert.equal(indexes.groupOptions.length, 700);
+  assert.equal(indexes.pinSearchItems.length, 1000);
+
+  const q0 = performance.now();
+  const res1 = Core.filterGroupOptions(indexes.groupOptions, 'רמי אזרחות');
+  const filterMs1 = performance.now() - q0;
+
+  const q1 = performance.now();
+  const res2 = Core.filterGroupOptions(indexes.groupOptions, 'דולפין מתמטיקה');
+  const filterMs2 = performance.now() - q1;
+
+  console.log(`[DocShare Perf] buildDocShareIndexes(1000 students, 700 groups): ${indexMs.toFixed(2)}ms | filterGroupOptions: ${filterMs1.toFixed(2)}ms, ${filterMs2.toFixed(2)}ms`);
+
+  assert.ok(res1.length > 0, 'Expected matches for רמי אזרחות');
+  assert.ok(res2.length > 0, 'Expected matches for דולפין מתמטיקה');
+  assert.ok(indexMs < 50, `buildDocShareIndexes took ${indexMs.toFixed(2)}ms (target < 50ms)`);
+  assert.ok(filterMs1 < 5, `filterGroupOptions query 1 took ${filterMs1.toFixed(2)}ms (target < 5ms)`);
+  assert.ok(filterMs2 < 5, `filterGroupOptions query 2 took ${filterMs2.toFixed(2)}ms (target < 5ms)`);
+
+  // Verify prefix ranking: group starting with query ranks ahead of mid-string match
+  const ranked = Core.filterGroupOptions([
+    { value: 'g1', label: 'סדנת פיזיקה מתקדמת', labelNorm: 'סדנת פיזיקה מתקדמת', searchNorm: 'סדנת פיזיקה מתקדמת' },
+    { value: 'g2', label: 'פיזיקה · י 1 (שועל)', labelNorm: 'פיזיקה י 1 שועל', searchNorm: 'פיזיקה י 1 שועל' }
+  ], 'פיזיקה');
+  assert.equal(ranked[0].value, 'g2');
+});
+
+test('runBatched uses continuous Sliding Worker Pool (slow item does not stall others) and retries 403 rateLimitExceeded', async () => {
+  const finishOrder = [];
+  let inFlight = 0;
+  let maxInFlight = 0;
+  let item4Attempts = 0;
+
+  const res = await Drive.runBatched(
+    [0, 1, 2, 3, 4, 5],
+    async item => {
+      inFlight++;
+      if (inFlight > maxInFlight) maxInFlight = inFlight;
+
+      if (item === 4 && item4Attempts === 0) {
+        item4Attempts++;
+        inFlight--;
+        const err = new Error('User Rate Limit Exceeded');
+        err.status = 403;
+        err.data = { error: { errors: [{ reason: 'userRateLimitExceeded' }] } };
+        throw err;
+      }
+
+      const delay = item === 0 ? 75 : 8;
+      await new Promise(r => setTimeout(r, delay));
+      inFlight--;
+      finishOrder.push(item);
+      return item;
+    },
+    { concurrency: 3, baseDelayMs: 10, sleepImpl: async () => {} }
+  );
+
+  assert.equal(res.succeeded.length, 6);
+  assert.equal(res.failed.length, 0);
+  assert.ok(maxInFlight <= 3, `maxInFlight=${maxInFlight} exceeded 3`);
+  // Items 3, 4, 5 must finish BEFORE slow item 0 finishes (proving continuous sliding pool)
+  const idx0 = finishOrder.indexOf(0);
+  assert.ok(finishOrder.indexOf(3) < idx0, `Item 3 should finish before slow item 0 (${finishOrder})`);
+  assert.ok(finishOrder.indexOf(4) < idx0, `Item 4 should finish before slow item 0 (${finishOrder})`);
+  assert.ok(finishOrder.indexOf(5) < idx0, `Item 5 should finish before slow item 0 (${finishOrder})`);
+});
+
+test('Drive API requests include minimal fields parameters alongside supportsAllDrives=true', async () => {
+  const urls = [];
+  const fakeFetch = async (url, opts) => {
+    urls.push({ method: opts.method || 'GET', url });
+    if (url.includes('corpora=drive')) return { ok: true, status: 200, json: async () => ({ files: [] }) };
+    if (url.includes('/copy?')) return { ok: true, status: 200, json: async () => ({ id: 'doc-new', webViewLink: 'https://docs.google.com/document/d/doc-new/edit' }) };
+    if (url.includes('/permissions')) return { ok: true, status: 200, json: async () => ({ id: 'perm-1' }) };
+    return { ok: true, status: 200, json: async () => ({ id: 'fld-new' }) };
+  };
+
+  await Drive.ensureFolderPath('tok', 'drive-1', ['היסטוריה'], { fetchImpl: fakeFetch });
+  await Drive.copyAndShareForStudent('tok', '1AbCdEfGhIjKlMnOpQrSt', 'fld-new', 'תלמיד - מטלה', { fetchImpl: fakeFetch });
+  await Drive.setAssignmentLock('tok', [{ sid: '1', docId: 'doc-new', permissionId: 'perm-1' }], true, { fetchImpl: fakeFetch });
+
+  assert.ok(urls.some(u => u.method === 'GET' && u.url.includes('supportsAllDrives=true') && u.url.includes('fields=files(id)')), 'Folder search must request fields=files(id)');
+  assert.ok(urls.some(u => u.method === 'POST' && u.url.endsWith('/files?supportsAllDrives=true&fields=id')), 'Folder create must request fields=id');
+  assert.ok(urls.some(u => u.method === 'POST' && u.url.includes('/copy?supportsAllDrives=true&fields=id,webViewLink')), 'files.copy must request fields=id,webViewLink');
+  assert.ok(urls.some(u => u.method === 'POST' && u.url.includes('/permissions?supportsAllDrives=true&fields=id')), 'permissions.create must request fields=id');
+  assert.ok(urls.some(u => u.method === 'PATCH' && u.url.includes('/permissions/perm-1?supportsAllDrives=true&fields=id')), 'permissions.update must request fields=id');
+});

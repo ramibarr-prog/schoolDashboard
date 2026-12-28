@@ -156,16 +156,16 @@
       const q = `name = '${escapeDriveQuery(seg)}' and mimeType = '${FOLDER_MIME}' and '${escapeDriveQuery(parentId)}' in parents and trashed = false`;
       const searchUrl = `/files?corpora=drive&driveId=${encodeURIComponent(sharedDriveId)}`
         + `&includeItemsFromAllDrives=true&supportsAllDrives=true`
-        + `&fields=files(id,name,webViewLink)&pageSize=5&q=${encodeURIComponent(q)}`;
+        + `&fields=files(id)&pageSize=5&q=${encodeURIComponent(q)}`;
 
       const found = await driveRequest(token, searchUrl, { method: 'GET' }, { fetchImpl });
       if (found && Array.isArray(found.files) && found.files.length > 0) {
         parentId = found.files[0].id;
-        folderUrl = found.files[0].webViewLink || `https://drive.google.com/drive/folders/${parentId}`;
+        folderUrl = `https://drive.google.com/drive/folders/${parentId}`;
       } else {
         const created = await driveRequest(
           token,
-          '/files?supportsAllDrives=true&fields=id,name,webViewLink',
+          '/files?supportsAllDrives=true&fields=id',
           {
             method: 'POST',
             body: JSON.stringify({
@@ -177,7 +177,7 @@
           { fetchImpl }
         );
         parentId = created.id;
-        folderUrl = created.webViewLink || `https://drive.google.com/drive/folders/${parentId}`;
+        folderUrl = `https://drive.google.com/drive/folders/${parentId}`;
       }
     }
 
@@ -193,7 +193,7 @@
 
     const copied = await driveRequest(
       token,
-      `/files/${encodeURIComponent(cleanTemplateId)}/copy?supportsAllDrives=true&fields=id,name,webViewLink`,
+      `/files/${encodeURIComponent(cleanTemplateId)}/copy?supportsAllDrives=true&fields=id,webViewLink`,
       {
         method: 'POST',
         body: JSON.stringify({
@@ -227,7 +227,13 @@
 
   function isRetryableError(err) {
     const status = Number(err?.status);
-    return status === 429 || (status >= 500 && status < 600);
+    if (status === 429 || (status >= 500 && status < 600)) return true;
+    if (status === 403) {
+      const reason = String(err?.data?.error?.errors?.[0]?.reason || err?.reason || '');
+      const msg = String(err?.message || '');
+      return /rateLimitExceeded|userRateLimitExceeded/i.test(reason) || /rateLimitExceeded|userRateLimitExceeded/i.test(msg);
+    }
+    return false;
   }
 
   function defaultSleep(ms) {
@@ -235,17 +241,18 @@
   }
 
   /**
-   * Executes `worker(item, index)` over `items` with bounded concurrency,
-   * exponential backoff retries on HTTP 429 / 5xx, and per-item isolation
-   * (a single failure never aborts the rest of the batch).
+   * Sliding Worker Pool: executes `worker(item, index)` over `items` with `concurrency`
+   * continuous workers pulling the next item immediately upon completion (zero batch pauses).
+   * Retries HTTP 429, 5xx, and 403 rateLimitExceeded with exponential backoff + jitter.
    */
   async function runBatched(items, worker, options = {}) {
     const list = Array.isArray(items) ? items : [];
-    const concurrency = Math.max(1, Math.min(Number(options.concurrency) || 4, list.length || 1));
+    const concurrency = Math.max(1, Math.min(Number(options.concurrency) || 7, list.length || 1));
     const maxRetries = Number.isInteger(options.maxRetries) ? options.maxRetries : 4;
     const baseDelayMs = Number.isFinite(options.baseDelayMs) ? options.baseDelayMs : 400;
     const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
-    const sleep = typeof options.sleepImpl === 'function' ? options.sleepImpl : defaultSleep;
+    const hasCustomSleep = typeof options.sleepImpl === 'function';
+    const sleep = hasCustomSleep ? options.sleepImpl : defaultSleep;
 
     const succeeded = [];
     const failed = [];
@@ -260,7 +267,8 @@
           return { ok: true, item, index, result };
         } catch (error) {
           if (attempt < maxRetries && isRetryableError(error)) {
-            const delay = baseDelayMs * Math.pow(2, attempt);
+            const jitter = hasCustomSleep ? 0 : Math.floor(Math.random() * 140);
+            const delay = baseDelayMs * Math.pow(2, attempt) + jitter;
             attempt++;
             await sleep(delay);
             continue;
@@ -323,7 +331,7 @@
       async entry => {
         await driveRequest(
           token,
-          `/files/${encodeURIComponent(entry.docId)}/permissions/${encodeURIComponent(entry.permissionId)}?supportsAllDrives=true`,
+          `/files/${encodeURIComponent(entry.docId)}/permissions/${encodeURIComponent(entry.permissionId)}?supportsAllDrives=true&fields=id`,
           {
             method: 'PATCH',
             body: JSON.stringify({ role: targetRole })
@@ -333,7 +341,7 @@
         return { sid: entry.sid, docId: entry.docId, role: targetRole };
       },
       {
-        concurrency: options.concurrency || 4,
+        concurrency: options.concurrency || 10,
         maxRetries: options.maxRetries,
         baseDelayMs: options.baseDelayMs,
         onProgress: options.onProgress,

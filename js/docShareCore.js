@@ -226,33 +226,19 @@
     return naturalCompare(a, b);
   }
 
-  /**
-   * Formats a Mashov study group name with EVERY participating homeroom class's
-   * animal nickname (never abbreviating to first-last) and strips Mashov class
-   * ranges (e.g. "י1-י3", "ט' ט1-יב4") and trailing bracketed IDs ("[9]", "[2521]").
-   */
-  function formatGroupLabelWithAnimals(groupName, rosterStudents, classNicknames) {
+  const MASHOV_RANGE_RE = /(?:^|\s)(?:(?:י["״׳']?[אב]|[זחטי]["״׳']?)\s+)?(?:י["״׳']?[אב]|[זחטי])\s*\d{1,2}(?:\s*[-–—]\s*(?:י["״׳']?[אב]|[זחטי])\s*\d{1,2})*(?=\s|$)/;
+
+  function formatGroupLabelFromClasses(groupName, classList, classNicknames) {
     const raw = String(groupName ?? '').trim();
     if (!raw) return '';
 
-    // 1. Collect all participating homeroom classes from rosterStudents
-    const studentList = toIterableList(rosterStudents);
-    const classSet = new Set();
-    for (const s of studentList) {
-      if (!s || !Array.isArray(s.groups)) continue;
-      if (s.groups.includes(raw) && s.cls) {
-        classSet.add(String(s.cls).trim());
-      }
-    }
-    const sortedClasses = [...classSet].sort(compareClasses);
+    const sortedClasses = Array.isArray(classList) && classList.length
+      ? [...classList].sort(compareClasses)
+      : [];
     const classLabels = sortedClasses.map(cls => formatClassLabel(cls, classNicknames));
 
-    // 2. Strip trailing Mashov ID/count like [6] or [2521]
     const noId = raw.replace(/\s*\[\s*\d+\s*\]\s*$/, '').trim();
-
-    // 3. Locate and remove Mashov class-range token (e.g. "י1-י3", "י 1", "ט' ט1-יב4", "יא1-יא3")
-    const rangeRe = /(?:^|\s)(?:(?:י["״׳']?[אב]|[זחטי]["״׳']?)\s+)?(?:י["״׳']?[אב]|[זחטי])\s*\d{1,2}(?:\s*[-–—]\s*(?:י["״׳']?[אב]|[זחטי])\s*\d{1,2})*(?=\s|$)/;
-    const match = noId.match(rangeRe);
+    const match = noId.match(MASHOV_RANGE_RE);
     let subjectPart = noId;
     let teacherPart = '';
     if (match && typeof match.index === 'number') {
@@ -268,6 +254,26 @@
     return parts.join(' · ') || noId || raw;
   }
 
+  /**
+   * Formats a Mashov study group name with EVERY participating homeroom class's
+   * animal nickname (never abbreviating to first-last) and strips Mashov class
+   * ranges (e.g. "י1-י3", "ט' ט1-יב4") and trailing bracketed IDs ("[9]", "[2521]").
+   */
+  function formatGroupLabelWithAnimals(groupName, rosterStudents, classNicknames) {
+    const raw = String(groupName ?? '').trim();
+    if (!raw) return '';
+
+    const studentList = toIterableList(rosterStudents);
+    const classSet = new Set();
+    for (const s of studentList) {
+      if (!s || !Array.isArray(s.groups)) continue;
+      if (s.groups.includes(raw) && s.cls) {
+        classSet.add(String(s.cls).trim());
+      }
+    }
+    return formatGroupLabelFromClasses(raw, [...classSet], classNicknames);
+  }
+
   function normalizeSearchText(value) {
     return String(value ?? '')
       .toLowerCase()
@@ -278,19 +284,150 @@
   }
 
   /**
-   * Filters group options ({ value, label, searchText }) by space-separated tokens
-   * in any order, forgiving Hebrew quotes/dashes and extra spaces.
+   * One-time O(S) indexing of `docShareMeta/roster` for instant O(1) lookups
+   * and <5ms search even at 1,000+ students and 700+ groups.
+   */
+  function buildDocShareIndexes(roster) {
+    const studentsMap = (roster && roster.students && typeof roster.students === 'object') ? roster.students : {};
+    const classNicknames = (roster && roster.classNicknames && typeof roster.classNicknames === 'object') ? roster.classNicknames : {};
+    const declaredGroups = Array.isArray(roster?.groups) ? roster.groups : [];
+
+    const studentsByGroup = new Map();
+    const studentsByClass = new Map();
+    const classesByGroup = new Map();
+    const allStudents = [];
+    const pinSearchItems = [];
+
+    for (const g of declaredGroups) {
+      const name = String(g ?? '').trim();
+      if (!name) continue;
+      if (!studentsByGroup.has(name)) studentsByGroup.set(name, []);
+      if (!classesByGroup.has(name)) classesByGroup.set(name, new Set());
+    }
+
+    for (const [sid, rawStudent] of Object.entries(studentsMap)) {
+      if (!rawStudent || typeof rawStudent !== 'object') continue;
+      const student = Object.assign({ sid }, rawStudent);
+      allStudents.push(student);
+
+      const cls = String(student.cls || '').trim();
+      const clsLabel = cls ? formatClassLabel(cls, classNicknames) : '';
+      if (cls) {
+        if (!studentsByClass.has(cls)) studentsByClass.set(cls, []);
+        studentsByClass.get(cls).push(student);
+      }
+
+      if (Array.isArray(student.groups)) {
+        for (const rawGrp of student.groups) {
+          const grp = String(rawGrp ?? '').trim();
+          if (!grp) continue;
+          if (!studentsByGroup.has(grp)) studentsByGroup.set(grp, []);
+          studentsByGroup.get(grp).push(student);
+          if (cls) {
+            if (!classesByGroup.has(grp)) classesByGroup.set(grp, new Set());
+            classesByGroup.get(grp).add(cls);
+          }
+        }
+      }
+
+      const displayName = studentDisplayName(student);
+      const revName = studentDisplayName(student, true);
+      pinSearchItems.push({
+        sid,
+        firstName: student.firstName || '',
+        lastName: student.lastName || '',
+        cls,
+        clsLabel,
+        displayName,
+        pin: student.pin || '',
+        searchNorm: normalizeSearchText(`${displayName} ${revName} ${cls} ${clsLabel}`)
+      });
+    }
+
+    const cmpStudent = (a, b) => naturalCompare(a.firstName, b.firstName) || naturalCompare(a.lastName, b.lastName);
+    for (const list of studentsByClass.values()) list.sort(cmpStudent);
+    for (const list of studentsByGroup.values()) list.sort(cmpStudent);
+    allStudents.sort((a, b) => compareClasses(a.cls, b.cls) || naturalCompare(a.lastName, b.lastName) || naturalCompare(a.firstName, b.firstName));
+    pinSearchItems.sort((a, b) => compareClasses(a.cls, b.cls) || naturalCompare(a.lastName, b.lastName) || naturalCompare(a.firstName, b.firstName));
+
+    const classes = [...studentsByClass.keys()].sort(compareClasses);
+    const groupLabelByName = new Map();
+    const groupOptions = [];
+
+    for (const [grpName, members] of studentsByGroup.entries()) {
+      const clsSet = classesByGroup.get(grpName);
+      const label = formatGroupLabelFromClasses(grpName, clsSet ? [...clsSet] : [], classNicknames);
+      groupLabelByName.set(grpName, label);
+      const labelNorm = normalizeSearchText(label);
+      const rawNorm = normalizeSearchText(grpName);
+      groupOptions.push({
+        value: grpName,
+        label,
+        count: members.length,
+        labelNorm,
+        searchNorm: rawNorm && rawNorm !== labelNorm ? `${labelNorm} ${rawNorm}` : labelNorm
+      });
+    }
+
+    groupOptions.sort((a, b) => naturalCompare(a.label, b.label));
+
+    return {
+      classNicknames,
+      classes,
+      allStudents,
+      studentsByGroup,
+      studentsByClass,
+      groupLabelByName,
+      groupOptions,
+      pinSearchItems
+    };
+  }
+
+  /**
+   * Fast filter for group options ({ value, label, searchNorm?, labelNorm?, searchText? }).
+   * Uses pre-normalized `searchNorm` when available and ranks prefix matches first.
    */
   function filterGroupOptions(options, query) {
-    const list = Array.isArray(options) ? [...options] : [];
-    const sorted = list.sort((a, b) => naturalCompare(a?.label || a?.value || '', b?.label || b?.value || ''));
+    const list = Array.isArray(options) ? options : [];
     const normQuery = normalizeSearchText(query);
-    if (!normQuery) return sorted;
+    if (!normQuery) {
+      // If options came from buildDocShareIndexes they are already sorted; otherwise preserve/sort cleanly
+      if (list.length > 1 && !Object.prototype.hasOwnProperty.call(list[0] || {}, 'searchNorm')) {
+        return [...list].sort((a, b) => naturalCompare(a?.label || a?.value || '', b?.label || b?.value || ''));
+      }
+      return list;
+    }
+
     const tokens = normQuery.split(' ').filter(Boolean);
-    return sorted.filter(opt => {
-      const hay = normalizeSearchText(opt?.searchText || `${opt?.label || ''} ${opt?.value || ''}`);
-      return tokens.every(tok => hay.includes(tok));
-    });
+    const firstTok = tokens[0];
+    const prefixMatches = [];
+    const otherMatches = [];
+
+    for (let i = 0; i < list.length; i++) {
+      const opt = list[i];
+      if (!opt) continue;
+      const hay = typeof opt.searchNorm === 'string'
+        ? opt.searchNorm
+        : normalizeSearchText(opt.searchText || `${opt.label || ''} ${opt.value || ''}`);
+      let allMatch = true;
+      for (let t = 0; t < tokens.length; t++) {
+        if (!hay.includes(tokens[t])) {
+          allMatch = false;
+          break;
+        }
+      }
+      if (!allMatch) continue;
+      const lblNorm = typeof opt.labelNorm === 'string' ? opt.labelNorm : hay;
+      if (lblNorm.startsWith(normQuery) || lblNorm.startsWith(firstTok)) {
+        prefixMatches.push(opt);
+      } else {
+        otherMatches.push(opt);
+      }
+    }
+
+    return prefixMatches.length && otherMatches.length
+      ? prefixMatches.concat(otherMatches)
+      : (prefixMatches.length ? prefixMatches : otherMatches);
   }
 
   /**
@@ -428,6 +565,8 @@
     buildRosterSyncPayload,
     formatClassLabel,
     formatGroupLabelWithAnimals,
+    buildDocShareIndexes,
+    normalizeSearchText,
     filterGroupOptions,
     computeRosterFingerprint,
     evaluateDocShareAutoSync,

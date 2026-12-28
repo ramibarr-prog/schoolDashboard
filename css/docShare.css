@@ -602,6 +602,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   color: var(--ds-muted);
 }
 
+.ds-combo-cap {
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 0.78rem;
+  color: var(--ds-subtle);
+  border-top: 1px solid #EFECE3;
+  margin-top: 4px;
+  user-select: none;
+}
+
 /* Student checklist inside teacher distribute card */
 .ds-checklist-box {
   border-radius: 14px;

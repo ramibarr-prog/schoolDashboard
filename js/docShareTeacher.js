@@ -7,6 +7,18 @@
   const $ = id => document.getElementById(id);
 
   const APP_NAME = 'docShareTeacher';
+  const MAX_VISIBLE_GROUPS = 40;
+  const MAX_VISIBLE_PINS = 15;
+  const EMPTY_INDEXES = {
+    classNicknames: {},
+    classes: [],
+    allStudents: [],
+    studentsByGroup: new Map(),
+    studentsByClass: new Map(),
+    groupLabelByName: new Map(),
+    groupOptions: [],
+    pinSearchItems: []
+  };
 
   const state = {
     authReady: false,
@@ -16,6 +28,7 @@
     loadingData: false,
     config: null,
     roster: null,
+    indexes: EMPTY_INDEXES,
     assignments: [],
 
     // Distribute form state
@@ -64,49 +77,45 @@
   }
 
   function rosterClassNicknames() {
-    return (state.roster && state.roster.classNicknames && typeof state.roster.classNicknames === 'object')
-      ? state.roster.classNicknames
-      : {};
+    return state.indexes.classNicknames;
   }
 
   function classDisplay(cls) {
-    return Core.formatClassLabel(cls, rosterClassNicknames()) || cls || '';
+    return Core.formatClassLabel(cls, state.indexes.classNicknames) || cls || '';
   }
 
   function groupDisplay(groupName) {
-    return Core.formatGroupLabelWithAnimals(groupName, state.roster?.students, rosterClassNicknames()) || groupName || '';
+    return state.indexes.groupLabelByName.get(groupName) || groupName || '';
   }
 
   function groupOptionsList() {
-    return availableGroups().map(g => {
-      const label = groupDisplay(g);
-      return {
-        value: g,
-        label,
-        count: studentsForTarget('group', g).length,
-        searchText: `${label} ${g}`
-      };
-    });
+    return state.indexes.groupOptions;
   }
 
   function renderGroupListboxInner(matches) {
     if (!matches.length) {
       return '<div class="ds-combo-empty">לא נמצאו קבוצות תואמות</div>';
     }
-    return matches.map((opt, idx) => {
+    const visible = matches.length > MAX_VISIBLE_GROUPS ? matches.slice(0, MAX_VISIBLE_GROUPS) : matches;
+    const rowsHtml = visible.map((opt, idx) => {
       const isActive = idx === state.groupActiveIdx;
       const isSelected = opt.value === state.selectedTarget;
-      return `<button type="button" class="ds-combo-opt${isActive ? ' is-active' : ''}${isSelected ? ' is-selected' : ''}" role="option" aria-selected="${isSelected}" data-act="pickGroupOption" data-value="${esc(opt.value)}" data-label="${esc(opt.label)}">
+      return `<button type="button" class="ds-combo-opt${isActive ? ' is-active' : ''}${isSelected ? ' is-selected' : ''}" role="option" aria-selected="${isSelected}" data-act="pickGroupOption" data-idx="${idx}" data-value="${esc(opt.value)}" data-label="${esc(opt.label)}">
         <span class="ds-combo-opt-label">${esc(opt.label)}</span>
         <span class="ds-combo-opt-count tabular">${opt.count} חניכים</span>
       </button>`;
     }).join('');
+    const capHtml = matches.length > MAX_VISIBLE_GROUPS
+      ? `<div class="ds-combo-cap tabular" aria-live="polite">מציג ${MAX_VISIBLE_GROUPS} מתוך ${matches.length} קבוצות — המשיכו להקליד לצמצום</div>`
+      : '';
+    return rowsHtml + capHtml;
   }
 
   function assignmentTargetDisplay(assignment) {
     const raw = String(assignment?.targetLabel || '').trim();
     if (!raw) return '';
-    if (availableGroups().includes(raw)) return groupDisplay(raw);
+    const grpLabel = state.indexes.groupLabelByName.get(raw);
+    if (grpLabel) return grpLabel;
     return classDisplay(raw);
   }
 
@@ -118,39 +127,21 @@
   }
 
   function rosterStudentsList() {
-    const map = state.roster?.students || {};
-    return Object.entries(map).map(([sid, s]) => Object.assign({ sid }, s))
-      .sort((a, b) => Core.naturalCompare(a.cls, b.cls) || Core.naturalCompare(a.lastName, b.lastName) || Core.naturalCompare(a.firstName, b.firstName));
+    return state.indexes.allStudents;
   }
 
   function availableClasses() {
-    const set = new Set();
-    for (const s of rosterStudentsList()) {
-      if (s.cls) set.add(s.cls);
-    }
-    return [...set].sort(Core.naturalCompare);
+    return state.indexes.classes;
   }
 
   function availableGroups() {
-    if (Array.isArray(state.roster?.groups) && state.roster.groups.length) {
-      return [...state.roster.groups].sort(Core.naturalCompare);
-    }
-    const set = new Set();
-    for (const s of rosterStudentsList()) {
-      for (const g of (s.groups || [])) set.add(g);
-    }
-    return [...set].sort(Core.naturalCompare);
+    return state.indexes.groupOptions.map(o => o.value);
   }
 
   function studentsForTarget(mode, target) {
     if (!target) return [];
-    const list = rosterStudentsList();
-    if (mode === 'class') {
-      return list.filter(s => s.cls === target)
-        .sort((a, b) => Core.naturalCompare(a.firstName, b.firstName) || Core.naturalCompare(a.lastName, b.lastName));
-    }
-    return list.filter(s => Array.isArray(s.groups) && s.groups.includes(target))
-      .sort((a, b) => Core.naturalCompare(a.firstName, b.firstName) || Core.naturalCompare(a.lastName, b.lastName));
+    if (mode === 'class') return state.indexes.studentsByClass.get(target) || [];
+    return state.indexes.studentsByGroup.get(target) || [];
   }
 
   function suggestedSubjects() {
@@ -210,40 +201,51 @@
     </div>`;
   }
 
-  function renderPinLookupCard() {
-    const q = state.pinQuery.trim().toLowerCase();
-    let resultsHtml = '';
-    if (!state.roster || !Object.keys(state.roster.students || {}).length) {
-      resultsHtml = `<div class="ds-empty" style="padding:18px 8px;">רשימת החניכים עדיין לא סונכרנה מלוח הבקרה.</div>`;
-    } else if (!q) {
-      resultsHtml = `<p class="ds-hint" style="margin:10px 0 0;">הקלידו שם פרטי או משפחה כדי לראות מיד את הכיתה והקוד האישי של החניך.</p>`;
-    } else {
-      const matches = rosterStudentsList().filter(s => {
-        const clsLabel = classDisplay(s.cls);
-        const full = `${s.firstName} ${s.lastName} ${s.lastName} ${s.firstName} ${s.cls} ${clsLabel}`.toLowerCase();
-        return full.includes(q);
-      }).slice(0, 12);
-
-      if (!matches.length) {
-        resultsHtml = `<div class="ds-empty" style="padding:18px 8px;">לא נמצאו חניכים התואמים לחיפוש.</div>`;
-      } else {
-        resultsHtml = `<div class="ds-pin-results">${matches.map(s => `
-          <div class="ds-pin-row">
-            <div>
-              <div class="ds-pin-name">${esc(Core.studentDisplayName(s))}</div>
-              <div class="ds-pin-cls">${esc(classDisplay(s.cls) || 'ללא כיתה')}</div>
-            </div>
-            <div class="ds-pin-code tabular" aria-label="קוד אישי ${esc(s.pin)}">${esc(s.pin || '----')}</div>
-          </div>
-        `).join('')}</div>`;
+  function renderPinResultsInner() {
+    const items = state.indexes.pinSearchItems;
+    if (!items.length) {
+      return `<div class="ds-empty" style="padding:18px 8px;">רשימת החניכים עדיין לא סונכרנה מלוח הבקרה.</div>`;
+    }
+    const normQ = Core.normalizeSearchText(state.pinQuery);
+    if (!normQ) {
+      return `<p class="ds-hint" style="margin:10px 0 0;">הקלידו שם פרטי או משפחה כדי לראות מיד את הכיתה והקוד האישי של החניך.</p>`;
+    }
+    const tokens = normQ.split(' ').filter(Boolean);
+    const matches = [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      let ok = true;
+      for (let t = 0; t < tokens.length; t++) {
+        if (!it.searchNorm.includes(tokens[t])) { ok = false; break; }
       }
+      if (ok) matches.push(it);
     }
 
+    if (!matches.length) {
+      return `<div class="ds-empty" style="padding:18px 8px;">לא נמצאו חניכים התואמים לחיפוש.</div>`;
+    }
+    const visible = matches.length > MAX_VISIBLE_PINS ? matches.slice(0, MAX_VISIBLE_PINS) : matches;
+    const rowsHtml = visible.map(s => `
+      <div class="ds-pin-row">
+        <div>
+          <div class="ds-pin-name">${esc(s.displayName)}</div>
+          <div class="ds-pin-cls">${esc(s.clsLabel || 'ללא כיתה')}</div>
+        </div>
+        <div class="ds-pin-code tabular" aria-label="קוד אישי ${esc(s.pin)}">${esc(s.pin || '----')}</div>
+      </div>
+    `).join('');
+    const capHtml = matches.length > MAX_VISIBLE_PINS
+      ? `<div class="ds-combo-cap tabular">מציג ${MAX_VISIBLE_PINS} מתוך ${matches.length} חניכים — המשיכו להקליד לצמצום</div>`
+      : '';
+    return `<div class="ds-pin-results">${rowsHtml}${capHtml}</div>`;
+  }
+
+  function renderPinLookupCard() {
     return `<aside class="ds-card ds-pin-card" aria-label="הצצת קוד אישי מהירה">
       <h2 class="ds-card-title">הצצת קוד אישי (PIN)</h2>
       <p class="ds-card-sub">חניך שכח קוד בכיתה? אתרו אותו כאן בשנייה.</p>
       <input type="search" id="dsPinSearch" class="ds-input" value="${esc(state.pinQuery)}" placeholder="חיפוש לפי שם חניך..." autocomplete="off" aria-label="חיפוש קוד אישי לפי שם חניך">
-      <div id="dsPinResultsWrap">${resultsHtml}</div>
+      <div id="dsPinResultsWrap">${renderPinResultsInner()}</div>
     </aside>`;
   }
 
@@ -291,12 +293,12 @@
       const pct = state.distProgress.total > 0
         ? Math.round((state.distProgress.completed / state.distProgress.total) * 100)
         : 10;
-      return `<div class="ds-progress-wrap" role="status" aria-live="polite">
+      return `<div id="dsDistProgressWrap" class="ds-progress-wrap" role="status" aria-live="polite">
         <div class="ds-progress-label">
-          <span>${esc(state.distProgress.text)}</span>
-          <span>${pct}%</span>
+          <span id="dsDistProgressText">${esc(state.distProgress.text)}</span>
+          <span id="dsDistProgressPct">${pct}%</span>
         </div>
-        <div class="ds-progress-track"><div class="ds-progress-fill" style="width:${pct}%"></div></div>
+        <div class="ds-progress-track"><div id="dsDistProgressFill" class="ds-progress-fill" style="width:${pct}%"></div></div>
       </div>`;
     })() : '';
 
@@ -523,6 +525,18 @@
     </div>${renderDeleteModal()}`;
   }
 
+  function updateGroupActiveClass(prevIdx, nextIdx) {
+    const listEl = $('dsGroupListbox');
+    if (!listEl) return;
+    const prevEl = prevIdx >= 0 ? listEl.querySelector(`.ds-combo-opt[data-idx="${prevIdx}"]`) : null;
+    if (prevEl) prevEl.classList.remove('is-active');
+    const nextEl = nextIdx >= 0 ? listEl.querySelector(`.ds-combo-opt[data-idx="${nextIdx}"]`) : null;
+    if (nextEl) {
+      nextEl.classList.add('is-active');
+      if (typeof nextEl.scrollIntoView === 'function') nextEl.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
   function updateGroupComboUi() {
     const inp = $('dsGroupSearch');
     const listEl = $('dsGroupListbox');
@@ -530,11 +544,13 @@
     if (inp) inp.setAttribute('aria-expanded', String(state.groupDropdownOpen));
     if (clearBtn) clearBtn.hidden = !state.groupQuery || state.distributing;
     if (listEl) {
-      const matches = Core.filterGroupOptions(groupOptionsList(), state.groupQuery);
-      listEl.innerHTML = renderGroupListboxInner(matches);
+      if (state.groupDropdownOpen) {
+        const matches = Core.filterGroupOptions(groupOptionsList(), state.groupQuery);
+        listEl.innerHTML = renderGroupListboxInner(matches);
+      }
       listEl.hidden = !state.groupDropdownOpen;
       if (state.groupDropdownOpen && state.groupActiveIdx >= 0) {
-        const activeEl = listEl.querySelector('.ds-combo-opt.is-active');
+        const activeEl = listEl.querySelector(`.ds-combo-opt[data-idx="${state.groupActiveIdx}"]`);
         if (activeEl && typeof activeEl.scrollIntoView === 'function') {
           activeEl.scrollIntoView({ block: 'nearest' });
         }
@@ -554,11 +570,22 @@
 
   function updatePinResultsOnly() {
     const wrap = $('dsPinResultsWrap');
-    if (!wrap) return;
-    const temp = document.createElement('div');
-    temp.innerHTML = renderPinLookupCard();
-    const nextWrap = temp.querySelector('#dsPinResultsWrap');
-    if (nextWrap) wrap.innerHTML = nextWrap.innerHTML;
+    if (wrap) wrap.innerHTML = renderPinResultsInner();
+  }
+
+  function updateDistProgressInPlace() {
+    const wrap = $('dsDistProgressWrap');
+    if (!wrap || !state.distProgress) return false;
+    const pct = state.distProgress.total > 0
+      ? Math.round((state.distProgress.completed / state.distProgress.total) * 100)
+      : 10;
+    const textEl = $('dsDistProgressText');
+    const pctEl = $('dsDistProgressPct');
+    const fillEl = $('dsDistProgressFill');
+    if (textEl) textEl.textContent = state.distProgress.text;
+    if (pctEl) pctEl.textContent = `${pct}%`;
+    if (fillEl) fillEl.style.width = `${pct}%`;
+    return true;
   }
 
   function updateTemplateHintOnly() {
@@ -663,14 +690,14 @@
           };
         },
         {
-          concurrency: 4,
+          concurrency: 7,
           onProgress: p => {
             state.distProgress = {
               completed: p.completed,
               total: p.total,
               text: `${p.succeeded} / ${p.total} עותקים נוצרו`
             };
-            render();
+            if (!updateDistProgressInPlace()) render();
           }
         }
       );
@@ -739,7 +766,7 @@
       renderTopbar();
 
       const res = await Drive.setAssignmentLock(token, assignment.copies || {}, nextLock, {
-        concurrency: 4,
+        concurrency: 10,
         onProgress: p => {
           state.busyAssignmentMsg = `${nextLock ? 'נועל' : 'פותח'} ${p.completed} / ${p.total} מסמכים...`;
           render();
@@ -881,6 +908,7 @@
       ]);
       state.config = cfgSnap.exists ? cfgSnap.data() : null;
       state.roster = rosterSnap.exists ? rosterSnap.data() : null;
+      state.indexes = Core.buildDocShareIndexes(state.roster);
       state.isAdmin = Boolean(allowedSnap && allowedSnap.exists && allowedSnap.data()?.active !== false && allowedSnap.data()?.role === 'admin');
 
       if (unsubAssignments) unsubAssignments();
@@ -1009,21 +1037,28 @@
       }
       if (e.target && e.target.id === 'dsGroupSearch') {
         const matches = Core.filterGroupOptions(groupOptionsList(), state.groupQuery);
+        const visibleCount = Math.min(matches.length, MAX_VISIBLE_GROUPS);
         if (e.key === 'ArrowDown') {
           e.preventDefault();
+          const wasOpen = state.groupDropdownOpen;
+          const prevIdx = state.groupActiveIdx;
           state.groupDropdownOpen = true;
-          if (matches.length) {
-            state.groupActiveIdx = (state.groupActiveIdx + 1) % matches.length;
+          if (visibleCount) {
+            state.groupActiveIdx = (state.groupActiveIdx + 1) % visibleCount;
           }
-          updateGroupComboUi();
+          if (!wasOpen) updateGroupComboUi();
+          else updateGroupActiveClass(prevIdx, state.groupActiveIdx);
         } else if (e.key === 'ArrowUp') {
           e.preventDefault();
+          const wasOpen = state.groupDropdownOpen;
+          const prevIdx = state.groupActiveIdx;
           state.groupDropdownOpen = true;
-          if (matches.length) {
-            state.groupActiveIdx = state.groupActiveIdx <= 0 ? matches.length - 1 : state.groupActiveIdx - 1;
+          if (visibleCount) {
+            state.groupActiveIdx = state.groupActiveIdx <= 0 ? visibleCount - 1 : state.groupActiveIdx - 1;
           }
-          updateGroupComboUi();
-        } else if (e.key === 'Enter' && state.groupDropdownOpen && matches.length) {
+          if (!wasOpen) updateGroupComboUi();
+          else updateGroupActiveClass(prevIdx, state.groupActiveIdx);
+        } else if (e.key === 'Enter' && state.groupDropdownOpen && visibleCount) {
           e.preventDefault();
           const chosen = matches[state.groupActiveIdx >= 0 ? state.groupActiveIdx : 0];
           if (chosen) pickGroupOption(chosen.value, chosen.label);
