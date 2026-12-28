@@ -44,19 +44,42 @@ class FakeServer {
       const deny = () => { const error = new Error('permission-denied'); error.code = 'permission-denied'; throw error; };
       const role = () => {
         const user = auth.currentUser;
-        const entry = user && user.emailVerified && store.docs.get('allowedUsers/' + user.email.toLowerCase());
+        const entry = user && user.email && user.emailVerified && store.docs.get('allowedUsers/' + user.email.toLowerCase());
         return entry && entry.active !== false ? entry.role : null;
+      };
+      const isOrgTeacher = () => {
+        const user = auth.currentUser;
+        return Boolean(user && typeof user.email === 'string' && user.emailVerified === true &&
+          /@edu-haifa\.org\.il$/i.test(user.email));
       };
       const checkRead = (path, list = false) => {
         if (auth.currentUser && path === 'transferPortal/index') return;
         if (auth.currentUser && path === 'homeroomPortal/index') return;
+        if (auth.currentUser && path === 'accommodationsPortal/index') return;
+        if (auth.currentUser && (path === 'docShareMeta/config' || path === 'docShareMeta/roster')) return;
+        if (auth.currentUser && (path === 'docShareAssignments' || path.startsWith('docShareAssignments/'))) return;
         if (auth.currentUser && !list && (path.startsWith('homeroomReports/') || path.startsWith('groupTransfers/')) &&
             store.docs.get(path)?.createdByUid === auth.currentUser.uid) return;
-        const user = auth.currentUser, own = user && user.emailVerified && path === 'allowedUsers/' + user.email.toLowerCase();
+        const user = auth.currentUser, own = user && user.email && user.emailVerified && path === 'allowedUsers/' + user.email.toLowerCase();
         if (path.startsWith('allowedUsers') ? !(own && !list) && role() !== 'admin' : !role()) deny();
       };
       const checkWrite = (path, next, old) => {
         const currentRole = role();
+        if (path === 'docShareMeta/config' || path === 'docShareMeta/roster') {
+          if (!currentRole) deny();
+          return;
+        }
+        if (path.startsWith('docShareMeta/')) deny();
+        if (path.startsWith('docShareAssignments/')) {
+          const isDelete = next === undefined;
+          if (currentRole) return;
+          if (isOrgTeacher()) {
+            if (!isDelete) return;
+            if (old && typeof old.teacherEmail === 'string' &&
+                old.teacherEmail.toLowerCase() === auth.currentUser.email.toLowerCase()) return;
+          }
+          deny();
+        }
         if (path.startsWith('homeroomReports/') && !currentRole && auth.currentUser && !old) {
           const keys = (value, wanted) => value && typeof value === 'object' &&
             Object.keys(value).sort().join(',') === [...wanted].sort().join(',');

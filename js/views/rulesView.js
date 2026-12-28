@@ -1878,6 +1878,9 @@
         </div>
       </section>` : '';
     }
+    if (typeof DocShareAdmin !== 'undefined' && typeof DocShareAdmin.render === 'function') {
+      DocShareAdmin.render(this.cloudService());
+    }
     const cloud = this.cloudService(), identity = cloud.identity();
     const secretaryInput = $('cloudSecretaryEmail');
     if (secretaryInput) cloud.getSecretaryEmail().then(email => {
@@ -2398,6 +2401,7 @@
       if (wantBackup) {
         await cloud.exportBackup(`schoolDashboard-backup-${new Date().toISOString().slice(0, 10)}.json`);
       }
+      // TODO(DocShare): לאחר איפוס שנה חדשה וטעינת מצבת השנה החדשה, יש להחליט במפורש אם לארכב מטלות ישנות ב-docShareAssignments ולסנכרן מחדש את docShareMeta/roster (לא מופעל אוטומטית בלי אישור).
       await cloud.resetForNewYear();
       this.closeModal();
       this.afterDataChange();

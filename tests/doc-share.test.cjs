@@ -1,0 +1,282 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const Core = require('../js/docShareCore.js');
+const Drive = require('../js/docShareDrive.js');
+
+function loadSyncFakes() {
+  const code = fs.readFileSync(path.join(__dirname, 'sync-fakes.js'), 'utf8');
+  const ctx = {
+    console,
+    Date,
+    Map,
+    Set,
+    Promise,
+    JSON,
+    Number,
+    Array,
+    Object,
+    String,
+    Boolean,
+    Error,
+    RegExp,
+    structuredClone,
+    DOMException
+  };
+  vm.createContext(ctx);
+  vm.runInContext(code + '\nthis.FakeFirebaseStore = FakeFirebaseStore;', ctx);
+  return ctx.FakeFirebaseStore;
+}
+
+test('extractFileId parses all Google Docs / Drive URL formats and rejects invalid input', () => {
+  const sampleId = '1AbCdEfGhIjKlMnOpQrStUvWxYz_0123456789';
+
+  assert.equal(
+    Drive.extractFileId(`https://docs.google.com/document/d/${sampleId}/edit`),
+    sampleId
+  );
+  assert.equal(
+    Drive.extractFileId(`https://docs.google.com/document/d/${sampleId}/edit?usp=sharing`),
+    sampleId
+  );
+  assert.equal(
+    Drive.extractFileId(`https://docs.google.com/document/u/2/d/${sampleId}/view#heading=h.1`),
+    sampleId
+  );
+  assert.equal(
+    Drive.extractFileId(`https://drive.google.com/file/d/${sampleId}/view?usp=drive_link`),
+    sampleId
+  );
+  assert.equal(
+    Drive.extractFileId(`https://drive.google.com/open?id=${sampleId}`),
+    sampleId
+  );
+  assert.equal(
+    Drive.extractFileId(`  ${sampleId}  `),
+    sampleId
+  );
+
+  // Invalid inputs
+  assert.equal(Drive.extractFileId(''), '');
+  assert.equal(Drive.extractFileId('   '), '');
+  assert.equal(Drive.extractFileId(null), '');
+  assert.equal(Drive.extractFileId(undefined), '');
+  assert.equal(Drive.extractFileId('short'), '');
+  assert.equal(Drive.extractFileId('https://example.com/not-a-doc'), '');
+  assert.equal(Drive.extractFileId('https://docs.google.com/document/u/0/'), '');
+  assert.equal(Drive.extractFileId('not a valid id with spaces 1234567890'), '');
+});
+
+test('buildRosterSyncPayload preserves existing PINs, generates non-trivial PINs for new students, and updates classes/groups', () => {
+  const trainees = new Map([
+    ['111111111', { tz: '111111111', firstName: 'נועה', lastName: 'כהן', classKey: 'יא2', gradeKey: 'יא' }],
+    ['222222222', { tz: '222222222', firstName: 'דניאל', lastName: 'לוי', classKey: 'י1', gradeKey: 'י' }]
+  ]);
+  const groups = new Map([
+    ['g1', { groupId: 'g1', name: 'היסטוריה יא', inFile: true, members: new Set(['111111111']) }],
+    ['g2', { groupId: 'g2', name: 'אנגלית 5 יחל', inFile: true, members: new Set(['111111111', '222222222']) }]
+  ]);
+  const existingRoster = {
+    updatedAt: 1000,
+    students: {
+      '111111111': { firstName: 'נועה', lastName: 'כהן', cls: 'י2', grade: 'י', groups: ['קבוצה ישנה'], pin: '7391' }
+    },
+    groups: ['קבוצה ישנה']
+  };
+
+  // Feed trivial random outputs first (0000, 1234, 1212) then valid 5829
+  const seq = [0.0, 0.1234, 0.1212, 0.5829];
+  let idx = 0;
+  const randomFn = () => seq[idx++ % seq.length];
+
+  const { payload, stats } = Core.buildRosterSyncPayload({
+    trainees,
+    groups,
+    existingRoster,
+    now: 2000,
+    randomFn
+  });
+
+  assert.equal(payload.updatedAt, 2000);
+  assert.equal(stats.totalStudents, 2);
+  assert.equal(stats.preservedPins, 1);
+  assert.equal(stats.generatedPins, 1);
+
+  // Returning student keeps exact PIN, gets updated class, grade, and groups
+  assert.equal(payload.students['111111111'].pin, '7391');
+  assert.equal(payload.students['111111111'].cls, 'יא2');
+  assert.equal(payload.students['111111111'].grade, 'יא');
+  assert.deepEqual(payload.students['111111111'].groups, ['אנגלית 5 יחל', 'היסטוריה יא']);
+
+  // New student gets valid non-trivial 4-digit PIN (skipped 0000, 1234, 1212)
+  assert.equal(payload.students['222222222'].pin, '5829');
+  assert.equal(Core.isTrivialPin(payload.students['222222222'].pin), false);
+  assert.deepEqual(payload.students['222222222'].groups, ['אנגלית 5 יחל']);
+  assert.deepEqual(payload.groups, ['אנגלית 5 יחל', 'היסטוריה יא']);
+});
+
+test('isTrivialPin rejects identical digits, straight sequences, and repeated pairs', () => {
+  for (const bad of ['0000', '1111', '9999', '1234', '4321', '0123', '9876', '1212', '0101', 'abc1', '123']) {
+    assert.equal(Core.isTrivialPin(bad), true, `Expected ${bad} to be trivial`);
+  }
+  for (const good of ['4829', '0731', '9042', '5183']) {
+    assert.equal(Core.isTrivialPin(good), false, `Expected ${good} to be valid`);
+  }
+});
+
+test('runBatched enforces concurrency limit, retries on 429 with backoff, and isolates single-item failure', async () => {
+  const items = [1, 2, 3, 4, 5, 6, 7, 8];
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const attempts = new Map();
+  const sleepDelays = [];
+  const progressEvents = [];
+
+  const result = await Drive.runBatched(
+    items,
+    async item => {
+      inFlight++;
+      if (inFlight > maxInFlight) maxInFlight = inFlight;
+      const count = (attempts.get(item) || 0) + 1;
+      attempts.set(item, count);
+
+      await new Promise(r => setTimeout(r, 5));
+      inFlight--;
+
+      // Item 3 hits HTTP 429 twice, then succeeds
+      if (item === 3 && count <= 2) {
+        const err = new Error('Rate limit exceeded');
+        err.status = 429;
+        throw err;
+      }
+      // Item 5 fails permanently with HTTP 403
+      if (item === 5) {
+        const err = new Error('Forbidden');
+        err.status = 403;
+        throw err;
+      }
+      return item * 10;
+    },
+    {
+      concurrency: 3,
+      maxRetries: 3,
+      baseDelayMs: 50,
+      sleepImpl: async ms => { sleepDelays.push(ms); },
+      onProgress: p => progressEvents.push(p)
+    }
+  );
+
+  assert.ok(maxInFlight <= 3, `maxInFlight=${maxInFlight} exceeded concurrency=3`);
+  assert.equal(result.total, 8);
+  assert.equal(result.succeeded.length, 7);
+  assert.equal(result.failed.length, 1);
+  assert.equal(result.failed[0].item, 5);
+  assert.equal(result.failed[0].error.status, 403);
+  assert.equal(attempts.get(3), 3);
+  assert.deepEqual(sleepDelays, [50, 100]);
+  assert.equal(progressEvents.length, 8);
+  assert.equal(progressEvents[progressEvents.length - 1].completed, 8);
+});
+
+test('firestore.rules enforces DocShare access matrix (anonymous, org teacher, gmail, allowed)', async () => {
+  // 1. Structural check on firestore.rules file itself
+  const rulesText = fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8');
+  assert.match(rulesText, /function\s+isOrgTeacher\s*\(\)/);
+  assert.match(rulesText, /@edu-haifa\\\\\.org\\\\\.il\$/);
+  assert.match(rulesText, /match\s+\/docShareMeta\/\{doc\}/);
+  assert.match(rulesText, /match\s+\/docShareAssignments\/\{id\}/);
+
+  // 2. Behavioral verification via FakeFirebaseStore
+  const FakeFirebaseStore = loadSyncFakes();
+  const store = new FakeFirebaseStore();
+
+  // Seed data as admin (allowed)
+  const adminAdapter = store.adapter('admin@example.test');
+  await adminAdapter.db.collection('docShareMeta').doc('config').set({
+    sharedDriveId: '0ADriveId',
+    oauthClientId: '123.apps.googleusercontent.com'
+  });
+  await adminAdapter.db.collection('docShareMeta').doc('roster').set({
+    updatedAt: 12345,
+    students: { '100': { firstName: 'אורי', lastName: 'שחר', cls: 'י1', grade: 'י', groups: [], pin: '4829' } },
+    groups: []
+  });
+  await adminAdapter.db.collection('snapshots').doc('meta').set({ rev: 1 });
+
+  // Anonymous student user
+  const anonAdapter = store.adapter('');
+  anonAdapter.auth.currentUser = { uid: 'anon-1', email: null, emailVerified: false };
+
+  const rosterSnap = await anonAdapter.db.collection('docShareMeta').doc('roster').get();
+  assert.equal(rosterSnap.exists, true);
+  assert.equal(rosterSnap.data().students['100'].pin, '4829');
+
+  await assert.rejects(
+    () => anonAdapter.db.collection('docShareMeta').doc('roster').set({ hacked: true }),
+    { code: 'permission-denied' }
+  );
+  await assert.rejects(
+    () => anonAdapter.db.collection('docShareAssignments').doc('a1').set({ title: 'hack' }),
+    { code: 'permission-denied' }
+  );
+  await assert.rejects(
+    () => anonAdapter.db.collection('snapshots').doc('meta').get(),
+    { code: 'permission-denied' }
+  );
+
+  // Org teacher (@edu-haifa.org.il) NOT in allowedUsers
+  const orgTeacher = store.adapter('dana@edu-haifa.org.il');
+  const aRef = orgTeacher.db.collection('docShareAssignments').doc('assign-1');
+  await aRef.set({
+    title: 'דף עבודה 1',
+    subject: 'היסטוריה',
+    teacherEmail: 'dana@edu-haifa.org.il',
+    status: 'open',
+    visible: true,
+    copies: {}
+  });
+  await aRef.update({ status: 'locked' });
+  const aSnap = await aRef.get();
+  assert.equal(aSnap.data().status, 'locked');
+
+  // Org teacher CANNOT write docShareMeta/roster or touch grades/snapshots
+  await assert.rejects(
+    () => orgTeacher.db.collection('docShareMeta').doc('roster').set({ updatedAt: 999 }),
+    { code: 'permission-denied' }
+  );
+  await assert.rejects(
+    () => orgTeacher.db.collection('docShareMeta').doc('config').set({ sharedDriveId: 'x' }),
+    { code: 'permission-denied' }
+  );
+  await assert.rejects(
+    () => orgTeacher.db.collection('snapshots').doc('meta').get(),
+    { code: 'permission-denied' }
+  );
+
+  // Another org teacher cannot delete Dana's assignment, but Dana can
+  const otherOrgTeacher = store.adapter('yossi@edu-haifa.org.il');
+  await assert.rejects(() => otherOrgTeacher.db.collection('docShareAssignments').doc('assign-1').delete(), {
+    code: 'permission-denied'
+  });
+  await aRef.delete();
+
+  // Regular @gmail.com user is blocked from writing everywhere
+  const gmailUser = store.adapter('someone@gmail.com');
+  await assert.rejects(
+    () => gmailUser.db.collection('docShareAssignments').doc('assign-2').set({ title: 'nope' }),
+    { code: 'permission-denied' }
+  );
+  await assert.rejects(
+    () => gmailUser.db.collection('docShareMeta').doc('roster').set({ nope: true }),
+    { code: 'permission-denied' }
+  );
+  await assert.rejects(
+    () => gmailUser.db.collection('snapshots').doc('meta').set({ nope: true }),
+    { code: 'permission-denied' }
+  );
+});
