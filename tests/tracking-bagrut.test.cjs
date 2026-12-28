@@ -1995,12 +1995,13 @@ try {
     .map(m => ({ tab: m[1], label: m[2].replace(/<[^>]+>/g, '').trim() }));
   assert.deepStrictEqual(
     visibleToolsBtns.map(b => b.tab),
-    ['groupDesk', 'bagrut'],
-    'Tools sidebar tabs must follow exact order: groupDesk -> bagrut'
+    ['groupDesk', 'docShare', 'bagrut'],
+    'Tools sidebar tabs must follow exact order: groupDesk -> docShare -> bagrut'
   );
   assert.ok(
     visibleToolsBtns[0].label.includes('שולחן קבוצות') &&
-    visibleToolsBtns[1].label.includes('זכאות לבגרות'),
+    visibleToolsBtns[1].label.includes('הפצת מסמכים') &&
+    visibleToolsBtns[2].label.includes('זכאות לבגרות'),
     `Tools sidebar labels mismatch: ${visibleToolsBtns.map(b => b.label).join(' | ')}`
   );
 

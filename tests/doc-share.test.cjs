@@ -94,7 +94,7 @@ test('buildRosterSyncPayload preserves existing PINs, generates non-trivial PINs
   let idx = 0;
   const randomFn = () => seq[idx++ % seq.length];
 
-  const { payload, stats } = Core.buildRosterSyncPayload({
+  const { payload, pinsPayload, stats } = Core.buildRosterSyncPayload({
     trainees,
     groups,
     existingRoster,
@@ -118,6 +118,60 @@ test('buildRosterSyncPayload preserves existing PINs, generates non-trivial PINs
   assert.equal(Core.isTrivialPin(payload.students['222222222'].pin), false);
   assert.deepEqual(payload.students['222222222'].groups, ['אנגלית 5 יחל']);
   assert.deepEqual(payload.groups, ['אנגלית 5 יחל', 'היסטוריה יא']);
+
+  // Append-only pinsPayload stores all PINs even when a student leaves and later returns
+  assert.equal(pinsPayload.pins['111111111'], '7391');
+  assert.equal(pinsPayload.pins['222222222'], '5829');
+
+  // Next sync: student 111111111 leaves school
+  const afterLeave = Core.buildRosterSyncPayload({
+    trainees: new Map([['222222222', { tz: '222222222', firstName: 'דניאל', lastName: 'לוי', classKey: 'י1', gradeKey: 'י' }]]),
+    groups,
+    existingRoster: payload,
+    existingPins: pinsPayload,
+    now: 3000
+  });
+  assert.equal(afterLeave.payload.students['111111111'], undefined);
+  assert.equal(afterLeave.pinsPayload.pins['111111111'], '7391'); // still retained in append-only registry
+
+  // Later sync: student 111111111 returns to school -> gets original PIN back
+  const afterReturn = Core.buildRosterSyncPayload({
+    trainees,
+    groups,
+    existingRoster: afterLeave.payload,
+    existingPins: afterLeave.pinsPayload,
+    now: 4000
+  });
+  assert.equal(afterReturn.payload.students['111111111'].pin, '7391');
+  assert.equal(afterReturn.stats.preservedPins, 2);
+  assert.equal(afterReturn.stats.generatedPins, 0);
+});
+
+test('formatClassLabel returns animal nickname when present and falls back to raw class key', () => {
+  const nicknames = { 'יא2': 'שועל', 'י1': 'נשר (י\')', 'יב1': 'יב1' };
+  assert.equal(Core.formatClassLabel('יא2', nicknames), 'שועל');
+  assert.equal(Core.formatClassLabel('י1', nicknames), 'נשר (י\')');
+  assert.equal(Core.formatClassLabel('יב1', nicknames), 'יב1');
+  assert.equal(Core.formatClassLabel('יא5', nicknames), 'יא5');
+  assert.equal(Core.formatClassLabel('יא2', null), 'יא2');
+  assert.equal(Core.formatClassLabel('', nicknames), '');
+  assert.equal(Core.formatClassLabel(null, nicknames), '');
+});
+
+test('buildRosterSyncPayload includes active classNicknames while keeping students[sid].cls canonical', () => {
+  const trainees = new Map([
+    ['111', { tz: '111', firstName: 'אור', lastName: 'טל', classKey: 'יא2', gradeKey: 'יא' }],
+    ['222', { tz: '222', firstName: 'תמר', lastName: 'בר', classKey: 'י1', gradeKey: 'י' }]
+  ]);
+  const { payload } = Core.buildRosterSyncPayload({
+    trainees,
+    groups: [],
+    classNicknames: { 'יא2': 'שועל', 'י1': 'נשר', 'יב9': 'אריה' },
+    now: 5000
+  });
+  assert.equal(payload.students['111'].cls, 'יא2');
+  assert.equal(payload.students['222'].cls, 'י1');
+  assert.deepEqual(payload.classNicknames, { 'יא2': 'שועל', 'י1': 'נשר' });
 });
 
 test('isTrivialPin rejects identical digits, straight sequences, and repeated pairs', () => {
@@ -206,6 +260,10 @@ test('firestore.rules enforces DocShare access matrix (anonymous, org teacher, g
     students: { '100': { firstName: 'אורי', lastName: 'שחר', cls: 'י1', grade: 'י', groups: [], pin: '4829' } },
     groups: []
   });
+  await adminAdapter.db.collection('docShareMeta').doc('pins').set({
+    updatedAt: 12345,
+    pins: { '100': '4829', '999': '6150' }
+  });
   await adminAdapter.db.collection('snapshots').doc('meta').set({ rev: 1 });
 
   // Anonymous student user
@@ -215,6 +273,11 @@ test('firestore.rules enforces DocShare access matrix (anonymous, org teacher, g
   const rosterSnap = await anonAdapter.db.collection('docShareMeta').doc('roster').get();
   assert.equal(rosterSnap.exists, true);
   assert.equal(rosterSnap.data().students['100'].pin, '4829');
+
+  await assert.rejects(
+    () => anonAdapter.db.collection('docShareMeta').doc('pins').get(),
+    { code: 'permission-denied' }
+  );
 
   await assert.rejects(
     () => anonAdapter.db.collection('docShareMeta').doc('roster').set({ hacked: true }),
@@ -244,7 +307,15 @@ test('firestore.rules enforces DocShare access matrix (anonymous, org teacher, g
   const aSnap = await aRef.get();
   assert.equal(aSnap.data().status, 'locked');
 
-  // Org teacher CANNOT write docShareMeta/roster or touch grades/snapshots
+  // Org teacher CANNOT read or write docShareMeta/pins, or write docShareMeta/roster, or touch grades/snapshots
+  await assert.rejects(
+    () => orgTeacher.db.collection('docShareMeta').doc('pins').get(),
+    { code: 'permission-denied' }
+  );
+  await assert.rejects(
+    () => orgTeacher.db.collection('docShareMeta').doc('pins').set({ pins: {} }),
+    { code: 'permission-denied' }
+  );
   await assert.rejects(
     () => orgTeacher.db.collection('docShareMeta').doc('roster').set({ updatedAt: 999 }),
     { code: 'permission-denied' }

@@ -74,15 +74,29 @@
   }
 
   /**
-   * Builds the lean `docShareMeta/roster` Firestore document from the dashboard Store.
-   * - Preserves existing 4-digit PINs permanently for returning student IDs (`sid`).
+   * Builds the lean `docShareMeta/roster` document and the append-only `docShareMeta/pins` registry.
+   * - Preserves existing 4-digit PINs permanently in `pinsPayload.pins` (never deletes departed IDs).
    * - Generates a non-trivial random 4-digit PIN for newly added student IDs.
-   * - Refreshes homeroom class (`cls`), grade, and study groups automatically.
+   * - Refreshes active students, homeroom class (`cls`), grade, and study groups in `payload`.
    */
-  function buildRosterSyncPayload({ trainees, groups, existingRoster = null, now = Date.now(), randomFn } = {}) {
+  function buildRosterSyncPayload({ trainees, groups, classNicknames = null, existingRoster = null, existingPins = null, now = Date.now(), randomFn } = {}) {
     const existingStudents = (existingRoster && existingRoster.students && typeof existingRoster.students === 'object')
       ? existingRoster.students
       : {};
+
+    // Seed append-only PIN map from existingPins (docShareMeta/pins) and backfill from existingRoster
+    const nextPins = {};
+    const rawPinMap = (existingPins && existingPins.pins && typeof existingPins.pins === 'object')
+      ? existingPins.pins
+      : (existingPins && typeof existingPins === 'object' && !Array.isArray(existingPins) ? existingPins : {});
+    for (const [sid, pin] of Object.entries(rawPinMap)) {
+      if (typeof pin === 'string' && /^\d{4}$/.test(pin)) nextPins[sid] = pin;
+    }
+    for (const [sid, stu] of Object.entries(existingStudents)) {
+      if (!nextPins[sid] && stu && typeof stu.pin === 'string' && /^\d{4}$/.test(stu.pin)) {
+        nextPins[sid] = stu.pin;
+      }
+    }
 
     const traineeList = toIterableList(trainees);
     const groupList = toIterableList(groups);
@@ -117,13 +131,13 @@
       const sid = String(t.sid || t.tz || '').trim();
       if (!sid) continue;
 
-      const prev = existingStudents[sid];
       let pin;
-      if (prev && typeof prev.pin === 'string' && /^\d{4}$/.test(prev.pin)) {
-        pin = prev.pin;
+      if (nextPins[sid] && /^\d{4}$/.test(nextPins[sid])) {
+        pin = nextPins[sid];
         preservedPins++;
       } else {
         pin = generateStudentPin(randomFn);
+        nextPins[sid] = pin;
         generatedPins++;
       }
 
@@ -152,19 +166,47 @@
 
     const sortedGroups = [...activeGroupsSet].sort(naturalCompare);
 
+    const activeClassesSet = new Set();
+    for (const s of Object.values(students)) {
+      if (s.cls) activeClassesSet.add(s.cls);
+    }
+    const cleanNicknames = {};
+    const rawNicknames = (classNicknames && typeof classNicknames === 'object' && !Array.isArray(classNicknames))
+      ? classNicknames
+      : {};
+    for (const cls of activeClassesSet) {
+      const nick = String(rawNicknames[cls] || '').trim();
+      if (nick && nick !== cls) cleanNicknames[cls] = nick;
+    }
+
     return {
       payload: {
         updatedAt: now,
         students,
-        groups: sortedGroups
+        groups: sortedGroups,
+        classNicknames: cleanNicknames
+      },
+      pinsPayload: {
+        updatedAt: now,
+        pins: nextPins
       },
       stats: {
         totalStudents: Object.keys(students).length,
         totalGroups: sortedGroups.length,
+        totalStoredPins: Object.keys(nextPins).length,
         preservedPins,
         generatedPins
       }
     };
+  }
+
+  function formatClassLabel(cls, classNicknames) {
+    const raw = String(cls ?? '').trim();
+    if (!raw) return '';
+    const nick = (classNicknames && typeof classNicknames === 'object')
+      ? String(classNicknames[raw] || '').trim()
+      : '';
+    return nick && nick !== raw ? nick : raw;
   }
 
   function formatDateDDMMYY(ts) {
@@ -204,6 +246,7 @@
     isTrivialPin,
     generateStudentPin,
     buildRosterSyncPayload,
+    formatClassLabel,
     formatDateDDMMYY,
     formatDateTime,
     studentDisplayName

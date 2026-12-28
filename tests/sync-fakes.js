@@ -65,7 +65,7 @@ class FakeServer {
       };
       const checkWrite = (path, next, old) => {
         const currentRole = role();
-        if (path === 'docShareMeta/config' || path === 'docShareMeta/roster') {
+        if (path === 'docShareMeta/config' || path === 'docShareMeta/roster' || path === 'docShareMeta/pins') {
           if (!currentRole) deny();
           return;
         }

@@ -4,12 +4,16 @@
   const Core = root.DocShareCore;
   const esc = s => Core ? Core.escapeHtml(s) : String(s ?? '');
 
-  let busy = false;
+  let syncBusy = false;
+  let configBusy = false;
   let loaded = false;
-  let statusMsg = '';
-  let statusIsErr = false;
+  let loadingPromise = null;
+  let panelStatusMsg = '';
+  let panelStatusIsErr = false;
+  let configStatusMsg = '';
+  let configStatusIsErr = false;
   let configData = { sharedDriveId: '', oauthClientId: '', updatedAt: 0, updatedBy: '' };
-  let rosterMeta = { totalStudents: 0, totalGroups: 0, updatedAt: 0, students: null };
+  let rosterMeta = { totalStudents: 0, totalGroups: 0, updatedAt: 0, students: null, classNicknames: {} };
 
   function getDb(cloud) {
     if (cloud && cloud._firebase && cloud._firebase.db) return cloud._firebase.db;
@@ -19,52 +23,95 @@
     return null;
   }
 
+  function resolvePageUrl(relPath) {
+    try {
+      return new URL(relPath, root.location ? root.location.href : 'https://example.invalid/').href;
+    } catch {
+      return relPath;
+    }
+  }
+
+  function collectClassNicknames() {
+    const out = {};
+    if (typeof Store === 'undefined' || !Store.trainees) return out;
+    const rawMap = (typeof Config !== 'undefined' && typeof Config.rosterClassNames === 'function')
+      ? (Config.rosterClassNames() || {})
+      : {};
+    for (const t of Store.trainees.values()) {
+      const cls = String(t?.classKey || t?.homeroom || '').trim();
+      if (!cls || Object.prototype.hasOwnProperty.call(out, cls)) continue;
+      let label = '';
+      if (typeof Config !== 'undefined' && typeof Config.classLabel === 'function') {
+        label = String(Config.classLabel(cls) || '').trim();
+      } else if (rawMap[cls]) {
+        label = String(rawMap[cls]).trim();
+      }
+      if (label && label !== cls) out[cls] = label;
+    }
+    return out;
+  }
+
   function formatSyncSummary() {
     if (!rosterMeta.updatedAt) return 'טרם בוצע סנכרון חניכים ל-DocShare.';
     return `מסונכרנים ${rosterMeta.totalStudents} חניכים ב-${rosterMeta.totalGroups} קבוצות · סנכרון אחרון: ${Core.formatDateTime(rosterMeta.updatedAt)}`;
   }
 
-  async function loadMeta(cloud) {
+  async function loadMeta(cloud, force = false) {
+    if (loaded && !force) return;
+    if (loadingPromise && !force) return loadingPromise;
     const db = getDb(cloud);
     if (!db) return;
-    try {
-      const [cfgSnap, rosterSnap] = await Promise.all([
-        db.collection('docShareMeta').doc('config').get(),
-        db.collection('docShareMeta').doc('roster').get()
-      ]);
-      if (cfgSnap.exists) {
-        const d = cfgSnap.data() || {};
-        configData = {
-          sharedDriveId: String(d.sharedDriveId || ''),
-          oauthClientId: String(d.oauthClientId || ''),
-          updatedAt: Number(d.updatedAt) || 0,
-          updatedBy: String(d.updatedBy || '')
-        };
+
+    loadingPromise = (async () => {
+      try {
+        const [cfgSnap, rosterSnap] = await Promise.all([
+          db.collection('docShareMeta').doc('config').get(),
+          db.collection('docShareMeta').doc('roster').get()
+        ]);
+        if (cfgSnap.exists) {
+          const d = cfgSnap.data() || {};
+          configData = {
+            sharedDriveId: String(d.sharedDriveId || ''),
+            oauthClientId: String(d.oauthClientId || ''),
+            updatedAt: Number(d.updatedAt) || 0,
+            updatedBy: String(d.updatedBy || '')
+          };
+        }
+        if (rosterSnap.exists) {
+          const r = rosterSnap.data() || {};
+          const students = r.students && typeof r.students === 'object' ? r.students : {};
+          const classNicknames = r.classNicknames && typeof r.classNicknames === 'object' ? r.classNicknames : {};
+          rosterMeta = {
+            totalStudents: Object.keys(students).length,
+            totalGroups: Array.isArray(r.groups) ? r.groups.length : 0,
+            updatedAt: Number(r.updatedAt) || 0,
+            students,
+            classNicknames
+          };
+        }
+        loaded = true;
+      } catch (err) {
+        panelStatusIsErr = true;
+        panelStatusMsg = `טעינת נתוני DocShare נכשלה: ${err?.message || ''}`;
+      } finally {
+        loadingPromise = null;
       }
-      if (rosterSnap.exists) {
-        const r = rosterSnap.data() || {};
-        const students = r.students && typeof r.students === 'object' ? r.students : {};
-        rosterMeta = {
-          totalStudents: Object.keys(students).length,
-          totalGroups: Array.isArray(r.groups) ? r.groups.length : 0,
-          updatedAt: Number(r.updatedAt) || 0,
-          students
-        };
-      }
-      loaded = true;
-    } catch (err) {
-      statusIsErr = true;
-      statusMsg = `טעינת הגדרות DocShare נכשלה: ${err?.message || ''}`;
-    }
+    })();
+
+    return loadingPromise;
   }
 
-  function openPrintablePinList(studentsMap) {
+  function openPrintablePinList(studentsMap, classNicknames) {
     const entries = Object.entries(studentsMap || {}).map(([sid, s]) => Object.assign({ sid }, s));
     if (!entries.length) {
-      statusIsErr = true;
-      statusMsg = 'אין חניכים מסונכרנים להדפסה. יש לסנכרן קודם את הרשימה.';
+      panelStatusIsErr = true;
+      panelStatusMsg = 'אין חניכים מסונכרנים להדפסה. יש לסנכרן קודם את הרשימה.';
       return false;
     }
+
+    const nickMap = (classNicknames && typeof classNicknames === 'object' && Object.keys(classNicknames).length)
+      ? classNicknames
+      : collectClassNicknames();
 
     const byClass = new Map();
     for (const s of entries) {
@@ -78,13 +125,14 @@
       const list = byClass.get(cls).sort((a, b) =>
         Core.naturalCompare(a.lastName, b.lastName) || Core.naturalCompare(a.firstName, b.firstName)
       );
+      const clsLabel = cls === 'ללא כיתת אם' ? cls : Core.formatClassLabel(cls, nickMap);
       const rowsHtml = list.map(s => `<tr>
         <td>${esc(Core.studentDisplayName(s))}</td>
         <td class="pin-cell">${esc(s.pin || '----')}</td>
       </tr>`).join('');
       return `<section class="cls-sheet${idx > 0 ? ' page-break' : ''}">
         <header class="sheet-head">
-          <h2>קודי כניסה אישיים — ${esc(cls)}</h2>
+          <h2>קודי כניסה אישיים — ${esc(clsLabel)}</h2>
           <span>תיכון אתגרי העתיד · ${list.length} חניכים</span>
         </header>
         <table>
@@ -96,8 +144,8 @@
 
     const win = root.open('', '_blank', 'width=820,height=900');
     if (!win) {
-      statusIsErr = true;
-      statusMsg = 'הדפדפן חסם את חלון ההדפסה. אפשרו חלונות קופצים ונסו שוב.';
+      panelStatusIsErr = true;
+      panelStatusMsg = 'הדפדפן חסם את חלון ההדפסה. אפשרו חלונות קופצים ונסו שוב.';
       return false;
     }
 
@@ -136,126 +184,242 @@
     return true;
   }
 
-  function renderHtml(host, cloud) {
-    const dis = busy ? ' disabled' : '';
-    host.innerHTML = `<section class="card p-4 space-y-4" dir="rtl" aria-label="ניהול הפצת מסמכים DocShare">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 class="font-semibold text-[#355747]">הפצת מסמכים לחניכים (DocShare)</h3>
-          <p class="text-xs text-slate-500 mt-0.5">הגדרות Google Drive, סנכרון מצבת חניכים וקבוצות, והפקת רשימת קודים אישיים למחנכות.</p>
+  /* ==================== 1. Internal Dashboard Panel (#docSharePanelRoot) ==================== */
+  function renderPanelHtml(host, cloud) {
+    const dis = syncBusy ? ' disabled' : '';
+    const configMissing = loaded && (!configData.sharedDriveId || !configData.oauthClientId);
+
+    host.innerHTML = `<div class="space-y-5 max-w-5xl" dir="rtl">
+      <header class="space-y-1">
+        <h2 class="text-xl font-bold text-[#355747]">הפצת מסמכים לכיתה</h2>
+        <p class="text-sm text-slate-600">הפצת עותקי Google Docs אישיים לחניכים ללא טלפונים וללא התחברות חניכים, וסנכרון רשימת הכיתות והקודים האישיים.</p>
+      </header>
+
+      ${configMissing ? `<div class="rounded-2xl px-4 py-3 text-sm" style="background:#FDF3DF;color:#8A530B;">
+        חיבור Google Drive עדיין לא הושלם. מנהל המערכת יכול להזין את פרטי החיבור תחת <strong>הגדרות ← ניהול מערכת</strong>.
+      </div>` : ''}
+
+      <section aria-label="כניסה מהירה למסכי ההפצה" class="grid md:grid-cols-2 gap-4">
+        <article class="rounded-2xl p-5 flex flex-col justify-between gap-4" style="background:#FFFFFF;box-shadow:0 4px 18px rgba(34,51,43,0.06);">
+          <div class="space-y-1.5">
+            <div class="inline-flex items-center gap-2 text-xs font-semibold px-2.5 py-1 rounded-full" style="background:#E8F0EA;color:#355747;">למורים</div>
+            <h3 class="text-base font-bold text-[#355747]">כניסת מורה</h3>
+            <p class="text-sm text-slate-600">הפצת עותקים אישיים לכיתה או לקבוצת לימוד, נעילת עריכה בסיום השיעור והצצת קודים מהירה.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 pt-1">
+            <a href="docs-teacher.html" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">פתיחת דף המורה ↗</a>
+            <button type="button" class="btn btn-ghost btn-sm" data-ds-panel="copyLink" data-url="docs-teacher.html">העתקת קישור</button>
+          </div>
+        </article>
+
+        <article class="rounded-2xl p-5 flex flex-col justify-between gap-4" style="background:#FFFFFF;box-shadow:0 4px 18px rgba(34,51,43,0.06);">
+          <div class="space-y-1.5">
+            <div class="inline-flex items-center gap-2 text-xs font-semibold px-2.5 py-1 rounded-full" style="background:#F7F4ED;color:#355747;">לחניכים</div>
+            <h3 class="text-base font-bold text-[#355747]">כניסת חניך</h3>
+            <p class="text-sm text-slate-600">עמוד שער נקי למחשבי הכיתה והמעבדה — החניך בוחר כיתה ושם, מקליד קוד אישי ונכנס למסמכים שלו.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 pt-1">
+            <a href="docs.html" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">פתיחת דף החניכים ↗</a>
+            <button type="button" class="btn btn-ghost btn-sm" data-ds-panel="copyLink" data-url="docs.html">העתקת קישור</button>
+          </div>
+        </article>
+      </section>
+
+      <section aria-label="מצבת חניכים וקודים אישיים" class="rounded-2xl p-5 space-y-4" style="background:#FFFFFF;box-shadow:0 4px 18px rgba(34,51,43,0.06);">
+        <div class="space-y-1">
+          <h3 class="text-base font-bold text-[#355747]">מצבת חניכים וקודים אישיים</h3>
+          <p class="text-sm text-slate-600" style="font-variant-numeric:tabular-nums;">${esc(formatSyncSummary())}</p>
         </div>
-        <div class="flex flex-wrap gap-2">
-          <a href="docs-teacher.html" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">דף המורה ↗</a>
-          <a href="docs.html" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">דף החניכים ↗</a>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+          <button type="button" class="btn btn-primary btn-sm" data-ds-panel="syncRoster"${dis}>
+            ${syncBusy ? 'מסנכרן...' : 'סנכרן רשימת חניכים וקבוצות ל-DocShare'}
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" data-ds-panel="printPins"${syncBusy || !rosterMeta.totalStudents ? ' disabled' : ''}>
+            רשימת קודים להדפסה
+          </button>
         </div>
-      </div>
 
-      <div class="grid md:grid-cols-2 gap-3">
-        <label class="flex flex-col gap-1 text-xs font-medium text-slate-700">
-          מזהה תיקייה משותפת (Shared Drive ID)
-          <input type="text" id="dsAdminSharedDriveId" class="inp" dir="ltr" autocomplete="off" value="${esc(configData.sharedDriveId)}" placeholder="0A..."${dis}>
-        </label>
-        <label class="flex flex-col gap-1 text-xs font-medium text-slate-700">
-          מזהה לקוח OAuth (Google Cloud Client ID)
-          <input type="text" id="dsAdminOauthClientId" class="inp" dir="ltr" autocomplete="off" value="${esc(configData.oauthClientId)}" placeholder="123456-....apps.googleusercontent.com"${dis}>
-        </label>
-      </div>
+        <p class="text-xs text-slate-500">בכל סנכרון נשמרים הקודים הקיימים לצמיתות, מוגרלים קודים חדשים למצטרפים חדשים, ומתעדכנים שמות הכיתות וקבוצות הלימוד.</p>
+        ${panelStatusMsg ? `<p class="text-sm ${panelStatusIsErr ? 'text-rose-700 font-semibold' : 'text-[#355747] font-semibold'}" role="status" aria-live="polite">${esc(panelStatusMsg)}</p>` : ''}
+      </section>
+    </div>`;
 
-      <div class="flex flex-wrap items-center gap-2">
-        <button type="button" class="btn btn-primary btn-sm" data-ds-admin="saveConfig"${dis}>שמירת הגדרות דרייב</button>
-        <button type="button" class="btn btn-primary btn-sm" data-ds-admin="syncRoster"${dis}>${busy ? 'מסנכרן...' : 'סנכרן רשימת חניכים וקבוצות ל-DocShare'}</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-ds-admin="printPins"${dis || !rosterMeta.totalStudents ? ' disabled' : ''}>רשימת קודים להדפסה</button>
-      </div>
-
-      <div class="text-xs text-slate-600" style="font-variant-numeric:tabular-nums;">${esc(formatSyncSummary())}</div>
-      ${statusMsg ? `<p class="text-xs ${statusIsErr ? 'text-rose-700 font-semibold' : 'text-[#355747] font-semibold'}" role="status" aria-live="polite">${esc(statusMsg)}</p>` : ''}
-    </section>`;
-
-    if (!host._dsAdminBound) {
-      host._dsAdminBound = true;
+    if (!host._dsPanelBound) {
+      host._dsPanelBound = true;
       host.addEventListener('click', async e => {
-        const btn = e.target.closest && e.target.closest('[data-ds-admin]');
-        if (!btn || busy) return;
-        const act = btn.dataset.dsAdmin;
+        const btn = e.target.closest && e.target.closest('[data-ds-panel]');
+        if (!btn) return;
+        const act = btn.dataset.dsPanel;
         const activeCloud = host._dsCloud || cloud;
-        const db = getDb(activeCloud);
-        if (!db || !activeCloud?.isAdmin?.()) {
-          statusIsErr = true;
-          statusMsg = 'פעולה זו זמינה למנהלי מערכת בלבד.';
-          renderHtml(host, activeCloud);
-          return;
-        }
 
-        if (act === 'saveConfig') {
-          const sharedDriveId = (document.getElementById('dsAdminSharedDriveId')?.value || '').trim();
-          const oauthClientId = (document.getElementById('dsAdminOauthClientId')?.value || '').trim();
-          busy = true;
-          statusMsg = '';
-          statusIsErr = false;
-          renderHtml(host, activeCloud);
+        if (act === 'copyLink') {
+          const fullUrl = resolvePageUrl(btn.dataset.url || '');
           try {
-            const payload = {
-              sharedDriveId,
-              oauthClientId,
-              updatedAt: Date.now(),
-              updatedBy: activeCloud.identity?.()?.email || ''
-            };
-            await db.collection('docShareMeta').doc('config').set(payload, { merge: true });
-            configData = payload;
-            statusMsg = 'הגדרות DocShare נשמרו בענן.';
-          } catch (err) {
-            statusIsErr = true;
-            statusMsg = `שמירת ההגדרות נכשלה: ${err?.message || ''}`;
-          } finally {
-            busy = false;
-            renderHtml(host, activeCloud);
+            await navigator.clipboard.writeText(fullUrl);
+            if (typeof UiMicro !== 'undefined' && typeof UiMicro.flashSent === 'function') {
+              UiMicro.flashSent(btn, 'הועתק ✓');
+            } else {
+              panelStatusIsErr = false;
+              panelStatusMsg = 'הקישור הועתק ללוח.';
+              renderPanelHtml(host, activeCloud);
+            }
+          } catch {
+            panelStatusIsErr = true;
+            panelStatusMsg = 'לא הצלחנו להעתיק את הקישור אוטומטית.';
+            renderPanelHtml(host, activeCloud);
           }
           return;
         }
 
         if (act === 'syncRoster') {
-          if (typeof Store === 'undefined' || !Store.trainees || !Store.trainees.size) {
-            statusIsErr = true;
-            statusMsg = 'אין חניכים פעילים במצבת הנוכחית. יש לטעון מצבת תלמידים לפני סנכרון.';
-            renderHtml(host, activeCloud);
+          if (syncBusy) return;
+          const db = getDb(activeCloud);
+          if (!db) {
+            panelStatusIsErr = true;
+            panelStatusMsg = 'חיבור הענן אינו זמין כרגע.';
+            renderPanelHtml(host, activeCloud);
             return;
           }
-          busy = true;
-          statusMsg = '';
-          statusIsErr = false;
-          renderHtml(host, activeCloud);
+          if (typeof Store === 'undefined' || !Store.trainees || !Store.trainees.size) {
+            panelStatusIsErr = true;
+            panelStatusMsg = 'אין חניכים פעילים במצבת הנוכחית. יש לטעון מצבת תלמידים לפני סנכרון.';
+            renderPanelHtml(host, activeCloud);
+            return;
+          }
+          syncBusy = true;
+          panelStatusMsg = '';
+          panelStatusIsErr = false;
+          renderPanelHtml(host, activeCloud);
           try {
-            const existingSnap = await db.collection('docShareMeta').doc('roster').get();
-            const existingRoster = existingSnap.exists ? existingSnap.data() : null;
-            const { payload, stats } = Core.buildRosterSyncPayload({
+            const [existingRosterSnap, existingPinsSnap] = await Promise.all([
+              db.collection('docShareMeta').doc('roster').get(),
+              db.collection('docShareMeta').doc('pins').get()
+            ]);
+            const existingRoster = existingRosterSnap.exists ? existingRosterSnap.data() : null;
+            const existingPins = existingPinsSnap.exists ? existingPinsSnap.data() : null;
+            const classNicknames = collectClassNicknames();
+            const { payload, pinsPayload, stats } = Core.buildRosterSyncPayload({
               trainees: Store.trainees,
               groups: Store.groups,
-              existingRoster
+              classNicknames,
+              existingRoster,
+              existingPins
             });
-            await db.collection('docShareMeta').doc('roster').set(payload);
+            await Promise.all([
+              db.collection('docShareMeta').doc('pins').set(pinsPayload),
+              db.collection('docShareMeta').doc('roster').set(payload)
+            ]);
             rosterMeta = {
               totalStudents: stats.totalStudents,
               totalGroups: stats.totalGroups,
               updatedAt: payload.updatedAt,
-              students: payload.students
+              students: payload.students,
+              classNicknames: payload.classNicknames
             };
-            statusMsg = `הסנכרון הושלם: ${stats.totalStudents} חניכים (${stats.preservedPins} קודים נשמרו, ${stats.generatedPins} קודים חדשים נוצרו).`;
+            panelStatusMsg = `הסנכרון הושלם: ${stats.totalStudents} חניכים (${stats.preservedPins} קודים נשמרו, ${stats.generatedPins} קודים חדשים נוצרו).`;
           } catch (err) {
-            statusIsErr = true;
-            statusMsg = `סנכרון הרשימה נכשל: ${err?.message || ''}`;
+            panelStatusIsErr = true;
+            panelStatusMsg = `סנכרון הרשימה נכשל: ${err?.message || ''}`;
           } finally {
-            busy = false;
-            renderHtml(host, activeCloud);
+            syncBusy = false;
+            renderPanelHtml(host, activeCloud);
           }
           return;
         }
 
         if (act === 'printPins') {
           if (!rosterMeta.students) {
-            await loadMeta(activeCloud);
+            await loadMeta(activeCloud, true);
           }
-          const ok = openPrintablePinList(rosterMeta.students);
-          if (!ok) renderHtml(host, activeCloud);
+          const ok = openPrintablePinList(rosterMeta.students, rosterMeta.classNicknames);
+          if (!ok) renderPanelHtml(host, activeCloud);
+        }
+      });
+    }
+    host._dsCloud = cloud;
+  }
+
+  function renderPanel(cloud) {
+    const host = document.getElementById('docSharePanelRoot');
+    if (!host) return;
+    renderPanelHtml(host, cloud);
+    if (!loaded) {
+      loadMeta(cloud).then(() => {
+        if (document.getElementById('docSharePanelRoot') === host) {
+          renderPanelHtml(host, cloud);
+        }
+      });
+    }
+  }
+
+  /* ==================== 2. Focused Admin Technical Settings Card (#docShareAdminZone) ==================== */
+  function renderAdminCardHtml(host, cloud) {
+    const dis = configBusy ? ' disabled' : '';
+    host.innerHTML = `<section class="card p-4 space-y-3" dir="rtl" aria-label="הגדרות חיבור DocShare">
+      <div>
+        <h3 class="font-semibold">הגדרות חיבור DocShare</h3>
+        <p class="text-xs text-slate-500 mt-0.5">הגדרות טכניות לחיבור Google Drive עבור מסך הפצת המסמכים.</p>
+      </div>
+
+      <div class="space-y-3">
+        <label class="flex flex-col gap-1 text-xs font-medium text-slate-700">
+          מזהה תיקייה משותפת (Shared Drive ID)
+          <input type="text" id="dsAdminSharedDriveId" class="inp w-full" dir="ltr" autocomplete="off" value="${esc(configData.sharedDriveId)}" placeholder="0A..."${dis}>
+        </label>
+        <label class="flex flex-col gap-1 text-xs font-medium text-slate-700">
+          מזהה לקוח OAuth (Google Cloud Client ID)
+          <input type="text" id="dsAdminOauthClientId" class="inp w-full" dir="ltr" autocomplete="off" value="${esc(configData.oauthClientId)}" placeholder="123456-....apps.googleusercontent.com"${dis}>
+        </label>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" class="btn btn-primary btn-sm" data-ds-admin="saveConfig"${dis}>${configBusy ? 'שומר...' : 'שמירת הגדרות דרייב'}</button>
+      </div>
+
+      ${configStatusMsg ? `<p class="text-xs ${configStatusIsErr ? 'text-rose-700 font-semibold' : 'text-[#355747] font-semibold'}" role="status" aria-live="polite">${esc(configStatusMsg)}</p>` : ''}
+    </section>`;
+
+    if (!host._dsAdminBound) {
+      host._dsAdminBound = true;
+      host.addEventListener('click', async e => {
+        const btn = e.target.closest && e.target.closest('[data-ds-admin="saveConfig"]');
+        if (!btn || configBusy) return;
+        const activeCloud = host._dsCloud || cloud;
+        const db = getDb(activeCloud);
+        if (!db || !activeCloud?.isAdmin?.()) {
+          configStatusIsErr = true;
+          configStatusMsg = 'פעולה זו זמינה למנהלי מערכת בלבד.';
+          renderAdminCardHtml(host, activeCloud);
+          return;
+        }
+        const sharedDriveId = (document.getElementById('dsAdminSharedDriveId')?.value || '').trim();
+        const oauthClientId = (document.getElementById('dsAdminOauthClientId')?.value || '').trim();
+        configBusy = true;
+        configStatusMsg = '';
+        configStatusIsErr = false;
+        renderAdminCardHtml(host, activeCloud);
+        try {
+          const payload = {
+            sharedDriveId,
+            oauthClientId,
+            updatedAt: Date.now(),
+            updatedBy: activeCloud.identity?.()?.email || ''
+          };
+          await db.collection('docShareMeta').doc('config').set(payload, { merge: true });
+          configData = payload;
+          configStatusMsg = 'הגדרות הדרייב נשמרו בענן.';
+          if (typeof UiMicro !== 'undefined' && typeof UiMicro.flashSent === 'function') {
+            UiMicro.flashSent(btn, 'נשמר ✓');
+          }
+          const panelHost = document.getElementById('docSharePanelRoot');
+          if (panelHost) renderPanelHtml(panelHost, activeCloud);
+        } catch (err) {
+          configStatusIsErr = true;
+          configStatusMsg = `שמירת ההגדרות נכשלה: ${err?.message || ''}`;
+        } finally {
+          configBusy = false;
+          renderAdminCardHtml(host, activeCloud);
         }
       });
     }
@@ -269,15 +433,15 @@
       host.innerHTML = '';
       return;
     }
-    renderHtml(host, cloud);
+    renderAdminCardHtml(host, cloud);
     if (!loaded) {
       loadMeta(cloud).then(() => {
         if (document.getElementById('docShareAdminZone') === host && cloud.isAdmin()) {
-          renderHtml(host, cloud);
+          renderAdminCardHtml(host, cloud);
         }
       });
     }
   }
 
-  root.DocShareAdmin = { render, openPrintablePinList };
+  root.DocShareAdmin = { render, renderPanel, openPrintablePinList, collectClassNicknames };
 })(typeof window !== 'undefined' ? window : globalThis);

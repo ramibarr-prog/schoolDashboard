@@ -47,6 +47,16 @@
     }
   }
 
+  function rosterClassNicknames() {
+    return (state.roster && state.roster.classNicknames && typeof state.roster.classNicknames === 'object')
+      ? state.roster.classNicknames
+      : {};
+  }
+
+  function classDisplay(cls) {
+    return Core.formatClassLabel(cls, rosterClassNicknames()) || cls || '';
+  }
+
   function allStudents() {
     const map = state.roster?.students || {};
     return Object.entries(map).map(([sid, s]) => Object.assign({ sid }, s));
@@ -89,7 +99,7 @@
       return;
     }
     host.innerHTML = `
-      <span class="ds-user-chip">${esc(Core.studentDisplayName(student))}${student.cls ? ` · ${esc(student.cls)}` : ''}</span>
+      <span class="ds-user-chip">${esc(Core.studentDisplayName(student))}${student.cls ? ` · ${esc(classDisplay(student.cls))}` : ''}</span>
       <button type="button" class="ds-topbar-btn" data-act="logout" style="background:rgba(255,255,255,0.24);">יציאה</button>
     `;
   }
@@ -109,11 +119,11 @@
 
     const classPickerHtml = usePills
       ? `<div class="ds-class-pills" role="group" aria-label="בחירת כיתה">
-          ${classes.map(cls => `<button type="button" class="ds-class-pill" data-act="pickClass" data-cls="${esc(cls)}" aria-pressed="${cls === state.selectedClass}">${esc(cls)}</button>`).join('')}
+          ${classes.map(cls => `<button type="button" class="ds-class-pill" data-act="pickClass" data-cls="${esc(cls)}" aria-pressed="${cls === state.selectedClass}">${esc(classDisplay(cls))}</button>`).join('')}
         </div>`
       : `<select id="dsClassSelect" class="ds-select" aria-label="בחירת כיתה">
           <option value="">בחרו כיתה...</option>
-          ${classes.map(cls => `<option value="${esc(cls)}"${cls === state.selectedClass ? ' selected' : ''}>${esc(cls)}</option>`).join('')}
+          ${classes.map(cls => `<option value="${esc(cls)}"${cls === state.selectedClass ? ' selected' : ''}>${esc(classDisplay(cls))}</option>`).join('')}
         </select>`;
 
     const canSubmit = Boolean(state.selectedClass && state.selectedSid && state.pinInput.length === 4);

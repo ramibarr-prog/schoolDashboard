@@ -57,6 +57,16 @@
     toastTimer = setTimeout(() => el.classList.remove('is-visible'), 3600);
   }
 
+  function rosterClassNicknames() {
+    return (state.roster && state.roster.classNicknames && typeof state.roster.classNicknames === 'object')
+      ? state.roster.classNicknames
+      : {};
+  }
+
+  function classDisplay(cls) {
+    return Core.formatClassLabel(cls, rosterClassNicknames()) || cls || '';
+  }
+
   function rosterStudentsList() {
     const map = state.roster?.students || {};
     return Object.entries(map).map(([sid, s]) => Object.assign({ sid }, s))
@@ -159,7 +169,8 @@
       resultsHtml = `<p class="ds-hint" style="margin:10px 0 0;">הקלידו שם פרטי או משפחה כדי לראות מיד את הכיתה והקוד האישי של החניך.</p>`;
     } else {
       const matches = rosterStudentsList().filter(s => {
-        const full = `${s.firstName} ${s.lastName} ${s.lastName} ${s.firstName} ${s.cls}`.toLowerCase();
+        const clsLabel = classDisplay(s.cls);
+        const full = `${s.firstName} ${s.lastName} ${s.lastName} ${s.firstName} ${s.cls} ${clsLabel}`.toLowerCase();
         return full.includes(q);
       }).slice(0, 12);
 
@@ -170,7 +181,7 @@
           <div class="ds-pin-row">
             <div>
               <div class="ds-pin-name">${esc(Core.studentDisplayName(s))}</div>
-              <div class="ds-pin-cls">${esc(s.cls || 'ללא כיתה')}</div>
+              <div class="ds-pin-cls">${esc(classDisplay(s.cls) || 'ללא כיתה')}</div>
             </div>
             <div class="ds-pin-code tabular" aria-label="קוד אישי ${esc(s.pin)}">${esc(s.pin || '----')}</div>
           </div>
@@ -278,7 +289,7 @@
             </div>
             <select id="dsTargetSelect" class="ds-select" style="flex:1 1 240px;max-width:420px;" aria-label="${state.audienceMode === 'class' ? 'בחירת כיתת אם' : 'בחירת קבוצת לימוד'}"${state.distributing ? ' disabled' : ''}>
               <option value="">${state.audienceMode === 'class' ? 'בחרו כיתת אם...' : 'בחרו קבוצת לימוד...'}</option>
-              ${targets.map(t => `<option value="${esc(t)}"${t === state.selectedTarget ? ' selected' : ''}>${esc(t)}</option>`).join('')}
+              ${targets.map(t => `<option value="${esc(t)}"${t === state.selectedTarget ? ' selected' : ''}>${esc(state.audienceMode === 'class' ? classDisplay(t) : t)}</option>`).join('')}
             </select>
           </div>
         </div>
@@ -310,7 +321,8 @@
     const filtered = state.assignments.filter(a => {
       if (state.filterScope === 'mine' && (a.teacherEmail || '').toLowerCase() !== myEmail) return false;
       if (!q) return true;
-      const hay = `${a.title || ''} ${a.subject || ''} ${a.targetLabel || ''} ${a.teacherName || ''}`.toLowerCase();
+      const targetDisplay = classDisplay(a.targetLabel);
+      const hay = `${a.title || ''} ${a.subject || ''} ${a.targetLabel || ''} ${targetDisplay} ${a.teacherName || ''}`.toLowerCase();
       return hay.includes(q);
     });
 
@@ -334,7 +346,7 @@
                 <div class="ds-assignment-meta">
                   <span>${esc(a.subject || '')}</span>
                   <span class="ds-meta-dot">•</span>
-                  <span>${esc(a.targetLabel || '')}</span>
+                  <span>${esc(classDisplay(a.targetLabel))}</span>
                   <span class="ds-meta-dot">•</span>
                   <span>${esc(Core.formatDateDDMMYY(a.createdAt))}</span>
                   <span class="ds-meta-dot">•</span>
@@ -366,7 +378,7 @@
             ${addOpen ? `<div class="ds-add-student-box">
               <select class="ds-select" id="dsAddStudentSelect" aria-label="בחירת חניך להוספה למטלה">
                 <option value="">בחרו חניך מהרשימה...</option>
-                ${missingStudents.map(s => `<option value="${esc(s.sid)}"${s.sid === state.addStudentSid ? ' selected' : ''}>${esc(Core.studentDisplayName(s))}${s.cls ? ` (${esc(s.cls)})` : ''}</option>`).join('')}
+                ${missingStudents.map(s => `<option value="${esc(s.sid)}"${s.sid === state.addStudentSid ? ' selected' : ''}>${esc(Core.studentDisplayName(s))}${s.cls ? ` (${esc(classDisplay(s.cls))})` : ''}</option>`).join('')}
               </select>
               ${!a.templateId ? `<input type="url" id="dsAddStudentTemplate" class="ds-input ds-input-ltr" style="flex:1 1 220px;min-height:36px;" value="${esc(state.addStudentTemplateOverride)}" placeholder="קישור למסמך התבנית ב-Google Docs">` : ''}
               <button type="button" class="ds-btn ds-btn-primary ds-btn-sm" data-act="confirmAddStudent" data-id="${esc(a.id)}"${isBusy ? ' disabled' : ''}>הפק עותק לחניך</button>
@@ -485,9 +497,10 @@
     if (state.distributing) return;
     const title = state.title.trim();
     const subject = state.subject.trim();
-    const targetLabel = state.selectedTarget;
+    const rawTarget = state.selectedTarget;
+    const targetLabel = state.audienceMode === 'class' ? classDisplay(rawTarget) : rawTarget;
     const templateId = Drive.extractFileId(state.templateUrl);
-    const chosen = studentsForTarget(state.audienceMode, targetLabel).filter(s => state.selectedSids.has(s.sid));
+    const chosen = studentsForTarget(state.audienceMode, rawTarget).filter(s => state.selectedSids.has(s.sid));
 
     if (!title || !subject || !targetLabel || !templateId || !chosen.length) {
       toast('יש למלא את כל השדות ולבחור לפחות חניך אחד.', true);

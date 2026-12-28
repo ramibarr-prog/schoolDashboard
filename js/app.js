@@ -14,7 +14,7 @@ const setText = (id, text) => { const el = $(id); if (el) el.textContent = text;
 const setVal = (id, v) => { const el = $(id); if (el) el.value = v; };
 const on = (id, ev, fn) => { const el = $(id); if (el) el.addEventListener(ev, fn); };
 
-const TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'tracking', 'bagrutPrep', 'sadin', 'profile', 'settings', 'aiPrivacy', 'accommodations', 'transfers', 'homerooms'];
+const TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'tracking', 'bagrutPrep', 'sadin', 'profile', 'settings', 'aiPrivacy', 'accommodations', 'transfers', 'homerooms', 'docShare'];
 const SCREEN_FILTER_KEYS = ['bagrut', 'groups', 'groupDesk', 'tracking', 'bagrutPrep', 'sheet', 'weakness', 'settings', 'aiPrivacy', 'accommodations'];
 /* לשוניות שתוכנן תלוי בסינון הגלובלי ובהערכות הזכאות */
 const FILTERED_TABS = ['overview', 'bagrut', 'groups', 'groupDesk', 'tracking', 'bagrutPrep', 'sadin', 'profile', 'accommodations'];
@@ -486,7 +486,8 @@ const App = {
       profile: this.renderTrainee360Panel, settings: this.renderSettingsPanel, aiPrivacy: this.renderAiPrivacyPanel,
       accommodations: this.renderAccommodations, tracking() { TrackingView.render(this); }, bagrutPrep() { TrackingView.render(this); },
       transfers() { TransferView.renderDesktop(); },
-      homerooms() { if (typeof HomeroomAuditView !== 'undefined') HomeroomAuditView.render(this); }
+      homerooms() { if (typeof HomeroomAuditView !== 'undefined') HomeroomAuditView.render(this); },
+      docShare() { if (typeof DocShareAdmin !== 'undefined' && typeof DocShareAdmin.renderPanel === 'function') DocShareAdmin.renderPanel(this.cloudService()); }
     }[tab];
     try { fn.call(this); } catch (e) { console.error(e); this.toast(`שגיאה בהצגת הפאנל: ${e.message}`, 'error'); }
     this.icons();
