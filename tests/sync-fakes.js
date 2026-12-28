@@ -61,6 +61,10 @@ class FakeServer {
           if (role() || isOrgTeacher()) return;
           deny();
         }
+        if (path === 'docShareMeta/idMap') {
+          if (role()) return;
+          deny();
+        }
         if (auth.currentUser && (path === 'docShareAssignments' || path.startsWith('docShareAssignments/'))) return;
         if (auth.currentUser && !list && (path.startsWith('homeroomReports/') || path.startsWith('groupTransfers/')) &&
             store.docs.get(path)?.createdByUid === auth.currentUser.uid) return;
@@ -69,7 +73,7 @@ class FakeServer {
       };
       const checkWrite = (path, next, old) => {
         const currentRole = role();
-        if (path === 'docShareMeta/config' || path === 'docShareMeta/roster' || path === 'docShareMeta/pins') {
+        if (path === 'docShareMeta/config' || path === 'docShareMeta/roster' || path === 'docShareMeta/pins' || path === 'docShareMeta/idMap') {
           if (!currentRole) deny();
           return;
         }

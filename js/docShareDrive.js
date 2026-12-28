@@ -321,7 +321,7 @@
   async function setAssignmentLock(token, copies, lock, options = {}) {
     const entries = Array.isArray(copies)
       ? copies
-      : Object.entries(copies || {}).map(([sid, copy]) => Object.assign({ sid }, copy));
+      : Object.entries(copies || {}).map(([dsKey, copy]) => Object.assign({ dsKey }, copy));
 
     const validEntries = entries.filter(e => e && e.docId && e.permissionId);
     const targetRole = lock ? 'reader' : 'writer';
@@ -338,7 +338,7 @@
           },
           { fetchImpl: options.fetchImpl }
         );
-        return { sid: entry.sid, docId: entry.docId, role: targetRole };
+        return { dsKey: entry.dsKey || entry.sid || '', docId: entry.docId, role: targetRole };
       },
       {
         concurrency: options.concurrency || 10,

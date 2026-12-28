@@ -65,6 +65,23 @@
     if (panelHost) renderPanelHtml(panelHost, cloud || panelHost._dsCloud);
   }
 
+  async function migrateExistingAssignments(db, sidToKey) {
+    if (!db || !sidToKey || typeof sidToKey !== 'object' || !Object.keys(sidToKey).length) return 0;
+    const snap = await db.collection('docShareAssignments').get();
+    let migratedCount = 0;
+    const updates = [];
+    snap.forEach(doc => {
+      const data = doc.data() || {};
+      const res = Core.migrateAssignmentCopies(data.copies, sidToKey);
+      if (res.changed) {
+        migratedCount++;
+        updates.push(doc.ref.update({ copies: res.copies }));
+      }
+    });
+    if (updates.length) await Promise.all(updates);
+    return migratedCount;
+  }
+
   async function runAutoSync(cloud) {
     if (syncBusy) return { action: 'skip', reason: 'busy' };
     const db = getDb(cloud);
@@ -77,19 +94,22 @@
     }
 
     try {
-      const [existingRosterSnap, existingPinsSnap] = await Promise.all([
+      const [existingRosterSnap, existingPinsSnap, existingIdMapSnap] = await Promise.all([
         db.collection('docShareMeta').doc('roster').get(),
-        db.collection('docShareMeta').doc('pins').get()
+        db.collection('docShareMeta').doc('pins').get(),
+        db.collection('docShareMeta').doc('idMap').get()
       ]);
       const existingRoster = existingRosterSnap.exists ? existingRosterSnap.data() : null;
       const existingPins = existingPinsSnap.exists ? existingPinsSnap.data() : null;
+      const existingIdMap = existingIdMapSnap.exists ? existingIdMapSnap.data() : null;
       const classNicknames = collectClassNicknames();
-      const { payload, pinsPayload, stats } = Core.buildRosterSyncPayload({
+      const { payload, pinsPayload, idMapPayload, stats } = Core.buildRosterSyncPayload({
         trainees: Store.trainees,
         groups: Store.groups,
         classNicknames,
         existingRoster,
-        existingPins
+        existingPins,
+        existingIdMap
       });
 
       const decision = Core.evaluateDocShareAutoSync({
@@ -117,10 +137,12 @@
         return decision;
       }
 
+      await db.collection('docShareMeta').doc('idMap').set(idMapPayload);
       await Promise.all([
         db.collection('docShareMeta').doc('pins').set(pinsPayload),
         db.collection('docShareMeta').doc('roster').set(payload)
       ]);
+      await migrateExistingAssignments(db, idMapPayload.sidToKey);
       antiWipeBlocked = null;
       rosterMeta = {
         totalStudents: stats.totalStudents,
@@ -192,7 +214,7 @@
   }
 
   function openPrintablePinList(studentsMap, classNicknames) {
-    const entries = Object.entries(studentsMap || {}).map(([sid, s]) => Object.assign({ sid }, s));
+    const entries = Object.entries(studentsMap || {}).map(([dsKey, s]) => Object.assign({ dsKey }, s));
     if (!entries.length) {
       panelStatusIsErr = true;
       panelStatusMsg = 'אין חניכים מסונכרנים להדפסה. יש לסנכרן קודם את הרשימה.';
@@ -386,24 +408,29 @@
           panelStatusIsErr = false;
           renderPanelHtml(host, activeCloud);
           try {
-            const [existingRosterSnap, existingPinsSnap] = await Promise.all([
+            const [existingRosterSnap, existingPinsSnap, existingIdMapSnap] = await Promise.all([
               db.collection('docShareMeta').doc('roster').get(),
-              db.collection('docShareMeta').doc('pins').get()
+              db.collection('docShareMeta').doc('pins').get(),
+              db.collection('docShareMeta').doc('idMap').get()
             ]);
             const existingRoster = existingRosterSnap.exists ? existingRosterSnap.data() : null;
             const existingPins = existingPinsSnap.exists ? existingPinsSnap.data() : null;
+            const existingIdMap = existingIdMapSnap.exists ? existingIdMapSnap.data() : null;
             const classNicknames = collectClassNicknames();
-            const { payload, pinsPayload, stats } = Core.buildRosterSyncPayload({
+            const { payload, pinsPayload, idMapPayload, stats } = Core.buildRosterSyncPayload({
               trainees: Store.trainees,
               groups: Store.groups,
               classNicknames,
               existingRoster,
-              existingPins
+              existingPins,
+              existingIdMap
             });
+            await db.collection('docShareMeta').doc('idMap').set(idMapPayload);
             await Promise.all([
               db.collection('docShareMeta').doc('pins').set(pinsPayload),
               db.collection('docShareMeta').doc('roster').set(payload)
             ]);
+            await migrateExistingAssignments(db, idMapPayload.sidToKey);
             antiWipeBlocked = null;
             rosterMeta = {
               totalStudents: stats.totalStudents,
@@ -542,5 +569,5 @@
     }
   }
 
-  root.DocShareAdmin = { render, renderPanel, openPrintablePinList, collectClassNicknames, scheduleAutoSync, runAutoSync };
+  root.DocShareAdmin = { render, renderPanel, openPrintablePinList, collectClassNicknames, scheduleAutoSync, runAutoSync, migrateExistingAssignments };
 })(typeof window !== 'undefined' ? window : globalThis);

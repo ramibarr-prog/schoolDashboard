@@ -2,9 +2,48 @@
   'use strict';
 
   const ORG_DOMAIN = 'edu-haifa.org.il';
+  const ROSTER_SCHEMA_VERSION = 2;
+  const DS_KEY_RE = /^ds_[0-9a-z]{8,32}$/i;
   const heCollator = typeof Intl !== 'undefined' && Intl.Collator
     ? new Intl.Collator('he', { numeric: true, sensitivity: 'base' })
     : null;
+
+  function isDocShareKey(key) {
+    return typeof key === 'string' && DS_KEY_RE.test(key);
+  }
+
+  function randomHex16() {
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      const bytes = new Uint8Array(8);
+      crypto.getRandomValues(bytes);
+      let out = '';
+      for (let i = 0; i < bytes.length; i++) out += bytes[i].toString(16).padStart(2, '0');
+      return out;
+    }
+    if (typeof require === 'function') {
+      try {
+        return require('crypto').randomBytes(8).toString('hex');
+      } catch {
+        // Fallback below
+      }
+    }
+    let out = '';
+    for (let i = 0; i < 16; i++) out += Math.floor(Math.random() * 16).toString(16);
+    return out;
+  }
+
+  function generateDocShareKey(usedKeys = null, keyGenFn = null) {
+    const blocked = usedKeys instanceof Set ? usedKeys : null;
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const candidate = typeof keyGenFn === 'function'
+        ? String(keyGenFn(blocked) || '').trim()
+        : ('ds_' + randomHex16());
+      if (isDocShareKey(candidate) && (!blocked || !blocked.has(candidate))) {
+        return candidate;
+      }
+    }
+    return 'ds_' + randomHex16() + randomHex16().slice(0, 4);
+  }
 
   function naturalCompare(a, b) {
     const sa = String(a ?? '');
@@ -79,28 +118,76 @@
   }
 
   /**
-   * Builds the lean `docShareMeta/roster` document and the append-only `docShareMeta/pins` registry.
-   * - Preserves existing 4-digit PINs permanently in `pinsPayload.pins` (never deletes departed IDs).
-   * - Generates a non-trivial random 4-digit PIN for newly added student IDs.
-   * - Refreshes active students, homeroom class (`cls`), grade, and study groups in `payload`.
+   * Builds the lean `docShareMeta/roster` document (schemaVersion 2), the append-only
+   * `docShareMeta/pins` registry, and the admin-only `docShareMeta/idMap` mapping.
+   * - Every external document (`roster`, `pins`) is keyed ONLY by opaque random `dsKey`
+   *   (`ds_<16 hex>`), never exposing student ID numbers (`sid`/`tz`).
+   * - Preserves existing 4-digit PINs permanently (including transparent 1:1 migration
+   *   from legacy `sid`-keyed `pins`/`roster` documents).
+   * - Generates a non-trivial random 4-digit PIN for newly added students.
    */
-  function buildRosterSyncPayload({ trainees, groups, classNicknames = null, existingRoster = null, existingPins = null, now = Date.now(), randomFn } = {}) {
+  function buildRosterSyncPayload({ trainees, groups, classNicknames = null, existingRoster = null, existingPins = null, existingIdMap = null, now = Date.now(), randomFn, keyGenFn } = {}) {
     const existingStudents = (existingRoster && existingRoster.students && typeof existingRoster.students === 'object')
       ? existingRoster.students
       : {};
 
-    // Seed append-only PIN map from existingPins (docShareMeta/pins) and backfill from existingRoster
+    // Seed sid -> dsKey mapping from docShareMeta/idMap
+    const nextSidToKey = {};
+    const usedKeys = new Set();
+    const rawIdMap = (existingIdMap && existingIdMap.sidToKey && typeof existingIdMap.sidToKey === 'object')
+      ? existingIdMap.sidToKey
+      : (existingIdMap && typeof existingIdMap === 'object' && !Array.isArray(existingIdMap) && !existingIdMap.updatedAt
+        ? existingIdMap
+        : {});
+    for (const [rawSid, rawKey] of Object.entries(rawIdMap)) {
+      const sid = String(rawSid ?? '').trim();
+      const key = String(rawKey ?? '').trim();
+      if (!sid || !isDocShareKey(key)) continue;
+      nextSidToKey[sid] = key;
+      usedKeys.add(key);
+    }
+
+    const ensureKeyForSid = sid => {
+      if (nextSidToKey[sid] && isDocShareKey(nextSidToKey[sid])) return nextSidToKey[sid];
+      const key = generateDocShareKey(usedKeys, keyGenFn);
+      usedKeys.add(key);
+      nextSidToKey[sid] = key;
+      return key;
+    };
+
+    // Seed append-only PIN map keyed ONLY by dsKey.
+    // Pass 1: already-migrated dsKey entries take precedence.
+    // Pass 2: one-time migration fallback from legacy sid keys in pins / roster.
     const nextPins = {};
     const rawPinMap = (existingPins && existingPins.pins && typeof existingPins.pins === 'object')
       ? existingPins.pins
       : (existingPins && typeof existingPins === 'object' && !Array.isArray(existingPins) ? existingPins : {});
-    for (const [sid, pin] of Object.entries(rawPinMap)) {
-      if (typeof pin === 'string' && /^\d{4}$/.test(pin)) nextPins[sid] = pin;
-    }
-    for (const [sid, stu] of Object.entries(existingStudents)) {
-      if (!nextPins[sid] && stu && typeof stu.pin === 'string' && /^\d{4}$/.test(stu.pin)) {
-        nextPins[sid] = stu.pin;
+
+    for (const [k, pin] of Object.entries(rawPinMap)) {
+      if (isDocShareKey(k) && typeof pin === 'string' && /^\d{4}$/.test(pin)) {
+        nextPins[k] = pin;
+        usedKeys.add(k);
       }
+    }
+    for (const [k, pin] of Object.entries(rawPinMap)) {
+      if (isDocShareKey(k)) continue;
+      const sid = String(k ?? '').trim();
+      if (!sid || typeof pin !== 'string' || !/^\d{4}$/.test(pin)) continue;
+      const dsKey = ensureKeyForSid(sid);
+      if (!nextPins[dsKey]) nextPins[dsKey] = pin;
+    }
+
+    for (const [k, stu] of Object.entries(existingStudents)) {
+      if (!isDocShareKey(k) || !stu || typeof stu.pin !== 'string' || !/^\d{4}$/.test(stu.pin)) continue;
+      if (!nextPins[k]) nextPins[k] = stu.pin;
+      usedKeys.add(k);
+    }
+    for (const [k, stu] of Object.entries(existingStudents)) {
+      if (isDocShareKey(k) || !stu || typeof stu.pin !== 'string' || !/^\d{4}$/.test(stu.pin)) continue;
+      const sid = String(k ?? '').trim();
+      if (!sid) continue;
+      const dsKey = ensureKeyForSid(sid);
+      if (!nextPins[dsKey]) nextPins[dsKey] = stu.pin;
     }
 
     const traineeList = toIterableList(trainees);
@@ -151,6 +238,8 @@
       const sid = String(t.sid || t.tz || '').trim();
       if (!sid) continue;
 
+      const dsKey = ensureKeyForSid(sid);
+
       let firstName = String(t.firstName || '').trim();
       let lastName = String(t.lastName || '').trim();
       if (!firstName && !lastName && t.name) {
@@ -161,9 +250,9 @@
       const cls = String(t.cls || t.classKey || t.homeroom || '').trim();
       const grade = String(t.grade || t.gradeKey || '').trim();
       const nameKey = normalizeSearchText(`${firstName} ${lastName}`);
-      const existingPin = nextPins[sid] && /^\d{4}$/.test(nextPins[sid]) ? nextPins[sid] : '';
+      const existingPin = nextPins[dsKey] && /^\d{4}$/.test(nextPins[dsKey]) ? nextPins[dsKey] : '';
       if (existingPin) recordPin(cls, nameKey, existingPin);
-      prepared.push({ sid, firstName, lastName, cls, grade, nameKey, existingPin });
+      prepared.push({ sid, dsKey, firstName, lastName, cls, grade, nameKey, existingPin });
     }
 
     for (const p of prepared) {
@@ -177,7 +266,7 @@
         const namePins = pinsByName.get(p.nameKey);
         if (namePins) for (const v of namePins) forbidden.add(v);
         pin = generateStudentPin(randomFn, forbidden);
-        nextPins[p.sid] = pin;
+        nextPins[p.dsKey] = pin;
         recordPin(p.cls, p.nameKey, pin);
         generatedPins++;
       }
@@ -187,7 +276,7 @@
         : [];
       for (const grpName of studentGroups) activeGroupsSet.add(grpName);
 
-      students[p.sid] = {
+      students[p.dsKey] = {
         firstName: p.firstName,
         lastName: p.lastName,
         cls: p.cls,
@@ -214,6 +303,7 @@
 
     return {
       payload: {
+        schemaVersion: ROSTER_SCHEMA_VERSION,
         updatedAt: now,
         students,
         groups: sortedGroups,
@@ -223,14 +313,47 @@
         updatedAt: now,
         pins: nextPins
       },
+      idMapPayload: {
+        updatedAt: now,
+        sidToKey: nextSidToKey
+      },
       stats: {
         totalStudents: Object.keys(students).length,
         totalGroups: sortedGroups.length,
         totalStoredPins: Object.keys(nextPins).length,
+        totalMappedIds: Object.keys(nextSidToKey).length,
         preservedPins,
         generatedPins
       }
     };
+  }
+
+  /**
+   * Idempotently migrates an assignment's `copies` map from legacy `sid` keys to opaque `dsKey` keys.
+   */
+  function migrateAssignmentCopies(copies, sidToKey) {
+    if (!copies || typeof copies !== 'object' || Array.isArray(copies)) {
+      return { changed: false, copies: {} };
+    }
+    const map = (sidToKey && typeof sidToKey === 'object') ? sidToKey : {};
+    const nextCopies = {};
+    let changed = false;
+
+    for (const [k, val] of Object.entries(copies)) {
+      if (!val || typeof val !== 'object') continue;
+      if (isDocShareKey(k)) nextCopies[k] = val;
+    }
+    for (const [k, val] of Object.entries(copies)) {
+      if (!val || typeof val !== 'object' || isDocShareKey(k)) continue;
+      const mapped = map[k];
+      if (mapped && isDocShareKey(mapped)) {
+        changed = true;
+        if (!nextCopies[mapped]) nextCopies[mapped] = val;
+      } else {
+        nextCopies[k] = val;
+      }
+    }
+    return { changed, copies: nextCopies };
   }
 
   function formatClassLabel(cls, classNicknames) {
@@ -338,9 +461,9 @@
       if (!classesByGroup.has(name)) classesByGroup.set(name, new Set());
     }
 
-    for (const [sid, rawStudent] of Object.entries(studentsMap)) {
+    for (const [dsKey, rawStudent] of Object.entries(studentsMap)) {
       if (!rawStudent || typeof rawStudent !== 'object') continue;
-      const student = Object.assign({ sid }, rawStudent);
+      const student = Object.assign({ dsKey }, rawStudent);
       allStudents.push(student);
 
       const cls = String(student.cls || '').trim();
@@ -366,7 +489,7 @@
       const displayName = studentDisplayName(student);
       const revName = studentDisplayName(student, true);
       pinSearchItems.push({
-        sid,
+        dsKey,
         firstName: student.firstName || '',
         lastName: student.lastName || '',
         cls,
@@ -475,14 +598,15 @@
    */
   function computeRosterFingerprint(rosterPayload) {
     if (!rosterPayload || typeof rosterPayload !== 'object') return '';
+    const schemaVersion = Number(rosterPayload.schemaVersion) || 1;
     const studentsObj = rosterPayload.students && typeof rosterPayload.students === 'object'
       ? rosterPayload.students
       : {};
-    const sortedStudents = Object.keys(studentsObj).sort().map(sid => {
-      const s = studentsObj[sid] || {};
+    const sortedStudents = Object.keys(studentsObj).sort().map(key => {
+      const s = studentsObj[key] || {};
       const groups = Array.isArray(s.groups) ? [...s.groups].sort(naturalCompare) : [];
       return [
-        sid,
+        key,
         String(s.firstName || ''),
         String(s.lastName || ''),
         String(s.cls || ''),
@@ -498,7 +622,7 @@
       ? rosterPayload.classNicknames
       : {};
     const sortedNicks = Object.keys(nickObj).sort().map(k => [k, String(nickObj[k] || '')]);
-    return JSON.stringify({ students: sortedStudents, groups: sortedGroups, classNicknames: sortedNicks });
+    return JSON.stringify({ schemaVersion, students: sortedStudents, groups: sortedGroups, classNicknames: sortedNicks });
   }
 
   /**
@@ -610,28 +734,34 @@
   }
 
   /**
-   * Teacher-only display name: appends last 3 ID digits in parentheses ONLY when
-   * another active student shares the exact same full name.
+   * Teacher-only display name: appends a short opaque suffix in parentheses ONLY when
+   * another active student shares the exact same full name (never exposes ID numbers).
    */
   function studentTeacherLabel(student, dupNamesSet) {
     const base = studentDisplayName(student);
     if (!base) return '';
     if (dupNamesSet instanceof Set && dupNamesSet.has(normalizeSearchText(base))) {
-      const sidDigits = String(student?.sid || student?.tz || '').replace(/\D/g, '');
-      const suffix = sidDigits.length >= 3 ? sidDigits.slice(-3) : sidDigits;
-      if (suffix) return `${base} (${suffix})`;
+      const rawKey = String(student?.dsKey || student?.key || '').trim();
+      if (rawKey) {
+        const suffix = rawKey.slice(-4).toUpperCase();
+        if (suffix) return `${base} (${suffix})`;
+      }
     }
     return base;
   }
 
   const api = {
     ORG_DOMAIN,
+    ROSTER_SCHEMA_VERSION,
     naturalCompare,
     escapeHtml,
     isOrgEmail,
+    isDocShareKey,
+    generateDocShareKey,
     isTrivialPin,
     generateStudentPin,
     buildRosterSyncPayload,
+    migrateAssignmentCopies,
     formatClassLabel,
     formatGroupLabelWithAnimals,
     buildDocShareIndexes,

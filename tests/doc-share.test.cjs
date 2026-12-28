@@ -72,7 +72,7 @@ test('extractFileId parses all Google Docs / Drive URL formats and rejects inval
   assert.equal(Drive.extractFileId('not a valid id with spaces 1234567890'), '');
 });
 
-test('buildRosterSyncPayload preserves existing PINs, generates non-trivial PINs for new students, and updates classes/groups', () => {
+test('buildRosterSyncPayload preserves existing PINs, generates non-trivial PINs for new students, maps via opaque dsKey, and updates classes/groups', () => {
   const trainees = new Map([
     ['111111111', { tz: '111111111', firstName: 'נועה', lastName: 'כהן', classKey: 'יא2', gradeKey: 'יא' }],
     ['222222222', { tz: '222222222', firstName: 'דניאל', lastName: 'לוי', classKey: 'י1', gradeKey: 'י' }]
@@ -94,7 +94,7 @@ test('buildRosterSyncPayload preserves existing PINs, generates non-trivial PINs
   let idx = 0;
   const randomFn = () => seq[idx++ % seq.length];
 
-  const { payload, pinsPayload, stats } = Core.buildRosterSyncPayload({
+  const { payload, pinsPayload, idMapPayload, stats } = Core.buildRosterSyncPayload({
     trainees,
     groups,
     existingRoster,
@@ -102,26 +102,35 @@ test('buildRosterSyncPayload preserves existing PINs, generates non-trivial PINs
     randomFn
   });
 
+  assert.equal(payload.schemaVersion, 2);
   assert.equal(payload.updatedAt, 2000);
   assert.equal(stats.totalStudents, 2);
   assert.equal(stats.preservedPins, 1);
   assert.equal(stats.generatedPins, 1);
 
-  // Returning student keeps exact PIN, gets updated class, grade, and groups
-  assert.equal(payload.students['111111111'].pin, '7391');
-  assert.equal(payload.students['111111111'].cls, 'יא2');
-  assert.equal(payload.students['111111111'].grade, 'יא');
-  assert.deepEqual(payload.students['111111111'].groups, ['אנגלית 5 יחל', 'היסטוריה יא']);
+  const key1 = idMapPayload.sidToKey['111111111'];
+  const key2 = idMapPayload.sidToKey['222222222'];
+  assert.match(key1, /^ds_[0-9a-f]{16}$/);
+  assert.match(key2, /^ds_[0-9a-f]{16}$/);
+  assert.notEqual(key1, key2);
+
+  // Returning student keeps exact PIN, gets updated class, grade, and groups under opaque dsKey
+  assert.equal(payload.students['111111111'], undefined);
+  assert.equal(payload.students[key1].pin, '7391');
+  assert.equal(payload.students[key1].cls, 'יא2');
+  assert.equal(payload.students[key1].grade, 'יא');
+  assert.deepEqual(payload.students[key1].groups, ['אנגלית 5 יחל', 'היסטוריה יא']);
 
   // New student gets valid non-trivial 4-digit PIN (skipped 0000, 1234, 1212)
-  assert.equal(payload.students['222222222'].pin, '5829');
-  assert.equal(Core.isTrivialPin(payload.students['222222222'].pin), false);
-  assert.deepEqual(payload.students['222222222'].groups, ['אנגלית 5 יחל']);
+  assert.equal(payload.students[key2].pin, '5829');
+  assert.equal(Core.isTrivialPin(payload.students[key2].pin), false);
+  assert.deepEqual(payload.students[key2].groups, ['אנגלית 5 יחל']);
   assert.deepEqual(payload.groups, ['אנגלית 5 יחל', 'היסטוריה יא']);
 
-  // Append-only pinsPayload stores all PINs even when a student leaves and later returns
-  assert.equal(pinsPayload.pins['111111111'], '7391');
-  assert.equal(pinsPayload.pins['222222222'], '5829');
+  // Append-only pinsPayload stores all PINs keyed ONLY by dsKey even when a student leaves and later returns
+  assert.equal(pinsPayload.pins['111111111'], undefined);
+  assert.equal(pinsPayload.pins[key1], '7391');
+  assert.equal(pinsPayload.pins[key2], '5829');
 
   // Next sync: student 111111111 leaves school
   const afterLeave = Core.buildRosterSyncPayload({
@@ -129,20 +138,24 @@ test('buildRosterSyncPayload preserves existing PINs, generates non-trivial PINs
     groups,
     existingRoster: payload,
     existingPins: pinsPayload,
+    existingIdMap: idMapPayload,
     now: 3000
   });
-  assert.equal(afterLeave.payload.students['111111111'], undefined);
-  assert.equal(afterLeave.pinsPayload.pins['111111111'], '7391'); // still retained in append-only registry
+  assert.equal(afterLeave.payload.students[key1], undefined);
+  assert.equal(afterLeave.pinsPayload.pins[key1], '7391'); // still retained in append-only registry
+  assert.equal(afterLeave.idMapPayload.sidToKey['111111111'], key1);
 
-  // Later sync: student 111111111 returns to school -> gets original PIN back
+  // Later sync: student 111111111 returns to school -> gets original dsKey and PIN back
   const afterReturn = Core.buildRosterSyncPayload({
     trainees,
     groups,
     existingRoster: afterLeave.payload,
     existingPins: afterLeave.pinsPayload,
+    existingIdMap: afterLeave.idMapPayload,
     now: 4000
   });
-  assert.equal(afterReturn.payload.students['111111111'].pin, '7391');
+  assert.equal(afterReturn.idMapPayload.sidToKey['111111111'], key1);
+  assert.equal(afterReturn.payload.students[key1].pin, '7391');
   assert.equal(afterReturn.stats.preservedPins, 2);
   assert.equal(afterReturn.stats.generatedPins, 0);
 });
@@ -158,19 +171,19 @@ test('formatClassLabel returns animal nickname when present and falls back to ra
   assert.equal(Core.formatClassLabel(null, nicknames), '');
 });
 
-test('buildRosterSyncPayload includes active classNicknames while keeping students[sid].cls canonical', () => {
+test('buildRosterSyncPayload includes active classNicknames while keeping students[dsKey].cls canonical', () => {
   const trainees = new Map([
     ['111', { tz: '111', firstName: 'אור', lastName: 'טל', classKey: 'יא2', gradeKey: 'יא' }],
     ['222', { tz: '222', firstName: 'תמר', lastName: 'בר', classKey: 'י1', gradeKey: 'י' }]
   ]);
-  const { payload } = Core.buildRosterSyncPayload({
+  const { payload, idMapPayload } = Core.buildRosterSyncPayload({
     trainees,
     groups: [],
     classNicknames: { 'יא2': 'שועל', 'י1': 'נשר', 'יב9': 'אריה' },
     now: 5000
   });
-  assert.equal(payload.students['111'].cls, 'יא2');
-  assert.equal(payload.students['222'].cls, 'י1');
+  assert.equal(payload.students[idMapPayload.sidToKey['111']].cls, 'יא2');
+  assert.equal(payload.students[idMapPayload.sidToKey['222']].cls, 'י1');
   assert.deepEqual(payload.classNicknames, { 'יא2': 'שועל', 'י1': 'נשר' });
 });
 
@@ -245,6 +258,7 @@ test('firestore.rules enforces DocShare access matrix (anonymous, org teacher, g
   assert.match(rulesText, /match\s+\/docShareMeta\/config\b/);
   assert.match(rulesText, /match\s+\/docShareMeta\/roster\b/);
   assert.match(rulesText, /match\s+\/docShareMeta\/pins\b/);
+  assert.match(rulesText, /match\s+\/docShareMeta\/idMap\b/);
   assert.match(rulesText, /match\s+\/docShareAssignments\/\{id\}/);
 
   // 2. Behavioral verification via FakeFirebaseStore
@@ -264,7 +278,19 @@ test('firestore.rules enforces DocShare access matrix (anonymous, org teacher, g
   });
   await adminAdapter.db.collection('docShareMeta').doc('pins').set({
     updatedAt: 12345,
-    pins: { '100': '4829', '999': '6150' }
+    pins: { 'ds_aaaaaaaaaaaaaaaa': '4829', 'ds_bbbbbbbbbbbbbbbb': '6150' }
+  });
+  await adminAdapter.db.collection('docShareMeta').doc('idMap').set({
+    updatedAt: 12345,
+    sidToKey: { '301234567': 'ds_aaaaaaaaaaaaaaaa', '309876543': 'ds_bbbbbbbbbbbbbbbb' }
+  });
+  const allowedTeacher = store.adapter('teacher@example.test');
+  const allowedIdMapSnap = await allowedTeacher.db.collection('docShareMeta').doc('idMap').get();
+  assert.equal(allowedIdMapSnap.exists, true);
+  assert.equal(allowedIdMapSnap.data().sidToKey['301234567'], 'ds_aaaaaaaaaaaaaaaa');
+  await allowedTeacher.db.collection('docShareMeta').doc('idMap').set({
+    updatedAt: 12346,
+    sidToKey: { '301234567': 'ds_aaaaaaaaaaaaaaaa', '309876543': 'ds_bbbbbbbbbbbbbbbb' }
   });
   await adminAdapter.db.collection('snapshots').doc('meta').set({ rev: 1 });
 
@@ -278,6 +304,14 @@ test('firestore.rules enforces DocShare access matrix (anonymous, org teacher, g
 
   await assert.rejects(
     () => anonAdapter.db.collection('docShareMeta').doc('pins').get(),
+    { code: 'permission-denied' }
+  );
+  await assert.rejects(
+    () => anonAdapter.db.collection('docShareMeta').doc('idMap').get(),
+    { code: 'permission-denied' }
+  );
+  await assert.rejects(
+    () => anonAdapter.db.collection('docShareMeta').doc('idMap').set({ sidToKey: {} }),
     { code: 'permission-denied' }
   );
 
@@ -309,10 +343,18 @@ test('firestore.rules enforces DocShare access matrix (anonymous, org teacher, g
   const aSnap = await aRef.get();
   assert.equal(aSnap.data().status, 'locked');
 
-  // Org teacher CAN read docShareMeta/pins (for quick PIN lookup), CANNOT write pins/roster/config or touch grades/snapshots
+  // Org teacher CAN read docShareMeta/pins (for quick PIN lookup), CANNOT read/write idMap or write pins/roster/config or touch grades/snapshots
   const orgPinsSnap = await orgTeacher.db.collection('docShareMeta').doc('pins').get();
   assert.equal(orgPinsSnap.exists, true);
-  assert.equal(orgPinsSnap.data().pins['100'], '4829');
+  assert.equal(orgPinsSnap.data().pins['ds_aaaaaaaaaaaaaaaa'], '4829');
+  await assert.rejects(
+    () => orgTeacher.db.collection('docShareMeta').doc('idMap').get(),
+    { code: 'permission-denied' }
+  );
+  await assert.rejects(
+    () => orgTeacher.db.collection('docShareMeta').doc('idMap').set({ sidToKey: {} }),
+    { code: 'permission-denied' }
+  );
   await assert.rejects(
     () => orgTeacher.db.collection('docShareMeta').doc('pins').set({ pins: {} }),
     { code: 'permission-denied' }
@@ -337,10 +379,18 @@ test('firestore.rules enforces DocShare access matrix (anonymous, org teacher, g
   });
   await aRef.delete();
 
-  // Regular @gmail.com user is blocked from reading pins and writing everywhere
+  // Regular @gmail.com user is blocked from reading pins/idMap and writing everywhere
   const gmailUser = store.adapter('someone@gmail.com');
   await assert.rejects(
     () => gmailUser.db.collection('docShareMeta').doc('pins').get(),
+    { code: 'permission-denied' }
+  );
+  await assert.rejects(
+    () => gmailUser.db.collection('docShareMeta').doc('idMap').get(),
+    { code: 'permission-denied' }
+  );
+  await assert.rejects(
+    () => gmailUser.db.collection('docShareMeta').doc('idMap').set({ sidToKey: {} }),
     { code: 'permission-denied' }
   );
   await assert.rejects(
@@ -714,7 +764,7 @@ test('Drive API requests include minimal fields parameters alongside supportsAll
   assert.ok(urls.some(u => u.method === 'PATCH' && u.url.includes('/permissions/perm-1?supportsAllDrives=true&fields=id')), 'permissions.update must request fields=id');
 });
 
-test('buildRosterSyncPayload prevents PIN collisions for same-name / same-class students and studentTeacherLabel appends last 3 ID digits only for duplicates', () => {
+test('buildRosterSyncPayload prevents PIN collisions for same-name / same-class students and studentTeacherLabel disambiguates duplicates via opaque dsKey without exposing ID digits', () => {
   const trainees = new Map([
     ['100000123', { tz: '100000123', firstName: 'נועה', lastName: 'כהן', classKey: 'י1', gradeKey: 'י' }],
     ['200000456', { tz: '200000456', firstName: 'נועה', lastName: 'כהן', classKey: 'י1', gradeKey: 'י' }],
@@ -724,28 +774,206 @@ test('buildRosterSyncPayload prevents PIN collisions for same-name / same-class 
   // Force randomFn to return the exact same PIN (5829) twice, then 7391, then 8412
   const seq = [0.5829, 0.5829, 0.7391, 0.5829, 0.8412];
   let idx = 0;
-  const { payload } = Core.buildRosterSyncPayload({
+  const { payload, idMapPayload } = Core.buildRosterSyncPayload({
     trainees,
     groups: [],
     now: 9000,
     randomFn: () => seq[idx++ % seq.length]
   });
 
-  const pin1 = payload.students['100000123'].pin;
-  const pin2 = payload.students['200000456'].pin;
-  const pin3 = payload.students['300000789'].pin;
+  const k1 = idMapPayload.sidToKey['100000123'];
+  const k2 = idMapPayload.sidToKey['200000456'];
+  const k3 = idMapPayload.sidToKey['300000789'];
+  const pin1 = payload.students[k1].pin;
+  const pin2 = payload.students[k2].pin;
+  const pin3 = payload.students[k3].pin;
   assert.equal(pin1, '5829');
   assert.equal(pin2, '7391');
   assert.equal(pin3, '8412');
   assert.notEqual(pin1, pin2, 'Two students with the same name must never get the same PIN');
   assert.notEqual(pin1, pin3, 'Two students in the same class must never get the same PIN');
 
-  // Teacher label appends last 3 digits ONLY for duplicate full names
+  // Teacher label appends opaque dsKey suffix ONLY for duplicate full names (never ID digits)
   const indexes = Core.buildDocShareIndexes(payload);
-  const noa1 = indexes.pinSearchItems.find(s => s.sid === '100000123');
-  const noa2 = indexes.pinSearchItems.find(s => s.sid === '200000456');
-  const daniel = indexes.pinSearchItems.find(s => s.sid === '300000789');
-  assert.equal(noa1.displayName, 'נועה כהן (123)');
-  assert.equal(noa2.displayName, 'נועה כהן (456)');
+  const noa1 = indexes.pinSearchItems.find(s => s.dsKey === k1);
+  const noa2 = indexes.pinSearchItems.find(s => s.dsKey === k2);
+  const daniel = indexes.pinSearchItems.find(s => s.dsKey === k3);
+  assert.equal(noa1.displayName, `נועה כהן (${k1.slice(-4).toUpperCase()})`);
+  assert.equal(noa2.displayName, `נועה כהן (${k2.slice(-4).toUpperCase()})`);
+  assert.notEqual(noa1.displayName, noa2.displayName);
+  assert.ok(!noa1.displayName.includes('123'), 'Must never expose sid digits');
+  assert.ok(!noa2.displayName.includes('456'), 'Must never expose sid digits');
   assert.equal(daniel.displayName, 'דניאל לוי');
+});
+
+test('Zero-ID Invariant: roster, pins, and migrated assignment copies NEVER contain any student ID number (sid)', () => {
+  const sids = ['312345678', '209876543', '324567891', '039112233'];
+  const trainees = new Map([
+    [sids[0], { tz: sids[0], firstName: 'מאיה', lastName: 'אברהם', classKey: 'יא1', gradeKey: 'יא' }],
+    [sids[1], { tz: sids[1], firstName: 'איתי', lastName: 'שלום', classKey: 'יא1', gradeKey: 'יא' }],
+    [sids[2], { tz: sids[2], firstName: 'יעל', lastName: 'דוד', classKey: 'יב2', gradeKey: 'יב' }]
+  ]);
+  const groups = new Map([
+    ['g1', { groupId: 'g1', name: 'ספרות יא', inFile: true, members: new Set([sids[0], sids[1]]) }]
+  ]);
+  // Include a departed student (sids[3]) in legacy pins to ensure even departed IDs are purged from pins
+  const legacyPins = {
+    updatedAt: 1000,
+    pins: {
+      [sids[0]]: '4829',
+      [sids[1]]: '7391',
+      [sids[2]]: '6052',
+      [sids[3]]: '9147'
+    }
+  };
+
+  const { payload, pinsPayload, idMapPayload } = Core.buildRosterSyncPayload({
+    trainees,
+    groups,
+    existingPins: legacyPins,
+    now: 5000
+  });
+
+  const legacyCopies = {
+    [sids[0]]: { docId: 'doc-a', docUrl: 'https://docs.google.com/document/d/doc-a/edit', permissionId: 'p-a', studentName: 'מאיה אברהם' },
+    [sids[1]]: { docId: 'doc-b', docUrl: 'https://docs.google.com/document/d/doc-b/edit', permissionId: 'p-b', studentName: 'איתי שלום' }
+  };
+  const migrated = Core.migrateAssignmentCopies(legacyCopies, idMapPayload.sidToKey);
+  assert.equal(migrated.changed, true);
+
+  const rosterJson = JSON.stringify(payload);
+  const pinsJson = JSON.stringify(pinsPayload);
+  const copiesJson = JSON.stringify(migrated.copies);
+
+  for (const sid of sids) {
+    assert.ok(!rosterJson.includes(sid), `roster must not contain sid ${sid}`);
+    assert.ok(!pinsJson.includes(sid), `pins must not contain sid ${sid}`);
+    assert.ok(!copiesJson.includes(sid), `assignment.copies must not contain sid ${sid}`);
+  }
+
+  for (const [k, stu] of Object.entries(payload.students)) {
+    assert.match(k, /^ds_[0-9a-f]{16}$/);
+    assert.equal(stu.sid, undefined);
+    assert.equal(stu.tz, undefined);
+    assert.equal(stu.idNumber, undefined);
+  }
+  for (const k of Object.keys(pinsPayload.pins)) {
+    assert.match(k, /^ds_[0-9a-f]{16}$/);
+  }
+  for (const k of Object.keys(migrated.copies)) {
+    assert.match(k, /^ds_[0-9a-f]{16}$/);
+  }
+});
+
+test('Transparent migration from legacy sid-keyed pins/roster/assignments preserves all PINs 1:1, triggers auto-sync without Anti-Wipe, and authenticates student with dsKey', async () => {
+  const trainees = new Map([
+    ['301112223', { tz: '301112223', firstName: 'עומר', lastName: 'גולן', classKey: 'י1', gradeKey: 'י' }],
+    ['304445556', { tz: '304445556', firstName: 'שירה', lastName: 'כץ', classKey: 'י2', gradeKey: 'י' }],
+    ['307778889', { tz: '307778889', firstName: 'ליאם', lastName: 'פרץ', classKey: 'י1', gradeKey: 'י' }]
+  ]);
+  const legacyRoster = {
+    updatedAt: 1000,
+    students: {
+      '301112223': { firstName: 'עומר', lastName: 'גולן', cls: 'י1', grade: 'י', groups: [], pin: '4829' },
+      '304445556': { firstName: 'שירה', lastName: 'כץ', cls: 'י2', grade: 'י', groups: [], pin: '7391' },
+      '307778889': { firstName: 'ליאם', lastName: 'פרץ', cls: 'י1', grade: 'י', groups: [], pin: '8164' }
+    },
+    groups: [],
+    classNicknames: {}
+  };
+  const legacyPins = {
+    updatedAt: 1000,
+    pins: {
+      '301112223': '4829',
+      '304445556': '7391',
+      '307778889': '8164',
+      '309990001': '5209' // departed student
+    }
+  };
+
+  const { payload, pinsPayload, idMapPayload, stats } = Core.buildRosterSyncPayload({
+    trainees,
+    groups: [],
+    existingRoster: legacyRoster,
+    existingPins: legacyPins,
+    existingIdMap: null,
+    now: 2000
+  });
+
+  // Auto-sync immediately detects schemaVersion 2 / key upgrade without hitting Anti-Wipe
+  const decision = Core.evaluateDocShareAutoSync({
+    authorized: true,
+    studentCount: stats.totalStudents,
+    existingRoster: legacyRoster,
+    nextPayload: payload
+  });
+  assert.equal(decision.action, 'sync');
+  assert.equal(decision.reason, 'changed');
+  assert.equal(decision.dropRatio, 0);
+
+  // All 3 active PINs + 1 departed PIN preserved 1:1
+  assert.equal(stats.preservedPins, 3);
+  assert.equal(stats.generatedPins, 0);
+  const k1 = idMapPayload.sidToKey['301112223'];
+  const k2 = idMapPayload.sidToKey['304445556'];
+  const k3 = idMapPayload.sidToKey['307778889'];
+  const kDeparted = idMapPayload.sidToKey['309990001'];
+
+  assert.equal(pinsPayload.pins[k1], '4829');
+  assert.equal(pinsPayload.pins[k2], '7391');
+  assert.equal(pinsPayload.pins[k3], '8164');
+  assert.equal(pinsPayload.pins[kDeparted], '5209');
+  assert.equal(Object.keys(pinsPayload.pins).length, 4);
+
+  // All legacy sid keys removed
+  for (const oldSid of ['301112223', '304445556', '307778889', '309990001']) {
+    assert.equal(payload.students[oldSid], undefined);
+    assert.equal(pinsPayload.pins[oldSid], undefined);
+  }
+
+  // Subsequent sync with same data is a no-op (unchanged fingerprint)
+  const repeat = Core.buildRosterSyncPayload({
+    trainees,
+    groups: [],
+    existingRoster: payload,
+    existingPins: pinsPayload,
+    existingIdMap: idMapPayload,
+    now: 3000
+  });
+  const repeatDecision = Core.evaluateDocShareAutoSync({
+    authorized: true,
+    studentCount: repeat.stats.totalStudents,
+    existingRoster: payload,
+    nextPayload: repeat.payload
+  });
+  assert.equal(repeatDecision.action, 'skip');
+  assert.equal(repeatDecision.reason, 'unchanged');
+
+  // Student login (docs.html flow) authenticates with dsKey and preserved PIN
+  assert.equal(payload.students[k1].pin, '4829');
+  assert.equal(payload.students['301112223'], undefined);
+
+  // Idempotent assignment copies migration in FakeFirebaseStore
+  const FakeFirebaseStore = loadSyncFakes();
+  const store = new FakeFirebaseStore();
+  const adminDb = store.adapter('admin@example.test').db;
+  await adminDb.collection('docShareAssignments').doc('a1').set({
+    title: 'דף עבודה',
+    copies: {
+      '301112223': { docId: 'd1', docUrl: 'https://docs.google.com/document/d/d1/edit', permissionId: 'p1', studentName: 'עומר גולן' },
+      '304445556': { docId: 'd2', docUrl: 'https://docs.google.com/document/d/d2/edit', permissionId: 'p2', studentName: 'שירה כץ' }
+    }
+  });
+  const beforeSnap = await adminDb.collection('docShareAssignments').doc('a1').get();
+  const res1 = Core.migrateAssignmentCopies(beforeSnap.data().copies, idMapPayload.sidToKey);
+  assert.equal(res1.changed, true);
+  assert.equal(res1.copies[k1].docId, 'd1');
+  assert.equal(res1.copies[k2].docId, 'd2');
+  assert.equal(res1.copies['301112223'], undefined);
+  await adminDb.collection('docShareAssignments').doc('a1').update({ copies: res1.copies });
+
+  // Running migration a second time is a no-op
+  const afterSnap = await adminDb.collection('docShareAssignments').doc('a1').get();
+  const res2 = Core.migrateAssignmentCopies(afterSnap.data().copies, idMapPayload.sidToKey);
+  assert.equal(res2.changed, false);
 });

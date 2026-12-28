@@ -6,7 +6,7 @@
   const $ = id => document.getElementById(id);
 
   const APP_NAME = 'docShareStudent';
-  const SESSION_KEY = 'docShare.student.session.v1';
+  const SESSION_KEY = 'docShare.student.session.v2';
 
   const state = {
     loading: true,
@@ -16,31 +16,31 @@
 
     // Login form state
     selectedClass: '',
-    selectedSid: '',
+    selectedKey: '',
     pinInput: '',
     pinError: '',
 
     // Active student session (stored in sessionStorage only)
-    activeSid: ''
+    activeKey: ''
   };
 
   let fbDb = null;
   let unsubAssignments = null;
 
-  function loadSessionSid() {
+  function loadSessionKey() {
     try {
       const raw = sessionStorage.getItem(SESSION_KEY);
       if (!raw) return '';
       const parsed = JSON.parse(raw);
-      return typeof parsed?.sid === 'string' ? parsed.sid : '';
+      return typeof parsed?.dsKey === 'string' ? parsed.dsKey : '';
     } catch {
       return '';
     }
   }
 
-  function saveSessionSid(sid) {
+  function saveSessionKey(dsKey) {
     try {
-      if (sid) sessionStorage.setItem(SESSION_KEY, JSON.stringify({ sid }));
+      if (dsKey) sessionStorage.setItem(SESSION_KEY, JSON.stringify({ dsKey }));
       else sessionStorage.removeItem(SESSION_KEY);
     } catch {
       // Ignore storage restrictions
@@ -59,7 +59,7 @@
 
   function allStudents() {
     const map = state.roster?.students || {};
-    return Object.entries(map).map(([sid, s]) => Object.assign({ sid }, s));
+    return Object.entries(map).map(([dsKey, s]) => Object.assign({ dsKey }, s));
   }
 
   function classList() {
@@ -78,15 +78,15 @@
   }
 
   function activeStudent() {
-    if (!state.activeSid) return null;
-    const s = state.roster?.students?.[state.activeSid];
-    return s ? Object.assign({ sid: state.activeSid }, s) : null;
+    if (!state.activeKey) return null;
+    const s = state.roster?.students?.[state.activeKey];
+    return s ? Object.assign({ dsKey: state.activeKey }, s) : null;
   }
 
-  function studentAssignments(sid) {
-    if (!sid) return [];
+  function studentAssignments(dsKey) {
+    if (!dsKey) return [];
     return state.assignments
-      .filter(a => a.visible !== false && a.copies && a.copies[sid] && a.copies[sid].docUrl)
+      .filter(a => a.visible !== false && a.copies && a.copies[dsKey] && a.copies[dsKey].docUrl)
       .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
   }
 
@@ -126,7 +126,7 @@
           ${classes.map(cls => `<option value="${esc(cls)}"${cls === state.selectedClass ? ' selected' : ''}>${esc(classDisplay(cls))}</option>`).join('')}
         </select>`;
 
-    const canSubmit = Boolean(state.selectedClass && state.selectedSid && state.pinInput.length === 4);
+    const canSubmit = Boolean(state.selectedClass && state.selectedKey && state.pinInput.length === 4);
 
     return `<div class="ds-student-gate">
       <section class="ds-card" aria-label="כניסה למסמכים שלי">
@@ -143,7 +143,7 @@
             <label class="ds-label" for="dsStudentSelect">2. בחירת שם</label>
             <select id="dsStudentSelect" class="ds-select"${state.selectedClass ? '' : ' disabled'}>
               <option value="">${state.selectedClass ? 'בחרו את השם שלכם...' : 'בחרו קודם כיתה'}</option>
-              ${classStudents.map(s => `<option value="${esc(s.sid)}"${s.sid === state.selectedSid ? ' selected' : ''}>${esc(Core.studentDisplayName(s))}</option>`).join('')}
+              ${classStudents.map(s => `<option value="${esc(s.dsKey)}"${s.dsKey === state.selectedKey ? ' selected' : ''}>${esc(Core.studentDisplayName(s))}</option>`).join('')}
             </select>
           </div>
 
@@ -159,7 +159,7 @@
               autocomplete="off"
               placeholder="••••"
               value="${esc(state.pinInput)}"
-              ${state.selectedSid ? '' : 'disabled'}
+              ${state.selectedKey ? '' : 'disabled'}
               aria-label="קוד אישי בן 4 ספרות"
             >
             <div id="dsPinError" class="ds-hint is-err" role="alert">${esc(state.pinError)}</div>
@@ -174,12 +174,12 @@
   }
 
   function renderStudentDocs(student) {
-    const docs = studentAssignments(student.sid);
+    const docs = studentAssignments(student.dsKey);
 
     const gridHtml = !docs.length
       ? `<section class="ds-card"><div class="ds-empty">אין כרגע מסמכים פתוחים עבורך. כשיופץ מסמך חדש הוא יופיע כאן אוטומטית.</div></section>`
       : `<div class="ds-doc-grid">${docs.map(a => {
-          const copy = a.copies[student.sid];
+          const copy = a.copies[student.dsKey];
           const isLocked = a.status === 'locked';
           return `<a class="ds-doc-card" href="${esc(copy.docUrl)}" target="_blank" rel="noopener noreferrer">
             <div>
@@ -241,15 +241,15 @@
   }
 
   function submitPin() {
-    const sid = state.selectedSid;
-    const student = state.roster?.students?.[sid];
+    const dsKey = state.selectedKey;
+    const student = state.roster?.students?.[dsKey];
     if (!student) return;
     const entered = state.pinInput.trim();
     if (entered === String(student.pin || '')) {
-      state.activeSid = sid;
+      state.activeKey = dsKey;
       state.pinError = '';
       state.pinInput = '';
-      saveSessionSid(sid);
+      saveSessionKey(dsKey);
       render();
     } else {
       state.pinError = 'הקוד לא תואם — אפשר לשאול את המורה';
@@ -259,11 +259,11 @@
   }
 
   function logout() {
-    state.activeSid = '';
-    state.selectedSid = '';
+    state.activeKey = '';
+    state.selectedKey = '';
     state.pinInput = '';
     state.pinError = '';
-    saveSessionSid('');
+    saveSessionKey('');
     render();
   }
 
@@ -274,7 +274,7 @@
       const act = btn.dataset.act;
       if (act === 'pickClass') {
         state.selectedClass = btn.dataset.cls || '';
-        state.selectedSid = '';
+        state.selectedKey = '';
         state.pinInput = '';
         state.pinError = '';
         render();
@@ -291,12 +291,12 @@
       const target = e.target;
       if (target.id === 'dsClassSelect') {
         state.selectedClass = target.value;
-        state.selectedSid = '';
+        state.selectedKey = '';
         state.pinInput = '';
         state.pinError = '';
         render();
       } else if (target.id === 'dsStudentSelect') {
-        state.selectedSid = target.value;
+        state.selectedKey = target.value;
         state.pinInput = '';
         state.pinError = '';
         render({ focusPin: Boolean(target.value) });
@@ -312,7 +312,7 @@
         const errEl = $('dsPinError');
         if (errEl) errEl.textContent = '';
         const enterBtn = $('dsEnterBtn');
-        if (enterBtn) enterBtn.disabled = !(state.selectedClass && state.selectedSid && digits.length === 4);
+        if (enterBtn) enterBtn.disabled = !(state.selectedClass && state.selectedKey && digits.length === 4);
       }
     });
 
@@ -346,11 +346,11 @@
       const rosterSnap = await fbDb.collection('docShareMeta').doc('roster').get();
       state.roster = rosterSnap.exists ? rosterSnap.data() : null;
 
-      const restoredSid = loadSessionSid();
-      if (restoredSid && state.roster?.students?.[restoredSid]) {
-        state.activeSid = restoredSid;
-      } else if (restoredSid) {
-        saveSessionSid('');
+      const restoredKey = loadSessionKey();
+      if (restoredKey && state.roster?.students?.[restoredKey]) {
+        state.activeKey = restoredKey;
+      } else if (restoredKey) {
+        saveSessionKey('');
       }
 
       if (unsubAssignments) unsubAssignments();

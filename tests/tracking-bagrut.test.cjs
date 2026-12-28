@@ -2000,7 +2000,7 @@ try {
   );
   assert.ok(
     visibleToolsBtns[0].label.includes('שולחן קבוצות') &&
-    visibleToolsBtns[1].label.includes('הפצת מסמכים') &&
+    visibleToolsBtns[1].label.includes('הפצת מטלות מתוקשבות') &&
     visibleToolsBtns[2].label.includes('זכאות לבגרות'),
     `Tools sidebar labels mismatch: ${visibleToolsBtns.map(b => b.label).join(' | ')}`
   );

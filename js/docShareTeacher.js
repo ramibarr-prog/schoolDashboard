@@ -40,7 +40,7 @@
     groupQuery: '',
     groupDropdownOpen: false,
     groupActiveIdx: -1,
-    selectedSids: new Set(),
+    selectedKeys: new Set(),
     templateUrl: '',
     checklistOpen: true,
     distributing: false,
@@ -53,7 +53,7 @@
     busyAssignmentId: '',
     busyAssignmentMsg: '',
     addStudentAssignmentId: '',
-    addStudentSid: '',
+    addStudentKey: '',
     addStudentTemplateOverride: '',
     deleteModalAssignmentId: '',
     deletingAssignment: false,
@@ -159,7 +159,7 @@
 
   function syncSelectedTargetStudents() {
     const list = studentsForTarget(state.audienceMode, state.selectedTarget);
-    state.selectedSids = new Set(list.map(s => s.sid));
+    state.selectedKeys = new Set(list.map(s => s.dsKey));
   }
 
   async function ensureDriveToken(forcePrompt = false) {
@@ -254,7 +254,7 @@
     const configMissing = !state.config?.sharedDriveId || !state.config?.oauthClientId;
     const targets = state.audienceMode === 'class' ? availableClasses() : availableGroups();
     const targetStudents = studentsForTarget(state.audienceMode, state.selectedTarget);
-    const selectedCount = targetStudents.filter(s => state.selectedSids.has(s.sid)).length;
+    const selectedCount = targetStudents.filter(s => state.selectedKeys.has(s.dsKey)).length;
     const templateId = Drive.extractFileId(state.templateUrl);
     const hasUrlInput = state.templateUrl.trim().length > 0;
     const subjects = suggestedSubjects();
@@ -281,9 +281,9 @@
         </div>
         ${state.checklistOpen ? `<div class="ds-checklist-grid">
           ${targetStudents.map(s => {
-            const checked = state.selectedSids.has(s.sid);
+            const checked = state.selectedKeys.has(s.dsKey);
             return `<label class="ds-check-item">
-              <input type="checkbox" data-student-sid="${esc(s.sid)}"${checked ? ' checked' : ''}${state.distributing ? ' disabled' : ''}>
+              <input type="checkbox" data-student-key="${esc(s.dsKey)}"${checked ? ' checked' : ''}${state.distributing ? ' disabled' : ''}>
               <span>${esc(Core.studentTeacherLabel(s, state.indexes.duplicateNames))}</span>
             </label>`;
           }).join('')}
@@ -399,7 +399,7 @@
           const isHidden = a.visible === false;
           const isBusy = state.busyAssignmentId === a.id;
           const addOpen = state.addStudentAssignmentId === a.id;
-          const missingStudents = addOpen ? allStudents.filter(s => !copiesMap[s.sid]) : [];
+          const missingStudents = addOpen ? allStudents.filter(s => !copiesMap[s.dsKey]) : [];
 
           return `<article class="ds-assignment-card">
             <div class="ds-assignment-top">
@@ -444,7 +444,7 @@
             ${addOpen ? `<div class="ds-add-student-box">
               <select class="ds-select" id="dsAddStudentSelect" aria-label="בחירת חניך להוספה למטלה">
                 <option value="">בחרו חניך מהרשימה...</option>
-                ${missingStudents.map(s => `<option value="${esc(s.sid)}"${s.sid === state.addStudentSid ? ' selected' : ''}>${esc(Core.studentTeacherLabel(s, state.indexes.duplicateNames))}${s.cls ? ` (${esc(classDisplay(s.cls))})` : ''}</option>`).join('')}
+                ${missingStudents.map(s => `<option value="${esc(s.dsKey)}"${s.dsKey === state.addStudentKey ? ' selected' : ''}>${esc(Core.studentTeacherLabel(s, state.indexes.duplicateNames))}${s.cls ? ` (${esc(classDisplay(s.cls))})` : ''}</option>`).join('')}
               </select>
               ${!a.templateId ? `<input type="url" id="dsAddStudentTemplate" class="ds-input ds-input-ltr" style="flex:1 1 220px;min-height:36px;" value="${esc(state.addStudentTemplateOverride)}" placeholder="קישור למסמך התבנית ב-Google Docs">` : ''}
               <button type="button" class="ds-btn ds-btn-primary ds-btn-sm" data-act="confirmAddStudent" data-id="${esc(a.id)}"${isBusy ? ' disabled' : ''}>הפק עותק לחניך</button>
@@ -602,7 +602,7 @@
     if (btn) {
       const configMissing = !state.config?.sharedDriveId || !state.config?.oauthClientId;
       const targetStudents = studentsForTarget(state.audienceMode, state.selectedTarget);
-      const selectedCount = targetStudents.filter(s => state.selectedSids.has(s.sid)).length;
+      const selectedCount = targetStudents.filter(s => state.selectedKeys.has(s.dsKey)).length;
       btn.disabled = state.distributing || configMissing || !state.title.trim() || !state.subject.trim()
         || !state.selectedTarget || selectedCount === 0 || !templateId;
     }
@@ -646,7 +646,7 @@
     const rawTarget = state.selectedTarget;
     const targetLabel = state.audienceMode === 'class' ? classDisplay(rawTarget) : groupDisplay(rawTarget);
     const templateId = Drive.extractFileId(state.templateUrl);
-    const chosen = studentsForTarget(state.audienceMode, rawTarget).filter(s => state.selectedSids.has(s.sid));
+    const chosen = studentsForTarget(state.audienceMode, rawTarget).filter(s => state.selectedKeys.has(s.dsKey));
 
     if (!title || !subject || !targetLabel || !templateId || !chosen.length) {
       toast('יש למלא את כל השדות ולבחור לפחות חניך אחד.', true);
@@ -679,11 +679,11 @@
       const batch = await Drive.runBatched(
         chosen,
         async student => {
-          const studentName = Core.studentDisplayName(student, true) || student.sid;
+          const studentName = Core.studentDisplayName(student, true) || student.dsKey;
           const fileName = `${studentName} - ${title}`;
           const copy = await Drive.copyAndShareForStudent(token, templateId, folderId, fileName);
           return {
-            sid: student.sid,
+            dsKey: student.dsKey,
             docId: copy.docId,
             docUrl: copy.docUrl,
             permissionId: copy.permissionId,
@@ -710,7 +710,7 @@
       const copies = {};
       for (const item of batch.succeeded) {
         const r = item.result;
-        copies[r.sid] = {
+        copies[r.dsKey] = {
           docId: r.docId,
           docUrl: r.docUrl,
           permissionId: r.permissionId,
@@ -733,7 +733,7 @@
         copies
       });
 
-      const failedNames = batch.failed.map(f => Core.studentDisplayName(f.item) || f.item.sid);
+      const failedNames = batch.failed.map(f => Core.studentDisplayName(f.item) || f.item.dsKey);
       state.distResult = {
         title,
         folderUrl,
@@ -811,9 +811,9 @@
   async function handleAddStudent(assignmentId) {
     const assignment = state.assignments.find(a => a.id === assignmentId);
     if (!assignment || state.busyAssignmentId) return;
-    const sid = state.addStudentSid;
-    const student = state.roster?.students?.[sid];
-    if (!sid || !student) {
+    const dsKey = state.addStudentKey;
+    const student = state.roster?.students?.[dsKey];
+    if (!dsKey || !student) {
       toast('יש לבחור חניך מהרשימה.', true);
       return;
     }
@@ -831,15 +831,15 @@
       const token = await ensureDriveToken(false);
       renderTopbar();
 
-      const fileName = `${Core.studentDisplayName(student, true) || sid} - ${assignment.title}`;
+      const fileName = `${Core.studentDisplayName(student, true) || dsKey} - ${assignment.title}`;
       const copy = await Drive.copyAndShareForStudent(token, templateId, assignment.folderId, fileName);
 
       if (assignment.status === 'locked') {
-        await Drive.setAssignmentLock(token, [{ sid, docId: copy.docId, permissionId: copy.permissionId }], true);
+        await Drive.setAssignmentLock(token, [{ dsKey, docId: copy.docId, permissionId: copy.permissionId }], true);
       }
 
       const nextCopies = Object.assign({}, assignment.copies || {}, {
-        [sid]: {
+        [dsKey]: {
           docId: copy.docId,
           docUrl: copy.docUrl,
           permissionId: copy.permissionId,
@@ -852,7 +852,7 @@
       await fbDb.collection('docShareAssignments').doc(assignmentId).update(updatePayload);
 
       state.addStudentAssignmentId = '';
-      state.addStudentSid = '';
+      state.addStudentKey = '';
       state.addStudentTemplateOverride = '';
       toast(`נוצר עותק אישי עבור ${Core.studentDisplayName(student)}`);
     } catch (err) {
@@ -952,7 +952,7 @@
           state.groupQuery = '';
           state.groupDropdownOpen = false;
           state.groupActiveIdx = -1;
-          state.selectedSids = new Set();
+          state.selectedKeys = new Set();
           render();
         }
       } else if (act === 'pickGroupOption') {
@@ -962,7 +962,7 @@
         state.groupQuery = '';
         state.groupDropdownOpen = true;
         state.groupActiveIdx = -1;
-        state.selectedSids = new Set();
+        state.selectedKeys = new Set();
         render();
         const inp = $('dsGroupSearch');
         if (inp) inp.focus();
@@ -970,7 +970,7 @@
         syncSelectedTargetStudents();
         render();
       } else if (act === 'clearAllStudents') {
-        state.selectedSids = new Set();
+        state.selectedKeys = new Set();
         render();
       } else if (act === 'toggleChecklist') {
         state.checklistOpen = !state.checklistOpen;
@@ -987,7 +987,7 @@
       } else if (act === 'toggleAddStudent') {
         const id = btn.dataset.id;
         state.addStudentAssignmentId = state.addStudentAssignmentId === id ? '' : id;
-        state.addStudentSid = '';
+        state.addStudentKey = '';
         state.addStudentTemplateOverride = '';
         render();
       } else if (act === 'confirmAddStudent') {
@@ -1091,7 +1091,7 @@
         state.groupActiveIdx = -1;
         if (hadSelection && val !== groupDisplay(state.selectedTarget)) {
           state.selectedTarget = '';
-          state.selectedSids = new Set();
+          state.selectedKeys = new Set();
           const pos = e.target.selectionStart;
           render();
           const inp = $('dsGroupSearch');
@@ -1120,11 +1120,11 @@
         syncSelectedTargetStudents();
         render();
       } else if (target.id === 'dsAddStudentSelect') {
-        state.addStudentSid = target.value;
-      } else if (target.dataset && target.dataset.studentSid) {
-        const sid = target.dataset.studentSid;
-        if (target.checked) state.selectedSids.add(sid);
-        else state.selectedSids.delete(sid);
+        state.addStudentKey = target.value;
+      } else if (target.dataset && target.dataset.studentKey) {
+        const key = target.dataset.studentKey;
+        if (target.checked) state.selectedKeys.add(key);
+        else state.selectedKeys.delete(key);
         render();
       }
     });
