@@ -242,7 +242,9 @@ test('firestore.rules enforces DocShare access matrix (anonymous, org teacher, g
   const rulesText = fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8');
   assert.match(rulesText, /function\s+isOrgTeacher\s*\(\)/);
   assert.match(rulesText, /@edu-haifa\\\\\.org\\\\\.il\$/);
-  assert.match(rulesText, /match\s+\/docShareMeta\/\{doc\}/);
+  assert.match(rulesText, /match\s+\/docShareMeta\/config\b/);
+  assert.match(rulesText, /match\s+\/docShareMeta\/roster\b/);
+  assert.match(rulesText, /match\s+\/docShareMeta\/pins\b/);
   assert.match(rulesText, /match\s+\/docShareAssignments\/\{id\}/);
 
   // 2. Behavioral verification via FakeFirebaseStore
@@ -307,11 +309,10 @@ test('firestore.rules enforces DocShare access matrix (anonymous, org teacher, g
   const aSnap = await aRef.get();
   assert.equal(aSnap.data().status, 'locked');
 
-  // Org teacher CANNOT read or write docShareMeta/pins, or write docShareMeta/roster, or touch grades/snapshots
-  await assert.rejects(
-    () => orgTeacher.db.collection('docShareMeta').doc('pins').get(),
-    { code: 'permission-denied' }
-  );
+  // Org teacher CAN read docShareMeta/pins (for quick PIN lookup), CANNOT write pins/roster/config or touch grades/snapshots
+  const orgPinsSnap = await orgTeacher.db.collection('docShareMeta').doc('pins').get();
+  assert.equal(orgPinsSnap.exists, true);
+  assert.equal(orgPinsSnap.data().pins['100'], '4829');
   await assert.rejects(
     () => orgTeacher.db.collection('docShareMeta').doc('pins').set({ pins: {} }),
     { code: 'permission-denied' }
@@ -336,8 +337,12 @@ test('firestore.rules enforces DocShare access matrix (anonymous, org teacher, g
   });
   await aRef.delete();
 
-  // Regular @gmail.com user is blocked from writing everywhere
+  // Regular @gmail.com user is blocked from reading pins and writing everywhere
   const gmailUser = store.adapter('someone@gmail.com');
+  await assert.rejects(
+    () => gmailUser.db.collection('docShareMeta').doc('pins').get(),
+    { code: 'permission-denied' }
+  );
   await assert.rejects(
     () => gmailUser.db.collection('docShareAssignments').doc('assign-2').set({ title: 'nope' }),
     { code: 'permission-denied' }
@@ -453,4 +458,11 @@ test('evaluateAccommodationsAutoSync enforces overwrite guards and blocks resetF
   assert.ok(!newYearBlock.includes('schedulePostImportSync'), 'newYearConfirm must not trigger schedulePostImportSync');
   assert.ok(!newYearBlock.includes('runAutoSync'), 'newYearConfirm must not trigger DocShare runAutoSync');
   assert.ok(!newYearBlock.includes('refreshAccommodationsPortal'), 'newYearConfirm must not trigger refreshAccommodationsPortal');
+});
+
+test('DocShare internal panel omits routine manual refresh button and keeps Anti-Wipe confirmation & print PINs', () => {
+  const adminSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'docShareAdmin.js'), 'utf8');
+  assert.ok(!adminSrc.includes('רענון ידני'), 'Routine manual refresh button must be removed');
+  assert.ok(adminSrc.includes('רשימת קודים להדפסה'), 'Primary print PINs button must be present');
+  assert.ok(adminSrc.includes('אשר ועדכן ידנית'), 'Anti-Wipe manual confirmation button must be preserved');
 });

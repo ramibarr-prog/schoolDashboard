@@ -57,6 +57,10 @@ class FakeServer {
         if (auth.currentUser && path === 'homeroomPortal/index') return;
         if (auth.currentUser && path === 'accommodationsPortal/index') return;
         if (auth.currentUser && (path === 'docShareMeta/config' || path === 'docShareMeta/roster')) return;
+        if (path === 'docShareMeta/pins') {
+          if (role() || isOrgTeacher()) return;
+          deny();
+        }
         if (auth.currentUser && (path === 'docShareAssignments' || path.startsWith('docShareAssignments/'))) return;
         if (auth.currentUser && !list && (path.startsWith('homeroomReports/') || path.startsWith('groupTransfers/')) &&
             store.docs.get(path)?.createdByUid === auth.currentUser.uid) return;

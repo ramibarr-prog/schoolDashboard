@@ -330,9 +330,6 @@
           <button type="button" class="btn btn-primary btn-sm" data-ds-panel="printPins"${syncBusy || !rosterMeta.totalStudents ? ' disabled' : ''}>
             רשימת קודים להדפסה
           </button>
-          <button type="button" class="btn btn-ghost btn-sm" data-ds-panel="syncRoster"${dis}>
-            ${syncBusy ? 'מרענן...' : 'רענון ידני'}
-          </button>
         </div>
 
         <p class="text-xs text-slate-500">הקודים האישיים של חניכים קיימים נשמרים לצמיתות, למצטרפים חדשים מוגרל קוד אוטומטית, ושמות הכיתות וקבוצות הלימוד מתעדכנים עם כל ייבוא משו״ב.</p>
@@ -440,12 +437,16 @@
     const host = document.getElementById('docSharePanelRoot');
     if (!host) return;
     renderPanelHtml(host, cloud);
+    const maybeCatchupSync = () => {
+      if (document.getElementById('docSharePanelRoot') === host) {
+        renderPanelHtml(host, cloud);
+      }
+      runAutoSync(cloud).catch(err => console.warn('DocShare panel catchup sync', err));
+    };
     if (!loaded) {
-      loadMeta(cloud).then(() => {
-        if (document.getElementById('docSharePanelRoot') === host) {
-          renderPanelHtml(host, cloud);
-        }
-      });
+      loadMeta(cloud).then(maybeCatchupSync);
+    } else {
+      runAutoSync(cloud).catch(err => console.warn('DocShare panel catchup sync', err));
     }
   }
 
