@@ -5,17 +5,17 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com https://accounts.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://accounts.google.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com; img-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-  <title>השולחן של המורה · המגירה שלי</title>
+  <title>שולחן מורה · המגירה שלי</title>
   <link rel="icon" type="image/x-icon" href="assets/dashboard.ico?v=20261219i">
   <link rel="apple-touch-icon" href="assets/icon-192.png?v=20261219i">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@500;700;900&family=Heebo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/docShare.css?v=20261231m">
+  <link rel="stylesheet" href="css/docShare.css?v=20261231n">
 </head>
 <body class="ds-teacher-body">
-  <div class="ds-osb-band">
-    <header class="ds-floating-header" aria-label="סרגל השולחן של המורה">
+  <div class="ds-teacher-stage">
+    <header class="ds-floating-header" aria-label="סרגל שולחן מורה">
       <div class="ds-brand">
         <div class="ds-brand-icon" aria-hidden="true">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
@@ -26,15 +26,15 @@
           </svg>
         </div>
         <div class="ds-brand-text">
-          <h1 class="ds-brand-title">השולחן של המורה</h1>
+          <h1 class="ds-brand-title">שולחן מורה</h1>
           <span class="ds-brand-sub">המגירה שלי · תיכון אתגרי העתיד</span>
         </div>
       </div>
       <div id="dsTeacherBarActions" class="ds-header-actions"></div>
     </header>
-  </div>
 
-  <main id="dsTeacherMain" class="ds-teacher-main" aria-live="polite"></main>
+    <main id="dsTeacherMain" class="ds-teacher-main" aria-live="polite"></main>
+  </div>
 
   <div id="dsToast" class="ds-toast" role="status" aria-live="polite"></div>
 
@@ -45,6 +45,6 @@
   <script src="js/firebaseConfig.js?v=20261210g"></script>
   <script src="js/docShareCore.js?v=20261231j"></script>
   <script src="js/docShareDrive.js?v=20261231j"></script>
-  <script src="js/docShareTeacher.js?v=20261231m"></script>
+  <script src="js/docShareTeacher.js?v=20261231n"></script>
 </body>
 </html>

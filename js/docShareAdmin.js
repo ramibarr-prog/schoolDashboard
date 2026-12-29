@@ -270,8 +270,6 @@
     }
     const sortedClasses = [...byClass.keys()].sort(Core.naturalCompare);
     const dupNames = Core.duplicateFullNamesSet(entries);
-    const osbTileUrl = resolvePageUrl('assets/docshare/osb-tile.webp');
-    const drawerSvg = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="9.5" y1="8" x2="14.5" y2="8"/><line x1="9.5" y1="16" x2="14.5" y2="16"/></svg>';
 
     const sectionsHtml = sortedClasses.map((cls, idx) => {
       const list = byClass.get(cls).sort((a, b) =>
@@ -281,10 +279,8 @@
       const cardsHtml = list.map(s => {
         const pinStr = String(s.pin || '----').padEnd(4, '—').slice(0, 4);
         const digitBoxes = pinStr.split('').map(d => `<span class="pin-box">${esc(d)}</span>`).join('');
-        return `<article class="pin-card" style="--grade-accent:${meta.accent}">
-          <div class="pin-card-osb" aria-hidden="true">
-            <div class="pin-card-accent"></div>
-          </div>
+        return `<article class="pin-card">
+          <div class="pin-card-accent" aria-hidden="true"></div>
           <div class="pin-card-paper">
             <div class="pin-card-head">
               <div class="pin-card-animal">${esc(meta.animal)}</div>
@@ -292,21 +288,17 @@
             </div>
             <div class="pin-card-student">${esc(Core.studentTeacherLabel(s, dupNames))}</div>
             <div class="pin-boxes" dir="ltr" aria-label="קוד אישי ${esc(s.pin || '')}">${digitBoxes}</div>
-            <div class="pin-card-foot">
-              <span class="pin-card-brand">${drawerSvg}<span>המגירה שלי</span></span>
-              <span>קוד כניסה אישי</span>
-            </div>
           </div>
         </article>`;
       }).join('');
 
       return `<section class="cls-sheet${idx > 0 ? ' page-break' : ''}">
-        <header class="sheet-head" style="--grade-accent:${meta.accent}">
+        <header class="sheet-head">
           <div class="sheet-head-title">
             <span class="sheet-dot" aria-hidden="true"></span>
-            <h2>כרטיסיות מגירה — ${esc(meta.clsLabel)}</h2>
+            <h2>כרטיסיות קודים — ${esc(meta.clsLabel)}</h2>
           </div>
-          <span class="sheet-head-meta">תיכון אתגרי העתיד · ${list.length} כרטיסיות לגזירה</span>
+          <span class="sheet-head-meta">תיכון אתגרי העתיד · ${list.length} כרטיסיות</span>
         </header>
         <div class="cards-grid">${cardsHtml}</div>
       </section>`;
@@ -397,7 +389,7 @@
       gap: 10px;
       margin-bottom: 5mm;
       padding-bottom: 2.5mm;
-      border-bottom: 2px solid var(--grade-accent, #2F4F3E);
+      border-bottom: 1.5px solid #2F4F3E;
     }
     .sheet-head-title {
       display: flex;
@@ -405,10 +397,10 @@
       gap: 8px;
     }
     .sheet-dot {
-      width: 9px;
-      height: 9px;
+      width: 8px;
+      height: 8px;
       border-radius: 50%;
-      background: var(--grade-accent, #2F4F3E);
+      background: #2F4F3E;
     }
     .sheet-head h2 {
       margin: 0;
@@ -422,7 +414,7 @@
       color: #4A504B;
       font-variant-numeric: tabular-nums;
     }
-    /* 2 columns x 4-5 rows = 8-10 cut-out drawer cards per A4 page */
+    /* 2 columns x 5 rows = 10 minimalist cut-out cards per A4 page */
     .cards-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -430,7 +422,7 @@
     }
     .pin-card {
       position: relative;
-      border: 1px dashed #B5A790;
+      border: 1px solid #d6d0c4;
       border-radius: 8px;
       overflow: hidden;
       background: #FCFBF7;
@@ -439,57 +431,46 @@
       display: flex;
       flex-direction: column;
     }
-    .pin-card-osb {
-      height: 11px;
-      background-color: #C9B08A;
-      background-image:
-        linear-gradient(rgba(252, 251, 247, 0.24), rgba(252, 251, 247, 0.24)),
-        url('${esc(osbTileUrl)}');
-      background-size: auto, 180px 180px;
-      background-repeat: repeat;
-      display: flex;
-      align-items: flex-end;
-    }
     .pin-card-accent {
       width: 100%;
-      height: 3.5px;
-      background: var(--grade-accent, #2F4F3E);
+      height: 3px;
+      background: #2F4F3E;
     }
     .pin-card-paper {
-      padding: 3.2mm 4mm 2.8mm;
+      padding: 4mm 4.8mm 4.2mm;
       display: flex;
       flex-direction: column;
-      gap: 2.2mm;
+      gap: 2.4mm;
       background: #FCFBF7;
     }
     .pin-card-head {
       display: flex;
       align-items: baseline;
       justify-content: space-between;
-      gap: 6px;
+      gap: 8px;
     }
     .pin-card-animal {
       font-family: 'Frank Ruhl Libre', Georgia, serif;
-      font-size: 20px;
+      font-size: 22px;
       font-weight: 900;
-      line-height: 1.05;
+      line-height: 1.08;
       color: #1E2320;
     }
     .pin-card-code {
       font-size: 11px;
-      font-weight: 700;
+      font-weight: 600;
       color: #4A504B;
-      background: #EFE9DC;
-      padding: 1.5px 7px;
+      background: #F1ECE1;
+      padding: 2px 7px;
       border-radius: 4px;
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }
     .pin-card-student {
-      font-size: 14px;
-      font-weight: 700;
-      color: #2F4F3E;
-      line-height: 1.2;
+      font-size: 15px;
+      font-weight: 600;
+      color: #1E2320;
+      line-height: 1.25;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -497,37 +478,26 @@
     .pin-boxes {
       display: flex;
       justify-content: center;
-      gap: 6px;
-      padding: 1.5mm 0 1mm;
+      gap: 7px;
+      padding-top: 2mm;
+      direction: ltr;
+      unicode-bidi: isolate;
     }
     .pin-box {
-      width: 11mm;
-      height: 11.5mm;
+      width: 11.5mm;
+      height: 12mm;
       border-radius: 6px;
       background: #FFFFFF;
-      border: 1.5px solid #D3C9B8;
+      border: 1px solid #C8C0B2;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      font-size: 21px;
+      font-size: 22px;
       font-weight: 800;
       color: #1E2320;
+      direction: ltr;
+      unicode-bidi: isolate;
       font-variant-numeric: tabular-nums;
-    }
-    .pin-card-foot {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 10px;
-      color: #6E746F;
-      padding-top: 1mm;
-    }
-    .pin-card-brand {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      font-weight: 700;
-      color: #2F4F3E;
     }
     .page-break {
       page-break-before: always;
@@ -548,6 +518,16 @@
         border-radius: 0;
         box-shadow: none;
       }
+      .pin-card {
+        background: #FFFFFF;
+        border: 0.5pt solid #C8C2B6;
+      }
+      .pin-card-paper {
+        background: #FFFFFF;
+      }
+      .pin-card-code {
+        background: #F4F4F2;
+      }
     }
   </style>
 </head>
@@ -555,7 +535,7 @@
   <div class="print-bar">
     <div class="print-bar-info">
       <strong>כרטיסיות קודים אישיים — המגירה שלי</strong>
-      <span>מותאם להדפסה ב-A4 (8–10 כרטיסיות לגזירה בעמוד, מחולק לפי כיתות אם)</span>
+      <span>מותאם להדפסה ב-A4 (10 כרטיסיות לגזירה בעמוד, מחולק לפי כיתות אם)</span>
     </div>
     <button type="button" class="print-btn" onclick="window.print()">הדפסה / שמירה כ-PDF</button>
   </div>

@@ -277,10 +277,8 @@
           <span class="ds-pill-chip tabular">${classCount} ${classCount === 1 ? 'כיתה' : 'כיתות'}</span>
         </div>
       `;
-      footer.innerHTML = `
-        <span class="ds-footer-pill">בחרו את מגירת הכיתה כדי לפתוח את הדפים האישיים</span>
-        <span class="ds-footer-pill tabular">קיר המגירות · ${activeShelf ? esc(activeShelf.label) : ''}</span>
-      `;
+      footer.hidden = true;
+      footer.innerHTML = '';
       return;
     }
 
@@ -439,14 +437,15 @@
         </div>
 
         <div style="display:flex;flex-direction:column;align-items:center;gap:14px;width:100%;">
-          <p class="ds-pin-prompt">הקלידו את הקוד האישי (4 ספרות)</p>
-          <div class="ds-pin-slots" role="group" aria-label="קוד אישי בן 4 ספרות">
+          <p class="ds-pin-prompt">הקוד האישי שלך (4 ספרות)</p>
+          <div class="ds-pin-slots" dir="ltr" role="group" aria-label="קוד אישי בן 4 ספרות">
             ${[0, 1, 2, 3].map(idx => `
               <input
                 type="password"
                 id="dsPinSlot${idx}"
                 class="ds-pin-slot tabular${state.pinError ? ' is-error' : ''}"
                 data-pin-slot="${idx}"
+                dir="ltr"
                 inputmode="numeric"
                 pattern="[0-9]*"
                 maxlength="1"

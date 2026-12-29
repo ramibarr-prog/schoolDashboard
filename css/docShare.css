@@ -139,21 +139,26 @@ a:focus-visible {
 
 .ds-teacher-body {
   min-height: 100vh;
-  background: var(--ds-paper-soft);
+  background-color: var(--ds-osb-oat);
+  background-image:
+    linear-gradient(rgba(252, 251, 247, 0.20), rgba(252, 251, 247, 0.20)),
+    url('../assets/docshare/osb-tile.webp');
+  background-size: auto, 420px 420px;
+  background-repeat: repeat, repeat;
+  background-attachment: fixed;
   display: flex;
   flex-direction: column;
 }
 
-.ds-osb-band {
+.ds-teacher-stage {
   width: 100%;
-  background-color: var(--ds-osb-oat);
-  background-image:
-    linear-gradient(rgba(252, 251, 247, 0.22), rgba(252, 251, 247, 0.22)),
-    url('../assets/docshare/osb-tile.webp');
-  background-size: auto, 420px 420px;
-  background-repeat: repeat, repeat;
-  padding: 14px 24px;
-  box-shadow: inset 0 -6px 14px rgba(30, 35, 32, 0.14);
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 20px 24px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  flex: 1;
 }
 
 /* ==================== Shared Floating Header & Brand ==================== */
@@ -257,6 +262,17 @@ a:focus-visible {
 .ds-nav-btn.is-connected {
   background: var(--ds-forest-soft);
   color: var(--ds-forest);
+}
+
+.ds-nav-btn.is-pin-trigger {
+  background: var(--ds-forest);
+  color: #FFFFFF;
+  box-shadow: 0 3px 10px rgba(47, 79, 62, 0.22);
+}
+
+.ds-nav-btn.is-pin-trigger:hover {
+  background: var(--ds-forest-dark);
+  color: #FFFFFF;
 }
 
 .ds-back-link {
@@ -961,6 +977,7 @@ a:focus-visible {
   justify-content: center;
   gap: 14px;
   direction: ltr;
+  unicode-bidi: isolate;
 }
 
 .ds-pin-slot {
@@ -971,6 +988,8 @@ a:focus-visible {
   background: var(--ds-paper);
   color: var(--ds-forest);
   text-align: center;
+  direction: ltr;
+  unicode-bidi: isolate;
   font-size: 2rem;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
@@ -1329,39 +1348,61 @@ a:focus-visible {
   color: var(--ds-ink-muted);
 }
 
-/* ==================== TEACHER DESK ("השולחן של המורה") ==================== */
+/* ==================== TEACHER DESK ("שולחן מורה") ==================== */
 .ds-teacher-main {
   flex: 1;
   width: 100%;
-  max-width: 1240px;
-  margin: 0 auto;
-  padding: 22px 24px 48px;
   display: flex;
   flex-direction: column;
-  gap: 22px;
-}
-
-.ds-desk-top-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.85fr) minmax(300px, 1fr);
   gap: 20px;
-  align-items: stretch;
-}
-
-@media (max-width: 980px) {
-  .ds-desk-top-grid {
-    grid-template-columns: 1fr;
-  }
 }
 
 .ds-paper-card {
-  border-radius: var(--ds-radius);
+  border-radius: 18px;
   background: var(--ds-paper);
   box-shadow: var(--ds-shadow-paper);
   padding: 22px 24px;
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.ds-distribute-card {
+  padding: 18px 24px 22px;
+  box-shadow:
+    0 22px 46px -12px rgba(30, 35, 32, 0.26),
+    0 6px 16px -4px rgba(30, 35, 32, 0.12);
+}
+
+.ds-distribute-accent {
+  width: 100%;
+  height: 5px;
+  border-radius: var(--ds-radius-pill);
+  background: var(--ds-forest);
+  opacity: 0.92;
+  margin-bottom: 2px;
+}
+
+.ds-url-submit-row {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.ds-url-submit-row .ds-input {
+  flex: 1 1 280px;
+  min-height: 44px;
+}
+
+.ds-url-submit-row .ds-btn-lg {
+  min-height: 44px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .ds-url-submit-row {
+    flex-direction: column;
+  }
 }
 
 .ds-paper-card-tinted {
@@ -1758,31 +1799,115 @@ a:focus-visible {
   color: var(--ds-forest-ink);
 }
 
-/* ==================== Classroom-Size PIN Peek Widget ==================== */
-.ds-pin-peek-card {
+/* ==================== PIN Peek Modal (Wooden Drawer Front) ==================== */
+.ds-pin-modal-drawer {
+  width: 100%;
+  max-width: 480px;
+  border-radius: var(--ds-radius-lg);
+  padding: 20px 26px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  background-color: #DFC7A1;
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(137, 108, 74, 0.035) 0px,
+      rgba(137, 108, 74, 0.035) 2px,
+      transparent 2px,
+      transparent 7px
+    ),
+    linear-gradient(
+      180deg,
+      rgba(252, 251, 247, 0.45) 0%,
+      rgba(219, 194, 154, 0.25) 55%,
+      rgba(195, 166, 124, 0.36) 100%
+    );
+  box-shadow:
+    0 32px 64px -14px rgba(30, 35, 32, 0.50),
+    0 12px 24px -6px rgba(30, 35, 32, 0.30),
+    0 0 0 1px rgba(137, 108, 74, 0.26),
+    inset 0 2px 0 rgba(252, 251, 247, 0.84),
+    inset 0 -7px 0 rgba(137, 108, 74, 0.60);
+  animation: dsFadeRise 180ms var(--ds-ease-drawer) both;
+}
+
+.ds-pin-modal-head {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
+  gap: 10px;
+}
+
+.ds-pin-modal-title {
+  margin: 0;
+  font-family: var(--ds-font-display);
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--ds-ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ds-pin-modal-title svg {
+  color: var(--ds-forest);
+}
+
+.ds-pin-modal-close {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(252, 251, 247, 0.78);
+  color: var(--ds-ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 120ms var(--ds-ease), color 120ms var(--ds-ease);
+}
+
+.ds-pin-modal-close:hover {
+  background: var(--ds-paper);
+  color: var(--ds-ink);
+}
+
+.ds-pin-modal-input {
+  background: var(--ds-paper);
+  min-height: 44px;
+  font-size: 0.96rem;
+  box-shadow:
+    0 4px 12px -4px rgba(30, 35, 32, 0.16),
+    inset 0 1px 2px rgba(137, 108, 74, 0.12);
+}
+
+.ds-pin-modal-results {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .ds-pin-spotlight {
+  position: relative;
   border-radius: 14px;
-  padding: 20px 18px 18px;
+  padding: 22px 18px 20px;
+  margin-top: 4px;
   text-align: center;
   background-color: var(--ds-paper);
   background-image:
     radial-gradient(
       ellipse at 50% 45%,
-      rgba(255, 255, 255, 0.94) 0%,
-      rgba(252, 249, 243, 0.88) 78%,
-      rgba(245, 238, 224, 0.90) 100%
+      rgba(255, 255, 255, 0.95) 0%,
+      rgba(252, 249, 243, 0.90) 78%,
+      rgba(245, 238, 224, 0.92) 100%
     );
   box-shadow:
-    0 8px 18px -5px rgba(30, 35, 32, 0.14),
+    0 12px 24px -6px rgba(30, 35, 32, 0.24),
     inset 0 0 14px rgba(137, 108, 74, 0.10);
-  clip-path: polygon(0.7% 1.8%, 34% 0.6%, 71% 1.5%, 99.1% 0.8%, 99.5% 44%, 98.8% 79%, 99.3% 98.5%, 64% 99.1%, 29% 98.2%, 0.8% 99.2%, 0.4% 58%, 1.1% 24%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 12px;
   animation: dsFadeRise 160ms var(--ds-ease) both;
 }
 
@@ -1795,30 +1920,48 @@ a:focus-visible {
 }
 
 .ds-pin-spotlight-name {
-  font-size: 0.96rem;
+  font-family: var(--ds-font-display);
+  font-size: 1.25rem;
   font-weight: 700;
   color: var(--ds-ink);
 }
 
-.ds-pin-spotlight-digits {
-  font-size: 2.85rem;
-  font-weight: 800;
-  line-height: 1.1;
-  letter-spacing: 0.24em;
-  text-indent: 0.24em;
-  color: var(--ds-ink);
+.ds-pin-modal-slots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
   direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.ds-pin-modal-slot {
+  width: 58px;
+  height: 66px;
+  border-radius: 12px;
+  background: var(--ds-paper-pure);
+  color: var(--ds-forest);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 2.15rem;
+  font-weight: 800;
+  line-height: 1;
+  direction: ltr;
+  unicode-bidi: isolate;
   font-variant-numeric: tabular-nums;
-  padding-top: 4px;
+  box-shadow:
+    0 6px 14px -4px rgba(30, 35, 32, 0.18),
+    0 0 0 1.5px rgba(47, 79, 62, 0.22);
 }
 
 .ds-pin-placeholder {
   border-radius: 14px;
-  background: rgba(252, 251, 247, 0.68);
-  padding: 26px 16px;
+  background: rgba(252, 251, 247, 0.84);
+  padding: 24px 16px;
   text-align: center;
-  color: var(--ds-ink-subtle);
-  font-size: 0.86rem;
+  color: var(--ds-ink-muted);
+  font-size: 0.88rem;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1826,12 +1969,12 @@ a:focus-visible {
 }
 
 .ds-pin-results {
-  margin-top: 8px;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 220px;
+  max-height: 240px;
   overflow-y: auto;
+  padding: 2px;
 }
 
 .ds-pin-row {
@@ -1879,20 +2022,32 @@ a:focus-visible {
   border-radius: 8px;
   font-variant-numeric: tabular-nums;
   direction: ltr;
+  unicode-bidi: isolate;
 }
 
 /* ==================== Teacher Assignments List (Live vs Sealed) ==================== */
 .ds-assignments-section {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .ds-list-head {
+  border-radius: var(--ds-radius);
+  background: var(--ds-paper);
+  box-shadow: var(--ds-shadow-paper);
+  padding: 12px 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ds-list-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
@@ -1904,31 +2059,33 @@ a:focus-visible {
 }
 
 .ds-search-pill {
-  min-width: 210px;
+  min-width: 200px;
   min-height: 36px;
   padding: 6px 14px;
   border: 0;
   border-radius: var(--ds-radius-pill);
-  background: var(--ds-paper);
-  box-shadow: var(--ds-shadow-quiet);
+  background: var(--ds-paper-soft);
+  box-shadow: inset 0 1px 2px rgba(30, 35, 32, 0.08);
   font-size: 0.86rem;
 }
 
 .ds-search-pill:focus {
   outline: none;
+  background: var(--ds-paper-pure);
   box-shadow: 0 0 0 2.5px var(--ds-forest);
 }
 
 .ds-assignment-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
 }
 
 /* LIVE Open Assignment Card */
 .ds-assignment-card {
-  border-radius: var(--ds-radius);
-  padding: 18px 22px;
+  position: relative;
+  border-radius: 18px;
+  padding: 20px 24px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -1936,14 +2093,39 @@ a:focus-visible {
 }
 
 .ds-assignment-card.is-live {
-  background: var(--ds-paper-pure);
-  box-shadow: var(--ds-shadow-sheet);
+  background: var(--ds-paper);
+  box-shadow:
+    0 18px 36px -10px rgba(30, 35, 32, 0.24),
+    0 4px 12px -2px rgba(30, 35, 32, 0.10);
 }
 
 /* SEALED / Locked Assignment Card */
 .ds-assignment-card.is-sealed {
-  background: var(--ds-paper-warm);
-  box-shadow: var(--ds-shadow-quiet);
+  background: var(--ds-paper-soft);
+  box-shadow:
+    0 10px 22px -8px rgba(30, 35, 32, 0.18),
+    0 2px 6px rgba(30, 35, 32, 0.08);
+}
+
+.ds-empty-desk {
+  text-align: center;
+  padding: 24px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.ds-empty-desk-title {
+  font-family: var(--ds-font-display);
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--ds-ink);
+}
+
+.ds-empty-desk-sub {
+  font-size: 0.9rem;
+  color: var(--ds-ink-muted);
 }
 
 .ds-assignment-top {
@@ -2220,12 +2402,19 @@ a:focus-visible {
     gap: 10px;
   }
 
-  .ds-osb-band {
-    padding: 10px 14px;
+  .ds-teacher-stage {
+    padding: 14px 14px 36px;
+    gap: 14px;
   }
 
-  .ds-teacher-main {
-    padding: 16px 14px 36px;
+  .ds-pin-modal-drawer {
+    padding: 18px 18px 20px;
+  }
+
+  .ds-pin-modal-slot {
+    width: 50px;
+    height: 58px;
+    font-size: 1.85rem;
   }
 }
 
