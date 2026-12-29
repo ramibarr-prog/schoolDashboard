@@ -573,14 +573,23 @@ class FirebaseTransport {
     const stream = await this.readStream();
     const rows = stream.payload?.rosterData?.data;
     if (!Array.isArray(rows)) throw new Error('יש לסנכרן מצבת לפני קליטת דיווחי מחנכים');
-    const map = HomeroomMobile.buildPortal(rows, {}, '', 0).privateMap.tzMap;
     const byId = new Map(rows.map(row => [Util.normId(row.tz), row]));
     return this.db.runTransaction(async tx => {
       const reportRef = this.ref('homeroomReports', reportId);
       const ref = this.ref('homeroomSignoffs', homeroomId);
-      const [reportDoc, doc, meta] = await Promise.all([
-        tx.get(reportRef), tx.get(ref), tx.get(this.ref('snapshots', 'meta'))
+      const [reportDoc, doc, meta, tzMapDoc] = await Promise.all([
+        tx.get(reportRef), tx.get(ref), tx.get(this.ref('snapshots', 'meta')),
+        tx.get(this.ref('homeroomPrivate', 'tzMap'))
       ]);
+      const map = { ...(tzMapDoc && tzMapDoc.exists && tzMapDoc.data()?.tzMap ? tzMapDoc.data().tzMap : {}) };
+      if (typeof GroupTransfers !== 'undefined' && typeof GroupTransfers.legacyFnvSid === 'function') {
+        for (const r of rows) {
+          const tz = Util.normId(r.tz);
+          if (!tz) continue;
+          const legacy = GroupTransfers.legacyFnvSid(tz);
+          if (legacy && !Object.prototype.hasOwnProperty.call(map, legacy)) map[legacy] = tz;
+        }
+      }
       if (!reportDoc.exists || reportDoc.data().status !== 'open') return { status: 'already-processed' };
       if (!meta.exists || meta.data().rev !== stream.rev)
         throw new Error('המצבת השתנתה בזמן קליטת דיווח; יש לנסות שוב');
@@ -911,14 +920,18 @@ const CloudSync = {
     }))];
     const db = this._firebase.db;
     await db.runTransaction(async tx => {
-      const meta = await tx.get(db.collection('snapshots').doc('meta'));
-      const docs = await Promise.all(ids.map(id => tx.get(db.collection('homeroomSignoffs').doc(id))));
+      const [meta, existingTzMapDoc, ...docs] = await Promise.all([
+        tx.get(db.collection('snapshots').doc('meta')),
+        tx.get(db.collection('homeroomPrivate').doc('tzMap')),
+        ...ids.map(id => tx.get(db.collection('homeroomSignoffs').doc(id)))
+      ]);
       if (!meta.exists || meta.data().rev !== stream.rev)
         throw new Error('המצבת השתנתה בזמן רענון אישורי הכיתות');
       const signoffs = {};
       docs.forEach((doc, i) => { if (doc.exists) signoffs[ids[i]] = doc.data(); });
       const snapshotId = meta.data().rosterSnapshotId || meta.data().snapshotId;
-      const portal = HomeroomMobile.buildPortal(rows, signoffs, snapshotId);
+      const existingTzMap = existingTzMapDoc && existingTzMapDoc.exists ? existingTzMapDoc.data()?.tzMap : null;
+      const portal = HomeroomMobile.buildPortal(rows, signoffs, snapshotId, Date.now(), existingTzMap);
       tx.set(db.collection('homeroomPortal').doc('index'), portal.index);
       tx.set(db.collection('homeroomPrivate').doc('tzMap'), portal.privateMap);
     });
@@ -973,13 +986,15 @@ const CloudSync = {
     const groups = Config.getRows('groupsData');
     const db = this._firebase.db;
     let lastImport = typeof Config.getLastImportAt === 'function' ? Config.getLastImportAt() : 0;
-    if (!(lastImport > 0)) {
-      const ref = db.collection('transferPrivate').doc('tzMap');
-      const saved = typeof ref.get === 'function' ? await ref.get().catch(() => null) : null;
-      if (saved?.exists) lastImport = saved.data()?.lastMashovImportAt || null;
+    const tzMapRef = db.collection('transferPrivate').doc('tzMap');
+    const saved = typeof tzMapRef.get === 'function' ? await tzMapRef.get().catch(() => null) : null;
+    const existingTzMap = saved?.exists ? saved.data()?.tzMap : null;
+    if (!(lastImport > 0) && saved?.exists) {
+      lastImport = saved.data()?.lastMashovImportAt || null;
     }
     const syncUrl = typeof this.extensionTelemetryUrl === 'function' ? this.extensionTelemetryUrl() : '';
-    const portal = GroupTransfers.buildPortal(roster, groups, Date.now(), lastImport || null, syncUrl);
+    const portal = GroupTransfers.buildPortal(roster, groups, Date.now(), lastImport || null, syncUrl, existingTzMap);
+    if (typeof GroupTransfers.setTzMap === 'function') GroupTransfers.setTzMap(portal.privateMap.tzMap);
     const batch = db.batch();
     batch.set(db.collection('transferPortal').doc('index'), portal.index);
     batch.set(db.collection('transferPrivate').doc('tzMap'), portal.privateMap);
@@ -2726,6 +2741,16 @@ const CloudSync = {
         (typeof HomeroomMobile !== 'undefined' && HomeroomMobile.mobile?.())) return;
     const db = this._firebase?.db;
     if (!db || typeof GroupTransfers === 'undefined' || !GroupTransfers.watchTransferRequests) return;
+    if (typeof GroupTransfers.setTzMap === 'function') {
+      const tzRef = db.collection('transferPrivate').doc('tzMap');
+      if (typeof tzRef.get === 'function') {
+        tzRef.get().then(doc => {
+          if (generation === this._authGeneration && doc && doc.exists) {
+            GroupTransfers.setTzMap(doc.data()?.tzMap);
+          }
+        }).catch(() => {});
+      }
+    }
     this._transferWatchStop = GroupTransfers.watchTransferRequests(db, requests => {
       if (generation !== this._authGeneration) return;
       this.transferRequests = Array.isArray(requests) ? requests : [];

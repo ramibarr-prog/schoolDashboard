@@ -7,6 +7,13 @@
   const SNAPSHOT_COLLECTION = 'accommodationsPortal';
   const SNAPSHOT_DOC = 'index';
   const COL_PREFS_KEY = 'ac.portal.colPrefs.v1';
+  const ORG_DOMAIN = 'edu-haifa.org.il';
+
+  function isOrgEmail(email) {
+    if (typeof email !== 'string') return false;
+    const trimmed = email.trim().toLowerCase();
+    return trimmed.length > ORG_DOMAIN.length + 1 && trimmed.endsWith('@' + ORG_DOMAIN);
+  }
 
   /**
    * Pure builder for the student-by-row × accommodation-by-column ✓ matrix
@@ -137,48 +144,6 @@
 
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
 
-  // תשתית רדומה לקוד 4 ספרות (עבור QR בכיתות בעתיד). כבויה כברירת מחדל.
-  const PinGate = {
-    enabled: false,
-    expectedPin: '',
-    storageKey: 'sd.accom.pin.ok',
-    isUnlocked() {
-      if (!this.enabled || !/^\d{4}$/.test(this.expectedPin)) return true;
-      try { return sessionStorage.getItem(this.storageKey) === this.expectedPin; } catch { return false; }
-    },
-    mount(onUnlock) {
-      if (this.isUnlocked()) return false;
-      const overlay = document.createElement('div');
-      overlay.className = 'ac-pin-overlay';
-      overlay.innerHTML = `<div class="ac-pin-card" role="dialog" aria-modal="true" aria-labelledby="pinTitle">
-        <h2 id="pinTitle" style="margin:0 0 6px;color:#355747;font-size:1.1rem;">קוד גישה</h2>
-        <p style="margin:0;color:#55665d;font-size:0.85rem;">יש להזין קוד בן 4 ספרות לצפייה בהתאמות</p>
-        <input id="pinInput" class="ac-pin-input" type="password" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="קוד גישה בן 4 ספרות">
-        <p id="pinError" style="color:#b91c1c;font-size:0.8rem;min-height:1.2em;margin:0 0 10px;"></p>
-        <button id="pinSubmit" type="button" class="ac-action-btn" style="width:100%;background:#355747;color:#fff;border-color:#355747;">כניסה</button>
-      </div>`;
-      document.body.appendChild(overlay);
-      const input = overlay.querySelector('#pinInput');
-      const err = overlay.querySelector('#pinError');
-      const check = () => {
-        if (input.value === this.expectedPin) {
-          try { sessionStorage.setItem(this.storageKey, this.expectedPin); } catch {}
-          overlay.remove();
-          onUnlock();
-        } else {
-          err.textContent = 'קוד שגוי, נסו שוב';
-          input.value = '';
-          input.focus();
-        }
-      };
-      overlay.querySelector('#pinSubmit').addEventListener('click', check);
-      input.addEventListener('keydown', e => { if (e.key === 'Enter') check(); });
-      input.focus();
-      return true;
-    }
-  };
-  window.AccommodationsPinGate = PinGate;
-
   const esc = v => String(v ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -255,9 +220,12 @@
   }
 
   const state = {
+    authReady: false,
+    user: null,
+    authError: '',
     tab: isDesktop() ? 'report' : 'search', // 'report' | 'homeroom' | 'search'
     snapshot: null,
-    loading: true,
+    loading: false,
     error: '',
     // Tab 1: דוח היערכות למבחן (Exam Prep — subjects & Excel Slicer study groups ONLY)
     repGrade: '',
@@ -300,9 +268,42 @@
     });
   }
 
+  let fbAuth = null;
+  let fbDb = null;
+  let unsubSnapshot = null;
+
+  function renderAuthActions() {
+    const host = $('acAuthActions');
+    if (!host) return;
+    if (!state.user) {
+      host.innerHTML = '';
+      return;
+    }
+    host.innerHTML = `
+      <span class="ac-user-chip">${esc(state.user.displayName || state.user.email)}</span>
+      <button type="button" class="ac-topbar-btn" data-act="signOut">יציאה</button>
+    `;
+  }
+
+  function renderAuthGate() {
+    return `<div class="ac-auth-wrap">
+      <section class="ac-auth-card" aria-label="כניסה לדף ההתאמות לצוות">
+        <div class="ac-auth-icon" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+        </div>
+        <h1 class="ac-auth-title">דף ההתאמות לצוות</h1>
+        <p class="ac-auth-sub">התחברו עם חשבון בית הספר (<strong>@${ORG_DOMAIN}</strong>) לצפייה בהתאמות לבחינות לפי מקצוע, כיתת אם או חניך.</p>
+        ${state.authError ? `<div class="ac-auth-err" role="alert">${esc(state.authError)}</div>` : ''}
+        <button type="button" class="ac-auth-btn" data-act="signIn">התחברות עם חשבון בית הספר</button>
+      </section>
+    </div>`;
+  }
+
   function updateHeaderBadge() {
     const badge = $('acUpdatedBadge');
     if (!badge) return;
+    if (!state.authReady) { badge.textContent = 'טוען...'; return; }
+    if (!state.user) { badge.textContent = 'נדרשת התחברות'; return; }
     if (state.loading) { badge.textContent = 'טוען נתונים...'; return; }
     if (state.error) { badge.textContent = 'לא מחובר'; return; }
     badge.textContent = state.snapshot?.updatedAt
@@ -1023,6 +1024,19 @@
     const host = $('acMain');
     if (!host) return;
 
+    renderAuthActions();
+    document.querySelectorAll('.ac-top-tab').forEach(btn => {
+      btn.disabled = !state.user;
+    });
+
+    if (!state.authReady) {
+      host.innerHTML = `<div class="ac-notice"><strong>טוען...</strong><span>מתחבר למערכת.</span></div>`;
+      return;
+    }
+    if (!state.user) {
+      host.innerHTML = renderAuthGate();
+      return;
+    }
     if (state.loading) {
       host.innerHTML = `<div class="ac-notice"><strong>טוען נתוני התאמות...</strong><span>רגע אחד, הנתונים נטענים.</span></div>`;
       return;
@@ -1179,6 +1193,7 @@
     document.addEventListener('click', e => {
       const tabBtn = e.target.closest('.ac-top-tab');
       if (tabBtn) {
+        if (!state.user) return;
         state.tab = tabBtn.dataset.tab;
         render({ autoFocusSearch: state.tab === 'search' });
         return;
@@ -1187,6 +1202,15 @@
       const actEl = e.target.closest('[data-act]');
       if (!actEl) return;
       const act = actEl.dataset.act;
+
+      if (act === 'signIn') {
+        handleSignIn();
+        return;
+      }
+      if (act === 'signOut') {
+        handleSignOut();
+        return;
+      }
 
       if (act === 'pickCoreSubject') {
         state.repSelection = `subject:${actEl.dataset.subject}`;
@@ -1331,10 +1355,75 @@
     });
   }
 
+  async function handleSignIn() {
+    if (!fbAuth) return;
+    state.authError = '';
+    render();
+    try {
+      const provider = new firebase.auth.GoogleAuthProvider();
+      provider.setCustomParameters({ hd: ORG_DOMAIN, prompt: 'select_account' });
+      try {
+        await fbAuth.signInWithPopup(provider);
+      } catch (popupErr) {
+        if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment'].includes(popupErr?.code)) {
+          await fbAuth.signInWithRedirect(provider);
+          return;
+        }
+        throw popupErr;
+      }
+    } catch (err) {
+      if (err?.code === 'auth/popup-closed-by-user') return;
+      state.authError = 'ההתחברות לא הושלמה. נסו שוב עם חשבון בית הספר.';
+      render();
+    }
+  }
+
+  async function handleSignOut() {
+    if (unsubSnapshot) { unsubSnapshot(); unsubSnapshot = null; }
+    state.user = null;
+    state.snapshot = null;
+    state.loading = false;
+    state.error = '';
+    if (fbAuth) await fbAuth.signOut().catch(() => {});
+    render();
+  }
+
+  async function isAllowedStaffUser(user) {
+    if (!user || !user.email || user.emailVerified !== true) return false;
+    if (isOrgEmail(user.email)) return true;
+    if (!fbDb) return false;
+    try {
+      const snap = await fbDb.collection('allowedUsers').doc(user.email.trim().toLowerCase()).get();
+      return Boolean(snap && snap.exists && snap.data()?.active !== false);
+    } catch {
+      return false;
+    }
+  }
+
+  function subscribeSnapshot() {
+    if (unsubSnapshot) { unsubSnapshot(); unsubSnapshot = null; }
+    state.loading = true;
+    state.error = '';
+    render();
+    unsubSnapshot = fbDb.collection(SNAPSHOT_COLLECTION).doc(SNAPSHOT_DOC).onSnapshot(doc => {
+      state.loading = false;
+      state.error = '';
+      state.snapshot = doc.exists ? Engine.hydrateSnapshot(doc.data()) : null;
+      render({ autoFocusSearch: state.tab === 'search' });
+    }, err => {
+      state.loading = false;
+      state.error = err?.code === 'permission-denied'
+        ? `דף ההתאמות לצוות פתוח לחשבון בית הספר (@${ORG_DOMAIN}) בלבד.`
+        : (err?.message || 'שגיאה בקריאת נתוני ההתאמות');
+      render();
+    });
+  }
+
   async function initFirebase() {
     if (!window.firebase || !window.FIREBASE_CONFIG) {
+      state.authReady = true;
       state.loading = false;
-      state.error = 'הגדרות Firebase אינן זמינות';
+      state.authError = 'הגדרות החיבור למערכת אינן זמינות.';
       render();
       return;
     }
@@ -1342,26 +1431,43 @@
       const PORTAL_APP_NAME = 'accommodationsPortal';
       const app = firebase.apps.find(a => a.name === PORTAL_APP_NAME)
         || firebase.initializeApp(window.FIREBASE_CONFIG, PORTAL_APP_NAME);
-      const auth = app.auth();
-      const db = app.firestore();
-      if (firebase.auth?.Auth?.Persistence?.NONE && typeof auth.setPersistence === 'function') {
-        await auth.setPersistence(firebase.auth.Auth.Persistence.NONE);
+      fbAuth = app.auth();
+      fbDb = app.firestore();
+      if (firebase.auth?.Auth?.Persistence?.SESSION && typeof fbAuth.setPersistence === 'function') {
+        await fbAuth.setPersistence(firebase.auth.Auth.Persistence.SESSION);
       }
-      if (!auth.currentUser) await auth.signInAnonymously();
 
-      db.collection(SNAPSHOT_COLLECTION).doc(SNAPSHOT_DOC).onSnapshot(doc => {
-        state.loading = false;
-        state.error = '';
-        state.snapshot = doc.exists ? Engine.hydrateSnapshot(doc.data()) : null;
-        render({ autoFocusSearch: state.tab === 'search' });
-      }, err => {
-        state.loading = false;
-        state.error = err?.message || 'שגיאה בקריאת נתוני ההתאמות';
-        render();
+      fbAuth.onAuthStateChanged(async user => {
+        state.authReady = true;
+        if (!user) {
+          if (unsubSnapshot) { unsubSnapshot(); unsubSnapshot = null; }
+          state.user = null;
+          state.snapshot = null;
+          state.loading = false;
+          render();
+          return;
+        }
+        const ok = await isAllowedStaffUser(user);
+        if (!ok) {
+          const email = user.email || '';
+          await fbAuth.signOut().catch(() => {});
+          state.user = null;
+          state.snapshot = null;
+          state.loading = false;
+          state.authError = email
+            ? `נכנסת עם החשבון ${email}. דף ההתאמות לצוות פתוח לחשבון בית הספר (@${ORG_DOMAIN}) בלבד.`
+            : `דף ההתאמות לצוות פתוח לחשבון בית הספר (@${ORG_DOMAIN}) בלבד.`;
+          render();
+          return;
+        }
+        state.user = user;
+        state.authError = '';
+        subscribeSnapshot();
       });
     } catch (err) {
+      state.authReady = true;
       state.loading = false;
-      state.error = err?.message || 'החיבור לשרת נכשל';
+      state.authError = err?.message || 'החיבור לשרת נכשל';
       render();
     }
   }
@@ -1372,7 +1478,5 @@
     initFirebase();
   }
 
-  document.addEventListener('DOMContentLoaded', () => {
-    if (!PinGate.mount(start)) start();
-  });
+  document.addEventListener('DOMContentLoaded', start);
 })(typeof window !== 'undefined' ? window : globalThis);

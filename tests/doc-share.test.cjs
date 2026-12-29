@@ -271,6 +271,11 @@ test('firestore.rules enforces DocShare access matrix (anonymous, org teacher, g
     sharedDriveId: '0ADriveId',
     oauthClientId: '123.apps.googleusercontent.com'
   });
+  await adminAdapter.db.collection('accommodationsPortal').doc('index').set({
+    updatedAt: 12345,
+    students: [{ id: 'ac_0123456789abcdef', name: 'אורי שחר', grade: 'י', homeroom: 'י1', homeroomLabel: 'שועל', groupIds: [], accommodations: [] }],
+    groups: []
+  });
   await adminAdapter.db.collection('docShareMeta').doc('roster').set({
     updatedAt: 12345,
     students: { '100': { firstName: 'אורי', lastName: 'שחר', cls: 'י1', grade: 'י', groups: [], pin: '4829' } },
@@ -304,6 +309,14 @@ test('firestore.rules enforces DocShare access matrix (anonymous, org teacher, g
 
   await assert.rejects(
     () => anonAdapter.db.collection('docShareMeta').doc('pins').get(),
+    { code: 'permission-denied' }
+  );
+  await assert.rejects(
+    () => anonAdapter.db.collection('docShareMeta').doc('config').get(),
+    { code: 'permission-denied' }
+  );
+  await assert.rejects(
+    () => anonAdapter.db.collection('accommodationsPortal').doc('index').get(),
     { code: 'permission-denied' }
   );
   await assert.rejects(
@@ -343,10 +356,14 @@ test('firestore.rules enforces DocShare access matrix (anonymous, org teacher, g
   const aSnap = await aRef.get();
   assert.equal(aSnap.data().status, 'locked');
 
-  // Org teacher CAN read docShareMeta/pins (for quick PIN lookup), CANNOT read/write idMap or write pins/roster/config or touch grades/snapshots
+  // Org teacher CAN read docShareMeta/pins, docShareMeta/config, and accommodationsPortal/index
   const orgPinsSnap = await orgTeacher.db.collection('docShareMeta').doc('pins').get();
   assert.equal(orgPinsSnap.exists, true);
   assert.equal(orgPinsSnap.data().pins['ds_aaaaaaaaaaaaaaaa'], '4829');
+  const orgConfigSnap = await orgTeacher.db.collection('docShareMeta').doc('config').get();
+  assert.equal(orgConfigSnap.exists, true);
+  const orgAccomSnap = await orgTeacher.db.collection('accommodationsPortal').doc('index').get();
+  assert.equal(orgAccomSnap.exists, true);
   await assert.rejects(
     () => orgTeacher.db.collection('docShareMeta').doc('idMap').get(),
     { code: 'permission-denied' }
@@ -379,10 +396,18 @@ test('firestore.rules enforces DocShare access matrix (anonymous, org teacher, g
   });
   await aRef.delete();
 
-  // Regular @gmail.com user is blocked from reading pins/idMap and writing everywhere
+  // Regular @gmail.com user is blocked from reading pins/config/accommodationsPortal/idMap and writing everywhere
   const gmailUser = store.adapter('someone@gmail.com');
   await assert.rejects(
     () => gmailUser.db.collection('docShareMeta').doc('pins').get(),
+    { code: 'permission-denied' }
+  );
+  await assert.rejects(
+    () => gmailUser.db.collection('docShareMeta').doc('config').get(),
+    { code: 'permission-denied' }
+  );
+  await assert.rejects(
+    () => gmailUser.db.collection('accommodationsPortal').doc('index').get(),
     { code: 'permission-denied' }
   );
   await assert.rejects(

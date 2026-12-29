@@ -52,15 +52,81 @@ const GroupTransfers = (() => {
   }
   const subjectKey = value => Util.norm(value).toLocaleLowerCase()
     .replace(/\s+[1-5]\s*(?:יחל|יחידות)(?=\s|$)|\s+רמה\s*[1-5](?=\s|$)/g, '').trim();
-  function sid(tz) {
+  const OPAQUE_SID_RE = /^s[0-9a-f]{16}$/;
+  const _tzToSid = new Map();
+  const _sidToTz = new Map();
+
+  function isOpaqueSid(value) {
+    return typeof value === 'string' && OPAQUE_SID_RE.test(value);
+  }
+
+  // Legacy FNV-1a hash — used ONLY to decode/match pre-migration open requests, NEVER emitted to public portals.
+  function legacyFnvSid(tz) {
     const value = Util.normId(tz);
-    if (!value) throw new Error('חסר מזהה חניך');
+    if (!value) return '';
     let a = 0x811c9dc5, b = 0x9e3779b9;
     for (let i = 0; i < value.length; i++) {
       a = Math.imul(a ^ value.charCodeAt(i), 0x01000193);
       b = Math.imul(b ^ value.charCodeAt(i), 0x01000193);
     }
     return 's' + (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0');
+  }
+
+  function randomHex16() {
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      const bytes = new Uint8Array(8);
+      crypto.getRandomValues(bytes);
+      let out = '';
+      for (let i = 0; i < bytes.length; i++) out += bytes[i].toString(16).padStart(2, '0');
+      return out;
+    }
+    if (typeof require === 'function') {
+      try {
+        return require('crypto').randomBytes(8).toString('hex');
+      } catch {}
+    }
+    let out = '';
+    for (let i = 0; i < 16; i++) out += Math.floor(Math.random() * 16).toString(16);
+    return out;
+  }
+
+  function generateOpaqueSid(usedKeys = null, forbiddenKey = '') {
+    const blocked = usedKeys instanceof Set ? usedKeys : null;
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const candidate = 's' + randomHex16();
+      if (candidate === forbiddenKey) continue;
+      if (!blocked || !blocked.has(candidate)) {
+        if (blocked) blocked.add(candidate);
+        return candidate;
+      }
+    }
+    const fallback = 's' + randomHex16();
+    if (blocked) blocked.add(fallback);
+    return fallback;
+  }
+
+  function setTzMap(tzMap) {
+    if (!tzMap || typeof tzMap !== 'object') return;
+    for (const [k, rawTz] of Object.entries(tzMap)) {
+      const tz = Util.normId(rawTz);
+      if (!tz || !isOpaqueSid(k)) continue;
+      _sidToTz.set(k, tz);
+      // Prefer non-FNV-1a opaque keys as the active sid for a student
+      if (k !== legacyFnvSid(tz)) {
+        _tzToSid.set(tz, k);
+      }
+    }
+  }
+
+  function sid(tz) {
+    const value = Util.normId(tz);
+    if (!value) throw new Error('חסר מזהה חניך');
+    const existing = _tzToSid.get(value);
+    if (existing && isOpaqueSid(existing)) return existing;
+    const allocated = generateOpaqueSid(new Set(_sidToTz.keys()), legacyFnvSid(value));
+    _tzToSid.set(value, allocated);
+    _sidToTz.set(allocated, value);
+    return allocated;
   }
   function mobile(search = location.search, width = window.innerWidth) {
     const mode = new URLSearchParams(search).get('mode');
@@ -237,15 +303,34 @@ const GroupTransfers = (() => {
     const local = typeof Store === 'undefined' ? null : Store.groups?.get(key);
     return explicitGroupNumber(group) || extractGroupNumber(local) || extractGroupNumber(group);
   }
-  function buildPortal(roster, rows, updatedAt = Date.now(), lastMashovImportAt = null, syncUrl = '') {
-    const tzMap = {}, students = [], byTz = new Map(), groups = new Map();
+  function buildPortal(roster, rows, updatedAt = Date.now(), lastMashovImportAt = null, syncUrl = '', existingTzMap = null) {
+    const tzMap = {}, existingTzToSid = new Map(), usedKeys = new Set();
+    if (existingTzMap && typeof existingTzMap === 'object') {
+      for (const [k, rawTz] of Object.entries(existingTzMap)) {
+        const tz = Util.normId(rawTz);
+        if (!tz || !isOpaqueSid(k)) continue;
+        tzMap[k] = tz;
+        usedKeys.add(k);
+        // Reuse existing random opaque keys; never reuse legacy FNV-1a keys in the public portal
+        if (k !== legacyFnvSid(tz) && !existingTzToSid.has(tz)) {
+          existingTzToSid.set(tz, k);
+        }
+      }
+    }
+    const students = [], byTz = new Map(), groups = new Map();
     const classNames = new Map(roster.filter(r => r.className).map(r => [r.homeroom, text(r.className)]));
     for (const r of roster) {
       const tz = Util.normId(r.tz);
       if (!tz || byTz.has(tz)) continue;
-      const id = sid(tz);
-      if (tzMap[id] && tzMap[id] !== tz) throw new Error('התנגשות מזהי חניכים באינדקס המעברים');
+      let id = existingTzToSid.get(tz) || _tzToSid.get(tz) || '';
+      if (!isOpaqueSid(id) || id === legacyFnvSid(tz) || (tzMap[id] && tzMap[id] !== tz)) {
+        id = generateOpaqueSid(usedKeys, legacyFnvSid(tz));
+      } else {
+        usedKeys.add(id);
+      }
       tzMap[id] = tz;
+      _tzToSid.set(tz, id);
+      _sidToTz.set(id, tz);
       const grade = Util.normGrade(r.grade);
       const label = classNames.get(r.homeroom) || text(r.homeroom);
       const duplicate = [...classNames].some(([key, name]) => name === label &&
@@ -480,8 +565,12 @@ const GroupTransfers = (() => {
   }
   function verify(request, tzMap, rows) {
     if (!['pending', 'partial'].includes(request.status)) return null;
-    if (!Object.prototype.hasOwnProperty.call(tzMap, request.sid)) return null;
-    const tz = tzMap[request.sid];
+    let tz = tzMap && Object.prototype.hasOwnProperty.call(tzMap, request.sid) ? tzMap[request.sid] : '';
+    if (!tz && Array.isArray(rows) && isOpaqueSid(request.sid)) {
+      const matchedRow = rows.find(r => !r.isTeacher && Util.normId(r.tz) && legacyFnvSid(r.tz) === request.sid);
+      if (matchedRow) tz = Util.normId(matchedRow.tz);
+    }
+    if (!tz) return null;
     if (typeof tz !== 'string' || !tz) return null;
     const keys = new Set(rows.filter(r => !r.isTeacher && Util.normId(r.tz) === tz).map(r => text(r.groupId)));
     const from = keys.has(request.fromGroupKey), to = keys.has(request.toGroupKey);
@@ -490,7 +579,8 @@ const GroupTransfers = (() => {
     else if (request.action === 'remove' && !from) status = 'applied';
     return status === request.status ? null : status;
   }
-  return { sid, mobile, subjectKey, formatClassLabels, formatGroupHumanLabel, buildGroupDisplayLabel, extractGroupNumber,
+  return { sid, generateOpaqueSid, legacyFnvSid, isOpaqueSid, setTzMap, mobile, subjectKey,
+    formatClassLabels, formatGroupHumanLabel, buildGroupDisplayLabel, extractGroupNumber,
     summarizeGroupComposition, formatGroupCompositionLabel,
     DEFAULT_DIGEST, normalizeDigest, normalizeRequest,
     buildPortal, normalize, verify, createFromAnomaly, createFromAnomalyBatch, findOpenRequestFor, watchOpenRequests,

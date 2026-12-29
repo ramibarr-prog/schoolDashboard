@@ -42,7 +42,7 @@ vm.runInContext(
   read('homeroomMobile.js') + '\n' +
   read('storage.js').slice(0, read('storage.js').lastIndexOf('CloudSync.init();')) + '\n' +
   read('views/homeroomAuditView.js') +
-  '\nthis.FirebaseTransport = FirebaseTransport; this.HomeroomAudit = HomeroomAudit; this.CloudSync = CloudSync; this.Util = Util; this.HomeroomAuditView = window.HomeroomAuditView;',
+  '\nthis.FirebaseTransport = FirebaseTransport; this.HomeroomAudit = HomeroomAudit; this.HomeroomMobile = HomeroomMobile; this.GroupTransfers = GroupTransfers; this.CloudSync = CloudSync; this.Util = Util; this.HomeroomAuditView = window.HomeroomAuditView;',
   context
 );
 
@@ -395,6 +395,32 @@ const mkRow = (tz, homeroom, name) => ({ tz: String(tz), homeroom, name, firstNa
   const neverApprovedSub3 = HomeroomAuditView._test.detailSubtitleText(28, neverApprovedResolved, false, 3, false, null, false);
   assert.ok(!neverApprovedSub3.includes('כל הבקשות טופלו'), 'Detail subtitle must hide "כל הבקשות טופלו" when incomingCount > 0');
   assert.ok(neverApprovedSub3.includes('נכנסו 3 בקשות חדשות'), `Detail subtitle must mention incoming requests: ${neverApprovedSub3}`);
+
+  // 11. HomeroomMobile.buildPortal Zero-ID & Non-FNV-1a invariant + opaque sid roundtrip
+  const hmPortal = context.HomeroomMobile.buildPortal(initialRoster, {}, 'snap-1', Date.now());
+  const hmIndexJson = JSON.stringify(hmPortal.index);
+  for (const r of initialRoster) {
+    const normTz = context.Util.normId(r.tz);
+    const legacyFnv = context.GroupTransfers.legacyFnvSid(normTz);
+    assert.ok(!hmIndexJson.includes(normTz), `homeroomPortal/index must not contain tz ${normTz}`);
+    assert.ok(!hmIndexJson.includes(legacyFnv), `homeroomPortal/index must not contain FNV-1a hash ${legacyFnv}`);
+  }
+  for (const s of hmPortal.index.students) {
+    assert.match(s.sid, /^s[0-9a-f]{16}$/);
+    const resolvedTz = hmPortal.privateMap.tzMap[s.sid];
+    assert.ok(resolvedTz, 'privateMap.tzMap must map every opaque sid back to its student tz');
+    assert.notEqual(s.sid, context.GroupTransfers.legacyFnvSid(resolvedTz), 'sid must not be reversible FNV-1a');
+  }
+  // Stability when existingTzMap is provided, while retaining legacy FNV-1a entries for in-flight reports
+  const legacy101 = context.GroupTransfers.legacyFnvSid('101');
+  const hmPortal2 = context.HomeroomMobile.buildPortal(initialRoster, {}, 'snap-1', Date.now(), {
+    ...hmPortal.privateMap.tzMap,
+    [legacy101]: context.Util.normId('101')
+  });
+  const stu101First = hmPortal.index.students.find(s => hmPortal.privateMap.tzMap[s.sid] === context.Util.normId('101'));
+  const stu101Second = hmPortal2.index.students.find(s => hmPortal2.privateMap.tzMap[s.sid] === context.Util.normId('101'));
+  assert.equal(stu101Second.sid, stu101First.sid, 'Opaque sid must remain stable across refreshes');
+  assert.equal(hmPortal2.privateMap.tzMap[legacy101], context.Util.normId('101'), 'Legacy FNV-1a key stays in privateMap for open reports');
 
   console.log('PASS: homeroom signoff auto-reset, effective approval on incoming transfers, natural Hebrew badges, reopen & new round');
 })().catch(error => {

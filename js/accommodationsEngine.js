@@ -71,6 +71,39 @@
 
   const text = value => String(value ?? '').replace(/\s+/g, ' ').trim();
   const idKey = value => String(value ?? '').replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+  const OPAQUE_ID_RE = /^ac_[0-9a-f]{16}$/i;
+
+  function randomHex16() {
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      const bytes = new Uint8Array(8);
+      crypto.getRandomValues(bytes);
+      let out = '';
+      for (let i = 0; i < bytes.length; i++) out += bytes[i].toString(16).padStart(2, '0');
+      return out;
+    }
+    if (typeof require === 'function') {
+      try {
+        return require('crypto').randomBytes(8).toString('hex');
+      } catch {}
+    }
+    let out = '';
+    for (let i = 0; i < 16; i++) out += Math.floor(Math.random() * 16).toString(16);
+    return out;
+  }
+
+  function generateOpaqueStudentKey(usedKeys = null) {
+    const blocked = usedKeys instanceof Set ? usedKeys : null;
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const candidate = 'ac_' + randomHex16();
+      if (!blocked || !blocked.has(candidate)) {
+        if (blocked) blocked.add(candidate);
+        return candidate;
+      }
+    }
+    const fallback = 'ac_' + randomHex16();
+    if (blocked) blocked.add(fallback);
+    return fallback;
+  }
   const stripQuotes = value => String(value ?? '').replace(/["״׳'`’‘”]/g, '');
   const norm = value => stripQuotes(value).replace(/\s+/g, ' ').trim().toLocaleLowerCase('he');
   const normName = value => norm(value).replace(/[-–—]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -638,8 +671,8 @@
         if (!fallbackKey || fallbackKey === 'name:') continue;
         if (!unmatchedByKey.has(fallbackKey)) {
           unmatchedByKey.set(fallbackKey, {
-            id: rowId || fallbackKey,
-            name: rowName || rowId || 'ללא שם',
+            id: fallbackKey,
+            name: rowName || 'ללא שם',
             grade: '',
             homeroom: '',
             homeroomLabel: 'לא שויך',
@@ -658,6 +691,8 @@
       }
     }
 
+    // Replace internal linking IDs (tz) with fresh random opaque keys so zero student ID numbers ever enter the snapshot
+    const usedOpaqueIds = new Set();
     const allStudents = [...studentsById.values(), ...unmatchedByKey.values()].map(s => {
       s.accommodations.sort((a, b) => {
         const ia = EXCEL_COLUMNS.indexOf(a.category);
@@ -670,7 +705,12 @@
       if (!s.unmatched && s.accommodations.length > 0 && s.groupIds.length === 0) {
         s.noGroup = true;
       }
-      return s;
+      return {
+        ...s,
+        id: OPAQUE_ID_RE.test(s.id) && !usedOpaqueIds.has(s.id)
+          ? (usedOpaqueIds.add(s.id), s.id)
+          : generateOpaqueStudentKey(usedOpaqueIds)
+      };
     }).sort((a, b) => gradeOrd(a.grade) - gradeOrd(b.grade) ||
       naturalSort(a.homeroomLabel, b.homeroomLabel) ||
       naturalSort(a.name, b.name));
@@ -834,13 +874,11 @@
   function searchStudents(snapshot, query, grade = 'all') {
     const students = Array.isArray(snapshot?.students) ? snapshot.students : [];
     const q = normName(query);
-    const qDigits = idKey(query);
     const gFilter = grade && grade !== 'all' ? normGrade(grade) : '';
 
     return students.filter(s => {
       if (gFilter && normGrade(s.grade) !== gFilter) return false;
-      if (!q && !qDigits) return false;
-      if (qDigits && qDigits.length >= 3 && idKey(s.id).includes(qDigits)) return true;
+      if (!q) return false;
       const words = q.split(' ').filter(Boolean);
       const target = normName(s.name);
       return words.length > 0 && words.every(w => target.includes(w));

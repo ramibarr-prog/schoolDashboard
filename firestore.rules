@@ -198,11 +198,11 @@ service cloud.firestore {
         && request.resource.data.name.size() > 0;
     }
     match /accommodationsPortal/index {
-      allow get: if request.auth != null;
+      allow read: if allowed() || isOrgTeacher();
       allow write: if allowed();
     }
     match /docShareMeta/config {
-      allow read: if request.auth != null;
+      allow read: if allowed() || isOrgTeacher();
       allow write: if allowed();
     }
     match /docShareMeta/roster {

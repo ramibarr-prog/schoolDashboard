@@ -1446,6 +1446,114 @@ body.ac-is-resizing {
 }
 
 /* ==================== Print — Sharp A4 Landscape ==================== */
+/* ==================== Institutional Google Sign-In Gate ==================== */
+.ac-auth-actions {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ac-user-chip {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.14);
+  padding: 4px 10px;
+  border-radius: 999px;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ac-topbar-btn {
+  background: rgba(255, 255, 255, 0.18);
+  color: #FFFFFF;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  transition: background 0.15s ease;
+}
+
+.ac-topbar-btn:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.ac-top-tab:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ac-auth-wrap {
+  max-width: 440px;
+  margin: 44px auto;
+  padding: 0 12px;
+}
+
+.ac-auth-card {
+  background: var(--card);
+  border-radius: 20px;
+  padding: 30px 26px;
+  text-align: center;
+  box-shadow: 0 8px 28px rgba(34, 58, 42, 0.08);
+}
+
+.ac-auth-icon {
+  width: 54px;
+  height: 54px;
+  margin: 0 auto 14px;
+  border-radius: 16px;
+  background: var(--sage-tint);
+  color: var(--forest);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ac-auth-title {
+  margin: 0 0 8px;
+  font-size: 1.32rem;
+  font-weight: 800;
+  color: var(--forest);
+}
+
+.ac-auth-sub {
+  margin: 0 0 20px;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.ac-auth-err {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #FEF2F2;
+  color: #991B1B;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: right;
+}
+
+.ac-auth-btn {
+  width: 100%;
+  border: 0;
+  border-radius: 12px;
+  padding: 12px 18px;
+  background: var(--forest);
+  color: #FFFFFF;
+  font-size: 0.95rem;
+  font-weight: 700;
+  transition: background 0.15s ease;
+}
+
+.ac-auth-btn:hover {
+  background: var(--forest-dark);
+}
+
 @media print {
   @page {
     size: A4 landscape;

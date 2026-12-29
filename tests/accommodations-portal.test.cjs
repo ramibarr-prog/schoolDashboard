@@ -306,9 +306,23 @@ assert.strictEqual(Engine.isNonExamSubject('חינוך', { 'חינוך': 'רבי
   assert.strictEqual(civLabels.get('2094'), 'רונית מזרחי · זיקית (1)', 'Civics preserves school animal-name composition');
 }
 
-// 8. Search word-order independence and ID search
+// Zero-ID Invariant: accommodationsPortal/index MUST NOT contain any raw student ID number (tz)
+{
+  const snapJson = JSON.stringify(snapshotDefault);
+  for (const r of [...rosterRows, ...accommodationRows]) {
+    const cleanTz = Engine.idKey(r.tz || r.id);
+    if (cleanTz && cleanTz.length >= 6) {
+      assert.ok(!snapJson.includes(cleanTz), `accommodationsPortal/index must not contain student ID ${cleanTz}`);
+    }
+  }
+  for (const s of snapshotDefault.students) {
+    assert.match(s.id, /^ac_[0-9a-f]{16}$/, `Student id must be an opaque random key, got ${s.id}`);
+  }
+}
+
+// 8. Search word-order independence and Zero-ID (must NOT match raw tz)
 assert.strictEqual(Engine.searchStudents(snapshotDefault, 'כהן נועם').length, 1);
-assert.strictEqual(Engine.searchStudents(snapshotDefault, '345678901')[0].name, 'אביגיל בר');
+assert.strictEqual(Engine.searchStudents(snapshotDefault, '345678901').length, 0, 'Must not match raw student ID numbers');
 
 // 9. Student ✓ checkmark matrix ("לפי כיתה / קבוצה")
 const Portal = require('../js/accommodationsPortal.js');
@@ -426,9 +440,12 @@ assert.ok(!portalJs.includes('xl-tag') && !portalJs.includes('ac-chip'));
 assert.ok(!portalCss.toLowerCase().includes('#1b365d'));
 assert.ok(!appJs.includes('refreshAccommodationsPortal().catch(() => {})'), 'Must not swallow cloud refresh errors silently');
 
-// Firebase Auth isolation: named app 'accommodationsPortal' + Persistence.NONE, never default firebase.app()
+// Firebase Auth isolation: named app 'accommodationsPortal' + Google Sign-In (@edu-haifa.org.il) + Persistence.SESSION (no anonymous, no PinGate)
 assert.ok(portalJs.includes("const PORTAL_APP_NAME = 'accommodationsPortal'"), 'Portal must initialize a named Firebase app');
-assert.ok(portalJs.includes('Persistence?.NONE') && portalJs.includes('setPersistence'), 'Portal must set in-memory Persistence.NONE before anonymous sign-in');
+assert.ok(portalJs.includes('Persistence?.SESSION') && portalJs.includes('setPersistence'), 'Portal must set Persistence.SESSION for institutional Google Sign-In');
+assert.ok(portalJs.includes('GoogleAuthProvider') && portalJs.includes('edu-haifa.org.il'), 'Portal must require institutional Google Sign-In');
+assert.ok(!portalJs.includes('signInAnonymously'), 'Portal must NOT use anonymous sign-in');
+assert.ok(!portalJs.includes('PinGate'), 'Dormant client-side PinGate must be removed');
 assert.ok(!portalJs.includes('firebase.app()'), 'Portal must never use the default [DEFAULT] Firebase app shared with index.html');
 // Excel Slicer UI guards: no "כל הקבוצות" pill inside slicer, "הצג הכל ×" sits right beside "בחירה מרובה" before the separator
 const slicerSrc = portalJs.slice(portalJs.indexOf('ac-sheet-slicer'), portalJs.indexOf('ac-sheet-empty'));

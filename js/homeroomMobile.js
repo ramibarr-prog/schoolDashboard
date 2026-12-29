@@ -1,13 +1,33 @@
 const HomeroomMobile = (() => {
   const text = value => String(value ?? '').trim();
   const mobile = (search = location.search) => new URLSearchParams(search).get('mode') === 'homeroom';
-  function buildPortal(rows, signoffs, snapshotId, updatedAt = Date.now()) {
-    const students = [], tzMap = {}, classes = new Map(), seen = new Set();
+  function buildPortal(rows, signoffs, snapshotId, updatedAt = Date.now(), existingTzMap = null) {
+    const students = [], tzMap = {}, existingTzToSid = new Map(), usedKeys = new Set(), classes = new Map(), seen = new Set();
+    const legacySidOf = tz => typeof GroupTransfers.legacyFnvSid === 'function' ? GroupTransfers.legacyFnvSid(tz) : '';
+    const isValidSid = k => typeof GroupTransfers.isOpaqueSid === 'function' ? GroupTransfers.isOpaqueSid(k) : /^s[0-9a-f]{16}$/.test(String(k || ''));
+    if (existingTzMap && typeof existingTzMap === 'object') {
+      for (const [k, rawTz] of Object.entries(existingTzMap)) {
+        const tz = Util.normId(rawTz);
+        if (!tz || !isValidSid(k)) continue;
+        tzMap[k] = tz;
+        usedKeys.add(k);
+        if (k !== legacySidOf(tz) && !existingTzToSid.has(tz)) {
+          existingTzToSid.set(tz, k);
+        }
+      }
+    }
     for (const row of rows) {
       const id = Util.normId(row.tz), parsed = Util.parseClass('', row.homeroom);
       if (!id || seen.has(id) || parsed.classKey !== row.homeroom || !Util.GRADE_KEYS.includes(parsed.gradeKey)) continue;
-      const sid = GroupTransfers.sid(id);
-      if (tzMap[sid] && tzMap[sid] !== id) throw new Error('התנגשות מזהי חניכים באישור כיתות');
+      let sid = existingTzToSid.get(id) || '';
+      const legacy = legacySidOf(id);
+      if (!isValidSid(sid) || sid === legacy || (tzMap[sid] && tzMap[sid] !== id)) {
+        sid = typeof GroupTransfers.generateOpaqueSid === 'function'
+          ? GroupTransfers.generateOpaqueSid(usedKeys, legacy)
+          : GroupTransfers.sid(id);
+      } else {
+        usedKeys.add(sid);
+      }
       tzMap[sid] = id;
       seen.add(id);
       students.push({ sid, name: text(row.name || row.studentName) ||

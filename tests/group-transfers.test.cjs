@@ -50,12 +50,26 @@ const rows = [row('1', 'מתמטיקה', 'מורה א'), row('2', 'מתמטיק�
 const portal = api.buildPortal(roster, rows, 1234);
 assert.equal(api.sid('123'), api.sid('000000123'));
 assert.notEqual(api.sid('123'), api.sid('456'));
+assert.match(api.sid('123'), /^s[0-9a-f]{16}$/);
+assert.notEqual(api.sid('123'), api.legacyFnvSid('123'), 'Public sid must be random opaque, never reversible FNV-1a');
+assert.notEqual(api.sid('456'), api.legacyFnvSid('456'), 'Public sid must be random opaque, never reversible FNV-1a');
 assert.equal(portal.index.updatedAt, portal.privateMap.updatedAt);
 assert.equal(portal.privateMap.tzMap[api.sid('123')], '000000123');
 assert.equal(Object.keys(portal.privateMap.tzMap).length, 2);
 assert(!JSON.stringify(portal.index).includes('000000123'));
+assert(!JSON.stringify(portal.index).includes(api.legacyFnvSid('123')), 'transferPortal/index must not contain FNV-1a hash of tz');
+assert(!JSON.stringify(portal.index).includes(api.legacyFnvSid('456')), 'transferPortal/index must not contain FNV-1a hash of tz');
 assert(!JSON.stringify(portal.index).includes('"tz"'));
 assert(!JSON.stringify(portal.index).includes('score'));
+// Migration from legacy FNV-1a tzMap: public portal gets random opaque keys while privateMap retains legacy key so open requests verify
+const legacyHash123 = api.legacyFnvSid('123');
+const migratedPortal = api.buildPortal(roster, rows, 5678, null, '', { [legacyHash123]: '000000123' });
+const migratedStu = migratedPortal.index.students.find(s => migratedPortal.privateMap.tzMap[s.sid] === '000000123');
+assert.ok(migratedStu && migratedStu.sid !== legacyHash123, 'Migrated portal must issue non-FNV-1a opaque sid');
+assert(!JSON.stringify(migratedPortal.index).includes(legacyHash123), 'Migrated transferPortal/index must not leak legacy FNV-1a sid');
+assert.equal(migratedPortal.privateMap.tzMap[legacyHash123], '000000123', 'privateMap must retain legacy key for in-flight open requests');
+assert.equal(api.verify({ sid: legacyHash123, status: 'pending', action: 'add', fromGroupKey: '', toGroupKey: '1' }, migratedPortal.privateMap.tzMap, rows), 'applied');
+assert.equal(api.verify({ sid: migratedStu.sid, status: 'pending', action: 'add', fromGroupKey: '', toGroupKey: '1' }, migratedPortal.privateMap.tzMap, rows), 'applied');
 const student = portal.index.students.find(s => s.sid === api.sid('123'));
 assert.equal(student.homeroomLabel, 'קואלה');
 assert.deepEqual(Array.from(student.groupKeys), ['1', '3', '6']);

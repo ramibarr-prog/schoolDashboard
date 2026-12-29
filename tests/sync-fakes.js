@@ -55,8 +55,11 @@ class FakeServer {
       const checkRead = (path, list = false) => {
         if (auth.currentUser && path === 'transferPortal/index') return;
         if (auth.currentUser && path === 'homeroomPortal/index') return;
-        if (auth.currentUser && path === 'accommodationsPortal/index') return;
-        if (auth.currentUser && (path === 'docShareMeta/config' || path === 'docShareMeta/roster')) return;
+        if (path === 'accommodationsPortal/index' || path === 'docShareMeta/config') {
+          if (role() || isOrgTeacher()) return;
+          deny();
+        }
+        if (auth.currentUser && path === 'docShareMeta/roster') return;
         if (path === 'docShareMeta/pins') {
           if (role() || isOrgTeacher()) return;
           deny();
