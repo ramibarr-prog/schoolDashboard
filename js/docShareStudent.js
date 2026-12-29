@@ -7,6 +7,27 @@
 
   const APP_NAME = 'docShareStudent';
   const SESSION_KEY = 'docShare.student.session.v2';
+  const FRESH_WINDOW_MS = 48 * 60 * 60 * 1000;
+
+  /* Clean inline monoline SVGs (stroke="currentColor") matching assets/docshare/icons/ */
+  const ICONS = {
+    drawerClosed: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="9.5" y1="8" x2="14.5" y2="8"/><line x1="9.5" y1="16" x2="14.5" y2="16"/></svg>`,
+    drawerOpen: `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 10V6.5A1.5 1.5 0 0 1 6.5 5h11A1.5 1.5 0 0 1 19 6.5V10"/><path d="M7.5 10V8.5a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1V10"/><path d="M3.5 11.5h17l-1.3 7.2a2 2 0 0 1-2 1.6H6.8a2 2 0 0 1-2-1.6L3.5 11.5Z"/><line x1="9.5" y1="15.5" x2="14.5" y2="15.5"/></svg>`,
+    paperSheet: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2.5H7a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7.5L14 2.5Z"/><path d="M14 2.5v5h5"/><line x1="8.5" y1="12.5" x2="15.5" y2="12.5"/><line x1="8.5" y1="16" x2="13.5" y2="16"/></svg>`,
+    pinTag: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6.5" width="19" height="11" rx="2.5"/><circle cx="7" cy="12" r="1" fill="currentColor"/><circle cx="10.33" cy="12" r="1" fill="currentColor"/><circle cx="13.67" cy="12" r="1" fill="currentColor"/><circle cx="17" cy="12" r="1" fill="currentColor"/></svg>`,
+    arrowRight: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>`,
+    closeX: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`
+  };
+
+  /* Natural grade metadata (dynamically supports ז׳–י״ב) */
+  const GRADE_META = {
+    'ז':  { order: 7,  label: 'שכבת ז׳',  short: 'ז׳',  accent: 'var(--ds-grade-zayin)' },
+    'ח':  { order: 8,  label: 'שכבת ח׳',  short: 'ח׳',  accent: 'var(--ds-grade-chet)' },
+    'ט':  { order: 9,  label: 'שכבת ט׳',  short: 'ט׳',  accent: 'var(--ds-grade-tet)' },
+    'י':  { order: 10, label: 'שכבת י׳',  short: 'י׳',  accent: 'var(--ds-grade-yud)' },
+    'יא': { order: 11, label: 'שכבת י״א', short: 'י״א', accent: 'var(--ds-grade-yudalef)' },
+    'יב': { order: 12, label: 'שכבת י״ב', short: 'י״ב', accent: 'var(--ds-grade-yudbet)' }
+  };
 
   const state = {
     loading: true,
@@ -14,11 +35,15 @@
     roster: null,
     assignments: [],
 
-    // Login form state
+    // Drawer navigation state: 'wall' -> 'names' -> 'pin' (or activeKey for inside drawer)
+    selectedGrade: '',
     selectedClass: '',
+    nameQuery: '',
     selectedKey: '',
-    pinInput: '',
+    pinDigits: ['', '', '', ''],
     pinError: '',
+    pinShaking: false,
+    unlocking: false,
 
     // Active student session (stored in sessionStorage only)
     activeKey: ''
@@ -26,6 +51,8 @@
 
   let fbDb = null;
   let unsubAssignments = null;
+  let unlockTimer = null;
+  let shakeTimer = null;
 
   function loadSessionKey() {
     try {
@@ -53,21 +80,111 @@
       : {};
   }
 
-  function classDisplay(cls) {
-    return Core.formatClassLabel(cls, rosterClassNicknames()) || cls || '';
-  }
-
   function allStudents() {
     const map = state.roster?.students || {};
     return Object.entries(map).map(([dsKey, s]) => Object.assign({ dsKey }, s));
   }
 
-  function classList() {
-    const set = new Set();
-    for (const s of allStudents()) {
-      if (s.cls) set.add(s.cls);
+  function normalizeGradeKey(raw) {
+    const clean = String(raw ?? '').replace(/["״׳'\s]/g, '').trim();
+    const m = clean.match(/^(יב|יא|[זחטי])/);
+    return m ? m[1] : clean;
+  }
+
+  function gradeInfo(gradeKey) {
+    const g = normalizeGradeKey(gradeKey);
+    if (GRADE_META[g]) return Object.assign({ key: g }, GRADE_META[g]);
+    return {
+      key: g || 'other',
+      order: 99,
+      label: g ? `שכבת ${g}` : 'כל הכיתות',
+      short: g || '',
+      accent: 'var(--ds-grade-stone)'
+    };
+  }
+
+  function formatClassCode(cls) {
+    const clean = String(cls ?? '').replace(/["״׳']/g, '').trim();
+    const m = clean.match(/^(יב|יא|[זחטי])\s*(\d+)?$/);
+    if (!m) return String(cls ?? '').trim();
+    const gMeta = GRADE_META[m[1]];
+    const gShort = gMeta ? gMeta.short : m[1];
+    return m[2] ? `${gShort} ${m[2]}` : gShort;
+  }
+
+  /**
+   * Parses a homeroom class into animal display name + compact class code + grade info.
+   * Handles formats like "שועל", "י 1 (שועל)", "שועל (י')", or raw "י1".
+   */
+  function parseClassInfo(cls, fallbackGrade = '') {
+    const rawCls = String(cls ?? '').trim();
+    const nickMap = rosterClassNicknames();
+    const rawLabel = Core.formatClassLabel(rawCls, nickMap) || rawCls;
+    const gKey = normalizeGradeKey(rawCls) || normalizeGradeKey(fallbackGrade);
+    const gInfo = gradeInfo(gKey);
+    const code = formatClassCode(rawCls);
+
+    let animal = '';
+    if (rawLabel && rawLabel !== rawCls) {
+      const parenMatch = rawLabel.match(/\(([^)]+)\)/);
+      const beforeParen = rawLabel.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+      const insideParen = parenMatch ? parenMatch[1].trim() : '';
+      const beforeIsCode = /^(?:יב|יא|[זחטי])["״׳']?\s*\d*$/.test(beforeParen);
+      if (insideParen && beforeIsCode) {
+        animal = insideParen;
+      } else if (beforeParen && !beforeIsCode) {
+        animal = beforeParen;
+      } else {
+        animal = rawLabel;
+      }
     }
-    return [...set].sort(Core.naturalCompare);
+
+    const numMatch = rawCls.replace(/["״׳']/g, '').match(/(\d+)$/);
+    return {
+      cls: rawCls,
+      gradeKey: gInfo.key,
+      gradeOrder: gInfo.order,
+      gradeLabel: gInfo.label,
+      accent: gInfo.accent,
+      animal: animal || code || rawCls,
+      hasAnimal: Boolean(animal),
+      code,
+      classNum: numMatch ? Number(numMatch[1]) : 999
+    };
+  }
+
+  function buildGradeShelves() {
+    const byGrade = new Map();
+    const countByClass = new Map();
+    const gradeFallbackByClass = new Map();
+
+    for (const s of allStudents()) {
+      const cls = String(s.cls || '').trim();
+      if (!cls) continue;
+      countByClass.set(cls, (countByClass.get(cls) || 0) + 1);
+      if (s.grade && !gradeFallbackByClass.has(cls)) gradeFallbackByClass.set(cls, s.grade);
+    }
+
+    for (const [cls, count] of countByClass.entries()) {
+      const info = parseClassInfo(cls, gradeFallbackByClass.get(cls) || '');
+      info.studentCount = count;
+      if (!byGrade.has(info.gradeKey)) {
+        byGrade.set(info.gradeKey, {
+          key: info.gradeKey,
+          order: info.gradeOrder,
+          label: info.gradeLabel,
+          accent: info.accent,
+          classes: []
+        });
+      }
+      byGrade.get(info.gradeKey).classes.push(info);
+    }
+
+    const shelves = [...byGrade.values()].sort((a, b) => a.order - b.order || Core.naturalCompare(a.key, b.key));
+    for (const shelf of shelves) {
+      shelf.classes.sort((a, b) => a.classNum - b.classNum || Core.naturalCompare(a.cls, b.cls));
+    }
+    return shelves;
   }
 
   function studentsInClass(cls) {
@@ -83,6 +200,12 @@
     return s ? Object.assign({ dsKey: state.activeKey }, s) : null;
   }
 
+  function selectedStudentObj() {
+    if (!state.selectedKey) return null;
+    const s = state.roster?.students?.[state.selectedKey];
+    return s ? Object.assign({ dsKey: state.selectedKey }, s) : null;
+  }
+
   function studentAssignments(dsKey) {
     if (!dsKey) return [];
     return state.assignments
@@ -90,240 +213,644 @@
       .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
   }
 
-  function renderTopbar() {
-    const host = $('dsStudentBarActions');
-    if (!host) return;
-    const student = activeStudent();
-    if (!student) {
-      host.innerHTML = '';
+  function subjectColorIndex(subject) {
+    const str = String(subject || '').trim();
+    let h = 0;
+    for (let i = 0; i < str.length; i++) {
+      h = ((h << 5) - h + str.charCodeAt(i)) | 0;
+    }
+    return Math.abs(h) % 6;
+  }
+
+  function currentView() {
+    if (activeStudent()) return 'inside';
+    if (state.selectedKey && selectedStudentObj()) return 'pin';
+    if (state.selectedClass) return 'names';
+    return 'wall';
+  }
+
+  function ensureActiveGrade(shelves) {
+    if (!shelves.length) return null;
+    const found = shelves.find(s => s.key === state.selectedGrade);
+    if (found) return found;
+    state.selectedGrade = shelves[0].key;
+    return shelves[0];
+  }
+
+  /* ==================== Header & Footer Rendering ==================== */
+  function renderHeaderAndFooter(shelves, activeShelf) {
+    const header = $('dsStudentHeader');
+    const footer = $('dsStudentFooter');
+    if (!header || !footer) return;
+
+    const view = currentView();
+    if (state.loading || state.error || view === 'inside') {
+      header.hidden = true;
+      footer.hidden = true;
       return;
     }
-    host.innerHTML = `
-      <span class="ds-user-chip">${esc(Core.studentDisplayName(student))}${student.cls ? ` · ${esc(classDisplay(student.cls))}` : ''}</span>
-      <button type="button" class="ds-topbar-btn" data-act="logout" style="background:rgba(255,255,255,0.24);">יציאה</button>
+
+    header.hidden = false;
+    footer.hidden = false;
+
+    if (view === 'wall') {
+      const tabsHtml = shelves.length > 1
+        ? `<div class="ds-grade-shelves" role="tablist" aria-label="בחירת שכבה">
+            ${shelves.map(sh => `<button type="button" role="tab" class="ds-grade-tab" data-act="pickGrade" data-grade="${esc(sh.key)}" aria-selected="${sh.key === activeShelf?.key}" style="--grade-accent:${sh.accent}">
+              <span class="ds-grade-tab-dot" aria-hidden="true"></span>
+              <span>${esc(sh.label)}</span>
+            </button>`).join('')}
+          </div>`
+        : (activeShelf ? `<span class="ds-pill-chip">${esc(activeShelf.label)}</span>` : '');
+
+      const classCount = activeShelf ? activeShelf.classes.length : 0;
+      header.innerHTML = `
+        <div class="ds-brand">
+          <div class="ds-brand-icon">${ICONS.drawerClosed}</div>
+          <div class="ds-brand-text">
+            <h1 class="ds-brand-title">המגירה שלי</h1>
+            <span class="ds-brand-sub">תיכון אתגרי העתיד</span>
+          </div>
+        </div>
+        ${tabsHtml}
+        <div class="ds-header-actions">
+          <span class="ds-pill-chip tabular">${classCount} ${classCount === 1 ? 'כיתה' : 'כיתות'}</span>
+        </div>
+      `;
+      footer.innerHTML = `
+        <span class="ds-footer-pill">בחרו את מגירת הכיתה כדי לפתוח את הדפים האישיים</span>
+        <span class="ds-footer-pill tabular">קיר המגירות · ${activeShelf ? esc(activeShelf.label) : ''}</span>
+      `;
+      return;
+    }
+
+    const clsInfo = parseClassInfo(state.selectedClass);
+    const clsTag = clsInfo.hasAnimal ? `${clsInfo.animal} · ${clsInfo.code}` : clsInfo.code;
+
+    if (view === 'names') {
+      header.innerHTML = `
+        <button type="button" class="ds-back-link" data-act="backToWall">
+          ${ICONS.arrowRight}
+          <span>חזרה לכיתות</span>
+        </button>
+        <div class="ds-brand">
+          <div class="ds-brand-icon">${ICONS.drawerClosed}</div>
+          <div class="ds-brand-text">
+            <span class="ds-brand-title" style="font-size:1.35rem;">המגירה שלי</span>
+          </div>
+        </div>
+        <div class="ds-header-actions">
+          <span class="ds-pill-chip tabular">${esc(clsTag)}</span>
+        </div>
+      `;
+      footer.innerHTML = `
+        <span class="ds-footer-pill">בחרו את השם שלכם מהרשימה</span>
+        <span class="ds-footer-pill tabular">${esc(clsInfo.gradeLabel)} · ${esc(clsTag)}</span>
+      `;
+      return;
+    }
+
+    // view === 'pin'
+    header.innerHTML = `
+      <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">
+        <button type="button" class="ds-back-link" data-act="backToNames">
+          ${ICONS.arrowRight}
+          <span>חזרה לשמות</span>
+        </button>
+        <button type="button" class="ds-back-link" data-act="backToWall" style="font-weight:500;opacity:0.82;">
+          לכל הכיתות
+        </button>
+      </div>
+      <div class="ds-brand">
+        <div class="ds-brand-icon">${ICONS.drawerClosed}</div>
+        <div class="ds-brand-text">
+          <span class="ds-brand-title" style="font-size:1.35rem;">המגירה שלי</span>
+        </div>
+      </div>
+      <div class="ds-header-actions">
+        <span class="ds-pill-chip tabular">${esc(clsTag)}</span>
+      </div>
+    `;
+    footer.innerHTML = `
+      <span class="ds-footer-pill">נפתח אוטומטית בספרה הרביעית</span>
+      <span class="ds-footer-pill">נעילה אישית</span>
     `;
   }
 
-  function renderLoginGate() {
-    const classes = classList();
-    const classStudents = studentsInClass(state.selectedClass);
-    const usePills = classes.length > 0 && classes.length <= 16;
-
-    if (!classes.length) {
-      return `<div class="ds-student-gate">
-        <section class="ds-card">
-          <div class="ds-empty">המסמכים עדיין לא מוכנים לכניסה. נסו שוב בעוד רגע או פנו למורה.</div>
-        </section>
-      </div>`;
+  /* ==================== View 1: Class Drawer Wall ==================== */
+  function renderDrawerWall(shelves, activeShelf) {
+    if (!shelves.length || !activeShelf) {
+      return `<section class="ds-empty-card">
+        <div class="ds-empty-drawer-icon" style="margin:0 auto 12px;">${ICONS.drawerClosed}</div>
+        <h2 class="ds-empty-drawer-title" style="font-size:1.35rem;">קיר המגירות עדיין לא מוכן</h2>
+        <p class="ds-empty-drawer-sub" style="margin:6px auto 0;">נסו שוב בעוד רגע או פנו למורה.</p>
+      </section>`;
     }
 
-    const classPickerHtml = usePills
-      ? `<div class="ds-class-pills" role="group" aria-label="בחירת כיתה">
-          ${classes.map(cls => `<button type="button" class="ds-class-pill" data-act="pickClass" data-cls="${esc(cls)}" aria-pressed="${cls === state.selectedClass}">${esc(classDisplay(cls))}</button>`).join('')}
-        </div>`
-      : `<select id="dsClassSelect" class="ds-select" aria-label="בחירת כיתה">
-          <option value="">בחרו כיתה...</option>
-          ${classes.map(cls => `<option value="${esc(cls)}"${cls === state.selectedClass ? ' selected' : ''}>${esc(classDisplay(cls))}</option>`).join('')}
-        </select>`;
-
-    const canSubmit = Boolean(state.selectedClass && state.selectedKey && state.pinInput.length === 4);
-
-    return `<div class="ds-student-gate">
-      <section class="ds-card" aria-label="כניסה למסמכים שלי">
-        <h1 class="ds-card-title" style="font-size:1.4rem;margin-bottom:6px;">שלום! בואו ניכנס למסמכים</h1>
-        <p class="ds-card-sub" style="margin-bottom:22px;">בחרו כיתה ושם, והקלידו את הקוד האישי שלכם.</p>
-
-        <div style="display:flex;flex-direction:column;gap:18px;">
-          <div class="ds-field">
-            <span class="ds-label">1. בחירת כיתה</span>
-            ${classPickerHtml}
+    return `<section class="ds-drawer-wall" role="tabpanel" aria-label="${esc(activeShelf.label)}">
+      ${activeShelf.classes.map(c => `
+        <button type="button" class="ds-drawer-front" data-act="pickClass" data-cls="${esc(c.cls)}" style="--grade-accent:${c.accent}" aria-label="כיתת ${esc(c.animal)} ${esc(c.code)}">
+          <div class="ds-drawer-accent-bar" aria-hidden="true"></div>
+          <div class="ds-drawer-label">
+            <div class="ds-drawer-label-top">
+              <h2 class="ds-drawer-animal">${esc(c.animal)}</h2>
+              ${c.hasAnimal ? `<span class="ds-drawer-code tabular">${esc(c.code)}</span>` : ''}
+            </div>
+            <div class="ds-drawer-label-foot">
+              <span class="ds-drawer-meta tabular">${c.studentCount} חניכים</span>
+              <span class="ds-drawer-open-cta">פתח <span aria-hidden="true">◂</span></span>
+            </div>
           </div>
-
-          <div class="ds-field">
-            <label class="ds-label" for="dsStudentSelect">2. בחירת שם</label>
-            <select id="dsStudentSelect" class="ds-select"${state.selectedClass ? '' : ' disabled'}>
-              <option value="">${state.selectedClass ? 'בחרו את השם שלכם...' : 'בחרו קודם כיתה'}</option>
-              ${classStudents.map(s => `<option value="${esc(s.dsKey)}"${s.dsKey === state.selectedKey ? ' selected' : ''}>${esc(Core.studentDisplayName(s))}</option>`).join('')}
-            </select>
+          <div class="ds-drawer-pull-wrap" aria-hidden="true">
+            <div class="ds-drawer-pull"></div>
           </div>
+        </button>
+      `).join('')}
+    </section>`;
+  }
 
-          <div class="ds-field">
-            <label class="ds-label" for="dsPinInput">3. קוד אישי (4 ספרות)</label>
-            <input
-              type="password"
-              id="dsPinInput"
-              class="ds-pin-input tabular"
-              inputmode="numeric"
-              pattern="[0-9]*"
-              maxlength="4"
-              autocomplete="off"
-              placeholder="••••"
-              value="${esc(state.pinInput)}"
-              ${state.selectedKey ? '' : 'disabled'}
-              aria-label="קוד אישי בן 4 ספרות"
-            >
-            <div id="dsPinError" class="ds-hint is-err" role="alert">${esc(state.pinError)}</div>
-          </div>
+  /* ==================== View 2: Student Name Picker ==================== */
+  function renderNameGridInner(students) {
+    const normQ = Core.normalizeSearchText(state.nameQuery);
+    const tokens = normQ ? normQ.split(' ').filter(Boolean) : [];
+    const filtered = !tokens.length
+      ? students
+      : students.filter(s => {
+          const hay = Core.normalizeSearchText(Core.studentDisplayName(s));
+          return tokens.every(t => hay.includes(t));
+        });
 
-          <button type="button" id="dsEnterBtn" class="ds-btn ds-btn-primary ds-btn-lg" data-act="submitPin" style="width:100%;"${canSubmit ? '' : ' disabled'}>
-            כניסה למסמכים
-          </button>
-        </div>
-      </section>
+    if (!filtered.length) {
+      return `<div class="ds-empty" style="padding:24px 8px;">לא נמצאו שמות תואמים בכיתה זו.</div>`;
+    }
+
+    return `<div class="ds-name-grid">
+      ${filtered.map(s => `
+        <button type="button" class="ds-name-btn" data-act="pickStudent" data-key="${esc(s.dsKey)}">
+          <span>${esc(Core.studentDisplayName(s))}</span>
+          <span class="ds-name-btn-arrow" aria-hidden="true">◂</span>
+        </button>
+      `).join('')}
     </div>`;
   }
 
-  function renderStudentDocs(student) {
-    const docs = studentAssignments(student.dsKey);
+  function renderNamePicker() {
+    const clsInfo = parseClassInfo(state.selectedClass);
+    const students = studentsInClass(state.selectedClass);
+    const subLabel = clsInfo.hasAnimal ? `כיתת ${clsInfo.animal} (${clsInfo.code})` : `כיתה ${clsInfo.code}`;
 
-    const gridHtml = !docs.length
-      ? `<section class="ds-card"><div class="ds-empty">אין כרגע מסמכים פתוחים עבורך. כשיופץ מסמך חדש הוא יופיע כאן אוטומטית.</div></section>`
-      : `<div class="ds-doc-grid">${docs.map(a => {
-          const copy = a.copies[student.dsKey];
-          const isLocked = a.status === 'locked';
-          return `<a class="ds-doc-card" href="${esc(copy.docUrl)}" target="_blank" rel="noopener noreferrer">
-            <div>
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                <span class="ds-doc-subject">${esc(a.subject || 'מטלה')}</span>
-                ${isLocked ? '<span class="ds-badge ds-badge-locked">לקריאה בלבד</span>' : ''}
-              </div>
-              <h2 class="ds-doc-title">${esc(a.title || 'מסמך מטלה')}</h2>
-              <div class="ds-doc-meta">
-                ${a.teacherName ? `<span>${esc(a.teacherName)}</span><span> · </span>` : ''}
-                <span class="tabular">${esc(Core.formatDateDDMMYY(a.createdAt))}</span>
-              </div>
-            </div>
-            <div class="ds-doc-footer">
-              <span>${isLocked ? 'פתיחה לצפייה' : 'פתיחת המסמך שלי'}</span>
-              <span aria-hidden="true">↗</span>
-            </div>
-          </a>`;
-        }).join('')}</div>`;
-
-    return `
-      <div class="ds-student-header">
+    return `<section class="ds-name-picker-card" aria-label="בחירת שם חניך">
+      <div class="ds-drawer-accent-bar" style="--grade-accent:${clsInfo.accent}" aria-hidden="true"></div>
+      <div class="ds-name-picker-head">
         <div>
-          <h1 class="ds-student-greeting">שלום ${esc(student.firstName || Core.studentDisplayName(student))}</h1>
-          <p class="ds-student-sub">כאן מחכים לך המסמכים האישיים שלך. לחיצה על כרטיסייה תפתח את המסמך בלשונית חדשה.</p>
+          <h2 class="ds-name-picker-title">מי פותח את המגירה?</h2>
+          <p class="ds-name-picker-sub tabular">${esc(subLabel)} · ${students.length} חניכים</p>
         </div>
-        <button type="button" class="ds-btn ds-btn-ghost" data-act="logout">יציאה מהמחשב</button>
+        <div class="ds-name-filter-wrap">
+          <input type="search" id="dsNameFilter" class="ds-input" value="${esc(state.nameQuery)}" placeholder="חיפוש שם מהיר..." autocomplete="off" aria-label="חיפוש שם בכיתה">
+        </div>
       </div>
-      ${gridHtml}
-    `;
+      <div id="dsNameGridWrap">${renderNameGridInner(students)}</div>
+    </section>`;
   }
 
-  function render({ focusPin = false } = {}) {
-    renderTopbar();
+  /* ==================== View 3: Focused Drawer + 4-Slot PIN ==================== */
+  function renderFocusedPinDrawer() {
+    const student = selectedStudentObj();
+    if (!student) return '';
+    const clsInfo = parseClassInfo(student.cls || state.selectedClass, student.grade || '');
+    const classTitle = clsInfo.hasAnimal ? `${clsInfo.animal} (${clsInfo.code})` : clsInfo.code;
+    const labelText = `${Core.studentDisplayName(student)}${classTitle ? ` · ${classTitle}` : ''}`;
+
+    const drawerClasses = [
+      'ds-drawer-focused',
+      state.pinShaking ? 'is-shaking' : '',
+      state.unlocking ? 'is-unlocking' : ''
+    ].filter(Boolean).join(' ');
+
+    return `<section class="ds-pin-stage" aria-label="פתיחת מגירה אישית באמצעות קוד">
+      <div id="dsFocusedDrawer" class="${drawerClasses}" style="--grade-accent:${clsInfo.accent}">
+        <div class="ds-drawer-accent-bar" aria-hidden="true"></div>
+
+        <div class="ds-focused-label">
+          <div class="ds-masking-tape ds-masking-tape-sm" aria-hidden="true"></div>
+          <div class="ds-focused-kicker">${ICONS.pinTag}<span>מגירה אישית</span></div>
+          <h2 class="ds-focused-name">${esc(labelText)}</h2>
+        </div>
+
+        <div style="display:flex;flex-direction:column;align-items:center;gap:14px;width:100%;">
+          <p class="ds-pin-prompt">הקלידו את הקוד האישי (4 ספרות)</p>
+          <div class="ds-pin-slots" role="group" aria-label="קוד אישי בן 4 ספרות">
+            ${[0, 1, 2, 3].map(idx => `
+              <input
+                type="password"
+                id="dsPinSlot${idx}"
+                class="ds-pin-slot tabular${state.pinError ? ' is-error' : ''}"
+                data-pin-slot="${idx}"
+                inputmode="numeric"
+                pattern="[0-9]*"
+                maxlength="1"
+                autocomplete="off"
+                value="${esc(state.pinDigits[idx] || '')}"
+                ${state.unlocking ? 'disabled' : ''}
+                aria-label="ספרה ${idx + 1} מתוך 4"
+              >
+            `).join('')}
+          </div>
+          <div id="dsPinFeedback" class="ds-pin-feedback" role="alert" aria-live="assertive">${esc(state.pinError)}</div>
+        </div>
+
+        <div class="ds-drawer-pull-wrap" aria-hidden="true">
+          <div class="ds-drawer-pull" style="width:116px;height:14px;"></div>
+        </div>
+      </div>
+    </section>`;
+  }
+
+  /* ==================== View 4: Inside the Drawer ==================== */
+  function renderInsideDrawer(student) {
+    const clsInfo = parseClassInfo(student.cls || '', student.grade || '');
+    const tagText = clsInfo.hasAnimal ? `${clsInfo.animal} · ${clsInfo.code}` : clsInfo.code;
+    const docs = studentAssignments(student.dsKey);
+    const now = Date.now();
+
+    const openDocs = docs.filter(a => a.status !== 'locked');
+    const freshOpen = openDocs.filter(a => {
+      const ts = Number(a.createdAt) || 0;
+      return ts > 0 && (now - ts) <= FRESH_WINDOW_MS;
+    });
+
+    // Top "מונח עכשיו": fresh open assignments (48h); if none fresh, surface up to 3 open assignments so active work stays on top
+    const activeTop = freshOpen.length ? freshOpen : openDocs.slice(0, 3);
+    const activeIds = new Set(activeTop.map(a => a.id));
+    const quietBottom = docs.filter(a => !activeIds.has(a.id));
+
+    let bodyHtml = '';
+    if (!docs.length) {
+      bodyHtml = `<div class="ds-empty-drawer">
+        <div class="ds-empty-drawer-icon">${ICONS.drawerOpen}</div>
+        <h2 class="ds-empty-drawer-title">המגירה ריקה להיום</h2>
+        <p class="ds-empty-drawer-sub">כשמורה יניח דף חדש במגירה שלך, הוא יופיע כאן אוטומטית.</p>
+      </div>`;
+    } else {
+      const topZoneHtml = activeTop.length ? `
+        <section aria-labelledby="dsHeadingActive">
+          <div class="ds-section-head">
+            <h2 id="dsHeadingActive" class="ds-section-title">מונח עכשיו</h2>
+            <span class="ds-section-count tabular">${activeTop.length} ${activeTop.length === 1 ? 'דף פתוח' : 'דפים פתוחים'}</span>
+          </div>
+          <div class="ds-active-sheets">
+            ${activeTop.map(a => {
+              const copy = a.copies[student.dsKey];
+              const subjIdx = subjectColorIndex(a.subject);
+              const ts = Number(a.createdAt) || 0;
+              const isFresh = ts > 0 && (now - ts) <= FRESH_WINDOW_MS;
+              return `<article class="ds-active-sheet">
+                <div class="ds-masking-tape" aria-hidden="true"></div>
+                <div class="ds-sheet-info">
+                  <div class="ds-sheet-kicker">
+                    <span class="ds-subject-tab ds-subj-${subjIdx}">${esc(a.subject || 'מטלה')}</span>
+                    ${isFresh ? '<span class="ds-fresh-dot">טרי במגירה</span>' : ''}
+                  </div>
+                  <h3 class="ds-sheet-title">${esc(a.title || 'דף עבודה')}</h3>
+                  <div class="ds-sheet-meta">
+                    ${a.teacherName ? `<span>${esc(a.teacherName)}</span><span>·</span>` : ''}
+                    <span class="tabular">${esc(Core.formatDateDDMMYY(a.createdAt))}</span>
+                  </div>
+                </div>
+                <a class="ds-btn ds-btn-primary ds-btn-lg" href="${esc(copy.docUrl)}" target="_blank" rel="noopener noreferrer">
+                  ${ICONS.paperSheet}
+                  <span>פתח דף</span>
+                </a>
+              </article>`;
+            }).join('')}
+          </div>
+        </section>` : '';
+
+      const bottomZoneHtml = quietBottom.length ? `
+        <section aria-labelledby="dsHeadingEarlier">
+          <div class="ds-section-head">
+            <h2 id="dsHeadingEarlier" class="ds-section-title">עמוק יותר במגירה</h2>
+            <span class="ds-section-count tabular">${quietBottom.length} ${quietBottom.length === 1 ? 'דף' : 'דפים'}</span>
+          </div>
+          <div class="ds-quiet-list">
+            ${quietBottom.map(a => {
+              const copy = a.copies[student.dsKey];
+              const isLocked = a.status === 'locked';
+              const subjIdx = subjectColorIndex(a.subject);
+              return `<a class="ds-quiet-row${isLocked ? ' is-locked' : ''}" href="${esc(copy.docUrl)}" target="_blank" rel="noopener noreferrer">
+                <div class="ds-quiet-main">
+                  <span class="ds-subject-tab ds-subj-${subjIdx}">${esc(a.subject || 'מטלה')}</span>
+                  <div style="min-width:0;">
+                    <h3 class="ds-quiet-title">${esc(a.title || 'דף עבודה')}</h3>
+                    <div class="ds-quiet-meta">
+                      ${a.teacherName ? `${esc(a.teacherName)} · ` : ''}<span class="tabular">${esc(Core.formatDateDDMMYY(a.createdAt))}</span>
+                    </div>
+                  </div>
+                </div>
+                ${isLocked
+                  ? `<span class="ds-stamp" aria-label="נחתם לצפייה בלבד">נחתם · לצפייה בלבד</span>`
+                  : `<span class="ds-quiet-open-pill">פתח דף <span aria-hidden="true">↗</span></span>`
+                }
+              </a>`;
+            }).join('')}
+          </div>
+        </section>` : '';
+
+      bodyHtml = topZoneHtml + bottomZoneHtml;
+    }
+
+    return `<div class="ds-drawer-interior" style="--grade-accent:${clsInfo.accent}">
+      <header class="ds-interior-header">
+        <div class="ds-interior-identity">
+          <div class="ds-interior-bar" aria-hidden="true"></div>
+          <div>
+            <div class="ds-interior-name-row">
+              <h1 class="ds-interior-name">${esc(Core.studentDisplayName(student))}</h1>
+              ${tagText ? `<span class="ds-animal-tag tabular">${esc(tagText)}</span>` : ''}
+            </div>
+            <p class="ds-interior-sub">המגירה האישית שלך · תיכון אתגרי העתיד</p>
+          </div>
+        </div>
+        <button type="button" class="ds-btn ds-btn-paper" data-act="logout">
+          ${ICONS.closeX}
+          <span>סגור מגירה</span>
+        </button>
+      </header>
+      ${bodyHtml}
+    </div>`;
+  }
+
+  /* ==================== Master Render ==================== */
+  function focusPinSlot(index) {
+    const el = $(`dsPinSlot${index}`);
+    if (el && !el.disabled) {
+      el.focus();
+      try { el.select(); } catch {}
+    }
+  }
+
+  function render({ focusSlot = -1 } = {}) {
     const main = $('dsStudentMain');
     if (!main) return;
 
+    const shelves = buildGradeShelves();
+    const activeShelf = ensureActiveGrade(shelves);
+    renderHeaderAndFooter(shelves, activeShelf);
+
     if (state.loading) {
-      main.innerHTML = `<div class="ds-empty">טוען...</div>`;
+      main.innerHTML = `<div class="ds-empty-card">טוען את קיר המגירות...</div>`;
       return;
     }
 
     if (state.error) {
-      main.innerHTML = `<div class="ds-student-gate"><section class="ds-card"><div class="ds-alert ds-alert-err">${esc(state.error)}</div></section></div>`;
+      main.innerHTML = `<div class="ds-empty-card"><div class="ds-alert ds-alert-err">${esc(state.error)}</div></div>`;
       return;
     }
 
-    const student = activeStudent();
-    if (!student) {
-      main.innerHTML = renderLoginGate();
-      if (focusPin) {
-        const inp = $('dsPinInput');
-        if (inp && !inp.disabled) inp.focus();
-      }
+    const view = currentView();
+    if (view === 'inside') {
+      main.innerHTML = renderInsideDrawer(activeStudent());
       return;
     }
-
-    main.innerHTML = renderStudentDocs(student);
+    if (view === 'pin') {
+      main.innerHTML = renderFocusedPinDrawer();
+      if (focusSlot >= 0) focusPinSlot(focusSlot);
+      return;
+    }
+    if (view === 'names') {
+      main.innerHTML = renderNamePicker();
+      return;
+    }
+    main.innerHTML = renderDrawerWall(shelves, activeShelf);
   }
 
-  function submitPin() {
+  /* ==================== PIN Validation & Auto-Unlock ==================== */
+  function attemptAutoUnlock() {
+    if (state.unlocking) return;
     const dsKey = state.selectedKey;
     const student = state.roster?.students?.[dsKey];
     if (!student) return;
-    const entered = state.pinInput.trim();
+
+    const entered = state.pinDigits.join('');
+    if (entered.length < 4) return;
+
     if (entered === String(student.pin || '')) {
-      state.activeKey = dsKey;
       state.pinError = '';
-      state.pinInput = '';
-      saveSessionKey(dsKey);
-      render();
+      state.pinShaking = false;
+      state.unlocking = true;
+      const drawerEl = $('dsFocusedDrawer');
+      if (drawerEl) drawerEl.classList.add('is-unlocking');
+      for (let i = 0; i < 4; i++) {
+        const slot = $(`dsPinSlot${i}`);
+        if (slot) slot.disabled = true;
+      }
+      clearTimeout(unlockTimer);
+      unlockTimer = setTimeout(() => {
+        state.unlocking = false;
+        state.activeKey = dsKey;
+        state.pinDigits = ['', '', '', ''];
+        state.pinError = '';
+        saveSessionKey(dsKey);
+        render();
+      }, 260);
     } else {
       state.pinError = 'הקוד לא תואם — אפשר לשאול את המורה';
-      state.pinInput = '';
-      render({ focusPin: true });
+      state.pinDigits = ['', '', '', ''];
+      state.pinShaking = true;
+      render({ focusSlot: 0 });
+      clearTimeout(shakeTimer);
+      shakeTimer = setTimeout(() => {
+        state.pinShaking = false;
+        const drawerEl = $('dsFocusedDrawer');
+        if (drawerEl) drawerEl.classList.remove('is-shaking');
+      }, 380);
+    }
+  }
+
+  function applyPastedPin(rawText) {
+    const digits = String(rawText || '').replace(/\D/g, '').slice(0, 4);
+    if (!digits) return;
+    state.pinError = '';
+    const fb = $('dsPinFeedback');
+    if (fb) fb.textContent = '';
+    for (let i = 0; i < 4; i++) {
+      state.pinDigits[i] = digits[i] || '';
+      const slot = $(`dsPinSlot${i}`);
+      if (slot) {
+        slot.value = state.pinDigits[i];
+        slot.classList.remove('is-error');
+      }
+    }
+    if (digits.length === 4) {
+      attemptAutoUnlock();
+    } else {
+      focusPinSlot(digits.length);
     }
   }
 
   function logout() {
+    clearTimeout(unlockTimer);
+    clearTimeout(shakeTimer);
     state.activeKey = '';
+    state.selectedClass = '';
     state.selectedKey = '';
-    state.pinInput = '';
+    state.nameQuery = '';
+    state.pinDigits = ['', '', '', ''];
     state.pinError = '';
+    state.pinShaking = false;
+    state.unlocking = false;
     saveSessionKey('');
     render();
   }
 
+  /* ==================== Event Delegation ==================== */
   function bindEvents() {
     document.addEventListener('click', e => {
       const btn = e.target.closest && e.target.closest('[data-act]');
       if (!btn) return;
       const act = btn.dataset.act;
-      if (act === 'pickClass') {
+
+      if (act === 'pickGrade') {
+        const g = btn.dataset.grade || '';
+        if (g && g !== state.selectedGrade) {
+          state.selectedGrade = g;
+          render();
+        }
+      } else if (act === 'pickClass') {
         state.selectedClass = btn.dataset.cls || '';
+        state.nameQuery = '';
         state.selectedKey = '';
-        state.pinInput = '';
+        state.pinDigits = ['', '', '', ''];
         state.pinError = '';
         render();
-        const sel = $('dsStudentSelect');
-        if (sel) sel.focus();
-      } else if (act === 'submitPin') {
-        submitPin();
+      } else if (act === 'pickStudent') {
+        state.selectedKey = btn.dataset.key || '';
+        state.pinDigits = ['', '', '', ''];
+        state.pinError = '';
+        state.pinShaking = false;
+        state.unlocking = false;
+        render({ focusSlot: 0 });
+      } else if (act === 'backToWall') {
+        state.selectedClass = '';
+        state.selectedKey = '';
+        state.nameQuery = '';
+        state.pinDigits = ['', '', '', ''];
+        state.pinError = '';
+        render();
+      } else if (act === 'backToNames') {
+        state.selectedKey = '';
+        state.pinDigits = ['', '', '', ''];
+        state.pinError = '';
+        render();
       } else if (act === 'logout') {
         logout();
       }
     });
 
-    document.addEventListener('change', e => {
-      const target = e.target;
-      if (target.id === 'dsClassSelect') {
-        state.selectedClass = target.value;
-        state.selectedKey = '';
-        state.pinInput = '';
-        state.pinError = '';
-        render();
-      } else if (target.id === 'dsStudentSelect') {
-        state.selectedKey = target.value;
-        state.pinInput = '';
-        state.pinError = '';
-        render({ focusPin: Boolean(target.value) });
-      }
-    });
-
     document.addEventListener('input', e => {
-      if (e.target.id === 'dsPinInput') {
-        const digits = e.target.value.replace(/\D/g, '').slice(0, 4);
-        e.target.value = digits;
-        state.pinInput = digits;
-        state.pinError = '';
-        const errEl = $('dsPinError');
-        if (errEl) errEl.textContent = '';
-        const enterBtn = $('dsEnterBtn');
-        if (enterBtn) enterBtn.disabled = !(state.selectedClass && state.selectedKey && digits.length === 4);
+      const target = e.target;
+      if (!target) return;
+
+      if (target.id === 'dsNameFilter') {
+        state.nameQuery = target.value;
+        const wrap = $('dsNameGridWrap');
+        if (wrap) wrap.innerHTML = renderNameGridInner(studentsInClass(state.selectedClass));
+        return;
+      }
+
+      if (target.dataset && target.dataset.pinSlot !== undefined) {
+        const idx = Number(target.dataset.pinSlot);
+        const rawDigits = target.value.replace(/\D/g, '');
+        if (rawDigits.length > 1) {
+          applyPastedPin(rawDigits);
+          return;
+        }
+        const digit = rawDigits.slice(-1);
+        target.value = digit;
+        state.pinDigits[idx] = digit;
+        if (state.pinError) {
+          state.pinError = '';
+          const fb = $('dsPinFeedback');
+          if (fb) fb.textContent = '';
+          for (let i = 0; i < 4; i++) {
+            const s = $(`dsPinSlot${i}`);
+            if (s) s.classList.remove('is-error');
+          }
+        }
+        if (digit) {
+          if (idx < 3) {
+            focusPinSlot(idx + 1);
+          } else if (state.pinDigits.every(d => d.length === 1)) {
+            attemptAutoUnlock();
+          }
+        }
       }
     });
 
     document.addEventListener('keydown', e => {
-      if (e.target.id === 'dsPinInput' && e.key === 'Enter' && state.pinInput.length === 4) {
-        e.preventDefault();
-        submitPin();
+      const target = e.target;
+      if (!target) return;
+
+      if (target.id === 'dsNameFilter' && e.key === 'Enter') {
+        const students = studentsInClass(state.selectedClass);
+        const normQ = Core.normalizeSearchText(state.nameQuery);
+        const tokens = normQ ? normQ.split(' ').filter(Boolean) : [];
+        const matches = !tokens.length
+          ? students
+          : students.filter(s => tokens.every(t => Core.normalizeSearchText(Core.studentDisplayName(s)).includes(t)));
+        if (matches.length === 1) {
+          e.preventDefault();
+          state.selectedKey = matches[0].dsKey;
+          state.pinDigits = ['', '', '', ''];
+          state.pinError = '';
+          render({ focusSlot: 0 });
+        }
+        return;
+      }
+
+      if (target.dataset && target.dataset.pinSlot !== undefined) {
+        const idx = Number(target.dataset.pinSlot);
+        if (e.key === 'Backspace') {
+          e.preventDefault();
+          if (state.pinDigits[idx]) {
+            state.pinDigits[idx] = '';
+            target.value = '';
+          } else if (idx > 0) {
+            state.pinDigits[idx - 1] = '';
+            const prev = $(`dsPinSlot${idx - 1}`);
+            if (prev) prev.value = '';
+            focusPinSlot(idx - 1);
+          }
+        } else if (e.key === 'ArrowLeft' && idx > 0) {
+          e.preventDefault();
+          focusPinSlot(idx - 1);
+        } else if (e.key === 'ArrowRight' && idx < 3) {
+          e.preventDefault();
+          focusPinSlot(idx + 1);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          state.selectedKey = '';
+          state.pinDigits = ['', '', '', ''];
+          state.pinError = '';
+          render();
+        }
+      }
+    });
+
+    document.addEventListener('paste', e => {
+      const target = e.target;
+      if (target && target.dataset && target.dataset.pinSlot !== undefined) {
+        const text = (e.clipboardData || root.clipboardData)?.getData('text') || '';
+        if (text) {
+          e.preventDefault();
+          applyPastedPin(text);
+        }
       }
     });
   }
 
+  /* ==================== Firebase Bootstrap ==================== */
   async function initFirebase() {
     if (!root.firebase || !root.FIREBASE_CONFIG) {
       state.loading = false;
@@ -360,10 +887,12 @@
         state.assignments = list;
         state.loading = false;
         state.error = '';
-        render();
+        // Avoid interrupting PIN typing if student is mid-entry
+        const isTypingPin = currentView() === 'pin' && document.activeElement?.dataset?.pinSlot !== undefined;
+        if (!isTypingPin) render();
       }, () => {
         state.loading = false;
-        state.error = 'לא הצלחנו לטעון את רשימת המסמכים. נסו לרענן את הדף.';
+        state.error = 'לא הצלחנו לטעון את רשימת הדפים. נסו לרענן את הדף.';
         render();
       });
     } catch {

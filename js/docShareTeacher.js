@@ -21,6 +21,17 @@
     pinSearchItems: []
   };
 
+  /* Clean inline monoline SVGs (stroke="currentColor") matching assets/docshare/icons/ */
+  const ICONS = {
+    drawerClosed: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="9.5" y1="8" x2="14.5" y2="8"/><line x1="9.5" y1="16" x2="14.5" y2="16"/></svg>`,
+    stackedPapers: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 3.5 8l8.5 4.5L20.5 8 12 3.5Z"/><path d="M3.5 12.2 12 16.7l8.5-4.5"/><path d="M3.5 16.3 12 20.8l8.5-4.5"/></svg>`,
+    stamp: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 11.5V8.8c0-.9-.5-1.6-1.1-2.2a2.8 2.8 0 0 1-.4-3.1A2.7 2.7 0 0 1 11 2h2a2.7 2.7 0 0 1 2.5 1.5 2.8 2.8 0 0 1-.4 3.1c-.6.6-1.1 1.3-1.1 2.2v2.7"/><path d="M5.5 11.5h13a2 2 0 0 1 2 2v2a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-2a2 2 0 0 1 2-2Z"/><line x1="4.5" y1="20" x2="19.5" y2="20"/></svg>`,
+    pinTag: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6.5" width="19" height="11" rx="2.5"/><circle cx="7" cy="12" r="1" fill="currentColor"/><circle cx="10.33" cy="12" r="1" fill="currentColor"/><circle cx="13.67" cy="12" r="1" fill="currentColor"/><circle cx="17" cy="12" r="1" fill="currentColor"/></svg>`,
+    paperSheet: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2.5H7a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7.5L14 2.5Z"/><path d="M14 2.5v5h5"/><line x1="8.5" y1="12.5" x2="15.5" y2="12.5"/><line x1="8.5" y1="16" x2="13.5" y2="16"/></svg>`,
+    sliders: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>`,
+    trash: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`
+  };
+
   const state = {
     authReady: false,
     user: null,
@@ -32,7 +43,7 @@
     indexes: EMPTY_INDEXES,
     assignments: [],
 
-    // Distribute form state
+    // Distribute form state (checklist collapsed by default for single-screen compactness)
     title: '',
     subject: '',
     audienceMode: 'class', // 'class' | 'group'
@@ -42,7 +53,7 @@
     groupActiveIdx: -1,
     selectedKeys: new Set(),
     templateUrl: '',
-    checklistOpen: true,
+    checklistOpen: false,
     distributing: false,
     distProgress: null, // { completed, total, text }
     distResult: null,   // { title, folderUrl, okCount, failedNames }
@@ -52,20 +63,23 @@
     listSearch: '',
     busyAssignmentId: '',
     busyAssignmentMsg: '',
+    justSealedId: '',
     addStudentAssignmentId: '',
     addStudentKey: '',
     addStudentTemplateOverride: '',
     deleteModalAssignmentId: '',
     deletingAssignment: false,
 
-    // Quick PIN lookup
-    pinQuery: ''
+    // Quick PIN lookup (classroom-size spotlight)
+    pinQuery: '',
+    pinSelectedKey: ''
   };
 
   let fbAuth = null;
   let fbDb = null;
   let unsubAssignments = null;
   let toastTimer = null;
+  let stampTimer = null;
 
   function toast(msg, isError = false) {
     const el = $('dsToast');
@@ -75,10 +89,6 @@
     el.classList.add('is-visible');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.classList.remove('is-visible'), 3600);
-  }
-
-  function rosterClassNicknames() {
-    return state.indexes.classNicknames;
   }
 
   function classDisplay(cls) {
@@ -91,6 +101,21 @@
 
   function groupOptionsList() {
     return state.indexes.groupOptions;
+  }
+
+  function subjectColorIndex(subject) {
+    const str = String(subject || '').trim();
+    let h = 0;
+    for (let i = 0; i < str.length; i++) {
+      h = ((h << 5) - h + str.charCodeAt(i)) | 0;
+    }
+    return Math.abs(h) % 6;
+  }
+
+  function formatSpacedPin(pin) {
+    const raw = String(pin || '').trim();
+    if (!raw) return '— — — —';
+    return raw.split('').join(' ');
   }
 
   function renderGroupListboxInner(matches) {
@@ -170,6 +195,7 @@
     return Drive.requestDriveToken(clientId, state.user?.email || '', { forcePrompt });
   }
 
+  /* ==================== Top Bar ==================== */
   function renderTopbar() {
     const host = $('dsTeacherBarActions');
     if (!host) return;
@@ -179,38 +205,36 @@
     }
     const driveReady = Boolean(state.config?.oauthClientId && Drive.hasValidDriveToken(state.config.oauthClientId, state.user.email));
     host.innerHTML = `
-      <a class="ds-topbar-btn" href="docs.html" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">דף החניכים ↗</a>
-      <button type="button" class="ds-topbar-btn${driveReady ? ' is-connected' : ''}" data-act="connectDrive">
+      <a class="ds-nav-btn" href="docs.html" target="_blank" rel="noopener noreferrer">
+        ${ICONS.drawerClosed}
+        <span>קיר המגירות ↗</span>
+      </a>
+      <button type="button" class="ds-nav-btn${driveReady ? ' is-connected' : ''}" data-act="connectDrive">
         ${driveReady ? 'דרייב מחובר ✓' : 'חיבור דרייב'}
       </button>
-      <span class="ds-user-chip">${esc(state.user.displayName || state.user.email)}</span>
-      <button type="button" class="ds-topbar-btn" data-act="signOut">יציאה</button>
+      <span class="ds-pill-chip">${esc(state.user.displayName || state.user.email)}</span>
+      <button type="button" class="ds-nav-btn" data-act="signOut">יציאה</button>
     `;
   }
 
+  /* ==================== Auth Gate ==================== */
   function renderAuthGate() {
     return `<div class="ds-auth-wrap">
-      <section class="ds-card">
-        <div class="ds-auth-icon" aria-hidden="true">
-          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
-        </div>
-        <h1 class="ds-card-title" style="font-size:1.35rem;">הפצת מסמכים לכיתה</h1>
-        <p class="ds-card-sub" style="margin-bottom:20px;">התחברו עם חשבון בית הספר (<strong>@edu-haifa.org.il</strong>) כדי להפיץ עותקים אישיים לחניכים, לנעול עריכה ולבדוק קודי כניסה.</p>
-        ${state.authError ? `<div class="ds-alert ds-alert-err" role="alert">${esc(state.authError)}</div>` : ''}
+      <section class="ds-paper-card" style="padding:30px 28px;align-items:center;">
+        <div class="ds-auth-icon" aria-hidden="true">${ICONS.drawerClosed}</div>
+        <h2 class="ds-card-heading" style="font-size:1.6rem;">השולחן של המורה</h2>
+        <p class="ds-card-sub" style="margin-bottom:8px;">התחברו עם חשבון בית הספר (<strong>@${esc(Core.ORG_DOMAIN)}</strong>) כדי להניח דפים במגירות החניכים, לחתום עריכה ולהציץ בקודי PIN.</p>
+        ${state.authError ? `<div class="ds-alert ds-alert-err" role="alert" style="width:100%;">${esc(state.authError)}</div>` : ''}
         <button type="button" class="ds-btn ds-btn-primary ds-btn-lg" data-act="signIn" style="width:100%;">התחברות עם חשבון בית הספר</button>
       </section>
     </div>`;
   }
 
-  function renderPinResultsInner() {
+  /* ==================== Classroom-Size PIN Peek Widget ==================== */
+  function matchPinItems() {
     const items = state.indexes.pinSearchItems;
-    if (!items.length) {
-      return `<div class="ds-empty" style="padding:18px 8px;">רשימת החניכים עדיין לא סונכרנה מלוח הבקרה.</div>`;
-    }
     const normQ = Core.normalizeSearchText(state.pinQuery);
-    if (!normQ) {
-      return `<p class="ds-hint" style="margin:10px 0 0;">הקלידו שם פרטי או משפחה כדי לראות מיד את הכיתה והקוד האישי של החניך.</p>`;
-    }
+    if (!normQ) return [];
     const tokens = normQ.split(' ').filter(Boolean);
     const matches = [];
     for (let i = 0; i < items.length; i++) {
@@ -221,35 +245,87 @@
       }
       if (ok) matches.push(it);
     }
+    return matches;
+  }
 
-    if (!matches.length) {
-      return `<div class="ds-empty" style="padding:18px 8px;">לא נמצאו חניכים התואמים לחיפוש.</div>`;
+  function renderPinResultsInner() {
+    const items = state.indexes.pinSearchItems;
+    if (!items.length) {
+      return `<div class="ds-pin-placeholder">רשימת החניכים עדיין לא סונכרנה מלוח הבקרה.</div>`;
     }
+
+    const normQ = Core.normalizeSearchText(state.pinQuery);
+    if (!normQ) {
+      const picked = state.pinSelectedKey ? items.find(s => s.dsKey === state.pinSelectedKey) : null;
+      if (picked) {
+        return `<div class="ds-pin-spotlight" aria-live="polite">
+          <div class="ds-pin-spotlight-head">
+            <span class="ds-pin-spotlight-name">${esc(picked.displayName)}</span>
+            ${picked.clsLabel ? `<span class="ds-animal-tag tabular">${esc(picked.clsLabel)}</span>` : ''}
+          </div>
+          <div class="ds-pin-spotlight-digits tabular" aria-label="קוד אישי ${esc(picked.pin)}">${esc(formatSpacedPin(picked.pin))}</div>
+        </div>`;
+      }
+      return `<div class="ds-pin-placeholder">
+        <span>הקלידו שם חניך כדי להקריא קוד בגודל כיתה</span>
+      </div>`;
+    }
+
+    const matches = matchPinItems();
+    if (!matches.length) {
+      return `<div class="ds-pin-placeholder">לא נמצאו חניכים התואמים לחיפוש.</div>`;
+    }
+
+    // Automatically spotlight when 1 match, or when teacher clicked a student in the match list
+    const spotlightItem = matches.length === 1
+      ? matches[0]
+      : (state.pinSelectedKey ? matches.find(s => s.dsKey === state.pinSelectedKey) : null);
+
+    const spotlightHtml = spotlightItem ? `<div class="ds-pin-spotlight" aria-live="polite">
+      <div class="ds-pin-spotlight-head">
+        <span class="ds-pin-spotlight-name">${esc(spotlightItem.displayName)}</span>
+        ${spotlightItem.clsLabel ? `<span class="ds-animal-tag tabular">${esc(spotlightItem.clsLabel)}</span>` : ''}
+      </div>
+      <div class="ds-pin-spotlight-digits tabular" aria-label="קוד אישי ${esc(spotlightItem.pin)}">${esc(formatSpacedPin(spotlightItem.pin))}</div>
+    </div>` : '';
+
+    if (matches.length === 1) {
+      return spotlightHtml;
+    }
+
     const visible = matches.length > MAX_VISIBLE_PINS ? matches.slice(0, MAX_VISIBLE_PINS) : matches;
-    const rowsHtml = visible.map(s => `
-      <div class="ds-pin-row">
+    const rowsHtml = visible.map(s => {
+      const isPicked = spotlightItem && spotlightItem.dsKey === s.dsKey;
+      return `<button type="button" class="ds-pin-row${isPicked ? ' is-picked' : ''}" data-act="pickPinStudent" data-key="${esc(s.dsKey)}">
         <div>
           <div class="ds-pin-name">${esc(s.displayName)}</div>
           <div class="ds-pin-cls">${esc(s.clsLabel || 'ללא כיתה')}</div>
         </div>
-        <div class="ds-pin-code tabular" aria-label="קוד אישי ${esc(s.pin)}">${esc(s.pin || '----')}</div>
-      </div>
-    `).join('');
+        <div class="ds-pin-code-sm tabular" aria-label="קוד אישי ${esc(s.pin)}">${esc(s.pin || '----')}</div>
+      </button>`;
+    }).join('');
+
     const capHtml = matches.length > MAX_VISIBLE_PINS
       ? `<div class="ds-combo-cap tabular">מציג ${MAX_VISIBLE_PINS} מתוך ${matches.length} חניכים — המשיכו להקליד לצמצום</div>`
       : '';
-    return `<div class="ds-pin-results">${rowsHtml}${capHtml}</div>`;
+
+    return `${spotlightHtml}<div class="ds-pin-results">${rowsHtml}${capHtml}</div>`;
   }
 
   function renderPinLookupCard() {
-    return `<aside class="ds-card ds-pin-card" aria-label="הצצת קוד אישי מהירה">
-      <h2 class="ds-card-title">הצצת קוד אישי (PIN)</h2>
-      <p class="ds-card-sub">חניך שכח קוד בכיתה? אתרו אותו כאן בשנייה.</p>
-      <input type="search" id="dsPinSearch" class="ds-input" value="${esc(state.pinQuery)}" placeholder="חיפוש לפי שם חניך..." autocomplete="off" aria-label="חיפוש קוד אישי לפי שם חניך">
-      <div id="dsPinResultsWrap">${renderPinResultsInner()}</div>
+    return `<aside class="ds-paper-card ds-paper-card-tinted ds-pin-peek-card" aria-label="הצצת קוד אישי">
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <div class="ds-card-head">
+          <h2 class="ds-card-heading" style="font-size:1.25rem;">${ICONS.pinTag}<span>הצצת קוד PIN</span></h2>
+          <span class="ds-pill-chip" style="background:var(--ds-paper);">גודל כיתה</span>
+        </div>
+        <input type="search" id="dsPinSearch" class="ds-input" style="background:var(--ds-paper);" value="${esc(state.pinQuery)}" placeholder="חיפוש לפי שם חניך..." autocomplete="off" aria-label="חיפוש קוד אישי לפי שם חניך">
+        <div id="dsPinResultsWrap">${renderPinResultsInner()}</div>
+      </div>
     </aside>`;
   }
 
+  /* ==================== Compact Single-Screen Distribute Form ==================== */
   function renderDistributeCard() {
     const configMissing = !state.config?.sharedDriveId || !state.config?.oauthClientId;
     const targets = state.audienceMode === 'class' ? availableClasses() : availableGroups();
@@ -259,7 +335,7 @@
     const hasUrlInput = state.templateUrl.trim().length > 0;
     const subjects = suggestedSubjects();
 
-    let templateHint = '<span class="ds-hint">הדביקו קישור רגיל למסמך Google Docs שישמש כתבנית.</span>';
+    let templateHint = '<span class="ds-hint">הדביקו קישור למסמך Google Docs שישמש כתבנית.</span>';
     if (hasUrlInput && templateId) {
       templateHint = '<span class="ds-hint is-ok">✓ הקישור תקין וזוהה בהצלחה</span>';
     } else if (hasUrlInput && !templateId) {
@@ -269,17 +345,24 @@
     const canSubmit = !state.distributing && !configMissing && state.title.trim() && state.subject.trim()
       && state.selectedTarget && selectedCount > 0 && Boolean(templateId);
 
-    const checklistHtml = state.selectedTarget ? `
+    const customizePillHtml = state.selectedTarget ? `
+      <button type="button" class="ds-customize-pill" data-act="toggleChecklist" aria-expanded="${state.checklistOpen}"${state.distributing ? ' disabled' : ''}>
+        ${ICONS.sliders}
+        <span class="tabular">${selectedCount} חניכים · בחירה פרטנית</span>
+      </button>
+    ` : '';
+
+    const checklistHtml = state.selectedTarget && state.checklistOpen ? `
       <div class="ds-checklist-box ds-span-2">
         <div class="ds-checklist-head">
           <span class="ds-checklist-count">נבחרו ${selectedCount} מתוך ${targetStudents.length} חניכים</span>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button type="button" class="ds-btn ds-btn-ghost ds-btn-sm" data-act="selectAllStudents"${state.distributing ? ' disabled' : ''}>סמן הכול</button>
-            <button type="button" class="ds-btn ds-btn-ghost ds-btn-sm" data-act="clearAllStudents"${state.distributing ? ' disabled' : ''}>נקה בחירה</button>
-            <button type="button" class="ds-btn ds-btn-ghost ds-btn-sm" data-act="toggleChecklist">${state.checklistOpen ? 'הסתר רשימה ▴' : 'הצג רשימה ▾'}</button>
+            <button type="button" class="ds-btn ds-btn-paper ds-btn-sm" data-act="selectAllStudents"${state.distributing ? ' disabled' : ''}>סמן הכול</button>
+            <button type="button" class="ds-btn ds-btn-paper ds-btn-sm" data-act="clearAllStudents"${state.distributing ? ' disabled' : ''}>נקה בחירה</button>
+            <button type="button" class="ds-btn ds-btn-paper ds-btn-sm" data-act="toggleChecklist">סגור רשימה ▴</button>
           </div>
         </div>
-        ${state.checklistOpen ? `<div class="ds-checklist-grid">
+        <div class="ds-checklist-grid">
           ${targetStudents.map(s => {
             const checked = state.selectedKeys.has(s.dsKey);
             return `<label class="ds-check-item">
@@ -287,7 +370,7 @@
               <span>${esc(Core.studentTeacherLabel(s, state.indexes.duplicateNames))}</span>
             </label>`;
           }).join('')}
-        </div>` : ''}
+        </div>
       </div>` : '';
 
     const progressHtml = state.distProgress ? (() => {
@@ -297,7 +380,7 @@
       return `<div id="dsDistProgressWrap" class="ds-progress-wrap" role="status" aria-live="polite">
         <div class="ds-progress-label">
           <span id="dsDistProgressText">${esc(state.distProgress.text)}</span>
-          <span id="dsDistProgressPct">${pct}%</span>
+          <span id="dsDistProgressPct" class="tabular">${pct}%</span>
         </div>
         <div class="ds-progress-track"><div id="dsDistProgressFill" class="ds-progress-fill" style="width:${pct}%"></div></div>
       </div>`;
@@ -305,23 +388,48 @@
 
     const successHtml = state.distResult ? `<div class="ds-success-box" role="status">
       <div>
-        <strong>המטלה "${esc(state.distResult.title)}" הופצה בהצלחה!</strong>
-        <div style="font-size:0.86rem;color:var(--ds-muted);margin-top:2px;">
-          נוצרו ${state.distResult.okCount} עותקים אישיים${state.distResult.failedNames.length ? ` · לא נוצרו עותקים עבור: ${esc(state.distResult.failedNames.join(', '))}` : ''}.
-        </div>
+        <strong>הדף "${esc(state.distResult.title)}" הונח ב-<span class="tabular">${state.distResult.okCount}</span> מגירות!</strong>
+        ${state.distResult.failedNames.length ? `<div style="font-size:0.84rem;color:var(--ds-terra-ink);margin-top:2px;">לא נוצרו עותקים עבור: ${esc(state.distResult.failedNames.join(', '))}</div>` : ''}
       </div>
       <a class="ds-btn ds-btn-primary ds-btn-sm" href="${esc(state.distResult.folderUrl)}" target="_blank" rel="noopener noreferrer">פתח תיקייה בדרייב ↗</a>
     </div>` : '';
 
-    return `<section class="ds-card" aria-label="הפצת מטלה חדשה">
-      <h2 class="ds-card-title">הפצת מטלה חדשה</h2>
-      <p class="ds-card-sub">כל חניך מקבל עותק אישי משלו בתיקייה מסודרת בדרייב, וניגש אליו מדף החניכים עם הקוד האישי שלו.</p>
+    return `<section class="ds-paper-card" aria-label="הנחת דף במגירות">
+      <div class="ds-card-head">
+        <h2 class="ds-card-heading">${ICONS.stackedPapers}<span>הנחת דף במגירות</span></h2>
+        ${customizePillHtml}
+      </div>
 
       ${configMissing ? `<div class="ds-alert ds-alert-warn">ההגדרות הראשוניות (תיקיית Shared Drive ו-OAuth Client ID) עדיין לא הוזנו בלוח הבקרה. פנו לרכזת/מנהל המערכת להשלמת החיבור.</div>` : ''}
 
-      <div class="ds-form-grid">
+      <div class="ds-form-compact">
+        <div class="ds-field ds-span-2">
+          <span class="ds-label">מגירות יעד</span>
+          <div class="ds-audience-bar">
+            <div class="ds-seg" role="group" aria-label="סוג קהל יעד">
+              <button type="button" data-act="audienceMode" data-mode="class" aria-pressed="${state.audienceMode === 'class'}"${state.distributing ? ' disabled' : ''}>כיתת אם</button>
+              <button type="button" data-act="audienceMode" data-mode="group" aria-pressed="${state.audienceMode === 'group'}"${state.distributing ? ' disabled' : ''}>קבוצת לימוד</button>
+            </div>
+            ${state.audienceMode === 'class' ? `<select id="dsTargetSelect" class="ds-select" style="flex:1 1 220px;" aria-label="בחירת כיתת אם"${state.distributing ? ' disabled' : ''}>
+              <option value="">בחרו כיתת אם...</option>
+              ${targets.map(t => `<option value="${esc(t)}"${t === state.selectedTarget ? ' selected' : ''}>${esc(classDisplay(t))}</option>`).join('')}
+            </select>` : (() => {
+              const matches = Core.filterGroupOptions(groupOptionsList(), state.groupQuery);
+              return `<div class="ds-combo" id="dsGroupCombo">
+                <input type="text" id="dsGroupSearch" class="ds-input ds-combo-input" role="combobox" aria-autocomplete="list" aria-expanded="${state.groupDropdownOpen}" aria-controls="dsGroupListbox" value="${esc(state.groupQuery)}" placeholder="הקלידו מקצוע, שם מורה או חיה..." autocomplete="off"${state.distributing ? ' disabled' : ''}>
+                <button type="button" id="dsGroupClearBtn" class="ds-combo-clear" data-act="clearGroupSearch" aria-label="נקה בחירת קבוצה"${!state.groupQuery || state.distributing ? ' hidden' : ''}>✕</button>
+                <div id="dsGroupListbox" class="ds-combo-list" role="listbox" aria-label="קבוצות לימוד תואמות"${state.groupDropdownOpen ? '' : ' hidden'}>
+                  ${renderGroupListboxInner(matches)}
+                </div>
+              </div>`;
+            })()}
+          </div>
+        </div>
+
+        ${checklistHtml}
+
         <div class="ds-field">
-          <label class="ds-label" for="dsTitle">שם המטלה</label>
+          <label class="ds-label" for="dsTitle">שם הדף / המטלה</label>
           <input type="text" id="dsTitle" class="ds-input" value="${esc(state.title)}" placeholder="למשל: דף עבודה — המהפכה התעשייתית" autocomplete="off"${state.distributing ? ' disabled' : ''}>
         </div>
 
@@ -334,40 +442,17 @@
         </div>
 
         <div class="ds-field ds-span-2">
-          <span class="ds-label">קהל יעד</span>
-          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-            <div class="ds-seg" role="group" aria-label="סוג קהל יעד">
-              <button type="button" data-act="audienceMode" data-mode="class" aria-pressed="${state.audienceMode === 'class'}"${state.distributing ? ' disabled' : ''}>כיתת אם</button>
-              <button type="button" data-act="audienceMode" data-mode="group" aria-pressed="${state.audienceMode === 'group'}"${state.distributing ? ' disabled' : ''}>קבוצת לימוד</button>
-            </div>
-            ${state.audienceMode === 'class' ? `<select id="dsTargetSelect" class="ds-select" style="flex:1 1 240px;max-width:420px;" aria-label="בחירת כיתת אם"${state.distributing ? ' disabled' : ''}>
-              <option value="">בחרו כיתת אם...</option>
-              ${targets.map(t => `<option value="${esc(t)}"${t === state.selectedTarget ? ' selected' : ''}>${esc(classDisplay(t))}</option>`).join('')}
-            </select>` : (() => {
-              const matches = Core.filterGroupOptions(groupOptionsList(), state.groupQuery);
-              return `<div class="ds-combo" id="dsGroupCombo">
-                <input type="text" id="dsGroupSearch" class="ds-input ds-combo-input" role="combobox" aria-autocomplete="list" aria-expanded="${state.groupDropdownOpen}" aria-controls="dsGroupListbox" value="${esc(state.groupQuery)}" placeholder="הקלידו מקצוע, שם מורה או שם כיתה..." autocomplete="off"${state.distributing ? ' disabled' : ''}>
-                <button type="button" id="dsGroupClearBtn" class="ds-combo-clear" data-act="clearGroupSearch" aria-label="נקה בחירת קבוצה"${!state.groupQuery || state.distributing ? ' hidden' : ''}>✕</button>
-                <div id="dsGroupListbox" class="ds-combo-list" role="listbox" aria-label="קבוצות לימוד תואמות"${state.groupDropdownOpen ? '' : ' hidden'}>
-                  ${renderGroupListboxInner(matches)}
-                </div>
-              </div>`;
-            })()}
-          </div>
-        </div>
-
-        ${checklistHtml}
-
-        <div class="ds-field ds-span-2">
           <label class="ds-label" for="dsTemplateUrl">קישור למסמך התבנית ב-Google Docs</label>
           <input type="url" id="dsTemplateUrl" class="ds-input ds-input-ltr" value="${esc(state.templateUrl)}" placeholder="https://docs.google.com/document/d/..." autocomplete="off"${state.distributing ? ' disabled' : ''}>
           <div id="dsTemplateHint">${templateHint}</div>
         </div>
       </div>
 
-      <div style="margin-top:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+      <div class="ds-form-footer">
+        <span class="ds-card-sub">הדף מוצמד לראש המגירה של כל חניך עם עותק אישי בדרייב.</span>
         <button type="button" id="dsDistributeBtn" class="ds-btn ds-btn-primary ds-btn-lg" data-act="distribute"${canSubmit ? '' : ' disabled'}>
-          ${state.distributing ? 'מפיץ עותקים...' : 'הפץ עותקים לכיתה'}
+          ${ICONS.stackedPapers}
+          <span>${state.distributing ? 'מניח במגירות...' : 'הנח במגירות'}</span>
         </button>
       </div>
 
@@ -376,6 +461,7 @@
     </section>`;
   }
 
+  /* ==================== Assignments List (Live vs Sealed) ==================== */
   function renderAssignmentsCard() {
     const myEmail = (state.user?.email || '').toLowerCase();
     const q = state.listSearch.trim().toLowerCase();
@@ -388,55 +474,69 @@
       return hay.includes(q);
     });
 
+    const liveCount = filtered.filter(a => a.status !== 'locked').length;
+    const sealedCount = filtered.length - liveCount;
     const allStudents = rosterStudentsList();
 
     const listHtml = !filtered.length
-      ? `<div class="ds-empty">${state.assignments.length ? 'לא נמצאו מטלות בסינון הנוכחי.' : 'עדיין לא הופצו מטלות. מלאו את הטופס למעלה כדי להפיץ את המטלה הראשונה.'}</div>`
+      ? `<div class="ds-paper-card"><div class="ds-empty">${state.assignments.length ? 'לא נמצאו מטלות בסינון הנוכחי.' : 'עדיין לא הונחו דפים במגירות. מלאו את הטופס למעלה כדי להניח את הדף הראשון.'}</div></div>`
       : `<div class="ds-assignment-list">${filtered.map(a => {
           const copiesMap = a.copies && typeof a.copies === 'object' ? a.copies : {};
           const copyCount = Object.keys(copiesMap).length;
           const isLocked = a.status === 'locked';
           const isHidden = a.visible === false;
           const isBusy = state.busyAssignmentId === a.id;
+          const isJustSealed = state.justSealedId === a.id;
           const addOpen = state.addStudentAssignmentId === a.id;
           const missingStudents = addOpen ? allStudents.filter(s => !copiesMap[s.dsKey]) : [];
+          const subjIdx = subjectColorIndex(a.subject);
 
-          return `<article class="ds-assignment-card">
+          return `<article class="ds-assignment-card ${isLocked ? 'is-sealed' : 'is-live'}">
             <div class="ds-assignment-top">
-              <div>
-                <h3 class="ds-assignment-title">${esc(a.title || 'מטלה ללא שם')}</h3>
-                <div class="ds-assignment-meta">
-                  <span>${esc(a.subject || '')}</span>
-                  <span class="ds-meta-dot">•</span>
-                  <span>${esc(assignmentTargetDisplay(a))}</span>
-                  <span class="ds-meta-dot">•</span>
-                  <span>${esc(Core.formatDateDDMMYY(a.createdAt))}</span>
-                  <span class="ds-meta-dot">•</span>
-                  <span>${copyCount} עותקים</span>
-                  ${state.filterScope === 'all' && a.teacherName ? `<span class="ds-meta-dot">•</span><span>${esc(a.teacherName)}</span>` : ''}
+              <div class="ds-assignment-main">
+                ${isLocked
+                  ? `<span class="ds-subject-tab ds-subj-${subjIdx}" style="margin-top:2px;">${esc(a.subject || 'מטלה')}</span>`
+                  : `<span class="ds-live-pill"><span class="ds-live-dot" aria-hidden="true"></span><span>פתוח</span></span>`
+                }
+                <div style="min-width:0;">
+                  <h3 class="ds-assignment-title">${esc(a.title || 'מטלה ללא שם')}</h3>
+                  <div class="ds-assignment-meta">
+                    ${!isLocked && a.subject ? `<span class="ds-subject-tab ds-subj-${subjIdx}">${esc(a.subject)}</span>` : ''}
+                    <span class="ds-meta-pill">${esc(assignmentTargetDisplay(a))}</span>
+                    <span class="ds-meta-dot">·</span>
+                    <span class="tabular">${esc(Core.formatDateDDMMYY(a.createdAt))}</span>
+                    <span class="ds-meta-dot">·</span>
+                    <span class="tabular">${copyCount} מגירות</span>
+                    ${state.filterScope === 'all' && a.teacherName ? `<span class="ds-meta-dot">·</span><span>${esc(a.teacherName)}</span>` : ''}
+                  </div>
                 </div>
               </div>
-              <div class="ds-badges">
-                <span class="ds-badge ${isLocked ? 'ds-badge-locked' : 'ds-badge-open'}">${isLocked ? 'נעול לקריאה' : 'פתוח לעריכה'}</span>
-                ${isHidden ? '<span class="ds-badge ds-badge-hidden">מוסתר מחניכים</span>' : ''}
+
+              <div class="ds-status-group">
+                ${isHidden ? '<span class="ds-badge-hidden">מוסתר מחניכים</span>' : ''}
+                ${isLocked
+                  ? `<span class="ds-stamp ds-stamp-compact${isJustSealed ? ' is-stamping' : ''}" aria-label="נחתם לצפייה בלבד">נחתם</span>`
+                  : `<button type="button" class="ds-btn ds-btn-seal ds-btn-sm" data-act="toggleLock" data-id="${esc(a.id)}"${isBusy ? ' disabled' : ''}>
+                      ${ICONS.stamp}
+                      <span>חתום עריכה</span>
+                    </button>`
+                }
               </div>
             </div>
 
-            ${isBusy && state.busyAssignmentMsg ? `<div class="ds-hint is-ok" style="margin-top:8px;">${esc(state.busyAssignmentMsg)}</div>` : ''}
+            ${isBusy && state.busyAssignmentMsg ? `<div class="ds-hint is-ok">${esc(state.busyAssignmentMsg)}</div>` : ''}
 
             <div class="ds-assignment-actions">
-              ${a.folderUrl ? `<a class="ds-btn ds-btn-soft ds-btn-sm" href="${esc(a.folderUrl)}" target="_blank" rel="noopener noreferrer">פתח תיקייה בדרייב ↗</a>` : ''}
-              <button type="button" class="ds-btn ${isLocked ? 'ds-btn-soft' : 'ds-btn-warn'} ds-btn-sm" data-act="toggleLock" data-id="${esc(a.id)}"${isBusy ? ' disabled' : ''}>
-                ${isLocked ? 'פתח עריכה' : 'נעל עריכה'}
-              </button>
-              <button type="button" class="ds-btn ds-btn-ghost ds-btn-sm" data-act="toggleVisible" data-id="${esc(a.id)}"${isBusy ? ' disabled' : ''}>
+              ${a.folderUrl ? `<a class="ds-btn ds-btn-soft ds-btn-sm" href="${esc(a.folderUrl)}" target="_blank" rel="noopener noreferrer">${ICONS.paperSheet}<span>תיקייה בדרייב ↗</span></a>` : ''}
+              ${isLocked ? `<button type="button" class="ds-btn ds-btn-paper ds-btn-sm" data-act="toggleLock" data-id="${esc(a.id)}"${isBusy ? ' disabled' : ''}>פתח עריכה</button>` : ''}
+              <button type="button" class="ds-btn ds-btn-paper ds-btn-sm" data-act="toggleVisible" data-id="${esc(a.id)}"${isBusy ? ' disabled' : ''}>
                 ${isHidden ? 'הצג לחניכים' : 'הסתר מחניכים'}
               </button>
-              <button type="button" class="ds-btn ds-btn-ghost ds-btn-sm" data-act="toggleAddStudent" data-id="${esc(a.id)}"${isBusy ? ' disabled' : ''}>
+              <button type="button" class="ds-btn ds-btn-paper ds-btn-sm" data-act="toggleAddStudent" data-id="${esc(a.id)}"${isBusy ? ' disabled' : ''}>
                 + הוסף חניך למטלה
               </button>
-              ${canDeleteAssignment(a) ? `<button type="button" class="ds-btn ds-btn-delete-subtle ds-btn-sm" data-act="openDeleteModal" data-id="${esc(a.id)}"${isBusy ? ' disabled' : ''}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+              ${canDeleteAssignment(a) ? `<button type="button" class="ds-btn ds-btn-danger-subtle ds-btn-sm" data-act="openDeleteModal" data-id="${esc(a.id)}"${isBusy ? ' disabled' : ''}>
+                ${ICONS.trash}
                 <span>מחק מטלה</span>
               </button>` : ''}
             </div>
@@ -448,29 +548,30 @@
               </select>
               ${!a.templateId ? `<input type="url" id="dsAddStudentTemplate" class="ds-input ds-input-ltr" style="flex:1 1 220px;min-height:36px;" value="${esc(state.addStudentTemplateOverride)}" placeholder="קישור למסמך התבנית ב-Google Docs">` : ''}
               <button type="button" class="ds-btn ds-btn-primary ds-btn-sm" data-act="confirmAddStudent" data-id="${esc(a.id)}"${isBusy ? ' disabled' : ''}>הפק עותק לחניך</button>
-              <button type="button" class="ds-btn ds-btn-ghost ds-btn-sm" data-act="toggleAddStudent" data-id="${esc(a.id)}">סגור</button>
+              <button type="button" class="ds-btn ds-btn-paper ds-btn-sm" data-act="toggleAddStudent" data-id="${esc(a.id)}">סגור</button>
             </div>` : ''}
           </article>`;
         }).join('')}</div>`;
 
-    return `<section class="ds-card" aria-label="המטלות שהופצו">
+    return `<section class="ds-assignments-section" aria-label="דפים שהונחו במגירות">
       <div class="ds-list-head">
-        <div>
-          <h2 class="ds-card-title" style="margin-bottom:2px;">המטלות שהופצו</h2>
-          <p class="ds-card-sub" style="margin-bottom:0;">שליטה מהירה בנעילת עריכה, הצגה לחניכים והוספת חניכים מאוחרים.</p>
+        <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;">
+          <h2 class="ds-card-heading" style="font-size:1.35rem;">דפים שהונחו במגירות</h2>
+          <span class="ds-pill-chip tabular" style="background:var(--ds-paper);">${liveCount} פתוחים · ${sealedCount} חתומים</span>
         </div>
         <div class="ds-list-controls">
           <div class="ds-seg" role="group" aria-label="סינון בעלות מטלות">
             <button type="button" data-act="filterScope" data-scope="mine" aria-pressed="${state.filterScope === 'mine'}">המטלות שלי</button>
             <button type="button" data-act="filterScope" data-scope="all" aria-pressed="${state.filterScope === 'all'}">כלל בית הספר</button>
           </div>
-          <input type="search" id="dsListSearch" class="ds-search-input" value="${esc(state.listSearch)}" placeholder="חיפוש מטלה, מקצוע או כיתה..." autocomplete="off" aria-label="חיפוש במטלות">
+          <input type="search" id="dsListSearch" class="ds-search-pill" value="${esc(state.listSearch)}" placeholder="חיפוש דף, מקצוע או כיתה..." autocomplete="off" aria-label="חיפוש במטלות">
         </div>
       </div>
       ${listHtml}
     </section>`;
   }
 
+  /* ==================== Delete Modal ==================== */
   function renderDeleteModal() {
     if (!state.deleteModalAssignmentId) return '';
     const a = state.assignments.find(item => item.id === state.deleteModalAssignmentId);
@@ -482,13 +583,13 @@
       <div class="ds-modal-card" role="dialog" aria-modal="true" aria-labelledby="dsDeleteModalTitle">
         <h3 id="dsDeleteModalTitle" class="ds-modal-title">מחיקת מטלה והעברה לאשפה</h3>
         <p class="ds-modal-body">
-          המטלה <strong>"${esc(a.title || 'מטלה ללא שם')}"</strong> (<span class="tabular">${copyCount}</span> עותקים) תוסר מרשימת המורים ומדף החניכים.
+          המטלה <strong>"${esc(a.title || 'מטלה ללא שם')}"</strong> (<span class="tabular">${copyCount}</span> עותקים) תוסר משולחן המורה וממגירות החניכים.
         </p>
         <p class="ds-modal-note">
           תיקיית המסמכים ב-Google Drive תועבר לאשפה בלבד (ניתן לשחזר אותה במשך 30 יום מתוך האשפה בדרייב).
         </p>
         <div class="ds-modal-actions">
-          <button type="button" class="ds-btn ds-btn-ghost" data-act="closeDeleteModal"${dis}>ביטול</button>
+          <button type="button" class="ds-btn ds-btn-paper" data-act="closeDeleteModal"${dis}>ביטול</button>
           <button type="button" class="ds-btn ds-btn-danger-solid" data-act="confirmDeleteAssignment" data-id="${esc(a.id)}"${dis}>
             ${state.deletingAssignment ? 'מעביר לאשפה...' : 'העבר לאשפה ומחק מטלה'}
           </button>
@@ -497,6 +598,7 @@
     </div>`;
   }
 
+  /* ==================== Master Render ==================== */
   function render() {
     renderTopbar();
     const main = $('dsTeacherMain');
@@ -513,19 +615,21 @@
     }
 
     if (state.loadingData) {
-      main.innerHTML = `<div class="ds-empty">טוען את נתוני המטלות והחניכים...</div>`;
+      main.innerHTML = `<div class="ds-empty">טוען את נתוני המגירות והחניכים...</div>`;
       return;
     }
 
-    main.innerHTML = `<div class="ds-teacher-grid">
-      <div>
+    main.innerHTML = `
+      <div class="ds-desk-top-grid">
         ${renderDistributeCard()}
-        ${renderAssignmentsCard()}
+        ${renderPinLookupCard()}
       </div>
-      ${renderPinLookupCard()}
-    </div>${renderDeleteModal()}`;
+      ${renderAssignmentsCard()}
+      ${renderDeleteModal()}
+    `;
   }
 
+  /* ==================== Targeted DOM Updates (Zero Typing Lag) ==================== */
   function updateGroupActiveClass(prevIdx, nextIdx) {
     const listEl = $('dsGroupListbox');
     if (!listEl) return;
@@ -565,6 +669,7 @@
     state.groupQuery = label || groupDisplay(value);
     state.groupDropdownOpen = false;
     state.groupActiveIdx = -1;
+    state.checklistOpen = false;
     syncSelectedTargetStudents();
     render();
   }
@@ -597,7 +702,7 @@
     if (hint) {
       if (hasUrl && templateId) hint.innerHTML = '<span class="ds-hint is-ok">✓ הקישור תקין וזוהה בהצלחה</span>';
       else if (hasUrl) hint.innerHTML = '<span class="ds-hint is-err">הקישור לא נראה כמו מסמך Google Docs תקין — בדקו שהועתק במלואו</span>';
-      else hint.innerHTML = '<span class="ds-hint">הדביקו קישור רגיל למסמך Google Docs שישמש כתבנית.</span>';
+      else hint.innerHTML = '<span class="ds-hint">הדביקו קישור למסמך Google Docs שישמש כתבנית.</span>';
     }
     if (btn) {
       const configMissing = !state.config?.sharedDriveId || !state.config?.oauthClientId;
@@ -608,6 +713,7 @@
     }
   }
 
+  /* ==================== Auth & Drive Actions ==================== */
   async function handleSignIn() {
     if (!fbAuth) return;
     state.authError = '';
@@ -673,7 +779,7 @@
         [subject, targetLabel, folderName]
       );
 
-      state.distProgress = { completed: 0, total: chosen.length, text: `0 / ${chosen.length} עותקים נוצרו` };
+      state.distProgress = { completed: 0, total: chosen.length, text: `0 מתוך ${chosen.length} מגירות` };
       render();
 
       const batch = await Drive.runBatched(
@@ -696,7 +802,7 @@
             state.distProgress = {
               completed: p.completed,
               total: p.total,
-              text: `${p.succeeded} / ${p.total} עותקים נוצרו`
+              text: `${p.succeeded} מתוך ${p.total} מגירות`
             };
             if (!updateDistProgressInPlace()) render();
           }
@@ -742,7 +848,7 @@
       };
       state.title = '';
       state.templateUrl = '';
-      toast(`נוצרו ${batch.succeeded.length} עותקים אישיים בהצלחה!`);
+      toast(`הדף הונח ב-${batch.succeeded.length} מגירות בהצלחה!`);
     } catch (err) {
       toast(err?.message || 'ההפצה נכשלה. נסו שוב.', true);
     } finally {
@@ -759,7 +865,7 @@
     const copyCount = Object.keys(assignment.copies || {}).length;
 
     state.busyAssignmentId = assignmentId;
-    state.busyAssignmentMsg = nextLock ? 'נועל עריכה בדרייב...' : 'פותח עריכה בדרייב...';
+    state.busyAssignmentMsg = nextLock ? 'חותם עריכה בדרייב...' : 'פותח עריכה בדרייב...';
     render();
 
     try {
@@ -769,7 +875,7 @@
       const res = await Drive.setAssignmentLock(token, assignment.copies || {}, nextLock, {
         concurrency: 10,
         onProgress: p => {
-          state.busyAssignmentMsg = `${nextLock ? 'נועל' : 'פותח'} ${p.completed} / ${p.total} מסמכים...`;
+          state.busyAssignmentMsg = `${nextLock ? 'חותם' : 'פותח'} ${p.completed} מתוך ${p.total} מסמכים...`;
           render();
         }
       });
@@ -782,11 +888,17 @@
         status: nextLock ? 'locked' : 'open'
       });
 
+      if (nextLock) {
+        state.justSealedId = assignmentId;
+        clearTimeout(stampTimer);
+        stampTimer = setTimeout(() => { state.justSealedId = ''; }, 900);
+      }
+
       toast(nextLock
-        ? `המטלה ננעלה לקריאה בלבד (${res.succeeded.length}/${copyCount})`
+        ? `המטלה נחתמה לצפייה בלבד (${res.succeeded.length}/${copyCount})`
         : `העריכה נפתחה מחדש (${res.succeeded.length}/${copyCount})`);
     } catch (err) {
-      toast(err?.message || 'עדכון הנעילה נכשל.', true);
+      toast(err?.message || 'עדכון החתימה נכשל.', true);
     } finally {
       state.busyAssignmentId = '';
       state.busyAssignmentMsg = '';
@@ -802,7 +914,7 @@
       await fbDb.collection('docShareAssignments').doc(assignmentId).update({
         visible: nextVisible
       });
-      toast(nextVisible ? 'המטלה הוצגה לחניכים' : 'המטלה הוסתרה מדף החניכים');
+      toast(nextVisible ? 'הדף מוצג כעת במגירות החניכים' : 'הדף הוסתר ממגירות החניכים');
     } catch (err) {
       toast(err?.message || 'עדכון הנראות נכשל.', true);
     }
@@ -932,6 +1044,7 @@
     }
   }
 
+  /* ==================== Event Delegation ==================== */
   function bindEvents() {
     document.addEventListener('click', e => {
       const btn = e.target.closest && e.target.closest('[data-act]');
@@ -952,6 +1065,7 @@
           state.groupQuery = '';
           state.groupDropdownOpen = false;
           state.groupActiveIdx = -1;
+          state.checklistOpen = false;
           state.selectedKeys = new Set();
           render();
         }
@@ -962,6 +1076,7 @@
         state.groupQuery = '';
         state.groupDropdownOpen = true;
         state.groupActiveIdx = -1;
+        state.checklistOpen = false;
         state.selectedKeys = new Set();
         render();
         const inp = $('dsGroupSearch');
@@ -975,6 +1090,9 @@
       } else if (act === 'toggleChecklist') {
         state.checklistOpen = !state.checklistOpen;
         render();
+      } else if (act === 'pickPinStudent') {
+        state.pinSelectedKey = btn.dataset.key || '';
+        updatePinResultsOnly();
       } else if (act === 'distribute') {
         handleDistribute();
       } else if (act === 'filterScope') {
@@ -1092,6 +1210,7 @@
         if (hadSelection && val !== groupDisplay(state.selectedTarget)) {
           state.selectedTarget = '';
           state.selectedKeys = new Set();
+          state.checklistOpen = false;
           const pos = e.target.selectionStart;
           render();
           const inp = $('dsGroupSearch');
@@ -1101,6 +1220,7 @@
         }
       } else if (id === 'dsPinSearch') {
         state.pinQuery = e.target.value;
+        if (!state.pinQuery.trim()) state.pinSelectedKey = '';
         updatePinResultsOnly();
       } else if (id === 'dsListSearch') {
         state.listSearch = e.target.value;
@@ -1117,6 +1237,7 @@
       const target = e.target;
       if (target.id === 'dsTargetSelect') {
         state.selectedTarget = target.value;
+        state.checklistOpen = false;
         syncSelectedTargetStudents();
         render();
       } else if (target.id === 'dsAddStudentSelect') {
@@ -1130,6 +1251,7 @@
     });
   }
 
+  /* ==================== Firebase Bootstrap ==================== */
   async function initFirebase() {
     if (!root.firebase || !root.FIREBASE_CONFIG) {
       state.authReady = true;

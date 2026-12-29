@@ -3,3 +3,4 @@
 installer/bin/
 installer/obj/
 dist/
+_design_ref/

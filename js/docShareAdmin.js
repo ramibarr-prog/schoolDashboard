@@ -213,6 +213,43 @@
     return loadingPromise;
   }
 
+  function parsePrintableClassMeta(cls, nickMap) {
+    const rawCls = String(cls ?? '').trim();
+    const GRADE_META = {
+      'ז':  { short: 'ז׳',  accent: '#6E8A74' },
+      'ח':  { short: 'ח׳',  accent: '#C49A3D' },
+      'ט':  { short: 'ט׳',  accent: '#546D7A' },
+      'י':  { short: 'י׳',  accent: '#2F4F3E' },
+      'יא': { short: 'י״א', accent: '#896C4A' },
+      'יב': { short: 'י״ב', accent: '#B85336' }
+    };
+    const clean = rawCls.replace(/["״׳']/g, '').trim();
+    const gm = clean.match(/^(יב|יא|[זחטי])\s*(\d+)?$/);
+    const gKey = gm ? gm[1] : '';
+    const gMeta = GRADE_META[gKey] || { short: gKey, accent: '#2F4F3E' };
+    const code = gm ? (gm[2] ? `${gMeta.short} ${gm[2]}` : gMeta.short) : rawCls;
+
+    const rawLabel = rawCls === 'ללא כיתת אם' ? rawCls : Core.formatClassLabel(rawCls, nickMap);
+    let animal = '';
+    if (rawLabel && rawLabel !== rawCls) {
+      const parenMatch = rawLabel.match(/\(([^)]+)\)/);
+      const beforeParen = rawLabel.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+      const insideParen = parenMatch ? parenMatch[1].trim() : '';
+      const beforeIsCode = /^(?:יב|יא|[זחטי])["״׳']?\s*\d*$/.test(beforeParen);
+      if (insideParen && beforeIsCode) animal = insideParen;
+      else if (beforeParen && !beforeIsCode) animal = beforeParen;
+      else animal = rawLabel;
+    }
+
+    return {
+      animal: animal || code || rawCls,
+      hasAnimal: Boolean(animal),
+      code,
+      clsLabel: rawLabel || rawCls,
+      accent: gMeta.accent
+    };
+  }
+
   function openPrintablePinList(studentsMap, classNicknames) {
     const entries = Object.entries(studentsMap || {}).map(([dsKey, s]) => Object.assign({ dsKey }, s));
     if (!entries.length) {
@@ -232,31 +269,50 @@
       byClass.get(cls).push(s);
     }
     const sortedClasses = [...byClass.keys()].sort(Core.naturalCompare);
-
     const dupNames = Core.duplicateFullNamesSet(entries);
+    const osbTileUrl = resolvePageUrl('assets/docshare/osb-tile.webp');
+    const drawerSvg = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="9.5" y1="8" x2="14.5" y2="8"/><line x1="9.5" y1="16" x2="14.5" y2="16"/></svg>';
 
     const sectionsHtml = sortedClasses.map((cls, idx) => {
       const list = byClass.get(cls).sort((a, b) =>
         Core.naturalCompare(a.lastName, b.lastName) || Core.naturalCompare(a.firstName, b.firstName)
       );
-      const clsLabel = cls === 'ללא כיתת אם' ? cls : Core.formatClassLabel(cls, nickMap);
-      const rowsHtml = list.map(s => `<tr>
-        <td>${esc(Core.studentTeacherLabel(s, dupNames))}</td>
-        <td class="pin-cell">${esc(s.pin || '----')}</td>
-      </tr>`).join('');
+      const meta = parsePrintableClassMeta(cls, nickMap);
+      const cardsHtml = list.map(s => {
+        const pinStr = String(s.pin || '----').padEnd(4, '—').slice(0, 4);
+        const digitBoxes = pinStr.split('').map(d => `<span class="pin-box">${esc(d)}</span>`).join('');
+        return `<article class="pin-card" style="--grade-accent:${meta.accent}">
+          <div class="pin-card-osb" aria-hidden="true">
+            <div class="pin-card-accent"></div>
+          </div>
+          <div class="pin-card-paper">
+            <div class="pin-card-head">
+              <div class="pin-card-animal">${esc(meta.animal)}</div>
+              ${meta.hasAnimal ? `<span class="pin-card-code">${esc(meta.code)}</span>` : ''}
+            </div>
+            <div class="pin-card-student">${esc(Core.studentTeacherLabel(s, dupNames))}</div>
+            <div class="pin-boxes" dir="ltr" aria-label="קוד אישי ${esc(s.pin || '')}">${digitBoxes}</div>
+            <div class="pin-card-foot">
+              <span class="pin-card-brand">${drawerSvg}<span>המגירה שלי</span></span>
+              <span>קוד כניסה אישי</span>
+            </div>
+          </div>
+        </article>`;
+      }).join('');
+
       return `<section class="cls-sheet${idx > 0 ? ' page-break' : ''}">
-        <header class="sheet-head">
-          <h2>קודי כניסה אישיים — ${esc(clsLabel)}</h2>
-          <span>תיכון אתגרי העתיד · ${list.length} חניכים</span>
+        <header class="sheet-head" style="--grade-accent:${meta.accent}">
+          <div class="sheet-head-title">
+            <span class="sheet-dot" aria-hidden="true"></span>
+            <h2>כרטיסיות מגירה — ${esc(meta.clsLabel)}</h2>
+          </div>
+          <span class="sheet-head-meta">תיכון אתגרי העתיד · ${list.length} כרטיסיות לגזירה</span>
         </header>
-        <table>
-          <thead><tr><th>שם חניך</th><th>קוד אישי (4 ספרות)</th></tr></thead>
-          <tbody>${rowsHtml}</tbody>
-        </table>
+        <div class="cards-grid">${cardsHtml}</div>
       </section>`;
     }).join('');
 
-    const win = root.open('', '_blank', 'width=820,height=900');
+    const win = root.open('', '_blank', 'width=900,height=960');
     if (!win) {
       panelStatusIsErr = true;
       panelStatusMsg = 'הדפדפן חסם את חלון ההדפסה. אפשרו חלונות קופצים ונסו שוב.';
@@ -268,27 +324,239 @@
 <html lang="he" dir="rtl">
 <head>
   <meta charset="UTF-8">
-  <title>רשימת קודים אישיים — DocShare</title>
+  <title>כרטיסיות קודים אישיים — המגירה שלי</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@700;900&family=Heebo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
-    * { box-sizing: border-box; }
-    body { font-family: 'Rubik', 'Segoe UI', Arial, sans-serif; color: #22332B; background: #fff; margin: 0; padding: 20px; direction: rtl; }
-    .print-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid #d5dfd8; }
-    .print-btn { background: #355747; color: #fff; border: 0; border-radius: 10px; padding: 8px 18px; font-size: 14px; font-weight: 600; cursor: pointer; }
-    .sheet-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; border-bottom: 2px solid #355747; padding-bottom: 6px; }
-    .sheet-head h2 { margin: 0; font-size: 18px; color: #355747; }
-    .sheet-head span { font-size: 13px; color: #586A60; }
-    table { width: 100%; border-collapse: collapse; margin-bottom: 24px; font-size: 14px; }
-    th, td { text-align: right; padding: 7px 12px; border-bottom: 1px solid #dce3dc; }
-    thead th { background: #E8F0EA; color: #355747; font-weight: 700; }
-    tbody tr:nth-child(even) { background: #FAF8F3; }
-    .pin-cell { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 16px; font-weight: 700; letter-spacing: 0.16em; direction: ltr; text-align: left; font-variant-numeric: tabular-nums; width: 140px; }
-    .page-break { page-break-before: always; break-before: page; }
-    @media print { .print-bar { display: none; } body { padding: 0; } }
+    @page {
+      size: A4 portrait;
+      margin: 10mm;
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    body {
+      font-family: 'Heebo', 'Rubik', 'Segoe UI', Arial, sans-serif;
+      color: #1E2320;
+      background: #F4EFE4;
+      margin: 0;
+      padding: 20px;
+      direction: rtl;
+    }
+    .print-bar {
+      max-width: 190mm;
+      margin: 0 auto 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      background: #FCFBF7;
+      border-radius: 14px;
+      padding: 12px 18px;
+      box-shadow: 0 8px 22px -8px rgba(30, 35, 32, 0.16);
+    }
+    .print-bar-info strong {
+      display: block;
+      font-family: 'Frank Ruhl Libre', Georgia, serif;
+      font-size: 19px;
+      color: #1E2320;
+    }
+    .print-bar-info span {
+      font-size: 13px;
+      color: #4A504B;
+    }
+    .print-btn {
+      background: #2F4F3E;
+      color: #FFFFFF;
+      border: 0;
+      border-radius: 10px;
+      padding: 9px 20px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .print-btn:hover {
+      background: #1E382B;
+    }
+    .cls-sheet {
+      max-width: 190mm;
+      margin: 0 auto 24px;
+      background: #FFFFFF;
+      padding: 8mm;
+      border-radius: 12px;
+      box-shadow: 0 10px 26px -10px rgba(30, 35, 32, 0.15);
+    }
+    .sheet-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 5mm;
+      padding-bottom: 2.5mm;
+      border-bottom: 2px solid var(--grade-accent, #2F4F3E);
+    }
+    .sheet-head-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .sheet-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--grade-accent, #2F4F3E);
+    }
+    .sheet-head h2 {
+      margin: 0;
+      font-family: 'Frank Ruhl Libre', Georgia, serif;
+      font-size: 18px;
+      font-weight: 900;
+      color: #1E2320;
+    }
+    .sheet-head-meta {
+      font-size: 12px;
+      color: #4A504B;
+      font-variant-numeric: tabular-nums;
+    }
+    /* 2 columns x 4-5 rows = 8-10 cut-out drawer cards per A4 page */
+    .cards-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 4.5mm 5.5mm;
+    }
+    .pin-card {
+      position: relative;
+      border: 1px dashed #B5A790;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #FCFBF7;
+      break-inside: avoid;
+      page-break-inside: avoid;
+      display: flex;
+      flex-direction: column;
+    }
+    .pin-card-osb {
+      height: 11px;
+      background-color: #C9B08A;
+      background-image:
+        linear-gradient(rgba(252, 251, 247, 0.24), rgba(252, 251, 247, 0.24)),
+        url('${esc(osbTileUrl)}');
+      background-size: auto, 180px 180px;
+      background-repeat: repeat;
+      display: flex;
+      align-items: flex-end;
+    }
+    .pin-card-accent {
+      width: 100%;
+      height: 3.5px;
+      background: var(--grade-accent, #2F4F3E);
+    }
+    .pin-card-paper {
+      padding: 3.2mm 4mm 2.8mm;
+      display: flex;
+      flex-direction: column;
+      gap: 2.2mm;
+      background: #FCFBF7;
+    }
+    .pin-card-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .pin-card-animal {
+      font-family: 'Frank Ruhl Libre', Georgia, serif;
+      font-size: 20px;
+      font-weight: 900;
+      line-height: 1.05;
+      color: #1E2320;
+    }
+    .pin-card-code {
+      font-size: 11px;
+      font-weight: 700;
+      color: #4A504B;
+      background: #EFE9DC;
+      padding: 1.5px 7px;
+      border-radius: 4px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .pin-card-student {
+      font-size: 14px;
+      font-weight: 700;
+      color: #2F4F3E;
+      line-height: 1.2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .pin-boxes {
+      display: flex;
+      justify-content: center;
+      gap: 6px;
+      padding: 1.5mm 0 1mm;
+    }
+    .pin-box {
+      width: 11mm;
+      height: 11.5mm;
+      border-radius: 6px;
+      background: #FFFFFF;
+      border: 1.5px solid #D3C9B8;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 21px;
+      font-weight: 800;
+      color: #1E2320;
+      font-variant-numeric: tabular-nums;
+    }
+    .pin-card-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 10px;
+      color: #6E746F;
+      padding-top: 1mm;
+    }
+    .pin-card-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-weight: 700;
+      color: #2F4F3E;
+    }
+    .page-break {
+      page-break-before: always;
+      break-before: page;
+    }
+    @media print {
+      body {
+        background: #FFFFFF;
+        padding: 0;
+      }
+      .print-bar {
+        display: none !important;
+      }
+      .cls-sheet {
+        max-width: none;
+        margin: 0;
+        padding: 0;
+        border-radius: 0;
+        box-shadow: none;
+      }
+    }
   </style>
 </head>
 <body>
   <div class="print-bar">
-    <strong>רשימת קודים אישיים למחנכות (מחולקת לפי כיתות אם)</strong>
+    <div class="print-bar-info">
+      <strong>כרטיסיות קודים אישיים — המגירה שלי</strong>
+      <span>מותאם להדפסה ב-A4 (8–10 כרטיסיות לגזירה בעמוד, מחולק לפי כיתות אם)</span>
+    </div>
     <button type="button" class="print-btn" onclick="window.print()">הדפסה / שמירה כ-PDF</button>
   </div>
   ${sectionsHtml}
