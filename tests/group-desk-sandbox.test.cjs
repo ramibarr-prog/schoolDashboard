@@ -1283,6 +1283,136 @@ function makeMockCloud(opts = {}) {
     assert.strictEqual(appCtx.state.groupDesk.subject, 'אולפן עברית');
     assert.deepStrictEqual(GD._filteredGroups.call(appCtx).map(g => g.groupId), ['ULPAN-2']);
   }
+
+  // -------------------------------------------------------------------
+  // 11. Last Assessment Event mode ('lastEvent' vs 'avg') in Group Desk
+  // -------------------------------------------------------------------
+  {
+    const lEnv = loadGroupDeskSandbox();
+    const { Sandbox: lSandbox, Store: lStore, realGroupsById: lById, trainees: lTrainees } = lEnv;
+
+    // Group ENG-1 has two events:
+    //   1) 'בוחן פתיחה' on 2026-11-10
+    //   2) 'מבחן מחצית' on 2026-12-18 (latest!)
+    // Student 1001: 85 in earlier event, 0 in latest event -> must show 0 (bucket 'low'), NOT fall back to 85!
+    // Student 1002: 78 in earlier event, NO entry in latest event -> must show '—' (bucket 'none'), NOT fall back to 78!
+    // Group ENG-2 has two events:
+    //   1) 'בוחן 1' on 2026-10-05
+    //   2) 'מתכונת א' on 2026-12-22 (latest!)
+    // Student 1003: 64 in latest event -> bucket 'mid'
+    // Student 1004: 91 in latest event -> bucket 'high'
+    const currentByTz = new Map([
+      ['1001', [{
+        groupId: 'ENG-1',
+        subject: 'אנגלית',
+        avg: 85, // weightedAverage excludes 0!
+        events: [
+          { eventName: 'בוחן פתיחה', date: '2026-11-10', score: 85 },
+          { eventName: 'מבחן מחצית', date: '2026-12-18', score: 0 }
+        ],
+        enrollmentStatus: 'active'
+      }]],
+      ['1002', [{
+        groupId: 'ENG-1',
+        subject: 'אנגלית',
+        avg: 78,
+        events: [
+          { eventName: 'בוחן פתיחה', date: '2026-11-10', score: 78 }
+        ],
+        enrollmentStatus: 'active'
+      }]],
+      ['1003', [{
+        groupId: 'ENG-2',
+        subject: 'אנגלית',
+        avg: 52,
+        events: [
+          { eventName: 'בוחן 1', date: '2026-10-05', score: 40 },
+          { eventName: 'מתכונת א', date: '2026-12-22', score: 64 }
+        ],
+        enrollmentStatus: 'active'
+      }]],
+      ['1004', [{
+        groupId: 'ENG-2',
+        subject: 'אנגלית',
+        avg: 80,
+        events: [
+          { eventName: 'בוחן 1', date: '2026-10-05', score: 69 },
+          { eventName: 'מתכונת א', date: '2026-12-22', score: 91 }
+        ],
+        enrollmentStatus: 'active'
+      }]]
+    ]);
+    lStore.currentOf = tz => currentByTz.get(String(tz)) || [];
+    lStore.missed = [];
+    lStore.isActiveMissed = () => false;
+
+    // 1. Detecting the latest assessment event per group
+    const latest1 = lSandbox.getGroupLatestEvent('ENG-1', lById);
+    assert.deepStrictEqual(plain(latest1), { date: '2026-12-18', dateShort: '18.12', eventName: 'מבחן מחצית' });
+    const latest2 = lSandbox.getGroupLatestEvent('ENG-2', lById);
+    assert.deepStrictEqual(plain(latest2), { date: '2026-12-22', dateShort: '22.12', eventName: 'מתכונת א' });
+
+    const st = lSandbox.createState();
+    st.items.push(
+      { id: 'ENG-1', x: 18, y: 18, w: 286, h: 340, z: 2, isTemp: false },
+      { id: 'ENG-2', x: 320, y: 18, w: 286, h: 340, z: 3, isTemp: false }
+    );
+
+    // 2. Default grades mode is 'avg' -> ENG-1 has two 'high' (85, 78); ENG-2 has 1 low (52) & 1 high (80)
+    lSandbox.setIndicatorMode(st, 'grades');
+    assert.strictEqual(st.gradeMetric, 'avg');
+    let r1Avg = lSandbox.resolveCardMembers('ENG-1', st, lById, lTrainees);
+    let r2Avg = lSandbox.resolveCardMembers('ENG-2', st, lById, lTrainees);
+    assert.deepStrictEqual(plain(r1Avg.gradeCounts), { low: 0, mid: 0, high: 2, none: 0 });
+    assert.deepStrictEqual(plain(r2Avg.gradeCounts), { low: 1, mid: 0, high: 1, none: 0 });
+
+    // 3. Clicking grades pill while already in grades mode toggles to 'lastEvent'
+    const clickRes1 = lSandbox.clickGradesPill(st);
+    assert.deepStrictEqual(plain(clickRes1), { indicatorMode: 'grades', gradeMetric: 'lastEvent' });
+
+    // ENG-1 in lastEvent mode:
+    //   1001 -> score 0, rounded 0, bucket 'low' (0-59), NOT 85
+    //   1002 -> score null, rounded null ('—'), bucket 'none', NOT 78
+    //   Header gradeCounts -> { low: 1, mid: 0, high: 0, none: 1 }
+    const r1Last = lSandbox.resolveCardMembers('ENG-1', st, lById, lTrainees);
+    const m1001 = r1Last.members.find(m => m.t.tz === '1001');
+    const m1002 = r1Last.members.find(m => m.t.tz === '1002');
+    assert.strictEqual(m1001.grade.metric, 'lastEvent');
+    assert.strictEqual(m1001.grade.score, 0, 'score 0 must be preserved as 0');
+    assert.strictEqual(m1001.grade.rounded, 0);
+    assert.strictEqual(m1001.grade.bucket, 'low', 'score 0 maps to 0-59 (low)');
+    assert.strictEqual(m1001.grade.eventName, 'מבחן מחצית');
+    assert.strictEqual(m1001.grade.eventDateShort, '18.12');
+
+    assert.strictEqual(m1002.grade.metric, 'lastEvent');
+    assert.strictEqual(m1002.grade.score, null, 'student missing from latest event must have null score');
+    assert.strictEqual(m1002.grade.rounded, null);
+    assert.strictEqual(m1002.grade.bucket, 'none', 'student missing from latest event maps to none');
+    assert.strictEqual(m1002.grade.eventName, 'מבחן מחצית');
+    assert.strictEqual(m1002.grade.eventDateShort, '18.12');
+    assert.deepStrictEqual(plain(r1Last.gradeCounts), { low: 1, mid: 0, high: 0, none: 1 });
+
+    // ENG-2 in lastEvent mode:
+    //   1003 -> 64 (mid), 1004 -> 91 (high) -> gradeCounts { low: 0, mid: 1, high: 1, none: 0 }
+    const r2Last = lSandbox.resolveCardMembers('ENG-2', st, lById, lTrainees);
+    assert.deepStrictEqual(plain(r2Last.gradeCounts), { low: 0, mid: 1, high: 1, none: 0 });
+
+    // 4. Switching to traffic and clicking grades pill restores last chosen metric ('lastEvent')
+    lSandbox.setIndicatorMode(st, 'traffic');
+    assert.strictEqual(st.indicatorMode, 'traffic');
+    assert.strictEqual(st.gradeMetric, 'lastEvent', 'last chosen gradeMetric preserved while in traffic');
+    const clickBack = lSandbox.clickGradesPill(st);
+    assert.deepStrictEqual(plain(clickBack), { indicatorMode: 'grades', gradeMetric: 'lastEvent' });
+
+    // 5. Clicking grades pill again while active toggles back to 'avg'
+    const clickToggle = lSandbox.clickGradesPill(st);
+    assert.deepStrictEqual(plain(clickToggle), { indicatorMode: 'grades', gradeMetric: 'avg' });
+
+    // 6. Firestore snapshot schema remains unchanged (no gradeMetric persisted)
+    lSandbox.setGradeMetric(st, 'lastEvent');
+    const snapDoc = lSandbox.buildSnapshot(st, 'שמירה ללא שינוי סכימה', null);
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(snapDoc.snapshot, 'gradeMetric'), false, 'gradeMetric must remain local-only and not alter Firestore schema');
+  }
 })().then(() => {
   console.log('PASS: groupDesk Sandbox invariants, startNewDesk + dirty tracking, Firestore groupDesks cloud sync + fallback + silent migration, cinematic studio controller, in-DOM dialogs, zero Store/Tracking mutation');
 }).catch(err => {

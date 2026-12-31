@@ -3636,6 +3636,49 @@ body.group-desk-exiting .gd-unroll-edge {
 .gd-dock-seg-btn.is-active::before {
   content: '✓'; font-size: .78rem; font-weight: 800; line-height: 1;
 }
+.gd-grade-seg-wrap {
+  position: relative; display: inline-flex; align-items: center;
+}
+.gd-dock-seg-grades {
+  min-width: 9.6rem;
+}
+.gd-seg-caret {
+  font-size: .68rem; line-height: 1; opacity: .72; margin-inline-start: .06rem;
+  transition: transform .15s ease, opacity .15s ease;
+}
+.gd-grade-seg-wrap:hover .gd-seg-caret,
+.gd-grade-seg-wrap:focus-within .gd-seg-caret {
+  opacity: 1;
+}
+
+/* צ׳יפ החלפת מדד בריחוף מעל גלולת המספרים (מחליף זמנית את מקרא הצבעים, עם גשר ריחוף שקוף) */
+.gd-metric-pop {
+  position: absolute; bottom: 100%; left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  padding-bottom: 10px;
+  z-index: 5;
+  opacity: 0; visibility: hidden; pointer-events: none;
+  transition: opacity .14s ease, transform .14s ease, visibility .14s ease;
+}
+.gd-grade-seg-wrap:hover .gd-metric-pop,
+.gd-grade-seg-wrap:focus-within .gd-metric-pop {
+  opacity: 1; visibility: visible; pointer-events: auto;
+  transform: translateX(-50%) translateY(0);
+}
+.gd-metric-chip {
+  box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 32px; padding: 0 .88rem; border-radius: 999px;
+  background: #FCFAF5; color: #184837;
+  border: 1px solid rgba(24, 72, 55, .24);
+  box-shadow: 0 10px 26px rgba(5, 20, 15, .34), 0 2px 8px rgba(0, 0, 0, .14);
+  font-size: .82rem; font-weight: 700; white-space: nowrap; cursor: pointer;
+  transition: background .13s ease, color .13s ease, border-color .13s ease;
+}
+.gd-metric-chip:hover {
+  background: #184837; color: #FAF8F4; border-color: #184837;
+}
+.gd-metric-chip:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
 
 /* פס סינון קומפקטי צף ישירות מעל הבורר (אפס שינוי ברוחב הגלולה התחתונה) */
 .gd-dock-filter-tray {
@@ -3646,6 +3689,11 @@ body.group-desk-exiting .gd-unroll-edge {
   border: 1px solid rgba(255, 255, 255, .9);
   box-shadow: 0 10px 26px rgba(5, 20, 15, .34), 0 2px 8px rgba(0, 0, 0, .14);
   white-space: nowrap;
+  transition: opacity .14s ease, visibility .14s ease;
+}
+.gd-dock-indicator-wrap:has(.gd-grade-seg-wrap:hover) .gd-dock-filter-tray,
+.gd-dock-indicator-wrap:has(.gd-grade-seg-wrap:focus-within) .gd-dock-filter-tray {
+  opacity: 0; visibility: hidden; pointer-events: none;
 }
 .gd-dock-filter-tray.is-traffic { gap: 3px; padding: 4px 7px; }
 .gd-dock-filter-tray.is-grades { gap: 4px; padding: 4px 6px; }

@@ -37,6 +37,7 @@
   const MAJORS_SUBJECT_KEY = '__majors__';
   const MAJORS_SUBJECT_LABEL = 'מגמות';
   const INDICATOR_MODES = ['traffic', 'grades'];
+  const GRADE_METRICS = ['avg', 'lastEvent'];
   const GRADE_FILTER_KEYS = ['low', 'mid', 'high', 'none'];
   const GRADE_LABELS = {
     low: '0–59',
@@ -218,8 +219,33 @@
     return group.subject === subject;
   }
 
-  /** קריאה בלבד מ-Store: ממוצע שוטף והחמצות פעילות של חניך לפי קבוצת המקור (או fallback לפי מקצוע מנורמל) */
-  function getStudentGroupGrade(tz, sourceGroupId, realGroupsById) {
+  function parseEventDateIso(raw) {
+    if (raw == null || raw === '') return '';
+    if (typeof Util !== 'undefined' && typeof Util.parseDate === 'function') {
+      const parsed = Util.parseDate(raw);
+      if (parsed) return parsed;
+    }
+    const s = String(raw).trim();
+    const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+    const dmy = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/);
+    if (dmy) {
+      const y = dmy[3].length === 2 ? 2000 + Number(dmy[3]) : Number(dmy[3]);
+      const m = String(Number(dmy[2])).padStart(2, '0');
+      const d = String(Number(dmy[1])).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+    return '';
+  }
+
+  function formatIsoShortDate(iso) {
+    if (!iso) return '';
+    const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return '';
+    return `${Number(m[3])}.${Number(m[2])}`;
+  }
+
+  function findStudentGroupEntry(tz, sourceGroupId, realGroupsById) {
     const sTz = String(tz);
     const sGid = sourceGroupId != null ? String(sourceGroupId) : '';
     const sourceGroup = realGroupsById && sGid ? realGroupsById.get(sGid) : null;
@@ -239,6 +265,107 @@
         || candidates[0]
         || null;
     }
+    return { entry, sourceGroup, sourceSubject, sourceSubjNorm };
+  }
+
+  /** מאתר את אירוע ההערכה האחרון של קבוצה – בעל התאריך המאוחר ביותר מבין אירועי החניכים בקבוצה */
+  function getGroupLatestEvent(sourceGroupId, realGroupsById) {
+    const sGid = sourceGroupId != null ? String(sourceGroupId) : '';
+    const sourceGroup = realGroupsById && sGid ? realGroupsById.get(sGid) : null;
+    if (!sourceGroup || !Array.isArray(sourceGroup.members) || !sourceGroup.members.length) return null;
+
+    let best = null;
+    for (let i = 0; i < sourceGroup.members.length; i++) {
+      const m = sourceGroup.members[i];
+      if (!m || !m.t || !m.t.tz) continue;
+      const { entry } = findStudentGroupEntry(m.t.tz, sGid, realGroupsById);
+      const evs = entry && Array.isArray(entry.events) ? entry.events : null;
+      if (!evs || !evs.length) continue;
+      for (let j = 0; j < evs.length; j++) {
+        const ev = evs[j];
+        if (!ev) continue;
+        const iso = parseEventDateIso(ev.date || ev.eventDate);
+        if (!iso) continue;
+        if (!best || iso > best.date) {
+          best = {
+            date: iso,
+            dateShort: formatIsoShortDate(iso),
+            eventName: String(ev.eventName || '').trim()
+          };
+        }
+      }
+    }
+    return best;
+  }
+
+  /** קריאה בלבד מ-Store: ציון חניך באירוע ההערכה האחרון של קבוצת המקור (0 נשמר כ-0 אדום; חסר ← ללא ציון) */
+  function getStudentGroupLastEventGrade(tz, sourceGroupId, realGroupsById, latestEventCache) {
+    const sGid = sourceGroupId != null ? String(sourceGroupId) : '';
+    const { entry, sourceSubject } = findStudentGroupEntry(tz, sGid, realGroupsById);
+    const subject = (entry && entry.subject) || sourceSubject || '';
+
+    let latest = null;
+    if (latestEventCache instanceof Map && latestEventCache.has(sGid)) {
+      latest = latestEventCache.get(sGid);
+    } else {
+      latest = getGroupLatestEvent(sGid, realGroupsById);
+      if (latestEventCache instanceof Map) latestEventCache.set(sGid, latest);
+    }
+
+    if (!latest) {
+      return {
+        metric: 'lastEvent',
+        score: null,
+        avg: null,
+        rounded: null,
+        bucket: 'none',
+        eventName: '',
+        eventDate: '',
+        eventDateShort: '',
+        subject
+      };
+    }
+
+    const evs = entry && Array.isArray(entry.events) ? entry.events : [];
+    const targetNameNorm = normKey(latest.eventName);
+    let matched = null;
+    if (targetNameNorm) {
+      matched = evs.find(ev => ev && parseEventDateIso(ev.date || ev.eventDate) === latest.date && normKey(ev.eventName) === targetNameNorm) || null;
+    }
+    if (!matched) {
+      matched = evs.find(ev => ev && parseEventDateIso(ev.date || ev.eventDate) === latest.date) || null;
+    }
+
+    let score = null;
+    if (matched && matched.score != null && matched.score !== '' && Number.isFinite(Number(matched.score))) {
+      score = Number(matched.score);
+    }
+
+    let bucket = 'none';
+    if (score != null) {
+      if (score < 60) bucket = 'low';
+      else if (score < 70) bucket = 'mid';
+      else bucket = 'high';
+    }
+
+    return {
+      metric: 'lastEvent',
+      score,
+      avg: score,
+      rounded: score != null ? Math.round(score) : null,
+      bucket,
+      eventName: latest.eventName,
+      eventDate: latest.date,
+      eventDateShort: latest.dateShort,
+      subject
+    };
+  }
+
+  /** קריאה בלבד מ-Store: ממוצע שוטף והחמצות פעילות של חניך לפי קבוצת המקור (או fallback לפי מקצוע מנורמל) */
+  function getStudentGroupGrade(tz, sourceGroupId, realGroupsById) {
+    const sTz = String(tz);
+    const sGid = sourceGroupId != null ? String(sourceGroupId) : '';
+    const { entry, sourceSubject, sourceSubjNorm } = findStudentGroupEntry(sTz, sGid, realGroupsById);
 
     let avg = null;
     let eventsCount = 0;
@@ -288,6 +415,7 @@
 
   function ensureSandboxFields(st) {
     if (!INDICATOR_MODES.includes(st.indicatorMode)) st.indicatorMode = 'traffic';
+    if (!GRADE_METRICS.includes(st.gradeMetric)) st.gradeMetric = 'avg';
     if (typeof st.showTraffic !== 'boolean') st.showTraffic = false;
     if (!Array.isArray(st.trafficFilter)) st.trafficFilter = [];
     else st.trafficFilter = TRAFFIC_FILTER_KEYS.filter(k => st.trafficFilter.includes(k));
@@ -323,12 +451,15 @@
     DEFAULT_BRUSH_LABELS,
     TRAFFIC_FILTER_KEYS,
     INDICATOR_MODES,
+    GRADE_METRICS,
     GRADE_FILTER_KEYS,
     MAJORS_SUBJECT_KEY,
     MAJORS_SUBJECT_LABEL,
     SAVED_BOARDS_KEY,
     RESET_CONFIRM_MSG,
     getStudentGroupGrade,
+    getGroupLatestEvent,
+    getStudentGroupLastEventGrade,
     isStandaloneNonMajorSubject,
     isMajorGroup,
     buildSubjectOptions,
@@ -391,6 +522,30 @@
       return st.indicatorMode;
     },
 
+    setGradeMetric(st, metric) {
+      ensureSandboxFields(st);
+      if (!GRADE_METRICS.includes(metric)) return st.gradeMetric;
+      const wasGrades = st.indicatorMode === 'grades';
+      st.gradeMetric = metric;
+      if (!wasGrades) {
+        st.indicatorMode = 'grades';
+        st.showTraffic = false;
+        st.trafficFilter = [];
+        st.gradeFilter = [];
+      }
+      return st.gradeMetric;
+    },
+
+    clickGradesPill(st) {
+      ensureSandboxFields(st);
+      if (st.indicatorMode === 'grades') {
+        st.gradeMetric = st.gradeMetric === 'lastEvent' ? 'avg' : 'lastEvent';
+        return { indicatorMode: st.indicatorMode, gradeMetric: st.gradeMetric };
+      }
+      Sandbox.setIndicatorMode(st, 'grades');
+      return { indicatorMode: st.indicatorMode, gradeMetric: st.gradeMetric };
+    },
+
     toggleGradeFilter(st, bucket) {
       ensureSandboxFields(st);
       if (st.indicatorMode !== 'grades') {
@@ -419,7 +574,9 @@
       if (!Sandbox.isGradeFilterActive(st)) return true;
       const g = (member && member.grade)
         ? member.grade
-        : getStudentGroupGrade(member && member.t ? member.t.tz : member, (member && member.origGroupId) || cardId, realGroupsById);
+        : (st.gradeMetric === 'lastEvent'
+          ? getStudentGroupLastEventGrade(member && member.t ? member.t.tz : member, (member && member.origGroupId) || cardId, realGroupsById)
+          : getStudentGroupGrade(member && member.t ? member.t.tz : member, (member && member.origGroupId) || cardId, realGroupsById));
       return st.gradeFilter.includes(g.bucket);
     },
 
@@ -710,12 +867,17 @@
       const gradeCounts = { low: 0, mid: 0, high: 0, none: 0 };
       const brushCounts = { b1: 0, b2: 0, b3: 0, b4: 0 };
 
+      const useLastEvent = st.indicatorMode === 'grades' && st.gradeMetric === 'lastEvent';
+      const latestEventCache = useLastEvent ? new Map() : null;
+
       members.forEach(m => {
         const ck = m.t.classKey || '';
         if (ck) classCounts.set(ck, (classCounts.get(ck) || 0) + 1);
         const status = getTrackingStatus(m.t.tz);
         if (status && trafficCounts[status] !== undefined) trafficCounts[status]++;
-        const grade = getStudentGroupGrade(m.t.tz, m.origGroupId || cardId, realGroupsById);
+        const grade = useLastEvent
+          ? getStudentGroupLastEventGrade(m.t.tz, m.origGroupId || cardId, realGroupsById, latestEventCache)
+          : getStudentGroupGrade(m.t.tz, m.origGroupId || cardId, realGroupsById);
         m.grade = grade;
         if (gradeCounts[grade.bucket] !== undefined) gradeCounts[grade.bucket]++;
         const b = st.brushMarks[String(m.t.tz)];
@@ -2078,6 +2240,20 @@
 
   function formatGradeTooltip(grade) {
     if (!grade) return 'אין ציונים שוטפים במקצוע';
+    if (grade.metric === 'lastEvent') {
+      const name = grade.eventName || '';
+      const dt = grade.eventDateShort || '';
+      if (grade.rounded != null) {
+        if (name && dt) return `${name} · ${dt}`;
+        if (name) return name;
+        if (dt) return `הערכה אחרונה · ${dt}`;
+        return 'הערכה אחרונה';
+      }
+      if (name && dt) return `ללא ציון · ${name} (${dt})`;
+      if (name) return `ללא ציון · ${name}`;
+      if (dt) return `ללא ציון · ${dt}`;
+      return 'אין אירועי הערכה בקבוצה';
+    }
     const subjPrefix = grade.subject ? `${grade.subject}: ` : '';
     if (grade.avg != null) {
       const evPart = grade.eventsCount ? ` · ${grade.eventsCount} אירועים` : '';
@@ -2102,7 +2278,8 @@
           return `<span class="gd-stat-chip gd-stat-grade-${b}${dimmed ? ' is-dimmed' : ''}" title="${GRADE_LABELS[b]}: ${gc[b]}"><i class="gd-gdot gd-gdot-${b}" aria-hidden="true"></i>${gc[b]}</span>`;
         })
         .join('');
-      if (gItems) parts.push(`<span class="gd-stat-group" aria-label="סיכום ציונים שוטפים">${gItems}</span>`);
+      const metricAria = st.gradeMetric === 'lastEvent' ? 'סיכום הערכה אחרונה' : 'סיכום ציונים שוטפים';
+      if (gItems) parts.push(`<span class="gd-stat-group" aria-label="${metricAria}">${gItems}</span>`);
     } else {
       const tc = resolved.trafficCounts;
       const filterActive = resolved.filterActive && resolved.filterMode === 'traffic';
@@ -2184,6 +2361,22 @@
       const mode = el && el.dataset ? el.dataset.mode : '';
       if (!INDICATOR_MODES.includes(mode)) return;
       Sandbox.setIndicatorMode(st, mode);
+      savePersisted(st);
+      GroupDeskView.renderGroupDeskPanel.call(this);
+    },
+
+    gdClickGradesPill() {
+      const st = ensureLoaded(this);
+      Sandbox.clickGradesPill(st);
+      savePersisted(st);
+      GroupDeskView.renderGroupDeskPanel.call(this);
+    },
+
+    gdSetGradeMetric(el) {
+      const st = ensureLoaded(this);
+      const metric = el && el.dataset ? el.dataset.metric : '';
+      if (!GRADE_METRICS.includes(metric)) return;
+      Sandbox.setGradeMetric(st, metric);
       savePersisted(st);
       GroupDeskView.renderGroupDeskPanel.call(this);
     },
@@ -2719,7 +2912,9 @@
           const brush = st.brushMarks[tz] || '';
           let indicatorHtml = '';
           if (isGradesMode) {
-            const gInfo = m.grade || getStudentGroupGrade(tz, m.origGroupId || it.id, byId);
+            const gInfo = m.grade || (st.gradeMetric === 'lastEvent'
+              ? getStudentGroupLastEventGrade(tz, m.origGroupId || it.id, byId)
+              : getStudentGroupGrade(tz, m.origGroupId || it.id, byId));
             const scoreText = gInfo.rounded != null ? String(gInfo.rounded) : '—';
             indicatorHtml = `<span class="gd-score-pill is-${gInfo.bucket}" title="${E(formatGradeTooltip(gInfo))}">${scoreText}</span>`;
           } else {
@@ -2924,7 +3119,17 @@
                       }).join('')}</div>`}
                   <div class="gd-dock-seg" role="group" aria-label="מצב חיווי">
                     <button type="button" class="gd-dock-seg-btn${st.indicatorMode !== 'grades' ? ' is-active' : ''}" data-act="gdSetIndicatorMode" data-mode="traffic" aria-pressed="${String(st.indicatorMode !== 'grades')}" title="הצגת צבעי הרמזור הידניים מהסדין לקריאה בלבד">רמזור</button>
-                    <button type="button" class="gd-dock-seg-btn${st.indicatorMode === 'grades' ? ' is-active' : ''}" data-act="gdSetIndicatorMode" data-mode="grades" aria-pressed="${String(st.indicatorMode === 'grades')}" title="הצגת ממוצע הציונים השוטפים של כל חניך בקבוצת המקור">ציונים שוטפים</button>
+                    <div class="gd-grade-seg-wrap">
+                      <button type="button" class="gd-dock-seg-btn gd-dock-seg-grades${st.indicatorMode === 'grades' ? ' is-active' : ''}" data-act="gdClickGradesPill" aria-pressed="${String(st.indicatorMode === 'grades')}" title="${st.gradeMetric === 'lastEvent' ? 'ציון אירוע ההערכה האחרון של הקבוצה (לחיצה נוספת להחלפה לציונים שוטפים)' : 'ממוצע ציונים שוטפים בקבוצה (לחיצה נוספת להחלפה להערכה אחרונה)'}">
+                        <span class="gd-seg-label">${st.gradeMetric === 'lastEvent' ? 'הערכה אחרונה' : 'ציונים שוטפים'}</span>
+                        <span class="gd-seg-caret" aria-hidden="true">▴</span>
+                      </button>
+                      <div class="gd-metric-pop" role="menu" aria-label="בחירת מדד ציונים">
+                        <button type="button" class="gd-metric-chip" role="menuitem" data-act="gdSetGradeMetric" data-metric="${st.gradeMetric === 'lastEvent' ? 'avg' : 'lastEvent'}">
+                          ${st.gradeMetric === 'lastEvent' ? 'ציונים שוטפים' : 'אירוע הערכה אחרון'}
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </div>
                 <button type="button" class="gd-dock-btn" data-act="gdTidy" ${st.items.length ? '' : 'disabled'} title="סידור הקבוצות הפתוחות ברשת אחידה">✨ סדר יפה</button>

@@ -2586,6 +2586,8 @@ const App = {
     gdToggleClassHl(el) { return GroupDeskView.gdToggleClassHl.call(this, el); },
     gdPickStudent(el) { return GroupDeskView.gdPickStudent.call(this, el); },
     gdSetIndicatorMode(el) { return GroupDeskView.gdSetIndicatorMode.call(this, el); },
+    gdClickGradesPill(el) { return GroupDeskView.gdClickGradesPill.call(this, el); },
+    gdSetGradeMetric(el) { return GroupDeskView.gdSetGradeMetric.call(this, el); },
     gdToggleGradeFilter(el) { return GroupDeskView.gdToggleGradeFilter.call(this, el); },
     gdToggleTraffic() { return GroupDeskView.gdToggleTraffic.call(this); },
     gdToggleTrafficFilter(el) { return GroupDeskView.gdToggleTrafficFilter.call(this, el); },
