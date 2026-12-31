@@ -134,7 +134,54 @@
     };
   }
 
-  const exportedApi = { buildStudentCheckMatrix, buildRowPerStudentMatrix, applyGroupSelection };
+  function defaultRememberMe(win) {
+    const w = win || (typeof window !== 'undefined' ? window : null);
+    if (!w) return false;
+    const coarse = typeof w.matchMedia === 'function'
+      ? Boolean(w.matchMedia('(pointer: coarse)')?.matches)
+      : false;
+    const narrow = Number(w.innerWidth) > 0 && Number(w.innerWidth) <= 768;
+    return coarse || narrow;
+  }
+
+  function resolveAuthPersistence(rememberMe, persistenceEnum) {
+    const p = persistenceEnum || {};
+    return rememberMe ? p.LOCAL : p.SESSION;
+  }
+
+  function buildGoogleAuthProviderParams() {
+    return { prompt: 'select_account' };
+  }
+
+  function classifyAuthError(err) {
+    const code = err?.code || '';
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      return {
+        kind: 'info',
+        message: 'חלון ההתחברות נסגר לפני השלמת הכניסה. ניתן לנסות שוב.'
+      };
+    }
+    if (code === 'auth/popup-blocked') {
+      return {
+        kind: 'error',
+        message: 'חלון ההתחברות נחסם. נסו שוב או פתחו את הקישור בגלישה בסתר.'
+      };
+    }
+    return {
+      kind: 'error',
+      message: 'ההתחברות לא הושלמה. נסו שוב או פתחו את הקישור בגלישה בסתר.'
+    };
+  }
+
+  const exportedApi = {
+    buildStudentCheckMatrix,
+    buildRowPerStudentMatrix,
+    applyGroupSelection,
+    defaultRememberMe,
+    resolveAuthPersistence,
+    buildGoogleAuthProviderParams,
+    classifyAuthError
+  };
   if (typeof module === 'object' && module.exports) {
     module.exports = exportedApi;
   }
@@ -223,6 +270,8 @@
     authReady: false,
     user: null,
     authError: '',
+    authErrorKind: 'error',
+    rememberMe: defaultRememberMe(),
     tab: isDesktop() ? 'report' : 'search', // 'report' | 'homeroom' | 'search'
     snapshot: null,
     loading: false,
@@ -286,6 +335,8 @@
   }
 
   function renderAuthGate() {
+    const errClass = state.authErrorKind === 'info' ? 'ac-auth-info' : 'ac-auth-err';
+    const errRole = state.authErrorKind === 'info' ? 'status' : 'alert';
     return `<div class="ac-auth-wrap">
       <section class="ac-auth-card" aria-label="כניסה לדף ההתאמות לצוות">
         <div class="ac-auth-icon" aria-hidden="true">
@@ -293,8 +344,13 @@
         </div>
         <h1 class="ac-auth-title">דף ההתאמות לצוות</h1>
         <p class="ac-auth-sub">התחברו עם חשבון בית הספר (<strong>@${ORG_DOMAIN}</strong>) לצפייה בהתאמות לבחינות לפי מקצוע, כיתת אם או חניך.</p>
-        ${state.authError ? `<div class="ac-auth-err" role="alert">${esc(state.authError)}</div>` : ''}
+        ${state.authError ? `<div class="${errClass}" role="${errRole}">${esc(state.authError)}</div>` : ''}
         <button type="button" class="ac-auth-btn" data-act="signIn">התחברות עם חשבון בית הספר</button>
+        <label class="ac-auth-remember">
+          <input type="checkbox" id="acRememberMe"${state.rememberMe ? ' checked' : ''}>
+          <span>זכור אותי במכשיר זה</span>
+        </label>
+        <p class="ac-auth-hint">יש לבחור בחשבון המוסדי (@${ORG_DOMAIN}). אם מופיעה שגיאת 'כתובת אימייל לא חוקית' — לחצו 'התנתקות' בפינה השמאלית למעלה ונסו שוב, או פתחו את הקישור בגלישה בסתר.</p>
       </section>
     </div>`;
   }
@@ -1351,29 +1407,39 @@
       } else if (id === 'hrShowAllCols') {
         state.hrShowAllCols = e.target.checked;
         render();
+      } else if (id === 'acRememberMe') {
+        state.rememberMe = e.target.checked;
       }
     });
   }
 
   async function handleSignIn() {
     if (!fbAuth) return;
+    const rememberEl = $('acRememberMe');
+    if (rememberEl) state.rememberMe = Boolean(rememberEl.checked);
     state.authError = '';
+    state.authErrorKind = 'error';
     render();
     try {
+      const persistence = resolveAuthPersistence(state.rememberMe, firebase.auth?.Auth?.Persistence);
+      if (persistence && typeof fbAuth.setPersistence === 'function') {
+        await fbAuth.setPersistence(persistence);
+      }
       const provider = new firebase.auth.GoogleAuthProvider();
-      provider.setCustomParameters({ hd: ORG_DOMAIN, prompt: 'select_account' });
+      provider.setCustomParameters(buildGoogleAuthProviderParams());
       try {
         await fbAuth.signInWithPopup(provider);
       } catch (popupErr) {
-        if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment'].includes(popupErr?.code)) {
+        if (popupErr?.code === 'auth/operation-not-supported-in-this-environment') {
           await fbAuth.signInWithRedirect(provider);
           return;
         }
         throw popupErr;
       }
     } catch (err) {
-      if (err?.code === 'auth/popup-closed-by-user') return;
-      state.authError = 'ההתחברות לא הושלמה. נסו שוב עם חשבון בית הספר.';
+      const info = classifyAuthError(err);
+      state.authError = info.message;
+      state.authErrorKind = info.kind;
       render();
     }
   }
@@ -1433,9 +1499,6 @@
         || firebase.initializeApp(window.FIREBASE_CONFIG, PORTAL_APP_NAME);
       fbAuth = app.auth();
       fbDb = app.firestore();
-      if (firebase.auth?.Auth?.Persistence?.SESSION && typeof fbAuth.setPersistence === 'function') {
-        await fbAuth.setPersistence(firebase.auth.Auth.Persistence.SESSION);
-      }
 
       fbAuth.onAuthStateChanged(async user => {
         state.authReady = true;
@@ -1454,14 +1517,16 @@
           state.user = null;
           state.snapshot = null;
           state.loading = false;
+          state.authErrorKind = 'error';
           state.authError = email
-            ? `נכנסת עם החשבון ${email}. דף ההתאמות לצוות פתוח לחשבון בית הספר (@${ORG_DOMAIN}) בלבד.`
-            : `דף ההתאמות לצוות פתוח לחשבון בית הספר (@${ORG_DOMAIN}) בלבד.`;
+            ? `נכנסת עם החשבון ${email}. יש לבחור בחשבון המוסדי (@${ORG_DOMAIN}). במקרה של תקלה אחרי הזדהות אחידה, נסו לפתוח את הקישור בגלישה בסתר.`
+            : `יש לבחור בחשבון המוסדי (@${ORG_DOMAIN}). במקרה של תקלה אחרי הזדהות אחידה, נסו לפתוח את הקישור בגלישה בסתר.`;
           render();
           return;
         }
         state.user = user;
         state.authError = '';
+        state.authErrorKind = 'error';
         subscribeSnapshot();
       });
     } catch (err) {

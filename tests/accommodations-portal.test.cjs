@@ -440,13 +440,50 @@ assert.ok(!portalJs.includes('xl-tag') && !portalJs.includes('ac-chip'));
 assert.ok(!portalCss.toLowerCase().includes('#1b365d'));
 assert.ok(!appJs.includes('refreshAccommodationsPortal().catch(() => {})'), 'Must not swallow cloud refresh errors silently');
 
-// Firebase Auth isolation: named app 'accommodationsPortal' + Google Sign-In (@edu-haifa.org.il) + Persistence.SESSION (no anonymous, no PinGate)
+// Firebase Auth isolation: named app 'accommodationsPortal' + Google Sign-In (@edu-haifa.org.il) + remember-me Persistence (LOCAL / SESSION)
 assert.ok(portalJs.includes("const PORTAL_APP_NAME = 'accommodationsPortal'"), 'Portal must initialize a named Firebase app');
-assert.ok(portalJs.includes('Persistence?.SESSION') && portalJs.includes('setPersistence'), 'Portal must set Persistence.SESSION for institutional Google Sign-In');
+assert.ok(portalJs.includes('setPersistence') && portalJs.includes('resolveAuthPersistence'), 'Portal must set auth persistence before sign-in');
 assert.ok(portalJs.includes('GoogleAuthProvider') && portalJs.includes('edu-haifa.org.il'), 'Portal must require institutional Google Sign-In');
 assert.ok(!portalJs.includes('signInAnonymously'), 'Portal must NOT use anonymous sign-in');
 assert.ok(!portalJs.includes('PinGate'), 'Dormant client-side PinGate must be removed');
 assert.ok(!portalJs.includes('firebase.app()'), 'Portal must never use the default [DEFAULT] Firebase app shared with index.html');
+
+// GoogleAuthProvider params: prompt: 'select_account' WITHOUT hd domain lock
+{
+  const params = Portal.buildGoogleAuthProviderParams();
+  assert.deepStrictEqual(params, { prompt: 'select_account' }, 'GoogleAuthProvider must force select_account without hd');
+  assert.strictEqual('hd' in params, false, 'Must NOT lock hd domain so allowedUsers outside org domain are not blocked');
+  assert.ok(!/setCustomParameters\s*\([^)]*\bhd\b/.test(portalJs), 'setCustomParameters must not contain hd');
+}
+
+// Remember-me persistence: checked -> LOCAL, unchecked -> SESSION; smart device defaults
+{
+  const fakeEnum = { LOCAL: 'local', SESSION: 'session', NONE: 'none' };
+  assert.strictEqual(Portal.resolveAuthPersistence(true, fakeEnum), 'local', 'Checked remember-me must select Persistence.LOCAL');
+  assert.strictEqual(Portal.resolveAuthPersistence(false, fakeEnum), 'session', 'Unchecked remember-me must select Persistence.SESSION');
+
+  assert.strictEqual(Portal.defaultRememberMe({ innerWidth: 390, matchMedia: () => ({ matches: true }) }), true, 'Mobile coarse pointer defaults to remember-me ON');
+  assert.strictEqual(Portal.defaultRememberMe({ innerWidth: 768, matchMedia: () => ({ matches: false }) }), true, 'Mobile narrow viewport (<=768) defaults to remember-me ON');
+  assert.strictEqual(Portal.defaultRememberMe({ innerWidth: 1280, matchMedia: () => ({ matches: false }) }), false, 'Desktop defaults to remember-me OFF');
+
+  const initFirebaseSrc = portalJs.slice(portalJs.indexOf('async function initFirebase'), portalJs.indexOf('function start()'));
+  assert.ok(!initFirebaseSrc.includes('setPersistence'), 'initFirebase must NOT overwrite existing LOCAL persistence before onAuthStateChanged');
+  assert.ok(portalJs.includes('acRememberMe') && portalJs.includes('זכור אותי במכשיר זה'), 'Sign-in screen must include remember-me checkbox');
+
+  const closedErr = Portal.classifyAuthError({ code: 'auth/popup-closed-by-user' });
+  assert.strictEqual(closedErr.kind, 'info', 'Popup closed by user must show calm info notice');
+  const cancelledErr = Portal.classifyAuthError({ code: 'auth/cancelled-popup-request' });
+  assert.strictEqual(cancelledErr.kind, 'info', 'Cancelled popup request must show calm info notice');
+  const blockedErr = Portal.classifyAuthError({ code: 'auth/popup-blocked' });
+  assert.strictEqual(blockedErr.kind, 'error');
+  assert.ok(blockedErr.message.includes('גלישה בסתר'), 'Popup blocked error must suggest incognito');
+}
+
+// Mobile top nav two-row flex layout guard (no overlap between user block and tabs)
+assert.ok(
+  portalCss.includes('flex-direction: column') && portalCss.includes('position: static') && portalCss.includes('order: -1'),
+  'Mobile top nav must stack auth actions above tabs in two clean flex rows'
+);
 // Excel Slicer UI guards: no "כל הקבוצות" pill inside slicer, "הצג הכל ×" sits right beside "בחירה מרובה" before the separator
 const slicerSrc = portalJs.slice(portalJs.indexOf('ac-sheet-slicer'), portalJs.indexOf('ac-sheet-empty'));
 assert.ok(!slicerSrc.includes('כל הקבוצות'), 'Slicer must not render a כל הקבוצות pill');
