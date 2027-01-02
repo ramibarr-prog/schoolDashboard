@@ -415,6 +415,10 @@
     return parseGroupMeta(groupName).subject;
   }
 
+  function resolveGroupSubject(groupName) {
+    return extractGroupSubject(groupName) || 'כללי';
+  }
+
   function extractGroupTeacher(groupName) {
     return parseGroupMeta(groupName).teacher;
   }
@@ -879,8 +883,8 @@
   }
 
   function formatDateDDMMYY(ts) {
-    const n = Number(ts);
-    const d = Number.isFinite(n) && n > 0 ? new Date(n) : new Date();
+    const ms = parseTimestampMs(ts);
+    const d = Number.isFinite(ms) && ms > 0 ? new Date(ms) : new Date();
     const dd = String(d.getDate()).padStart(2, '0');
     const mm = String(d.getMonth() + 1).padStart(2, '0');
     const yy = String(d.getFullYear()).slice(-2);
@@ -939,6 +943,38 @@
     return base;
   }
 
+  /**
+   * Builds an alphabetically sorted (א-ב) list of group students with their 4-digit PINs
+   * resolved by opaque `dsKey` (preferring `docShareMeta/pins`, falling back to student.pin,
+   * and displaying '—' when missing). Never exposes student ID numbers (`sid`/`tz`).
+   */
+  function buildGroupPinsList(students, pinsMap = null, dupNamesSet = null) {
+    const list = toIterableList(students);
+    const pinLookup = (pinsMap && pinsMap.pins && typeof pinsMap.pins === 'object')
+      ? pinsMap.pins
+      : (pinsMap && typeof pinsMap === 'object' && !Array.isArray(pinsMap) ? pinsMap : {});
+    const dups = dupNamesSet instanceof Set ? dupNamesSet : duplicateFullNamesSet(list);
+
+    const rows = [];
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      if (!s || typeof s !== 'object') continue;
+      const dsKey = String(s.dsKey || s.key || '').trim();
+      const displayName = studentTeacherLabel(s, dups) || dsKey;
+      const rawPin = (dsKey && typeof pinLookup[dsKey] === 'string' && /^\d{4}$/.test(pinLookup[dsKey]))
+        ? pinLookup[dsKey]
+        : (typeof s.pin === 'string' && /^\d{4}$/.test(s.pin) ? s.pin : '');
+      rows.push({
+        dsKey,
+        displayName,
+        pin: rawPin || '—'
+      });
+    }
+
+    rows.sort((a, b) => naturalCompare(a.displayName, b.displayName));
+    return rows;
+  }
+
   const api = {
     ORG_DOMAIN,
     ROSTER_SCHEMA_VERSION,
@@ -955,7 +991,9 @@
     formatGroupLabelWithAnimals,
     parseGroupMeta,
     extractGroupSubject,
+    resolveGroupSubject,
     extractGroupTeacher,
+    buildGroupPinsList,
     buildDocShareIndexes,
     normalizeSearchText,
     normalizeTeacherNameTokens,

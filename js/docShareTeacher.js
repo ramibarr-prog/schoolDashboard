@@ -10,6 +10,8 @@
   const TEACHER_GROUPS_STORAGE_PREFIX = 'docShare.teacher.groups.v1.';
   const MAX_VISIBLE_GROUPS = 40;
   const MAX_VISIBLE_PINS = 15;
+  const DOC_CHECK_DEBOUNCE_MS = 400;
+  const DRIVE_PICKER_DEBOUNCE_MS = 350;
   const EMPTY_INDEXES = {
     classNicknames: {},
     classes: [],
@@ -25,11 +27,12 @@
   /* Clean inline monoline SVGs (stroke="currentColor") */
   const ICONS = {
     drawerClosed: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="9.5" y1="8" x2="14.5" y2="8"/><line x1="9.5" y1="16" x2="14.5" y2="16"/></svg>`,
-    stackedPapers: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 3.5 8l8.5 4.5L20.5 8 12 3.5Z"/><path d="M3.5 12.2 12 16.7l8.5-4.5"/><path d="M3.5 16.3 12 20.8l8.5-4.5"/></svg>`,
-    lock: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`,
-    unlock: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.4-2"/></svg>`,
-    pinTag: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6.5" width="19" height="11" rx="2.5"/><circle cx="7" cy="12" r="1" fill="currentColor"/><circle cx="10.33" cy="12" r="1" fill="currentColor"/><circle cx="13.67" cy="12" r="1" fill="currentColor"/><circle cx="17" cy="12" r="1" fill="currentColor"/></svg>`,
+    stackedPapers: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 3.5 8l8.5 4.5L20.5 8 12 3.5Z"/><path d="M3.5 12.2 12 16.7l8.5-4.5"/><path d="M3.5 16.3 12 20.8l8.5-4.5"/></svg>`,
+    lock: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`,
+    unlock: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.4-2"/></svg>`,
+    pinTag: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6.5" width="19" height="11" rx="2.5"/><circle cx="7" cy="12" r="1" fill="currentColor"/><circle cx="10.33" cy="12" r="1" fill="currentColor"/><circle cx="13.67" cy="12" r="1" fill="currentColor"/><circle cx="17" cy="12" r="1" fill="currentColor"/></svg>`,
     users: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+    docFile: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2.5H7a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7.5L14 2.5Z"/><path d="M14 2.5v5h5"/><line x1="8.5" y1="12.5" x2="15.5" y2="12.5"/><line x1="8.5" y1="16" x2="13.5" y2="16"/></svg>`,
     dotsVertical: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="19" r="1.2" fill="currentColor"/></svg>`,
     refresh: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`,
     trash: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`,
@@ -44,27 +47,44 @@
     loadingData: false,
     config: null,
     roster: null,
+    pinsMap: null,
     indexes: EMPTY_INDEXES,
     assignments: [],
 
-    // Distribute form state (study groups only)
-    title: '',
-    subject: '',
+    // Step 1: Study group & students
     selectedTarget: '',
     groupQuery: '',
     groupDropdownOpen: false,
     groupActiveIdx: -1,
     showAllGroups: false,
     selectedKeys: new Set(),
+
+    // Step 2: Document link, live verification & auto-detected title
     templateUrl: '',
+    title: '',
+    verifiedDocId: '',
+    verifiedDocName: '',
+    titleEditedForDocId: '',
+    editingDocTitle: false,
+    docCheckStatus: 'idle', // 'idle' | 'checking' | 'ok' | 'not_doc' | 'no_access' | 'no_drive' | 'invalid_url' | 'error'
+    docCheckError: '',
     distributing: false,
     distProgress: null, // { completed, total, text }
 
-    // Student picker modal
+    // Student picker & Group PINs modals
     studentModalOpen: false,
     studentModalQuery: '',
+    groupPinsModalOpen: false,
 
-    // Assignments list state
+    // Recent Drive Docs picker modal
+    drivePickerOpen: false,
+    drivePickerQuery: '',
+    drivePickerLoading: false,
+    drivePickerNeedsDrive: false,
+    drivePickerError: '',
+    drivePickerDocs: [],
+
+    // Assignments list state ("הדפים שלי")
     filterScope: 'mine', // 'mine' | 'all' (admin only)
     listSearch: '',      // admin only
     busyAssignmentId: '',
@@ -84,7 +104,7 @@
     trackingNeedsDrive: false,
     trackingFilesById: new Map(),
 
-    // Quick PIN lookup modal
+    // Quick PIN lookup modal ("איתור קוד חניך")
     pinModalOpen: false,
     pinQuery: '',
     pinSelectedKey: ''
@@ -95,6 +115,10 @@
   let unsubAssignments = null;
   let toastTimer = null;
   let stampTimer = null;
+  let docCheckTimer = null;
+  let docCheckSeq = 0;
+  let drivePickerTimer = null;
+  let drivePickerSeq = 0;
 
   function toast(msg, isError = false) {
     const el = $('dsToast');
@@ -233,30 +257,18 @@
     return state.indexes.allStudents;
   }
 
-  function availableGroups() {
-    return state.indexes.groupOptions.map(o => o.value);
-  }
-
   function studentsForGroup(target) {
     if (!target) return [];
     return state.indexes.studentsByGroup.get(target) || [];
   }
 
-  function suggestedSubjects() {
-    const set = new Set();
-    for (const a of state.assignments) {
-      if (a.subject) set.add(a.subject.trim());
-    }
-    for (const g of availableGroups()) {
-      const subj = Core.extractGroupSubject(g);
-      if (subj && subj.length >= 2) set.add(subj);
-    }
-    return [...set].sort(Core.naturalCompare);
-  }
-
   function syncSelectedTargetStudents() {
     const list = studentsForGroup(state.selectedTarget);
     state.selectedKeys = new Set(list.map(s => s.dsKey));
+  }
+
+  function hasValidDriveConnection() {
+    return Boolean(state.config?.oauthClientId && Drive.hasValidDriveToken(state.config.oauthClientId, state.user?.email || ''));
   }
 
   async function ensureDriveToken(forcePrompt = false) {
@@ -267,6 +279,15 @@
     return Drive.requestDriveToken(clientId, state.user?.email || '', { forcePrompt });
   }
 
+  function canSubmitDistribute() {
+    const configMissing = !state.config?.sharedDriveId || !state.config?.oauthClientId;
+    const targetStudents = studentsForGroup(state.selectedTarget);
+    const selectedCount = targetStudents.filter(s => state.selectedKeys.has(s.dsKey)).length;
+    const effectiveTitle = (state.title || state.verifiedDocName || '').trim();
+    return !state.distributing && !configMissing && Boolean(state.selectedTarget) && selectedCount > 0
+      && state.docCheckStatus === 'ok' && Boolean(state.verifiedDocId) && Boolean(effectiveTitle);
+  }
+
   /* ==================== Top Bar ==================== */
   function renderTopbar() {
     const host = $('dsTeacherBarActions');
@@ -275,12 +296,12 @@
       host.innerHTML = '';
       return;
     }
-    const driveReady = Boolean(state.config?.oauthClientId && Drive.hasValidDriveToken(state.config.oauthClientId, state.user.email));
+    const driveReady = hasValidDriveConnection();
     const userLabel = state.user.displayName || state.user.email || '';
     host.innerHTML = `
       <button type="button" class="ds-nav-btn is-pin-secondary" data-act="openPinModal">
         ${ICONS.pinTag}
-        <span>קוד PIN של חניך</span>
+        <span>איתור קוד חניך</span>
       </button>
       ${!driveReady ? `<button type="button" class="ds-nav-btn is-drive-connect" data-act="connectDrive" title="חיבור ל-Google Drive">חיבור לדרייב</button>` : ''}
       <button type="button" class="ds-nav-btn is-quiet-signout" data-act="signOut" title="${esc(userLabel ? `יציאה (${userLabel})` : 'יציאה')}">יציאה</button>
@@ -293,14 +314,14 @@
       <section class="ds-paper-card" style="padding:30px 28px;align-items:center;">
         <div class="ds-auth-icon" aria-hidden="true">${ICONS.drawerClosed}</div>
         <h2 class="ds-card-heading" style="font-size:1.6rem;">שולחן מורה</h2>
-        <p class="ds-card-sub" style="margin-bottom:8px;">התחבר עם חשבון בית הספר (<strong>@${esc(Core.ORG_DOMAIN)}</strong>) כדי להניח דפים במגירות החניכים, לעקוב אחר עריכות ולהציץ בקודי PIN.</p>
+        <p class="ds-card-sub" style="margin-bottom:8px;">התחבר עם חשבון בית הספר (<strong><bdi dir="ltr">@${esc(Core.ORG_DOMAIN)}</bdi></strong>) כדי להניח דפים במגירות החניכים, לעקוב אחר עריכות ולאתר קודי כניסה.</p>
         ${state.authError ? `<div class="ds-alert ds-alert-err" role="alert" style="width:100%;">${esc(state.authError)}</div>` : ''}
         <button type="button" class="ds-btn ds-btn-primary ds-btn-lg" data-act="signIn" style="width:100%;">התחברות עם חשבון בית הספר</button>
       </section>
     </div>`;
   }
 
-  /* ==================== PIN Peek Modal ==================== */
+  /* ==================== PIN Lookup Modal ("איתור קוד חניך") ==================== */
   function matchPinItems() {
     const items = state.indexes.pinSearchItems;
     const normQ = Core.normalizeSearchText(state.pinQuery);
@@ -385,13 +406,51 @@
       <div class="ds-pin-modal-drawer" role="dialog" aria-modal="true" aria-labelledby="dsPinModalTitle">
         <div class="ds-drawer-accent-bar" aria-hidden="true"></div>
         <div class="ds-pin-modal-head">
-          <h2 id="dsPinModalTitle" class="ds-pin-modal-title">${ICONS.pinTag}<span>קוד PIN של חניך</span></h2>
-          <button type="button" class="ds-pin-modal-close" data-act="closePinModal" aria-label="סגור חלונית קוד PIN">${ICONS.closeX}</button>
+          <h2 id="dsPinModalTitle" class="ds-pin-modal-title">${ICONS.pinTag}<span>איתור קוד חניך</span></h2>
+          <button type="button" class="ds-pin-modal-close" data-act="closePinModal" aria-label="סגור חלונית איתור קוד חניך">${ICONS.closeX}</button>
         </div>
         <input type="search" id="dsPinSearch" class="ds-input ds-pin-modal-input" value="${esc(state.pinQuery)}" placeholder="הקלד שם חניך..." autocomplete="off" aria-label="חיפוש קוד אישי לפי שם חניך">
         <div id="dsPinResultsWrap" class="ds-pin-modal-results">${renderPinResultsInner()}</div>
         <div class="ds-drawer-pull-wrap" aria-hidden="true">
           <div class="ds-drawer-pull"></div>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  /* ==================== Group PINs Modal ("קודי הכניסה של הקבוצה") ==================== */
+  function renderGroupPinsModal() {
+    if (!state.groupPinsModalOpen || !state.selectedTarget) return '';
+    const targetStudents = studentsForGroup(state.selectedTarget);
+    const pinRows = Core.buildGroupPinsList(targetStudents, state.pinsMap, state.indexes.duplicateNames);
+    const grpLabel = groupDisplay(state.selectedTarget);
+
+    return `<div class="ds-modal-backdrop" data-act="closeGroupPinsModalBackdrop" role="presentation">
+      <div class="ds-modal-card ds-group-pins-modal" role="dialog" aria-modal="true" aria-labelledby="dsGroupPinsModalTitle">
+        <div class="ds-modal-head">
+          <div style="min-width:0;">
+            <h3 id="dsGroupPinsModalTitle" class="ds-modal-title" style="margin-bottom:2px;">קודי הכניסה של הקבוצה</h3>
+            <div class="ds-modal-subtitle">${esc(grpLabel)}</div>
+          </div>
+          <button type="button" class="ds-icon-close-btn" data-act="closeGroupPinsModal" aria-label="סגור">${ICONS.closeX}</button>
+        </div>
+
+        <div class="ds-zoom-warn-banner" role="note">
+          שימו לב: אל תשתפו מסך בזום כשהרשימה פתוחה
+        </div>
+
+        <div class="ds-group-pins-list">
+          ${pinRows.length
+            ? pinRows.map(r => `<div class="ds-group-pin-row">
+                <span class="ds-group-pin-name">${esc(r.displayName)}</span>
+                <span class="ds-group-pin-code tabular" dir="ltr">${esc(r.pin)}</span>
+              </div>`).join('')
+            : '<div class="ds-empty">אין חניכים בקבוצה זו.</div>'
+          }
+        </div>
+
+        <div class="ds-modal-actions">
+          <button type="button" class="ds-btn ds-btn-paper" data-act="closeGroupPinsModal">סגור</button>
         </div>
       </div>
     </div>`;
@@ -461,39 +520,119 @@
     </div>`;
   }
 
-  /* ==================== Clean 1-2-3 Distribute Form ==================== */
+  /* ==================== Recent Drive Docs Picker Modal ==================== */
+  function renderDrivePickerListInner() {
+    if (state.drivePickerLoading) {
+      return '<div class="ds-empty">טוען מסמכים אחרונים מהדרייב המוסדי...</div>';
+    }
+    if (state.drivePickerNeedsDrive) {
+      return `<div class="ds-drive-picker-connect">
+        <p style="margin:0 0 10px;font-size:0.9rem;color:var(--ds-ink-muted);">יש להתחבר לחשבון הדרייב המוסדי (<bdi dir="ltr">@${esc(Core.ORG_DOMAIN)}</bdi>) כדי לבחור מסמך.</p>
+        <button type="button" class="ds-btn ds-btn-soft ds-btn-sm" data-act="connectDriveForPicker">חיבור לדרייב</button>
+      </div>`;
+    }
+    if (state.drivePickerError) {
+      return `<div class="ds-alert ds-alert-err" role="alert">${esc(state.drivePickerError)}</div>`;
+    }
+    if (!state.drivePickerDocs.length) {
+      return `<div class="ds-empty">${state.drivePickerQuery.trim() ? 'לא נמצאו מסמכי Google Docs תואמים לחיפוש.' : 'לא נמצאו מסמכי Google Docs אחרונים.'}</div>`;
+    }
+    return state.drivePickerDocs.map(doc => {
+      const dateStr = doc.modifiedTime ? Core.formatDateDDMMYY(doc.modifiedTime) : '';
+      return `<button type="button" class="ds-drive-doc-row" data-act="pickDriveDoc" data-doc-id="${esc(doc.id)}" data-doc-name="${esc(doc.name || '')}" data-doc-url="${esc(doc.webViewLink || '')}">
+        <span class="ds-drive-doc-icon">${ICONS.docFile}</span>
+        <span class="ds-drive-doc-name">${esc(doc.name || 'מסמך ללא שם')}</span>
+        ${dateStr ? `<span class="ds-drive-doc-date tabular">${esc(dateStr)}</span>` : ''}
+      </button>`;
+    }).join('');
+  }
+
+  function renderDrivePickerModal() {
+    if (!state.drivePickerOpen) return '';
+    return `<div class="ds-modal-backdrop" data-act="closeDrivePickerBackdrop" role="presentation">
+      <div class="ds-modal-card ds-drive-picker-modal" role="dialog" aria-modal="true" aria-labelledby="dsDrivePickerTitle">
+        <div class="ds-modal-head">
+          <div>
+            <h3 id="dsDrivePickerTitle" class="ds-modal-title" style="margin-bottom:2px;">בחר מהדרייב המוסדי</h3>
+            <div class="ds-modal-subtitle">15 מסמכי Google Docs האחרונים ששונו</div>
+          </div>
+          <button type="button" class="ds-icon-close-btn" data-act="closeDrivePicker" aria-label="סגור">${ICONS.closeX}</button>
+        </div>
+
+        <input type="search" id="dsDrivePickerSearch" class="ds-input" value="${esc(state.drivePickerQuery)}" placeholder="חיפוש לפי שם מסמך..." autocomplete="off" aria-label="חיפוש מסמך בדרייב המוסדי">
+
+        <div id="dsDrivePickerList" class="ds-drive-picker-list">
+          ${renderDrivePickerListInner()}
+        </div>
+
+        <div class="ds-modal-actions">
+          <button type="button" class="ds-btn ds-btn-paper" data-act="closeDrivePicker">סגור</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  /* ==================== Step 2 Live Verification Strip ==================== */
+  function renderDocCheckStatusInner() {
+    if (state.docCheckStatus === 'checking') {
+      return '<div class="ds-doc-status is-checking">בודק גישה למסמך...</div>';
+    }
+    if (state.docCheckStatus === 'ok' && state.verifiedDocId) {
+      const displayTitle = state.title || state.verifiedDocName || 'מסמך Google Docs';
+      return `<div class="ds-verified-doc">
+        <div class="ds-verified-doc-row">
+          <span class="ds-verified-doc-text">✓ זוהה: &quot;${esc(displayTitle)}&quot;</span>
+          <button type="button" class="ds-inline-action-link" data-act="toggleEditDocTitle"${state.distributing ? ' disabled' : ''}>${state.editingDocTitle ? 'סיום עריכה' : 'ערוך שם'}</button>
+        </div>
+        ${state.editingDocTitle ? `<input type="text" id="dsTitle" class="ds-input ds-verified-title-input" value="${esc(state.title)}" placeholder="שם הדף שיופיע לחניכים..." autocomplete="off"${state.distributing ? ' disabled' : ''}>` : ''}
+      </div>`;
+    }
+    if (state.docCheckStatus === 'not_doc') {
+      return '<div class="ds-doc-status is-err">הקישור אינו מסמך Google Docs — יש להדביק קישור למסמך Google Docs בלבד.</div>';
+    }
+    if (state.docCheckStatus === 'no_access') {
+      return `<div class="ds-doc-status is-err">
+        <span>אין גישה למסמך — אם הוא בדרייב הפרטי, שנו בו את השיתוף ל&#39;כל מי שקיבל את הקישור&#39; ולחצו &#39;בדוק שוב&#39;</span>
+        <button type="button" class="ds-inline-action-link is-retry" data-act="recheckDoc">בדוק שוב</button>
+      </div>`;
+    }
+    if (state.docCheckStatus === 'no_drive') {
+      return `<div class="ds-doc-status is-warn">
+        <span>יש להתחבר לדרייב כדי לאמת גישה למסמך.</span>
+        <button type="button" class="ds-btn ds-btn-soft ds-btn-sm" data-act="connectDriveForDocCheck">חיבור לדרייב</button>
+      </div>`;
+    }
+    if (state.docCheckStatus === 'invalid_url') {
+      return '<div class="ds-doc-status is-err">הקישור לא נראה כמו מסמך Google Docs תקין — בדקו שהועתק במלואו.</div>';
+    }
+    if (state.docCheckStatus === 'error') {
+      return `<div class="ds-doc-status is-err">
+        <span>${esc(state.docCheckError || 'בדיקת הגישה למסמך נכשלה.')}</span>
+        <button type="button" class="ds-inline-action-link is-retry" data-act="recheckDoc">בדוק שוב</button>
+      </div>`;
+    }
+    return '';
+  }
+
+  /* ==================== Right Column: 2-Step Distribute Card ==================== */
   function renderDistributeCard() {
     const configMissing = !state.config?.sharedDriveId || !state.config?.oauthClientId;
     const groupsCtx = getTeacherGroupsContext();
     const matches = Core.filterGroupOptions(groupsCtx.activeList, state.groupQuery);
     const targetStudents = studentsForGroup(state.selectedTarget);
     const selectedCount = targetStudents.filter(s => state.selectedKeys.has(s.dsKey)).length;
-    const templateId = Drive.extractFileId(state.templateUrl);
-    const hasUrlInput = state.templateUrl.trim().length > 0;
-    const subjects = suggestedSubjects();
-
-    let templateHint = '';
-    if (hasUrlInput && templateId) {
-      templateHint = '<span class="ds-hint is-ok">✓ הקישור תקין וזוהה בהצלחה</span>';
-    } else if (hasUrlInput && !templateId) {
-      templateHint = '<span class="ds-hint is-err">הקישור לא נראה כמו מסמך Google Docs תקין — בדקו שהועתק במלואו</span>';
-    }
-
-    const canSubmit = !state.distributing && !configMissing && state.title.trim() && state.subject.trim()
-      && state.selectedTarget && selectedCount > 0 && Boolean(templateId);
+    const canSubmit = canSubmitDistribute();
 
     const studentsBtnLabel = Core.formatSelectedStudentsLabel(selectedCount, targetStudents.length);
-    const customizePillHtml = state.selectedTarget ? `
-      <button type="button" class="ds-customize-pill${selectedCount < targetStudents.length ? ' is-partial' : ''}" data-act="openStudentModal"${state.distributing ? ' disabled' : ''}>
-        ${ICONS.users}
-        <span class="tabular">${esc(studentsBtnLabel)}</span>
-      </button>
-    ` : '';
-
-    const groupScopeToggleHtml = groupsCtx.canToggleAll ? `
-      <div class="ds-group-scope-row">
-        <button type="button" class="ds-text-link" data-act="toggleShowAllGroups"${state.distributing ? ' disabled' : ''}>
-          ${state.showAllGroups ? 'הצג רק את הקבוצות שלי' : 'לא רואה קבוצה? הצג הכול'}
+    const groupActionsHtml = state.selectedTarget ? `
+      <div class="ds-group-actions-row">
+        <button type="button" class="ds-soft-chip-btn${selectedCount < targetStudents.length ? ' is-partial' : ''}" data-act="openStudentModal"${state.distributing ? ' disabled' : ''}>
+          ${ICONS.users}
+          <span class="tabular">${esc(studentsBtnLabel)}</span>
+        </button>
+        <button type="button" class="ds-soft-chip-btn" data-act="openGroupPinsModal"${state.distributing ? ' disabled' : ''}>
+          ${ICONS.pinTag}
+          <span>קודי הכניסה של הקבוצה</span>
         </button>
       </div>
     ` : '';
@@ -511,48 +650,42 @@
       </div>`;
     })() : '';
 
-    return `<section class="ds-paper-card ds-distribute-card" aria-label="הנח דף חדש במגירות">
+    return `<section class="ds-distribute-card" aria-label="הנח דף חדש">
       <div class="ds-distribute-accent" aria-hidden="true"></div>
       <div class="ds-card-head">
-        <h2 class="ds-card-heading">${ICONS.stackedPapers}<span>הנח דף חדש במגירות</span></h2>
+        <h2 class="ds-card-heading">${ICONS.stackedPapers}<span>הנח דף חדש</span></h2>
       </div>
 
       ${configMissing ? `<div class="ds-alert ds-alert-warn">ההגדרות הראשוניות (תיקיית Shared Drive ו-OAuth Client ID) עדיין לא הוזנו בלוח הבקרה. פנה לרכזת/מנהל המערכת להשלמת החיבור.</div>` : ''}
 
-      <div class="ds-form-compact">
-        <div class="ds-field ds-span-2">
-          <label class="ds-label" for="dsGroupSearch">קבוצת לימוד</label>
-          <div class="ds-audience-bar">
-            <div class="ds-combo" id="dsGroupCombo">
-              <input type="text" id="dsGroupSearch" class="ds-input ds-combo-input" role="combobox" aria-autocomplete="list" aria-expanded="${state.groupDropdownOpen}" aria-controls="dsGroupListbox" value="${esc(state.groupQuery)}" placeholder="בחר קבוצת לימוד..." autocomplete="off"${state.distributing ? ' disabled' : ''}>
-              <button type="button" id="dsGroupClearBtn" class="ds-combo-clear" data-act="clearGroupSearch" aria-label="נקה בחירת קבוצה"${!state.groupQuery || state.distributing ? ' hidden' : ''}>✕</button>
-              <div id="dsGroupListbox" class="ds-combo-list" role="listbox" aria-label="קבוצות לימוד תואמות"${state.groupDropdownOpen ? '' : ' hidden'}>
-                ${renderGroupListboxInner(matches)}
-              </div>
-            </div>
-            ${customizePillHtml}
+      <div class="ds-two-step-form">
+        <div class="ds-step-block">
+          <div class="ds-step-head">
+            <label class="ds-step-title" for="dsGroupSearch">1. למי?</label>
+            ${groupsCtx.canToggleAll ? `<button type="button" class="ds-step-toggle-link" data-act="toggleShowAllGroups"${state.distributing ? ' disabled' : ''}>${state.showAllGroups ? 'הצג רק את הקבוצות שלי' : 'לא רואה קבוצה? הצג הכול'}</button>` : ''}
           </div>
-          ${groupScopeToggleHtml}
+          <div class="ds-combo" id="dsGroupCombo">
+            <input type="text" id="dsGroupSearch" class="ds-input ds-combo-input" role="combobox" aria-autocomplete="list" aria-expanded="${state.groupDropdownOpen}" aria-controls="dsGroupListbox" value="${esc(state.groupQuery)}" placeholder="בחר קבוצת לימוד..." autocomplete="off"${state.distributing ? ' disabled' : ''}>
+            <button type="button" id="dsGroupClearBtn" class="ds-combo-clear" data-act="clearGroupSearch" aria-label="נקה בחירת קבוצה"${!state.groupQuery || state.distributing ? ' hidden' : ''}>✕</button>
+            <div id="dsGroupListbox" class="ds-combo-list" role="listbox" aria-label="קבוצות לימוד תואמות"${state.groupDropdownOpen ? '' : ' hidden'}>
+              ${renderGroupListboxInner(matches)}
+            </div>
+          </div>
+          ${groupActionsHtml}
         </div>
 
-        <div class="ds-field">
-          <label class="ds-label" for="dsTitle">שם הדף</label>
-          <input type="text" id="dsTitle" class="ds-input" value="${esc(state.title)}" placeholder="למשל: דף עבודה — המהפכה התעשייתית" autocomplete="off"${state.distributing ? ' disabled' : ''}>
-        </div>
-
-        <div class="ds-field">
-          <label class="ds-label" for="dsSubject">מקצוע</label>
-          <input type="text" id="dsSubject" class="ds-input" list="dsSubjectList" value="${esc(state.subject)}" placeholder="למשל: היסטוריה, אזרחות, עברית..." autocomplete="off"${state.distributing ? ' disabled' : ''}>
-          <datalist id="dsSubjectList">
-            ${subjects.map(sub => `<option value="${esc(sub)}"></option>`).join('')}
-          </datalist>
-        </div>
-
-        <div class="ds-field ds-span-2">
-          <label class="ds-label" for="dsTemplateUrl">קישור למסמך Google Docs</label>
+        <div class="ds-step-block">
+          <div class="ds-step-head">
+            <label class="ds-step-title" for="dsTemplateUrl">2. איזה דף?</label>
+          </div>
           <input type="url" id="dsTemplateUrl" class="ds-input ds-input-ltr" value="${esc(state.templateUrl)}" placeholder="https://docs.google.com/document/d/..." autocomplete="off"${state.distributing ? ' disabled' : ''}>
-          <div class="ds-field-subnote">הדביקו קישור למסמך מהדרייב המוסדי (@${esc(Core.ORG_DOMAIN)})</div>
-          <div id="dsTemplateHint">${templateHint}</div>
+          <div class="ds-doc-picker-row">
+            <button type="button" class="ds-soft-chip-btn" data-act="openDrivePicker"${state.distributing ? ' disabled' : ''}>
+              ${ICONS.docFile}
+              <span>בחר מהדרייב המוסדי</span>
+            </button>
+          </div>
+          <div id="dsDocCheckWrap">${renderDocCheckStatusInner()}</div>
         </div>
       </div>
 
@@ -567,7 +700,7 @@
     </section>`;
   }
 
-  /* ==================== Assignments List ("הדפים שלי") ==================== */
+  /* ==================== Left Column: Calm Tracking Panel ("הדפים שלי") ==================== */
   function renderAssignmentsCard() {
     const myEmail = (state.user?.email || '').toLowerCase();
     const effectiveScope = state.isAdmin ? state.filterScope : 'mine';
@@ -584,16 +717,14 @@
     const allStudents = rosterStudentsList();
 
     const listHtml = !filtered.length
-      ? `<div class="ds-paper-card ds-empty-paper">
+      ? `<div class="ds-empty-desk">
           ${state.assignments.length && state.isAdmin && q
             ? `<div class="ds-empty">לא נמצאו מטלות בסינון הנוכחי.</div>`
-            : `<div class="ds-empty-desk">
-                <strong class="ds-empty-desk-title">עדיין לא הונחו דפים במגירות</strong>
-                <span class="ds-empty-desk-sub">מלאו את הטופס למעלה כדי להניח את הדף הראשון.</span>
-              </div>`
+            : `<strong class="ds-empty-desk-title">עדיין לא הונחו דפים במגירות</strong>
+               <span class="ds-empty-desk-sub">בחרו קבוצה ומסמך מימין כדי להניח את הדף הראשון.</span>`
           }
         </div>`
-      : `<div class="ds-assignment-list">${filtered.map(a => {
+      : `<div class="ds-assignment-rows">${filtered.map(a => {
           const copiesMap = a.copies && typeof a.copies === 'object' ? a.copies : {};
           const copyCount = Object.keys(copiesMap).length;
           const isLocked = a.status === 'locked';
@@ -605,30 +736,29 @@
           const missingStudents = addOpen ? allStudents.filter(s => !copiesMap[s.dsKey]) : [];
           const subjIdx = subjectColorIndex(a.subject);
 
-          return `<article class="ds-assignment-card is-clickable ${isLocked ? 'is-sealed' : 'is-live'}" data-card-track-id="${esc(a.id)}" tabindex="0" role="button" aria-label="מעקב חניכים עבור ${esc(a.title || 'מטלה ללא שם')}">
-            <div class="ds-assignment-top">
+          return `<article class="ds-assignment-row is-clickable ${isLocked ? 'is-sealed' : 'is-live'}${menuOpen ? ' has-menu-open' : ''}" data-card-track-id="${esc(a.id)}" tabindex="0" role="button" aria-label="מעקב חניכים עבור ${esc(a.title || 'מטלה ללא שם')}">
+            <div class="ds-assignment-row-main">
               <div class="ds-assignment-main">
                 ${isLocked
-                  ? `<span class="ds-subject-tab ds-subj-${subjIdx}" style="margin-top:2px;">${esc(a.subject || 'מטלה')}</span>`
+                  ? `<span class="ds-stamp ds-stamp-compact${isJustSealed ? ' is-stamping' : ''}" aria-label="נעול לצפייה בלבד">נעול</span>`
                   : `<span class="ds-live-pill"><span class="ds-live-dot" aria-hidden="true"></span><span>פתוח</span></span>`
                 }
                 <div style="min-width:0;">
                   <h3 class="ds-assignment-title">${esc(a.title || 'מטלה ללא שם')}</h3>
                   <div class="ds-assignment-meta">
-                    ${!isLocked && a.subject ? `<span class="ds-subject-tab ds-subj-${subjIdx}">${esc(a.subject)}</span>` : ''}
+                    ${a.subject ? `<span class="ds-subject-tab ds-subj-${subjIdx}">${esc(a.subject)}</span>` : ''}
                     <span class="ds-meta-pill">${esc(assignmentTargetDisplay(a))}</span>
                     <span class="ds-meta-dot">·</span>
                     <span class="tabular">${esc(Core.formatDateDDMMYY(a.createdAt))}</span>
                     <span class="ds-meta-dot">·</span>
                     <span class="tabular">${esc(Core.formatDrawerCount(copyCount))}</span>
                     ${effectiveScope === 'all' && a.teacherName ? `<span class="ds-meta-dot">·</span><span>${esc(a.teacherName)}</span>` : ''}
+                    ${isHidden ? '<span class="ds-badge-hidden">מוסתר מחניכים</span>' : ''}
                   </div>
                 </div>
               </div>
 
               <div class="ds-card-controls" data-no-track="true">
-                ${isHidden ? '<span class="ds-badge-hidden">מוסתר מחניכים</span>' : ''}
-                ${isLocked ? `<span class="ds-stamp ds-stamp-compact${isJustSealed ? ' is-stamping' : ''}" aria-label="נעול לצפייה בלבד">נעול</span>` : ''}
                 <button type="button" class="ds-btn ${isLocked ? 'ds-btn-paper' : 'ds-btn-seal'} ds-btn-sm" data-act="toggleLock" data-id="${esc(a.id)}"${isBusy ? ' disabled' : ''}>
                   ${isLocked ? ICONS.unlock : ICONS.lock}
                   <span>${isLocked ? 'פתח עריכה' : 'נעל עריכה'}</span>
@@ -674,9 +804,9 @@
       </div>
     ` : '';
 
-    return `<section class="ds-assignments-section" aria-label="הדפים שלי">
-      <div class="ds-section-bar">
-        <h2 class="ds-section-heading">הדפים שלי</h2>
+    return `<section class="ds-tracking-panel" aria-label="הדפים שלי">
+      <div class="ds-tracking-panel-head">
+        <h2 class="ds-tracking-heading">הדפים שלי</h2>
         ${adminControlsHtml}
       </div>
       ${listHtml}
@@ -730,9 +860,7 @@
     let summaryText = '';
     if (state.trackingLoading) {
       summaryText = 'בודק סטטוס עריכה בדרייב...';
-    } else if (state.trackingNeedsDrive) {
-      summaryText = `${Core.formatStudentCount(rows.length)} במטלה`;
-    } else if (state.trackingError) {
+    } else if (state.trackingNeedsDrive || state.trackingError) {
       summaryText = `${Core.formatStudentCount(rows.length)} במטלה`;
     } else {
       summaryText = `${editedCount} ערכו · ${notStartedCount} טרם התחילו`;
@@ -855,9 +983,13 @@
     }
 
     main.innerHTML = `
-      ${renderDistributeCard()}
-      ${renderAssignmentsCard()}
+      <div class="ds-teacher-workspace">
+        ${renderDistributeCard()}
+        ${renderAssignmentsCard()}
+      </div>
       ${renderStudentPickerModal()}
+      ${renderGroupPinsModal()}
+      ${renderDrivePickerModal()}
       ${renderTrackingModal()}
       ${renderPinModal()}
       ${renderDeleteModal()}
@@ -896,7 +1028,7 @@
         }
       }
     }
-    updateTemplateHintOnly();
+    updateDistributeSubmitBtnOnly();
   }
 
   function pickGroupOption(value, label) {
@@ -904,8 +1036,6 @@
     state.groupQuery = label || groupDisplay(value);
     state.groupDropdownOpen = false;
     state.groupActiveIdx = -1;
-    const autoSubject = Core.extractGroupSubject(value);
-    if (autoSubject) state.subject = autoSubject;
     syncSelectedTargetStudents();
     render();
   }
@@ -926,6 +1056,11 @@
     }
   }
 
+  function updateDrivePickerListOnly() {
+    const list = $('dsDrivePickerList');
+    if (list) list.innerHTML = renderDrivePickerListInner();
+  }
+
   function updateDistProgressInPlace() {
     const wrap = $('dsDistProgressWrap');
     if (!wrap || !state.distProgress) return false;
@@ -941,23 +1076,171 @@
     return true;
   }
 
-  function updateTemplateHintOnly() {
-    const hint = $('dsTemplateHint');
+  function updateDistributeSubmitBtnOnly() {
     const btn = $('dsDistributeBtn');
-    const templateId = Drive.extractFileId(state.templateUrl);
-    const hasUrl = state.templateUrl.trim().length > 0;
-    if (hint) {
-      if (hasUrl && templateId) hint.innerHTML = '<span class="ds-hint is-ok">✓ הקישור תקין וזוהה בהצלחה</span>';
-      else if (hasUrl) hint.innerHTML = '<span class="ds-hint is-err">הקישור לא נראה כמו מסמך Google Docs תקין — בדקו שהועתק במלואו</span>';
-      else hint.innerHTML = '';
+    if (btn) btn.disabled = !canSubmitDistribute();
+  }
+
+  function updateDocCheckUiOnly() {
+    const wrap = $('dsDocCheckWrap');
+    if (wrap) wrap.innerHTML = renderDocCheckStatusInner();
+    updateDistributeSubmitBtnOnly();
+  }
+
+  /* ==================== Live Document Verification ==================== */
+  async function verifyTemplateDoc(docId, { interactiveAuth = false } = {}) {
+    const cleanId = String(docId || '').trim();
+    if (!cleanId) return;
+
+    const mySeq = ++docCheckSeq;
+
+    if (!hasValidDriveConnection() && !interactiveAuth) {
+      state.docCheckStatus = 'no_drive';
+      state.verifiedDocId = '';
+      state.docCheckError = '';
+      updateDocCheckUiOnly();
+      return;
     }
-    if (btn) {
-      const configMissing = !state.config?.sharedDriveId || !state.config?.oauthClientId;
-      const targetStudents = studentsForGroup(state.selectedTarget);
-      const selectedCount = targetStudents.filter(s => state.selectedKeys.has(s.dsKey)).length;
-      btn.disabled = state.distributing || configMissing || !state.title.trim() || !state.subject.trim()
-        || !state.selectedTarget || selectedCount === 0 || !templateId;
+
+    state.docCheckStatus = 'checking';
+    state.verifiedDocId = '';
+    state.docCheckError = '';
+    updateDocCheckUiOnly();
+
+    try {
+      const token = await ensureDriveToken(false);
+      renderTopbar();
+      const meta = await Drive.fetchDocMetadata(token, cleanId);
+      if (mySeq !== docCheckSeq) return;
+
+      if (meta.mimeType !== Drive.GOOGLE_DOC_MIME) {
+        state.docCheckStatus = 'not_doc';
+        state.verifiedDocId = '';
+        state.verifiedDocName = '';
+        updateDocCheckUiOnly();
+        return;
+      }
+
+      state.docCheckStatus = 'ok';
+      state.verifiedDocId = meta.id || cleanId;
+      state.verifiedDocName = meta.name || 'מסמך Google Docs';
+      if (state.titleEditedForDocId !== state.verifiedDocId) {
+        state.title = state.verifiedDocName;
+      }
+      updateDocCheckUiOnly();
+    } catch (err) {
+      if (mySeq !== docCheckSeq) return;
+      const status = Number(err?.status);
+      if (status === 401) {
+        state.docCheckStatus = 'no_drive';
+        state.verifiedDocId = '';
+        renderTopbar();
+      } else if (status === 403 || status === 404) {
+        state.docCheckStatus = 'no_access';
+        state.verifiedDocId = '';
+      } else {
+        state.docCheckStatus = 'error';
+        state.verifiedDocId = '';
+        state.docCheckError = err?.message || 'בדיקת הגישה למסמך נכשלה.';
+      }
+      updateDocCheckUiOnly();
     }
+  }
+
+  function scheduleTemplateDocCheck(rawUrl) {
+    clearTimeout(docCheckTimer);
+    docCheckSeq++;
+    const trimmed = String(rawUrl || '').trim();
+    if (!trimmed) {
+      state.docCheckStatus = 'idle';
+      state.verifiedDocId = '';
+      state.verifiedDocName = '';
+      state.title = '';
+      state.titleEditedForDocId = '';
+      state.editingDocTitle = false;
+      state.docCheckError = '';
+      updateDocCheckUiOnly();
+      return;
+    }
+
+    const docId = Drive.extractFileId(trimmed);
+    if (!docId) {
+      state.docCheckStatus = 'invalid_url';
+      state.verifiedDocId = '';
+      state.verifiedDocName = '';
+      state.editingDocTitle = false;
+      updateDocCheckUiOnly();
+      return;
+    }
+
+    if (docId === state.verifiedDocId && state.docCheckStatus === 'ok') {
+      updateDocCheckUiOnly();
+      return;
+    }
+
+    state.docCheckStatus = 'checking';
+    state.verifiedDocId = '';
+    state.docCheckError = '';
+    updateDocCheckUiOnly();
+    docCheckTimer = setTimeout(() => {
+      verifyTemplateDoc(docId, { interactiveAuth: false });
+    }, DOC_CHECK_DEBOUNCE_MS);
+  }
+
+  /* ==================== Recent Drive Docs Picker Actions ==================== */
+  async function loadDrivePickerDocs({ interactiveAuth = false } = {}) {
+    const mySeq = ++drivePickerSeq;
+    if (!hasValidDriveConnection() && !interactiveAuth) {
+      state.drivePickerLoading = false;
+      state.drivePickerNeedsDrive = true;
+      state.drivePickerError = '';
+      updateDrivePickerListOnly();
+      return;
+    }
+
+    state.drivePickerLoading = true;
+    state.drivePickerNeedsDrive = false;
+    state.drivePickerError = '';
+    updateDrivePickerListOnly();
+
+    try {
+      const token = await ensureDriveToken(false);
+      renderTopbar();
+      const docs = await Drive.listRecentGoogleDocs(token, {
+        query: state.drivePickerQuery,
+        pageSize: 15
+      });
+      if (mySeq !== drivePickerSeq || !state.drivePickerOpen) return;
+      state.drivePickerDocs = docs;
+      state.drivePickerNeedsDrive = false;
+      state.drivePickerError = '';
+    } catch (err) {
+      if (mySeq !== drivePickerSeq || !state.drivePickerOpen) return;
+      if (Number(err?.status) === 401) {
+        state.drivePickerNeedsDrive = true;
+        state.drivePickerError = '';
+        renderTopbar();
+      } else {
+        state.drivePickerError = err?.message || 'לא הצלחנו לטעון את המסמכים מהדרייב המוסדי.';
+      }
+    } finally {
+      if (mySeq === drivePickerSeq && state.drivePickerOpen) {
+        state.drivePickerLoading = false;
+        updateDrivePickerListOnly();
+      }
+    }
+  }
+
+  function openDrivePickerModal() {
+    state.drivePickerOpen = true;
+    state.drivePickerQuery = '';
+    state.drivePickerDocs = [];
+    state.drivePickerError = '';
+    state.drivePickerNeedsDrive = false;
+    render();
+    const inp = $('dsDrivePickerSearch');
+    if (inp) inp.focus();
+    loadDrivePickerDocs({ interactiveAuth: false });
   }
 
   /* ==================== Live Tracking Actions ==================== */
@@ -965,11 +1248,7 @@
     const assignment = state.assignments.find(a => a.id === assignmentId);
     if (!assignment) return;
 
-    const clientId = state.config?.oauthClientId || '';
-    const email = state.user?.email || '';
-    const hasToken = Boolean(clientId && Drive.hasValidDriveToken(clientId, email));
-
-    if (!hasToken && !interactiveAuth) {
+    if (!hasValidDriveConnection() && !interactiveAuth) {
       state.trackingLoading = false;
       state.trackingNeedsDrive = true;
       state.trackingError = '';
@@ -1049,21 +1328,22 @@
     if (unsubAssignments) { unsubAssignments(); unsubAssignments = null; }
     state.user = null;
     state.assignments = [];
+    state.pinsMap = null;
     if (fbAuth) await fbAuth.signOut().catch(() => {});
     render();
   }
 
   async function handleDistribute() {
     if (state.distributing) return;
-    const title = state.title.trim();
-    const subject = state.subject.trim();
     const rawTarget = state.selectedTarget;
     const targetLabel = groupDisplay(rawTarget);
-    const templateId = Drive.extractFileId(state.templateUrl);
+    const title = (state.title || state.verifiedDocName || '').trim();
+    const subject = Core.resolveGroupSubject(rawTarget);
+    const templateId = state.verifiedDocId || Drive.extractFileId(state.templateUrl);
     const chosen = studentsForGroup(rawTarget).filter(s => state.selectedKeys.has(s.dsKey));
 
-    if (!title || !subject || !targetLabel || !templateId || !chosen.length) {
-      toast('יש למלא את כל השדות ולבחור לפחות חניך אחד.', true);
+    if (!title || !targetLabel || !templateId || state.docCheckStatus !== 'ok' || !chosen.length) {
+      toast('יש לבחור קבוצת לימוד ומסמך Google Docs מאומת.', true);
       return;
     }
 
@@ -1122,7 +1402,7 @@
         if (Number(firstErr?.status) === 401) renderTopbar();
         throw new Error(Drive.formatDriveErrorMessage(
           firstErr,
-          'לא הצלחנו ליצור עותקים בדרייב. ודאו שהמסמך נמצא בדרייב המוסדי (@edu-haifa.org.il) או משותף אליו'
+          "אין גישה למסמך — אם הוא בדרייב הפרטי, שנו בו את השיתוף ל'כל מי שקיבל את הקישור' ולחצו 'בדוק שוב'"
         ));
       }
 
@@ -1156,8 +1436,15 @@
 
       saveTeacherGroup(state.user.email, rawTarget);
 
-      state.title = '';
       state.templateUrl = '';
+      state.title = '';
+      state.verifiedDocId = '';
+      state.verifiedDocName = '';
+      state.titleEditedForDocId = '';
+      state.editingDocTitle = false;
+      state.docCheckStatus = 'idle';
+      state.docCheckError = '';
+
       const successMsg = Core.formatDistributionSuccessToast(title, batch.succeeded.length);
       toast(batch.failed.length ? `${successMsg} (${batch.failed.length} לא נוצרו)` : successMsg);
     } catch (err) {
@@ -1332,13 +1619,15 @@
     render();
     try {
       const emailLower = (state.user?.email || '').toLowerCase();
-      const [cfgSnap, rosterSnap, allowedSnap] = await Promise.all([
+      const [cfgSnap, rosterSnap, pinsSnap, allowedSnap] = await Promise.all([
         fbDb.collection('docShareMeta').doc('config').get(),
         fbDb.collection('docShareMeta').doc('roster').get(),
+        fbDb.collection('docShareMeta').doc('pins').get().catch(() => null),
         emailLower ? fbDb.collection('allowedUsers').doc(emailLower).get().catch(() => null) : Promise.resolve(null)
       ]);
       state.config = cfgSnap.exists ? cfgSnap.data() : null;
       state.roster = rosterSnap.exists ? rosterSnap.data() : null;
+      state.pinsMap = (pinsSnap && pinsSnap.exists && pinsSnap.data()?.pins) ? pinsSnap.data().pins : null;
       state.indexes = Core.buildDocShareIndexes(state.roster);
       state.isAdmin = Boolean(allowedSnap && allowedSnap.exists && allowedSnap.data()?.active !== false && allowedSnap.data()?.role === 'admin');
 
@@ -1374,6 +1663,10 @@
           ensureDriveToken(true).then(() => {
             renderTopbar();
             toast('Google Drive מחובר ומוכן להפצה');
+            const pendingId = Drive.extractFileId(state.templateUrl);
+            if (pendingId && state.docCheckStatus === 'no_drive') {
+              verifyTemplateDoc(pendingId, { interactiveAuth: false });
+            }
           }).catch(err => toast(err?.message || 'חיבור הדרייב נכשל', true));
         } else if (act === 'pickGroupOption') {
           pickGroupOption(btn.dataset.value || '', btn.dataset.label || '');
@@ -1413,6 +1706,58 @@
         } else if (act === 'clearAllStudents') {
           state.selectedKeys = new Set();
           updateStudentModalListOnly();
+        } else if (act === 'openGroupPinsModal') {
+          state.groupPinsModalOpen = true;
+          render();
+        } else if (act === 'closeGroupPinsModal') {
+          state.groupPinsModalOpen = false;
+          render();
+        } else if (act === 'closeGroupPinsModalBackdrop') {
+          if (e.target === btn) {
+            state.groupPinsModalOpen = false;
+            render();
+          }
+        } else if (act === 'openDrivePicker') {
+          openDrivePickerModal();
+        } else if (act === 'closeDrivePicker') {
+          state.drivePickerOpen = false;
+          render();
+        } else if (act === 'closeDrivePickerBackdrop') {
+          if (e.target === btn) {
+            state.drivePickerOpen = false;
+            render();
+          }
+        } else if (act === 'connectDriveForPicker') {
+          loadDrivePickerDocs({ interactiveAuth: true });
+        } else if (act === 'pickDriveDoc') {
+          const docId = btn.dataset.docId || '';
+          const docName = btn.dataset.docName || 'מסמך Google Docs';
+          const docUrl = btn.dataset.docUrl || (docId ? `https://docs.google.com/document/d/${docId}/edit` : '');
+          clearTimeout(docCheckTimer);
+          docCheckSeq++;
+          state.templateUrl = docUrl;
+          state.verifiedDocId = docId;
+          state.verifiedDocName = docName;
+          state.title = docName;
+          state.titleEditedForDocId = '';
+          state.editingDocTitle = false;
+          state.docCheckStatus = 'ok';
+          state.docCheckError = '';
+          state.drivePickerOpen = false;
+          render();
+        } else if (act === 'toggleEditDocTitle') {
+          state.editingDocTitle = !state.editingDocTitle;
+          updateDocCheckUiOnly();
+          if (state.editingDocTitle) {
+            const inp = $('dsTitle');
+            if (inp) { inp.focus(); try { inp.select(); } catch {} }
+          }
+        } else if (act === 'recheckDoc') {
+          const docId = Drive.extractFileId(state.templateUrl);
+          if (docId) verifyTemplateDoc(docId, { interactiveAuth: false });
+        } else if (act === 'connectDriveForDocCheck') {
+          const docId = Drive.extractFileId(state.templateUrl);
+          if (docId) verifyTemplateDoc(docId, { interactiveAuth: true });
         } else if (act === 'openPinModal') {
           state.pinModalOpen = true;
           state.pinQuery = '';
@@ -1496,7 +1841,7 @@
         return;
       }
 
-      // Clicking an assignment card opens live tracking modal (unless clicking controls/add-student box)
+      // Clicking an assignment row opens live tracking modal (unless clicking controls/add-student box)
       const trackCard = e.target.closest && e.target.closest('[data-card-track-id]');
       if (trackCard && !e.target.closest('[data-no-track="true"]')) {
         openTrackingModal(trackCard.dataset.cardTrackId);
@@ -1524,6 +1869,16 @@
 
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape') {
+        if (state.drivePickerOpen) {
+          state.drivePickerOpen = false;
+          render();
+          return;
+        }
+        if (state.groupPinsModalOpen) {
+          state.groupPinsModalOpen = false;
+          render();
+          return;
+        }
         if (state.studentModalOpen) {
           state.studentModalOpen = false;
           render();
@@ -1551,7 +1906,7 @@
         }
       }
 
-      // Keyboard activation for clickable assignment card
+      // Keyboard activation for clickable assignment row
       if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.dataset && e.target.dataset.cardTrackId) {
         e.preventDefault();
         openTrackingModal(e.target.dataset.cardTrackId);
@@ -1598,13 +1953,13 @@
       const id = e.target.id;
       if (id === 'dsTitle') {
         state.title = e.target.value;
-        updateTemplateHintOnly();
-      } else if (id === 'dsSubject') {
-        state.subject = e.target.value;
-        updateTemplateHintOnly();
+        if (state.verifiedDocId) state.titleEditedForDocId = state.verifiedDocId;
+        const textEl = document.querySelector('.ds-verified-doc-text');
+        if (textEl) textEl.textContent = `✓ זוהה: "${state.title || state.verifiedDocName || 'מסמך Google Docs'}"`;
+        updateDistributeSubmitBtnOnly();
       } else if (id === 'dsTemplateUrl') {
         state.templateUrl = e.target.value;
-        updateTemplateHintOnly();
+        scheduleTemplateDocCheck(state.templateUrl);
       } else if (id === 'dsGroupSearch') {
         const val = e.target.value;
         const hadSelection = Boolean(state.selectedTarget);
@@ -1624,6 +1979,12 @@
       } else if (id === 'dsStudentModalSearch') {
         state.studentModalQuery = e.target.value;
         updateStudentModalListOnly();
+      } else if (id === 'dsDrivePickerSearch') {
+        state.drivePickerQuery = e.target.value;
+        clearTimeout(drivePickerTimer);
+        drivePickerTimer = setTimeout(() => {
+          loadDrivePickerDocs({ interactiveAuth: false });
+        }, DRIVE_PICKER_DEBOUNCE_MS);
       } else if (id === 'dsPinSearch') {
         state.pinQuery = e.target.value;
         if (!state.pinQuery.trim()) state.pinSelectedKey = '';

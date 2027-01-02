@@ -1074,12 +1074,15 @@ test('teacherNamesMatch & filterTeacherGroups normalize Hebrew word-order revers
   assert.equal(fallback.visible.length, 3);
 });
 
-test('extractGroupSubject auto-fills subject cleanly from study group names', () => {
+test('extractGroupSubject and resolveGroupSubject auto-fill subject cleanly with fallback to כללי', () => {
   assert.equal(Core.extractGroupSubject('אזרחות י1-יב4 רמי בר [2521]'), 'אזרחות');
   assert.equal(Core.extractGroupSubject('היסטוריה ט\' ט1-יב4 דנה לוי [6]'), 'היסטוריה');
   assert.equal(Core.extractGroupSubject('אנגלית 5 יח"ל יב1 שרה כהן [30]'), 'אנגלית 5 יח"ל');
   assert.equal(Core.extractGroupSubject('סדנת כתיבה [12]'), 'סדנת כתיבה');
   assert.equal(Core.extractGroupSubject(''), '');
+  assert.equal(Core.resolveGroupSubject('אזרחות י1-יב4 רמי בר [2521]'), 'אזרחות');
+  assert.equal(Core.resolveGroupSubject(''), 'כללי');
+  assert.equal(Core.resolveGroupSubject('י1-י3 רמי בר [9]'), 'כללי');
 });
 
 test('detectCopyEditStatus distinguishes <=15s (not edited) vs >15s (edited), supports baselineModifiedTime, and handles missing fields', () => {
@@ -1128,7 +1131,11 @@ test('Hebrew singular/plural helpers format drawers, students, selection labels,
   assert.equal(Core.formatDistributionSuccessToast('דף עבודה', 14), 'הדף "דף עבודה" הונח ב-14 מגירות');
 });
 
-test('Drive listFolderFiles fetches folder files in a single call and formatDriveErrorMessage handles 404/403/401', async () => {
+test('Drive listFolderFiles, escapeDriveQueryString, fetchDocMetadata, listRecentGoogleDocs, and formatDriveErrorMessage', async () => {
+  // escapeDriveQueryString
+  assert.equal(Drive.escapeDriveQueryString("דף עבודה 'מיוחד' \\ 1"), "דף עבודה \\'מיוחד\\' \\\\ 1");
+
+  // listFolderFiles
   const calls = [];
   const fakeFetch = async (url, opts) => {
     calls.push({ method: opts.method || 'GET', url });
@@ -1152,48 +1159,128 @@ test('Drive listFolderFiles fetches folder files in a single call and formatDriv
   assert.ok(decodeURIComponent(calls[0].url).includes("'fld-123' in parents and trashed = false"));
   assert.ok(decodeURIComponent(calls[0].url).includes('files(id,name,createdTime,modifiedTime,webViewLink)'));
 
+  // fetchDocMetadata
+  let metaUrl = '';
+  const meta = await Drive.fetchDocMetadata('tok-1', '1AbCdEfGhIjKlMnOpQrStUvWx', {
+    fetchImpl: async url => {
+      metaUrl = url;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ id: '1AbCdEfGhIjKlMnOpQrStUvWx', name: 'דף חזרה לבגרות', mimeType: 'application/vnd.google-apps.document' })
+      };
+    }
+  });
+  assert.equal(meta.name, 'דף חזרה לבגרות');
+  assert.equal(meta.mimeType, Drive.GOOGLE_DOC_MIME);
+  assert.ok(metaUrl.includes('fields=id,name,mimeType&supportsAllDrives=true'));
+
+  // listRecentGoogleDocs with search query containing single quote
+  let recentUrl = '';
+  const recent = await Drive.listRecentGoogleDocs('tok-1', {
+    query: "תנ'ך",
+    pageSize: 15,
+    fetchImpl: async url => {
+      recentUrl = url;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          files: [{ id: 'd1', name: "דף תנ'ך", modifiedTime: '2027-01-02T09:00:00Z', webViewLink: 'https://docs.google.com/document/d/d1/edit' }]
+        })
+      };
+    }
+  });
+  assert.equal(recent.length, 1);
+  assert.ok(recentUrl.includes('pageSize=15'));
+  assert.ok(recentUrl.includes('supportsAllDrives=true'));
+  assert.ok(recentUrl.includes('includeItemsFromAllDrives=true'));
+  assert.ok(decodeURIComponent(recentUrl).includes("mimeType = 'application/vnd.google-apps.document' and trashed = false"));
+  assert.ok(decodeURIComponent(recentUrl).includes("name contains 'תנ\\'ך'"));
+  assert.ok(decodeURIComponent(recentUrl).includes('modifiedTime desc'));
+
+  // formatDriveErrorMessage (404/403 private-drive guidance + 401 reconnect)
   const err404 = Object.assign(new Error('Not Found'), { status: 404 });
   const err403 = Object.assign(new Error('Forbidden'), { status: 403 });
   const err401 = Object.assign(new Error('Unauthorized'), { status: 401 });
-  assert.match(Drive.formatDriveErrorMessage(err404), /@edu-haifa\.org\.il/);
-  assert.match(Drive.formatDriveErrorMessage(err403), /@edu-haifa\.org\.il/);
+  assert.match(Drive.formatDriveErrorMessage(err404), /כל מי שקיבל את הקישור/);
+  assert.match(Drive.formatDriveErrorMessage(err403), /כל מי שקיבל את הקישור/);
   assert.match(Drive.formatDriveErrorMessage(err401), /חיבור לדרייב/);
 });
 
-test('Teacher desk UI (docs-teacher.html / docShareTeacher.js) enforces simplified topbar, study-groups-only form, admin-only controls, no Drive folder links, and live tracking modal', () => {
+test('buildGroupPinsList resolves PINs by dsKey, sorts alphabetically א-ב, falls back to — when missing, and never exposes sid', () => {
+  const students = [
+    { dsKey: 'ds_bbbbbbbbbbbbbbbb', firstName: 'נועה', lastName: 'כהן', sid: '301234567' },
+    { dsKey: 'ds_aaaaaaaaaaaaaaaa', firstName: 'איתי', lastName: 'לוי', sid: '309876543' },
+    { dsKey: 'ds_cccccccccccccccc', firstName: 'דניאל', lastName: 'בר', sid: '305556667' }
+  ];
+  const pinsMap = {
+    ds_bbbbbbbbbbbbbbbb: '4829',
+    ds_aaaaaaaaaaaaaaaa: '7391'
+    // ds_cccccccccccccccc intentionally missing PIN
+  };
+
+  const rows = Core.buildGroupPinsList(students, pinsMap);
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rows.map(r => r.displayName), ['איתי לוי', 'דניאל בר', 'נועה כהן']);
+  assert.equal(rows[0].pin, '7391');
+  assert.equal(rows[1].pin, '—');
+  assert.equal(rows[2].pin, '4829');
+
+  const json = JSON.stringify(rows);
+  assert.ok(!json.includes('301234567'));
+  assert.ok(!json.includes('309876543'));
+  assert.ok(!json.includes('305556667'));
+});
+
+test('Teacher desk UI (docs-teacher.html / docShareTeacher.js / docShare.css) enforces flat topbar, 2-column layout, 2-step form, group PINs modal, live doc check, recent docs picker, and Bidi', () => {
   const teacherHtml = fs.readFileSync(path.join(__dirname, '..', 'docs-teacher.html'), 'utf8');
   const teacherSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'docShareTeacher.js'), 'utf8');
+  const cssSrc = fs.readFileSync(path.join(__dirname, '..', 'css', 'docShare.css'), 'utf8');
 
-  // Top bar cleanup
+  // Flat pinned topbar & topbar cleanup
+  assert.ok(teacherHtml.includes('class="ds-teacher-topbar"'), 'Teacher topbar must be flat pinned bar');
   assert.ok(!teacherHtml.includes('המגירה שלי · תיכון אתגרי העתיד'), 'Subtitle must be removed from docs-teacher.html');
   assert.ok(!teacherSrc.includes('קיר המגירות'), 'Drawer wall link must be removed from teacher topbar');
   assert.ok(!teacherSrc.includes('דרייב מחובר'), 'Connected Drive badge must be removed');
+  assert.ok(teacherSrc.includes('איתור קוד חניך'), 'PIN button must be labeled איתור קוד חניך');
   assert.ok(teacherSrc.includes('חיבור לדרייב'), 'Drive connect button must be shown only when disconnected');
 
-  // Study groups only & no Drive folder links anywhere
+  // 2-step form, no visible subject field, no homeroom toggle, no Drive folder links
+  assert.ok(teacherSrc.includes('1. למי?'));
+  assert.ok(teacherSrc.includes('2. איזה דף?'));
+  assert.ok(!teacherSrc.includes('id="dsSubject"'), 'Visible subject input must be removed from distribute form');
   assert.ok(!teacherSrc.includes('כיתת אם'), 'Homeroom audience mode toggle must be removed');
   assert.ok(!teacherSrc.includes('פתח תיקייה בדרייב'), 'Success banner Drive folder link must be removed');
   assert.ok(!teacherSrc.includes('תיקייה בדרייב'), 'Card Drive folder link must be removed');
-  assert.ok(!teacherSrc.includes('ds-masking-tape'), 'Yellow masking tape must be removed from assignment cards');
+  assert.ok(!teacherSrc.includes('ds-masking-tape'), 'Yellow masking tape must be removed');
   assert.ok(!teacherSrc.includes('דפים שהונחו במגירות'), 'Separate white assignments header card must be removed');
 
-  // Admin-only gating of "כלל בית הספר" and search input
+  // Group PINs modal + Zoom warning + Recent Docs picker + Bidi
+  assert.ok(teacherSrc.includes('קודי הכניסה של הקבוצה'));
+  assert.ok(teacherSrc.includes('שימו לב: אל תשתפו מסך בזום כשהרשימה פתוחה'));
+  assert.ok(teacherSrc.includes('בחר מהדרייב המוסדי'));
+  assert.ok(teacherSrc.includes('לא רואה קבוצה? הצג הכול'));
+  assert.ok(teacherSrc.includes('הצג רק את הקבוצות שלי'));
+  assert.ok(teacherSrc.includes('<bdi dir="ltr">@${esc(Core.ORG_DOMAIN)}</bdi>'), 'Org domain must be wrapped in <bdi dir="ltr">');
+
+  // Admin-only gating & live tracking modal preserved
   assert.ok(teacherSrc.includes('const adminControlsHtml = state.isAdmin ?'), 'All-school toggle and search must be gated by state.isAdmin');
   assert.ok(teacherSrc.includes('כלל בית הספר'));
   assert.ok(teacherSrc.includes('הדפים שלי'));
-
-  // Card action & tracking modal
   assert.ok(teacherSrc.includes('נעל עריכה'));
   assert.ok(teacherSrc.includes('פתח עריכה'));
   assert.ok(teacherSrc.includes('בוצעה עריכה'));
   assert.ok(teacherSrc.includes('לא בוצעה עריכה'));
   assert.ok(teacherSrc.includes('התחבר לדרייב לבדיקת עריכות'));
-  assert.ok(teacherSrc.includes('לא רואה קבוצה? הצג הכול'));
-  assert.ok(teacherSrc.includes('הצג רק את הקבוצות שלי'));
+
+  // 2-column desktop layout (> 900px) & responsive collapse (<= 900px)
+  assert.match(cssSrc, /\.ds-teacher-workspace\s*\{[^}]*grid-template-columns:\s*minmax\(340px,\s*42fr\)\s*minmax\(0,\s*58fr\)/);
+  assert.match(cssSrc, /@media\s*\(max-width:\s*900px\)\s*\{[\s\S]*?\.ds-teacher-workspace\s*\{[^}]*grid-template-columns:\s*1fr/);
 
   // Cache-busters updated in docs-teacher.html
-  assert.ok(teacherHtml.includes('css/docShare.css?v=20270102b'));
-  assert.ok(teacherHtml.includes('js/docShareCore.js?v=20270102b'));
-  assert.ok(teacherHtml.includes('js/docShareDrive.js?v=20270102b'));
-  assert.ok(teacherHtml.includes('js/docShareTeacher.js?v=20270102b'));
+  assert.ok(teacherHtml.includes('css/docShare.css?v=20270102c'));
+  assert.ok(teacherHtml.includes('js/docShareCore.js?v=20270102c'));
+  assert.ok(teacherHtml.includes('js/docShareDrive.js?v=20270102c'));
+  assert.ok(teacherHtml.includes('js/docShareTeacher.js?v=20270102c'));
 });

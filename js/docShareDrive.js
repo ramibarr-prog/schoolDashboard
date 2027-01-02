@@ -4,6 +4,7 @@
   const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
   const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
   const FOLDER_MIME = 'application/vnd.google-apps.folder';
+  const GOOGLE_DOC_MIME = 'application/vnd.google-apps.document';
 
   let cachedToken = null;
 
@@ -105,8 +106,12 @@
     });
   }
 
-  function escapeDriveQuery(value) {
+  function escapeDriveQueryString(value) {
     return String(value ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  }
+
+  function escapeDriveQuery(value) {
+    return escapeDriveQueryString(value);
   }
 
   async function driveRequest(token, path, options = {}, { fetchImpl } = {}) {
@@ -412,25 +417,67 @@
     return allFiles;
   }
 
+  /**
+   * Fetches basic metadata (id, name, mimeType) for a Google Drive file.
+   */
+  async function fetchDocMetadata(token, docId, { fetchImpl } = {}) {
+    const cleanId = extractFileId(docId) || String(docId ?? '').trim();
+    if (!cleanId) {
+      const err = new Error('מזהה המסמך אינו תקין.');
+      err.status = 400;
+      throw err;
+    }
+    const url = `/files/${encodeURIComponent(cleanId)}?fields=id,name,mimeType&supportsAllDrives=true`;
+    const data = await driveRequest(token, url, { method: 'GET' }, { fetchImpl });
+    return {
+      id: data?.id || cleanId,
+      name: data?.name || '',
+      mimeType: data?.mimeType || ''
+    };
+  }
+
+  /**
+   * Lists the teacher's most recently modified Google Docs (with optional name search).
+   */
+  async function listRecentGoogleDocs(token, { query = '', pageSize = 15, fetchImpl } = {}) {
+    const safePageSize = Math.max(1, Math.min(50, Number(pageSize) || 15));
+    const trimmed = String(query ?? '').trim();
+    let q = `mimeType = '${GOOGLE_DOC_MIME}' and trashed = false`;
+    if (trimmed) {
+      q += ` and name contains '${escapeDriveQueryString(trimmed)}'`;
+    }
+    const url = `/files?supportsAllDrives=true&includeItemsFromAllDrives=true`
+      + `&orderBy=${encodeURIComponent('modifiedTime desc')}`
+      + `&pageSize=${safePageSize}`
+      + `&fields=${encodeURIComponent('files(id,name,modifiedTime,webViewLink)')}`
+      + `&q=${encodeURIComponent(q)}`;
+    const data = await driveRequest(token, url, { method: 'GET' }, { fetchImpl });
+    return Array.isArray(data?.files) ? data.files : [];
+  }
+
   function formatDriveErrorMessage(err, fallback = 'אירעה שגיאה בתקשורת עם Google Drive. נסו שוב.') {
     const status = Number(err?.status);
     if (status === 401) {
       return 'פג תוקף החיבור ל-Google Drive. לחצו על "חיבור לדרייב" ונסו שוב.';
     }
     if (status === 404 || (status === 403 && !isRetryableError(err))) {
-      return 'לא נמצאה גישה למסמך. ודאו שהוא נמצא בדרייב המוסדי (@edu-haifa.org.il) או משותף אליו';
+      return "אין גישה למסמך — אם הוא בדרייב הפרטי, שנו בו את השיתוף ל'כל מי שקיבל את הקישור' ולחצו 'בדוק שוב'";
     }
     return (err && err.message) ? err.message : fallback;
   }
 
   const api = {
     DRIVE_SCOPE,
+    GOOGLE_DOC_MIME,
     extractFileId,
+    escapeDriveQueryString,
     requestDriveToken,
     clearDriveToken,
     hasValidDriveToken,
     ensureFolderPath,
     copyAndShareForStudent,
+    fetchDocMetadata,
+    listRecentGoogleDocs,
     listFolderFiles,
     formatDriveErrorMessage,
     runBatched,
