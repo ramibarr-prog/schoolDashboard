@@ -1,13 +1,34 @@
 (function (root) {
   'use strict';
 
-  const Core = root.DocShareCore;
-  const esc = Core.escapeHtml;
+  const Core = root.DocShareCore || {};
+  const esc = typeof Core.escapeHtml === 'function' ? Core.escapeHtml : (v => String(v ?? ''));
   const $ = id => document.getElementById(id);
 
   const APP_NAME = 'docShareStudent';
   const SESSION_KEY = 'docShare.student.session.v2';
   const FRESH_WINDOW_MS = 48 * 60 * 60 * 1000;
+  const IOS_DOCS_APP_URL = 'https://apps.apple.com/app/id842842640';
+  const ANDROID_DOCS_APP_URL = 'https://play.google.com/store/apps/details?id=com.google.android.apps.docs.editors.docs';
+
+  /**
+   * Detects iOS/iPadOS or Android mobile browsers and returns the direct Google Docs
+   * app store link. Returns null on desktop browsers so no hint is shown.
+   */
+  function getMobileDocsAppLink(userAgent, platform, maxTouchPoints) {
+    const nav = typeof navigator !== 'undefined' ? navigator : null;
+    const ua = String(userAgent !== undefined ? userAgent : (nav?.userAgent || ''));
+    const plat = String(platform !== undefined ? platform : (nav?.platform || ''));
+    const touch = Number(maxTouchPoints !== undefined ? maxTouchPoints : (nav?.maxTouchPoints || 0));
+
+    if (/iPad|iPhone|iPod/i.test(ua) || (plat === 'MacIntel' && touch > 1)) {
+      return { os: 'ios', url: IOS_DOCS_APP_URL };
+    }
+    if (/Android/i.test(ua)) {
+      return { os: 'android', url: ANDROID_DOCS_APP_URL };
+    }
+    return null;
+  }
 
   /* Clean inline monoline SVGs (stroke="currentColor") matching assets/docshare/icons/ */
   const ICONS = {
@@ -543,6 +564,11 @@
       bodyHtml = topZoneHtml + bottomZoneHtml;
     }
 
+    const mobileApp = getMobileDocsAppLink();
+    const mobileHintHtml = mobileApp
+      ? `<p class="ds-mobile-docs-hint">עובדים מהטלפון? כדי לכתוב בדף צריך את אפליקציית <a href="${esc(mobileApp.url)}" target="_blank" rel="noopener noreferrer">Google Docs</a></p>`
+      : '';
+
     return `<div class="ds-drawer-interior" style="--grade-accent:${clsInfo.accent}">
       <header class="ds-interior-header">
         <div class="ds-interior-identity">
@@ -554,6 +580,7 @@
         </div>
       </header>
       ${bodyHtml}
+      ${mobileHintHtml}
     </div>`;
   }
 
@@ -861,9 +888,19 @@
     }
   }
 
-  document.addEventListener('DOMContentLoaded', () => {
-    bindEvents();
-    render();
-    initFirebase();
-  });
+  const api = { getMobileDocsAppLink };
+  if (typeof module === 'object' && module.exports) {
+    module.exports = api;
+  }
+  if (root) {
+    root.DocShareStudent = api;
+  }
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('DOMContentLoaded', () => {
+      bindEvents();
+      render();
+      initFirebase();
+    });
+  }
 })(typeof window !== 'undefined' ? window : globalThis);

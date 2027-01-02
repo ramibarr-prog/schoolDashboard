@@ -1035,8 +1035,55 @@ test('Student drawer UI (docs.html / docShareStudent.js / docShare.css) enforces
   assert.match(cssSrc, /\.ds-drawer-interior\s*\{[^}]*max-width:\s*640px/);
 
   // Cache-busters updated in docs.html
-  assert.ok(htmlSrc.includes('css/docShare.css?v=20270102b'));
-  assert.ok(htmlSrc.includes('js/docShareStudent.js?v=20270102b'));
+  assert.ok(htmlSrc.includes('css/docShare.css?v=20270102d'));
+  assert.ok(htmlSrc.includes('js/docShareStudent.js?v=20270102d'));
+  assert.ok(studentSrc.includes('עובדים מהטלפון? כדי לכתוב בדף צריך את אפליקציית'));
+});
+
+test('getMobileDocsAppLink detects Android, iPhone, and iPadOS store links and returns null on desktop', () => {
+  const Student = require('../js/docShareStudent.js');
+  // Android -> Google Play
+  const android = Student.getMobileDocsAppLink(
+    'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36',
+    'Linux armv8l',
+    5
+  );
+  assert.deepEqual(android, {
+    os: 'android',
+    url: 'https://play.google.com/store/apps/details?id=com.google.android.apps.docs.editors.docs'
+  });
+
+  // iPhone -> App Store
+  const iphone = Student.getMobileDocsAppLink(
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
+    'iPhone',
+    5
+  );
+  assert.deepEqual(iphone, {
+    os: 'ios',
+    url: 'https://apps.apple.com/app/id842842640'
+  });
+
+  // iPadOS (desktop-class UA reporting MacIntel + maxTouchPoints > 1) -> App Store
+  const ipadOs = Student.getMobileDocsAppLink(
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15',
+    'MacIntel',
+    5
+  );
+  assert.deepEqual(ipadOs, {
+    os: 'ios',
+    url: 'https://apps.apple.com/app/id842842640'
+  });
+
+  // Desktop Windows / macOS -> null
+  assert.equal(
+    Student.getMobileDocsAppLink('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/122.0.0.0 Safari/537.36', 'Win32', 0),
+    null
+  );
+  assert.equal(
+    Student.getMobileDocsAppLink('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15', 'MacIntel', 0),
+    null
+  );
 });
 
 test('teacherNamesMatch & filterTeacherGroups normalize Hebrew word-order reversal, combine past/saved groups, and fall back when empty', () => {

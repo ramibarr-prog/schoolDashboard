@@ -1375,6 +1375,27 @@ a:focus-visible {
   margin-top: 2px;
 }
 
+.ds-mobile-docs-hint {
+  margin: 4px 0 0;
+  text-align: center;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--ds-ink-subtle);
+}
+
+.ds-mobile-docs-hint a {
+  color: var(--ds-ink-muted);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: rgba(74, 80, 75, 0.45);
+  text-underline-offset: 3px;
+}
+
+.ds-mobile-docs-hint a:hover {
+  color: var(--ds-forest);
+  text-decoration-color: var(--ds-forest);
+}
+
 /* Serene Empty Drawer State */
 .ds-empty-drawer {
   text-align: center;
