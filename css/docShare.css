@@ -1678,8 +1678,14 @@ a:focus-visible {
 /* Searchable Group Combobox */
 .ds-combo {
   position: relative;
-  flex: 1 1 250px;
-  min-width: 220px;
+  width: 100%;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.ds-combo-input-wrap {
+  position: relative;
+  width: 100%;
 }
 
 .ds-combo-input {
@@ -2944,24 +2950,23 @@ a:focus-visible {
   transform: translate(2px, -2px);
 }
 
-/* ==================== Teacher 2-Column Workspace, 2-Step Form & Modals ==================== */
+/* ==================== Teacher Centered Single-Column Workspace, 2-Step Form & Modals ==================== */
 .ds-teacher-workspace {
-  display: grid;
-  grid-template-columns: minmax(340px, 42fr) minmax(0, 58fr);
-  gap: 22px;
-  align-items: start;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
   width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
 }
 
 .ds-distribute-card {
   border-radius: 18px;
   background: var(--ds-paper-pure);
-  padding: 18px 22px 22px;
+  padding: 16px 22px 20px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  position: sticky;
-  top: 72px;
+  gap: 14px;
   box-shadow:
     0 18px 40px -12px rgba(30, 35, 32, 0.24),
     0 4px 12px -4px rgba(30, 35, 32, 0.10);
@@ -2970,13 +2975,13 @@ a:focus-visible {
 .ds-two-step-form {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
 }
 
 .ds-step-block {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
 }
 
 .ds-step-head {
@@ -3133,35 +3138,76 @@ a:focus-visible {
   font-size: 0.88rem;
 }
 
-/* Left Column: Calm Tracking Panel ("הדפים שלי") */
+/* Collapsible Calm Tracking Panel ("הדפים שלי") */
 .ds-tracking-panel {
-  border-radius: 18px;
-  background: rgba(247, 244, 237, 0.94);
-  box-shadow: 0 8px 24px -10px rgba(30, 35, 32, 0.16);
-  border: 1px solid rgba(137, 108, 74, 0.14);
-  padding: 18px 20px;
+  border-radius: 16px;
+  background: rgba(247, 244, 237, 0.90);
+  box-shadow: 0 4px 14px -6px rgba(30, 35, 32, 0.14);
+  border: 1px solid rgba(137, 108, 74, 0.16);
   display: flex;
   flex-direction: column;
-  gap: 12px;
   overflow: visible;
 }
 
-.ds-tracking-panel-head {
+.ds-tracking-toggle {
+  width: 100%;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  padding: 13px 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  flex-wrap: wrap;
-  padding-bottom: 10px;
-  border-bottom: 1px solid rgba(30, 35, 32, 0.08);
+  text-align: start;
+  transition: background 130ms var(--ds-ease);
+}
+
+.ds-tracking-toggle:hover {
+  background: rgba(255, 255, 255, 0.48);
+}
+
+.ds-tracking-toggle-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
 }
 
 .ds-tracking-heading {
   margin: 0;
   font-family: var(--ds-font-display);
-  font-size: 1.35rem;
+  font-size: 1.18rem;
   font-weight: 700;
+  color: var(--ds-ink-muted);
+}
+
+.ds-tracking-panel.is-open .ds-tracking-heading {
   color: var(--ds-ink);
+}
+
+.ds-tracking-count {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--ds-ink-subtle);
+}
+
+.ds-tracking-chevron {
+  font-size: 0.95rem;
+  color: var(--ds-ink-muted);
+  line-height: 1;
+}
+
+.ds-tracking-body {
+  padding: 4px 16px 14px;
+  border-top: 1px solid rgba(30, 35, 32, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: visible;
+}
+
+.ds-tracking-admin-bar {
+  padding-top: 8px;
 }
 
 .ds-assignment-rows {
@@ -3225,15 +3271,6 @@ a:focus-visible {
 
 .ds-group-pins-modal .ds-modal-head {
   margin-bottom: 0;
-}
-
-.ds-zoom-warn-banner {
-  padding: 10px 13px;
-  border-radius: 11px;
-  background: var(--ds-ochre-soft);
-  color: var(--ds-ochre-ink);
-  font-size: 0.84rem;
-  font-weight: 700;
 }
 
 .ds-group-pins-list {
@@ -3342,17 +3379,8 @@ a:focus-visible {
   color: var(--ds-ink-subtle);
 }
 
-/* Responsive: <= 900px collapses cleanly to single column */
+/* Responsive refinements for narrow screens */
 @media (max-width: 900px) {
-  .ds-teacher-workspace {
-    grid-template-columns: 1fr;
-    gap: 16px;
-  }
-
-  .ds-distribute-card {
-    position: static;
-  }
-
   .ds-teacher-topbar-inner {
     padding: 8px 14px;
   }

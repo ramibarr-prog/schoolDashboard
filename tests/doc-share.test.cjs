@@ -1280,7 +1280,7 @@ test('buildGroupPinsList resolves PINs by dsKey, sorts alphabetically א-ב, fal
   assert.ok(!json.includes('305556667'));
 });
 
-test('Teacher desk UI (docs-teacher.html / docShareTeacher.js / docShare.css) enforces flat topbar, 2-column layout, 2-step form, group PINs modal, live doc check, recent docs picker, and Bidi', () => {
+test('Teacher desk UI (docs-teacher.html / docShareTeacher.js / docShare.css) enforces flat topbar, centered single-column layout, collapsed My Sheets, 2-step form, group PINs modal without Zoom banner, live doc check, recent docs picker, and Bidi', () => {
   const teacherHtml = fs.readFileSync(path.join(__dirname, '..', 'docs-teacher.html'), 'utf8');
   const teacherSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'docShareTeacher.js'), 'utf8');
   const cssSrc = fs.readFileSync(path.join(__dirname, '..', 'css', 'docShare.css'), 'utf8');
@@ -1303,13 +1303,21 @@ test('Teacher desk UI (docs-teacher.html / docShareTeacher.js / docShare.css) en
   assert.ok(!teacherSrc.includes('ds-masking-tape'), 'Yellow masking tape must be removed');
   assert.ok(!teacherSrc.includes('דפים שהונחו במגירות'), 'Separate white assignments header card must be removed');
 
-  // Group PINs modal + Zoom warning + Recent Docs picker + Bidi
+  // Group PINs modal (without Zoom warning banner) + Recent Docs picker + Bidi
   assert.ok(teacherSrc.includes('קודי הכניסה של הקבוצה'));
-  assert.ok(teacherSrc.includes('שימו לב: אל תשתפו מסך בזום כשהרשימה פתוחה'));
+  assert.ok(!teacherSrc.includes('אל תשתפו מסך בזום'), 'Zoom screen-share warning banner must be removed from Group PINs modal');
+  assert.ok(!cssSrc.includes('.ds-zoom-warn-banner'), 'Unused .ds-zoom-warn-banner style must be removed');
   assert.ok(teacherSrc.includes('בחר מהדרייב המוסדי'));
   assert.ok(teacherSrc.includes('לא רואה קבוצה? הצג הכול'));
   assert.ok(teacherSrc.includes('הצג רק את הקבוצות שלי'));
   assert.ok(teacherSrc.includes('<bdi dir="ltr">@${esc(Core.ORG_DOMAIN)}</bdi>'), 'Org domain must be wrapped in <bdi dir="ltr">');
+
+  // Centered single-column layout (max-width: 640px) & collapsed-by-default "הדפים שלי" with aria-expanded
+  assert.match(cssSrc, /\.ds-teacher-workspace\s*\{[^}]*max-width:\s*640px/);
+  assert.match(cssSrc, /\.ds-combo\s*\{[^}]*flex:\s*0\s+0\s+auto/);
+  assert.ok(teacherSrc.includes('assignmentsExpanded: false'), 'הדפים שלי must be collapsed by default');
+  assert.ok(teacherSrc.includes('data-act="toggleAssignmentsPanel" aria-expanded="${state.assignmentsExpanded}"'), 'הדפים שלי toggle must expose aria-expanded');
+  assert.ok(teacherSrc.includes('class="ds-combo-input-wrap"'), 'Group clear button must be anchored inside input-only wrapper');
 
   // Admin-only gating & live tracking modal preserved
   assert.ok(teacherSrc.includes('const adminControlsHtml = state.isAdmin ?'), 'All-school toggle and search must be gated by state.isAdmin');
@@ -1321,13 +1329,7 @@ test('Teacher desk UI (docs-teacher.html / docShareTeacher.js / docShare.css) en
   assert.ok(teacherSrc.includes('לא בוצעה עריכה'));
   assert.ok(teacherSrc.includes('התחבר לדרייב לבדיקת עריכות'));
 
-  // 2-column desktop layout (> 900px) & responsive collapse (<= 900px)
-  assert.match(cssSrc, /\.ds-teacher-workspace\s*\{[^}]*grid-template-columns:\s*minmax\(340px,\s*42fr\)\s*minmax\(0,\s*58fr\)/);
-  assert.match(cssSrc, /@media\s*\(max-width:\s*900px\)\s*\{[\s\S]*?\.ds-teacher-workspace\s*\{[^}]*grid-template-columns:\s*1fr/);
-
   // Cache-busters updated in docs-teacher.html
-  assert.ok(teacherHtml.includes('css/docShare.css?v=20270102c'));
-  assert.ok(teacherHtml.includes('js/docShareCore.js?v=20270102c'));
-  assert.ok(teacherHtml.includes('js/docShareDrive.js?v=20270102c'));
-  assert.ok(teacherHtml.includes('js/docShareTeacher.js?v=20270102c'));
+  assert.ok(teacherHtml.includes('css/docShare.css?v=20270102d'));
+  assert.ok(teacherHtml.includes('js/docShareTeacher.js?v=20270102d'));
 });

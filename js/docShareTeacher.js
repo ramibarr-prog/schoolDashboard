@@ -84,7 +84,8 @@
     drivePickerError: '',
     drivePickerDocs: [],
 
-    // Assignments list state ("הדפים שלי")
+    // Assignments list state ("הדפים שלי" — collapsed by default)
+    assignmentsExpanded: false,
     filterScope: 'mine', // 'mine' | 'all' (admin only)
     listSearch: '',      // admin only
     busyAssignmentId: '',
@@ -435,10 +436,6 @@
           <button type="button" class="ds-icon-close-btn" data-act="closeGroupPinsModal" aria-label="סגור">${ICONS.closeX}</button>
         </div>
 
-        <div class="ds-zoom-warn-banner" role="note">
-          שימו לב: אל תשתפו מסך בזום כשהרשימה פתוחה
-        </div>
-
         <div class="ds-group-pins-list">
           ${pinRows.length
             ? pinRows.map(r => `<div class="ds-group-pin-row">
@@ -665,8 +662,10 @@
             ${groupsCtx.canToggleAll ? `<button type="button" class="ds-step-toggle-link" data-act="toggleShowAllGroups"${state.distributing ? ' disabled' : ''}>${state.showAllGroups ? 'הצג רק את הקבוצות שלי' : 'לא רואה קבוצה? הצג הכול'}</button>` : ''}
           </div>
           <div class="ds-combo" id="dsGroupCombo">
-            <input type="text" id="dsGroupSearch" class="ds-input ds-combo-input" role="combobox" aria-autocomplete="list" aria-expanded="${state.groupDropdownOpen}" aria-controls="dsGroupListbox" value="${esc(state.groupQuery)}" placeholder="בחר קבוצת לימוד..." autocomplete="off"${state.distributing ? ' disabled' : ''}>
-            <button type="button" id="dsGroupClearBtn" class="ds-combo-clear" data-act="clearGroupSearch" aria-label="נקה בחירת קבוצה"${!state.groupQuery || state.distributing ? ' hidden' : ''}>✕</button>
+            <div class="ds-combo-input-wrap">
+              <input type="text" id="dsGroupSearch" class="ds-input ds-combo-input" role="combobox" aria-autocomplete="list" aria-expanded="${state.groupDropdownOpen}" aria-controls="dsGroupListbox" value="${esc(state.groupQuery)}" placeholder="בחר קבוצת לימוד..." autocomplete="off"${state.distributing ? ' disabled' : ''}>
+              <button type="button" id="dsGroupClearBtn" class="ds-combo-clear" data-act="clearGroupSearch" aria-label="נקה בחירת קבוצה"${!state.groupQuery || state.distributing ? ' hidden' : ''}>✕</button>
+            </div>
             <div id="dsGroupListbox" class="ds-combo-list" role="listbox" aria-label="קבוצות לימוד תואמות"${state.groupDropdownOpen ? '' : ' hidden'}>
               ${renderGroupListboxInner(matches)}
             </div>
@@ -721,7 +720,7 @@
           ${state.assignments.length && state.isAdmin && q
             ? `<div class="ds-empty">לא נמצאו מטלות בסינון הנוכחי.</div>`
             : `<strong class="ds-empty-desk-title">עדיין לא הונחו דפים במגירות</strong>
-               <span class="ds-empty-desk-sub">בחרו קבוצה ומסמך מימין כדי להניח את הדף הראשון.</span>`
+               <span class="ds-empty-desk-sub">בחרו קבוצה ומסמך למעלה כדי להניח את הדף הראשון.</span>`
           }
         </div>`
       : `<div class="ds-assignment-rows">${filtered.map(a => {
@@ -795,7 +794,7 @@
         }).join('')}</div>`;
 
     const adminControlsHtml = state.isAdmin ? `
-      <div class="ds-list-controls">
+      <div class="ds-list-controls ds-tracking-admin-bar">
         <div class="ds-seg" role="group" aria-label="סינון בעלות מטלות">
           <button type="button" data-act="filterScope" data-scope="mine" aria-pressed="${state.filterScope === 'mine'}">המטלות שלי</button>
           <button type="button" data-act="filterScope" data-scope="all" aria-pressed="${state.filterScope === 'all'}">כלל בית הספר</button>
@@ -804,12 +803,18 @@
       </div>
     ` : '';
 
-    return `<section class="ds-tracking-panel" aria-label="הדפים שלי">
-      <div class="ds-tracking-panel-head">
-        <h2 class="ds-tracking-heading">הדפים שלי</h2>
+    return `<section class="ds-tracking-panel${state.assignmentsExpanded ? ' is-open' : ''}" aria-label="הדפים שלי">
+      <button type="button" class="ds-tracking-toggle" data-act="toggleAssignmentsPanel" aria-expanded="${state.assignmentsExpanded}" aria-controls="dsAssignmentsBody">
+        <span class="ds-tracking-toggle-title">
+          <span class="ds-tracking-heading">הדפים שלי</span>
+          <span class="ds-tracking-count tabular">(${filtered.length})</span>
+        </span>
+        <span class="ds-tracking-chevron" aria-hidden="true">${state.assignmentsExpanded ? '▴' : '▾'}</span>
+      </button>
+      ${state.assignmentsExpanded ? `<div id="dsAssignmentsBody" class="ds-tracking-body">
         ${adminControlsHtml}
-      </div>
-      ${listHtml}
+        ${listHtml}
+      </div>` : ''}
     </section>`;
   }
 
@@ -1778,6 +1783,10 @@
           updatePinResultsOnly();
         } else if (act === 'distribute') {
           handleDistribute();
+        } else if (act === 'toggleAssignmentsPanel') {
+          state.assignmentsExpanded = !state.assignmentsExpanded;
+          state.openMenuAssignmentId = '';
+          render();
         } else if (act === 'filterScope') {
           if (state.isAdmin) {
             state.filterScope = btn.dataset.scope === 'all' ? 'all' : 'mine';
