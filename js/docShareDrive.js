@@ -193,7 +193,7 @@
 
     const copied = await driveRequest(
       token,
-      `/files/${encodeURIComponent(cleanTemplateId)}/copy?supportsAllDrives=true&fields=id,webViewLink`,
+      `/files/${encodeURIComponent(cleanTemplateId)}/copy?supportsAllDrives=true&fields=id,webViewLink,modifiedTime`,
       {
         method: 'POST',
         body: JSON.stringify({
@@ -221,7 +221,8 @@
     return {
       docId,
       docUrl: copied.webViewLink || `https://docs.google.com/document/d/${docId}/edit`,
-      permissionId: perm.id
+      permissionId: perm.id,
+      modifiedTime: copied.modifiedTime || ''
     };
   }
 
@@ -383,6 +384,45 @@
     }
   }
 
+  /**
+   * Lists non-trashed files inside an assignment folder in a single Drive API request
+   * (paginating only if the folder exceeds 200 items).
+   */
+  async function listFolderFiles(token, folderId, { fetchImpl } = {}) {
+    const cleanId = String(folderId ?? '').trim();
+    if (!cleanId) return [];
+
+    const q = `'${escapeDriveQuery(cleanId)}' in parents and trashed = false`;
+    const allFiles = [];
+    let pageToken = '';
+
+    do {
+      const url = `/files?supportsAllDrives=true&includeItemsFromAllDrives=true`
+        + `&pageSize=200`
+        + `&fields=${encodeURIComponent('nextPageToken,files(id,name,createdTime,modifiedTime,webViewLink)')}`
+        + `&q=${encodeURIComponent(q)}`
+        + (pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '');
+      const data = await driveRequest(token, url, { method: 'GET' }, { fetchImpl });
+      if (data && Array.isArray(data.files)) {
+        for (const f of data.files) allFiles.push(f);
+      }
+      pageToken = data && data.nextPageToken ? String(data.nextPageToken) : '';
+    } while (pageToken);
+
+    return allFiles;
+  }
+
+  function formatDriveErrorMessage(err, fallback = 'אירעה שגיאה בתקשורת עם Google Drive. נסו שוב.') {
+    const status = Number(err?.status);
+    if (status === 401) {
+      return 'פג תוקף החיבור ל-Google Drive. לחצו על "חיבור לדרייב" ונסו שוב.';
+    }
+    if (status === 404 || (status === 403 && !isRetryableError(err))) {
+      return 'לא נמצאה גישה למסמך. ודאו שהוא נמצא בדרייב המוסדי (@edu-haifa.org.il) או משותף אליו';
+    }
+    return (err && err.message) ? err.message : fallback;
+  }
+
   const api = {
     DRIVE_SCOPE,
     extractFileId,
@@ -391,6 +431,8 @@
     hasValidDriveToken,
     ensureFolderPath,
     copyAndShareForStudent,
+    listFolderFiles,
+    formatDriveErrorMessage,
     runBatched,
     setAssignmentLock,
     trashFolder

@@ -264,15 +264,36 @@ a:focus-visible {
   color: var(--ds-forest);
 }
 
-.ds-nav-btn.is-pin-trigger {
-  background: var(--ds-forest);
-  color: #FFFFFF;
-  box-shadow: 0 3px 10px rgba(47, 79, 62, 0.22);
+.ds-nav-btn.is-pin-secondary {
+  background: var(--ds-paper-pure);
+  color: var(--ds-forest);
+  border: 1px solid rgba(47, 79, 62, 0.22);
+  box-shadow: 0 1px 3px rgba(30, 35, 32, 0.06);
 }
 
-.ds-nav-btn.is-pin-trigger:hover {
-  background: var(--ds-forest-dark);
-  color: #FFFFFF;
+.ds-nav-btn.is-pin-secondary:hover {
+  background: var(--ds-forest-soft);
+  border-color: rgba(47, 79, 62, 0.36);
+}
+
+.ds-nav-btn.is-drive-connect {
+  background: var(--ds-ochre-soft);
+  color: var(--ds-ochre-ink);
+  border: 1px solid rgba(196, 154, 61, 0.32);
+}
+
+.ds-nav-btn.is-drive-connect:hover {
+  background: #F7E5BF;
+}
+
+.ds-nav-btn.is-quiet-signout {
+  background: transparent;
+  color: var(--ds-ink-muted);
+}
+
+.ds-nav-btn.is-quiet-signout:hover {
+  background: var(--ds-paper-soft);
+  color: var(--ds-ink);
 }
 
 .ds-back-link {
@@ -2482,6 +2503,410 @@ a:focus-visible {
     height: 58px;
     font-size: 1.85rem;
   }
+}
+
+/* ==================== Teacher Simplified Form, Cards & Modals ==================== */
+.ds-group-scope-row {
+  margin-top: 2px;
+}
+
+.ds-text-link {
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ds-ink-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  transition: color 130ms var(--ds-ease);
+}
+
+.ds-text-link:hover:not(:disabled) {
+  color: var(--ds-forest);
+}
+
+.ds-field-subnote {
+  font-size: 0.79rem;
+  color: var(--ds-ink-subtle);
+  margin-top: 1px;
+}
+
+.ds-form-submit-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: 4px;
+}
+
+.ds-customize-pill.is-partial {
+  background: var(--ds-ochre-soft);
+  color: var(--ds-ochre-ink);
+}
+
+.ds-section-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 4px 4px 0;
+}
+
+.ds-section-heading {
+  margin: 0;
+  font-family: var(--ds-font-display);
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--ds-ink);
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 14px;
+  border-radius: var(--ds-radius-pill);
+  background: rgba(252, 251, 247, 0.90);
+  box-shadow: 0 3px 10px rgba(30, 35, 32, 0.12);
+}
+
+.ds-assignment-card.is-clickable {
+  cursor: pointer;
+}
+
+.ds-assignment-card.is-clickable:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 22px 40px -10px rgba(30, 35, 32, 0.26),
+    0 6px 14px -2px rgba(47, 79, 62, 0.14),
+    inset 0 0 0 1.5px rgba(47, 79, 62, 0.28);
+}
+
+.ds-card-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.ds-menu-wrap {
+  position: relative;
+}
+
+.ds-menu-trigger {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ds-ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 120ms var(--ds-ease), color 120ms var(--ds-ease);
+}
+
+.ds-menu-trigger:hover:not(:disabled),
+.ds-menu-trigger[aria-expanded="true"] {
+  background: var(--ds-paper-warm);
+  color: var(--ds-ink);
+}
+
+.ds-card-menu {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + 6px);
+  z-index: 50;
+  min-width: 185px;
+  padding: 6px;
+  border-radius: 13px;
+  background: var(--ds-paper-pure);
+  box-shadow:
+    0 16px 36px rgba(30, 35, 32, 0.22),
+    0 0 0 1px rgba(30, 35, 32, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: dsFadeRise 130ms var(--ds-ease) both;
+}
+
+.ds-card-menu-item {
+  width: 100%;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ds-ink);
+  padding: 8px 11px;
+  text-align: start;
+  font-size: 0.85rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transition: background 110ms var(--ds-ease), color 110ms var(--ds-ease);
+}
+
+.ds-card-menu-item:hover {
+  background: var(--ds-paper-soft);
+}
+
+.ds-card-menu-item.is-danger {
+  color: var(--ds-terra);
+}
+
+.ds-card-menu-item.is-danger:hover {
+  background: var(--ds-terra-soft);
+  color: var(--ds-terra-dark);
+}
+
+.ds-card-foot-hint {
+  display: flex;
+  justify-content: flex-end;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ds-ink-subtle);
+  transition: color 130ms var(--ds-ease);
+}
+
+.ds-assignment-card.is-clickable:hover .ds-card-foot-hint {
+  color: var(--ds-forest);
+}
+
+/* Shared Modal Header & Close */
+.ds-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.ds-modal-subtitle {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ds-ink-muted);
+}
+
+.ds-icon-close-btn {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--ds-paper-soft);
+  color: var(--ds-ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 120ms var(--ds-ease), color 120ms var(--ds-ease);
+}
+
+.ds-icon-close-btn:hover {
+  background: var(--ds-paper-warm);
+  color: var(--ds-ink);
+}
+
+/* Student Picker Modal */
+.ds-student-modal {
+  max-width: 520px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 84vh;
+}
+
+.ds-student-modal .ds-modal-head {
+  margin-bottom: 0;
+}
+
+.ds-student-modal-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ds-student-pick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 46vh;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.ds-student-pick-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 11px;
+  background: var(--ds-paper-soft);
+  cursor: pointer;
+  user-select: none;
+  transition: background 110ms var(--ds-ease);
+}
+
+.ds-student-pick-row:hover {
+  background: var(--ds-paper-warm);
+}
+
+.ds-student-pick-row.is-checked {
+  background: var(--ds-forest-soft);
+}
+
+.ds-student-pick-row input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--ds-forest);
+  flex-shrink: 0;
+}
+
+.ds-student-pick-name {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ds-ink);
+  flex: 1 1 auto;
+}
+
+.ds-student-pick-cls {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ds-ink-muted);
+  background: var(--ds-paper);
+  padding: 2px 8px;
+  border-radius: var(--ds-radius-xs);
+}
+
+/* Live Student Tracking Modal */
+.ds-track-modal {
+  max-width: 580px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: 86vh;
+}
+
+.ds-track-modal .ds-modal-head {
+  margin-bottom: 0;
+}
+
+.ds-track-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ds-track-summary-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--ds-paper-soft);
+}
+
+.ds-track-summary-text {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--ds-ink);
+}
+
+.ds-track-drive-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--ds-ochre-soft);
+  color: var(--ds-ochre-ink);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.ds-track-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 52vh;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.ds-track-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: var(--ds-paper-pure);
+  box-shadow: var(--ds-shadow-quiet);
+  text-decoration: none;
+  color: inherit;
+  transition: background 120ms var(--ds-ease), transform 120ms var(--ds-ease), box-shadow 120ms var(--ds-ease);
+}
+
+.ds-track-row:not(.is-static):hover {
+  background: var(--ds-forest-soft);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 14px -6px rgba(47, 79, 62, 0.22);
+}
+
+.ds-track-name {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--ds-ink);
+  min-width: 0;
+}
+
+.ds-track-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.ds-track-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 11px;
+  border-radius: var(--ds-radius-pill);
+  font-size: 0.79rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ds-track-pill.is-edited {
+  background: #DCEFE3;
+  color: #174B30;
+}
+
+.ds-track-pill.is-unstarted {
+  background: #FCE6E2;
+  color: #8A2C1B;
+}
+
+.ds-track-pill.is-pending {
+  background: var(--ds-paper-soft);
+  color: var(--ds-ink-subtle);
+}
+
+.ds-track-open {
+  color: var(--ds-ink-subtle);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1;
+  transition: transform 130ms var(--ds-ease), color 130ms var(--ds-ease);
+}
+
+.ds-track-row:hover .ds-track-open {
+  color: var(--ds-forest);
+  transform: translate(2px, -2px);
 }
 
 /* ==================== Reduced Motion ==================== */

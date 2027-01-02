@@ -366,12 +366,19 @@
   }
 
   const GRADE_ORDER = { 'ז': 7, 'ח': 8, 'ט': 9, 'י': 10, 'יא': 11, 'יב': 12 };
+  const classRankCache = new Map();
 
   function classSortRank(cls) {
-    const clean = String(cls ?? '').replace(/["״׳']/g, '').trim();
+    const key = String(cls ?? '');
+    let cached = classRankCache.get(key);
+    if (cached) return cached;
+    const clean = key.replace(/["״׳']/g, '').trim();
     const m = clean.match(/^(יב|יא|[זחטי])\s*(\d+)?/);
-    if (!m) return { g: 99, n: 999, raw: clean };
-    return { g: GRADE_ORDER[m[1]] || 99, n: m[2] ? Number(m[2]) : 0, raw: clean };
+    cached = m
+      ? { g: GRADE_ORDER[m[1]] || 99, n: m[2] ? Number(m[2]) : 0, raw: clean }
+      : { g: 99, n: 999, raw: clean };
+    if (classRankCache.size < 500) classRankCache.set(key, cached);
+    return cached;
   }
 
   function compareClasses(a, b) {
@@ -383,28 +390,57 @@
   }
 
   const MASHOV_RANGE_RE = /(?:^|\s)(?:(?:י["״׳']?[אב]|[זחטי]["״׳']?)\s+)?(?:י["״׳']?[אב]|[זחטי])\s*\d{1,2}(?:\s*[-–—]\s*(?:י["״׳']?[אב]|[זחטי])\s*\d{1,2})*(?=\s|$)/;
+  const TRAILING_ID_RE = /\s*\[\s*\d+\s*\]\s*$/;
+  const TRIM_END_DASH_RE = /[-–—·]+$/;
+  const TRIM_START_DASH_RE = /^[-–—·]+/;
+  const NORM_QUOTES_RE = /["'״׳`]/g;
+  const NORM_PUNCT_RE = /[-–—·/,()[\].;:!?]+/g;
+  const NORM_WS_RE = /\s+/g;
+
+  function parseGroupMeta(groupName) {
+    const raw = String(groupName ?? '').trim();
+    if (!raw) return { subject: '', teacher: '', cleanName: '' };
+    const noId = raw.replace(TRAILING_ID_RE, '').trim();
+    const match = noId.match(MASHOV_RANGE_RE);
+    let subject = noId;
+    let teacher = '';
+    if (match && typeof match.index === 'number') {
+      subject = noId.slice(0, match.index).trim().replace(TRIM_END_DASH_RE, '').trim();
+      teacher = noId.slice(match.index + match[0].length).trim().replace(TRIM_START_DASH_RE, '').trim();
+    }
+    return { subject, teacher, cleanName: noId };
+  }
+
+  function extractGroupSubject(groupName) {
+    return parseGroupMeta(groupName).subject;
+  }
+
+  function extractGroupTeacher(groupName) {
+    return parseGroupMeta(groupName).teacher;
+  }
 
   function formatGroupLabelFromClasses(groupName, classList, classNicknames) {
     const raw = String(groupName ?? '').trim();
     if (!raw) return '';
 
-    const sortedClasses = Array.isArray(classList) && classList.length
-      ? [...classList].sort(compareClasses)
-      : [];
-    const classLabels = sortedClasses.map(cls => formatClassLabel(cls, classNicknames));
+    let classLabelsStr = '';
+    if (Array.isArray(classList) && classList.length) {
+      const sortedClasses = classList.length > 1 ? [...classList].sort(compareClasses) : classList;
+      classLabelsStr = sortedClasses.map(cls => formatClassLabel(cls, classNicknames)).join(', ');
+    }
 
-    const noId = raw.replace(/\s*\[\s*\d+\s*\]\s*$/, '').trim();
+    const noId = raw.replace(TRAILING_ID_RE, '').trim();
     const match = noId.match(MASHOV_RANGE_RE);
     let subjectPart = noId;
     let teacherPart = '';
     if (match && typeof match.index === 'number') {
-      subjectPart = noId.slice(0, match.index).trim().replace(/[-–—·]+$/, '').trim();
-      teacherPart = noId.slice(match.index + match[0].length).trim().replace(/^[-–—·]+/, '').trim();
+      subjectPart = noId.slice(0, match.index).trim().replace(TRIM_END_DASH_RE, '').trim();
+      teacherPart = noId.slice(match.index + match[0].length).trim().replace(TRIM_START_DASH_RE, '').trim();
     }
 
     const parts = [];
     if (subjectPart) parts.push(subjectPart);
-    if (classLabels.length) parts.push(classLabels.join(', '));
+    if (classLabelsStr) parts.push(classLabelsStr);
     if (teacherPart) parts.push(teacherPart);
 
     return parts.join(' · ') || noId || raw;
@@ -433,10 +469,163 @@
   function normalizeSearchText(value) {
     return String(value ?? '')
       .toLowerCase()
-      .replace(/["'״׳`]/g, '')
-      .replace(/[-–—·/,()[\]]+/g, ' ')
-      .replace(/\s+/g, ' ')
+      .replace(NORM_QUOTES_RE, '')
+      .replace(NORM_PUNCT_RE, ' ')
+      .replace(NORM_WS_RE, ' ')
       .trim();
+  }
+
+  function normalizeTeacherNameTokens(name) {
+    const norm = normalizeSearchText(name);
+    return norm ? norm.split(' ').filter(Boolean) : [];
+  }
+
+  /**
+   * Order-independent Hebrew/Latin teacher name comparison
+   * (e.g. "רמי בר" matches "בר רמי", ignoring extra spaces/punctuation).
+   */
+  function teacherNamesMatch(teacherName, candidateText) {
+    const tTokens = normalizeTeacherNameTokens(teacherName);
+    const cTokens = normalizeTeacherNameTokens(candidateText);
+    if (!tTokens.length || !cTokens.length) return false;
+    const cSet = new Set(cTokens);
+    const tSet = new Set(tTokens);
+    if (tTokens.length === 1) {
+      return cTokens.length === 1 && cTokens[0] === tTokens[0];
+    }
+    if (tTokens.every(tok => cSet.has(tok))) return true;
+    if (cTokens.length >= 2 && cTokens.every(tok => tSet.has(tok))) return true;
+    return false;
+  }
+
+  /**
+   * Filters study group options to "my groups" for the signed-in teacher
+   * using (1) order-independent displayName match against group teacher metadata,
+   * and (2) groups previously distributed to (Firestore assignments + localStorage).
+   * Falls back to all groups when no match is found so the teacher is never stuck.
+   */
+  function filterTeacherGroups({ groupOptions = [], teacherName = '', pastTargets = [], savedGroups = [] } = {}) {
+    const list = Array.isArray(groupOptions) ? groupOptions : [];
+    const knownRaw = new Set();
+    const knownNorm = new Set();
+    for (const src of [pastTargets, savedGroups]) {
+      for (const item of toIterableList(src)) {
+        const s = String(item ?? '').trim();
+        if (!s) continue;
+        knownRaw.add(s);
+        const norm = normalizeSearchText(s);
+        if (norm) knownNorm.add(norm);
+      }
+    }
+
+    const teacherTokens = normalizeTeacherNameTokens(teacherName);
+    const matched = [];
+
+    for (let i = 0; i < list.length; i++) {
+      const opt = list[i];
+      if (!opt) continue;
+      const val = String(opt.value || '').trim();
+      const lbl = String(opt.label || '').trim();
+      const valNorm = normalizeSearchText(val);
+      const lblNorm = typeof opt.labelNorm === 'string' ? opt.labelNorm : normalizeSearchText(lbl);
+
+      const isKnown = (val && knownRaw.has(val))
+        || (lbl && knownRaw.has(lbl))
+        || (valNorm && knownNorm.has(valNorm))
+        || (lblNorm && knownNorm.has(lblNorm));
+
+      let isNameMatch = false;
+      if (!isKnown && teacherTokens.length > 0) {
+        const explicitTeacher = String(opt.teacher || extractGroupTeacher(val) || '').trim();
+        if (explicitTeacher) {
+          isNameMatch = teacherNamesMatch(teacherName, explicitTeacher);
+        } else if (teacherTokens.length >= 2) {
+          const hayTokens = new Set(normalizeTeacherNameTokens(`${val} ${lbl}`));
+          isNameMatch = teacherTokens.every(tok => hayTokens.has(tok));
+        }
+      }
+
+      if (isKnown || isNameMatch) {
+        matched.push(opt);
+      }
+    }
+
+    return {
+      matched,
+      hasMatches: matched.length > 0,
+      visible: matched.length > 0 ? matched : list
+    };
+  }
+
+  function formatDrawerCount(count) {
+    const n = Math.max(0, Number(count) || 0);
+    return n === 1 ? 'מגירה אחת' : `${n} מגירות`;
+  }
+
+  function formatStudentCount(count) {
+    const n = Math.max(0, Number(count) || 0);
+    return n === 1 ? 'חניך אחד' : `${n} חניכים`;
+  }
+
+  function formatCopyCount(count) {
+    const n = Math.max(0, Number(count) || 0);
+    return n === 1 ? 'עותק אחד' : `${n} עותקים`;
+  }
+
+  function formatSelectedStudentsLabel(selectedCount, totalCount) {
+    const sel = Math.max(0, Number(selectedCount) || 0);
+    const tot = Math.max(0, Number(totalCount) || 0);
+    if (tot > 0 && sel >= tot) return `כל הקבוצה (${tot})`;
+    if (sel === 1) return `חניך אחד מתוך ${tot}`;
+    return `נבחרו ${sel} מתוך ${tot}`;
+  }
+
+  function formatDistributionSuccessToast(title, count) {
+    const cleanTitle = String(title || '').trim();
+    const n = Math.max(0, Number(count) || 0);
+    if (n === 1) return `הדף "${cleanTitle}" הונח במגירה אחת`;
+    return `הדף "${cleanTitle}" הונח ב-${n} מגירות`;
+  }
+
+  function parseTimestampMs(value) {
+    if (value == null || value === '') return NaN;
+    if (typeof value === 'number') return Number.isFinite(value) && value > 0 ? value : NaN;
+    const ms = Date.parse(String(value));
+    return Number.isFinite(ms) ? ms : NaN;
+  }
+
+  /**
+   * Determines whether a student's Drive copy was edited after creation/distribution.
+   * A file is considered edited when `modifiedTime` is strictly more than 15 seconds
+   * after `baselineModifiedTime` (if stored at distribution) or `createdTime`.
+   */
+  function detectCopyEditStatus(fileMeta, baselineModifiedTime = null, thresholdMs = 15000) {
+    const modMs = parseTimestampMs(fileMeta && fileMeta.modifiedTime);
+    if (!Number.isFinite(modMs)) {
+      return { edited: false, modifiedAt: null, statusLabel: 'לא בוצעה עריכה' };
+    }
+    const baseOverride = parseTimestampMs(baselineModifiedTime);
+    const baseMs = Number.isFinite(baseOverride)
+      ? baseOverride
+      : parseTimestampMs(fileMeta && fileMeta.createdTime);
+    if (!Number.isFinite(baseMs)) {
+      return { edited: false, modifiedAt: modMs, statusLabel: 'לא בוצעה עריכה' };
+    }
+    const edited = (modMs - baseMs) > thresholdMs;
+    return {
+      edited,
+      modifiedAt: modMs,
+      statusLabel: edited ? 'בוצעה עריכה' : 'לא בוצעה עריכה'
+    };
+  }
+
+  function formatTimeHHMM(ts) {
+    const ms = parseTimestampMs(ts);
+    if (!Number.isFinite(ms)) return '';
+    const d = new Date(ms);
+    const hh = String(d.getHours()).padStart(2, '0');
+    const min = String(d.getMinutes()).padStart(2, '0');
+    return `${hh}:${min}`;
   }
 
   /**
@@ -764,9 +953,22 @@
     migrateAssignmentCopies,
     formatClassLabel,
     formatGroupLabelWithAnimals,
+    parseGroupMeta,
+    extractGroupSubject,
+    extractGroupTeacher,
     buildDocShareIndexes,
     normalizeSearchText,
+    normalizeTeacherNameTokens,
+    teacherNamesMatch,
+    filterTeacherGroups,
     filterGroupOptions,
+    formatDrawerCount,
+    formatStudentCount,
+    formatCopyCount,
+    formatSelectedStudentsLabel,
+    formatDistributionSuccessToast,
+    detectCopyEditStatus,
+    formatTimeHHMM,
     computeRosterFingerprint,
     evaluateDocShareAutoSync,
     evaluateAccommodationsAutoSync,
