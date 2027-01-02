@@ -732,7 +732,7 @@ a:focus-visible {
 .ds-drawer-label-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px;
   font-size: 0.84rem;
 }
@@ -1016,6 +1016,15 @@ a:focus-visible {
     0 0 0 2.5px var(--ds-terra);
 }
 
+.ds-pin-help {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--ds-ink-muted);
+  text-align: center;
+  opacity: 0.88;
+}
+
 .ds-pin-feedback {
   min-height: 1.5em;
   text-align: center;
@@ -1034,7 +1043,7 @@ a:focus-visible {
 /* ==================== Step 4: Inside the Drawer (Student Workspace) ==================== */
 .ds-drawer-interior {
   width: 100%;
-  max-width: 1060px;
+  max-width: 640px;
   margin: 0 auto;
   border-radius: var(--ds-radius-lg);
   background: var(--ds-paper);
@@ -1042,10 +1051,10 @@ a:focus-visible {
     0 28px 60px -12px rgba(30, 35, 32, 0.36),
     0 10px 24px -6px rgba(30, 35, 32, 0.18),
     inset 0 1px 0 rgba(255, 255, 255, 0.92);
-  padding: 28px 32px 32px;
+  padding: 28px 30px 32px;
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: 24px;
   animation: dsDrawerPullOpen 260ms var(--ds-ease-drawer) both;
 }
 
@@ -1073,21 +1082,21 @@ a:focus-visible {
 
 .ds-interior-header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
+  gap: 14px;
 }
 
 .ds-interior-identity {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
+  min-width: 0;
 }
 
 .ds-interior-bar {
-  width: 7px;
-  height: 44px;
+  width: 6px;
+  height: 36px;
   border-radius: var(--ds-radius-pill);
   background: var(--grade-accent, var(--ds-forest));
   flex-shrink: 0;
@@ -1098,14 +1107,15 @@ a:focus-visible {
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+  min-width: 0;
 }
 
 .ds-interior-name {
   margin: 0;
   font-family: var(--ds-font-display);
-  font-size: 2rem;
+  font-size: 1.9rem;
   font-weight: 900;
-  line-height: 1.05;
+  line-height: 1.1;
   color: var(--ds-ink);
 }
 
@@ -1122,10 +1132,23 @@ a:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-.ds-interior-sub {
-  margin: 3px 0 0;
+.ds-switch-student-link {
+  flex-shrink: 0;
+  border: 0;
+  background: transparent;
+  padding: 4px 2px;
+  border-radius: 6px;
   font-size: 0.84rem;
-  color: var(--ds-ink-muted);
+  font-weight: 500;
+  color: #6B7B72;
+  white-space: nowrap;
+  transition: color 140ms var(--ds-ease);
+}
+
+.ds-switch-student-link:hover {
+  color: var(--ds-forest);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* Section headers inside drawer */
@@ -1134,12 +1157,12 @@ a:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 
 .ds-section-title {
   margin: 0;
-  font-size: 0.98rem;
+  font-size: 0.94rem;
   font-weight: 700;
   color: var(--ds-ink-muted);
 }
@@ -1151,83 +1174,113 @@ a:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-/* Active ("מונח עכשיו") Bright Paper Sheets with Masking Tape */
+/* Active Clickable Assignment Sheets */
 .ds-active-sheets {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
 }
 
 .ds-active-sheet {
   position: relative;
-  border-radius: var(--ds-radius);
-  background: var(--ds-paper-pure);
-  box-shadow: var(--ds-shadow-sheet);
-  padding: 24px 26px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  flex-wrap: wrap;
-  transition: transform 180ms var(--ds-ease), box-shadow 180ms var(--ds-ease);
+  gap: 16px;
+  flex-wrap: nowrap;
+  border-radius: var(--ds-radius);
+  background: var(--ds-paper-pure);
+  box-shadow:
+    var(--ds-shadow-sheet),
+    inset 0 0 0 1px rgba(47, 79, 62, 0.08);
+  padding: 20px 22px;
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
+  transition: transform 170ms var(--ds-ease), box-shadow 170ms var(--ds-ease);
 }
 
 .ds-active-sheet:hover {
   transform: translateY(-2px);
   box-shadow:
-    0 20px 38px -10px rgba(30, 35, 32, 0.20),
-    0 6px 14px -3px rgba(30, 35, 32, 0.09);
+    0 18px 34px -10px rgba(47, 79, 62, 0.22),
+    0 6px 14px -3px rgba(47, 79, 62, 0.12),
+    inset 0 0 0 1.5px rgba(47, 79, 62, 0.34);
+}
+
+.ds-active-sheet:active {
+  transform: translateY(0);
+}
+
+.ds-active-sheet:focus-visible {
+  outline: 2.5px solid var(--ds-forest);
+  outline-offset: 2px;
 }
 
 .ds-sheet-info {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
-  flex: 1 1 320px;
+  flex: 1 1 auto;
 }
 
 .ds-sheet-kicker {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
-}
-
-.ds-fresh-dot {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--ds-forest);
-}
-
-.ds-fresh-dot::before {
-  content: '';
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--ds-forest);
 }
 
 .ds-sheet-title {
   margin: 0;
   font-family: var(--ds-font-display);
-  font-size: 1.5rem;
+  font-size: 1.45rem;
   font-weight: 700;
   line-height: 1.25;
   color: var(--ds-ink);
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .ds-sheet-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   flex-wrap: wrap;
-  font-size: 0.85rem;
+  font-size: 0.84rem;
   color: var(--ds-ink-muted);
   font-variant-numeric: tabular-nums;
+}
+
+.ds-sheet-open-icon {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.2rem;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--ds-ink-subtle);
+  transition: transform 160ms var(--ds-ease), color 160ms var(--ds-ease), background 160ms var(--ds-ease);
+}
+
+.ds-sheet-open-icon-sm {
+  width: 30px;
+  height: 30px;
+  font-size: 1.05rem;
+}
+
+.ds-active-sheet:hover .ds-sheet-open-icon,
+.ds-active-sheet:focus-visible .ds-sheet-open-icon,
+.ds-quiet-row:hover .ds-sheet-open-icon,
+.ds-quiet-row:focus-visible .ds-sheet-open-icon {
+  color: var(--ds-forest);
+  background: var(--ds-forest-soft);
+  transform: translate(2px, -2px);
 }
 
 /* Quiet Lower Zone ("עמוק יותר במגירה") */
@@ -1241,14 +1294,15 @@ a:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding: 14px 20px;
+  gap: 12px;
+  flex-wrap: nowrap;
+  padding: 14px 18px;
   border-radius: var(--ds-radius);
   background: var(--ds-paper-soft);
   box-shadow: var(--ds-shadow-quiet);
   text-decoration: none;
   color: inherit;
+  cursor: pointer;
   transition: background 140ms var(--ds-ease), transform 140ms var(--ds-ease);
 }
 
@@ -1260,17 +1314,19 @@ a:focus-visible {
 .ds-quiet-main {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
-  flex: 1 1 280px;
+  flex: 1 1 auto;
 }
 
 .ds-quiet-title {
   margin: 0;
-  font-size: 0.98rem;
+  font-size: 0.96rem;
   font-weight: 700;
   color: var(--ds-ink);
   line-height: 1.3;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .ds-quiet-row.is-locked .ds-quiet-title {
@@ -1282,19 +1338,6 @@ a:focus-visible {
   color: var(--ds-ink-subtle);
   font-variant-numeric: tabular-nums;
   margin-top: 2px;
-}
-
-.ds-quiet-open-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 6px 14px;
-  border-radius: 9px;
-  background: var(--ds-paper);
-  color: var(--ds-forest);
-  font-size: 0.84rem;
-  font-weight: 700;
-  box-shadow: 0 2px 5px rgba(30, 35, 32, 0.07);
 }
 
 /* Serene Empty Drawer State */
@@ -2386,6 +2429,29 @@ a:focus-visible {
 
   .ds-drawer-interior {
     padding: 20px 18px 24px;
+  }
+
+  .ds-interior-name {
+    font-size: 1.55rem;
+  }
+
+  .ds-active-sheet {
+    padding: 16px 16px;
+    gap: 12px;
+  }
+
+  .ds-sheet-title {
+    font-size: 1.25rem;
+  }
+
+  .ds-quiet-row {
+    padding: 12px 14px;
+    gap: 10px;
+  }
+
+  .ds-quiet-main {
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
   .ds-drawer-focused {

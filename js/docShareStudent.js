@@ -263,7 +263,6 @@
           </div>`
         : (activeShelf ? `<span class="ds-pill-chip">${esc(activeShelf.label)}</span>` : '');
 
-      const classCount = activeShelf ? activeShelf.classes.length : 0;
       header.innerHTML = `
         <div class="ds-brand">
           <div class="ds-brand-icon">${ICONS.drawerClosed}</div>
@@ -273,9 +272,6 @@
           </div>
         </div>
         ${tabsHtml}
-        <div class="ds-header-actions">
-          <span class="ds-pill-chip tabular">${classCount} ${classCount === 1 ? 'כיתה' : 'כיתות'}</span>
-        </div>
       `;
       footer.hidden = true;
       footer.innerHTML = '';
@@ -302,8 +298,7 @@
         </div>
       `;
       footer.innerHTML = `
-        <span class="ds-footer-pill">בחרו את השם שלכם מהרשימה</span>
-        <span class="ds-footer-pill tabular">${esc(clsInfo.gradeLabel)} · ${esc(clsTag)}</span>
+        <span class="ds-footer-pill tabular" style="margin-inline-start:auto;">${esc(clsInfo.gradeLabel)} · ${esc(clsTag)}</span>
       `;
       return;
     }
@@ -355,7 +350,6 @@
               ${c.hasAnimal ? `<span class="ds-drawer-code tabular">${esc(c.code)}</span>` : ''}
             </div>
             <div class="ds-drawer-label-foot">
-              <span class="ds-drawer-meta tabular">${c.studentCount} חניכים</span>
               <span class="ds-drawer-open-cta">פתח <span aria-hidden="true">◂</span></span>
             </div>
           </div>
@@ -456,6 +450,7 @@
               >
             `).join('')}
           </div>
+          <p class="ds-pin-help">שכחת את הקוד? המורה רואה אותו אצלו</p>
           <div id="dsPinFeedback" class="ds-pin-feedback" role="alert" aria-live="assertive">${esc(state.pinError)}</div>
         </div>
 
@@ -479,7 +474,7 @@
       return ts > 0 && (now - ts) <= FRESH_WINDOW_MS;
     });
 
-    // Top "מונח עכשיו": fresh open assignments (48h); if none fresh, surface up to 3 open assignments so active work stays on top
+    // Top active zone: fresh open assignments (48h); if none fresh, surface up to 3 open assignments so active work stays on top
     const activeTop = freshOpen.length ? freshOpen : openDocs.slice(0, 3);
     const activeIds = new Set(activeTop.map(a => a.id));
     const quietBottom = docs.filter(a => !activeIds.has(a.id));
@@ -493,23 +488,15 @@
       </div>`;
     } else {
       const topZoneHtml = activeTop.length ? `
-        <section aria-labelledby="dsHeadingActive">
-          <div class="ds-section-head">
-            <h2 id="dsHeadingActive" class="ds-section-title">מונח עכשיו</h2>
-            <span class="ds-section-count tabular">${activeTop.length} ${activeTop.length === 1 ? 'דף פתוח' : 'דפים פתוחים'}</span>
-          </div>
+        <section aria-label="דפים פתוחים">
           <div class="ds-active-sheets">
             ${activeTop.map(a => {
               const copy = a.copies[student.dsKey];
               const subjIdx = subjectColorIndex(a.subject);
-              const ts = Number(a.createdAt) || 0;
-              const isFresh = ts > 0 && (now - ts) <= FRESH_WINDOW_MS;
-              return `<article class="ds-active-sheet">
-                <div class="ds-masking-tape" aria-hidden="true"></div>
+              return `<a class="ds-active-sheet" href="${esc(copy.docUrl)}" target="_blank" rel="noopener noreferrer">
                 <div class="ds-sheet-info">
                   <div class="ds-sheet-kicker">
                     <span class="ds-subject-tab ds-subj-${subjIdx}">${esc(a.subject || 'מטלה')}</span>
-                    ${isFresh ? '<span class="ds-fresh-dot">טרי במגירה</span>' : ''}
                   </div>
                   <h3 class="ds-sheet-title">${esc(a.title || 'דף עבודה')}</h3>
                   <div class="ds-sheet-meta">
@@ -517,11 +504,8 @@
                     <span class="tabular">${esc(Core.formatDateDDMMYY(a.createdAt))}</span>
                   </div>
                 </div>
-                <a class="ds-btn ds-btn-primary ds-btn-lg" href="${esc(copy.docUrl)}" target="_blank" rel="noopener noreferrer">
-                  ${ICONS.paperSheet}
-                  <span>פתח דף</span>
-                </a>
-              </article>`;
+                <span class="ds-sheet-open-icon" aria-hidden="true">↗</span>
+              </a>`;
             }).join('')}
           </div>
         </section>` : '';
@@ -549,7 +533,7 @@
                 </div>
                 ${isLocked
                   ? `<span class="ds-stamp" aria-label="נחתם לצפייה בלבד">נחתם · לצפייה בלבד</span>`
-                  : `<span class="ds-quiet-open-pill">פתח דף <span aria-hidden="true">↗</span></span>`
+                  : `<span class="ds-sheet-open-icon ds-sheet-open-icon-sm" aria-hidden="true">↗</span>`
                 }
               </a>`;
             }).join('')}
@@ -563,18 +547,12 @@
       <header class="ds-interior-header">
         <div class="ds-interior-identity">
           <div class="ds-interior-bar" aria-hidden="true"></div>
-          <div>
-            <div class="ds-interior-name-row">
-              <h1 class="ds-interior-name">${esc(Core.studentDisplayName(student))}</h1>
-              ${tagText ? `<span class="ds-animal-tag tabular">${esc(tagText)}</span>` : ''}
-            </div>
-            <p class="ds-interior-sub">המגירה האישית שלך · תיכון אתגרי העתיד</p>
+          <div class="ds-interior-name-row">
+            <h1 class="ds-interior-name">${esc(Core.studentDisplayName(student))}</h1>
+            ${tagText ? `<span class="ds-animal-tag tabular">${esc(tagText)}</span>` : ''}
           </div>
         </div>
-        <button type="button" class="ds-btn ds-btn-paper" data-act="logout">
-          ${ICONS.closeX}
-          <span>סגור מגירה</span>
-        </button>
+        <button type="button" class="ds-switch-student-link" data-act="logout">החלף חניך</button>
       </header>
       ${bodyHtml}
     </div>`;
