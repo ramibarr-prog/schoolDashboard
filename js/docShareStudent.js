@@ -345,10 +345,8 @@
         <span class="ds-pill-chip tabular">${esc(clsTag)}</span>
       </div>
     `;
-    footer.innerHTML = `
-      <span class="ds-footer-pill">נפתח אוטומטית בספרה הרביעית</span>
-      <span class="ds-footer-pill">נעילה אישית</span>
-    `;
+    footer.hidden = true;
+    footer.innerHTML = '';
   }
 
   /* ==================== View 1: Class Drawer Wall ==================== */

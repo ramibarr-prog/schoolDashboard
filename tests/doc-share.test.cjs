@@ -696,6 +696,13 @@ test('Performance at scale: buildDocShareIndexes (1000 students, 700 groups) < 5
 
   const roster = { updatedAt: Date.now(), students, groups, classNicknames };
 
+  // Warm up V8 JIT on a 1-student fixture so cold-compile jitter does not skew the 1000-student benchmark
+  Core.buildDocShareIndexes({
+    students: { ds_0000000000000001: { firstName: 'א', lastName: 'ב', cls: 'י1', groups: ['אזרחות י1 רמי בר [1]'], pin: '4829' } },
+    groups: ['אזרחות י1 רמי בר [1]'],
+    classNicknames: { 'י1': 'י 1 (שועל)' }
+  });
+
   const t0 = performance.now();
   const indexes = Core.buildDocShareIndexes(roster);
   const indexMs = performance.now() - t0;
@@ -1018,6 +1025,8 @@ test('Student drawer UI (docs.html / docShareStudent.js / docShare.css) enforces
   assert.ok(!studentSrc.includes('טרי במגירה'));
   assert.ok(!studentSrc.includes('סגור מגירה'));
   assert.ok(!studentSrc.includes('החלף חניך'));
+  assert.ok(!studentSrc.includes('נפתח אוטומטית בספרה הרביעית'));
+  assert.ok(!studentSrc.includes('נעילה אישית'));
   assert.ok(!studentSrc.includes('ds-switch-student-link'));
   assert.ok(!studentSrc.includes('data-act="logout"'));
   assert.ok(!cssSrc.includes('.ds-switch-student-link'));
@@ -1035,8 +1044,8 @@ test('Student drawer UI (docs.html / docShareStudent.js / docShare.css) enforces
   assert.match(cssSrc, /\.ds-drawer-interior\s*\{[^}]*max-width:\s*640px/);
 
   // Cache-busters updated in docs.html
-  assert.ok(htmlSrc.includes('css/docShare.css?v=20270102d'));
-  assert.ok(htmlSrc.includes('js/docShareStudent.js?v=20270102d'));
+  assert.ok(htmlSrc.includes('css/docShare.css?v=20270102e'));
+  assert.ok(htmlSrc.includes('js/docShareStudent.js?v=20270102e'));
   assert.ok(studentSrc.includes('עובדים מהטלפון? כדי לכתוב בדף צריך את אפליקציית'));
 });
 
