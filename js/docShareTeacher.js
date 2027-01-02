@@ -1,9 +1,9 @@
 (function (root) {
   'use strict';
 
-  const Core = root.DocShareCore;
-  const Drive = root.DocShareDrive;
-  const esc = Core.escapeHtml;
+  const Core = root.DocShareCore || {};
+  const Drive = root.DocShareDrive || {};
+  const esc = typeof Core.escapeHtml === 'function' ? Core.escapeHtml : (v => String(v ?? ''));
   const $ = id => document.getElementById(id);
 
   const APP_NAME = 'docShareTeacher';
@@ -31,6 +31,7 @@
     lock: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`,
     unlock: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.4-2"/></svg>`,
     pinTag: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6.5" width="19" height="11" rx="2.5"/><circle cx="7" cy="12" r="1" fill="currentColor"/><circle cx="10.33" cy="12" r="1" fill="currentColor"/><circle cx="13.67" cy="12" r="1" fill="currentColor"/><circle cx="17" cy="12" r="1" fill="currentColor"/></svg>`,
+    qrCode: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M20 14v3"/><path d="M14 20h7"/></svg>`,
     users: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
     docFile: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2.5H7a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7.5L14 2.5Z"/><path d="M14 2.5v5h5"/><line x1="8.5" y1="12.5" x2="15.5" y2="12.5"/><line x1="8.5" y1="16" x2="13.5" y2="16"/></svg>`,
     dotsVertical: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="19" r="1.2" fill="currentColor"/></svg>`,
@@ -108,7 +109,11 @@
     // Quick PIN lookup modal ("איתור קוד חניך")
     pinModalOpen: false,
     pinQuery: '',
-    pinSelectedKey: ''
+    pinSelectedKey: '',
+
+    // Student portal link & QR modal ("קישור לחניכים")
+    studentLinkModalOpen: false,
+    studentLinkCopied: false
   };
 
   let fbAuth = null;
@@ -120,6 +125,76 @@
   let docCheckSeq = 0;
   let drivePickerTimer = null;
   let drivePickerSeq = 0;
+  let linkCopyTimer = null;
+
+  function buildStudentPortalUrl(locationHref) {
+    const base = String(locationHref || (typeof root?.location?.href === 'string' ? root.location.href : '')).trim();
+    if (!base) return 'docs.html';
+    return new URL('docs.html', base).href;
+  }
+
+  function renderQrSvg(text, qrFactory = null) {
+    let factory = typeof qrFactory === 'function' ? qrFactory : (typeof root?.qrcode === 'function' ? root.qrcode : null);
+    if (!factory && typeof require === 'function') {
+      try {
+        factory = require('./vendor/qrcodegen.js');
+      } catch {
+        factory = null;
+      }
+    }
+    if (typeof factory !== 'function') throw new Error('ספריית יצירת QR אינה זמינה');
+    if (factory.stringToBytesFuncs && factory.stringToBytesFuncs['UTF-8']) {
+      factory.stringToBytes = factory.stringToBytesFuncs['UTF-8'];
+    }
+    const qr = factory(0, 'M');
+    qr.addData(String(text ?? ''), 'Byte');
+    qr.make();
+
+    const count = qr.getModuleCount();
+    const margin = 4;
+    const size = count + margin * 2;
+    const paths = [];
+    for (let row = 0; row < count; row++) {
+      let col = 0;
+      while (col < count) {
+        if (!qr.isDark(row, col)) { col++; continue; }
+        let run = 1;
+        while (col + run < count && qr.isDark(row, col + run)) run++;
+        paths.push(`M${col + margin},${row + margin}h${run}v1h-${run}z`);
+        col += run;
+      }
+    }
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges" role="img" aria-label="קוד QR לדף המגירה שלי"><rect width="${size}" height="${size}" fill="#ffffff"/><path d="${paths.join('')}" fill="#000000"/></svg>`;
+  }
+
+  async function copyTextToClipboard(text) {
+    const value = String(text ?? '');
+    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(value);
+        return true;
+      } catch {
+        // Fall through to execCommand fallback
+      }
+    }
+    if (typeof document === 'undefined') return false;
+    const ta = document.createElement('textarea');
+    ta.value = value;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    ta.style.pointerEvents = 'none';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch {
+      ok = false;
+    }
+    document.body.removeChild(ta);
+    return ok;
+  }
 
   function toast(msg, isError = false) {
     const el = $('dsToast');
@@ -300,6 +375,10 @@
     const driveReady = hasValidDriveConnection();
     const userLabel = state.user.displayName || state.user.email || '';
     host.innerHTML = `
+      <button type="button" class="ds-nav-btn is-pin-secondary" data-act="openStudentLinkModal">
+        ${ICONS.qrCode}
+        <span>קישור לחניכים</span>
+      </button>
       <button type="button" class="ds-nav-btn is-pin-secondary" data-act="openPinModal">
         ${ICONS.pinTag}
         <span>איתור קוד חניך</span>
@@ -939,6 +1018,35 @@
     </div>`;
   }
 
+  /* ==================== Student Portal Link & QR Modal ==================== */
+  function renderStudentLinkModal() {
+    if (!state.studentLinkModalOpen) return '';
+    const portalUrl = buildStudentPortalUrl();
+    let qrHtml = '';
+    try {
+      qrHtml = renderQrSvg(portalUrl);
+    } catch {
+      qrHtml = '<div class="ds-empty" style="padding:20px;">לא ניתן להציג קוד QR כרגע</div>';
+    }
+
+    return `<div class="ds-modal-backdrop" data-act="closeStudentLinkModalBackdrop" role="presentation">
+      <div class="ds-modal-card ds-student-link-modal" role="dialog" aria-modal="true" aria-labelledby="dsStudentLinkModalTitle">
+        <div class="ds-modal-head">
+          <h3 id="dsStudentLinkModalTitle" class="ds-modal-title" style="margin-bottom:0;">המגירה שלי — קישור לחניכים</h3>
+          <button type="button" class="ds-icon-close-btn" data-act="closeStudentLinkModal" aria-label="סגור">${ICONS.closeX}</button>
+        </div>
+
+        <div class="ds-qr-frame">${qrHtml}</div>
+
+        <div class="ds-student-link-url" dir="ltr" title="קישור למגירה שלי">${esc(portalUrl)}</div>
+
+        <button type="button" id="dsCopyStudentLinkBtn" class="ds-btn ds-btn-copy-link ds-btn-lg${state.studentLinkCopied ? ' is-copied' : ''}" data-act="copyStudentLink">
+          ${state.studentLinkCopied ? '✓ הקישור הועתק' : 'העתק קישור'}
+        </button>
+      </div>
+    </div>`;
+  }
+
   /* ==================== Delete Modal ==================== */
   function renderDeleteModal() {
     if (!state.deleteModalAssignmentId) return '';
@@ -997,6 +1105,7 @@
       ${renderDrivePickerModal()}
       ${renderTrackingModal()}
       ${renderPinModal()}
+      ${renderStudentLinkModal()}
       ${renderDeleteModal()}
     `;
   }
@@ -1781,6 +1890,46 @@
         } else if (act === 'pickPinStudent') {
           state.pinSelectedKey = btn.dataset.key || '';
           updatePinResultsOnly();
+        } else if (act === 'openStudentLinkModal') {
+          state.studentLinkModalOpen = true;
+          state.studentLinkCopied = false;
+          clearTimeout(linkCopyTimer);
+          render();
+        } else if (act === 'closeStudentLinkModal') {
+          state.studentLinkModalOpen = false;
+          state.studentLinkCopied = false;
+          clearTimeout(linkCopyTimer);
+          render();
+        } else if (act === 'closeStudentLinkModalBackdrop') {
+          if (e.target === btn) {
+            state.studentLinkModalOpen = false;
+            state.studentLinkCopied = false;
+            clearTimeout(linkCopyTimer);
+            render();
+          }
+        } else if (act === 'copyStudentLink') {
+          const url = buildStudentPortalUrl();
+          copyTextToClipboard(url).then(ok => {
+            if (!ok) {
+              toast('לא הצלחנו להעתיק אוטומטית — סמנו והעתיקו את הקישור.', true);
+              return;
+            }
+            state.studentLinkCopied = true;
+            const copyBtn = $('dsCopyStudentLinkBtn');
+            if (copyBtn) {
+              copyBtn.textContent = '✓ הקישור הועתק';
+              copyBtn.classList.add('is-copied');
+            }
+            clearTimeout(linkCopyTimer);
+            linkCopyTimer = setTimeout(() => {
+              state.studentLinkCopied = false;
+              const curBtn = $('dsCopyStudentLinkBtn');
+              if (curBtn) {
+                curBtn.textContent = 'העתק קישור';
+                curBtn.classList.remove('is-copied');
+              }
+            }, 2000);
+          });
         } else if (act === 'distribute') {
           handleDistribute();
         } else if (act === 'toggleAssignmentsPanel') {
@@ -1900,6 +2049,13 @@
         }
         if (state.pinModalOpen) {
           state.pinModalOpen = false;
+          render();
+          return;
+        }
+        if (state.studentLinkModalOpen) {
+          state.studentLinkModalOpen = false;
+          state.studentLinkCopied = false;
+          clearTimeout(linkCopyTimer);
           render();
           return;
         }
@@ -2065,9 +2221,22 @@
     }
   }
 
-  document.addEventListener('DOMContentLoaded', () => {
-    bindEvents();
-    render();
-    initFirebase();
-  });
+  const api = {
+    buildStudentPortalUrl,
+    renderQrSvg
+  };
+  if (typeof module === 'object' && module.exports) {
+    module.exports = api;
+  }
+  if (root) {
+    root.DocShareTeacher = api;
+  }
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('DOMContentLoaded', () => {
+      bindEvents();
+      render();
+      initFirebase();
+    });
+  }
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1338,7 +1338,39 @@ test('Teacher desk UI (docs-teacher.html / docShareTeacher.js / docShare.css) en
   assert.ok(teacherSrc.includes('לא בוצעה עריכה'));
   assert.ok(teacherSrc.includes('התחבר לדרייב לבדיקת עריכות'));
 
+  // Student link & QR modal contract
+  assert.ok(teacherSrc.includes('קישור לחניכים'), 'Topbar must include קישור לחניכים button');
+  assert.ok(teacherSrc.includes('המגירה שלי — קישור לחניכים'), 'Student link modal title must be present');
+  assert.ok(teacherSrc.includes('העתק קישור'), 'Copy link button must be present');
+  assert.ok(teacherSrc.includes('✓ הקישור הועתק'), 'Copied feedback state must be present');
+  assert.ok(!teacherSrc.includes('qrserver'), 'QR generation must be local without qrserver');
+  assert.ok(!teacherSrc.includes('chart.googleapis'), 'QR generation must be local without chart.googleapis');
+
   // Cache-busters updated in docs-teacher.html
-  assert.ok(teacherHtml.includes('css/docShare.css?v=20270102d'));
-  assert.ok(teacherHtml.includes('js/docShareTeacher.js?v=20270102d'));
+  assert.ok(teacherHtml.includes('css/docShare.css?v=20270102f'));
+  assert.ok(teacherHtml.includes('js/vendor/qrcodegen.js?v=20270102f'));
+  assert.ok(teacherHtml.includes('js/docShareTeacher.js?v=20270102f'));
+});
+
+test('buildStudentPortalUrl and renderQrSvg generate dynamic docs.html URL and local vector QR SVG without external calls', () => {
+  const Teacher = require('../js/docShareTeacher.js');
+
+  // GitHub Pages subpath
+  assert.equal(
+    Teacher.buildStudentPortalUrl('https://ramibarr-prog.github.io/schoolDashboard/docs-teacher.html'),
+    'https://ramibarr-prog.github.io/schoolDashboard/docs.html'
+  );
+  // Domain root
+  assert.equal(
+    Teacher.buildStudentPortalUrl('https://example.org/docs-teacher.html?foo=1'),
+    'https://example.org/docs.html'
+  );
+
+  // Local vector QR SVG
+  const fullUrl = Teacher.buildStudentPortalUrl('https://ramibarr-prog.github.io/schoolDashboard/docs-teacher.html');
+  const svg = Teacher.renderQrSvg(fullUrl);
+  assert.match(svg, /^<svg\b[^>]*viewBox="0 0 \d+ \d+"/);
+  assert.match(svg, /<rect\b[^>]*fill="#ffffff"/);
+  assert.match(svg, /<path\b[^>]*d="M[^"]+"[^>]*fill="#000000"/);
+  assert.ok(!svg.includes('qrserver') && !svg.includes('chart.googleapis'));
 });

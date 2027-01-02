@@ -3379,6 +3379,74 @@ a:focus-visible {
   color: var(--ds-ink-subtle);
 }
 
+/* Student Portal Link & QR Modal */
+.ds-student-link-modal {
+  max-width: 400px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  text-align: center;
+}
+
+.ds-student-link-modal .ds-modal-head {
+  width: 100%;
+  margin-bottom: 0;
+  align-items: center;
+}
+
+.ds-qr-frame {
+  width: 244px;
+  height: 244px;
+  padding: 10px;
+  border-radius: 16px;
+  background: #FFFFFF;
+  box-shadow:
+    0 10px 24px -8px rgba(30, 35, 32, 0.16),
+    0 0 0 1px rgba(30, 35, 32, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ds-qr-frame svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.ds-student-link-url {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--ds-paper-soft);
+  color: var(--ds-ink-muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+  word-break: break-all;
+  user-select: all;
+  text-align: center;
+}
+
+.ds-btn-copy-link {
+  width: 100%;
+  background: var(--ds-forest-soft);
+  color: var(--ds-forest-ink);
+  border: 1.5px solid rgba(47, 79, 62, 0.28);
+  font-weight: 700;
+}
+
+.ds-btn-copy-link:hover:not(:disabled) {
+  background: var(--ds-forest-container);
+  border-color: rgba(47, 79, 62, 0.45);
+}
+
+.ds-btn-copy-link.is-copied {
+  background: #DCEFE3;
+  color: #174B30;
+  border-color: rgba(23, 75, 48, 0.35);
+}
+
 /* Responsive refinements for narrow screens */
 @media (max-width: 900px) {
   .ds-teacher-topbar-inner {
