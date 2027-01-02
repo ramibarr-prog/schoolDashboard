@@ -552,7 +552,6 @@
             ${tagText ? `<span class="ds-animal-tag tabular">${esc(tagText)}</span>` : ''}
           </div>
         </div>
-        <button type="button" class="ds-switch-student-link" data-act="logout">החלף חניך</button>
       </header>
       ${bodyHtml}
     </div>`;
@@ -666,21 +665,6 @@
     }
   }
 
-  function logout() {
-    clearTimeout(unlockTimer);
-    clearTimeout(shakeTimer);
-    state.activeKey = '';
-    state.selectedClass = '';
-    state.selectedKey = '';
-    state.nameQuery = '';
-    state.pinDigits = ['', '', '', ''];
-    state.pinError = '';
-    state.pinShaking = false;
-    state.unlocking = false;
-    saveSessionKey('');
-    render();
-  }
-
   /* ==================== Event Delegation ==================== */
   function bindEvents() {
     document.addEventListener('click', e => {
@@ -720,8 +704,6 @@
         state.pinDigits = ['', '', '', ''];
         state.pinError = '';
         render();
-      } else if (act === 'logout') {
-        logout();
       }
     });
 

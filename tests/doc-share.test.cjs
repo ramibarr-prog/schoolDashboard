@@ -1003,7 +1003,7 @@ test('Transparent migration from legacy sid-keyed pins/roster/assignments preser
   assert.equal(res2.changed, false);
 });
 
-test('Student drawer UI (docs.html / docShareStudent.js / docShare.css) enforces clean layout, clickable cards, quiet switch-student exit, and PIN help while preserving Zero-ID & session v2', () => {
+test('Student drawer UI (docs.html / docShareStudent.js / docShare.css) enforces clean layout, clickable cards, no switch-student/close exit, and PIN help while preserving Zero-ID & session v2', () => {
   const studentSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'docShareStudent.js'), 'utf8');
   const cssSrc = fs.readFileSync(path.join(__dirname, '..', 'css', 'docShare.css'), 'utf8');
   const htmlSrc = fs.readFileSync(path.join(__dirname, '..', 'docs.html'), 'utf8');
@@ -1012,11 +1012,15 @@ test('Student drawer UI (docs.html / docShareStudent.js / docShare.css) enforces
   assert.ok(studentSrc.includes("const SESSION_KEY = 'docShare.student.session.v2'"));
   assert.ok(studentSrc.includes('dir="ltr"'));
 
-  // Removed clutter from Screens 1-4
+  // Removed clutter from Screens 1-4 (including both "סגור מגירה" and "החלף חניך")
   assert.ok(!studentSrc.includes('המגירה האישית שלך · תיכון אתגרי העתיד'));
   assert.ok(!studentSrc.includes('מונח עכשיו'));
   assert.ok(!studentSrc.includes('טרי במגירה'));
   assert.ok(!studentSrc.includes('סגור מגירה'));
+  assert.ok(!studentSrc.includes('החלף חניך'));
+  assert.ok(!studentSrc.includes('ds-switch-student-link'));
+  assert.ok(!studentSrc.includes('data-act="logout"'));
+  assert.ok(!cssSrc.includes('.ds-switch-student-link'));
   assert.ok(!studentSrc.includes('פתח דף'));
   assert.ok(!studentSrc.includes('בחרו את השם שלכם מהרשימה'));
   assert.ok(!studentSrc.includes('חניכים</span>'));
@@ -1025,15 +1029,14 @@ test('Student drawer UI (docs.html / docShareStudent.js / docShare.css) enforces
   // Added / updated student polish elements
   assert.ok(studentSrc.includes('<a class="ds-active-sheet"'));
   assert.ok(studentSrc.includes('target="_blank" rel="noopener noreferrer"'));
-  assert.ok(studentSrc.includes('class="ds-switch-student-link" data-act="logout">החלף חניך</button>'));
   assert.ok(studentSrc.includes('שכחת את הקוד? המורה רואה אותו אצלו'));
 
   // Open drawer width narrowed to 640px
   assert.match(cssSrc, /\.ds-drawer-interior\s*\{[^}]*max-width:\s*640px/);
 
   // Cache-busters updated in docs.html
-  assert.ok(htmlSrc.includes('css/docShare.css?v=20270102a'));
-  assert.ok(htmlSrc.includes('js/docShareStudent.js?v=20270102a'));
+  assert.ok(htmlSrc.includes('css/docShare.css?v=20270102b'));
+  assert.ok(htmlSrc.includes('js/docShareStudent.js?v=20270102b'));
 });
 
 test('teacherNamesMatch & filterTeacherGroups normalize Hebrew word-order reversal, combine past/saved groups, and fall back when empty', () => {

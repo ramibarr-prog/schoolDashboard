@@ -1153,25 +1153,6 @@ a:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-.ds-switch-student-link {
-  flex-shrink: 0;
-  border: 0;
-  background: transparent;
-  padding: 4px 2px;
-  border-radius: 6px;
-  font-size: 0.84rem;
-  font-weight: 500;
-  color: #6B7B72;
-  white-space: nowrap;
-  transition: color 140ms var(--ds-ease);
-}
-
-.ds-switch-student-link:hover {
-  color: var(--ds-forest);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
 /* Section headers inside drawer */
 .ds-section-head {
   display: flex;
