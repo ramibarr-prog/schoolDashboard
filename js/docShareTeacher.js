@@ -37,7 +37,8 @@
     dotsVertical: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="19" r="1.2" fill="currentColor"/></svg>`,
     refresh: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`,
     trash: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`,
-    closeX: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`
+    closeX: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
+    broom: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 5 9.5 14.5"/><path d="M6.5 12.5 11.5 17.5"/><path d="M6.5 12.5 3.5 18.5 5.5 20.5 11.5 17.5"/><path d="M5.2 15.8 8.2 18.8"/></svg>`
   };
 
   const state = {
@@ -397,6 +398,9 @@
         <p class="ds-card-sub" style="margin-bottom:8px;">התחבר עם חשבון בית הספר (<strong><bdi dir="ltr">@${esc(Core.ORG_DOMAIN)}</bdi></strong>) כדי להניח דפים במגירות החניכים, לעקוב אחר עריכות ולאתר קודי כניסה.</p>
         ${state.authError ? `<div class="ds-alert ds-alert-err" role="alert" style="width:100%;">${esc(state.authError)}</div>` : ''}
         <button type="button" class="ds-btn ds-btn-primary ds-btn-lg" data-act="signIn" style="width:100%;">התחברות עם חשבון בית הספר</button>
+        <div class="ds-colophon-wrap">
+          <span class="ds-colophon">${ICONS.broom}<span>המגירה שלי · מבית מאחז מטאטא</span></span>
+        </div>
       </section>
     </div>`;
   }
@@ -1099,6 +1103,9 @@
       <div class="ds-teacher-workspace">
         ${renderDistributeCard()}
         ${renderAssignmentsCard()}
+        <footer class="ds-colophon-wrap is-workspace-footer">
+          <span class="ds-colophon is-on-wall">${ICONS.broom}<span>המגירה שלי · מבית מאחז מטאטא</span></span>
+        </footer>
       </div>
       ${renderStudentPickerModal()}
       ${renderGroupPinsModal()}

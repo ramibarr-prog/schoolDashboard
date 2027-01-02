@@ -3,6 +3,7 @@
 
   const Core = root.DocShareCore;
   const esc = s => Core ? Core.escapeHtml(s) : String(s ?? '');
+  const BROOM_SVG = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 5 9.5 14.5"/><path d="M6.5 12.5 11.5 17.5"/><path d="M6.5 12.5 3.5 18.5 5.5 20.5 11.5 17.5"/><path d="M5.2 15.8 8.2 18.8"/></svg>`;
 
   let syncBusy = false;
   let configBusy = false;
@@ -301,6 +302,7 @@
           <span class="sheet-head-meta">תיכון אתגרי העתיד · ${list.length} כרטיסיות</span>
         </header>
         <div class="cards-grid">${cardsHtml}</div>
+        <footer class="sheet-colophon">${BROOM_SVG}<span>המגירה שלי · מבית מאחז מטאטא</span></footer>
       </section>`;
     }).join('');
 
@@ -499,6 +501,17 @@
       unicode-bidi: isolate;
       font-variant-numeric: tabular-nums;
     }
+    .sheet-colophon {
+      margin-top: 4mm;
+      padding-top: 2mm;
+      border-top: 0.5pt solid #DED8CC;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      font-size: 9pt;
+      color: #6E746F;
+    }
     .page-break {
       page-break-before: always;
       break-before: page;
@@ -607,6 +620,10 @@
         <p class="text-xs text-slate-500">הקודים האישיים של חניכים קיימים נשמרים לצמיתות, למצטרפים חדשים מוגרל קוד אוטומטית, ושמות הכיתות וקבוצות הלימוד מתעדכנים עם כל ייבוא משו״ב.</p>
         ${panelStatusMsg ? `<p class="text-sm ${panelStatusIsErr ? 'text-rose-700 font-semibold' : 'text-[#355747] font-semibold'}" role="status" aria-live="polite">${esc(panelStatusMsg)}</p>` : ''}
       </section>
+
+      <footer style="display:flex;justify-content:center;padding-top:10px;border-top:1px solid rgba(30,35,32,0.10);">
+        <span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:#6E746F;">${BROOM_SVG}<span>המגירה שלי · מבית מאחז מטאטא</span></span>
+      </footer>
     </div>`;
 
     if (!host._dsPanelBound) {

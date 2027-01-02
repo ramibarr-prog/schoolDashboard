@@ -183,6 +183,13 @@ a:focus-visible {
   font-size: 1.35rem;
 }
 
+.ds-teacher-topbar .ds-brand-sub {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ds-ink-subtle);
+  line-height: 1.2;
+}
+
 .ds-teacher-stage {
   width: 100%;
   max-width: 1180px;
@@ -3445,6 +3452,44 @@ a:focus-visible {
   background: #DCEFE3;
   color: #174B30;
   border-color: rgba(23, 75, 48, 0.35);
+}
+
+/* Studio Colophon ("מבית מאחז מטאטא") */
+.ds-colophon-wrap {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  margin-top: 6px;
+}
+
+.ds-colophon-wrap.is-workspace-footer {
+  margin-top: 10px;
+}
+
+.ds-colophon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--ds-ink-subtle);
+  padding-top: 10px;
+  border-top: 1px solid rgba(30, 35, 32, 0.10);
+}
+
+.ds-colophon svg {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+.ds-colophon.is-on-wall {
+  padding: 5px 12px;
+  border-top: 1px solid rgba(30, 35, 32, 0.14);
+  border-radius: var(--ds-radius-pill);
+  background: rgba(252, 251, 247, 0.78);
+  color: var(--ds-ink-muted);
 }
 
 /* Responsive refinements for narrow screens */

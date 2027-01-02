@@ -1044,8 +1044,8 @@ test('Student drawer UI (docs.html / docShareStudent.js / docShare.css) enforces
   assert.match(cssSrc, /\.ds-drawer-interior\s*\{[^}]*max-width:\s*640px/);
 
   // Cache-busters updated in docs.html
-  assert.ok(htmlSrc.includes('css/docShare.css?v=20270102e'));
-  assert.ok(htmlSrc.includes('js/docShareStudent.js?v=20270102e'));
+  assert.ok(htmlSrc.includes('css/docShare.css?v=20270102g'));
+  assert.ok(htmlSrc.includes('js/docShareStudent.js?v=20270102g'));
   assert.ok(studentSrc.includes('עובדים מהטלפון? כדי לכתוב בדף צריך את אפליקציית'));
 });
 
@@ -1347,9 +1347,40 @@ test('Teacher desk UI (docs-teacher.html / docShareTeacher.js / docShare.css) en
   assert.ok(!teacherSrc.includes('chart.googleapis'), 'QR generation must be local without chart.googleapis');
 
   // Cache-busters updated in docs-teacher.html
-  assert.ok(teacherHtml.includes('css/docShare.css?v=20270102f'));
+  assert.ok(teacherHtml.includes('css/docShare.css?v=20270102g'));
   assert.ok(teacherHtml.includes('js/vendor/qrcodegen.js?v=20270102f'));
-  assert.ok(teacherHtml.includes('js/docShareTeacher.js?v=20270102f'));
+  assert.ok(teacherHtml.includes('js/docShareTeacher.js?v=20270102g'));
+});
+
+test('Studio colophon ("מבית מאחז מטאטא") appears in teacher desk, admin panel, printable PIN sheet, and student wall (Screen 1) ONLY — never in student PIN or open drawer', () => {
+  const teacherHtml = fs.readFileSync(path.join(__dirname, '..', 'docs-teacher.html'), 'utf8');
+  const teacherSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'docShareTeacher.js'), 'utf8');
+  const studentSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'docShareStudent.js'), 'utf8');
+  const adminSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'docShareAdmin.js'), 'utf8');
+  const indexHtml = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+
+  // Present in teacher topbar, login & workspace footer
+  assert.ok(teacherHtml.includes('<span class="ds-brand-sub">מבית מאחז מטאטא</span>'));
+  assert.ok(teacherSrc.includes('המגירה שלי · מבית מאחז מטאטא'));
+
+  // Present in admin dashboard panel & printable PIN sheet
+  assert.ok(adminSrc.includes('המגירה שלי · מבית מאחז מטאטא'));
+  assert.ok(adminSrc.includes('class="sheet-colophon"'));
+  assert.ok(indexHtml.includes('js/docShareAdmin.js?v=20270102g'));
+
+  // Present in student Screen 1 (wall) ONLY
+  const wallIdx = studentSrc.indexOf("if (view === 'wall')");
+  const namesHeaderIdx = studentSrc.indexOf("if (view === 'names')");
+  const wallHeaderBlock = studentSrc.slice(wallIdx, namesHeaderIdx);
+  assert.ok(wallHeaderBlock.includes('המגירה שלי · מבית מאחז מטאטא'), 'Colophon must appear in Screen 1 (wall) footer');
+
+  // Absent from student name picker (Screen 2), PIN screen (Screen 3), and open drawer (Screen 4)
+  const namePickerBlock = studentSrc.slice(studentSrc.indexOf('function renderNamePicker()'), studentSrc.indexOf('function renderFocusedPinDrawer()'));
+  const pinDrawerBlock = studentSrc.slice(studentSrc.indexOf('function renderFocusedPinDrawer()'), studentSrc.indexOf('function renderInsideDrawer('));
+  const insideDrawerBlock = studentSrc.slice(studentSrc.indexOf('function renderInsideDrawer('), studentSrc.indexOf('function focusPinSlot('));
+  assert.ok(!namePickerBlock.includes('מאחז מטאטא'), 'Colophon must not appear in Screen 2 (name picker)');
+  assert.ok(!pinDrawerBlock.includes('מאחז מטאטא'), 'Colophon must not appear in Screen 3 (PIN screen)');
+  assert.ok(!insideDrawerBlock.includes('מאחז מטאטא'), 'Colophon must not appear in Screen 4 (open drawer)');
 });
 
 test('buildStudentPortalUrl and renderQrSvg generate dynamic docs.html URL and local vector QR SVG without external calls', () => {
